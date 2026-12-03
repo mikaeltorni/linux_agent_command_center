@@ -2961,6 +2961,8 @@ def restore_session(
             return False
         if validated_stored_id or runtime_id != stored_id:
             continuation = boot_continuation_prompt(entry, runtime_id)
+        if kind == "vibe" and continuation:
+            restore_env["ACC_VIBE_SESSION_ID"] = session_id
     restore_command = build_restore_command(
         entry,
         runtime_session_id=runtime_id,

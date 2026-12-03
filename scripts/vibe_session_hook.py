@@ -10,7 +10,7 @@ import sys
 import tempfile
 import tomllib
 
-from tracker_sessions import get_session, persist_runtime_session_id_for_entry
+from tracker_sessions import BOOT_CONTINUATION_PROMPT, get_session, persist_runtime_session_id_for_entry
 
 HOOK_NAME = "acc-session-id"
 WORKFLOW_HOOK = "acc-workflow-startup"
@@ -297,6 +297,31 @@ def workflow_startup_context(payload: dict) -> str:
     return result
 
 
+def block_unmatched_recovery(payload: dict) -> bool:
+    """Keep ACC's automatic prompt bound to its saved Vibe conversation.
+
+    Parameters: payload - decoded Vibe hook event.
+    Returns: whether Vibe should deny the automatic prompt before inference.
+    """
+    print(f"payload={object.__repr__(payload)}", file=sys.stderr)
+    if (payload.get("hook_event_name") != "pre_agent" or payload.get("parent_session_id")
+            or payload.get("prompt") != BOOT_CONTINUATION_PROMPT):
+        print(False, file=sys.stderr)
+        return False
+    acc_id = os.environ.get("ACC_VIBE_SESSION_ID", "").strip()
+    if not acc_id:
+        print(False, file=sys.stderr)
+        return False
+    try:
+        entry = get_session(acc_id) or {}
+    except (OSError, ValueError):
+        entry = {}
+    expected_id = entry.get("runtime_session_id")
+    blocked = entry.get("kind") != "vibe" or not expected_id or payload.get("session_id") != expected_id
+    print(blocked, file=sys.stderr)
+    return blocked
+
+
 def main(arguments: list[str]) -> int:
     """Install hooks, prepare a managed startup, or read a native event from standard input.
 
@@ -314,7 +339,13 @@ def main(arguments: list[str]) -> int:
             payload = json.load(sys.stdin)
             if not isinstance(payload, dict):
                 raise ValueError("invalid hook payload")
-            if arguments:
+            if block_unmatched_recovery(payload):
+                if arguments:
+                    print(json.dumps({
+                        "decision": "deny",
+                        "reason": "ACC stopped automatic continuation because Vibe did not reopen the saved conversation.",
+                    }))
+            elif arguments:
                 context = workflow_startup_context(payload)
                 if context:
                     print(json.dumps({"hook_specific_output": {"additional_context": context}}))
