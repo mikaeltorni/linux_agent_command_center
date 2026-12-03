@@ -910,6 +910,7 @@ def boot_continuation_prompt(entry: dict[str, Any], runtime_id: str) -> str:
         if vibe_turn_can_continue(
             runtime_id, request.get("turn_id", ""), env.get("VIBE_HOME") or env.get("CODEX_HOME") or "",
             boot_ns=boot_at, shutdown_interrupted=interrupted_by_shutdown,
+            transcript_path=entry.get("vibe_transcript_path") or "",
         ):
             result = BOOT_CONTINUATION_PROMPT
     elif kind == "grok":
@@ -1582,6 +1583,24 @@ def bind_opencode_runtime_session(acc_id: str, feature_key: str, runtime_id: str
                     and (row.get("launch_env") or {}).get("CODEX_AGENT_FEATURE_KEY") == feature_key):
                 row["runtime_session_id"] = runtime_id
                 row["opencode_hook_session_id"] = runtime_id
+    print(None, file=sys.stderr)
+
+
+def bind_vibe_runtime_session(entry: dict[str, Any], runtime_id: str, transcript_path: Path) -> None:
+    """Record the Vibe conversation and the native directory that contains its journal.
+
+    Parameters: entry - Vibe registry row observed by the launch hook; runtime_id - native
+        conversation ID; transcript_path - absolute transcript directory reported by Vibe.
+    Returns: None after recording or ignoring the identity.
+    """
+    print(f"entry={object.__repr__(entry)} runtime_id={runtime_id} transcript_path={transcript_path}", file=sys.stderr)
+    if should_accept_runtime_session_id(entry, runtime_id):
+        with locked_registry() as data:
+            row = data["sessions"].get(entry["id"])
+            if (row and row.get("kind") == "vibe"
+                    and row.get("runtime_session_id") in (None, "", runtime_id)):
+                row["runtime_session_id"] = runtime_id
+                row["vibe_transcript_path"] = str(transcript_path)
     print(None, file=sys.stderr)
 
 
@@ -3129,8 +3148,8 @@ def restore_session(
             return False
         if validated_stored_id or runtime_id != stored_id:
             continuation = boot_continuation_prompt(entry, runtime_id)
-        if kind == "vibe" and continuation:
-            restore_env["ACC_VIBE_SESSION_ID"] = session_id
+    if kind == "vibe" and runtime_id:
+        restore_env["ACC_VIBE_SESSION_ID"] = session_id
     restore_command = build_restore_command(
         entry,
         runtime_session_id=runtime_id,
