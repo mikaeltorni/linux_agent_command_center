@@ -2326,6 +2326,15 @@ restored windows' workspaces and monitors.
 ACC's separate `sessions restore` bulk-history opt-in remains disabled by
 default; it is not needed for this In Progress recovery.
 
+ACC continuously checks the model-and-reasoning status line in tracked Codex,
+Local/Qwen, OpenRouter, NVIDIA, and API panes. Changes from the native effort
+hotkeys or model picker are saved per session, including changes made between
+prompts. The last observed setting is reapplied when Notes, **Super+S**,
+`acc sessions attach SESSION_ID`, or opt-in `acc sessions restore` reopens
+that session after reboot. If the exact conversation in the saved account has
+a newer native settings checkpoint, ACC applies that effort instead. For
+continuous sampling, keep `model-with-reasoning` in the Codex TUI status line.
+
 When either login path restores a missing non-Codex pane, ACC can continue a
 turn recorded before the reboot. It requires the exact saved conversation ID
 and that session's workflow checkpoint. Local, OpenRouter, NVIDIA, and API
