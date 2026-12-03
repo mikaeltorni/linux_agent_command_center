@@ -986,6 +986,7 @@ detect_broken_generated_launcher() { return 1; }
 detect_agent_sessions() { return 1; }
 preinstall_agent_command_center_runtime() { echo dispatcher >> "$TARGET_HOME/calls"; }
 refresh_installed_agent_tracker_runtime() { echo tracker >> "$TARGET_HOME/calls"; }
+refresh_installed_afk_indicator() { :; }
 setup_nvidia_notify_hook() { echo native-setup >> "$TARGET_HOME/calls"; }
 refresh_nvidia_notify_hook() { echo nvidia-config >> "$TARGET_HOME/calls"; }
 '''
@@ -1008,6 +1009,86 @@ refresh_harnesses_from_source
         "dispatcher", "nvidia-config", "tracker", "explicit", "native-setup",
         "absent", "dispatcher", "tracker",
     ]
+    print(None)
+
+
+def test_installer_refreshes_only_existing_afk_indicators(tmp_path):
+    """Keep installed AFK code current on reinstall and before graphical startup.
+
+    Parameters: tmp_path - isolated homes and service command records.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path}")
+    installer = (ROOT_DIR / "scripts/install_standalone.sh").read_text()
+    definitions = "\n".join(
+        _extract_bash_function(installer, name)
+        for name in ("main", "refresh_harnesses_from_source")
+    )
+    shell = r'''
+set -euo pipefail
+TARGET_HOME="$1"
+TARGET_USER=test-user
+SCRIPT_DIR="$2"
+source "$SCRIPT_DIR/lib/afk_indicator.sh"
+# Execute only target-home filesystem and mocked service calls.
+# Parameters: command and its arguments. Returns: command status.
+run_as_target() { printf 'arguments=%s\n' "$*" >&2; local status=0; "$@" || status=$?; printf '%s\n' "$status" >&2; return "$status"; }
+# Record the service action without touching the actual systemd instance.
+# Parameters: service command arguments. Returns: zero.
+systemctl() { printf 'arguments=%s\n' "$*" >&2; printf '%s\n' "$*" >> "$TARGET_HOME/service-calls"; printf '0\n' >&2; return 0; }
+# Replace unrelated installer components with a successful no-op.
+# Parameters: received installer arguments. Returns: zero.
+skip() { printf 'arguments=%s\n0\n' "$*" >&2; return 0; }
+for stub in msg install_window_selection_indicator_dependency preinstall_agent_command_center_runtime \
+    install_tts_announcements component_main refresh_installed_agent_wrappers \
+    refresh_installed_agent_tracker_runtime; do
+  alias "$stub=skip"
+done
+shopt -s expand_aliases
+'''
+    renderer = (ROOT_DIR / "scripts/acc_afk_indicator.py").read_bytes()
+    cases = (
+        ("main", "stale", True, True),
+        ("main", None, True, True),
+        ("main", "current", True, False),
+        ("main", None, False, False),
+        ("refresh_harnesses_from_source", "stale", True, False),
+        ("refresh_harnesses_from_source", None, False, False),
+    )
+    for index, (entry, initial, installed, restart) in enumerate(cases):
+        target = tmp_path / str(index)
+        program = target / ".local/bin/acc-afk-indicator"
+        unit = target / ".config/systemd/user/acc-afk-indicator.service"
+        target.mkdir()
+        if installed:
+            unit.parent.mkdir(parents=True)
+            unit.write_text("custom service configuration\n")
+        if initial:
+            program.parent.mkdir(parents=True)
+            program.write_bytes(renderer if initial == "current" else b"old renderer")
+            program.chmod(0o755)
+        before = program.stat().st_mtime_ns if program.exists() else None
+        command = shell + definitions + f"\n{entry}\n"
+        result = subprocess.run(
+            ["bash", "-c", command, "afk-refresh", str(target), str(ROOT_DIR)],
+            capture_output=True, text=True, check=False,
+        )
+        case = (entry, initial, installed)
+        assert result.returncode == 0, (case, result.stderr)
+        assert program.exists() == installed, case
+        assert unit.exists() == installed, case
+        if installed:
+            assert program.read_bytes() == renderer, case
+            assert os.access(program, os.X_OK), case
+            assert unit.read_text() == "custom service configuration\n", case
+        if initial == "current":
+            assert program.stat().st_mtime_ns == before, case
+        calls = target / "service-calls"
+        assert calls.exists() == restart, case
+        if restart:
+            assert calls.read_text().splitlines() == [
+                "--user try-restart acc-afk-indicator.service",
+            ], case
     print(None)
 
 
