@@ -1973,7 +1973,7 @@ def cmd_transfer_window(args) -> int:
     """Open the shared transfer picker for the ACC session behind a title.
 
     This command is the non-interactive bridge used by Phrase Automation's
-    global ``§+9`` hotkey. Title resolution happens before any terminal is
+    global ``F6`` hotkey. Title resolution happens before any terminal is
     opened, and the receiving-agent selection itself remains the same
     ``transfer-menu`` used by ACC's session browser.
     """
@@ -2192,7 +2192,7 @@ def cmd_transfer_stopped(args) -> int:
 
 
 def cmd_copy_window(args) -> int:
-    """Export the focused terminal's §+9 handoff prompt, not its launch argv.
+    """Export the focused terminal's F6 handoff prompt, not its launch argv.
 
     This is the non-destructive bridge used by Phrase Automation's focused
     prompt-copy confirmation flow. It never opens a terminal or changes the
