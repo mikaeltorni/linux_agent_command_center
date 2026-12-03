@@ -2318,8 +2318,9 @@ NVIDIA, API, Grok, and OpenCode, it can also use the matching native turn's
 abort time if ACC missed the end event. Grok's native shutdown event can
 confirm the interruption on its own. Grok turns with a recorded
 completion, a manual cancellation, or an outstanding permission prompt stay
-idle. ACC reopens Vibe with the recorded conversation ID, replacing any
-`--continue` or `--resume` selector from the original launch. Vibe handles
+idle. ACC reopens Vibe interactively with the recorded conversation ID. It
+replaces saved session selectors and removes the original positional prompt,
+`-p` or `--prompt` value, or `--prompt-file` option. Vibe handles
 recoverable open turns natively. ACC sends a continuation when Vibe's saved turn
 records a retryable provider failure or an interruption by the runtime. If a
 truncated stream or an interruption with no reason was recorded during
