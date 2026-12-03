@@ -2351,6 +2351,8 @@ workflow checkpoint as it was. Completed work and canceled Vibe turns reopen
 without an added prompt. ACC checks OpenCode's saved messages before continuing
 the latest turn. A completed reply or an unanswered question or plan confirmation
 keeps the session idle. A recorded abort requires evidence of system shutdown.
+ACC saves OpenCode's effective `XDG_DATA_HOME` at launch and uses the same
+database to find, verify and recover the conversation.
 Interactive OpenCode continuations open in mini mode so the saved session
 receives the prompt on OpenCode 1.x.
 For local Cline sessions, ACC checks the exact conversation in the saved
