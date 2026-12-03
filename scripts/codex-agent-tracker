@@ -3807,11 +3807,18 @@ def latest_opencode_session_id(
     since_epoch: float | None = None,
     exclude_ids: set[str] | None = None,
 ) -> str:
-    """Return the newest OpenCode session id for one project directory."""
+    """Return the newest eligible OpenCode conversation in one project.
+
+    Parameters: project_path - original working directory; since_epoch - earliest launch time;
+        exclude_ids - native IDs already observed or claimed.
+    Returns: native conversation ID or an empty string when lookup fails.
+    """
+    print(f"project_path={project_path} since_epoch={since_epoch} exclude_ids={exclude_ids}", file=sys.stderr)
     import sqlite3
 
     db_path = Path.home() / ".local/share/opencode" / "opencode.db"
     if not db_path.is_file():
+        print("", file=sys.stderr)
         return ""
     wanted = ""
     try:
@@ -3833,6 +3840,7 @@ def latest_opencode_session_id(
             ).fetchall()
     except sqlite3.Error as exc:
         append_log(f"opencode session lookup failed project={project_path} error={exc}")
+        print("", file=sys.stderr)
         return ""
     for session_id, created_ms in rows:
         runtime_id = str(session_id or "").strip()
@@ -3840,7 +3848,9 @@ def latest_opencode_session_id(
             continue
         if since_ms is not None and int(created_ms or 0) < since_ms - 2000:
             continue
+        print(runtime_id, file=sys.stderr)
         return runtime_id
+    print("", file=sys.stderr)
     return ""
 
 
