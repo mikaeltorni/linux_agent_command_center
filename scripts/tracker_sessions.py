@@ -3048,7 +3048,7 @@ def close_launching_kitty_window() -> bool:
 def _submit_boot_prompt(
     tmux_name: str, prompt: str, *, vibe_interrupted: Callable[[], bool] | None = None,
 ) -> bool:
-    """Submit a continuation to the newly restored detached pane's empty composer.
+    """Submit a continuation after the newly restored detached editor is empty.
 
     Parameters: tmux_name - exact restored session name; prompt - continuation text;
         vibe_interrupted - optional native interruption check for a Vibe composer.
@@ -3080,10 +3080,9 @@ def _submit_boot_prompt(
             if vibe_interrupted is None:
                 ready = "Ask anything..." in lines or "Plan something..." in lines
             else:
-                empty_composer = any(
-                    middle == ">" and top.startswith("─") and bottom.startswith("─")
-                    for top, middle, bottom in zip(lines, lines[1:], lines[2:])
-                )
+                borders = [index for index, line in enumerate(lines) if line.startswith("─")]
+                editor = lines[borders[-2] + 1:borders[-1]] if len(borders) >= 2 else []
+                empty_composer = editor[:1] == [">"] and not any(editor[1:])
                 ready = alternate_screen == "1" and empty_composer and vibe_interrupted()
             if ready:
                 send = " ; ".join((
