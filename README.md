@@ -2305,7 +2305,10 @@ default; it is not needed for this In Progress recovery.
 
 When either login path restores a missing non-Codex pane, ACC can continue a
 turn recorded before the reboot. It requires the exact saved conversation ID
-and that session's workflow checkpoint. An eligible interrupted turn gets a
+and that session's workflow checkpoint. Local, OpenRouter, NVIDIA, and API
+can also recover an uncaptured conversation ID when exactly one native
+rollout matches the recorded launch. Sessions without a unique identity stay
+available for manual recovery. An eligible interrupted turn gets a
 short continuation prompt in the saved conversation and keeps its existing
 workflow plan. Vibe handles recoverable open turns natively. ACC sends a
 continuation when Vibe's saved turn records a retryable provider failure or
