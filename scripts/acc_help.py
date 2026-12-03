@@ -339,6 +339,7 @@ GLOBAL_ENVIRONMENT: dict[str, str] = {
     "CLAUDE_CONFIG_DIR": "native Claude Code configuration and transcript directory, saved for tracked session recovery (default ~/.claude)",
     "CLAUDE_CODE_OAUTH_TOKEN_FILE": "private file containing an optional long-lived token for ACC Claude launches (default ~/.config/claude-code/oauth-token)",
     "VIBE_HOME": "Vibe configuration, skills and login home (default ~/.vibe)",
+    "VIBE_SESSION_LOGGING__SAVE_DIR": "native Vibe session directory, carried into managed panes; login restore uses the verified saved directory when available",
     "VIBE_ENABLE_UPDATE_CHECKS": "set to false inside managed Vibe launches and resumes; run vibe update separately",
     "VIBE_ACTIVE_MODEL": "Vibe model alias for new sessions (defaults to Vibe configuration)",
     "VIBE_ENABLED_SKILLS": "Vibe skill allowlist; ACC sets an empty list for va -ns",

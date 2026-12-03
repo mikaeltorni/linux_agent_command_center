@@ -52,6 +52,7 @@ from session_worktree import (
     latest_worktree_for_kind,
     linked_worktrees_for_kind,
     linked_worktree_root,
+    vibe_projection_checkpoint,
     with_worktree_count_mark,
 )
 from tracker_project_context import (
@@ -1094,6 +1095,7 @@ def _boot_continuation(
             runtime_id, turn_id, env.get("VIBE_HOME") or env.get("CODEX_HOME") or "",
             boot_ns=boot_at, shutdown_interrupted=interrupted_by_shutdown,
             transcript_path=entry.get("vibe_transcript_path") or "",
+            storage_root=env.get("VIBE_SESSION_LOGGING__SAVE_DIR") or "",
         )
         if state == "complete" and requested_at <= completed_ns <= time.time_ns():
             finish_registered_workflow(entry, completed_ns / 1_000_000_000, state_root)
@@ -3386,6 +3388,16 @@ def restore_session(
             logger.warning("session login restore has no unique validated conversation id=%s kind=%s", session_id, kind)
             print(False, file=sys.stderr)
             return False
+        if kind == "vibe":
+            saved = vibe_projection_checkpoint(
+                runtime_id, restore_env.get("VIBE_HOME") or restore_env.get("CODEX_HOME") or "",
+                transcript_path=entry.get("vibe_transcript_path") or "",
+                storage_root=restore_env.get("VIBE_SESSION_LOGGING__SAVE_DIR") or "",
+            )
+            if saved is not None:
+                native_root, _ = saved
+                if native_root.parent.name == "unified":
+                    restore_env["VIBE_SESSION_LOGGING__SAVE_DIR"] = str(native_root.parent.parent)
         if validated_stored_id or runtime_id != stored_id:
             boot_at = time.time_ns() - time.clock_gettime_ns(time.CLOCK_BOOTTIME)
             continuation, vibe_turn_to_watch = _boot_continuation(entry, runtime_id, boot_at, root or state_dir())
@@ -3479,6 +3491,7 @@ def restore_session(
                     runtime_id, vibe_turn_to_watch, restore_env.get("VIBE_HOME") or restore_env.get("CODEX_HOME") or "",
                     boot_ns=boot_at, transcript_path=entry.get("vibe_transcript_path") or "",
                     reopened_at_ns=reopened_at_ns,
+                    storage_root=restore_env.get("VIBE_SESSION_LOGGING__SAVE_DIR") or "",
                 )[0] == "prompt",
             )
             if submitted:
