@@ -421,9 +421,16 @@ _SPOKEN_ACRONYMS = {"gpt": "GPT", "api": "API", "xs": "XS"}
 
 
 def _tts_ready_label(label: str) -> str:
-    """Return a label shaped for fast, natural TTS pronunciation."""
+    """Return a label shaped for fast, natural TTS pronunciation.
+
+    Parameters: label - model label.
+    Returns: speech-ready model label.
+    """
+    print(f"label={label}", file=sys.stderr)
     words = [part for part in re.split(r"[\s-]+", label.strip()) if part]
-    return " ".join(words).replace(".", " point ")
+    result = " ".join(words).replace(".", " point ")
+    print(result, file=sys.stderr)
+    return result
 
 
 # Vendor words that add nothing when spoken aloud: the launcher already says
@@ -452,21 +459,31 @@ def _drop_vendor_prefix(kind: str, spoken: str) -> str:
 
 
 def spoken_model_name(kind: str, model_id: str) -> str:
-    """Return the full spoken model name used in TTS announcements."""
+    """Return the full spoken model name used in TTS announcements.
+
+    Parameters: kind - provider; model_id - selected model ID or alias.
+    Returns: speech-ready model name.
+    """
+    print(f"kind={kind} model_id={model_id}", file=sys.stderr)
     normalized = (model_id or "").strip()
     if not normalized:
+        print("", file=sys.stderr)
         return ""
     bare = normalized.removesuffix("[1m]")
     for spec in MODEL_CATALOGS.get(kind, ()):
         if {normalized, bare} & {spec.model, spec.model.removesuffix("[1m]"), spec.flag, *spec.aliases}:
-            return _drop_vendor_prefix(kind, _tts_ready_label(spec.label))
+            result = _drop_vendor_prefix(kind, _tts_ready_label(spec.label))
+            print(result, file=sys.stderr)
+            return result
     name = normalized.rsplit("/", 1)[-1].removesuffix(":free")
     words = [part for part in re.split(r"[-_]+", name) if part]
     spoken = " ".join(
         _SPOKEN_ACRONYMS.get(word.lower(), word[:1].upper() + word[1:] if word[:1].isalpha() else word)
         for word in words
     )
-    return _drop_vendor_prefix(kind, _tts_ready_label(spoken or normalized))
+    result = _drop_vendor_prefix(kind, _tts_ready_label(spoken or normalized))
+    print(result, file=sys.stderr)
+    return result
 
 
 def format_model_list(kind: str, command: str) -> str:
