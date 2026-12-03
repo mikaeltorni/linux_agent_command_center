@@ -3264,6 +3264,11 @@ def agent_metadata_env(
     if kind == "vibe":
         env["VIBE_HOME"] = os.environ.get("VIBE_HOME", str(Path.home() / ".vibe"))
         env["CODEX_HOME"] = env["VIBE_HOME"]
+        storage_root = os.environ.get("VIBE_SESSION_LOGGING__SAVE_DIR")
+        if storage_root:
+            env["VIBE_SESSION_LOGGING__SAVE_DIR"] = str(
+                Path(project_path).absolute() / Path(storage_root).expanduser()
+            )
     if kind == "codex":
         selected = resolve_selected_instance()
         env["CODEX_HOME"] = str(selected["home"])

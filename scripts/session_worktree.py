@@ -959,9 +959,40 @@ _VIBE_RESTART_INTERRUPTION = "Interrupted after the app server restarted"
 _VIBE_INTENTIONAL_STOPS = frozenset({"client interrupt", "approval cancel_turn", "token_limit", "price_limit"})
 
 
+def vibe_projection_checkpoint(
+    session_id: str, vibe_home: str, *, transcript_path: str = "", storage_root: str = "",
+) -> tuple[Path, Path] | None:
+    """Locate a saved Vibe generation after checking its native conversation identity.
+
+    Parameters: session_id - exact native conversation; vibe_home - Vibe home for the default store;
+        transcript_path - path reported by the native session; storage_root - explicit Vibe save directory.
+    Returns: native transcript directory and projection file, or None without an exact saved generation.
+    """
+    print(f"session_id={session_id} vibe_home={vibe_home} transcript_path={transcript_path} "
+          f"storage_root={storage_root}", file=sys.stderr)
+    result = None
+    if re.fullmatch(r"[a-fA-F0-9-]{36}", session_id):
+        home = Path(vibe_home or Path.home() / ".vibe").expanduser()
+        base = Path(storage_root).expanduser() if storage_root else home / "logs" / "session"
+        root = Path(transcript_path) if transcript_path else base.absolute() / "unified" / session_id
+        if root.is_absolute() and root.name == session_id:
+            try:
+                pointer = json.loads((root / "CURRENT").read_text(encoding="utf-8"))
+                generation = pointer["generation"]
+                if pointer["session_id"] == session_id and re.fullmatch(r"[0-9]+", generation):
+                    projection = root / "generations" / generation / "projection-state.json"
+                    if projection.is_file():
+                        result = root, projection
+            except (OSError, UnicodeError, ValueError, TypeError, KeyError):
+                pass
+    print(result, file=sys.stderr)
+    return result
+
+
 def vibe_turn_recovery_state(
     session_id: str, turn_id: str, vibe_home: str, *, boot_ns: int,
     shutdown_interrupted: bool = False, transcript_path: str = "", reopened_at_ns: int = 0,
+    storage_root: str = "",
 ) -> tuple[str, int]:
     """Determine how to continue the exact turn in Vibe's saved projection.
 
@@ -969,34 +1000,24 @@ def vibe_turn_recovery_state(
         vibe_home - Vibe home used when no native directory was saved; boot_ns - current boot epoch
         in nanoseconds; shutdown_interrupted - ACC confirmed shutdown at the turn's end;
         transcript_path - exact native transcript directory reported by Vibe, if saved;
-        reopened_at_ns - launch time when checking the outcome of Vibe's own recovery.
+        reopened_at_ns - launch time when checking the outcome of Vibe's own recovery;
+        storage_root - explicit Vibe save directory when no native path was reported.
     Returns: recovery state and native completion epoch in nanoseconds (zero if unavailable).
     """
     print(f"session_id={session_id} turn_id={turn_id} vibe_home={vibe_home} boot_ns={boot_ns} "
           f"shutdown_interrupted={shutdown_interrupted} transcript_path={transcript_path} "
-          f"reopened_at_ns={reopened_at_ns}", file=sys.stderr)
+          f"reopened_at_ns={reopened_at_ns} storage_root={storage_root}", file=sys.stderr)
     from agent_workflow_status import previous_shutdown_interrupted
 
-    if not turn_id or not re.fullmatch(r"[a-fA-F0-9-]{36}", session_id):
+    saved = vibe_projection_checkpoint(
+        session_id, vibe_home, transcript_path=transcript_path, storage_root=storage_root,
+    ) if turn_id else None
+    if saved is None:
         print(("", 0), file=sys.stderr)
         return "", 0
+    root, projection_path = saved
     try:
-        if transcript_path:
-            root = Path(transcript_path)
-            if not root.is_absolute() or root.name != session_id:
-                print(("", 0), file=sys.stderr)
-                return "", 0
-        else:
-            home = Path(vibe_home or Path.home() / ".vibe").expanduser()
-            root = home / "logs" / "session" / "unified" / session_id
-        pointer = json.loads((root / "CURRENT").read_text(encoding="utf-8"))
-        generation = pointer["generation"]
-        if not re.fullmatch(r"[0-9]+", generation) or pointer["session_id"] != session_id:
-            print(("", 0), file=sys.stderr)
-            return "", 0
-        checkpoint = json.loads(
-            (root / "generations" / generation / "projection-state.json").read_text(encoding="utf-8")
-        )
+        checkpoint = json.loads(projection_path.read_text(encoding="utf-8"))
         projection = checkpoint["snapshot"]
         for record in _vibe_json_records(sorted((root / "journal").glob("*.jsonl")), tail_only=False):
             if record["sequence"] > checkpoint["snapshot_sequence"] and record["type"] == "projection_delta":
