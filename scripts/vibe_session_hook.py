@@ -16,6 +16,7 @@ from tracker_sessions import (
     bind_vibe_runtime_session,
     get_session,
     persist_runtime_session_id_for_entry,
+    state_dir,
 )
 
 HOOK_NAME = "acc-session-id"
@@ -226,7 +227,12 @@ def track_resumed_turn(entry: dict, runtime_id: str, transcript: Path) -> None:
     Returns: None after forwarding or ignoring the native resume.
     """
     print(f"entry={object.__repr__(entry)} runtime_id={runtime_id} transcript={transcript}", file=sys.stderr)
-    from agent_workflow_status import read_workflow_completion, read_workflow_request, workflow_request_source
+    from agent_workflow_status import (
+        finish_registered_workflow,
+        read_workflow_completion,
+        read_workflow_request,
+        workflow_request_source,
+    )
     from session_worktree import vibe_turn_recovery_state
 
     token = os.environ.get("CODEX_AGENT_RUN_ID", "").strip()
@@ -249,9 +255,15 @@ def track_resumed_turn(entry: dict, runtime_id: str, transcript: Path) -> None:
     except (OSError, ValueError):
         attempted = False
     completion = read_workflow_completion(plan)
-    if (attempted and completion.get("requested_at_ns") != requested_at
-            and vibe_turn_recovery_state(runtime_id, turn_id, "", boot_ns=boot_at,
-                                         transcript_path=str(transcript)) == "open"):
+    if not attempted or completion.get("requested_at_ns") == requested_at:
+        print(None, file=sys.stderr)
+        return
+    state, completed_ns = vibe_turn_recovery_state(
+        runtime_id, turn_id, "", boot_ns=boot_at, transcript_path=str(transcript),
+    )
+    if state == "complete" and boot_at <= completed_ns <= time.time_ns():
+        finish_registered_workflow(entry, completed_ns / 1_000_000_000, state_dir())
+    elif state == "open":
         subprocess.run(
             [str(Path.home() / ".local/bin/codex-agent-tracker"), "turn-start",
              "--token", token, "--turn-id", turn_id],
