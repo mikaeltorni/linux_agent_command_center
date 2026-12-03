@@ -3317,6 +3317,8 @@ def agent_metadata_env(
     elif kind == "cline":
         env["CODEX__TTS_VOICE"] = os.environ.get("CLINE_TTS_VOICE", "af_nova")
     elif kind == "grok":
+        grok_home = Path(os.environ.get("GROK_HOME") or env["CODEX_HOME"]).expanduser()
+        env["GROK_HOME"] = env["CODEX_HOME"] = str(Path(project_path).absolute() / grok_home)
         grok_voice = os.environ.get("GROK_TTS_VOICE", "af_kore")
         env["GROK_TTS_VOICE"] = grok_voice
         env["CODEX__TTS_VOICE"] = grok_voice
@@ -3956,9 +3958,14 @@ def lookup_runtime_session_id(
             )
         )
     if kind == "grok":
+        saved_env = (entry or {}).get("launch_env") or {}
+        grok_home = (
+            saved_env.get("GROK_HOME") or launch_env.get("GROK_HOME")
+            or saved_env.get("CODEX_HOME") or codex_home
+        )
         result = latest_grok_session_id(
             project_path,
-            codex_home,
+            str(Path(project_path).absolute() / Path(grok_home).expanduser()),
             since_epoch=since_epoch,
             exclude_ids=exclude_ids,
         )
@@ -4102,7 +4109,8 @@ def runtime_session_id_exists(entry: dict, session_id: str) -> bool:
             encoded = quote(str(Path(project_path).resolve()), safe="")
         except OSError:
             encoded = quote(project_path, safe="")
-        session_dir = Path(codex_home) / "sessions" / encoded / runtime_id
+        grok_home = Path(launch_env.get("GROK_HOME") or codex_home).expanduser()
+        session_dir = Path(project_path).absolute() / grok_home / "sessions" / encoded / runtime_id
         if not session_dir.is_dir():
             print(False, file=sys.stderr)
             return False

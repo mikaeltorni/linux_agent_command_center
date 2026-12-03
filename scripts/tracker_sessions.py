@@ -978,9 +978,9 @@ def _boot_continuation(
     elif kind == "grok":
         from session_worktree import grok_recovery_turn_state
 
-        state, end_ns = grok_recovery_turn_state(
-            runtime_id, env.get("GROK_HOME") or env.get("CODEX_HOME") or "", requested_at, boot_at,
-        )
+        grok_home = Path(env.get("GROK_HOME") or env.get("CODEX_HOME") or Path.home() / ".grok").expanduser()
+        home = Path(str(entry.get("project_path") or "")).absolute() / grok_home
+        state, end_ns = grok_recovery_turn_state(runtime_id, str(home), requested_at, boot_at)
         if state == "shutdown" or _native_turn_can_continue(
             state, end_ns, requested_at, boot_at, ended=ended, confirmed=interrupted_by_shutdown,
         ):
