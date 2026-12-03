@@ -825,6 +825,27 @@ def build_restore_command(
     return command
 
 
+def _native_turn_can_continue(
+    state: str, ended_ns: int, requested_ns: int, boot_ns: int, *, ended: bool, confirmed: bool,
+) -> bool:
+    """Check whether a native turn is still open or ended during shutdown.
+
+    Parameters: state - native recovery state; ended_ns - native abort time;
+        requested_ns - saved request time; boot_ns - current boot time;
+        ended - ACC recorded an interruption; confirmed - ACC confirmed shutdown.
+    Returns: whether the native turn is eligible for continuation.
+    """
+    print(f"state={state} ended_ns={ended_ns} requested_ns={requested_ns} boot_ns={boot_ns} "
+          f"ended={ended} confirmed={confirmed}", file=sys.stderr)
+    from agent_workflow_status import previous_shutdown_interrupted
+
+    result = state == "open" and (not ended or confirmed)
+    if state == "interrupted" and 0 < requested_ns <= ended_ns < boot_ns:
+        result = confirmed or previous_shutdown_interrupted(ended_ns, boot_ns)
+    print(result, file=sys.stderr)
+    return result
+
+
 def boot_continuation_prompt(entry: dict[str, Any], runtime_id: str) -> str:
     """Choose whether login can safely submit a new turn in a known conversation.
 
@@ -858,61 +879,67 @@ def boot_continuation_prompt(entry: dict[str, Any], runtime_id: str) -> str:
         return ""
     completion = read_workflow_completion(plan)
     ended = completion.get("requested_at_ns") == requested_at
+    if ended and completion.get("outcome") != "Interrupted":
+        print("", file=sys.stderr)
+        return ""
     interrupted_by_shutdown = (
-        ended and completion.get("outcome") == "Interrupted"
-        and completion["completed_at_ns"] < boot_at
+        ended and completion["completed_at_ns"] < boot_at
         and (completion.get("shutdown_interrupted") is True
              or previous_shutdown_interrupted(completion["completed_at_ns"], boot_at))
     )
+    may_resume_open_turn = not ended or interrupted_by_shutdown
+    env = entry.get("launch_env") or {}
     result = ""
-    if kind == "vibe" and (not ended or completion.get("outcome") == "Interrupted"):
+    if kind == "vibe":
         from session_worktree import vibe_turn_can_continue
 
-        env = entry.get("launch_env") or {}
         if vibe_turn_can_continue(
             runtime_id, request.get("turn_id", ""), env.get("VIBE_HOME") or env.get("CODEX_HOME") or "",
             shutdown_interrupted=interrupted_by_shutdown,
         ):
             result = BOOT_CONTINUATION_PROMPT
-    elif kind == "grok" and (not ended or completion.get("outcome") == "Interrupted"):
+    elif kind == "grok":
         from session_worktree import grok_recovery_turn_state
 
-        env = entry.get("launch_env") or {}
-        native_state = grok_recovery_turn_state(
+        state, end_ns = grok_recovery_turn_state(
             runtime_id, env.get("GROK_HOME") or env.get("CODEX_HOME") or "", requested_at, boot_at,
         )
-        if (native_state == "shutdown" or (native_state == "open" and not ended)
-                or (interrupted_by_shutdown and native_state in {"open", "interrupted"})):
+        if state == "shutdown" or _native_turn_can_continue(
+            state, end_ns, requested_at, boot_at, ended=ended, confirmed=interrupted_by_shutdown,
+        ):
             result = BOOT_CONTINUATION_PROMPT
-    elif kind not in {"vibe", "grok"} and (not ended or interrupted_by_shutdown):
+    elif kind in LAUNCHER_MODEL_KINDS:
+        from agent_status_publisher import codex_thread_has_active_goal
+        from session_worktree import latest_provider_rollout_turn
+
+        native = latest_provider_rollout_turn(runtime_id, str(env.get("CODEX_HOME") or ""))
+        workflow_turn = request.get("turn_id")
+        if native and (not workflow_turn or native[0] == workflow_turn):
+            _, started_at, event, end_ns = native
+            start_ns = int(started_at * 1_000_000_000)
+            state = {"task_started": "open", "turn_aborted": "interrupted"}.get(event, "")
+            if (0 < start_ns < boot_at and not codex_thread_has_active_goal(entry)
+                    and _native_turn_can_continue(
+                        state, end_ns, max(start_ns, requested_at), boot_at,
+                        ended=ended, confirmed=interrupted_by_shutdown,
+                    )):
+                result = BOOT_CONTINUATION_PROMPT
+    elif kind == "opencode":
+        from acc_runtime_history import opencode_recovery_turn_state
+
+        data_home = Path(env.get("XDG_DATA_HOME") or Path.home() / ".local/share").expanduser()
+        state, end_ns = opencode_recovery_turn_state(
+            data_home / "opencode" / "opencode.db", runtime_id, request.get("turn_id", ""), boot_at,
+        )
+        if _native_turn_can_continue(
+            state, end_ns, requested_at, boot_at, ended=ended, confirmed=interrupted_by_shutdown,
+        ):
+            result = BOOT_CONTINUATION_PROMPT
+    elif may_resume_open_turn:
         result = BOOT_CONTINUATION_PROMPT
-        if kind in LAUNCHER_MODEL_KINDS:
-            from agent_status_publisher import codex_thread_has_active_goal
-            from session_worktree import latest_provider_rollout_turn
-
-            provider_home = str((entry.get("launch_env") or {}).get("CODEX_HOME") or "")
-            native = latest_provider_rollout_turn(runtime_id, provider_home)
-            workflow_turn = request.get("turn_id")
-            if (not native or (workflow_turn and native[0] != workflow_turn)
-                    or not 0 < native[1] * 1_000_000_000 < boot_at
-                    or native[2] == "task_complete"
-                    or (native[2] == "turn_aborted" and not interrupted_by_shutdown)
-                    or codex_thread_has_active_goal(entry)):
-                result = ""
-        elif kind == "opencode":
-            from acc_runtime_history import opencode_recovery_turn_state
-
-            env = entry.get("launch_env") or {}
-            data_home = Path(env.get("XDG_DATA_HOME") or Path.home() / ".local/share").expanduser()
-            native_state = opencode_recovery_turn_state(
-                data_home / "opencode" / "opencode.db", runtime_id, request.get("turn_id", ""), boot_at,
-            )
-            if native_state != "open" and not (native_state == "interrupted" and interrupted_by_shutdown):
-                result = ""
-        elif kind == "claude":
+        if kind == "claude":
             from acc_runtime_history import claude_turn_can_continue
 
-            env = entry.get("launch_env") or {}
             if not claude_turn_can_continue(runtime_id, env.get("CLAUDE_CONFIG_DIR") or "", requested_at, boot_at):
                 result = ""
     print(result, file=sys.stderr)
