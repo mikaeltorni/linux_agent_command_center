@@ -514,7 +514,12 @@ isc_activate_components
 source "$SCRIPT_DIR/installer/components.sh"
 
 # Run the standalone installer entry point.
+# Parameters: installer arguments forwarded to the component selector.
+# Returns: zero on success or the failed component selection status.
 main() {
+  printf 'arguments:' >&2
+  printf ' %q' "$@" >&2
+  printf '\n' >&2
   msg "Installing Agent Command Center for $TARGET_USER"
   install_window_selection_indicator_dependency
   preinstall_agent_command_center_runtime
@@ -526,9 +531,12 @@ main() {
   refresh_installed_agent_wrappers
   refresh_installed_agent_tracker_runtime
   if (( component_rc != 0 )); then
+    printf '%s\n' "$component_rc" >&2
     return "$component_rc"
   fi
   msg "Agent Command Center installed. Restart shells or source ~/.config/codex-agent-tracker/env."
+  printf '0\n' >&2
+  return 0
 }
 
 # Listing/help must print only their own output (the master installer parses
