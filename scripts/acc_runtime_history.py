@@ -246,6 +246,58 @@ def claude_spans(path: Path) -> list[Span]:
     return result
 
 
+def claude_turn_can_continue(session_id: str, claude_home: str, requested_ns: int, boot_ns: int) -> bool:
+    """Check the saved Claude conversation for completion or a pending answer.
+
+    Parameters: session_id - native conversation id; claude_home - saved configuration
+        directory; requested_ns - ACC turn receipt time; boot_ns - current boot time.
+    Returns: whether the transcript permits continuing the recorded work.
+    """
+    print(f"session_id={session_id} claude_home={claude_home} requested_ns={requested_ns} "
+          f"boot_ns={boot_ns}", file=sys.stderr)
+    from session_worktree import _claude_session_files
+
+    files = _claude_session_files(session_id, claude_home)
+    if len(files) != 1 or files[0].stem != session_id:
+        print(False, file=sys.stderr)
+        return False
+    pending = set()
+    finished = False
+    final_reply = False
+    try:
+        for row in timed_records(files[0], (b'"assistant"', b'"user"', b'"turn_duration"')):
+            if row.get("sessionId") != session_id or row.get("isSidechain"):
+                continue
+            at = timestamp(row.get("timestamp"))
+            if at is None or at * 1_000_000_000 < requested_ns:
+                continue
+            if at * 1_000_000_000 >= boot_ns or (row.get("subtype") == "turn_duration" and final_reply):
+                finished = True
+                break
+            message = row.get("message") or {}
+            if row.get("type") == "assistant":
+                final_reply = message.get("stop_reason") == "end_turn" and not (
+                    row.get("error") or row.get("isApiErrorMessage")
+                )
+            content = message.get("content")
+            if not isinstance(content, list):
+                continue
+            for block in content:
+                if not isinstance(block, dict):
+                    continue
+                if (block.get("type") == "tool_use" and block.get("name") in {"AskUserQuestion", "ExitPlanMode"}
+                        and isinstance(block.get("id"), str)):
+                    pending.add(block["id"])
+                elif block.get("type") == "tool_result" and not block.get("is_error"):
+                    pending.discard(block.get("tool_use_id"))
+    except (OSError, AttributeError, TypeError, ValueError):
+        print(False, file=sys.stderr)
+        return False
+    result = not finished and not pending
+    print(result, file=sys.stderr)
+    return result
+
+
 def grok_spans(path: Path) -> list[Span]:
     """Recover bounded Grok turns and exclude explicit permission waits.
 

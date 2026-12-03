@@ -771,7 +771,7 @@ def build_restore_command(
     elif continuation_prompt and kind == "vibe":
         command = [arg for arg in command if arg != "-p"]
     elif continuation_prompt and kind == "claude":
-        command = [arg for arg in command if arg not in {"-p", "--print"}]
+        command = [arg for arg in command if arg not in {"-p", "--print", "--fork-session"}]
     elif continuation_prompt and kind == "opencode":
         # OpenCode 1.x full-screen resume drops the startup prompt. Remove
         # renderer opt-outs so the dispatcher can apply its usual mini mode.
@@ -902,6 +902,12 @@ def boot_continuation_prompt(entry: dict[str, Any], runtime_id: str) -> str:
                 data_home / "opencode" / "opencode.db", runtime_id, request.get("turn_id", ""), boot_at,
             )
             if native_state != "open" and not (native_state == "interrupted" and interrupted_by_shutdown):
+                result = ""
+        elif kind == "claude":
+            from acc_runtime_history import claude_turn_can_continue
+
+            env = entry.get("launch_env") or {}
+            if not claude_turn_can_continue(runtime_id, env.get("CLAUDE_CONFIG_DIR") or "", requested_at, boot_at):
                 result = ""
     print(result, file=sys.stderr)
     return result
