@@ -955,17 +955,19 @@ def _vibe_json_records(files: Iterable[Path], *, tail_only: bool) -> Iterable[di
 
 
 def vibe_turn_can_continue(
-    session_id: str, turn_id: str, vibe_home: str, *, shutdown_interrupted: bool = False,
+    session_id: str, turn_id: str, vibe_home: str, *, boot_ns: int, shutdown_interrupted: bool = False,
 ) -> bool:
     """Check whether Vibe needs a new turn to recover from a saved failure.
 
     Parameters: session_id - exact native conversation; turn_id - last ACC turn;
-        vibe_home - Vibe home saved at launch; shutdown_interrupted - system
-        shutdown was observed at the turn's end.
+        vibe_home - Vibe home saved at launch; boot_ns - current boot epoch in
+        nanoseconds; shutdown_interrupted - ACC confirmed shutdown at the turn's end.
     Returns: whether the same native turn ended on a recoverable failure.
     """
-    print(f"session_id={session_id} turn_id={turn_id} vibe_home={vibe_home} "
+    print(f"session_id={session_id} turn_id={turn_id} vibe_home={vibe_home} boot_ns={boot_ns} "
           f"shutdown_interrupted={shutdown_interrupted}", file=sys.stderr)
+    from agent_workflow_status import previous_shutdown_interrupted
+
     if not turn_id or not re.fullmatch(r"[a-fA-F0-9-]{36}", session_id):
         print(False, file=sys.stderr)
         return False
@@ -992,15 +994,26 @@ def vibe_turn_can_continue(
             print(False, file=sys.stderr)
             return False
         reason = turn.get("reason")
+        status = turn.get("status")
         error = turn.get("error") or {}
+        code = error.get("code")
         http_status = (error.get("details") or {}).get("httpStatus")
+        ended_ms = turn.get("completedAt")
+        ended_ns = ended_ms * 1_000_000 if type(ended_ms) is int else 0
+        if ended_ns >= boot_ns:
+            print(False, file=sys.stderr)
+            return False
+        incomplete_stream = status == "failed" and code == "incomplete_stream"
+        if (not shutdown_interrupted and ended_ns > 0
+                and (incomplete_stream or (status == "interrupted" and not reason))):
+            shutdown_interrupted = previous_shutdown_interrupted(ended_ns, boot_ns)
         result = (
-            turn.get("status") == "interrupted" and (bool(reason) or shutdown_interrupted)
+            status == "interrupted" and (bool(reason) or shutdown_interrupted)
             and reason not in {"client interrupt", "approval cancel_turn"}
         ) or (
-            turn.get("status") == "failed" and error.get("code") == "model_stream_failed"
+            status == "failed" and code == "model_stream_failed"
             and type(http_status) is int and (http_status == 408 or 500 <= http_status <= 599)
-        )
+        ) or (incomplete_stream and shutdown_interrupted)
     except (OSError, UnicodeError, ValueError, TypeError, KeyError, AttributeError):
         result = False
     print(result, file=sys.stderr)
