@@ -48,6 +48,7 @@ from agent_activity_age import (
 )
 from agent_note_tags import note_tags_for_entries
 from agent_task_estimation import TaskTimeHistory, attach_task_estimates, task_time_dimensions
+from tracker_sessions import save_observed_reasoning_efforts
 from agent_workflow_status import assigned_workflow_path
 from agent_phase_resolve import (
     PHASE_DONE,
@@ -884,6 +885,7 @@ class AgentStatusEntry:
     ready_completed_at: datetime | None = None
     task_time_estimate: dict[str, Any] | None = None
     reasoning_effort: str = ""
+    live_reasoning_effort: str = ""
     paused_elapsed_seconds: int | None = None
 
     def as_dict(self, *, now: datetime | None = None) -> dict[str, Any]:
@@ -1538,7 +1540,8 @@ def build_agent_status_entries(
         entries.append(
             AgentStatusEntry(
                 key=key,
-                reasoning_effort=live_effort or launch_effort,
+                reasoning_effort=live_effort or str(reg.get("observed_reasoning_effort") or launch_effort),
+                live_reasoning_effort=live_effort,
                 phase=decision.phase,
                 last_activity_at=last_activity,
                 run_token=run_token,
@@ -2409,7 +2412,8 @@ def publish_agent_status_tick(
         harness_rates: Latest background rate rows, avoiding a synchronous scan.
         completion_text: Optional resolver for final-agent speech when the end hook times out.
 
-    Returns: The snapshot document that was written; running-to-zero transitions queue one completion sentence.
+    Returns: The snapshot document that was written. Persists changed live Codex effort
+        and queues a completion sentence on a running-to-zero transition.
     """
     print(f"state={object.__repr__(state)} registry_rows={object.__repr__(registry_rows)} now={now} capture_pane={capture_pane} tmux_has_session={tmux_has_session} state_dir={state_dir} apply_outlines={apply_outlines} outline_sync={outline_sync} activity_state={object.__repr__(activity_state)} work_history={work_history} rate_limit_status={object.__repr__(rate_limit_status)} harness_rates={harness_rates} completion_text={completion_text}")
     base = state_dir or default_state_dir()
@@ -2463,6 +2467,17 @@ def publish_agent_status_tick(
         work_history=history,
         rate_limit_status=quota,
     )
+    previous_efforts = {
+        row.get("tmux_name"): row.get("observed_reasoning_effort") for row in registry_rows
+    }
+    effort_changes = {
+        (registered[entry.tmux_name], entry.tmux_name): entry.live_reasoning_effort
+        for entry in entries
+        if entry.live_reasoning_effort and registered.get(entry.tmux_name)
+        and entry.live_reasoning_effort != previous_efforts.get(entry.tmux_name)
+    }
+    if effort_changes:
+        save_observed_reasoning_efforts(effort_changes, base, reference.timestamp())
     history.flush(now=reference)
     # Drain pending records from older outline helpers. New helpers persist
     # and display clicks independently of the status tick.

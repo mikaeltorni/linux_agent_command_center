@@ -35,7 +35,7 @@ from pathlib import Path
 from typing import Any, Callable, Mapping, Sequence
 
 from acc_logging_utils import get_logger, log_call
-from agent_model_catalog import model_specs
+from agent_model_catalog import CODEX_STATUS_EFFORTS, model_specs
 from acc_workspace_placement import (
     current_window_id,
     current_window_wm_class,
@@ -48,6 +48,7 @@ from acc_workspace_placement import (
 from acc_session_monitors import read_monitor_layout, remember_session_monitors, saved_monitor_target
 from acc_window_icons import ensure_provider_window_icon, window_can_attach_in_place
 from session_worktree import (
+    latest_codex_effort_checkpoint,
     latest_worktree_for_kind,
     linked_worktrees_for_kind,
     linked_worktree_root,
@@ -430,6 +431,7 @@ def _prompt_index_in_launch_command(command: list[str]) -> int:
             "--effort",
             "--thinking",
             "-c",
+            "--config",
             "--id",
             "--permission-mode",
             "--session-id",
@@ -609,6 +611,28 @@ def record_observed_model(
             )
             return dict(updated_entry)
     return None
+
+
+def save_observed_reasoning_efforts(
+    observations: dict[tuple[str, str], str], root: Path, observed_at: float,
+) -> None:
+    """Commit a batch of changed live effort selections to the session registry.
+
+    Parameters: observations - effort labels keyed by registry ID and pane name;
+        root - tracker state directory; observed_at - pane sample epoch.
+    Returns: None.
+    """
+    print(f"observations={observations} root={root} observed_at={observed_at}", file=sys.stderr)
+    with locked_registry(root) as registry:
+        for (session_id, tmux_name), effort in observations.items():
+            entry = registry["sessions"].get(session_id)
+            if (entry and entry.get("tmux_name") == tmux_name
+                    and entry.get("kind") in CODEX_STYLE_RESUME_KINDS
+                    and effort in CODEX_STATUS_EFFORTS
+                    and observed_at >= (entry.get("observed_reasoning_effort_at") or 0)):
+                entry["observed_reasoning_effort"] = effort
+                entry["observed_reasoning_effort_at"] = observed_at
+    print(None, file=sys.stderr)
 
 
 _MODEL_VALUE_FLAGS = frozenset(
@@ -815,6 +839,67 @@ def _confirm_vibe_transfer_retry() -> bool:
 
 
 @log_call(logger)
+def _without_codex_effort_override(prefix: list[str]) -> list[str]:
+    """Parse native config options and keep every option except saved effort.
+
+    Parameters: prefix - executable and static launcher arguments.
+    Returns: argv without split or joined model_reasoning_effort overrides.
+    """
+    print(f"prefix={object.__repr__(prefix)}", file=sys.stderr)
+    result = prefix[:1]
+    args = iter(prefix[1:])
+    for arg in args:
+        flag, joined, setting = arg.partition("=")
+        if flag in {"-c", "--config"}:
+            value = setting if joined else next(args, None)
+            if value is not None:
+                key, equals, _ = value.partition("=")
+                if equals and key.strip() == "model_reasoning_effort":
+                    continue
+                if not joined:
+                    result.extend([arg, value])
+                    continue
+        result.append(arg)
+    print(object.__repr__(result), file=sys.stderr)
+    return result
+
+
+def _restore_codex_effort(prefix: list[str], effort: object) -> list[str]:
+    """Use a recognized observed effort when rebuilding the Codex command.
+
+    Parameters: prefix - executable and static launcher arguments;
+        effort - persisted live status label.
+    Returns: argv with the observed effort override, or the original prefix.
+    """
+    print(f"prefix={object.__repr__(prefix)} effort={effort}", file=sys.stderr)
+    result = prefix
+    if isinstance(effort, str) and effort in CODEX_STATUS_EFFORTS:
+        value = "none" if effort == "default" else effort
+        result = [*_without_codex_effort_override(prefix), "-c", f'model_reasoning_effort="{value}"']
+    print(object.__repr__(result), file=sys.stderr)
+    return result
+
+
+def _restore_reasoning_effort(entry: dict[str, Any], runtime_id: str) -> object:
+    """Resolve the saved selection and any newer exact native checkpoint.
+
+    Parameters: entry - saved registry row; runtime_id - resolved conversation ID.
+    Returns: observed effort label, if available.
+    """
+    print(f"entry={object.__repr__(entry)} runtime_id={runtime_id}", file=sys.stderr)
+    effort = entry.get("observed_reasoning_effort")
+    home = (entry.get("launch_env") or {}).get("CODEX_HOME")
+    if not home and entry.get("kind") == "codex":
+        home = str(Path.home() / ".codex")
+    if home and runtime_id:
+        checkpoint = latest_codex_effort_checkpoint(runtime_id, str(home))
+        observed_at = entry.get("observed_reasoning_effort_at") or 0
+        if checkpoint and checkpoint[0] > observed_at:
+            effort = checkpoint[1]
+    print(effort, file=sys.stderr)
+    return effort
+
+
 def build_restore_command(
     entry: dict[str, Any],
     *,
@@ -873,7 +958,10 @@ def build_restore_command(
     if not prefix:
         print([])
         return []
-    command = list(prefix)
+    command = (
+        _restore_codex_effort(prefix, _restore_reasoning_effort(entry, runtime_id))
+        if kind in CODEX_STYLE_RESUME_KINDS else list(prefix)
+    )
     if continuation_prompt and kind == "grok":
         command = [arg for arg in command if arg not in {"--single", "--single-turn", "-p", "--print"}]
     elif continuation_prompt and kind == "claude":
