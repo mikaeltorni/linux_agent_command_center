@@ -2311,8 +2311,10 @@ native turn before sending a continuation. A completed turn or a cancellation
 outside shutdown keeps the session idle even if ACC missed the end event.
 An eligible interrupted turn gets a short continuation prompt in the saved
 conversation and keeps its existing workflow plan. An abort recorded during
-shutdown remains eligible after reboot. Grok's native shutdown event can also
-confirm the interruption if ACC missed it. Grok turns with a recorded
+shutdown remains eligible after reboot. When the live shutdown marker is
+missing, ACC checks whether the abort occurred between the previous boot's
+logind shutdown start and systemd shutdown target. Grok's native shutdown
+event can also confirm the interruption. Grok turns with a recorded
 completion, a manual cancellation, or an outstanding permission prompt stay
 idle. ACC reopens Vibe with the recorded conversation ID, replacing any
 `--continue` or `--resume` selector from the original launch. Vibe handles
