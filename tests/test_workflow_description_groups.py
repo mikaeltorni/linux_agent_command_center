@@ -91,7 +91,7 @@ def test_unavailable_skipped_and_awaiting_descriptions_preserve_caption(tmp_path
 
 
 def test_whole_description_numbers_preserve_cache_and_multidigit_features(tmp_path, monkeypatch):
-    """Display whole feature numbers while retaining code-step cache identity and caption.
+    """Keep whole feature numbers and cache identity when previewing a long history.
 
     Parameters: tmp_path - isolated workflow/cache; monkeypatch - offline LLM.
     Returns: None.
@@ -110,7 +110,7 @@ def test_whole_description_numbers_preserve_cache_and_multidigit_features(tmp_pa
     rows = reader.read(plan)
     progress = read_workflow_progress(plan)
     expected = [progress.label, '17 · Feature 15', '', 'Completed:',
-                *[f'{index+3} · Feature {index+1}' for index in range(14)]]
+                '14 · Feature 12', '15 · Feature 13', '16 · Feature 14', '… 11 earlier completions']
     spec = WorkflowProgressSpec(progress.tasks, progress.microsteps, code_summaries=rows)
     assert spec.text().splitlines() == expected
     assert progress.label == '17.1 Write tests · 42 out of 45'
@@ -231,4 +231,45 @@ def test_workflow_banner_wraps_long_edit_paths(monkeypatch):
     assert ' '.join(lines[1:]) == f'3 · {description}'
     assert len(lines) > 2
     assert all(len(line) * 8 <= 380 for line in lines)
+    print(None)
+
+
+def test_long_documentation_history_leaves_room_for_pending_actions(tmp_path):
+    """Preview next actions and recent distinct completions in a retained plan.
+
+    Parameters: tmp_path - independent Markdown plan.
+    Returns: None.
+    """
+    print(f'tmp_path={tmp_path}')
+    plan = cycle_plan(tmp_path)
+    source = plan.read_text().split('| 7 | Write documentation |', 1)[0]
+    for index in range(1, 10):
+        source += f'| {2*index+5} | Write documentation | - | - | Document change {index} | complete | checked |\n'
+        source += f'| {2*index+6} | Write documentation | - | - | Commit README | complete | recorded |\n'
+    for index in range(1, 7):
+        source += f'| {index+24} | Write documentation | - | - | Verify next change {index} | pending | |\n'
+    plan.write_text(source)
+    progress = read_workflow_progress(plan)
+    spec = WorkflowProgressSpec(progress.tasks, progress.microsteps)
+    assert spec.text().splitlines() == [
+        '3.2 Write code · 1 out of 6',
+        '', 'Todo:', 'Verify next change 1', 'Verify next change 2', 'Verify next change 3', '… 3 more pending',
+        '', 'Completed:', 'Document change 8', 'Document change 9', 'Commit README ×9', '… 7 earlier completions',
+    ]
+    assert progress.phase_counts('Write documentation') == (18, 24)
+    assert spec.text(details=False) == progress.label
+
+    # A later code completion must be visible even when earlier docs fill the preview.
+    code_row = next(line for line in source.splitlines() if '| integration | 3.2 |' in line)
+    source = source.replace(code_row + '\n', '')
+    source += code_row.replace('| 5 |', '| 31 |', 1).replace('| pending |', '| complete |') + '\n'
+    plan.write_text(source)
+    progress = read_workflow_progress(plan)
+    spec = WorkflowProgressSpec(progress.tasks, progress.microsteps, code_summaries=(
+        {'number': '4.2', 'status': 'complete', 'summary': 'Later integration change'},
+    ))
+    assert spec.text().splitlines()[-4:] == [
+        'Document change 9', 'Commit README ×9', '4 · Later integration change', '… 8 earlier completions',
+    ]
+    assert plan.read_text() == source
     print(None)

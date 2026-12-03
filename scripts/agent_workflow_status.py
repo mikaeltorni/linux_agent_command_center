@@ -22,6 +22,7 @@ WorkflowTask = tuple[str, str]
 PLAN_SIZE_LIMIT = 64_000
 PHASE_NAMES = ('Establish worktree', 'Plan', 'Write code', 'Write documentation')
 STAGE_LABELS = {'3.1': 'Write tests', '3.2': 'Write code', '3.3': 'Commit'}
+SKIPPED_STEP_PREVIEW_LIMIT = 3
 STATUSES = frozenset({'pending', 'in_progress', 'complete', 'skipped'})
 JOURNAL_STOP_MESSAGE_ID = 'd93fb3c9c24d451a97cea615ce59c00b'
 
@@ -109,16 +110,31 @@ class WorkflowProgress:
         """Explain explicit skips and missing completion evidence without inventing work.
 
         Parameters: self - measured plan and observed turn outcome.
-        Returns: named skipped stages and their observation limit, or empty text.
+        Returns: grouped skips and any missing-evidence notice, or empty text.
         """
         print(f'self={object.__repr__(self)}')
+        tasks = dict(self.tasks)
         names = [phase for phase, status in self.tasks if status == 'skipped' and phase not in self.unreported]
         cycles = [s for s in self.microsteps if s.phase == 'Write code' and s.stage in STAGE_LABELS]
         numbers = workflow_feature_numbers(cycles) if cycles else {}
-        names.extend(f"{numbers[s.feature]}.{s.stage[-1]} {STAGE_LABELS[s.stage]}"
-                     if s.stage in STAGE_LABELS else s.action
-                     for s in self.microsteps if s.status == 'skipped'
-                     and dict(self.tasks).get(s.phase) != 'skipped')
+        groups: dict[tuple[str, str], list[WorkflowMicrostep]] = {}
+        for step in self.microsteps:
+            if step.status == 'skipped' and tasks.get(step.phase) != 'skipped':
+                key = (step.stage, '') if step.stage in STAGE_LABELS else ('', step.action)
+                groups.setdefault(key, []).append(step)
+        hidden = 0
+        for index, ((stage, action), steps) in enumerate(groups.items()):
+            if index >= SKIPPED_STEP_PREVIEW_LIMIT:
+                hidden += len(steps)
+                continue
+            label = STAGE_LABELS[stage] if stage else action
+            if len(steps) > 1:
+                label += f' ×{len(steps)}'
+            elif stage:
+                label = f'{numbers[steps[0].feature]}.{stage[-1]} {label}'
+            names.append(label)
+        if hidden:
+            names.append(f'{hidden} more in plan')
         lines = [f"Skipped: {', '.join(names)}"] if names else []
         if self.unreported:
             lines.append(f"Skipped (not reported): {', '.join(self.unreported)} · {self.skip_reason}")

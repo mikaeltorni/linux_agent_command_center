@@ -73,6 +73,7 @@ import sys
 import tempfile
 import textwrap
 import time
+from collections import Counter
 from session_skills import workflow_skill_reads
 from dataclasses import dataclass, replace
 from functools import cached_property
@@ -319,6 +320,7 @@ INDEX_BADGE_GAP_X = 6
 TAGS_GAP_X = 6
 WORKFLOW_PANEL_TOP = 62
 WORKFLOW_TEXT_OFFSET = 14
+WORKFLOW_LIST_PREVIEW_LIMIT = 3
 # Repaint cadence for an unchanged banner: cheap insurance against losing
 # content to an expose (strips select no events) without redrawing at the
 # outline's monitor-refresh poll rate.
@@ -1094,20 +1096,24 @@ class WorkflowProgressSpec:
 
 def workflow_description_lines(progress: WorkflowProgress, code_summaries: tuple[dict, ...],
                                feature_estimates: dict | None = None) -> list[str]:
-    """Group descriptions by the current step and display whole feature numbers.
+    """Show the active feature, next actions and a compact completion history.
 
     Parameters: progress - measured phases and cycle rows; code_summaries - cached code descriptions;
         feature_estimates - current-feature local forecasts, or None.
-    Returns: current feature and explicit docs actions grouped into Todo/Completed sections.
+    Returns: active feature text and bounded Todo/Completed previews with omitted counts.
     """
     print(f'progress={progress} code_summaries={code_summaries} feature_estimates={feature_estimates}')
     rows = [row for row in code_summaries if row.get('summary') and row.get('status') != 'skipped']
-    docs = [s for s in progress.microsteps if s.phase == 'Write documentation']
+    docs = [(index, step) for index, step in enumerate(progress.microsteps, start=1)
+            if step.phase == 'Write documentation']
     if len(docs) < 2 or dict(progress.tasks).get('Write documentation') == 'skipped':
         docs = []
     cycles = [s for s in progress.microsteps if s.phase == 'Write code' and s.stage in STAGE_LABELS]
     current = workflow_current_code_step(cycles) if progress.stage == 'Write code' else None
     numbers = workflow_feature_numbers(cycles)
+    code_order = {f'{numbers[step.feature]}.2': index
+                  for index, step in enumerate(progress.microsteps, start=1)
+                  if step.phase == 'Write code' and step.stage == '3.2'}
     current_number = f'{numbers[current.feature]}.2' if current is not None else ''
     forecast = feature_estimates.get(current.feature) if isinstance(feature_estimates, dict) and current else None
     forecast_label = task_estimate_label({'task_time_estimate': forecast})
@@ -1116,23 +1122,33 @@ def workflow_description_lines(progress: WorkflowProgress, code_summaries: tuple
     for row in rows:
         line = f"{row['number'].partition('.')[0]} · {row['summary']}"
         if row.get('status') == 'complete':
-            completed.append(line)
+            completed.append((code_order.get(row['number'], 0), line))
         elif row['number'] == current_number:
             active.append(f"{numbers[current.feature]} · {row['summary']}{suffix}")
         else:
             todo.append(line)
-    for step in docs:
+    for index, step in docs:
         if step.status == 'complete':
-            completed.append(step.action)
+            completed.append((index, step.action))
         elif step.status == 'pending':
             todo.append(step.action)
-        elif step.status == 'in_progress':
-            active.append(step.action)
     result = [*active]
     if todo:
-        result.extend(['', 'Todo:', *todo])
+        result.extend(['', 'Todo:', *todo[:WORKFLOW_LIST_PREVIEW_LIMIT]])
+        remaining = len(todo) - WORKFLOW_LIST_PREVIEW_LIMIT
+        if remaining > 0:
+            result.append(f'… {remaining} more pending')
     if completed:
-        result.extend(['', 'Completed:', *completed])
+        history = [line for _, line in reversed(sorted(completed, key=lambda entry: entry[0]))]
+        counts = Counter(history)
+        latest = list(dict.fromkeys(history))[:WORKFLOW_LIST_PREVIEW_LIMIT]
+        result.extend(['', 'Completed:'])
+        for line in reversed(latest):
+            count = counts[line]
+            result.append(f'{line} ×{count}' if count > 1 else line)
+        earlier = len(completed) - sum(counts[line] for line in latest)
+        if earlier:
+            result.append(f'… {earlier} earlier completions')
     print(result)
     return result
 
