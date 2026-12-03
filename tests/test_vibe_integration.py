@@ -827,3 +827,74 @@ def test_vibe_workflow_hook_supplies_the_missing_plan_path(tmp_path, reserved):
         )
         assert result.stdout == "", case
     print(None)
+
+
+@pytest.mark.parametrize("opening", ["retry", "cancel", "startup", "resume", "native-picker"])
+def test_open_vibe_transfer_from_session_picker(tmp_path, monkeypatch, opening):
+    """Retry a saved Vibe transfer on request and otherwise preserve resume behavior.
+
+    Parameters: tmp_path - isolated ACC state and project; monkeypatch - desktop
+        and tmux subprocess replacements; opening - picker action or startup mode.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path} monkeypatch={monkeypatch} opening={opening}")
+    import json
+    from test_agent_sessions import load_tracker_module
+    import tracker_sessions
+
+    tracker = load_tracker_module()
+    monkeypatch.setattr(tracker_sessions, "state_dir", lambda: tmp_path)
+    monkeypatch.setattr(tracker_sessions, "tmux_has_session", lambda name: False)
+    monkeypatch.setattr(tracker_sessions, "ensure_gui_session_env", lambda: None)
+    monkeypatch.setattr(tracker_sessions, "gui_overlay_available", lambda: True)
+    monkeypatch.setattr(tracker_sessions, "zenity_error", lambda message: None)
+    monkeypatch.setattr(tracker_sessions, "spawn_detached_title_reassert", lambda *args: None)
+    monkeypatch.setattr(tracker_sessions, "spawn_terminal_with_command", lambda *args, **kwargs: 0)
+    monkeypatch.delenv("PHRASE_AUTOMATION_STARTUP_RESTORE", raising=False)
+    if opening == "startup":
+        monkeypatch.setenv("PHRASE_AUTOMATION_STARTUP_RESTORE", "1")
+    confirmations = []
+    launches = []
+    run = subprocess.run
+    monkeypatch.setattr(tracker_sessions.subprocess, "run", lambda argv, **kwargs: (
+        (confirmations.append(argv) or subprocess.CompletedProcess(argv, int(opening != "retry")))
+        if argv[:2] == ["zenity", "--question"] else run(argv, **kwargs)
+    ))
+    monkeypatch.setattr(tracker_sessions, "create_tmux_agent_session", lambda *args: launches.append(args) or 0)
+
+    prompt = "Continue the transferred task.\n\nChat transcript file: saved-history.md"
+    saved_command = ["/installed/vibe-acc", "--yolo", prompt]
+    launch_env = {"ACC_VIBE_SESSION_ID": "transfer"}
+    if opening != "native-picker":
+        launch_env["ACC_TRANSFER_SOURCE_TMUX"] = "acc-codex-source"
+    tracker_sessions.record_session(
+        kind="vibe", project_path=str(tmp_path), project_name="Project",
+        summary="Transferred task", tmux_name="acc-vibe-transfer", session_id="transfer",
+        launch_command=saved_command, copy_prompt=prompt,
+        launch_env=launch_env,
+        runtime_session_id="native-id" if opening == "resume" else "",
+        root=tmp_path,
+    )
+
+    result = tracker._attach_session_in_new_terminal_with_restore("transfer")
+    assert result == (1 if opening in {"cancel", "startup"} else 0)
+    if opening in {"retry", "resume", "native-picker"}:
+        [(tmux_name, project_path, argv)] = launches
+        assert (tmux_name, project_path) == ("acc-vibe-transfer", str(tmp_path))
+        env_index = argv.index("--env-json") + 1
+        assert json.loads(argv[env_index])["ACC_VIBE_SESSION_ID"] == (
+            "" if opening == "native-picker" else "transfer"
+        )
+        expected = {
+            "retry": saved_command,
+            "resume": [*saved_command[:2], "--resume", "native-id"],
+            "native-picker": [*saved_command[:2], "--resume"],
+        }
+        assert argv[env_index + 1:] == expected[opening]
+    else:
+        assert launches == []
+    assert len(confirmations) == int(opening in {"retry", "cancel"})
+    if confirmations:
+        assert confirmations[0][:2] == ["zenity", "--question"]
+    assert tracker_sessions.get_session("transfer", root=tmp_path)["launch_command"] == saved_command
+    print(None)

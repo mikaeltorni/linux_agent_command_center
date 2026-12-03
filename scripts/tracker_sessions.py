@@ -728,6 +728,61 @@ def _vibe_restore_prefix(command: list[str], *, exact_resume: bool) -> list[str]
     return result
 
 
+def _saved_vibe_transfer_command(entry: dict[str, Any]) -> list[str]:
+    """Identify a saved fresh Vibe transfer that can be retried on request.
+
+    Parameters: entry - Vibe registry row without a resolved conversation.
+    Returns: original interactive transfer argv, or an empty list.
+    """
+    print(f"entry={object.__repr__(entry)}", file=sys.stderr)
+    command = list(entry.get("launch_command") or [])
+    prompt = str(entry.get("copy_prompt") or "")
+    result = []
+    if (
+        not entry.get("runtime_session_id")
+        and not entry.get("vibe_transcript_path")
+        and TRANSFER_SESSION_TAG in (entry.get("session_tags") or ())
+        and (entry.get("launch_env") or {}).get(ACC_TRANSFER_SOURCE_TMUX_ENV)
+        and len(command) >= 2
+        and prompt
+        and command[-1].startswith(prompt)
+        and _vibe_restore_prefix(command, exact_resume=False) == command[:-1]
+    ):
+        result = command
+    print(result, file=sys.stderr)
+    return result
+
+
+def _confirm_vibe_transfer_retry() -> bool:
+    """Get the user's choice before restarting a transfer without a native ID.
+
+    Parameters: none.
+    Returns: whether the user chose to retry the saved launch.
+    """
+    print("parameters=none", file=sys.stderr)
+    message = (
+        "ACC has no Vibe conversation ID for this transfer. "
+        "Retry the saved prompt in its original worktree?"
+    )
+    ensure_gui_session_env()
+    confirmed = False
+    try:
+        if gui_overlay_available():
+            result = subprocess.run(
+                ["zenity", "--question", "--title=ACC Agent Sessions", f"--text={message}",
+                 "--ok-label=Retry transfer", "--cancel-label=Cancel", "--width=420"],
+                check=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            )
+            confirmed = result.returncode == 0
+        elif sys.stdin.isatty():
+            print(f"{message} [y/N] ", end="", flush=True, file=sys.stderr)
+            confirmed = sys.stdin.readline().strip().lower() in {"y", "yes"}
+    except OSError as exc:
+        print(f"Vibe transfer retry confirmation failed: {exc}", file=sys.stderr)
+    print(confirmed, file=sys.stderr)
+    return confirmed
+
+
 @log_call(logger)
 def build_restore_command(
     entry: dict[str, Any],
@@ -3084,7 +3139,7 @@ def restore_session(
     replace_live: bool = False,
     boot_restore: bool = False,
 ) -> bool:
-    """Resume a conversation, optionally inside an existing pane.
+    """Resume a conversation or confirm a manual retry of an unbound Vibe transfer.
 
     Parameters: session_id - ACC registry id; root - optional state directory;
         runtime_session_id - explicit native id; runtime_id_resolver - fallback
@@ -3177,9 +3232,28 @@ def restore_session(
         if validated_stored_id or runtime_id != stored_id:
             boot_at = time.time_ns() - time.clock_gettime_ns(time.CLOCK_BOOTTIME)
             continuation, vibe_turn_to_watch = _boot_continuation(entry, runtime_id, boot_at)
-    if kind == "vibe" and runtime_id:
-        restore_env["ACC_VIBE_SESSION_ID"] = session_id
-    restore_command = build_restore_command(
+    retry_command = []
+    if kind == "vibe" and not runtime_id and not login_recovery and not replace_live:
+        retry_command = _saved_vibe_transfer_command(entry)
+        if retry_command:
+            if not _confirm_vibe_transfer_retry():
+                print(False, file=sys.stderr)
+                return False
+            if tmux_has_session(tmux_name):
+                print(True, file=sys.stderr)
+                return True
+            if get_session(session_id, root=root) != entry:
+                print(f"Vibe transfer changed during retry confirmation id={session_id}", file=sys.stderr)
+                print(False, file=sys.stderr)
+                return False
+    if kind == "vibe":
+        if runtime_id or retry_command:
+            restore_env["ACC_VIBE_SESSION_ID"] = session_id
+        else:
+            # A native picker may open any Vibe conversation. Its selection
+            # cannot establish the identity of this ACC bookmark.
+            restore_env["ACC_VIBE_SESSION_ID"] = ""
+    restore_command = retry_command or build_restore_command(
         entry,
         runtime_session_id=runtime_id,
         resume_path=(
