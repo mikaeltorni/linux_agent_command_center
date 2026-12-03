@@ -2360,11 +2360,12 @@ idle. ACC reopens Vibe interactively with the recorded conversation ID. It
 replaces saved session selectors and removes the original positional prompt,
 `-p` or `--prompt` value, or `--prompt-file` option. It also removes the original
 `--worktree` request so Vibe can reopen the checkout saved with that conversation.
-ACC reads the transcript directory reported by Vibe, including a custom
-session storage location. Older bookmarks without a reported path use the
-default transcript directory under `VIBE_HOME`. Vibe gets the first chance to
-resume an open turn. When Vibe confirms that it resumed the saved turn, ACC
-marks it active under the existing workflow so its completion can be tracked.
+ACC verifies the transcript directory reported by Vibe and uses its saved
+storage location when reopening at login. Managed launches preserve
+`VIBE_SESSION_LOGGING__SAVE_DIR` across tmux. If a bookmark has no reported path,
+ACC checks the saved override or the default directory under `VIBE_HOME`.
+Vibe gets the first chance to resume an open turn. When Vibe confirms that it
+resumed the saved turn, ACC marks it active under the existing workflow so its completion can be tracked.
 ACC can reconnect tracking even when it had already recorded an interruption
 confirmed by the system shutdown.
 If ACC missed the live finish, the exact completed turn in Vibe's saved
