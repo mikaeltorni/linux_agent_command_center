@@ -2326,7 +2326,9 @@ replaces saved session selectors and removes the original positional prompt,
 ACC reads the transcript directory reported by Vibe, including a custom
 session storage location. Older bookmarks without a reported path use the
 default transcript directory under `VIBE_HOME`. Vibe gets the first chance to
-resume an open turn. If Vibe records on reopen that the same turn has no work
+resume an open turn. When Vibe confirms that it resumed the saved turn, ACC
+marks it active under the existing workflow so its completion can be tracked.
+If Vibe records on reopen that the same turn has no work
 left it can resume, ACC waits briefly for an empty composer in the new
 detached pane and submits a continuation there. ACC can also continue work
 after a saved retryable provider failure or runtime interruption. For a truncated
