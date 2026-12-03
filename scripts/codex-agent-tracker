@@ -3355,6 +3355,8 @@ def agent_metadata_env(
         env["NVIDIA_CODEX_TTS_VOICE"] = nvidia_voice
         env["CODEX__TTS_VOICE"] = nvidia_voice
     elif kind == "opencode":
+        data_home = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share").expanduser()
+        env["XDG_DATA_HOME"] = str(Path(project_path).absolute() / data_home)
         opencode_voice = os.environ.get("OPENCODE_TTS_VOICE", "af_heart")
         env["OPENCODE_TTS_VOICE"] = opencode_voice
         env["CODEX__TTS_VOICE"] = opencode_voice
@@ -3827,14 +3829,25 @@ def latest_grok_session_id(
 def latest_opencode_session_id(
     project_path: str,
     *,
+    data_home: str = "",
     since_epoch: float | None = None,
     exclude_ids: set[str] | None = None,
 ) -> str:
-    """Return the newest OpenCode session id for one project directory."""
+    """Return the newest eligible OpenCode conversation in one project.
+
+    Parameters: project_path - original working directory; data_home - saved XDG data directory;
+        since_epoch - earliest launch time;
+        exclude_ids - native IDs already observed or claimed.
+    Returns: native conversation ID or an empty string when lookup fails.
+    """
+    print(f"project_path={project_path} data_home={data_home} since_epoch={since_epoch} exclude_ids={exclude_ids}", file=sys.stderr)
     import sqlite3
 
-    db_path = Path.home() / ".local/share/opencode" / "opencode.db"
+    from acc_runtime_history import opencode_session_database
+
+    db_path = opencode_session_database(data_home)
     if not db_path.is_file():
+        print("", file=sys.stderr)
         return ""
     wanted = ""
     try:
@@ -3856,6 +3869,7 @@ def latest_opencode_session_id(
             ).fetchall()
     except sqlite3.Error as exc:
         append_log(f"opencode session lookup failed project={project_path} error={exc}")
+        print("", file=sys.stderr)
         return ""
     for session_id, created_ms in rows:
         runtime_id = str(session_id or "").strip()
@@ -3863,7 +3877,9 @@ def latest_opencode_session_id(
             continue
         if since_ms is not None and int(created_ms or 0) < since_ms - 2000:
             continue
+        print(runtime_id, file=sys.stderr)
         return runtime_id
+    print("", file=sys.stderr)
     return ""
 
 
@@ -3970,8 +3986,10 @@ def lookup_runtime_session_id(
             exclude_ids=exclude_ids,
         )
     elif kind == "opencode":
+        storage_env = (entry.get("launch_env") or {}) if entry else launch_env
         result = latest_opencode_session_id(
             project_path,
+            data_home=storage_env.get("XDG_DATA_HOME") or "",
             since_epoch=since_epoch,
             exclude_ids=exclude_ids,
         )
@@ -4186,13 +4204,14 @@ def runtime_session_id_exists(entry: dict, session_id: str) -> bool:
     if kind == "opencode":
         import sqlite3
 
+        from acc_runtime_history import opencode_session_database
+
         wanted = ""
         try:
             wanted = str(Path(project_path).resolve())
         except OSError:
             wanted = project_path
-        data_home = Path(launch_env.get("XDG_DATA_HOME") or Path.home() / ".local/share").expanduser()
-        db_path = data_home / "opencode" / "opencode.db"
+        db_path = opencode_session_database(launch_env.get("XDG_DATA_HOME") or "")
         if not db_path.is_file():
             print(False, file=sys.stderr)
             return False
