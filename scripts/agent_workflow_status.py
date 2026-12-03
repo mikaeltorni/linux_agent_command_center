@@ -23,6 +23,7 @@ PLAN_SIZE_LIMIT = 64_000
 PHASE_NAMES = ('Establish worktree', 'Plan', 'Write code', 'Write documentation')
 STAGE_LABELS = {'3.1': 'Write tests', '3.2': 'Write code', '3.3': 'Commit'}
 STATUSES = frozenset({'pending', 'in_progress', 'complete', 'skipped'})
+JOURNAL_STOP_MESSAGE_ID = 'd93fb3c9c24d451a97cea615ce59c00b'
 
 
 @dataclass(frozen=True)
@@ -614,30 +615,55 @@ def system_shutdown_in_progress() -> bool:
     return False
 
 
+def _shutdown_journal_bounds(output: str) -> tuple[int, int]:
+    """Find the most recent shutdown interval in ordered journal records.
+
+    Parameters: output - JSON lines selected for shutdown start, target and journal stop.
+    Returns: logind start and latest confirmed shutdown time in nanoseconds.
+    """
+    print(f'output={output}', file=sys.stderr)
+    shutdown_boot = None
+    started_ns = ended_ns = 0
+    for line in output.splitlines():
+        record = json.loads(line)
+        record_boot = record.get('_BOOT_ID')
+        if not record_boot:
+            continue
+        at_ns = int(record['__REALTIME_TIMESTAMP']) * 1000
+        if record.get('SHUTDOWN'):
+            shutdown_boot = record_boot
+            started_ns, ended_ns = at_ns, 0
+        elif record_boot == shutdown_boot:
+            if record.get('UNIT') == 'shutdown.target' and at_ns >= started_ns:
+                ended_ns = at_ns
+            elif ended_ns and record.get('MESSAGE_ID') == JOURNAL_STOP_MESSAGE_ID:
+                ended_ns = max(ended_ns, at_ns)
+    result = (started_ns, ended_ns)
+    print(result, file=sys.stderr)
+    return result
+
+
 def previous_shutdown_interrupted(completed_ns: int, boot_ns: int) -> bool:
     """Check whether an interrupted turn ended during the prior system shutdown.
 
     Parameters: completed_ns - interruption epoch in nanoseconds; boot_ns - current boot epoch.
-    Returns: whether the previous system journal brackets the interruption.
+    Returns: whether the interruption falls between shutdown start and the last confirmed shutdown event.
     """
     print(f"completed_ns={completed_ns} boot_ns={boot_ns}", file=sys.stderr)
     result = False
     try:
         response = subprocess.run(
             ["journalctl", "--system", "--boot=-1", "--quiet", "--no-pager", "--output=json",
-             "--output-fields=SHUTDOWN,UNIT", "--lines=2", "_SYSTEMD_UNIT=systemd-logind.service",
+             "--output-fields=SHUTDOWN,UNIT,MESSAGE_ID", "--lines=8", "_SYSTEMD_UNIT=systemd-logind.service",
              "_UID=0", "SHUTDOWN=reboot", "SHUTDOWN=poweroff", "SHUTDOWN=halt", "SHUTDOWN=kexec",
-             "+", "_PID=1", "UNIT=shutdown.target", "JOB_TYPE=start", "JOB_RESULT=done"],
+             "+", "_PID=1", "UNIT=shutdown.target", "JOB_TYPE=start", "JOB_RESULT=done",
+             "+", "_UID=0", "_SYSTEMD_UNIT=systemd-journald.service", f"MESSAGE_ID={JOURNAL_STOP_MESSAGE_ID}"],
             stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
             text=True, timeout=1, check=False,
         )
         if response.returncode == 0:
-            start, end = (json.loads(line) for line in response.stdout.splitlines())
-            if (start.get("SHUTDOWN") and end.get("UNIT") == "shutdown.target"
-                    and start.get("_BOOT_ID") and start.get("_BOOT_ID") == end.get("_BOOT_ID")):
-                started_ns = int(start["__REALTIME_TIMESTAMP"]) * 1000
-                ended_ns = int(end["__REALTIME_TIMESTAMP"]) * 1000
-                result = 0 < started_ns <= completed_ns <= ended_ns < boot_ns
+            started_ns, ended_ns = _shutdown_journal_bounds(response.stdout)
+            result = 0 < started_ns <= completed_ns <= ended_ns < boot_ns
     except (OSError, ValueError, TypeError, AttributeError, KeyError, subprocess.TimeoutExpired):
         pass
     print(result, file=sys.stderr)
