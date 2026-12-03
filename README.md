@@ -2909,12 +2909,18 @@ changes per local day and user, so a user who stars and unstars on the same day
 cancels out, while a different remover keeps both visible: `daily.stars` counts
 gainers and `daily.minus_stars` counts removals, with `daily.star_actors`
 naming the `added` and `removed` usernames per day. In the AFK grid a removed
-star shows as a red `-★N` (-REDSTAR) beside the white `★N` gain. Phrase
+star shows as a red `-★N` (-REDSTAR) in the removal date's cell, alongside
+the white `★N` gain when both occur on that day. Phrase
 Automation Notes reads the same ACC document for its activity log and
 -REDSTAR notifications; the notes file's legacy `github_activity` is unioned
 into ACC's source (deduped by event key), so removals that happened before
 ACC's poller started — the GitHub API cannot report those retroactively —
 stay visible as -REDSTAR.
+
+The installer and login refresh update the installed AFK program when its
+service is configured. To apply a checkout update manually, run
+`bash install.sh --refresh-harnesses` and then
+`systemctl --user restart acc-afk-indicator.service` if you use the AFK display.
 
 #### Daily agent time
 
