@@ -2341,6 +2341,8 @@ ACC reads the saved Claude Code transcript before continuing. A recorded turn
 end after a final reply, an unanswered question, or a pending plan approval
 keeps the session idle. Automatic continuation reuses the saved Claude
 conversation ID even when the original launch used `--fork-session`.
+For Claude Code, Grok, and OpenCode, ACC records the continuation when the
+native prompt hook reports that the CLI received it.
 Ordinary manual attachment reopens the session without the login continuation.
 
 Finished tasks keep their unread state across reboot. Once a session's CLI
