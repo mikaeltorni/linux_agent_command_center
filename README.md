@@ -2325,6 +2325,10 @@ turn. A completed reply or an unanswered question or plan confirmation keeps
 the session idle. A recorded abort requires evidence of system shutdown.
 Interactive OpenCode continuations open in mini mode so the saved session
 receives the prompt on OpenCode 1.x.
+Cline 3 discards positional prompts when resuming by ID. ACC waits up to ten
+seconds for an empty chat composer in the newly restored, detached pane before
+sending the continuation. If the composer stays unavailable or a client
+attaches first, the session stays open for manual input.
 Ordinary manual attachment reopens the session without the login continuation.
 
 Finished tasks keep their unread state across reboot. Once a session's CLI
