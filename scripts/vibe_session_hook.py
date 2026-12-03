@@ -231,6 +231,7 @@ def track_resumed_turn(entry: dict, runtime_id: str, transcript: Path) -> None:
         finish_registered_workflow,
         read_workflow_completion,
         read_workflow_request,
+        reopen_vibe_workflow,
         workflow_ended_during_shutdown,
         workflow_request_source,
     )
@@ -256,10 +257,8 @@ def track_resumed_turn(entry: dict, runtime_id: str, transcript: Path) -> None:
     except (OSError, ValueError):
         attempted = False
     completion = read_workflow_completion(plan)
-    if not attempted or (
-        completion.get("requested_at_ns") == requested_at
-        and not workflow_ended_during_shutdown(completion, requested_at, boot_at)
-    ):
+    has_saved_end = completion.get("requested_at_ns") == requested_at
+    if not attempted or (has_saved_end and not workflow_ended_during_shutdown(completion, requested_at, boot_at)):
         print(None, file=sys.stderr)
         return
     state, completed_ns = vibe_turn_recovery_state(
@@ -268,6 +267,9 @@ def track_resumed_turn(entry: dict, runtime_id: str, transcript: Path) -> None:
     if state == "complete" and boot_at <= completed_ns <= time.time_ns():
         finish_registered_workflow(entry, completed_ns / 1_000_000_000, state_dir())
     elif state == "open":
+        if has_saved_end and not reopen_vibe_workflow(entry, requested_at, turn_id, completion, state_dir()):
+            print(None, file=sys.stderr)
+            return
         subprocess.run(
             [str(Path.home() / ".local/bin/codex-agent-tracker"), "turn-start",
              "--token", token, "--turn-id", turn_id],
