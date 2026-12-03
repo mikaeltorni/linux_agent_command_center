@@ -2366,8 +2366,8 @@ storage location when reopening at login. Managed launches preserve
 ACC checks the saved override or the default directory under `VIBE_HOME`.
 Vibe gets the first chance to resume an open turn. When Vibe confirms that it
 resumed the saved turn, ACC marks it active under the existing workflow so its completion can be tracked.
-ACC can reconnect tracking even when it had already recorded an interruption
-confirmed by the system shutdown.
+If the same turn resumes after a confirmed system shutdown, ACC clears its
+old interruption so the original workflow can show the turn as active again.
 If ACC missed the live finish, the exact completed turn in Vibe's saved
 journal can close the workflow during login or native reopen.
 If Vibe ends the same turn during login reopen because there is no work left
