@@ -298,6 +298,37 @@ def claude_turn_can_continue(session_id: str, claude_home: str, requested_ns: in
     return result
 
 
+def cline_local_session_exists(session_id: str, database: Path, sessions: Path) -> bool:
+    """Look up one exact top-level conversation in Cline's local history.
+
+    Parameters: session_id - native conversation id; database - Cline session index;
+        sessions - directory of Cline session manifests.
+    Returns: whether the index or a saved manifest identifies the conversation.
+    """
+    print(f"session_id={session_id} database={database} sessions={sessions}", file=sys.stderr)
+    if not session_id or session_id in {".", ".."} or "/" in session_id or "\\" in session_id:
+        print(False, file=sys.stderr)
+        return False
+    try:
+        with closing(sqlite3.connect(database.as_uri() + "?mode=ro", uri=True, timeout=1)) as db:
+            row = db.execute("SELECT is_subagent FROM sessions WHERE session_id = ?", (session_id,)).fetchone()
+        if row is not None:
+            result = row[0] == 0
+            print(result, file=sys.stderr)
+            return result
+    except (OSError, sqlite3.Error, ValueError):
+        pass
+    result = False
+    try:
+        manifest = json.loads((sessions / session_id / f"{session_id}.json").read_bytes())
+        result = (isinstance(manifest, dict) and manifest.get("session_id") == session_id
+                  and not manifest.get("is_subagent") and not manifest.get("parent_session_id"))
+    except (OSError, ValueError):
+        pass
+    print(result, file=sys.stderr)
+    return result
+
+
 def grok_spans(path: Path) -> list[Span]:
     """Recover bounded Grok turns and exclude explicit permission waits.
 
