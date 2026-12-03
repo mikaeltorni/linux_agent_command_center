@@ -814,11 +814,13 @@ def build_restore_command(
         if runtime_id:
             command.append(runtime_id)
     if continuation_prompt and runtime_id and kind != "codex":
-        if kind == "cline" and not any(arg in {"-i", "--tui"} for arg in command):
-            command.append("-i")
-        if kind == "grok" or (kind == "opencode" and command[1:2] != ["run"]):
-            command.append("--prompt")
-        command.append(continuation_prompt)
+        if kind == "cline":
+            if not any(arg in {"-i", "--tui"} for arg in command):
+                command.append("-i")
+        else:
+            if kind == "grok" or (kind == "opencode" and command[1:2] != ["run"]):
+                command.append("--prompt")
+            command.append(continuation_prompt)
     print(command, file=sys.stderr)
     return command
 
@@ -2924,6 +2926,55 @@ def close_launching_kitty_window() -> bool:
     return True
 
 
+def _submit_cline_boot_prompt(tmux_name: str, prompt: str) -> bool:
+    """Submit a continuation only in the new detached Cline pane's chat composer.
+
+    Parameters: tmux_name - exact restored session name; prompt - continuation text.
+    Returns: whether tmux delivered the input to the pane.
+    """
+    print(f"tmux_name={tmux_name} prompt={prompt}", file=sys.stderr)
+    target = f"={tmux_name}:0.0"
+    deadline = time.monotonic() + 10
+    submitted = False
+    try:
+        while time.monotonic() < deadline:
+            snapshot = subprocess.run(
+                ["tmux", "display-message", "-p", "-t", target,
+                 "#{pane_id} #{pane_pid} #{session_attached}", ";",
+                 "capture-pane", "-p", "-t", target],
+                capture_output=True, text=True, errors="replace", timeout=2, check=False,
+            )
+            metadata, _, screen = snapshot.stdout.partition("\n")
+            pane = re.fullmatch(r"(%[0-9]+) ([0-9]+) 0", metadata)
+            if snapshot.returncode or pane is None:
+                break
+            if {"Ask anything...", "Plan something..."}.intersection(
+                line.strip() for line in screen.splitlines()[-8:]
+            ):
+                pane_id, pane_pid = pane.groups()
+                send = " ; ".join((
+                    shlex.join(["send-keys", "-t", pane_id, "-l", prompt]),
+                    shlex.join(["send-keys", "-t", pane_id, "Enter"]),
+                    shlex.join(["display-message", "-p", "submitted"]),
+                ))
+                guard = (
+                    "#{&&:#{==:#{session_attached},0},"
+                    f"#{{&&:#{{==:#{{pane_pid}},{pane_pid}}},"
+                    "#{&&:#{==:#{pane_dead},0},#{==:#{pane_in_mode},0}}}}"
+                )
+                result = subprocess.run(
+                    ["tmux", "if-shell", "-F", "-t", pane_id, guard, send],
+                    capture_output=True, text=True, timeout=2, check=False,
+                )
+                submitted = result.returncode == 0 and result.stdout.strip() == "submitted"
+                break
+            time.sleep(0.2)
+    except (OSError, subprocess.TimeoutExpired):
+        pass
+    print(submitted, file=sys.stderr)
+    return submitted
+
+
 @log_call(logger)
 def restore_session(
     session_id: str,
@@ -3073,7 +3124,20 @@ def restore_session(
             tmux_name,
             runtime_id or "(latest)",
         )
-        if continuation:
+        if kind == "cline" and continuation:
+            from agent_workflow_status import update_workflow_recovery, workflow_request_source
+
+            # Cline 3 discards positional prompts on --id resume. Deliver the
+            # prompt after its chat composer opens and retain the same workflow.
+            submitted_at = time.time_ns()
+            if _submit_cline_boot_prompt(tmux_name, continuation):
+                plan = workflow_request_source(entry)
+                if plan is not None:
+                    update_workflow_recovery(plan, boot_continuation_ns=submitted_at)
+                logger.info("session boot continuation requested id=%s", session_id)
+            else:
+                logger.warning("Cline boot continuation did not reach a detached chat pane id=%s", session_id)
+        elif continuation:
             logger.info("session boot continuation requested id=%s", session_id)
     print(rc == 0, file=sys.stderr)
     return rc == 0
