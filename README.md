@@ -2335,11 +2335,14 @@ replaces saved session selectors and removes the original positional prompt,
 `--worktree` request so Vibe can reopen the checkout saved with that conversation.
 ACC reads the transcript directory reported by Vibe, including a custom
 session storage location. Older bookmarks without a reported path use the
-default transcript directory under `VIBE_HOME`. Vibe handles recoverable open
-turns natively. ACC sends a continuation when Vibe records a retryable provider
-failure or a runtime interruption. For a truncated stream, a connection failure
-without an HTTP response, or an interruption without a reason, ACC can confirm
-shutdown using Vibe's saved end time and the system journal.
+default transcript directory under `VIBE_HOME`. Vibe gets the first chance to
+resume an open turn. If Vibe records on reopen that the same turn has no work
+left it can resume, ACC waits briefly for an empty composer in the new
+detached pane and submits a continuation there. ACC can also continue work
+after a saved retryable provider failure or runtime interruption. For a truncated
+stream, a connection failure without an HTTP response, or an interruption
+without a reason, ACC can confirm shutdown using Vibe's saved end time and the
+system journal.
 Vibe's ACC hook confirms the native conversation ID before recording the
 continuation and letting the prompt reach the model. A refused resume leaves the
 workflow checkpoint as it was. Completed work and canceled Vibe turns reopen
