@@ -839,7 +839,17 @@ def boot_continuation_prompt(entry: dict[str, Any], runtime_id: str) -> str:
             shutdown_interrupted=interrupted_by_shutdown,
         ):
             result = BOOT_CONTINUATION_PROMPT
-    elif kind != "vibe" and (not ended or interrupted_by_shutdown):
+    elif kind == "grok" and (not ended or completion.get("outcome") == "Interrupted"):
+        from session_worktree import grok_recovery_turn_state
+
+        env = entry.get("launch_env") or {}
+        native_state = grok_recovery_turn_state(
+            runtime_id, env.get("GROK_HOME") or env.get("CODEX_HOME") or "", requested_at, boot_at,
+        )
+        if (native_state == "shutdown" or (native_state == "open" and not ended)
+                or (interrupted_by_shutdown and native_state in {"open", "interrupted"})):
+            result = BOOT_CONTINUATION_PROMPT
+    elif kind not in {"vibe", "grok"} and (not ended or interrupted_by_shutdown):
         result = BOOT_CONTINUATION_PROMPT
         if kind in LAUNCHER_MODEL_KINDS:
             from agent_status_publisher import codex_thread_has_active_goal
