@@ -1151,7 +1151,6 @@ def draw_dashboard(canvas, snapshot):
     ) if group]
     header_background = canvas.create_rectangle(0, 0, width, top, fill="#0a1421", outline="")
     canvas.tag_lower(header_background)
-    canvas.addtag_all("afk-header")
     activity = snapshot.get("daily_activity") or {}
     daily = activity.get("daily") if isinstance(activity, dict) else None
     runtime = daily.get("runtime") if isinstance(daily, dict) else None
@@ -1179,6 +1178,15 @@ def draw_dashboard(canvas, snapshot):
                          and cards_bottom > footer_top and section_tops[1] + card_stride <= footer_top)
     if pin_questions:
         canvas.create_rectangle(0, top, width, section_tops[1], fill="#0a1421", outline="")
+    scroll_top = section_tops[1] if pin_questions else top
+    visible_height = max(1, footer_top - scroll_top)
+    overflow = max(0, cards_bottom - footer_top)
+    # Page by whole card rows so no card is ever sliced at the viewport edges.
+    page_offset = 0
+    if overflow:
+        step = card_stride * max(1, int(visible_height // (2 * card_stride)))
+        pages = math.ceil(overflow / step) + 1
+        page_offset = min(overflow, (int(frame_time // 8) % pages) * step)
     layout = []
     for (label, group), group_top in zip(sections, section_tops):
         for index, card in enumerate(group):
@@ -1186,15 +1194,17 @@ def draw_dashboard(canvas, snapshot):
     for ((workspace, row, wait_seconds), label, index, group_top) in layout:
         asking = label == "AWAITING ANSWERS"
         queued = wait_seconds is not None
-        if index == 0:
-            if pin_questions and not asking and group_top == section_tops[1]:
-                canvas.addtag_all("afk-header")
-            if label:
-                canvas.create_text(margin, group_top, anchor="nw", text=label,
-                                   fill="#ffc456" if asking else "#95a8bd",
-                                   font=("Sans", badge_size, "bold"))
+        scrolled = overflow and not (pin_questions and asking)
+        shift = page_offset if scrolled else 0
+        head_y = group_top - shift
+        y = head_y + (heading_height if label else 0) + (index // columns) * card_stride
+        if scrolled and (y < scroll_top or y + card_height > footer_top):
+            continue
+        if index == 0 and label and (not scrolled or scroll_top <= head_y < footer_top):
+            canvas.create_text(margin, head_y, anchor="nw", text=label,
+                               fill="#ffc456" if asking else "#95a8bd",
+                               font=("Sans", badge_size, "bold"))
         x = margin + (index % columns) * (card_width + gap)
-        y = group_top + (heading_height if label else 0) + (index // columns) * card_stride
         badge = f"W{workspace}" if workspace else "W?"
         badge_color = WORKSPACE_BADGE_COLORS[min(workspace, len(WORKSPACE_BADGE_COLORS)) - 1] if workspace else "#9a9996"
         badge_width = measure_card_text(canvas, badge, badge_size, True)
@@ -1290,18 +1300,6 @@ def draw_dashboard(canvas, snapshot):
             is_goal = context.get("kind") == "goal"
             context_text = clip_card_text(compact_context_images(context["text"]), max(20, int((card_width - 40 * scale) / (7 * scale))))
             canvas.create_text(x + 20 * scale, y + 121 * scale, anchor="nw", text=fit_card_text(canvas, context_text, card_width - 40 * scale, int(10 * scale)), fill="#c59af4" if is_goal else "#a9bac8", font=("Sans", int(10 * scale)), width=card_width - 40 * scale)
-    scroll_top = section_tops[1] if pin_questions else top
-    visible_height = max(1, footer_top - scroll_top)
-    overflow = max(0, cards_bottom - footer_top)
-    if overflow:
-        canvas.addtag_all("afk-cards")
-        canvas.dtag("afk-header", "afk-cards")
-        # Overlap consecutive views so a card split across an edge is later visible whole.
-        step = max(1, visible_height / 2)
-        pages = math.ceil(overflow / step) + 1
-        offset = min(overflow, (int(frame_time // 8) % pages) * step)
-        canvas.move("afk-cards", 0, -offset)
-        canvas.tag_raise("afk-header")
     canvas.create_rectangle(0, footer_top, width, height, fill="#0a1421", outline="")
     draw_daily_activity(canvas, activity, footer_top, width, scale)
     canvas.configure(scrollregion=(0, 0, width, height))

@@ -2102,22 +2102,61 @@ def test_crowded_afk_cards_cycle_behind_pinned_activity(monkeypatch):
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     monkeypatch.setattr(module, "provider_icon", lambda *args: None)
-    rows = [{"phase": "RUNNING", "workspace": i + 1} for i in range(40)]
-    offsets = []
+    rows = [{"phase": "RUNNING", "workspace": i + 1, "title": f"Task {i}"} for i in range(40)]
+    pages = []
     for tick in (0, 8, 16):
         monkeypatch.setattr(module.time, "monotonic", lambda: tick)
         canvas = MagicMock()
         canvas.winfo_width.return_value = 1600
         canvas.winfo_height.return_value = 900
         module.draw_dashboard(canvas, {"entries": rows})
-        offsets.append(canvas.move.call_args.args[2])
-        canvas.dtag.assert_called_once_with("afk-header", "afk-cards")
         heading = next(call for call in canvas.create_text.call_args_list if call.kwargs.get("text") == "STARS GAINED  /  STARS LOST  /  COMMITS  /  TOKENS")
         assert heading.args[1] == 670
-        raised = next(i for i, call in enumerate(canvas.mock_calls) if call[0] == "tag_raise")
-        footer = next(i for i, call in enumerate(canvas.mock_calls) if call[0] == "create_text" and call.kwargs.get("text") == "STARS GAINED  /  STARS LOST  /  COMMITS  /  TOKENS")
-        assert raised < footer
-    assert offsets[0] == 0 and offsets[2] < offsets[1] < offsets[0]
+        header = next(call for call in canvas.create_rectangle.call_args_list if call.args[:2] == (0, 0) and call.kwargs.get("fill") == "#0a1421")
+        header_bottom = header.args[3]
+        cards = [call for call in canvas.create_rectangle.call_args_list if call.kwargs.get("fill") == "#142235"]
+        assert cards, "expected cards to be drawn"
+        for call in cards:
+            assert call.args[1] >= header_bottom - 1 and call.args[3] <= 670, call.args
+        titles = {str(call.kwargs.get("text", "")) for call in canvas.create_text.call_args_list if str(call.kwargs.get("text", "")).startswith("Task ")}
+        pages.append(titles)
+    assert pages[0] and pages[0] != pages[2], pages
+    print(None)
+
+
+def test_afk_overflowing_cards_are_never_sliced_at_viewport_edges(monkeypatch):
+    """Draw only whole cards inside the viewport while crowded cards page.
+
+    Parameters: monkeypatch - isolated desktop probes and clock.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch}")
+    import importlib.util
+    from unittest.mock import MagicMock
+    spec = importlib.util.spec_from_file_location("afk_no_slice", SCRIPT)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    monkeypatch.setattr(module, "provider_icon", lambda *args: None)
+    rows = [{"phase": "RUNNING", "workspace": i + 1, "title": f"Task {i}"} for i in range(40)]
+    pages = []
+    for tick in (0, 8, 16, 24):
+        monkeypatch.setattr(module.time, "monotonic", lambda: tick)
+        canvas = MagicMock()
+        canvas.winfo_width.return_value = 1600
+        canvas.winfo_height.return_value = 900
+        module.draw_dashboard(canvas, {"entries": rows})
+        footer = next(call for call in canvas.create_text.call_args_list if call.kwargs.get("text", "").startswith("STARS GAINED"))
+        footer_top = footer.args[1]
+        header = next(call for call in canvas.create_rectangle.call_args_list if call.args[:2] == (0, 0) and call.kwargs.get("fill") == "#0a1421")
+        header_bottom = header.args[3]
+        cards = [call for call in canvas.create_rectangle.call_args_list if call.kwargs.get("fill") == "#142235"]
+        assert cards, "expected cards to be drawn"
+        for call in cards:
+            assert call.args[1] >= header_bottom - 1, (tick, call.args, header_bottom)
+            assert call.args[3] <= footer_top, (tick, call.args, footer_top)
+        titles = {str(call.kwargs.get("text", "")) for call in canvas.create_text.call_args_list if str(call.kwargs.get("text", "")).startswith("Task ")}
+        pages.append(titles)
+    assert pages[0] and len(set(map(frozenset, pages))) > 1, "expected the visible cards to cycle between pages"
     print(None)
 
 
