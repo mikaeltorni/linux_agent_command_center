@@ -1,6 +1,18 @@
 #!/usr/bin/env bash
 # Install the optional AFK indicator as a graphical-session user service.
 
+# Install the AFK program in the target user's bin directory.
+# Parameters: none; uses TARGET_HOME and SCRIPT_DIR.
+# Returns: the program installation status.
+install_afk_indicator_program() {
+  printf 'parameters=none\n' >&2
+  local status=0
+  run_as_target install -D -m 0755 "$SCRIPT_DIR/scripts/acc_afk_indicator.py" \
+    "$TARGET_HOME/.local/bin/acc-afk-indicator" || status=$?
+  printf '%s\n' "$status" >&2
+  return "$status"
+}
+
 # configure_afk_indicator — install and enable the indicator.
 # Parameters: none; uses TARGET_HOME and SCRIPT_DIR.
 # Returns: 0 on success, 1 on installation failure.
@@ -35,9 +47,8 @@ configure_afk_indicator() {
       msg 'AFK media-key detection on X11 requires xinput and xmodmap'
     fi
   fi
-  run_as_target mkdir -p "$bin_dir" "$unit_dir" || { printf '1\n' >&2; return 1; }
-  run_as_target cp "$SCRIPT_DIR/scripts/acc_afk_indicator.py" "$bin_dir/acc-afk-indicator" || { printf '1\n' >&2; return 1; }
-  run_as_target chmod +x "$bin_dir/acc-afk-indicator" || { printf '1\n' >&2; return 1; }
+  run_as_target mkdir -p "$unit_dir" || { printf '1\n' >&2; return 1; }
+  install_afk_indicator_program || { printf '1\n' >&2; return 1; }
   local icon_dir="$TARGET_HOME/.local/share/acc-afk-icons"
   run_as_target mkdir -p "$icon_dir" || { printf '1\n' >&2; return 1; }
   run_as_target cp "$SCRIPT_DIR"/assets/afk-icons/*.png "$icon_dir/" || { printf '1\n' >&2; return 1; }
@@ -78,6 +89,29 @@ detect_afk_indicator() {
   fi
   printf '1\n' >&2
   return 1
+}
+
+# Refresh a stale AFK program without reconfiguring its service.
+# Parameters: none; uses TARGET_HOME, SCRIPT_DIR and ACC_SKIP_SERVICE_START.
+# Returns: zero if current, absent, or refreshed; otherwise the failure status.
+refresh_installed_afk_indicator() {
+  printf 'parameters=none\n' >&2
+  local program="$TARGET_HOME/.local/bin/acc-afk-indicator"
+  if ! detect_afk_indicator ||
+      { [[ -x "$program" ]] && cmp -s "$SCRIPT_DIR/scripts/acc_afk_indicator.py" "$program"; }; then
+    printf '0\n' >&2
+    return 0
+  fi
+
+  local status=0
+  install_afk_indicator_program || status=$?
+  # Login refresh runs before the tracker, which the AFK service waits for.
+  if [[ "$status" == "0" && "${ACC_SKIP_SERVICE_START:-0}" != "1" ]]; then
+    msg "Applying AFK display update with systemctl --user try-restart acc-afk-indicator.service"
+    run_as_target systemctl --user try-restart acc-afk-indicator.service || status=$?
+  fi
+  printf '%s\n' "$status" >&2
+  return "$status"
 }
 
 # uninstall_afk_indicator — remove the optional service and program.

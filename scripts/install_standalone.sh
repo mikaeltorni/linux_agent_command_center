@@ -258,6 +258,7 @@ refresh_harnesses_from_source() {
   preinstall_agent_command_center_runtime
   refresh_installed_agent_wrappers
   refresh_installed_agent_tracker_runtime
+  refresh_installed_afk_indicator
 
   # Session browsing is a generated helper too. Refresh it only when the
   # feature is already installed, so boot never resurrects an opted-out
@@ -515,7 +516,7 @@ source "$SCRIPT_DIR/installer/components.sh"
 
 # Run the standalone installer entry point.
 # Parameters: installer arguments forwarded to the component selector.
-# Returns: zero on success or the failed component selection status.
+# Returns: zero on success or a failed component selection or AFK refresh status.
 main() {
   printf 'arguments:' >&2
   printf ' %q' "$@" >&2
@@ -526,13 +527,18 @@ main() {
   # Backward-compatible environment opt-in; the optional component uses the
   # same owner and keeps automatic invocations noninteractive.
   install_tts_announcements
-  local component_rc=0
+  local component_rc=0 afk_rc=0
   component_main "$@" || component_rc=$?
   refresh_installed_agent_wrappers
   refresh_installed_agent_tracker_runtime
+  refresh_installed_afk_indicator || afk_rc=$?
   if (( component_rc != 0 )); then
     printf '%s\n' "$component_rc" >&2
     return "$component_rc"
+  fi
+  if (( afk_rc != 0 )); then
+    printf '%s\n' "$afk_rc" >&2
+    return "$afk_rc"
   fi
   msg "Agent Command Center installed. Restart shells or source ~/.config/codex-agent-tracker/env."
   printf '0\n' >&2
