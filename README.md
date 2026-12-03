@@ -2354,9 +2354,10 @@ Shutdown evidence applies to the recorded interruption time. If the same workflo
 is interrupted again after a replay, ACC checks the new end independently.
 For Local, OpenRouter, NVIDIA, API, Grok, and OpenCode, ACC can also use the
 matching native turn's abort time if it missed the end event. Grok's native
-shutdown event can confirm the interruption on its own. Grok turns with a recorded
-completion, a manual cancellation, or an outstanding permission prompt stay
-idle. ACC reopens Vibe interactively with the recorded conversation ID. It
+shutdown event can confirm the interruption on its own. ACC saves the
+effective `GROK_HOME` at launch and checks the same store after reboot.
+Grok turns with a recorded completion, a manual cancellation, or an
+outstanding permission prompt stay idle. ACC reopens Vibe interactively with the recorded conversation ID. It
 replaces saved session selectors and removes the original positional prompt,
 `-p` or `--prompt` value, or `--prompt-file` option. It also removes the original
 `--worktree` request so Vibe can reopen the checkout saved with that conversation.
