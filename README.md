@@ -2377,7 +2377,9 @@ Cline 3 discards positional prompts when resuming by ID. ACC waits up to ten
 seconds for an empty chat composer in the newly restored, detached pane before
 sending the continuation. If the composer stays unavailable or a client
 attaches first, the session stays open for manual input.
-ACC reads the saved Claude Code transcript before continuing. A recorded turn
+ACC records the effective Claude Code configuration directory at launch.
+At login, it uses that directory to verify and reopen the saved conversation,
+including launches with a custom `CLAUDE_CONFIG_DIR`. A recorded turn
 end after a final reply, an unanswered question, or a pending plan approval
 keeps the session idle. Automatic continuation reuses the saved Claude
 conversation ID even when the original launch used `--fork-session`.
