@@ -29,6 +29,7 @@ import re
 import shutil
 import sqlite3
 import subprocess
+import sys
 import threading
 import time
 from contextlib import closing, contextmanager
@@ -2393,6 +2394,7 @@ def publish_agent_status_tick(
     rate_limit_status: dict[str, Any] | None = None,
     harness_rates: list[dict[str, object]] | None = None,
     completion_text: Callable[[dict[str, Any]], str] | None = None,
+    persist_effort: bool = True,
 ) -> dict[str, Any]:
     """Derive, publish, and optionally outline agent lifecycle status.
 
@@ -2411,11 +2413,13 @@ def publish_agent_status_tick(
             the same status file as the terminal's rate-limit banner.
         harness_rates: Latest background rate rows, avoiding a synchronous scan.
         completion_text: Optional resolver for final-agent speech when the end hook times out.
+        persist_effort: Persist effort in a standalone tick. The continuous publisher
+            delegates this to its independent effort poller.
 
     Returns: The snapshot document that was written. Persists changed live Codex effort
         and queues a completion sentence on a running-to-zero transition.
     """
-    print(f"state={object.__repr__(state)} registry_rows={object.__repr__(registry_rows)} now={now} capture_pane={capture_pane} tmux_has_session={tmux_has_session} state_dir={state_dir} apply_outlines={apply_outlines} outline_sync={outline_sync} activity_state={object.__repr__(activity_state)} work_history={work_history} rate_limit_status={object.__repr__(rate_limit_status)} harness_rates={harness_rates} completion_text={completion_text}")
+    print(f"state={object.__repr__(state)} registry_rows={object.__repr__(registry_rows)} now={now} capture_pane={capture_pane} tmux_has_session={tmux_has_session} state_dir={state_dir} apply_outlines={apply_outlines} outline_sync={outline_sync} activity_state={object.__repr__(activity_state)} work_history={work_history} rate_limit_status={object.__repr__(rate_limit_status)} harness_rates={harness_rates} completion_text={completion_text} persist_effort={persist_effort}")
     base = state_dir or default_state_dir()
     reference = now or datetime.now(timezone.utc)
     if reference.tzinfo is None:
@@ -2467,17 +2471,18 @@ def publish_agent_status_tick(
         work_history=history,
         rate_limit_status=quota,
     )
-    previous_efforts = {
-        row.get("tmux_name"): row.get("observed_reasoning_effort") for row in registry_rows
-    }
-    effort_changes = {
-        (registered[entry.tmux_name], entry.tmux_name): entry.live_reasoning_effort
-        for entry in entries
-        if entry.live_reasoning_effort and registered.get(entry.tmux_name)
-        and entry.live_reasoning_effort != previous_efforts.get(entry.tmux_name)
-    }
-    if effort_changes:
-        save_observed_reasoning_efforts(effort_changes, base, reference.timestamp())
+    if persist_effort:
+        previous_efforts = {
+            row.get("tmux_name"): row.get("observed_reasoning_effort") for row in registry_rows
+        }
+        effort_changes = {
+            (registered[entry.tmux_name], entry.tmux_name): entry.live_reasoning_effort
+            for entry in entries
+            if entry.live_reasoning_effort and registered.get(entry.tmux_name)
+            and entry.live_reasoning_effort != previous_efforts.get(entry.tmux_name)
+        }
+        if effort_changes:
+            save_observed_reasoning_efforts(effort_changes, base, reference.timestamp())
     history.flush(now=reference)
     # Drain pending records from older outline helpers. New helpers persist
     # and display clicks independently of the status tick.
@@ -2599,13 +2604,36 @@ def _refresh_harness_rates(stop: threading.Event, rate_state: dict[str, Any]) ->
     print(None)
 
 
+def _poll_live_reasoning_efforts(registry: list[dict[str, Any]], root: Path, observed_at: float) -> None:
+    """Capture only the visible Codex-family panes and save changed selections.
+
+    Parameters: registry - current rows; root - tracker state directory;
+        observed_at - epoch when this round of pane capture started.
+    Returns: None.
+    """
+    print(f"registry={object.__repr__(registry)} root={root} observed_at={observed_at}")
+    rows_by_name = {
+        row["tmux_name"]: row for row in registry
+        if row.get("kind") in CODEX_TRANSCRIPT_KINDS and row.get("tmux_name") and row.get("id")
+    }
+    changes = {}
+    for name in list_live_acc_tmux_names(list(rows_by_name.values())):
+        row = rows_by_name[name]
+        effort = codex_footer_reasoning_effort(capture_pane_tail(name, line_count=0) or "")
+        if effort and effort != row.get("observed_reasoning_effort"):
+            changes[(row["id"], name)] = effort
+    if changes:
+        save_observed_reasoning_efforts(changes, root, observed_at)
+    print(None)
+
+
 @contextmanager
 def background_status_publisher(
     read_state: Callable[[], dict[str, Any]],
     read_registry: Callable[[], list[dict[str, Any]]],
     completion_text: Callable[[dict[str, Any]], str] | None = None,
 ):
-    """Publish input/status changes every 200 ms independently of slow scans.
+    """Publish lifecycle status and sample live effort on independent workers.
 
     Parameters: read_state - read an atomically saved tracker snapshot without acquiring
             the scanner's long-held write lock. The worker never saves it.
@@ -2642,6 +2670,25 @@ def background_status_publisher(
             stop.wait(0.05)
         print(None)
 
+    def observe_efforts() -> None:
+        """Save Codex effort every two seconds independently of dashboard work.
+
+        Parameters: none.
+        Returns: None.
+        """
+        print("parameters=none")
+        print("ACC reasoning effort polling started (2-second interval)", file=sys.stderr)
+        root = default_state_dir()
+        while not stop.is_set():
+            started = time.monotonic()
+            observed_at = time.time()
+            try:
+                _poll_live_reasoning_efforts(read_registry(), root, observed_at)
+            except (OSError, TypeError, ValueError) as exc:
+                print(f"ACC reasoning effort poll failed: {exc}", file=sys.stderr)
+            stop.wait(max(0.02, 2.0 - (time.monotonic() - started)))
+        print(None)
+
     def run() -> None:
         """Keep lifecycle polling independent of slow optional collectors.
 
@@ -2658,6 +2705,7 @@ def background_status_publisher(
                 snapshot = publish_agent_status_tick(
                     read_state(), read_registry(), now=reference,
                     harness_rates=rate_state["rows"], completion_text=completion_text,
+                    persist_effort=False,
                 )
                 active_counts: dict[str, int] = {}
                 for entry in snapshot["entries"]:
@@ -2692,6 +2740,8 @@ def background_status_publisher(
     worker = threading.Thread(target=run, name="acc-status-publisher", daemon=True)
     starts_worker = threading.Thread(target=observe_starts, name="acc-workflow-starts", daemon=True)
     starts_worker.start()
+    effort_worker = threading.Thread(target=observe_efforts, name="acc-reasoning-effort", daemon=True)
+    effort_worker.start()
     worker.start()
     try:
         yield worker
@@ -2699,6 +2749,7 @@ def background_status_publisher(
         stop.set()
         worker.join(timeout=2.0)
         starts_worker.join(timeout=0.2)
+        effort_worker.join(timeout=0.2)
         calibration.join(timeout=0.2)
         rates_worker.join(timeout=0.2)
     print(None)

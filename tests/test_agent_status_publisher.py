@@ -3487,6 +3487,64 @@ def test_background_status_publisher_keeps_polling_while_monitor_is_busy(monkeyp
 
 
 
+def test_effort_poll_saves_changes_while_dashboard_tick_is_blocked(tmp_path, monkeypatch):
+    """Persist consecutive pane selections on schedule while publication waits.
+
+    Parameters: tmp_path - isolated tracker state; monkeypatch - runtime overrides.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path} monkeypatch={monkeypatch}")
+    import threading
+    import time
+    import tracker_sessions
+
+    name = "acc-codex-effort-poll"
+    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    tracker_sessions.record_session(
+        kind="codex", project_path=str(tmp_path), project_name="repo", summary="Effort poll",
+        tmux_name=name, session_id="poll", launch_command=["codex"], root=tmp_path,
+    )
+    entered = threading.Event()
+    release = threading.Event()
+    hotkey_selection = ["medium"]
+
+    def blocked_tick(state, rows, **options):
+        """Hold dashboard publication until the two independent polls finish.
+
+        Parameters: state - tracker state; rows - registry; options - tick parameters.
+        Returns: an empty dashboard snapshot.
+        """
+        print(f"state={state} rows={rows} options={options}")
+        entered.set()
+        release.wait(8.0)
+        result = {"entries": []}
+        print(result)
+        return result
+
+    monkeypatch.setattr(publisher, "publish_agent_status_tick", blocked_tick)
+    monkeypatch.setattr(publisher, "list_live_acc_tmux_names", lambda rows: [name])
+    monkeypatch.setattr(
+        publisher, "capture_pane_tail",
+        lambda *_args, **_kwargs: f"› Ask Codex to do anything\n\n  GPT-6.2-Sol {hotkey_selection[0]}\n",
+    )
+    with publisher.background_status_publisher(lambda: {"agents": {}}, tracker_sessions.list_sessions):
+        try:
+            assert entered.wait(1.0), "the dashboard did not start"
+            for effort in ("medium", "high"):
+                hotkey_selection[0] = effort
+                deadline = time.monotonic() + 3.5
+                while time.monotonic() < deadline:
+                    current = tracker_sessions.list_sessions(root=tmp_path)[0]
+                    if current.get("observed_reasoning_effort") == effort:
+                        break
+                    time.sleep(0.05)
+                else:
+                    pytest.fail(f"{effort} was not saved while the dashboard was blocked")
+        finally:
+            release.set()
+    print(None)
+
+
 def test_draft_latency_through_isolated_tmux_and_publisher(monkeypatch, tmp_path):
     """Real pane keystrokes reach snapshots and outline dispatch within a second.
 
