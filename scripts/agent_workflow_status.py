@@ -614,6 +614,36 @@ def system_shutdown_in_progress() -> bool:
     return False
 
 
+def previous_shutdown_interrupted(completed_ns: int, boot_ns: int) -> bool:
+    """Check whether an interrupted turn ended during the prior system shutdown.
+
+    Parameters: completed_ns - interruption epoch in nanoseconds; boot_ns - current boot epoch.
+    Returns: whether the previous system journal brackets the interruption.
+    """
+    print(f"completed_ns={completed_ns} boot_ns={boot_ns}", file=sys.stderr)
+    result = False
+    try:
+        response = subprocess.run(
+            ["journalctl", "--system", "--boot=-1", "--quiet", "--no-pager", "--output=json",
+             "--output-fields=SHUTDOWN,UNIT", "--lines=2", "_SYSTEMD_UNIT=systemd-logind.service",
+             "_UID=0", "SHUTDOWN=reboot", "SHUTDOWN=poweroff", "SHUTDOWN=halt", "SHUTDOWN=kexec",
+             "+", "_PID=1", "UNIT=shutdown.target", "JOB_TYPE=start", "JOB_RESULT=done"],
+            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+            text=True, timeout=1, check=False,
+        )
+        if response.returncode == 0:
+            start, end = (json.loads(line) for line in response.stdout.splitlines())
+            if (start.get("SHUTDOWN") and end.get("UNIT") == "shutdown.target"
+                    and start.get("_BOOT_ID") and start.get("_BOOT_ID") == end.get("_BOOT_ID")):
+                started_ns = int(start["__REALTIME_TIMESTAMP"]) * 1000
+                ended_ns = int(end["__REALTIME_TIMESTAMP"]) * 1000
+                result = 0 < started_ns <= completed_ns <= ended_ns < boot_ns
+    except (OSError, ValueError, TypeError, AttributeError, KeyError, subprocess.TimeoutExpired):
+        pass
+    print(result, file=sys.stderr)
+    return result
+
+
 def finish_registered_workflow(
     row: dict, completed_at: float, state_dir: Path, outcome: str = 'Complete', *, live_end: bool = False,
 ) -> bool:

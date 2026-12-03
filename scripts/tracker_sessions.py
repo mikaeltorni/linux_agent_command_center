@@ -832,7 +832,12 @@ def boot_continuation_prompt(entry: dict[str, Any], runtime_id: str) -> str:
     Returns: the continuation prompt, or an empty string for a regular reopen.
     """
     print(f"entry={object.__repr__(entry)} runtime_id={runtime_id}", file=sys.stderr)
-    from agent_workflow_status import read_workflow_completion, read_workflow_request, workflow_request_source
+    from agent_workflow_status import (
+        previous_shutdown_interrupted,
+        read_workflow_completion,
+        read_workflow_request,
+        workflow_request_source,
+    )
 
     kind = entry.get("kind")
     if (kind not in SESSION_KINDS or kind == "codex" or not runtime_id
@@ -855,8 +860,9 @@ def boot_continuation_prompt(entry: dict[str, Any], runtime_id: str) -> str:
     ended = completion.get("requested_at_ns") == requested_at
     interrupted_by_shutdown = (
         ended and completion.get("outcome") == "Interrupted"
-        and completion.get("shutdown_interrupted") is True
         and completion["completed_at_ns"] < boot_at
+        and (completion.get("shutdown_interrupted") is True
+             or previous_shutdown_interrupted(completion["completed_at_ns"], boot_at))
     )
     result = ""
     if kind == "vibe" and (not ended or completion.get("outcome") == "Interrupted"):
