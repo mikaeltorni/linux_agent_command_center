@@ -9413,7 +9413,8 @@ def cmd_turn_start(args) -> int:
             bind_opencode_runtime_session(
                 os.environ.get("ACC_OPENCODE_SESSION_ID", ""), preview.get("feature_key", ""), native_id,
             )
-    preview_reset = reset_prompt_workflow(preview, turn_id, prompt, submitted_at)
+    native_vibe_resume = preview.get("kind") == "vibe" and bool(turn_id) and not prompt
+    preview_reset = not native_vibe_resume and reset_prompt_workflow(preview, turn_id, prompt, submitted_at)
     with locked_state() as state:
         agent = state.get("agents", {}).get(token)
         if not agent:
@@ -9440,7 +9441,8 @@ def cmd_turn_start(args) -> int:
             return 0
         if prompt:
             maybe_mark_phrase_automation_note_done(agent, prompt, log=append_log)
-        reset_prompt_workflow(agent, turn_id, prompt, submitted_at)
+        if not native_vibe_resume:
+            reset_prompt_workflow(agent, turn_id, prompt, submitted_at)
         agent["active_turn"] = True
         agent["active_started_at"] = now()
         agent["active_turn_id"] = turn_id
@@ -9453,7 +9455,8 @@ def cmd_turn_start(args) -> int:
             f"turn start {agent.get('kind')} {agent.get('label')} "
             f"source=hook turn_id={turn_id or '-'}"
         )
-        announce_prompt_start_async(agent)
+        if not native_vibe_resume:
+            announce_prompt_start_async(agent)
         claim_all_agents_finished(hook_running_snapshot(state, state_dir=STATE_DIR), state_dir=STATE_DIR)
     print(0)
     return 0

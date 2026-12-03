@@ -8,6 +8,7 @@ import subprocess
 from pathlib import Path
 import sys
 import tempfile
+import time
 import tomllib
 
 from tracker_sessions import (
@@ -217,6 +218,49 @@ def failed_turn_id(payload: dict) -> str:
     return result
 
 
+def track_resumed_turn(entry: dict, runtime_id: str, transcript: Path) -> None:
+    """Reconnect ACC tracking to an exact turn Vibe carried across reboot.
+
+    Parameters: entry - saved ACC session; runtime_id - conversation reported by Vibe;
+        transcript - the native conversation directory.
+    Returns: None after forwarding or ignoring the native resume.
+    """
+    print(f"entry={object.__repr__(entry)} runtime_id={runtime_id} transcript={transcript}", file=sys.stderr)
+    from agent_workflow_status import read_workflow_completion, read_workflow_request, workflow_request_source
+    from session_worktree import vibe_turn_recovery_state
+
+    token = os.environ.get("CODEX_AGENT_RUN_ID", "").strip()
+    plan = workflow_request_source(entry)
+    if not token or plan is None or entry.get("runtime_session_id") != runtime_id:
+        print(None, file=sys.stderr)
+        return
+    request = read_workflow_request(plan)
+    turn_id = request.get("turn_id")
+    requested_at = request.get("requested_at_ns", 0)
+    boot_at = time.time_ns() - time.clock_gettime_ns(time.CLOCK_BOOTTIME)
+    if not turn_id or not 0 < requested_at < boot_at:
+        print(None, file=sys.stderr)
+        return
+    try:
+        receipt = transcript / "recovery-attempts.json"
+        attempt = json.loads(receipt.read_bytes())
+        attempted = (receipt.stat().st_mtime_ns >= boot_at and isinstance(attempt, dict)
+                     and attempt.get("turnId") == turn_id)
+    except (OSError, ValueError):
+        attempted = False
+    completion = read_workflow_completion(plan)
+    if (attempted and completion.get("requested_at_ns") != requested_at
+            and vibe_turn_recovery_state(runtime_id, turn_id, "", boot_ns=boot_at,
+                                         transcript_path=str(transcript)) == "open"):
+        subprocess.run(
+            [str(Path.home() / ".local/bin/codex-agent-tracker"), "turn-start",
+             "--token", token, "--turn-id", turn_id],
+            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL, check=False, timeout=10,
+        )
+    print(None, file=sys.stderr)
+
+
 def capture(payload: dict) -> None:
     """Forward root-agent turn events or record the native session and its transcript directory.
 
@@ -264,6 +308,8 @@ def capture(payload: dict) -> None:
         path = Path(transcript) if isinstance(transcript, str) else None
         if path is not None and path.is_absolute() and path.name == runtime_id:
             bind_vibe_runtime_session(entry, runtime_id, path)
+            if payload.get("source") == "resume":
+                track_resumed_turn(entry, runtime_id, path)
         else:
             persist_runtime_session_id_for_entry(entry, runtime_id)
     print(None, file=sys.stderr)
