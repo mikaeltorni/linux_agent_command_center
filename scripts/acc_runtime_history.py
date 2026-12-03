@@ -276,7 +276,7 @@ def claude_turn_can_continue(session_id: str, claude_home: str, requested_ns: in
                 break
             message = row.get("message") or {}
             if row.get("type") == "assistant":
-                final_reply = message.get("stop_reason") == "end_turn" and not (
+                final_reply = message.get("stop_reason") in {"end_turn", "stop_sequence"} and not (
                     row.get("error") or row.get("isApiErrorMessage")
                 )
             content = message.get("content")
@@ -293,7 +293,7 @@ def claude_turn_can_continue(session_id: str, claude_home: str, requested_ns: in
     except (OSError, AttributeError, TypeError, ValueError):
         print(False, file=sys.stderr)
         return False
-    result = not finished and not pending
+    result = not finished and not final_reply and not pending
     print(result, file=sys.stderr)
     return result
 
