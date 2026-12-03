@@ -670,6 +670,26 @@ def previous_shutdown_interrupted(completed_ns: int, boot_ns: int) -> bool:
     return result
 
 
+def workflow_ended_during_shutdown(completion: dict, requested_ns: int, boot_ns: int) -> bool:
+    """Check shutdown evidence for the current workflow request's saved interruption.
+
+    Parameters: completion - saved end checkpoint; requested_ns - owning request epoch;
+        boot_ns - current boot epoch, with all times in nanoseconds.
+    Returns: whether the matching request ended during shutdown before this boot.
+    """
+    print(f"completion={completion} requested_ns={requested_ns} boot_ns={boot_ns}", file=sys.stderr)
+    ended_ns = completion.get("completed_at_ns", 0)
+    result = (
+        completion.get("requested_at_ns") == requested_ns
+        and completion.get("outcome") == "Interrupted"
+        and 0 < requested_ns <= ended_ns < boot_ns
+        and (completion.get("shutdown_interrupted") is True
+             or previous_shutdown_interrupted(ended_ns, boot_ns))
+    )
+    print(result, file=sys.stderr)
+    return result
+
+
 def finish_registered_workflow(
     row: dict, completed_at: float, state_dir: Path, outcome: str = 'Complete', *, live_end: bool = False,
 ) -> bool:

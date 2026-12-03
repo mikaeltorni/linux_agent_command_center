@@ -231,6 +231,7 @@ def track_resumed_turn(entry: dict, runtime_id: str, transcript: Path) -> None:
         finish_registered_workflow,
         read_workflow_completion,
         read_workflow_request,
+        workflow_ended_during_shutdown,
         workflow_request_source,
     )
     from session_worktree import vibe_turn_recovery_state
@@ -255,7 +256,10 @@ def track_resumed_turn(entry: dict, runtime_id: str, transcript: Path) -> None:
     except (OSError, ValueError):
         attempted = False
     completion = read_workflow_completion(plan)
-    if not attempted or completion.get("requested_at_ns") == requested_at:
+    if not attempted or (
+        completion.get("requested_at_ns") == requested_at
+        and not workflow_ended_during_shutdown(completion, requested_at, boot_at)
+    ):
         print(None, file=sys.stderr)
         return
     state, completed_ns = vibe_turn_recovery_state(
