@@ -54,11 +54,12 @@ def _session_files(session_id: str, codex_home: str) -> list[Path]:
         return []
 
 
-def latest_provider_rollout_turn(session_id: str, codex_home: str) -> tuple[str, float, str] | None:
+def latest_provider_rollout_turn(session_id: str, codex_home: str) -> tuple[str, float, str, int] | None:
     """Read the latest native turn boundary for a registered provider rollout.
 
     Parameters: session_id - exact conversation ID; codex_home - saved provider home.
-    Returns: native turn ID, start epoch and final lifecycle event, or None without a unique rollout.
+    Returns: turn ID, start epoch in seconds, final event and end epoch in nanoseconds
+        (zero while open), or None without a unique rollout.
     """
     print(f"session_id={session_id} codex_home={codex_home}", file=sys.stderr)
     from agent_workflow_status import parse_native_workflow_event
@@ -99,9 +100,9 @@ def latest_provider_rollout_turn(session_id: str, codex_home: str) -> tuple[str,
                     continue
                 selector, turn_id, timestamp, _continued = event
                 if selector == "task_started":
-                    result = (turn_id, timestamp, selector)
+                    result = (turn_id, timestamp, selector, 0)
                 elif result and result[0] == turn_id:
-                    result = (turn_id, result[1], selector)
+                    result = (turn_id, result[1], selector, int(timestamp * 1_000_000_000))
     except (OSError, ValueError, AttributeError):
         result = None
     print(result, file=sys.stderr)
@@ -612,26 +613,27 @@ def _grok_sessions_root(grok_home: str = "") -> Path:
     return home / "sessions"
 
 
-def grok_recovery_turn_state(session_id: str, grok_home: str, requested_ns: int, boot_ns: int) -> str:
+def grok_recovery_turn_state(session_id: str, grok_home: str, requested_ns: int, boot_ns: int) -> tuple[str, int]:
     """Read the latest pre-boot turn of the exact Grok conversation.
 
     Parameters: session_id - native conversation id; grok_home - saved runtime home;
         requested_ns - ACC turn receipt time; boot_ns - current boot time.
-    Returns: open, shutdown, interrupted, or an empty string when ineligible.
+    Returns: open, shutdown, interrupted or empty state, plus the end epoch in
+        nanoseconds when interrupted and zero otherwise.
     """
     print(f"session_id={session_id} grok_home={grok_home} requested_ns={requested_ns} "
           f"boot_ns={boot_ns}", file=sys.stderr)
     from acc_runtime_history import timed_records, timestamp
 
+    result = ("", 0)
     if not re.fullmatch(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", session_id):
-        print("", file=sys.stderr)
-        return ""
-    result = ""
+        print(result, file=sys.stderr)
+        return result
     try:
         files = list(_grok_sessions_root(grok_home).glob(f"*/{session_id}/events.jsonl"))
         if len(files) != 1:
-            print("", file=sys.stderr)
-            return ""
+            print(result, file=sys.stderr)
+            return result
         markers = (b'"turn_started"', b'"turn_ended"', b'"phase_changed"')
         started = None
         ended = {}
@@ -648,11 +650,11 @@ def grok_recovery_turn_state(session_id: str, grok_home: str, requested_ns: int,
                 elif event == "turn_ended":
                     ended = record
     except OSError:
-        print("", file=sys.stderr)
-        return ""
+        print(result, file=sys.stderr)
+        return result
     if started is not None and started * 1_000_000_000 < boot_ns and not waiting:
         if not ended:
-            result = "open"
+            result = ("open", 0)
         else:
             ended_at = timestamp(ended.get("ts"))
             cancellation = ended.get("cancellation_context")
@@ -660,9 +662,9 @@ def grok_recovery_turn_state(session_id: str, grok_home: str, requested_ns: int,
                     and requested_ns <= ended_at * 1_000_000_000 < boot_ns):
                 if (ended.get("outcome") == "cancelled" and isinstance(cancellation, dict)
                         and cancellation.get("trigger") == "shutdown"):
-                    result = "shutdown"
+                    result = ("shutdown", 0)
                 elif ended.get("outcome") == "interrupted":
-                    result = "interrupted"
+                    result = ("interrupted", int(ended_at * 1_000_000_000))
     print(result, file=sys.stderr)
     return result
 

@@ -422,17 +422,19 @@ def opencode_spans(path: Path) -> list[Span]:
     return result
 
 
-def opencode_recovery_turn_state(path: Path, session_id: str, turn_id: str, boot_ns: int) -> str:
+def opencode_recovery_turn_state(path: Path, session_id: str, turn_id: str, boot_ns: int) -> tuple[str, int]:
     """Read the state of the latest saved OpenCode prompt for boot recovery.
 
     Parameters: path - native SQLite database; session_id - exact session id;
         turn_id - ACC's saved user message id; boot_ns - current boot time.
-    Returns: open, interrupted, or an empty string when ineligible.
+    Returns: open, interrupted or empty state, plus the end epoch in nanoseconds
+        when interrupted and zero otherwise.
     """
     print(f"path={path} session_id={session_id} turn_id={turn_id} boot_ns={boot_ns}", file=sys.stderr)
+    result = ("", 0)
     if not turn_id:
-        print("", file=sys.stderr)
-        return ""
+        print(result, file=sys.stderr)
+        return result
     try:
         with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True, timeout=1)) as db:
             db.execute("BEGIN")
@@ -442,8 +444,8 @@ def opencode_recovery_turn_state(path: Path, session_id: str, turn_id: str, boot
                 ORDER BY time_created DESC, id DESC LIMIT 1
             """, (session_id,)).fetchone()
             if not user or user[0] != turn_id or not 0 < user[1] * 1_000_000 < boot_ns:
-                print("", file=sys.stderr)
-                return ""
+                print(result, file=sys.stderr)
+                return result
             last_reply = db.execute("""
                 SELECT id, time_created, json_extract(data, '$.finish'),
                        json_extract(data, '$.time.completed'), json_extract(data, '$.error.name')
@@ -452,8 +454,9 @@ def opencode_recovery_turn_state(path: Path, session_id: str, turn_id: str, boot
                 ORDER BY time_created DESC, id DESC LIMIT 1
             """, (session_id, turn_id)).fetchone()
             if last_reply is None:
-                print("open", file=sys.stderr)
-                return "open"
+                result = ("open", 0)
+                print(result, file=sys.stderr)
+                return result
             message_id, created, finish, completed, error = last_reply
             tools = db.execute("""
                 SELECT json_extract(data, '$.tool'), json_extract(data, '$.state.status'),
@@ -462,8 +465,8 @@ def opencode_recovery_turn_state(path: Path, session_id: str, turn_id: str, boot
                 FROM part WHERE session_id = ? AND message_id = ? AND json_extract(data, '$.type') = 'tool'
             """, (session_id, message_id)).fetchall()
     except (OSError, sqlite3.Error, TypeError, ValueError):
-        print("", file=sys.stderr)
-        return ""
+        print(result, file=sys.stderr)
+        return result
     waiting_for_input = any(
         tool in {"question", "plan_exit"} and (status in {"pending", "running"} or bool(interrupted))
         for tool, status, _, interrupted in tools
@@ -472,14 +475,13 @@ def opencode_recovery_turn_state(path: Path, session_id: str, turn_id: str, boot
         not provider_executed and not (status == "error" and interrupted)
         for _, status, provider_executed, interrupted in tools
     )
-    result = ""
     if not waiting_for_input and type(created) is int and 0 < created * 1_000_000 < boot_ns:
         if (error == "MessageAbortedError" and type(completed) is int
                 and created <= completed and completed * 1_000_000 < boot_ns):
-            result = "interrupted"
+            result = ("interrupted", completed * 1_000_000)
         elif (not error and finish != "error"
                 and (not completed or not finish or finish in ("tool-calls", "unknown") or has_tool_calls)):
-            result = "open"
+            result = ("open", 0)
     print(result, file=sys.stderr)
     return result
 
