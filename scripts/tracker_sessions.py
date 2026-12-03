@@ -964,9 +964,9 @@ def _boot_continuation(
     print(f"entry={object.__repr__(entry)} runtime_id={runtime_id} boot_at={boot_at} state_root={state_root}", file=sys.stderr)
     from agent_workflow_status import (
         finish_registered_workflow,
-        previous_shutdown_interrupted,
         read_workflow_completion,
         read_workflow_request,
+        workflow_ended_during_shutdown,
         workflow_request_source,
     )
 
@@ -991,11 +991,7 @@ def _boot_continuation(
     if ended and completion.get("outcome") != "Interrupted":
         print(("", ""), file=sys.stderr)
         return "", ""
-    interrupted_by_shutdown = (
-        ended and completion["completed_at_ns"] < boot_at
-        and (completion.get("shutdown_interrupted") is True
-             or previous_shutdown_interrupted(completion["completed_at_ns"], boot_at))
-    )
+    interrupted_by_shutdown = workflow_ended_during_shutdown(completion, requested_at, boot_at)
     may_resume_open_turn = not ended or interrupted_by_shutdown
     env = entry.get("launch_env") or {}
     result = ""
