@@ -52,7 +52,8 @@ from agent_model_catalog import (
     resolve_effort,
     resolve_model_flag,
     resolve_model_effort_flag,
-    spoken_model_name,
+    model_metadata_label,
+    pronounce_decimal_points,
     supported_efforts,
 )
 from tracker_project_context import (
@@ -736,6 +737,28 @@ def agent_tts_state_environment() -> dict[str, str]:
     return result
 
 
+def speech_engine_args(args: list[str]) -> list[str]:
+    """Format the spoken text in an engine invocation.
+
+    Parameters: args - engine subcommand and arguments.
+    Returns: engine arguments with numeric dots spelled out in model names or voice text.
+    """
+    print(f"args={args}", file=sys.stderr)
+    speech_option = {"announce": "--model-name", "voice": "--text"}.get(args[0]) if args else None
+    result = list(args)
+    if speech_option:
+        index = 1
+        while index < len(args) - 1:
+            if args[index] == "--no-play":
+                index += 1
+                continue
+            if args[index] == speech_option:
+                result[index + 1] = pronounce_decimal_points(args[index + 1])
+            index += 2
+    print(result, file=sys.stderr)
+    return result
+
+
 def run_agent_tts(
     args: list[str],
     *,
@@ -760,7 +783,7 @@ def run_agent_tts(
     streams = {} if inherit_output else {"stdout": subprocess.DEVNULL, "stderr": subprocess.DEVNULL}
     try:
         result = subprocess.run(
-            [agent_tts_bin(), *args], check=False,
+            [agent_tts_bin(), *speech_engine_args(args)], check=False,
             env={
                 **os.environ,
                 **agent_tts_state_environment(),
@@ -815,7 +838,7 @@ def spawn_agent_tts(args: list[str], *, terminal_pid: int | None = None,
         )
     try:
         subprocess.Popen(
-            [agent_tts_bin(), *args],
+            [agent_tts_bin(), *speech_engine_args(args)],
             stdin=subprocess.DEVNULL,
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
@@ -1604,7 +1627,7 @@ def cmd_raw_launch(args) -> int:
         selected_model = resolve_codex_default_model(None, env)
         if selected_model:
             command[1:1] = ["-m", selected_model]
-            env["CODEX_AGENT_MODEL_NAME"] = spoken_model_name(kind, selected_model)
+            env["CODEX_AGENT_MODEL_NAME"] = model_metadata_label(kind, selected_model)
     # This is inherited by the native wrapper after session-exec and also makes
     # the direct no-tmux fallback safe: it must execute its runtime, not invoke
     # raw-launch again.
@@ -3252,7 +3275,7 @@ def agent_metadata_env(
         "CODEX_AGENT_DISPLAY": AGENT_TYPES[kind]["display"],
         "CODEX_AGENT_COMPLETION_MESSAGE": completion_message,
         "CODEX_AGENT_FEATURE_KEY": launch_feature_key(),
-        "CODEX_AGENT_MODEL_NAME": spoken_model_name(kind, default_model_for_kind(kind)),
+        "CODEX_AGENT_MODEL_NAME": model_metadata_label(kind, default_model_for_kind(kind)),
         "CODEX_HOME": AGENT_TYPES[kind].get("codex_home", str(Path.home() / ".codex")),
     }
     if os.environ.get(RATE_LIMIT_PROBE_ENV, "").strip().lower() in TRUTHY:
@@ -7065,7 +7088,7 @@ def launch_agent(
     if completion_message.strip():
         env["CODEX_AGENT_COMPLETION_MESSAGE"] = completion_message
     if selected_model:
-        env["CODEX_AGENT_MODEL_NAME"] = spoken_model_name(kind, selected_model)
+        env["CODEX_AGENT_MODEL_NAME"] = model_metadata_label(kind, selected_model)
     executable = AGENT_TYPES[kind]["command"]
     runtime_args = AGENT_TYPES[kind].get("args", [])
     if rate_limit_probe:
@@ -8301,7 +8324,7 @@ def _launch_opencode_from_args(args, *, resume: bool = False) -> int:
         env["CODEX_AGENT_COMPLETION_MESSAGE"] = completion_message_for_project(project_name)
     model = getattr(args, "model", None) or None
     if model:
-        env["CODEX_AGENT_MODEL_NAME"] = spoken_model_name("opencode", model)
+        env["CODEX_AGENT_MODEL_NAME"] = model_metadata_label("opencode", model)
     variant_override = getattr(args, "opencode_variant", None)
     effective_variant = (
         default_opencode_variant()
@@ -9231,7 +9254,7 @@ def wait_for_qwen_slot_and_exec(item_id: str) -> int:
                 env["CODEX_AGENT_QUEUE_ID"] = item["id"]
                 if item.get("lmstudio_model"):
                     env["CODEX_AGENT_LMSTUDIO_MODEL"] = item["lmstudio_model"]
-                    env["CODEX_AGENT_MODEL_NAME"] = spoken_model_name("qwen", item["lmstudio_model"])
+                    env["CODEX_AGENT_MODEL_NAME"] = model_metadata_label("qwen", item["lmstudio_model"])
                 for field, env_name in (
                     (
                         "phrase_automation_note_id",

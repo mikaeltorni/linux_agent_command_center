@@ -47,6 +47,7 @@ from acc_token_usage import (
     build_published_harness_rates,
     format_compact_tokens,
 )
+from agent_model_catalog import display_model
 from agent_activity_age import format_run_timer, task_estimate_label
 from agent_run_start import parse_iso_instant
 from agent_workflow_status import WorkflowProgress, read_workflow_progress, read_workflow_request_time, workflow_interaction
@@ -684,7 +685,7 @@ def _agent_row(
         "worktrees": linked_roots,
         "worktree_count": len(linked_roots),
         "branch": git_branch(worktree),
-        "model": str(env.get("CODEX_AGENT_MODEL_NAME") or "").strip(),
+        "model": display_model(kind, env.get("CODEX_AGENT_MODEL_NAME")),
         "instance": str(env.get("CODEX_AGENT_INSTANCE") or "").strip(),
         "codex_instance": codex_instance,
         "tmux_name": tmux_name,
