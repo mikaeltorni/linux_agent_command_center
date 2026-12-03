@@ -231,6 +231,32 @@ def local_timestamp(value):
     return result
 
 
+def reset_timestamp(value, now):
+    """Format a reset instant at the precision its remaining distance warrants.
+
+    Parameters: value - epoch seconds from the rate-limit snapshot; now - current epoch seconds.
+    Returns: clock time when under a day away, weekday and clock time within a week, weekday with date and clock time beyond a week, or None when unavailable.
+    """
+    print(f"value={value} now={now}")
+    epoch = finite_number(value)
+    reference = finite_number(now)
+    result = None
+    if epoch is not None and reference is not None:
+        try:
+            moment = datetime.fromtimestamp(epoch).astimezone()
+            remaining = epoch - reference
+            if remaining < 86400:
+                result = moment.strftime("%H:%M")
+            elif remaining <= 7 * 86400:
+                result = moment.strftime("%a %H:%M")
+            else:
+                result = moment.strftime("%a %d %b %H:%M")
+        except (OverflowError, OSError, ValueError):
+            pass
+    print(result)
+    return result
+
+
 def format_usage_duration(duration):
     """Format a usage panel duration at the precision appropriate to its length.
 
@@ -369,7 +395,7 @@ def codex_limit_lines(status, instance_count, active_instances):
             if not isinstance(window, dict):
                 continue
             used = finite_number(window.get("used_percent"))
-            reset = local_timestamp(window.get("resets_at"))
+            reset = reset_timestamp(window.get("resets_at"), now)
             if used is not None or reset is not None:
                 label = str(window.get("label") or "limit")
                 is_weekly = label.strip().casefold() in {"week", "weekly", "7d", "7-day"}
@@ -410,7 +436,7 @@ def vibe_limit_line(status, now, active=False):
             if not isinstance(window, dict):
                 continue
             used = finite_number(window.get("used_percent"))
-            reset = local_timestamp(window.get("resets_at"))
+            reset = reset_timestamp(window.get("resets_at"), now)
             if used is not None or reset is not None:
                 label = str(window.get("label") or "month")
                 remaining_percent = max(0, min(100, round(100 - used))) if used is not None else None
