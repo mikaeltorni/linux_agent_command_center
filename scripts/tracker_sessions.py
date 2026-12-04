@@ -2490,6 +2490,26 @@ def _tmux_clients_for_session(tmux_name: str) -> list[tuple[int, str]]:
     return result
 
 
+def transfer_receiver_console_open(source_tmux: str) -> bool:
+    """Check whether a receiver linked to this source still has a console attached.
+
+    Parameters: source_tmux - exact tmux name of the transfer source.
+    Returns: whether one of its receivers has an attached tmux client.
+    """
+    print(f"source_tmux={source_tmux}", file=sys.stderr)
+    if not source_tmux:
+        print(False, file=sys.stderr)
+        return False
+    names = {
+        str(row.get("tmux_name") or "")
+        for row in list_sessions()
+        if (row.get("launch_env") or {}).get(ACC_TRANSFER_SOURCE_TMUX_ENV) == source_tmux
+    }
+    attached = bool(names and names.intersection(_tmux_client_sessions()))
+    print(attached, file=sys.stderr)
+    return attached
+
+
 def _environ_from_pid(pid: int) -> dict[str, str]:
     """Read ``/proc/<pid>/environ`` as a string map (best effort)."""
     try:
