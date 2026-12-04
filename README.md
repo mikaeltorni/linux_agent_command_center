@@ -3003,11 +3003,13 @@ as the status bar. Each card also shows an estimated remaining time when ACC has
 enough data; otherwise it says it is estimating. When available, a short active
 goal or latest human prompt appears below the session details; goal text is
 purple and prompt text is gray, without a separate label. AFK cards replace
-Codex image references and Vibe `@`-mentioned image files with numbered markers
-such as `🖼 1`. Native Vibe attachments appear at the start of the context as
-`🖼 1` or `🖼 1,2` for two images. The marker also appears for an image-only
-prompt. The status-bar hover and workspace menu show session context for
-running sessions. At the top, the heading shows a music-note
+Codex image references — `image file:` paths (Codex goals), `<image …>…</image>`
+tags (Codex/Vibe attachments), and `[Image #N]` placeholders (Codex prompts) —
+and Vibe `@`-mentioned image files with numbered markers such as `🖼 1`;
+adjacent images share a marker. Native Vibe attachments appear at the start of
+the context as `🖼 1` or `🖼 1,2` for two images. The marker also appears for
+an image-only prompt. The status-bar hover and workspace menu show session
+context for running sessions. At the top, the heading shows a music-note
 icon and the Spotify artist and track when its MPRIS player reports playback. If artist
 metadata is unavailable, it shows the track alone. When playback is idle it
 shows “No song playing” without the icon. At the
