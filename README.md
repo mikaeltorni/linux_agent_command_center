@@ -3148,6 +3148,24 @@ acc help afk-time
 acc help env          # includes registered environment commands
 ```
 
+The same component also installs a custom hotkey that opens the agent status
+window on demand: `acc-afk-status` runs `acc-afk-indicator --show`, which
+opens the dashboard immediately and keeps it open until you click outside of
+its box. Agent cards in the window are clickable — clicking one focuses that
+agent's terminal, exactly like clicking its box on the taskbar. The default
+binding is the letter key physically closest to the left Super key that no
+existing `<Super>` combo uses (`<Super>d` on a typical setup, scanned live
+from `gsettings` at install time). Configure it during setup with the
+`ACC_AFK_STATUS_HOTKEY` environment variable (GTK form `<Super>t` or friendly
+`super+t`); the resolved binding is stored as `afk_status_hotkey` in the
+tracker settings and reused by later installs:
+
+```bash
+ACC_AFK_STATUS_HOTKEY='<Super>t' bash install.sh --select afk_indicator
+bash install.sh --select afk_indicator   # scans and binds the closest free letter
+acc-afk-status                           # open the status window manually now
+```
+
 The `at` executable is an ACC shortcut and can shadow the system job-scheduling
 command of the same name; invoke that command by its full path if needed. Other
 setting shortcuts include `sp` (speech speed), `vol` (speech volume), `sil`
