@@ -83,6 +83,20 @@ def test_sessions_help_explains_saved_vibe_transfer_retry():
     print(None)
 
 
+def test_focused_transfer_help_describes_desktop_selection():
+    """Expose the focused transfer menu and how to confirm or cancel it.
+
+    Parameters: none.
+    Returns: None.
+    """
+    print("parameters=none")
+    for topic in (None, "transfer-window"):
+        assert "Enter opens its console, Esc cancels" in _reference(topic)
+    detail = _reference("transfer-window")
+    assert 'acc transfer-window --title "AI - Project - Current task"' in detail
+    print(None)
+
+
 def _reference(topic: str | None = None) -> str:
     """Render the full reference against the live dispatcher parser."""
     return acc_help.render_reference(

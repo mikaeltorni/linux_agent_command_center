@@ -148,6 +148,7 @@ from tracker_sessions import (
     list_sessions,
     notify_message,
     persist_runtime_session_id_for_entry,
+    pick_focused_transfer_destination,
     prune_greeting_harness_sessions,
     prune_sessions,
     record_observed_model,
@@ -2002,10 +2003,10 @@ def cmd_transfer_menu(args) -> int:
 
 
 def _show_focused_transfer(source: dict) -> int:
-    """Keep the focused transfer picker single-instance until its window exits.
+    """Keep one focused transfer active through selection and receiver launch.
 
     Parameters: source - resolved registry record for the focused terminal.
-    Returns: terminal status, or zero when a picker is already open.
+    Returns: transfer status, or zero when cancelled or already active.
     """
     print(f"source={object.__repr__(source)}", file=sys.stderr)
     session_id = str(source.get("id") or "").strip()
@@ -2016,30 +2017,35 @@ def _show_focused_transfer(source: dict) -> int:
         except BlockingIOError:
             print(0, file=sys.stderr)
             return 0
-        command = shlex.join(
-            ["agent-command-center", "transfer-menu", "--source-session", session_id]
-        )
         summary = str(source.get("summary") or session_id or "session").strip()
         append_log(f"focused transfer menu source={session_id}")
-        status = spawn_terminal_with_command(
-            command,
-            title=f"Transfer {summary}",
-            kind=str(source.get("kind") or ""),
-            project_path=str(source.get("transfer_worktree") or ""),
-            close_on_child_exit=True,
-            wait_for_exit=True,
-        )
+        destinations = [
+            (label, harness, None)
+            for label, harness in _transfer_agent_options()
+            if harness != "ca"
+        ]
+        destinations[:0] = [
+            (label, "ca", instance)
+            for label, instance, _selected in _transfer_codex_instance_options()
+        ]
+        choice = pick_focused_transfer_destination(f"Transfer {summary}", destinations)
+        if choice is None:
+            print(0, file=sys.stderr)
+            return 0
+        harness, instance, prompt = choice
+        # A caller's Kitty window is the source, not a disposable menu terminal.
+        original_window = os.environ.pop("KITTY_WINDOW_ID", None)
+        try:
+            status = _launch_transfer_selection(session_id, harness, prompt, instance, None, None)
+        finally:
+            if original_window is not None:
+                os.environ["KITTY_WINDOW_ID"] = original_window
     print(status, file=sys.stderr)
     return status
 
 
 def cmd_transfer_window(args) -> int:
-    """Open the shared transfer picker for the ACC session behind a title.
-
-    This command is the non-interactive bridge used by Phrase Automation's
-    global ``F6`` hotkey. Title resolution happens before any terminal is
-    opened, and the receiving-agent selection itself remains the same
-    ``transfer-menu`` used by ACC's session browser.
+    """Open the desktop transfer picker for the ACC session behind a title.
 
     Parameters: args - parsed command containing the focused window title.
     Returns: picker status, or 2 if the title matches no session.
@@ -10979,7 +10985,7 @@ def _build_parser():
 
     transfer_window = sub.add_parser(
         "transfer-window",
-        help="open the receiver menu for the ACC session behind a Kitty title",
+        help="choose a transfer destination in a desktop menu before opening its console",
     )
     transfer_window.add_argument(
         "--title",
