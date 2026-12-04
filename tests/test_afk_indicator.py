@@ -3426,6 +3426,59 @@ def test_afk_watcher_stays_visible_for_an_unanswered_question(monkeypatch, tmp_p
     print(None)
 
 
+def test_card_at_and_focus_agent_argv():
+    """Map click points onto card rows and build the taskbar-style focus command.
+
+    Parameters: none.
+    Returns: None.
+    """
+    print("parameters=none")
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("acc_afk_cards", SCRIPT)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    row = {"note_id": "note-1", "tmux_name": "acc-one"}
+    regions = [(10, 20, 110, 120, row)]
+    assert module.card_at(regions, 60, 70) is row
+    assert module.card_at(regions, 10, 20) is row
+    assert module.card_at(regions, 111, 70) is None
+    assert module.card_at([], 60, 70) is None
+    argv = module.focus_agent_argv(row)
+    assert argv[1:] == ["--note-id", "note-1"] and "acc-window-select" in argv[0], argv
+    assert module.focus_agent_argv({"tmux_name": "acc-one"}) is None
+    assert module.focus_agent_argv("not-a-row") is None
+    print(None)
+
+
+def test_draw_dashboard_returns_clickable_card_regions(monkeypatch):
+    """Publish a hit box per drawn agent card for click handling.
+
+    Parameters: monkeypatch - isolated test patches.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch}")
+    import importlib.util
+    from unittest.mock import MagicMock
+    spec = importlib.util.spec_from_file_location("acc_afk_regions", SCRIPT)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    monkeypatch.setattr(module, "tk", MagicMock())
+    canvas = MagicMock()
+    canvas.winfo_width.return_value = 1600
+    canvas.winfo_height.return_value = 900
+    snapshot = {"entries": [
+        {"tmux_name": "acc-one", "phase": "RUNNING", "kind": "codex", "note_id": "n1", "project_path": "/work/alpha"},
+    ]}
+    regions = module.draw_dashboard(canvas, snapshot)
+    assert len(regions) == 1, regions
+    x0, y0, x1, y1, row = regions[0]
+    assert row["note_id"] == "n1" and x1 > x0 and y1 > y0
+    assert canvas._afk_card_regions == regions
+    assert module.card_at(regions, (x0 + x1) // 2, (y0 + y1) // 2)["note_id"] == "n1"
+    assert module.card_at(regions, x1 + 10, y0) is None
+    print(None)
+
+
 class _ManualWindow:
     """Fake Tk root recording visibility, focus, bindings and destruction."""
 
@@ -3694,10 +3747,82 @@ def test_manual_show_opens_without_idle_until_clicked_away(monkeypatch, tmp_path
     assert "show" in window.events, window.events
     assert ("-alpha", 0.95) in window.events, window.events
     assert window.focused and "focus_force" in window.events
-    assert "<FocusOut>" in window.handlers
+    assert "<FocusOut>" in window.handlers and "<Button-1>" in canvas.handlers
     assert not window.destroyed
     window.handlers["<FocusOut>"](SimpleNamespace())
     assert window.destroyed and "destroy" in window.events
     print(None)
 
 
+def test_manual_card_click_focuses_agent_like_taskbar(monkeypatch, tmp_path):
+    """Clicking an agent card focuses its window and closes the manual window.
+
+    Parameters: monkeypatch - isolated test patches; tmp_path - isolated tracker state.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch} tmp_path={tmp_path}")
+    from types import SimpleNamespace
+    module = _load_afk_module("acc_afk_manual_click")
+    window = _ManualWindow()
+    canvas = _ManualCanvas()
+    row = {"note_id": "note-42", "tmux_name": "acc-one", "phase": "RUNNING"}
+    regions = [(0, 200, 400, 355, row)]
+    monkeypatch.setattr(module, "tk", SimpleNamespace(Tk=lambda: window, Canvas=lambda *a, **k: canvas))
+    monkeypatch.setattr(module, "primary_geometry", lambda: "1920x1080+0+0")
+    monkeypatch.setattr(module, "idle_milliseconds", lambda: 0)
+    monkeypatch.setattr(module, "activity_socket", lambda: None)
+    monkeypatch.setattr(module, "start_desktop_media_monitor", lambda: None)
+    monkeypatch.setattr(module, "spotify_playback_title", lambda: None)
+    monkeypatch.setattr(module, "draw_dashboard", lambda c, s: setattr(c, "_afk_card_regions", regions) or regions)
+    spawned = []
+    monkeypatch.setattr(module.subprocess, "Popen", lambda argv, **kwargs: spawned.append(argv))
+    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    (tmp_path / "settings.json").write_text(json.dumps({"afk_timeout_seconds": 300}))
+    (tmp_path / "agent_status_snapshot.json").write_text(json.dumps({"entries": [row]}))
+    module.watch(manual=True)
+    handler = canvas.handlers["<Button-1>"]
+    handler(SimpleNamespace(x=1500, y=800))
+    assert spawned == [] and not window.destroyed
+    handler(SimpleNamespace(x=200, y=250))
+    assert len(spawned) == 1 and spawned[0][1:] == ["--note-id", "note-42"], spawned
+    assert "acc-window-select" in spawned[0][0]
+    assert window.destroyed
+    print(None)
+
+
+def test_watch_mode_still_hides_on_activity_and_keeps_cards_clickable(monkeypatch, tmp_path):
+    """Idle watch mode keeps its hide-on-activity behavior with click bindings present.
+
+    Parameters: monkeypatch - isolated test patches; tmp_path - isolated tracker state.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch} tmp_path={tmp_path}")
+    from types import SimpleNamespace
+    module = _load_afk_module("acc_afk_watch_click")
+    window = _ManualWindow()
+    canvas = _ManualCanvas()
+    row = {"note_id": "note-7", "tmux_name": "acc-one", "phase": "RUNNING"}
+    regions = [(0, 200, 400, 355, row)]
+    monkeypatch.setattr(module, "tk", SimpleNamespace(Tk=lambda: window, Canvas=lambda *a, **k: canvas))
+    monkeypatch.setattr(module, "primary_geometry", lambda: "1920x1080+0+0")
+    idle = iter([400000, 400000, 500])
+    monkeypatch.setattr(module, "idle_milliseconds", lambda: next(idle))
+    monkeypatch.setattr(module, "activity_socket", lambda: None)
+    monkeypatch.setattr(module, "start_desktop_media_monitor", lambda: None)
+    monkeypatch.setattr(module, "spotify_playback_title", lambda: None)
+    monkeypatch.setattr(module, "draw_dashboard", lambda c, s: setattr(c, "_afk_card_regions", regions) or regions)
+    spawned = []
+    monkeypatch.setattr(module.subprocess, "Popen", lambda argv, **kwargs: spawned.append(argv))
+    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    (tmp_path / "settings.json").write_text(json.dumps({"afk_timeout_seconds": 10}))
+    (tmp_path / "agent_status_snapshot.json").write_text(json.dumps({"entries": [row]}))
+    module.watch()
+    assert "show" in window.events and "hide" in window.events, window.events
+    assert ("-alpha", 0.8) in window.events, window.events
+    assert "<FocusOut>" not in window.handlers
+    assert "<Button-1>" in canvas.handlers
+    assert not window.focused
+    canvas.handlers["<Button-1>"](SimpleNamespace(x=200, y=250))
+    assert len(spawned) == 1 and spawned[0][1:] == ["--note-id", "note-7"], spawned
+    assert not window.destroyed
+    print(None)
