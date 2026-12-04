@@ -19,6 +19,27 @@ command -v acc_install_rate_limit_window_hotkeys >/dev/null 2>&1 \
 command -v acc_install_window_select_hotkeys >/dev/null 2>&1 \
   || source "$ACC_TRACKER_LIB_DIR/acc_window_select_hotkeys.sh"
 
+# Copy an ACC executable so a concurrent login sees a complete executable.
+# Parameters: $1 - source executable; $2 - absolute installed path.
+# Returns: 0 on replacement, or 1 when the previous executable is left in place.
+install_acc_entrypoint() {
+  printf 'source=%s destination=%s\n' "$1" "$2" >&2
+  local source="$1" destination="$2" stage
+  if ! run_as_target mkdir -p -- "${destination%/*}" ||
+     ! stage="$(run_as_target mktemp -- "${destination%/*}/.acc-entrypoint.XXXXXXXX")"; then
+    printf '1\n' >&2
+    return 1
+  fi
+  if ! run_as_target install -m 0755 -- "$source" "$stage" ||
+     ! run_as_target mv -fT -- "$stage" "$destination"; then
+    run_as_target rm -f -- "$stage" || true
+    printf '1\n' >&2
+    return 1
+  fi
+  printf '0\n' >&2
+  return 0
+}
+
 # configure_codex_agent_tracker — Install and configure the agent command center.
 #   Sets up:
 #     - codex-agent-tracker binary (from scripts/)
@@ -113,7 +134,7 @@ configure_codex_agent_tracker() {
   if [ ! -d "$scripts_source" ]; then
     scripts_source="$SCRIPT_DIR/scripts"
   fi
-  run_as_target install -D -m 0755 "$scripts_source/codex-agent-tracker" "$tracker_script"
+  install_acc_entrypoint "$scripts_source/codex-agent-tracker" "$tracker_script" || return 1
   run_as_target install -D -m 0755 "$scripts_source/claude-auth-token" "$claude_auth_token_script"
   run_as_target install -D -m 0755 "$ISC_COMPONENT_LIB_DIR/tmux_background_output.py" "$bin_dir/tmux-background-output"
   if [[ -f "${ISC_COMPONENT_LIB_DIR:-}/safe_system_action.sh" ]]; then
@@ -122,7 +143,7 @@ configure_codex_agent_tracker() {
     msg "ERROR: refusing to install shutdown support without safe_system_action.sh"
     return 1
   fi
-  run_as_target install -D -m 0755 "$scripts_source/agent-command-center" "$command_center_script"
+  install_acc_entrypoint "$scripts_source/agent-command-center" "$command_center_script" || return 1
   run_as_target install -D -m 0644 "$scripts_source/programming_prompts.py" "$bin_dir/programming_prompts.py"
   install_global_instruction_tool
   # Retire the old prompt-injection helper; no harness should receive a skill
