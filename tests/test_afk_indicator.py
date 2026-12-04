@@ -2555,6 +2555,10 @@ def test_afk_context_compacts_numbered_image_paths(monkeypatch, tmp_path):
         ("make it instead what is that 0.0 gb[Image #1] ok just add home directory", "make it instead what is that 0.0 gb🖼 1 ok just add home directory"),
         ("two images [Image #1] and [Image #2] here", "two images 🖼 1 and 🖼 2 here"),
         ("see @/tmp/shot.png and @'/tmp/my shot.png' done", "see 🖼 1 and 🖼 2 done"),
+        ("fix the menu <image name=\"🖼 1\" path=\"/tmp/codex-clipboard-Ex3n1.png\"> </image> please", "fix the menu 🖼 1 please"),
+        ("<image path=\"/tmp/clip.png\">", "🖼 1"),
+        ("two <image name=\"a\" path=\"/tmp/1.png\"> </image> and <image name=\"b\" path=\"/tmp/2.png\">x</image>", "two 🖼 1 and 🖼 2"),
+        ("see [Image #2]: /tmp/shot.png now", "see 🖼 2 now"),
         ("plain prompt without images", "plain prompt without images"),
     ):
         canvas.reset_mock()

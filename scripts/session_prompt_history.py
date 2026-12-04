@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import sqlite3
 import subprocess
 from datetime import datetime, timezone
@@ -68,6 +69,50 @@ def _text_content(content: Any) -> str:
         if isinstance(part, dict) and part.get("type") in {"text", "input_text", "output_text"}
     ]
     return "\n".join(part for part in parts if part).strip()
+
+
+def compact_context_images(text):
+    """Replace image attachment references with numbered inline image markers.
+
+    Matches the reference shapes a session context text can carry:
+    ``image file: <path>`` (Codex goal objectives), ``<image …>…</image>``
+    and standalone ``<image …>`` tags (Codex/Vibe image attachments),
+    ``[Image #N]`` placeholders with an optional ``: <path>`` suffix (Codex
+    user-message text and goal objectives), and ``@``-mentions of image files
+    (Vibe prompts).
+
+    Parameters: text - goal or prompt text containing optional image references.
+    Returns: readable text with adjacent image references grouped in order.
+    """
+    print(f"text={text}")
+    pattern = re.compile(
+        r"(?i)\bimage\s+file:\s*(?:file://)?(?:/|~/)[^\s]*?\.(?:png|jpe?g|gif|webp|bmp)(?=\s|$|[A-Za-z])"
+        r"|<image\b[^>]*>.*?</image\s*>"
+        r"|<image\b[^>]*/?>"
+        r"|\[Image\s+#(\d+)\](?::\s*(?:file://)?(?:/|~/)[^\s]*?\.(?:png|jpe?g|gif|webp|bmp)(?=\s|$|[A-Za-z]))?"
+        r"|@(?:'[^']*?\.(?:png|jpe?g|gif|webp|bmp)'|(?:/|~/)[^\s]*?\.(?:png|jpe?g|gif|webp|bmp)(?=\s|$|[A-Za-z]))"
+    )
+    matches = list(pattern.finditer(text))
+    parts = []
+    previous_end = 0
+    previous_marker = False
+    for count, match in enumerate(matches, 1):
+        number = int(match.group(1)) if match.group(1) else count
+        between = text[previous_end:match.start()]
+        if previous_marker and not between.strip():
+            parts[-1] += f",{number}"
+        else:
+            parts.append(between)
+            parts.append(f"🖼 {number}")
+        previous_end = match.end()
+        previous_marker = True
+    tail = text[previous_end:]
+    if matches and tail and not tail[0].isspace() and tail[0].isalnum():
+        tail = " " + tail
+    parts.append(tail)
+    result = "".join(parts)
+    print(result)
+    return result
 
 
 CODEX_INTERNAL_CONTENT_PREFIX = "<codex_internal_context"

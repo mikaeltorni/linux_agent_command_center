@@ -2997,8 +2997,9 @@ as the status bar. Each card also shows an estimated remaining time when ACC has
 enough data; otherwise it says it is estimating. When available, a short active
 goal or latest human prompt appears below the session details; goal text is
 purple and prompt text is gray, without a separate label. Image references in
-card context — `image file:` paths (Codex goals), `[Image #N]` placeholders
-(Codex prompts), and `@`-mentioned image files (Vibe prompts) — are replaced
+card context — `image file:` paths (Codex goals), `<image …>…</image>` tags
+(Codex/Vibe attachments), `[Image #N]` placeholders (Codex prompts), and
+`@`-mentioned image files (Vibe prompts) — are replaced
 by numbered image markers; adjacent images share a
 marker. The status-bar hover
 and workspace menu also

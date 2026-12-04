@@ -864,6 +864,36 @@ def test_active_context_uses_exact_goal_or_latest_human_prompt(tmp_path):
     print(None)
 
 
+def test_published_context_compacts_image_tags_and_paths(tmp_path):
+    """Publish session context without raw image attachment paths.
+
+    Parameters: tmp_path - isolated account, transcript and goal database.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path}")
+    import sqlite3
+    home = tmp_path / "account"
+    (home / "sessions").mkdir(parents=True)
+    records = [{"type": "event_msg", "payload": {"type": "user_message", "message": message}} for message in (
+        "Original task",
+        '1 should be included in our mt stack installation <image name="🖼 1" path="/tmp/codex-clipboard-Ex3n1.png"> </image>',
+    )]
+    (home / "sessions" / "rollout-thread-img.jsonl").write_text("\n".join(json.dumps(record) for record in records))
+    registry = [{"id": "s1", "kind": "codex", "tmux_name": "agent-one", "runtime_session_id": "thread-img", "launch_env": {"CODEX_HOME": str(home)}}]
+    active = [{"key": "s1", "kind": "codex", "phase": "RUNNING", "tmux_name": "agent-one"}]
+    result = build_model_status_payload(active, registry, now=NOW)["providers"][0]["agents"][0]
+    assert result["session_context"] == {"kind": "prompt", "text": "1 should be included in our mt stack installation 🖼 1"}
+    assert "/tmp/" not in result["session_context"]["text"]
+    with sqlite3.connect(home / "goals_1.sqlite") as db:
+        db.execute("CREATE TABLE thread_goals (thread_id TEXT, status TEXT, objective TEXT)")
+        db.execute("INSERT INTO thread_goals VALUES (?, ?, ?)", ("thread-img", "active", "investigate the image\n\nReferenced image files:\n- [Image #1]: /tmp/att/image.png"))
+    result = build_model_status_payload(active, registry, now=NOW)["providers"][0]["agents"][0]
+    assert result["session_context"]["kind"] == "goal"
+    assert result["session_context"]["text"] == "investigate the image Referenced image files: - 🖼 1"
+    assert "/tmp/" not in result["session_context"]["text"]
+    print(None)
+
+
 def test_active_goal_uses_default_codex_home_when_not_overridden(tmp_path, monkeypatch):
     """Find an active goal in the default Codex account without an environment override.
 

@@ -24,6 +24,7 @@ from agent_activity_age import format_run_timer
 from agent_run_start import parse_iso_instant, run_phase_is_active
 from agent_model_catalog import display_model
 from agent_task_estimation import task_time_dimensions
+from session_prompt_history import compact_context_images
 
 
 def read_snapshot(path):
@@ -1052,45 +1053,6 @@ def draw_music_note(canvas, x, y, scale):
     canvas.create_line(x + 28 * scale, y + 21 * scale, x + 28 * scale, y, fill=color, width=max(1, 3 * scale), tags="spotify-note")
     canvas.create_polygon(x + 9 * scale, y + 4 * scale, x + 30 * scale, y, x + 30 * scale, y + 6 * scale, x + 9 * scale, y + 10 * scale, fill=color, outline="", tags="spotify-note")
     print(None)
-
-
-def compact_context_images(text):
-    """Replace image attachment references with numbered inline image markers.
-
-    Matches the three reference shapes a session context text can carry:
-    ``image file: <path>`` (Codex goal objectives), ``[Image #N]`` placeholders
-    (Codex user-message text), and ``@``-mentions of image files (Vibe prompts).
-
-    Parameters: text - goal or prompt text containing optional image references.
-    Returns: readable text with adjacent image references grouped in order.
-    """
-    print(f"text={text}")
-    pattern = re.compile(
-        r"(?i)\bimage\s+file:\s*(?:file://)?(?:/|~/)[^\s]*?\.(?:png|jpe?g|gif|webp|bmp)(?=\s|$|[A-Za-z])"
-        r"|\[Image\s+#(\d+)\]"
-        r"|@(?:'[^']*?\.(?:png|jpe?g|gif|webp|bmp)'|(?:/|~/)[^\s]*?\.(?:png|jpe?g|gif|webp|bmp)(?=\s|$|[A-Za-z]))"
-    )
-    matches = list(pattern.finditer(text))
-    parts = []
-    previous_end = 0
-    previous_marker = False
-    for count, match in enumerate(matches, 1):
-        number = int(match.group(1)) if match.group(1) else count
-        between = text[previous_end:match.start()]
-        if previous_marker and not between.strip():
-            parts[-1] += f",{number}"
-        else:
-            parts.append(between)
-            parts.append(f"🖼 {number}")
-        previous_end = match.end()
-        previous_marker = True
-    tail = text[previous_end:]
-    if matches and tail and not tail[0].isspace() and tail[0].isalnum():
-        tail = " " + tail
-    parts.append(tail)
-    result = "".join(parts)
-    print(result)
-    return result
 
 
 # Match the bottom taskbar's panelWorkspaceColor gradient from W1 through W8.
