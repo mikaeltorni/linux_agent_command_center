@@ -100,7 +100,12 @@ from tracker_phrase_automation import (
     phrase_automation_linkage_from_env,
     resolve_pa_command,
 )
-from session_prompt_history import discussion_for_session, prompts_for_session, show_prompt_history_popup
+from session_prompt_history import (
+    IMAGE_CONTEXT_HEADER,
+    discussion_for_session,
+    prompts_for_session,
+    show_prompt_history_popup,
+)
 from stale_pane_monitor import capture_pane_tail, native_interruption_times, resolve_agent_workspace_number, update_stopped_agents_from_panes
 from active_harnesses import read_current_harness_status
 from rate_limit_timer import (
@@ -559,10 +564,6 @@ def programming_prompt_launch_args(kind: str, *, no_skills: bool = False) -> lis
 # prompt so their built-in file/image readers can inspect the cached files.
 NATIVE_IMAGE_INPUT_KINDS = frozenset({"codex", "qwen", "openrouter", "nvidia"})
 MAX_CLIPBOARD_IMAGE_BYTES = 20 * 1024 * 1024
-IMAGE_CONTEXT_HEADER = (
-    "The user-provided image attachments below are part of this task. Before solving it, "
-    "inspect every path below with your image or file-reading tool:"
-)
 # Cline-internal runtime env vars that must NOT leak into a fresh ``cla``-
 # launched session.  When ACC is invoked from inside a Cline session (e.g.
 # via Cline's own tool-use), the parent process exports

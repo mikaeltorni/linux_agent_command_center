@@ -13,6 +13,7 @@ import os
 import sqlite3
 import subprocess
 from datetime import datetime, timezone
+from functools import lru_cache
 from pathlib import Path
 from typing import Any, Callable, Iterable
 
@@ -415,6 +416,80 @@ def prompts_for_session(entry: dict[str, Any]) -> list[str]:
 
 
 VIBE_GOAL_PREFIX = "Goal: "
+IMAGE_CONTEXT_HEADER = (
+    "The user-provided image attachments below are part of this task. Before solving it, "
+    "inspect every path below with your image or file-reading tool:"
+)
+
+
+@lru_cache(maxsize=32)
+def _vibe_journal_prompt(path: Path, modified_ns: int, size: int) -> tuple[str, int]:
+    """Read the latest human prompt and image count from one journal segment.
+
+    Parameters: path - journal segment; modified_ns - modification time for cache invalidation;
+        size - file size for cache invalidation.
+    Returns: prompt text and image count, or empty text and zero for a segment without a prompt.
+    """
+    print(f"path={path} modified_ns={modified_ns} size={size}")
+    content = []
+    for record in _records([path]):
+        if record.get("type") != "core_input":
+            continue
+        command: Any = record
+        for key in ("payload", "input", "command"):
+            command = command.get(key) if isinstance(command, dict) else None
+        if isinstance(command, dict) and command.get("type") == "user_message":
+            blocks = command.get("content")
+            if isinstance(blocks, list):
+                content = [block for block in blocks if isinstance(block, dict)]
+    images = 0
+    for block in content:
+        resource = block.get("resource")
+        if block.get("type") == "image" or (
+            block.get("type") == "resource" and isinstance(resource, dict)
+            and str(resource.get("mimeType") or "").startswith("image/")
+        ):
+            images += 1
+    result = _text_content(content), images
+    print(result)
+    return result
+
+
+def vibe_prompt_context(entry: dict[str, Any]) -> tuple[bool, str, int]:
+    """Read the latest Vibe prompt for session status, retaining native image counts.
+
+    Parameters: entry - ACC registry row for the exact Vibe conversation.
+    Returns: whether the prompt is a goal, its display text, and its number of native images.
+    """
+    print(f"entry={object.__repr__(entry)}")
+    runtime_id = str(entry.get("runtime_session_id") or "").strip()
+    saved_path = Path(str(entry.get("vibe_transcript_path") or ""))
+    files = _transcript_files(entry)
+    if saved_path.is_absolute() and saved_path.name == runtime_id:
+        saved_journal = sorted((saved_path / "journal").glob("*.jsonl"))
+        if saved_journal:
+            files = saved_journal
+    text, images = "", 0
+    for path in reversed(files):
+        if path.suffix != ".jsonl":
+            continue
+        try:
+            stamp = path.stat()
+        except OSError:
+            continue
+        text, images = _vibe_journal_prompt(path, stamp.st_mtime_ns, stamp.st_size)
+        if text or images:
+            break
+    if not text and not images:
+        prompts = prompts_for_session(entry)
+        text = prompts[-1] if prompts else ""
+    if images:
+        # ACC's launch appendix lists the files that Vibe already attached.
+        text = text.partition(f"\n\n{IMAGE_CONTEXT_HEADER}\n")[0]
+    is_goal = text.startswith(VIBE_GOAL_PREFIX)
+    result = is_goal, text.removeprefix(VIBE_GOAL_PREFIX).strip(), images
+    print(result)
+    return result
 
 
 def vibe_goal_for_session(entry: dict[str, Any]) -> str:
@@ -426,10 +501,9 @@ def vibe_goal_for_session(entry: dict[str, Any]) -> str:
     print(f"entry={entry}")
     result = ""
     if str(entry.get("kind") or "").strip().lower() == "vibe":
-        prompts = [item.strip() for item in prompts_for_session(entry) if isinstance(item, str) and item.strip()]
-        latest = prompts[-1] if prompts else ""
-        if latest.startswith(VIBE_GOAL_PREFIX):
-            result = latest[len(VIBE_GOAL_PREFIX):].strip()
+        is_goal, text, _ = vibe_prompt_context(entry)
+        if is_goal:
+            result = text
     print(result)
     return result
 
