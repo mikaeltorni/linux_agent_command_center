@@ -2298,8 +2298,10 @@ recovery. When Notes reopens sessions through `acc sessions attach SESSION_ID`
 at login, ACC waits for each terminal window to map and finish placement.
 Notes then applies the Super+T grid in one background request across the
 restored windows' workspaces and monitors.
-ACC's separate `sessions restore` bulk-history opt-in remains disabled by
-default; it is not needed for this In Progress recovery.
+ACC's separate `sessions restore` bulk-history opt-in is off by default.
+When enabled, the login restore service waits for the harness refresh to
+finish. The refresh preserves the saved opt-in. In Progress recovery does
+not require bulk restore.
 
 When either login path restores a missing non-Codex pane, ACC can continue a
 turn recorded before the reboot. It requires the exact saved conversation ID
