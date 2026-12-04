@@ -168,6 +168,14 @@ _TURN_IN_PROGRESS_RES = (
         r"^\s*[✻✽✢✳✶∗*·]\s+\S+…\s*\(\s*(?:\d+\s*[hms]|esc\b)",
         re.IGNORECASE,
     ),
+    # Vibe paints a braille spinner and an elapsed timer inside parentheses.
+    # Require the native interrupt hint to distinguish this from Grok's timer
+    # and keep the shared footer boundary for transcript history.
+    re.compile(
+        r"^\s*[⠁-⣿]+\s+\S.*?…\s*\(\s*(?:\d+\s*[hms]\s*)+"
+        r"Esc/Ctrl\+C to interrupt\)",
+        re.IGNORECASE,
+    ),
     # Grok CLI, which has its own TUI rather than the codex one:
     #   "⠸ Thinking… 15s                              5m5s ⇣79.7k [stop]"
     #   "⠋ Responding… 0.4s                          5m47s ⇣103k [stop]"
