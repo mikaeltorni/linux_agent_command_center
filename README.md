@@ -2372,6 +2372,8 @@ If the same turn resumes after a confirmed system shutdown, ACC clears its
 old interruption so the original workflow can show the turn as active again.
 If ACC missed the live finish, the exact completed turn in Vibe's saved
 journal can close the workflow during login or native reopen.
+Vibe finish hooks use the native turn ID when available so a delayed finish
+can only close its own turn.
 If Vibe ends the same turn during login reopen because there is no work left
 to replay or the app server retired the turn on restart, ACC waits briefly for
 an empty composer in the new detached pane and submits a continuation there.
