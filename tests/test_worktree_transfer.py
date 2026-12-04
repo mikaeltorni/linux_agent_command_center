@@ -885,15 +885,26 @@ def test_transfer_effort_options_follow_provider_and_model_limits():
 
 
 @pytest.mark.parametrize("confirm", [False, True])
-def test_transfer_window_uses_desktop_picker_before_launch(monkeypatch, tmp_path, confirm):
+@pytest.mark.parametrize(
+    ("source_kind", "target", "account", "status_age"),
+    [("codex", "va", None, 0), ("vibe", "ca", 1, 0), ("vibe", "ca", 2, 0),
+     ("vibe", None, None, 3600)],
+)
+def test_transfer_window_uses_desktop_picker_before_launch(
+    monkeypatch, tmp_path, confirm, source_kind, target, account, status_age,
+):
     """Cancel without opening a console or confirm exactly one receiver.
 
     Parameters: monkeypatch - launch overrides; tmp_path - isolated tracker state;
-        confirm - whether the user selects a destination.
+        confirm - whether the user selects; source_kind - focused runtime;
+        target - expected destination harness or None; account - expected CX pin;
+        status_age - age of the poller snapshot in seconds.
     Returns: None.
     """
-    print(f"monkeypatch={monkeypatch} tmp_path={tmp_path} confirm={confirm}")
+    print(f"monkeypatch={monkeypatch} tmp_path={tmp_path} confirm={confirm} source_kind={source_kind} target={target} account={account} status_age={status_age}")
     import importlib.util
+    import json
+    import time
     from importlib.machinery import SourceFileLoader
 
     tracker_path = Path(__file__).resolve().parents[1] / "scripts" / "codex-agent-tracker"
@@ -909,25 +920,53 @@ def test_transfer_window_uses_desktop_picker_before_launch(monkeypatch, tmp_path
         lambda title: {
             "id": "source-id",
             "summary": "Provider migration",
-            "kind": "claude",
+            "kind": source_kind,
             "transfer_worktree": "/repo/.worktrees/demo",
         }
         if title == "AI - Demo - old provider"
         else None,
     )
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
+    state_dir = tmp_path / "agentic-cli-status"
+    state_dir.mkdir()
+    (state_dir / "status.json").write_text(json.dumps({
+        "generated_at": time.time() - status_age,
+        "clis": {
+            "vibe": {"enabled": True, "available": True},
+            "grok": {"enabled": False, "available": True},
+            "claude_code": {"enabled": True, "available": False},
+            "openrouter": {"enabled": True, "available": True, "stale": True},
+            "codex": {
+                "enabled": True, "available": True,
+                "instances": [
+                    {"id": 1, "available": True, "authenticated": True},
+                    {"id": 2, "available": True, "authenticated": True},
+                    {"id": 3, "available": True, "authenticated": False},
+                    {"id": 4, "available": True, "authenticated": True},
+                ],
+            },
+        },
+    }), encoding="utf-8")
+    monkeypatch.setattr(tracker, "list_instances", lambda: [
+        {"id": instance, "label": "work", "logged_in": instance != 4}
+        for instance in (1, 2, 3, 4)
+    ])
     events = []
 
     def pick(title, destinations):
-        """Choose Vibe when the simulated user confirms the displayed menu.
+        """Check the offered cross-harness rows and simulate a selection.
 
         Parameters: title - menu title; destinations - displayed choices.
         Returns: the selected harness, account and instructions, or None.
         """
         print(f"title={title} destinations={destinations}")
         assert title == "Transfer Provider migration"
-        assert any(row[1] == "va" for row in destinations)
+        expected = {
+            "codex": [("va", None)], "vibe": [("ca", 1), ("ca", 2)],
+        }[source_kind] if target else []
+        assert [(row[1], row[2]) for row in destinations] == expected
         events.append("menu")
-        result = ("va", None, "Continue here") if confirm else None
+        result = (target, account, "Continue here") if confirm and target else None
         print(result)
         return result
 
@@ -960,8 +999,8 @@ def test_transfer_window_uses_desktop_picker_before_launch(monkeypatch, tmp_path
 
     assert result == 0
     assert events == (
-        ["menu", ("source-id", "va", "Continue here", None, None, None)]
-        if confirm else ["menu"]
+        ["menu", ("source-id", target, "Continue here", account, None, None)]
+        if confirm and target else ["menu"]
     )
     print(None)
 

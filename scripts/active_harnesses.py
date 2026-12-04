@@ -1,10 +1,12 @@
 """Read the poller's verified provider availability for ACC displays."""
-import json
 import math
-import os
 import sys
 import time
-from pathlib import Path
+
+try:
+    from rate_limit_timer import read_status
+except ModuleNotFoundError:
+    from .rate_limit_timer import read_status
 
 
 POLL_PROVIDER_FOR_HARNESS = {
@@ -16,16 +18,15 @@ POLL_PROVIDER_FOR_HARNESS = {
 }
 
 
-def available_harnesses():
-    """Read current poller availability and map providers to ACC harness kinds.
+def read_current_harness_status() -> dict | None:
+    """Read a current, timestamped poller snapshot.
 
     Parameters: none.
-    Returns: available kinds, or None when the poller state is unavailable or old.
+    Returns: the snapshot, or None when it is unavailable or old.
     """
     print("parameters=none", file=sys.stderr)
-    state_home = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local" / "state")
+    state = read_status()
     try:
-        state = json.loads((state_home / "agentic-cli-status" / "status.json").read_text(encoding="utf-8"))
         generated = state.get("generated_at")
         interval = state.get("poll_interval_seconds", 5)
         if isinstance(generated, bool) or not isinstance(generated, (int, float)) or not math.isfinite(generated):
@@ -38,9 +39,24 @@ def available_harnesses():
         providers = state.get("clis")
         if not isinstance(providers, dict):
             raise ValueError("missing provider states")
+    except ValueError:
+        state = None
+    print(object.__repr__(state), file=sys.stderr)
+    return state
+
+
+def available_harnesses():
+    """Read current poller availability and map providers to ACC harness kinds.
+
+    Parameters: none.
+    Returns: available kinds, or None when the poller state is unavailable or old.
+    """
+    print("parameters=none", file=sys.stderr)
+    state = read_current_harness_status()
+    result = None
+    if state is not None:
+        providers = state["clis"]
         result = {kind for kind, provider in POLL_PROVIDER_FOR_HARNESS.items()
                   if isinstance(providers.get(provider), dict) and providers[provider].get("available") is True}
-    except (OSError, ValueError, TypeError, AttributeError):
-        result = None
     print(result, file=sys.stderr)
     return result
