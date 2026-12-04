@@ -565,6 +565,10 @@ IMAGE_CONTEXT_HEADER = (
 # Stripping them lets the new session connect to the existing hub daemon (or
 # start one when none is running).
 CLINE_HUB_ENV_VARS = ("CLINE_RUN_AS_HUB_DAEMON", "CLINE_NO_INTERACTIVE")
+CLINE_STORAGE_ENV_VARS = (
+    "CLINE_DIR", "CLINE_DATA_DIR", "CLINE_DB_DATA_DIR", "CLINE_SESSION_DATA_DIR",
+    "CLINE_SANDBOX", "CLINE_SANDBOX_DATA_DIR", "CLINE_SESSION_BACKEND_MODE",
+)
 
 
 def cline_clean_env(base: dict[str, str] | None = None) -> dict[str, str]:
@@ -580,6 +584,33 @@ def cline_clean_env(base: dict[str, str] | None = None) -> dict[str, str]:
     for var in CLINE_HUB_ENV_VARS:
         env.pop(var, None)
     return env
+
+
+def cline_history_env(project_path: str, env: dict[str, str], options: dict[str, str]) -> dict[str, str]:
+    """Apply the saved Cline storage options to a standalone history read.
+
+    Parameters: project_path - original working directory; env - saved environment overrides;
+        options - parsed native launch flags by long name.
+    Returns: Cline environment for history capture or validation.
+    """
+    print(f"project_path={project_path} env={object.__repr__(env)} options={options}", file=sys.stderr)
+    cline_env = cline_clean_env({**os.environ, **env})
+    cwd = Path(project_path).absolute()
+    if options.get("--config"):
+        cline_env["CLINE_DIR"] = str(cwd / options["--config"])
+    if options.get("--data-dir") or cline_env.get("CLINE_SANDBOX", "").strip() == "1":
+        sandbox = (options.get("--data-dir") or cline_env.get("CLINE_SANDBOX_DATA_DIR", "").strip()
+                   or Path(tempfile.gettempdir()) / "cline-sandbox")
+        data = cwd / options.get("--cwd", "") / sandbox
+        cline_env.update(
+            CLINE_SANDBOX="1",
+            CLINE_SANDBOX_DATA_DIR=str(data),
+            CLINE_DATA_DIR=str(data),
+            CLINE_DB_DATA_DIR=str(data / "db"),
+            CLINE_SESSION_DATA_DIR=str(data / "sessions"),
+        )
+    print({key: cline_env[key] for key in CLINE_STORAGE_ENV_VARS if key in cline_env}, file=sys.stderr)
+    return cline_env
 
 
 def cline_positional_prompt(prompt: str) -> str:
@@ -3339,6 +3370,7 @@ def agent_metadata_env(
             env["ANTHROPIC_BASE_URL"] = PXPIPE_PROXY_URL
     elif kind == "cline":
         env["CODEX__TTS_VOICE"] = os.environ.get("CLINE_TTS_VOICE", "af_nova")
+        env.update({key: os.environ[key] for key in CLINE_STORAGE_ENV_VARS if os.environ.get(key)})
     elif kind == "grok":
         grok_home = Path(os.environ.get("GROK_HOME") or env["CODEX_HOME"]).expanduser()
         env["GROK_HOME"] = env["CODEX_HOME"] = str(Path(project_path).absolute() / grok_home)
@@ -4001,7 +4033,10 @@ def lookup_runtime_session_id(
             exclude_ids=exclude_ids,
         )
     elif kind == "cline":
-        result = latest_cline_session_id(project_path)
+        saved_env = (entry or {}).get("launch_env") or {}
+        _, options = cline_storage_options(list((entry or {}).get("launch_command") or []))
+        history_env = cline_history_env(project_path, {**launch_env, **saved_env}, options)
+        result = latest_cline_session_id(project_path, env=history_env)
     elif kind == "claude":
         result = latest_claude_session_id(project_path)
     elif entry and (kind == "codex" or kind in LAUNCHER_MODEL_KINDS):
@@ -4167,21 +4202,8 @@ def runtime_session_id_exists(entry: dict, session_id: str) -> bool:
     if kind == "cline":
         from acc_runtime_history import cline_local_session_exists
 
-        cline_env = cline_clean_env({**os.environ, **launch_env})
+        cline_env = cline_history_env(project_path, launch_env, options)
         cwd = Path(project_path).absolute()
-        if options.get("--config"):
-            cline_env["CLINE_DIR"] = str(cwd / options["--config"])
-        if options.get("--data-dir") or cline_env.get("CLINE_SANDBOX", "").strip() == "1":
-            sandbox = (options.get("--data-dir") or cline_env.get("CLINE_SANDBOX_DATA_DIR", "").strip()
-                       or Path(tempfile.gettempdir()) / "cline-sandbox")
-            data = cwd / options.get("--cwd", "") / sandbox
-            cline_env.update(
-                CLINE_SANDBOX="1",
-                CLINE_SANDBOX_DATA_DIR=str(data),
-                CLINE_DATA_DIR=str(data),
-                CLINE_DB_DATA_DIR=str(data / "db"),
-                CLINE_SESSION_DATA_DIR=str(data / "sessions"),
-            )
         if (cline_env.get("CLINE_SESSION_BACKEND_MODE", "").strip() in {"", "auto", "local"}
                 and not cline_env.get("CLINE_HUB_ADDRESS", "").strip()):
             home = cwd / (cline_env.get("CLINE_DIR", "").strip() or Path.home() / ".cline")
@@ -8539,21 +8561,19 @@ def cmd_resume_grok(args) -> int:
     return _selector_result
 
 
-def latest_cline_session_id(project_path: str) -> str:
+def latest_cline_session_id(project_path: str, *, env: dict[str, str] | None = None) -> str:
     """Return the newest Cline session id for a project from ``cline history``.
 
-    Args:
-        project_path: Resolved project root used to filter history entries.
-
-    Returns:
-        The newest matching session id, or an empty string when history cannot
-        be read or no session belongs to the project.
+    Parameters: project_path - resolved project root used to filter history;
+        env - prepared history environment, or None to inherit the current environment.
+    Returns: the newest matching native id, or an empty string when unavailable.
     """
+    print(f"project_path={project_path} env={object.__repr__(env)}", file=sys.stderr)
     try:
         result = subprocess.run(
             [AGENT_TYPES["cline"]["command"], "history", "--json"],
             cwd=project_path,
-            env=cline_clean_env(),
+            env=env if env is not None else cline_clean_env(),
             stdout=subprocess.PIPE,
             stderr=subprocess.DEVNULL,
             text=True,
@@ -8563,6 +8583,7 @@ def latest_cline_session_id(project_path: str) -> str:
         entries = json.loads(result.stdout or "[]") if result.returncode == 0 else []
     except (OSError, ValueError, subprocess.TimeoutExpired) as exc:
         append_log(f"Cline history lookup failed: {exc}")
+        print("", file=sys.stderr)
         return ""
     wanted = str(Path(project_path).resolve())
     for entry in entries if isinstance(entries, list) else []:
@@ -8575,7 +8596,9 @@ def latest_cline_session_id(project_path: str) -> str:
             matches = str(root) == project_path
         session_id = str(entry.get("sessionId") or "")
         if matches and session_id:
+            print(session_id, file=sys.stderr)
             return session_id
+    print("", file=sys.stderr)
     return ""
 
 
