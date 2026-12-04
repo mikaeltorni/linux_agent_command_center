@@ -4282,6 +4282,52 @@ def test_vibe_completed_reply_does_not_create_an_answer_wait(tmp_path, monkeypat
     print(None)
 
 
+def test_vibe_native_spinner_keeps_quiet_turn_on_afk_display(tmp_path, monkeypatch):
+    """Keep the live Vibe turn visible until its spinner leaves the live footer.
+
+    Parameters: tmp_path - isolated tracker state; monkeypatch - external service and tmux overrides.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path} monkeypatch={monkeypatch}")
+    from acc_afk_indicator import dashboard_entries, read_snapshot
+
+    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    monkeypatch.setattr(publisher, "list_acc_tmux_session_starts", lambda: {})
+    monkeypatch.setattr(publisher, "announce_finished_transition", MagicMock())
+    name = "acc-vibe-native-spinner"
+    registry = [{"id": name, "kind": "vibe", "tmux_name": name,
+                 "launch_env": {"CODEX_AGENT_FEATURE_KEY": name}}]
+    now = _now()
+    agent = {"token": name, "kind": "vibe", "feature_key": name, "active_turn": True,
+             "active_started_at": (now - timedelta(minutes=27)).isoformat()}
+    state = {"agents": {name: agent}}
+    spinner = "⠸  Generating… (26m39s Esc/Ctrl+C to interrupt)"
+    composer = "\n────────── Mistral Large 4[high] · auto approve ──\n>\n"
+    cases = [
+        ("visible after publisher startup", f"{spinner}\n{composer}", True, PHASE_RUNNING),
+        ("quiet tool output", f"⠋⠁ Running tool… (27m 00s Esc/Ctrl+C to interrupt)\n{composer}", True, PHASE_RUNNING),
+        ("completed", f"Completed the task.{composer}", False, PHASE_DONE),
+        ("historical spinner", spinner + "\n" + "Previous output\n" * 16 + composer, False, PHASE_DONE),
+    ]
+    for step, (label, pane, active, phase) in enumerate(cases):
+        agent["active_turn"] = active
+        at = now + timedelta(seconds=20 * step)
+        publish_agent_status_tick(
+            state, registry, now=at, capture_pane=lambda _: pane,
+            tmux_has_session=lambda _: True, state_dir=tmp_path, activity_state={},
+            apply_outlines=False, rate_limit_status={}, harness_rates=[],
+        )
+        snapshot = read_snapshot(tmp_path / "agent_status_snapshot.json")
+        row = snapshot["by_tmux"][name]
+        assert [card["tmux_name"] for card, _ in dashboard_entries(snapshot, at)] == (
+            [name] if phase == PHASE_RUNNING else []
+        ), (label, row["phase"], row["phase_reason"])
+        assert row["phase"] == phase, (label, row["phase_reason"])
+        if active:
+            assert row["phase_reason"] == "in-flight-footer", label
+    print(None)
+
+
 def test_vibe_question_picker_publishes_attention_and_speaks_once(tmp_path, monkeypatch):
     """Publish and speak for the terminal blocked at Vibe's question picker.
 
