@@ -91,7 +91,9 @@ def test_focused_transfer_help_describes_desktop_selection():
     """
     print("parameters=none")
     for topic in (None, "transfer-window"):
-        assert "Enter opens its console, Esc cancels" in _reference(topic)
+        reference = _reference(topic)
+        assert "available cross-harness destination" in reference
+        assert "Enter opens its console, Esc cancels" in reference
     detail = _reference("transfer-window")
     assert 'acc transfer-window --title "AI - Project - Current task"' in detail
     print(None)
