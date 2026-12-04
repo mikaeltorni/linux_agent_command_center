@@ -965,7 +965,7 @@ def test_transfer_window_refuses_unknown_title(monkeypatch, capsys):
 def test_copy_window_exports_transfer_prompt_without_launching(
     monkeypatch, tmp_path, clipboard_ok, entrypoint, has_transcript,
 ):
-    """Copy exports §+9 context, never launch argv or source-closing authority."""
+    """Copy exports F6 context, never launch argv or source-closing authority."""
     import importlib.util
     from importlib.machinery import SourceFileLoader
 

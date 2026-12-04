@@ -2179,7 +2179,7 @@ supported choices do not drift between entry points. The direct `transfer`
 command accepts the equivalent `--codex-instance N`, `--model MODEL`, and
 `--effort LEVEL` overrides.
 
-Phrase Automation's global **§+9** chord calls
+Phrase Automation's global **F6** key calls
 `agent-command-center transfer-window --title TITLE`. ACC accepts only an exact
 title published by a registered session, then opens the same receiver menu in a
 temporary terminal while leaving the source tmux session running. Once the
@@ -2211,8 +2211,8 @@ source keeps its ACC note link and can be transferred again.
 When a receiver closes its old source, that handoff does not announce the old
 agent's task as newly finished.
 
-Phrase Automation's global **§+8**, then **Enter**, copies the focused registered
-ACC session's **§+9 handoff prompt**, including the current transcript-file path,
+Phrase Automation's global **F5**, then **Enter**, copies the focused registered
+ACC session's **F6 handoff prompt**, including the current transcript-file path,
 worktree instructions, and selected skills, for pasting into Cursor. It uses the
 same transfer builder, not the original launch text or a shell command. Clipboard
 export omits the receiver's source-closing instruction; no terminal is opened,
@@ -2229,7 +2229,7 @@ monitor’s work area. A window geometry hint hard-caps it at 75% of the active
 monitor’s work area, so even a window frame larger than the screen — or a manual
 resize — can never push the popup past 3/4 of the screen. Taller
 content scrolls inside the popup behind an always-visible vertical scrollbar on
-its right edge, like a web page. Phrase Automation’s §+H history overlay uses
+its right edge, like a web page. Phrase Automation’s F8 history overlay uses
 the same focused-window centering and adjusts its page length to fit.
 Codex-family turns show the model and reasoning effort recorded for that prompt;
 these values follow model or effort changes made during the session. JSON `turns`
