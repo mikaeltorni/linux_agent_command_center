@@ -2391,6 +2391,8 @@ ACC saves OpenCode's effective `XDG_DATA_HOME` at launch and uses the same
 database to find, verify and recover the conversation.
 Interactive OpenCode continuations open in mini mode so the saved session
 receives the prompt on OpenCode 1.x.
+ACC saves Cline's storage environment, including `CLINE_DIR` and
+`CLINE_DATA_DIR`, so history lookup and reopening use the launch settings.
 For local Cline sessions, ACC checks the exact conversation in the saved
 session index or manifest, including sessions outside the recent history list.
 The resume command keeps Cline's original `--config`, `--data-dir`, and
