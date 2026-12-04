@@ -975,6 +975,55 @@ def test_vibe_goal_mode_prompt_is_presented_as_an_active_goal():
     print(None)
 
 
+def test_vibe_native_attachments_render_on_the_afk_card(tmp_path, monkeypatch):
+    """Render the current Vibe turn and its native attachments on the AFK card.
+
+    Parameters: tmp_path - isolated tracker and Vibe state; monkeypatch - desktop graphics override.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path} monkeypatch={monkeypatch}")
+    from unittest.mock import MagicMock
+    import acc_afk_indicator
+
+    monkeypatch.setattr(acc_afk_indicator, "tk", MagicMock())
+
+    name = "acc-vibe-native-images"
+    home = tmp_path / "vibe"
+    journal = home / "logs/session/unified/native/journal/0000000000000001.jsonl"
+    journal.parent.mkdir(parents=True)
+    row = {"tmux_name": name, "kind": "vibe", "phase": "RUNNING", "active_turn": True}
+    registry = {"id": "session", "tmux_name": name, "kind": "vibe", "runtime_session_id": "native",
+                "copy_prompt": "Goal: check this screenshot", "launch_env": {"VIBE_HOME": str(home)}}
+    attachment = {"type": "resource", "resource": {
+        "uri": "file:///tmp/private-screenshot.png", "mimeType": "image/png", "blob": "aW1hZ2U="}}
+    other_resource = {"type": "resource", "resource": {"uri": "file:///tmp/notes", "mimeType": "text/plain"}}
+    enriched = ("Goal: check this screenshot\n\n"
+                "The user-provided image attachments below are part of this task. Before solving it, "
+                "inspect every path below with your image or file-reading tool:\n- @/tmp/private-screenshot.png")
+    cases = (
+        ([{"type": "text", "text": enriched}, attachment, other_resource], "goal", "🖼 1 check this screenshot"),
+        ([attachment, {"type": "image", "mimeType": "image/jpeg", "data": "aW1hZ2U="}], "prompt", "🖼 1,2"),
+        ([{"type": "text", "text": "next prompt"}], "prompt", "next prompt"),
+    )
+    for content, kind, expected in cases:
+        command = {"type": "user_message", "content": content}
+        event = {"type": "core_input", "payload": {"input": {"command": command}}}
+        with journal.open("a", encoding="utf-8") as file:
+            file.write(json.dumps(event) + "\n")
+        build = publish_model_status([row], [registry], now=NOW, state_dir=tmp_path, harness_rates=[])
+        bar = read_model_status_payload(tmp_path / PAYLOAD_FILENAME)
+        assert build["providers"] == bar["providers"]
+        card = acc_afk_indicator.workspace_snapshot({"entries": [row]}, bar, {})["entries"][0]
+        assert card["session_context"] == {"kind": kind, "text": expected}
+        assert card["goal_active"] is (kind == "goal")
+        canvas = MagicMock()
+        canvas.winfo_width.return_value = 2400
+        canvas.winfo_height.return_value = 1200
+        acc_afk_indicator.draw_dashboard(canvas, {"entries": [card]})
+        assert any(call.kwargs.get("text") == expected for call in canvas.create_text.call_args_list)
+    print(None)
+
+
 def test_payload_lists_vibe_session_worktrees_from_transcript(tmp_path, monkeypatch):
     """Vibe rows resolve linked worktrees from the Vibe journal/chunks.
 

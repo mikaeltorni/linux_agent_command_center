@@ -585,14 +585,15 @@ def _session_context_presentation(
         except (OSError, ValueError, TypeError):
             pass
     if kind == "vibe":
-        # Vibe has no native goal store; ACC's goal-mode launch prompt
-        # ("Goal: ...") is that session's active goal.
-        from session_prompt_history import vibe_goal_for_session
-        vibe_goal = vibe_goal_for_session(registry_entry)
-        if vibe_goal:
-            goal_known = True
-            goal_active = True
-            objective = vibe_goal
+        from session_prompt_history import vibe_prompt_context
+
+        is_goal, prompt, images = vibe_prompt_context(registry_entry)
+        marker = f"🖼 {','.join(map(str, range(1, images + 1)))}" if images else ""
+        preview = " ".join(f"{marker} {prompt}".split())[:240]
+        context = {"kind": "goal" if is_goal else "prompt", "text": preview} if preview else None
+        result = {"goal_active": is_goal or (context is None and goal_active), "session_context": context}
+        print(result)
+        return result
     context = None
     if objective.strip():
         context = {"kind": "goal", "text": " ".join(objective.split())[:240]}
