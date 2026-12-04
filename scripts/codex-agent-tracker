@@ -8519,13 +8519,10 @@ def cmd_resume_grok(args) -> int:
 def latest_cline_session_id(project_path: str) -> str:
     """Return the newest Cline session id for a project from ``cline history``.
 
-    Args:
-        project_path: Resolved project root used to filter history entries.
-
-    Returns:
-        The newest matching session id, or an empty string when history cannot
-        be read or no session belongs to the project.
+    Parameters: project_path - resolved project root used to filter history.
+    Returns: the newest matching native id, or an empty string when unavailable.
     """
+    print(f"project_path={project_path}", file=sys.stderr)
     try:
         result = subprocess.run(
             [AGENT_TYPES["cline"]["command"], "history", "--json"],
@@ -8540,6 +8537,7 @@ def latest_cline_session_id(project_path: str) -> str:
         entries = json.loads(result.stdout or "[]") if result.returncode == 0 else []
     except (OSError, ValueError, subprocess.TimeoutExpired) as exc:
         append_log(f"Cline history lookup failed: {exc}")
+        print("", file=sys.stderr)
         return ""
     wanted = str(Path(project_path).resolve())
     for entry in entries if isinstance(entries, list) else []:
@@ -8552,7 +8550,9 @@ def latest_cline_session_id(project_path: str) -> str:
             matches = str(root) == project_path
         session_id = str(entry.get("sessionId") or "")
         if matches and session_id:
+            print(session_id, file=sys.stderr)
             return session_id
+    print("", file=sys.stderr)
     return ""
 
 
