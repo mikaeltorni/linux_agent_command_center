@@ -2001,6 +2001,38 @@ def cmd_transfer_menu(args) -> int:
     return _transfer_session_with_menu(str(args.source_session or "").strip())
 
 
+def _show_focused_transfer(source: dict) -> int:
+    """Keep the focused transfer picker single-instance until its window exits.
+
+    Parameters: source - resolved registry record for the focused terminal.
+    Returns: terminal status, or zero when a picker is already open.
+    """
+    print(f"source={object.__repr__(source)}", file=sys.stderr)
+    session_id = str(source.get("id") or "").strip()
+    STATE_DIR.mkdir(parents=True, exist_ok=True)
+    with (STATE_DIR / "focused-transfer.lock").open("a") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            print(0, file=sys.stderr)
+            return 0
+        command = shlex.join(
+            ["agent-command-center", "transfer-menu", "--source-session", session_id]
+        )
+        summary = str(source.get("summary") or session_id or "session").strip()
+        append_log(f"focused transfer menu source={session_id}")
+        status = spawn_terminal_with_command(
+            command,
+            title=f"Transfer {summary}",
+            kind=str(source.get("kind") or ""),
+            project_path=str(source.get("transfer_worktree") or ""),
+            close_on_child_exit=True,
+            wait_for_exit=True,
+        )
+    print(status, file=sys.stderr)
+    return status
+
+
 def cmd_transfer_window(args) -> int:
     """Open the shared transfer picker for the ACC session behind a title.
 
@@ -2010,7 +2042,7 @@ def cmd_transfer_window(args) -> int:
     ``transfer-menu`` used by ACC's session browser.
 
     Parameters: args - parsed command containing the focused window title.
-    Returns: terminal launch status, or 2 if the title matches no session.
+    Returns: picker status, or 2 if the title matches no session.
     """
     print(f"args={args}", file=sys.stderr)
     title = str(getattr(args, "title", "") or "").strip()
@@ -2023,19 +2055,7 @@ def cmd_transfer_window(args) -> int:
         append_log("focused transfer refused unmatched title")
         print(2, file=sys.stderr)
         return 2
-    session_id = str(source.get("id") or "").strip()
-    command = shlex.join(
-        ["agent-command-center", "transfer-menu", "--source-session", session_id]
-    )
-    summary = str(source.get("summary") or session_id or "session").strip()
-    append_log(f"focused transfer menu source={session_id}")
-    status = spawn_terminal_with_command(
-        command,
-        title=f"Transfer {summary}",
-        kind=str(source.get("kind") or ""),
-        project_path=str(source.get("transfer_worktree") or ""),
-        close_on_child_exit=True,
-    )
+    status = _show_focused_transfer(source)
     print(status, file=sys.stderr)
     return status
 

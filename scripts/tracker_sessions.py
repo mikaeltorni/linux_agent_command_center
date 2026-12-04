@@ -3089,6 +3089,7 @@ def spawn_terminal_with_command(
     launch_env: dict[str, str] | None = None,
     close_on_child_exit: bool = False,
     saved_monitor: int | None = None,
+    wait_for_exit: bool = False,
 ) -> int:
     """Open a provider terminal on its assigned project workspace.
 
@@ -3108,14 +3109,16 @@ def spawn_terminal_with_command(
         worktree used for workspace lookup; launch_env - persisted Phrase
         Automation linkage; close_on_child_exit - close a temporary Kitty
         window when its command returns; saved_monitor - remembered connected
-        display for a reopened session.
+        display for a reopened session; wait_for_exit - wait until the
+        emulator closes before returning.
 
-    Returns: 0 when a terminal process stayed up, otherwise 1.
+    Returns: terminal exit status when waiting, otherwise 0 on launch or 1 on failure.
     """
     print(
         f"shell_command={shell_command} title={title} kind={kind} "
         f"project_path={project_path} launch_env={launch_env} "
-        f"close_on_child_exit={close_on_child_exit} saved_monitor={saved_monitor}"
+        f"close_on_child_exit={close_on_child_exit} saved_monitor={saved_monitor} "
+        f"wait_for_exit={wait_for_exit}"
     )
     ensure_gui_session_env()
     window_title = _sanitize_window_title(title, max_length=200) if title else "ACC Agent Session"
@@ -3157,9 +3160,11 @@ def spawn_terminal_with_command(
             ]
         )
     if shutil.which("gnome-terminal"):
-        launchers.append(["gnome-terminal", f"--title={window_title}", "--", "bash", "-lc", script])
+        wait_args = ["--wait"] if wait_for_exit else []
+        launchers.append(["gnome-terminal", *wait_args, f"--title={window_title}", "--", "bash", "-lc", script])
     if shutil.which("konsole"):
-        launchers.append(["konsole", "-p", f"tabtitle={window_title}", "-e", "bash", "-lc", script])
+        wait_args = ["--separate"] if wait_for_exit else []
+        launchers.append(["konsole", *wait_args, "-p", f"tabtitle={window_title}", "-e", "bash", "-lc", script])
     if shutil.which("xterm"):
         launchers.append(["xterm", "-title", window_title, "-e", "bash", "-lc", script])
     for command in launchers:
@@ -3201,8 +3206,9 @@ def spawn_terminal_with_command(
                     monitor=monitor,
                     tile=placement.tile if placement else None,
                 )
-            print(0)
-            return 0
+            status = process.wait() if wait_for_exit else 0
+            print(status)
+            return status
         except OSError as exc:
             print("terminal launch failed cmd=%s error=%s" % (command[0], exc,), file=sys.stderr)
     zenity_error("No terminal emulator found to attach the selected session.")
