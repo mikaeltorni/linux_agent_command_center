@@ -1,6 +1,11 @@
 #!/usr/bin/env bash
 # Install the optional AFK indicator as a graphical-session user service.
 
+ACC_AFK_LIB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=/dev/null
+command -v acc_hotkey_register >/dev/null 2>&1 || source "$ACC_AFK_LIB_DIR/acc_hotkeys.sh"
+ACC_AFK_STATUS_KEY_PATH="$(acc_hotkey_key_path acc-afk-status)"
+
 # Install the AFK program in the target user's bin directory.
 # Parameters: none; uses TARGET_HOME and SCRIPT_DIR.
 # Returns: the program installation status.
@@ -49,6 +54,57 @@ configure_afk_indicator() {
   fi
   run_as_target mkdir -p "$unit_dir" || { printf '1\n' >&2; return 1; }
   install_afk_indicator_program || { printf '1\n' >&2; return 1; }
+  run_as_target install -D -m 0644 "$SCRIPT_DIR/scripts/acc_afk_hotkey.py" \
+    "$bin_dir/acc_afk_hotkey.py" || { printf '1\n' >&2; return 1; }
+
+  # acc-afk-status — hotkey entry point that opens the AFK status window and
+  # keeps it until the user clicks outside of it.
+  run_as_target tee "$bin_dir/acc-afk-status" >/dev/null <<'EOF'
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Ensure the GUI environment (PATH, DISPLAY, D-Bus) for the status window.
+export PATH="${HOME}/.local/bin:/usr/local/bin:/usr/bin:/bin:${PATH:-}"
+export DISPLAY="${DISPLAY:-:0}"
+export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
+if [ -z "${DBUS_SESSION_BUS_ADDRESS:-}" ] && [ -S "${XDG_RUNTIME_DIR}/bus" ]; then
+  export DBUS_SESSION_BUS_ADDRESS="unix:path=${XDG_RUNTIME_DIR}/bus"
+fi
+if [ -f "$HOME/.config/codex-agent-tracker/env" ]; then
+  # shellcheck disable=SC1091
+  . "$HOME/.config/codex-agent-tracker/env"
+fi
+state_dir="${CODEX_AGENT_TRACKER_STATE_DIR:-$HOME/.local/state/codex-agent-tracker}"
+mkdir -p "$state_dir"
+pid_file="$state_dir/afk-show.pid"
+if [ -f "$pid_file" ] && kill -0 "$(cat "$pid_file")" 2>/dev/null; then
+  # A manual status window is already open; leave it until clicked away.
+  exit 0
+fi
+printf '%s\n' "$$" > "$pid_file"
+trap 'rm -f "$pid_file"' EXIT
+"${HOME}/.local/bin/acc-afk-indicator" --show
+EOF
+  run_as_target chmod +x "$bin_dir/acc-afk-status"
+
+  # Resolve the hotkey: ACC_AFK_STATUS_HOTKEY env override, then the persisted
+  # afk_status_hotkey setting, then the closest free <Super><letter> scan.
+  local state_dir="$TARGET_HOME/.local/state/codex-agent-tracker"
+  local binding
+  # The resolver logs entry/exit lines; the binding is the bare accelerator line.
+  binding="$(run_as_target env "ACC_AFK_STATUS_HOTKEY=${ACC_AFK_STATUS_HOTKEY:-}" \
+    "CODEX_AGENT_TRACKER_STATE_DIR=$state_dir" \
+    python3 "$bin_dir/acc_afk_hotkey.py" resolve 2>/dev/null \
+    | grep -E '^(<[^>]+>)+[^<]+$|^[A-Za-z]$' | tail -n 1 || true)"
+  if [ -z "$binding" ]; then
+    binding="<Super>d"
+  fi
+  run_as_target env "CODEX_AGENT_TRACKER_STATE_DIR=$state_dir" \
+    python3 "$bin_dir/acc_afk_hotkey.py" persist "$binding" >/dev/null 2>&1 || true
+  acc_hotkey_register "$ACC_AFK_STATUS_KEY_PATH" 'ACC AFK Status' "$binding" \
+    "/bin/bash ${bin_dir}/acc-afk-status" \
+    || msg "Register the AFK status hotkey manually, or run acc-afk-status directly"
+
   local icon_dir="$TARGET_HOME/.local/share/acc-afk-icons"
   run_as_target mkdir -p "$icon_dir" || { printf '1\n' >&2; return 1; }
   run_as_target cp "$SCRIPT_DIR"/assets/afk-icons/*.png "$icon_dir/" || { printf '1\n' >&2; return 1; }
@@ -120,8 +176,12 @@ refresh_installed_afk_indicator() {
 uninstall_afk_indicator() {
   printf 'parameters=none\n' >&2
   run_as_target systemctl --user disable --now acc-afk-indicator.service >/dev/null 2>&1 || true
-  run_as_target rm -f "$TARGET_HOME/.config/systemd/user/acc-afk-indicator.service" "$TARGET_HOME/.local/bin/acc-afk-indicator" || { printf '1\n' >&2; return 1; }
+  run_as_target rm -f "$TARGET_HOME/.config/systemd/user/acc-afk-indicator.service" \
+    "$TARGET_HOME/.local/bin/acc-afk-indicator" \
+    "$TARGET_HOME/.local/bin/acc-afk-status" \
+    "$TARGET_HOME/.local/bin/acc_afk_hotkey.py" || { printf '1\n' >&2; return 1; }
   run_as_target systemctl --user daemon-reload || { printf '1\n' >&2; return 1; }
+  acc_hotkey_unregister "$ACC_AFK_STATUS_KEY_PATH"
   printf '0\n' >&2
   return 0
 }

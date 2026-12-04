@@ -1514,3 +1514,106 @@ acc_configure_programming_prompts
         "pp rebuild",
     ]
     print(None)
+
+
+def test_afk_indicator_installs_status_hotkey_launcher_and_slot(tmp_path):
+    """Register the AFK status hotkey slot with the env-configured binding.
+
+    Parameters: tmp_path - isolated target home.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path}")
+    shell = r'''
+set -euo pipefail
+TARGET_HOME="$1"
+TARGET_USER=test-user
+SCRIPT_DIR="$2"
+mkdir -p "$TARGET_HOME/stub-bin"
+printf '%s\n' '#!/usr/bin/env bash' 'if [ "${1:-}" = "-c" ]; then exit 0; fi' 'exec /usr/bin/python3 "$@"' > "$TARGET_HOME/stub-bin/python3"
+chmod +x "$TARGET_HOME/stub-bin/python3"
+export PATH="$TARGET_HOME/stub-bin:$PATH"
+source "$SCRIPT_DIR/lib/acc_hotkeys.sh"
+acc_hotkey_register() { printf 'register|%s|%s|%s|%s\n' "$1" "$2" "$3" "$4" >> "$TARGET_HOME/hotkey-calls"; }
+acc_hotkey_unregister() { printf 'unregister|%s\n' "$1" >> "$TARGET_HOME/hotkey-calls"; }
+source "$SCRIPT_DIR/lib/afk_indicator.sh"
+run_as_target() { local status=0; "$@" || status=$?; return "$status"; }
+systemctl() { printf '%s\n' "$*" >> "$TARGET_HOME/service-calls"; return 0; }
+reload_systemd_daemon() { :; }
+enable_systemd_service() { :; }
+msg() { printf 'msg: %s\n' "$*" >&2; }
+note_sudo_required() { :; }
+export ACC_AFK_STATUS_HOTKEY="<Super>b"
+configure_afk_indicator
+test -f "$TARGET_HOME/.local/bin/acc_afk_hotkey.py"
+test -f "$TARGET_HOME/.local/bin/acc-afk-indicator"
+cp "$TARGET_HOME/.local/bin/acc-afk-status" "$TARGET_HOME/launcher-copy"
+uninstall_afk_indicator
+'''
+    result = subprocess.run(
+        ["bash", "-c", shell, "afk-hotkey", str(tmp_path), str(ROOT_DIR)],
+        capture_output=True, text=True, check=False,
+    )
+    assert result.returncode == 0, result.stderr
+    bin_dir = tmp_path / ".local" / "bin"
+    launcher = (tmp_path / "launcher-copy").read_text(encoding="utf-8")
+    assert "--show" in launcher and "afk-show.pid" in launcher
+    key_path = "/org/gnome/settings-daemon/plugins/media-keys/custom-keybindings/acc-afk-status/"
+    calls = (tmp_path / "hotkey-calls").read_text(encoding="utf-8").splitlines()
+    assert calls == [
+        f"register|{key_path}|ACC AFK Status|<Super>b|/bin/bash {bin_dir}/acc-afk-status",
+        f"unregister|{key_path}",
+    ], calls
+    settings = json.loads((tmp_path / ".local/state/codex-agent-tracker/settings.json").read_text(encoding="utf-8"))
+    assert settings["afk_status_hotkey"] == "<Super>b"
+    assert not (bin_dir / "acc-afk-status").exists()
+    print(None)
+
+
+def test_afk_indicator_default_binding_scans_free_super_letter(tmp_path):
+    """Fall back to the scanned closest free <Super><letter> without an env override.
+
+    Parameters: tmp_path - isolated target home.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path}")
+    shell = r'''
+set -euo pipefail
+TARGET_HOME="$1"
+TARGET_USER=test-user
+SCRIPT_DIR="$2"
+mkdir -p "$TARGET_HOME/stub-bin" "$TARGET_HOME/fake-bin"
+printf '%s\n' '#!/usr/bin/env bash' 'if [ "${1:-}" = "-c" ]; then exit 0; fi' 'exec /usr/bin/python3 "$@"' > "$TARGET_HOME/stub-bin/python3"
+chmod +x "$TARGET_HOME/stub-bin/python3"
+# gsettings stub: the same plain <Super><letter> set as the live system, so d is free.
+cat > "$TARGET_HOME/fake-bin/gsettings" <<'STUB'
+#!/usr/bin/env bash
+if [ "$1" = "list-recursively" ]; then
+  for L in a c e l m n o p q r s v w x z; do printf "k ['<Super>%s']\n" "$L"; done
+  exit 0
+fi
+printf "@as []\n"
+STUB
+chmod +x "$TARGET_HOME/fake-bin/gsettings"
+export PATH="$TARGET_HOME/stub-bin:$TARGET_HOME/fake-bin:$PATH"
+source "$SCRIPT_DIR/lib/acc_hotkeys.sh"
+acc_hotkey_register() { printf 'register|%s|%s|%s|%s\n' "$1" "$2" "$3" "$4" >> "$TARGET_HOME/hotkey-calls"; }
+source "$SCRIPT_DIR/lib/afk_indicator.sh"
+run_as_target() { local status=0; "$@" || status=$?; return "$status"; }
+systemctl() { return 0; }
+reload_systemd_daemon() { :; }
+enable_systemd_service() { :; }
+msg() { :; }
+note_sudo_required() { :; }
+unset ACC_AFK_STATUS_HOTKEY
+configure_afk_indicator
+'''
+    result = subprocess.run(
+        ["bash", "-c", shell, "afk-default", str(tmp_path), str(ROOT_DIR)],
+        capture_output=True, text=True, check=False,
+    )
+    assert result.returncode == 0, result.stderr
+    calls = (tmp_path / "hotkey-calls").read_text(encoding="utf-8").splitlines()
+    assert len(calls) == 1 and calls[0].split("|")[3] == "<Super>d", calls
+    settings = json.loads((tmp_path / ".local/state/codex-agent-tracker/settings.json").read_text(encoding="utf-8"))
+    assert settings["afk_status_hotkey"] == "<Super>d"
+    print(None)
