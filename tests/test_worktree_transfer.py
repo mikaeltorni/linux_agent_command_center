@@ -1104,6 +1104,50 @@ def test_transfer_window_refuses_unknown_title(monkeypatch, capsys):
     assert "no ACC session matches focused window title" in capsys.readouterr().err
 
 
+def test_transfer_window_reopens_after_receiver_console_detaches(monkeypatch, tmp_path):
+    """Block a repeat while the exact linked receiver's console is attached.
+
+    Parameters: monkeypatch - launch and client fixtures; tmp_path - isolated tracker state.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch} tmp_path={tmp_path}")
+    import importlib.util
+    from importlib.machinery import SourceFileLoader
+
+    import tracker_sessions
+
+    tracker_path = Path(__file__).resolve().parents[1] / "scripts" / "codex-agent-tracker"
+    loader = SourceFileLoader("tracker_transfer_receiver_guard", str(tracker_path))
+    spec = importlib.util.spec_from_loader(loader.name, loader)
+    assert spec is not None
+    tracker = importlib.util.module_from_spec(spec)
+    loader.exec_module(tracker)
+    monkeypatch.setattr(tracker, "STATE_DIR", tmp_path)
+    monkeypatch.setattr(tracker, "resolve_transfer_session_by_window_title", lambda title: {
+        "id": title, "kind": "codex", "tmux_name": f"acc-{title}",
+    })
+    tracker_sessions.record_session(
+        kind="vibe", project_path=str(tmp_path), project_name="Demo",
+        summary="Receiver", tmux_name="acc-receiver", session_id="receiver",
+        launch_env={tracker.ACC_TRANSFER_SOURCE_TMUX_ENV: "acc-source"},
+    )
+    clients = {"acc-receiver": [(99, "/dev/pts/99")]}
+    monkeypatch.setattr(tracker_sessions, "_tmux_client_sessions", lambda: clients)
+    menu_titles = []
+    monkeypatch.setattr(tracker, "pick_focused_transfer_destination",
+                        lambda title, destinations: menu_titles.append(title))
+    source = tracker.parse_args(["transfer-window", "--title", "source"])
+    other = tracker.parse_args(["transfer-window", "--title", "other"])
+    assert tracker.cmd_transfer_window(source) == 0
+    assert menu_titles == []
+    assert tracker.cmd_transfer_window(other) == 0
+    assert menu_titles == ["Transfer other"]
+    clients.clear()
+    assert tracker.cmd_transfer_window(source) == 0
+    assert menu_titles == ["Transfer other", "Transfer source"]
+    print(None)
+
+
 @pytest.mark.parametrize("clipboard_ok", [True, False])
 @pytest.mark.parametrize("entrypoint", ["copy-window", "transfer"])
 @pytest.mark.parametrize("has_transcript", [True, False])

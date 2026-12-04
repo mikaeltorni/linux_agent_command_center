@@ -173,6 +173,7 @@ from tracker_sessions import (
     spawn_terminal_with_command,
     select_transfer_agent_interactive,
     tmux_has_session,
+    transfer_receiver_console_open,
     transfer_receiver_health,
     TRANSFERRED_SOURCE_SESSION_TAG,
     wrap_launch_in_tmux,
@@ -2039,7 +2040,7 @@ def _show_focused_transfer(source: dict) -> int:
     """Keep one focused transfer active through selection and receiver launch.
 
     Parameters: source - resolved registry record for the focused terminal.
-    Returns: transfer status, or zero when cancelled or already active.
+    Returns: transfer status, or zero when cancelled or a picker or receiver is already open.
     """
     print(f"source={object.__repr__(source)}", file=sys.stderr)
     session_id = str(source.get("id") or "").strip()
@@ -2048,6 +2049,10 @@ def _show_focused_transfer(source: dict) -> int:
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
+            print(0, file=sys.stderr)
+            return 0
+        if transfer_receiver_console_open(str(source.get("tmux_name") or "")):
+            append_log(f"focused transfer skipped attached receiver source={session_id}")
             print(0, file=sys.stderr)
             return 0
         summary = str(source.get("summary") or session_id or "session").strip()
