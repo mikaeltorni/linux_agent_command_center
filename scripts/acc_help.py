@@ -204,7 +204,7 @@ MANAGEMENT_COMMANDS: dict[str, str] = {
         "pick a receiving agent, CX account, model, reasoning effort, and optional context"
     ),
     "transfer-window": (
-        "open the shared receiver menu for the ACC session behind a focused Kitty title"
+        "choose a transfer destination in a desktop menu; Enter opens its console, Esc cancels"
     ),
     "transfer-stopped": (
         "pick one CX account and transfer all live STOPPED Codex windows pinned to secondary accounts"
@@ -282,6 +282,7 @@ MANAGEMENT_EXAMPLES: dict[str, tuple[str, ...]] = {
         "The tracker checks published Codex status every two seconds.",
     ),
     "sessions": ("acc sessions attach SESSION_ID", 'acc sessions rename SESSION_ID "New summary"'),
+    "transfer-window": ('acc transfer-window --title "AI - Project - Current task"',),
     "dws": (
         "acc dws                         show the effective default (initially 6)",
         "acc dws 6                       save the default for unassigned projects",

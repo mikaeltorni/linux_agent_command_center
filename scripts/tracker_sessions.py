@@ -3114,7 +3114,6 @@ def spawn_terminal_with_command(
     launch_env: dict[str, str] | None = None,
     close_on_child_exit: bool = False,
     saved_monitor: int | None = None,
-    wait_for_exit: bool = False,
 ) -> int:
     """Open a provider terminal on its assigned project workspace.
 
@@ -3134,16 +3133,14 @@ def spawn_terminal_with_command(
         worktree used for workspace lookup; launch_env - persisted Phrase
         Automation linkage; close_on_child_exit - close a temporary Kitty
         window when its command returns; saved_monitor - remembered connected
-        display for a reopened session; wait_for_exit - wait until the
-        emulator closes before returning.
+        display for a reopened session.
 
-    Returns: terminal exit status when waiting, otherwise 0 on launch or 1 on failure.
+    Returns: 0 when a terminal process stayed up, otherwise 1.
     """
     print(
         f"shell_command={shell_command} title={title} kind={kind} "
         f"project_path={project_path} launch_env={launch_env} "
-        f"close_on_child_exit={close_on_child_exit} saved_monitor={saved_monitor} "
-        f"wait_for_exit={wait_for_exit}"
+        f"close_on_child_exit={close_on_child_exit} saved_monitor={saved_monitor}"
     )
     ensure_gui_session_env()
     window_title = _sanitize_window_title(title, max_length=200) if title else "ACC Agent Session"
@@ -3185,11 +3182,9 @@ def spawn_terminal_with_command(
             ]
         )
     if shutil.which("gnome-terminal"):
-        wait_args = ["--wait"] if wait_for_exit else []
-        launchers.append(["gnome-terminal", *wait_args, f"--title={window_title}", "--", "bash", "-lc", script])
+        launchers.append(["gnome-terminal", f"--title={window_title}", "--", "bash", "-lc", script])
     if shutil.which("konsole"):
-        wait_args = ["--separate"] if wait_for_exit else []
-        launchers.append(["konsole", *wait_args, "-p", f"tabtitle={window_title}", "-e", "bash", "-lc", script])
+        launchers.append(["konsole", "-p", f"tabtitle={window_title}", "-e", "bash", "-lc", script])
     if shutil.which("xterm"):
         launchers.append(["xterm", "-title", window_title, "-e", "bash", "-lc", script])
     for command in launchers:
@@ -3231,9 +3226,8 @@ def spawn_terminal_with_command(
                     monitor=monitor,
                     tile=placement.tile if placement else None,
                 )
-            status = process.wait() if wait_for_exit else 0
-            print(status)
-            return status
+            print(0)
+            return 0
         except OSError as exc:
             print("terminal launch failed cmd=%s error=%s" % (command[0], exc,), file=sys.stderr)
     zenity_error("No terminal emulator found to attach the selected session.")
@@ -4070,6 +4064,77 @@ def focus_attached_session_window(session_id: str, root: Path | None = None) -> 
             time.sleep(0.1)
     logger.warning("receiver focus timed out session=%s tmux=%s", session_id, tmux_name)
     return False
+
+
+def pick_focused_transfer_destination(
+    title: str, destinations: Sequence[tuple[str, str, int | None]],
+) -> tuple[str, int | None, str] | None:
+    """Choose one transfer destination in a centered desktop menu.
+
+    Parameters: title - menu title; destinations - label, harness and optional CX account per row.
+    Returns: selected harness, optional CX account and instructions, or None when closed.
+    """
+    print(f"title={title} destinations={destinations}", file=sys.stderr)
+    if not destinations:
+        notify_message("No transfer destinations available.")
+        print(None, file=sys.stderr)
+        return None
+    ensure_gui_session_env()
+    try:
+        import gi
+
+        gi.require_version("Gtk", "3.0")
+        from gi.repository import Gtk
+    except (ImportError, ValueError):
+        notify_message("The transfer menu requires GTK 3.", error=True)
+        print(None, file=sys.stderr)
+        return None
+    if not Gtk.init_check()[0]:
+        print("No graphical display available for the transfer menu.", file=sys.stderr)
+        print(None, file=sys.stderr)
+        return None
+
+    dialog = Gtk.Dialog(title=title)
+    dialog.set_position(Gtk.WindowPosition.CENTER)
+    dialog.set_keep_above(True)
+    dialog.set_skip_taskbar_hint(True)
+    dialog.set_default_size(420, 260)
+    dialog.add_button("Cancel", Gtk.ResponseType.CANCEL)
+    dialog.add_button("Transfer", Gtk.ResponseType.OK)
+    dialog.set_default_response(Gtk.ResponseType.OK)
+
+    rows = Gtk.ListStore(str)
+    for label, _harness, _account in destinations:
+        rows.append([label])
+    view = Gtk.TreeView(model=rows)
+    view.set_headers_visible(False)
+    view.append_column(Gtk.TreeViewColumn("Destination", Gtk.CellRendererText(), text=0))
+    view.connect("row-activated", lambda *_args: dialog.response(Gtk.ResponseType.OK))
+    view.set_cursor(0)
+    scroll = Gtk.ScrolledWindow()
+    scroll.add(view)
+    instructions = Gtk.Entry(placeholder_text="Additional instructions (optional)")
+    instructions.set_activates_default(True)
+    content = dialog.get_content_area()
+    content.set_border_width(10)
+    content.set_spacing(8)
+    content.pack_start(scroll, True, True, 0)
+    content.pack_start(instructions, False, False, 0)
+
+    destination = None
+    try:
+        dialog.show_all()
+        view.grab_focus()
+        if dialog.run() == Gtk.ResponseType.OK:
+            model, row = view.get_selection().get_selected()
+            if row is not None:
+                index = model.get_path(row).get_indices()[0]
+                _label, harness, account = destinations[index]
+                destination = harness, account, instructions.get_text()
+    finally:
+        dialog.destroy()
+    print(destination, file=sys.stderr)
+    return destination
 
 
 def _prepare_terminal_menu() -> None:

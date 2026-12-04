@@ -884,8 +884,15 @@ def test_transfer_effort_options_follow_provider_and_model_limits():
     assert tracker._transfer_effort_options("cca", "opus[1m]")[-1][1] == "max"
 
 
-def test_transfer_window_opens_shared_menu_for_focused_title(monkeypatch):
-    """The hotkey-facing command opens a terminal on the reusable agent menu."""
+@pytest.mark.parametrize("confirm", [False, True])
+def test_transfer_window_uses_desktop_picker_before_launch(monkeypatch, tmp_path, confirm):
+    """Cancel without opening a console or confirm exactly one receiver.
+
+    Parameters: monkeypatch - launch overrides; tmp_path - isolated tracker state;
+        confirm - whether the user selects a destination.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch} tmp_path={tmp_path} confirm={confirm}")
     import importlib.util
     from importlib.machinery import SourceFileLoader
 
@@ -895,6 +902,7 @@ def test_transfer_window_opens_shared_menu_for_focused_title(monkeypatch):
     assert spec is not None and spec.loader is not None
     tracker = importlib.util.module_from_spec(spec)
     loader.exec_module(tracker)
+    monkeypatch.setattr(tracker, "STATE_DIR", tmp_path)
     monkeypatch.setattr(
         tracker,
         "resolve_transfer_session_by_window_title",
@@ -907,14 +915,42 @@ def test_transfer_window_opens_shared_menu_for_focused_title(monkeypatch):
         if title == "AI - Demo - old provider"
         else None,
     )
-    spawned: dict[str, object] = {}
+    events = []
 
-    def spawn(command, **kwargs):
-        spawned["command"] = command
-        spawned["kwargs"] = kwargs
+    def pick(title, destinations):
+        """Choose Vibe when the simulated user confirms the displayed menu.
+
+        Parameters: title - menu title; destinations - displayed choices.
+        Returns: the selected harness, account and instructions, or None.
+        """
+        print(f"title={title} destinations={destinations}")
+        assert title == "Transfer Provider migration"
+        assert any(row[1] == "va" for row in destinations)
+        events.append("menu")
+        result = ("va", None, "Continue here") if confirm else None
+        print(result)
+        return result
+
+    def launch(session_id, harness, prompt, codex_instance, model, effort):
+        """Capture the existing transfer pipeline's dispatch.
+
+        Parameters: session_id - source id; harness - receiver; prompt - guidance;
+            codex_instance - CX account; model - model override; effort - effort override.
+        Returns: transfer status.
+        """
+        print(f"session_id={session_id} harness={harness} prompt={prompt} codex_instance={codex_instance} model={model} effort={effort}")
+        events.append((session_id, harness, prompt, codex_instance, model, effort))
+        assert "KITTY_WINDOW_ID" not in tracker.os.environ
+        print(0)
         return 0
 
-    monkeypatch.setattr(tracker, "spawn_terminal_with_command", spawn)
+    monkeypatch.setenv("KITTY_WINDOW_ID", "34")
+    monkeypatch.setattr(tracker, "pick_focused_transfer_destination", pick, raising=False)
+    monkeypatch.setattr(tracker, "_launch_transfer_selection", launch)
+    monkeypatch.setattr(
+        tracker, "spawn_terminal_with_command",
+        lambda *_args, **_kwargs: pytest.fail("the picker opened a terminal"),
+    )
 
     result = tracker.cmd_transfer_window(
         tracker.parse_args(
@@ -923,16 +959,11 @@ def test_transfer_window_opens_shared_menu_for_focused_title(monkeypatch):
     )
 
     assert result == 0
-    assert spawned["command"] == (
-        "agent-command-center transfer-menu --source-session source-id"
+    assert events == (
+        ["menu", ("source-id", "va", "Continue here", None, None, None)]
+        if confirm else ["menu"]
     )
-    assert spawned["kwargs"] == {
-        "title": "Transfer Provider migration",
-        "kind": "claude",
-        "project_path": "/repo/.worktrees/demo",
-        "close_on_child_exit": True,
-        "wait_for_exit": True,
-    }
+    print(None)
 
 
 def test_transfer_window_ignores_duplicate_until_closed(monkeypatch, tmp_path):
@@ -959,20 +990,19 @@ def test_transfer_window_ignores_duplicate_until_closed(monkeypatch, tmp_path):
     args = tracker.parse_args(["transfer-window", "--title", "Source window"])
     launches = []
 
-    def spawn(command, **kwargs):
+    def pick(title, destinations):
         """Simulate a still-open transfer and press its hotkey again.
 
-        Parameters: command - terminal command; kwargs - terminal configuration.
-        Returns: successful launch status.
+        Parameters: title - menu title; destinations - displayed choices.
+        Returns: None to close the menu.
         """
-        print(f"command={command} kwargs={kwargs}")
-        launches.append(command)
+        print(f"title={title} destinations={destinations}")
+        launches.append(title)
         if len(launches) == 1:
             assert tracker.cmd_transfer_window(args) == 0
-        print(0)
-        return 0
+        print(None)
 
-    monkeypatch.setattr(tracker, "spawn_terminal_with_command", spawn)
+    monkeypatch.setattr(tracker, "pick_focused_transfer_destination", pick, raising=False)
     assert tracker.cmd_transfer_window(args) == 0
     assert len(launches) == 1
     assert tracker.cmd_transfer_window(args) == 0
