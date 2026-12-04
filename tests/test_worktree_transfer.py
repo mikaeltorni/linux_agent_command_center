@@ -931,7 +931,53 @@ def test_transfer_window_opens_shared_menu_for_focused_title(monkeypatch):
         "kind": "claude",
         "project_path": "/repo/.worktrees/demo",
         "close_on_child_exit": True,
+        "wait_for_exit": True,
     }
+
+
+def test_transfer_window_ignores_duplicate_until_closed(monkeypatch, tmp_path):
+    """Keep a single transfer active for a source and release it on close.
+
+    Parameters: monkeypatch - collaborator fixture; tmp_path - isolated tracker state.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch} tmp_path={tmp_path}")
+    import importlib.util
+    from importlib.machinery import SourceFileLoader
+
+    tracker_path = Path(__file__).resolve().parents[1] / "scripts" / "codex-agent-tracker"
+    loader = SourceFileLoader("tracker_transfer_window_lock", str(tracker_path))
+    spec = importlib.util.spec_from_loader(loader.name, loader)
+    assert spec is not None
+    tracker = importlib.util.module_from_spec(spec)
+    loader.exec_module(tracker)
+    monkeypatch.setattr(tracker, "STATE_DIR", tmp_path)
+    monkeypatch.setattr(
+        tracker, "resolve_transfer_session_by_window_title",
+        lambda title: {"id": "source-id", "kind": "codex"},
+    )
+    args = tracker.parse_args(["transfer-window", "--title", "Source window"])
+    launches = []
+
+    def spawn(command, **kwargs):
+        """Simulate a still-open transfer and press its hotkey again.
+
+        Parameters: command - terminal command; kwargs - terminal configuration.
+        Returns: successful launch status.
+        """
+        print(f"command={command} kwargs={kwargs}")
+        launches.append(command)
+        if len(launches) == 1:
+            assert tracker.cmd_transfer_window(args) == 0
+        print(0)
+        return 0
+
+    monkeypatch.setattr(tracker, "spawn_terminal_with_command", spawn)
+    assert tracker.cmd_transfer_window(args) == 0
+    assert len(launches) == 1
+    assert tracker.cmd_transfer_window(args) == 0
+    assert len(launches) == 2
+    print(None)
 
 
 def test_transfer_window_refuses_unknown_title(monkeypatch, capsys):
