@@ -136,6 +136,7 @@ from tracker_sessions import (
     bind_opencode_runtime_session,
     browse_sessions_interactive,
     claimed_runtime_session_ids,
+    claude_resume_options,
     cline_storage_options,
     close_transfer_source,
     create_tmux_agent_session,
@@ -4146,9 +4147,12 @@ def runtime_session_id_exists(entry: dict, session_id: str) -> bool:
     kind = str(entry.get("kind") or "")
     bound_opencode_id = kind == "opencode" and runtime_id == entry.get("opencode_hook_session_id")
     options = {}
+    explicit_claude_id = ""
     if kind == "cline":
         _, options = cline_storage_options(list(entry.get("launch_command") or []))
-    if (not bound_opencode_id and runtime_id != options.get("--id")
+    elif kind == "claude":
+        _, explicit_claude_id = claude_resume_options(list(entry.get("launch_command") or []))
+    if (not bound_opencode_id and runtime_id not in {options.get("--id"), explicit_claude_id}
             and runtime_id == str(entry.get("pre_launch_runtime_session_id") or "").strip()):
         print(False, file=sys.stderr)
         return False
@@ -4186,6 +4190,10 @@ def runtime_session_id_exists(entry: dict, session_id: str) -> bool:
         from session_worktree import _claude_session_files
 
         matches = _claude_session_files(runtime_id, launch_env.get("CLAUDE_CONFIG_DIR") or "")
+        if runtime_id == explicit_claude_id:
+            result = len(matches) == 1
+            print(result, file=sys.stderr)
+            return result
         if not matches:
             print(False, file=sys.stderr)
             return False

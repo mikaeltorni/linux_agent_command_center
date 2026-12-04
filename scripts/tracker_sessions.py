@@ -741,6 +741,29 @@ def cline_storage_options(command: list[str]) -> tuple[list[str], dict[str, str]
     return result
 
 
+def claude_resume_options(command: list[str]) -> tuple[list[str], str]:
+    """Extract an exact Claude resume UUID and remove its selector from saved argv.
+
+    Parameters: command - native Claude command with its executable and options.
+    Returns: original argv and an empty ID, or argv with the exact selector removed and its UUID.
+    """
+    print(f"command={object.__repr__(command)}", file=sys.stderr)
+    end = command.index("--", 1) if "--" in command[1:] else len(command)
+    result = (command, "")
+    if "--fork-session" not in command[1:end]:
+        for index in range(1, end):
+            flag, joined, value = command[index].partition("=")
+            if flag not in {"--resume", "-r"}:
+                continue
+            stop = min(end, index + (1 if joined else 2))
+            selected = value if joined else command[index + 1] if stop > index + 1 else ""
+            if re.fullmatch(r"[a-fA-F0-9]{8}(?:-[a-fA-F0-9]{4}){3}-[a-fA-F0-9]{12}", selected):
+                result = (command[:index] + command[stop:], selected)
+            break
+    print((object.__repr__(result[0]), result[1]), file=sys.stderr)
+    return result
+
+
 def _vibe_restore_prefix(command: list[str], *, exact_resume: bool) -> list[str]:
     """Keep the Vibe executable and persistent options for interactive restore.
 
@@ -928,9 +951,12 @@ def build_restore_command(
             entry.get("id"),
             kind,
         )
-    cline_options = {}
+    selected_id = ""
     if kind == "cline":
         launch_command, cline_options = cline_storage_options(launch_command)
+        selected_id = cline_options.get("--id", "")
+    elif kind == "claude":
+        launch_command, selected_id = claude_resume_options(launch_command)
     observed_model = str(entry.get("observed_model") or "").strip()
     if observed_model and kind != "vibe":
         model_id = _canonical_observed_model(kind, observed_model)
@@ -942,7 +968,7 @@ def build_restore_command(
                 model_id,
             )
         launch_command = _command_with_model(kind, launch_command, model_id)
-    runtime_id = str(runtime_session_id or cline_options.get("--id") or "").strip()
+    runtime_id = str(runtime_session_id or selected_id).strip()
     prefix = (
         _vibe_restore_prefix(launch_command, exact_resume=bool(runtime_id))
         if kind == "vibe" and launch_command else launch_command_prefix(launch_command)
@@ -3324,13 +3350,12 @@ def restore_session(
     override_id = str(runtime_session_id or "").strip()
     runtime_id = override_id
     validated_stored_id = False
-    if kind == "cline" and not override_id:
-        _, options = cline_storage_options(list(entry.get("launch_command") or []))
-        explicit_id = options.get("--id")
+    if kind in {"cline", "claude"} and not override_id:
+        explicit_id = _explicit_resume_id(kind, list(entry.get("launch_command") or []))
         if explicit_id:
             validated_stored_id = runtime_id_validator is not None and runtime_id_validator(entry, explicit_id)
             if not validated_stored_id and (login_recovery or runtime_id_validator is not None):
-                logger.warning("session restore could not validate the explicit Cline session id=%s", session_id)
+                logger.warning("session restore could not validate explicit session id=%s kind=%s", session_id, kind)
                 print(False, file=sys.stderr)
                 return False
             runtime_id = explicit_id
@@ -3397,8 +3422,8 @@ def restore_session(
     if login_recovery:
         unique = False
         if runtime_id:
-            if kind == "cline":
-                unique = _cline_owns_login_restore(entry, runtime_id, root)
+            if kind in {"cline", "claude"}:
+                unique = _explicit_resume_owns_login_restore(entry, runtime_id, root)
             else:
                 unique = runtime_id not in claimed_runtime_session_ids(
                     str(entry.get("project_path") or ""), kind, exclude_session_id=session_id, root=root,
@@ -3613,8 +3638,24 @@ def claimed_runtime_session_ids(
     return claimed
 
 
-def _cline_owns_login_restore(entry: dict[str, Any], runtime_id: str, root: Path | None) -> bool:
-    """Choose one Cline bookmark for an exact conversation at login.
+def _explicit_resume_id(kind: str, command: list[str]) -> str:
+    """Read the exact conversation selected by a Cline or Claude launch.
+
+    Parameters: kind - provider; command - saved native argv.
+    Returns: explicit conversation ID or an empty string.
+    """
+    print(f"kind={kind} command={object.__repr__(command)}", file=sys.stderr)
+    if kind == "cline":
+        _, options = cline_storage_options(command)
+        result = options.get("--id", "")
+    else:
+        _, result = claude_resume_options(command)
+    print(result, file=sys.stderr)
+    return result
+
+
+def _explicit_resume_owns_login_restore(entry: dict[str, Any], runtime_id: str, root: Path | None) -> bool:
+    """Choose one Cline or Claude bookmark for an exact conversation at login.
 
     Parameters: entry - bookmark being restored; runtime_id - validated session ID;
         root - optional ACC state directory.
@@ -3625,10 +3666,9 @@ def _cline_owns_login_restore(entry: dict[str, Any], runtime_id: str, root: Path
     explicit = []
     competing = False
     for row in list_sessions(root=root):
-        if row.get("kind") != "cline" or _normalize_project_path(str(row.get("project_path") or "")) != project:
+        if row.get("kind") != entry.get("kind") or _normalize_project_path(str(row.get("project_path") or "")) != project:
             continue
-        _, options = cline_storage_options(list(row.get("launch_command") or []))
-        selected = options.get("--id")
+        selected = _explicit_resume_id(str(row["kind"]), list(row.get("launch_command") or []))
         if runtime_id != (selected or row.get("runtime_session_id")):
             continue
         if row.get("id") != entry.get("id"):
@@ -4453,10 +4493,11 @@ def wrap_launch_in_tmux(
 
     env["ACC_WORKFLOW_FILE"] = str(session_workflow_path(session_id, Path(project_path), root))
     logger.info("workflow file assigned session=%s project=%s", session_id, project_path)
-    wrapped_command, runtime_session_id = prepare_wrapped_launch_command(kind, command)
-    if kind == "cline":
-        _, options = cline_storage_options(wrapped_command)
-        runtime_session_id = options.get("--id", "")
+    runtime_session_id = _explicit_resume_id(kind, command) if kind in {"cline", "claude"} else ""
+    if runtime_session_id:
+        wrapped_command = command
+    else:
+        wrapped_command, runtime_session_id = prepare_wrapped_launch_command(kind, command)
     inner = session_exec_argv(
         tracker_executable, kind, project_path, env, wrapped_command
     )
