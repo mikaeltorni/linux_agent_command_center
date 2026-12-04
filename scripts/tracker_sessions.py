@@ -1841,18 +1841,29 @@ def update_runtime_session_id(
     runtime_session_id: str,
     root: Path | None = None,
 ) -> dict[str, Any] | None:
-    """Persist the upstream agent runtime session id for one registry row."""
+    """Persist the upstream agent runtime session ID for one registry row.
+
+    Parameters: acc_session_id - registry row ID; runtime_session_id - native
+        conversation ID; root - optional ACC state root.
+    Returns: the updated registry row, or None when the update is rejected.
+    """
+    print(f"acc_session_id={acc_session_id} runtime_session_id={runtime_session_id} root={root}", file=sys.stderr)
     runtime_id = str(runtime_session_id or "").strip()
     if not runtime_id:
+        print(None, file=sys.stderr)
         return None
     with locked_registry(root) as data:
         entry = data.get("sessions", {}).get(acc_session_id)
         if not entry:
+            print(None, file=sys.stderr)
             return None
         if entry.get("kind") == "opencode" and entry.get("opencode_hook_session_id") not in (None, runtime_id):
+            print(None, file=sys.stderr)
             return None
         if str(entry.get("runtime_session_id") or "").strip() == runtime_id:
-            return dict(entry)
+            result = dict(entry)
+            print(object.__repr__(result), file=sys.stderr)
+            return result
         entry["runtime_session_id"] = runtime_id
         data["sessions"][acc_session_id] = entry
         logger.info(
@@ -1860,7 +1871,9 @@ def update_runtime_session_id(
             acc_session_id,
             runtime_id,
         )
-        return dict(entry)
+        result = dict(entry)
+        print(object.__repr__(result), file=sys.stderr)
+        return result
 
 
 @log_call(logger)
