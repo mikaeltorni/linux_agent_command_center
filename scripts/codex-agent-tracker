@@ -2008,7 +2008,11 @@ def cmd_transfer_window(args) -> int:
     global ``F6`` hotkey. Title resolution happens before any terminal is
     opened, and the receiving-agent selection itself remains the same
     ``transfer-menu`` used by ACC's session browser.
+
+    Parameters: args - parsed command containing the focused window title.
+    Returns: terminal launch status, or 2 if the title matches no session.
     """
+    print(f"args={args}", file=sys.stderr)
     title = str(getattr(args, "title", "") or "").strip()
     source = resolve_transfer_session_by_window_title(title)
     if source is None:
@@ -2017,6 +2021,7 @@ def cmd_transfer_window(args) -> int:
             file=sys.stderr,
         )
         append_log("focused transfer refused unmatched title")
+        print(2, file=sys.stderr)
         return 2
     session_id = str(source.get("id") or "").strip()
     command = shlex.join(
@@ -2024,13 +2029,15 @@ def cmd_transfer_window(args) -> int:
     )
     summary = str(source.get("summary") or session_id or "session").strip()
     append_log(f"focused transfer menu source={session_id}")
-    return spawn_terminal_with_command(
+    status = spawn_terminal_with_command(
         command,
         title=f"Transfer {summary}",
         kind=str(source.get("kind") or ""),
         project_path=str(source.get("transfer_worktree") or ""),
         close_on_child_exit=True,
     )
+    print(status, file=sys.stderr)
+    return status
 
 
 def _stopped_secondary_codex_sources(
