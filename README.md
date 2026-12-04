@@ -2323,8 +2323,10 @@ at login, skipped restores report a nonzero exit status without opening an
 error dialog. ACC waits for each restored terminal window to map and finish placement.
 Notes then applies the Super+T grid in one background request across the
 restored windows' workspaces and monitors.
-ACC's separate `sessions restore` bulk-history opt-in remains disabled by
-default; it is not needed for this In Progress recovery.
+ACC's separate `sessions restore` bulk-history opt-in is off by default.
+When enabled, the login restore service waits for the harness refresh to
+finish. The refresh preserves the saved opt-in. In Progress recovery does
+not require bulk restore.
 
 ACC checks the model-and-reasoning status line every two seconds in tracked
 Codex, Local/Qwen, OpenRouter, NVIDIA, and API panes. This poll runs independently
