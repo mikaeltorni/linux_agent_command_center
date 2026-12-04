@@ -2180,15 +2180,20 @@ command accepts the equivalent `--codex-instance N`, `--model MODEL`, and
 `--effort LEVEL` overrides.
 
 Phrase Automation's global **F6** key calls
-`agent-command-center transfer-window --title TITLE`. ACC accepts only an exact
-title published by a registered session, then opens the same receiver menu in a
-temporary terminal while leaving the source tmux session running. Once the
-receiver tmux exists and its provider terminal has launched successfully, the
-temporary transfer-menu window closes automatically. Linked Phrase Automation
-notes are retargeted in the same transfer operation to the selected receiver's
-harness, model, reasoning effort, CX account, and worktree. An ACC transfer
-ignores a saved Notes link when the optional Phrase Automation launcher is
-unavailable. The source session remains available to the receiver as usual.
+`agent-command-center transfer-window --title TITLE`. Pass the exact title
+published by a registered session. The desktop menu lists available destinations
+from other harnesses using the current usage-poller snapshot. For example, a
+Codex window can offer Mistral Vibe, and a Vibe window can offer separate CX1
+and CX2 rows for the corresponding Codex logins.
+
+Use Up/Down to select a destination, Tab to enter optional instructions,
+Enter to open the receiver's console, or Esc to cancel. The destination uses
+its configured model and reasoning defaults. Each measured usage window shows
+the percentage remaining on a red-to-green scale, with red at 0%, yellow at
+50%, and green at 100%. The menu accepts one activation at a time. After a
+transfer, close the receiver console before transferring again from the same
+source. Linked Phrase Automation notes follow the receiver's harness,
+model, effort, CX account, and worktree when the optional Notes bridge is available.
 
 `agent-command-center transfer-stopped` opens a CX destination picker and then
 starts transfers together for each live Codex session pinned to a secondary
