@@ -391,6 +391,12 @@ agent-command-center help
 The [Mt_stack workstation profile](https://github.com/mikaeltorni/mt_stack#install-the-workstation-profile)
 can also install ACC by itself or alongside Phrase Automation.
 
+Both installation paths provision `python3`, `python3-gi`, and
+`gir1.2-gtk-3.0` for the desktop transfer menu and prompt history. ACC uses
+the distribution's Python to load those GTK bindings, including when a hotkey
+comes from Phrase Automation's virtual environment. An unprivileged install
+reports the package command if any of the system packages are missing.
+
 The standalone installer:
 
 - Clones and runs `linux_codex_claude_code_setup` first, installing Codex,
@@ -399,7 +405,7 @@ The standalone installer:
   builds the local Codex fork's checked-out `main` revision and installs that
   same binary into the Qwen, OpenRouter, and NVIDIA prefixes. Build progress
   is shown when the fork revision changes.
-- Installs runtime packages: `tmux`, `python3`, `ffmpeg`, `xdotool`, and
+- Installs runtime packages including `tmux`, `ffmpeg`, `xdotool`, and
   `libglib2.0-bin` (which provides `gdbus` for monitor routing).
 - Copies `codex-agent-tracker`, `agent-command-center`, `programming_prompts.py`,
   `agent_model_catalog.py`, `acc_help.py`, and tracker helper modules to
