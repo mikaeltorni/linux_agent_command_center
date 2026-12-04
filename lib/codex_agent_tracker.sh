@@ -66,9 +66,8 @@ configure_codex_agent_tracker() {
   printf 'parameters=none\n'
   msg "Configuring Agent Command Center"
 
-  # libxinerama1 supports monitor-aware badges; the GTK introspection packages
-  # provide message navigation in the prompt-history popup.
-  apt_install tmux python3 python3-gi gir1.2-gtk-3.0 \
+  # libxinerama1 supports monitor-aware badges.
+  apt_install tmux \
     ffmpeg xdotool libglib2.0-bin libxinerama1 xclip libnotify-bin wl-clipboard zenity
 
   local bin_dir="$TARGET_HOME/.local/bin"

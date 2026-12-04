@@ -527,6 +527,9 @@ main() {
   printf ' %q' "$@" >&2
   printf '\n' >&2
   msg "Installing Agent Command Center for $TARGET_USER"
+  # The dispatcher is installed even when the optional tracker service is off.
+  # Its desktop menus use GTK bindings for the distribution's /usr/bin/python3.
+  apt_install python3 python3-gi gir1.2-gtk-3.0
   install_window_selection_indicator_dependency
   preinstall_agent_command_center_runtime
   # Backward-compatible environment opt-in; the optional component uses the

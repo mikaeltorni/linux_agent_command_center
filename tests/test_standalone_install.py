@@ -131,14 +131,20 @@ def test_configure_installs_acc_project_environment_helper():
 
 
 def test_configure_installs_workspace_monitor_runtime_dependencies():
-    """Fresh installs must provide the X11 and D-Bus monitor routing tools."""
+    """Fresh installs must provide the X11 and D-Bus monitor routing tools.
+
+    Parameters: none.
+    Returns: None.
+    """
+    print("parameters=none")
     source = (ROOT_DIR / "lib" / "codex_agent_tracker.sh").read_text(encoding="utf-8")
 
     assert (
-        "apt_install tmux python3 python3-gi gir1.2-gtk-3.0 \\\n"
+        "apt_install tmux \\\n"
         "    ffmpeg xdotool libglib2.0-bin libxinerama1 xclip libnotify-bin "
         "wl-clipboard zenity" in source
     )
+    print(None)
 
 
 def test_configure_installs_tracker_phrase_automation_module():
@@ -1039,7 +1045,7 @@ systemctl() { printf 'arguments=%s\n' "$*" >&2; printf '%s\n' "$*" >> "$TARGET_H
 # Replace unrelated installer components with a successful no-op.
 # Parameters: received installer arguments. Returns: zero.
 skip() { printf 'arguments=%s\n0\n' "$*" >&2; return 0; }
-for stub in msg install_window_selection_indicator_dependency preinstall_agent_command_center_runtime \
+for stub in msg apt_install install_window_selection_indicator_dependency preinstall_agent_command_center_runtime \
     install_tts_announcements component_main refresh_installed_agent_wrappers \
     refresh_installed_agent_tracker_runtime; do
   alias "$stub=skip"
@@ -1293,6 +1299,64 @@ preinstall_agent_command_center_runtime
     assert not (tmp_path / ".local/bin/pa").exists()
     plugin = tmp_path / ".config/opencode/plugins/acc-opencode-lifecycle.js"
     assert plugin.read_bytes() == (ROOT_DIR / "scripts/acc-opencode-lifecycle.js").read_bytes()
+    print(None)
+
+
+def test_workstation_owner_installs_gtk_and_uses_system_python(tmp_path):
+    """Run ACC's default install in a staged home with a foreign Python on PATH.
+
+    Parameters: tmp_path - isolated installation and fake virtual environment.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path}")
+    framework = _sibling_checkout("linux_installation_scripts_functions", "component_loader.sh")
+    assert framework is not None
+    installer = (ROOT_DIR / "scripts/install_standalone.sh").read_text(encoding="utf-8")
+    tracker_lib = (ROOT_DIR / "lib/codex_agent_tracker.sh").read_text(encoding="utf-8")
+    install = f"""
+set -euo pipefail
+TARGET_USER=test
+TARGET_HOME={str(tmp_path)!r}
+SCRIPT_DIR={str(ROOT_DIR)!r}
+CODEX_AGENT_TRACKER_COMMAND=codex-agent-tracker
+ISC_COMPONENT_LIB_DIR={str(framework)!r}
+PROGRAMMING_PROMPTS_DIR="$TARGET_HOME/unused-prompts"
+run_as_target() {{ "$@"; }}
+msg() {{ :; }}
+apt_install() {{ printf '%s\\n' "$@" >> "$TARGET_HOME/packages"; }}
+install_window_selection_indicator_dependency() {{ :; }}
+install_tts_announcements() {{ :; }}
+component_main() {{ [[ "$1" == "--default" ]]; }}
+refresh_installed_agent_wrappers() {{ :; }}
+refresh_installed_agent_tracker_runtime() {{ :; }}
+refresh_installed_afk_indicator() {{ :; }}
+{_extract_bash_function(tracker_lib, "install_acc_entrypoint")}
+{_extract_bash_function(installer, "preinstall_agent_command_center_runtime")}
+{_extract_bash_function(installer, "main")}
+main --default
+"""
+    foreign_bin = tmp_path / "venv/bin"
+    foreign_bin.mkdir(parents=True)
+    foreign_python = foreign_bin / "python3"
+    foreign_python.write_text("#!/bin/sh\nexit 91\n", encoding="utf-8")
+    foreign_python.chmod(0o755)
+    environment = {"HOME": str(tmp_path), "PATH": f"{foreign_bin}:{os.defpath}"}
+    dispatcher = tmp_path / ".local/bin/agent-command-center"
+    for _attempt in range(2):
+        packages = tmp_path / "packages"
+        packages.unlink(missing_ok=True)
+        staged = subprocess.run(
+            ["bash", "-c", install], env={**environment, "PATH": os.defpath},
+            capture_output=True, text=True,
+        )
+        assert staged.returncode == 0, staged.stderr
+        command = subprocess.run(
+            [str(dispatcher), "help", "transfer-window"], env=environment,
+            capture_output=True, text=True,
+        )
+        requested = set(packages.read_text(encoding="utf-8").splitlines()) if packages.exists() else set()
+        assert (command.returncode, {"python3", "python3-gi", "gir1.2-gtk-3.0"} - requested) == (0, set())
+        assert "--title TITLE" in command.stdout
     print(None)
 
 
