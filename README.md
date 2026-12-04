@@ -2975,8 +2975,10 @@ above the running sessions, with vertical space between the groups. Sessions
 with a future auto-continue deadline sit below running sessions. Their cards
 show an amber countdown such as `-4:12` in the elapsed-time position. The
 indicator opens after desktop inactivity when a session is running, awaiting
-an answer, or scheduled to resume. Cards wrap into wider rows when space
-permits. Crowded displays cycle cards above the pinned activity grid.
+an answer, or scheduled to resume. Vibe sessions with a live activity spinner
+stay visible during quiet generation and long tool calls. Cards wrap into
+wider rows when space permits. Crowded displays cycle cards above the pinned
+activity grid.
 Playback and volume media keys keep the display visible and continue controlling
 media; ordinary keyboard or pointer activity dismisses it. On X11, standalone
 media-key detection uses `xinput` and `xmodmap` (provided by the `xinput` and
