@@ -159,6 +159,13 @@ def test_idle_window_appears_and_hides(monkeypatch, tmp_path, capsys):
             """
             print(f"self={self} kwargs={kwargs}")
             print(None)
+        def bind(self, sequence, handler):
+            """Accept event bindings from the watcher.
+            Parameters: self - label instance; sequence - event pattern; handler - callback.
+            Returns: None.
+            """
+            print(f"self={self} sequence={sequence} handler={handler}")
+            print(None)
     monkeypatch.setattr(module, "tk", SimpleNamespace(Tk=Window, Canvas=Label))
     monkeypatch.setattr(module, "draw_dashboard", lambda canvas, snapshot: None)
     monkeypatch.setattr(module, "idle_milliseconds", lambda: next(idle))
@@ -3417,3 +3424,280 @@ def test_afk_watcher_stays_visible_for_an_unanswered_question(monkeypatch, tmp_p
     window.deiconify.assert_called_once()
     assert draw.call_args.args[1]["entries"][0]["phase_reason"] == "awaiting-user-answer"
     print(None)
+
+
+class _ManualWindow:
+    """Fake Tk root recording visibility, focus, bindings and destruction."""
+
+    def __init__(self):
+        """Create the recording window.
+
+        Parameters: self - window instance.
+        Returns: None.
+        """
+        print(f"self={object.__repr__(self)}")
+        self.handlers = {}
+        self.events = []
+        self.calls = 0
+        self.destroyed = False
+        self.focused = False
+        print(None)
+
+    def overrideredirect(self, value):
+        """Record the override-redirect flag.
+
+        Parameters: self - window; value - flag.
+        Returns: None.
+        """
+        print(f"self={self} value={value}")
+        self.events.append(("overrideredirect", value))
+        print(None)
+
+    def geometry(self, value):
+        """Record the window geometry.
+
+        Parameters: self - window; value - geometry string.
+        Returns: None.
+        """
+        print(f"self={self} value={value}")
+        self.events.append(("geometry", value))
+        print(None)
+
+    def attributes(self, name, value):
+        """Record a window attribute change.
+
+        Parameters: self - window; name - attribute; value - value.
+        Returns: None.
+        """
+        print(f"self={self} name={name} value={value}")
+        self.events.append((name, value))
+        print(None)
+
+    def lift(self):
+        """Record a raise request.
+
+        Parameters: self - window.
+        Returns: None.
+        """
+        print(f"self={self}")
+        print(None)
+
+    def withdraw(self):
+        """Record hiding the window.
+
+        Parameters: self - window.
+        Returns: None.
+        """
+        print(f"self={self}")
+        self.events.append("hide")
+        print(None)
+
+    def deiconify(self):
+        """Record showing the window.
+
+        Parameters: self - window.
+        Returns: None.
+        """
+        print(f"self={self}")
+        self.events.append("show")
+        print(None)
+
+    def focus_force(self):
+        """Record the forced input focus used for click-away detection.
+
+        Parameters: self - window.
+        Returns: None.
+        """
+        print(f"self={self}")
+        self.focused = True
+        self.events.append("focus_force")
+        print(None)
+
+    def destroy(self):
+        """Record window destruction.
+
+        Parameters: self - window.
+        Returns: None.
+        """
+        print(f"self={self}")
+        self.destroyed = True
+        self.events.append("destroy")
+        print(None)
+
+    def bind(self, sequence, handler):
+        """Store an event binding.
+
+        Parameters: self - window; sequence - event pattern; handler - callback.
+        Returns: None.
+        """
+        print(f"self={self} sequence={sequence} handler={handler}")
+        self.handlers[sequence] = handler
+        print(None)
+
+    def after(self, delay, callback):
+        """Run a bounded number of simulated ticks.
+
+        Parameters: self - window; delay - milliseconds; callback - tick.
+        Returns: None.
+        """
+        print(f"self={self} delay={delay} callback={callback}")
+        self.calls += 1
+        if self.calls < 3 and not self.destroyed:
+            callback()
+        print(None)
+
+    def update_idletasks(self):
+        """No-op layout pass.
+
+        Parameters: self - window.
+        Returns: None.
+        """
+        print(f"self={self}")
+        print(None)
+
+    def mainloop(self):
+        """Finish the simulated event loop.
+
+        Parameters: self - window.
+        Returns: None.
+        """
+        print(f"self={self}")
+        print(None)
+
+
+class _ManualCanvas:
+    """Fake Tk canvas recording bindings and card regions."""
+
+    def __init__(self):
+        """Create the recording canvas.
+
+        Parameters: self - canvas instance.
+        Returns: None.
+        """
+        print(f"self={object.__repr__(self)}")
+        self.handlers = {}
+        print(None)
+
+    def pack(self, **kwargs):
+        """No-op geometry manager call.
+
+        Parameters: self - canvas; kwargs - pack options.
+        Returns: None.
+        """
+        print(f"self={self} kwargs={kwargs}")
+        print(None)
+
+    def bind(self, sequence, handler):
+        """Store an event binding.
+
+        Parameters: self - canvas; sequence - event pattern; handler - callback.
+        Returns: None.
+        """
+        print(f"self={self} sequence={sequence} handler={handler}")
+        self.handlers[sequence] = handler
+        print(None)
+
+    def delete(self, *args):
+        """No-op clear.
+
+        Parameters: self - canvas; args - item specifiers.
+        Returns: None.
+        """
+        print(f"self={self} args={args}")
+        print(None)
+
+    def configure(self, **kwargs):
+        """No-op configure.
+
+        Parameters: self - canvas; kwargs - options.
+        Returns: None.
+        """
+        print(f"self={self} kwargs={kwargs}")
+        print(None)
+
+    def winfo_width(self):
+        """Report the fake width.
+
+        Parameters: self - canvas.
+        Returns: 1600.
+        """
+        print(f"self={self}")
+        result = 1600
+        print(result)
+        return result
+
+    def winfo_height(self):
+        """Report the fake height.
+
+        Parameters: self - canvas.
+        Returns: 900.
+        """
+        print(f"self={self}")
+        result = 900
+        print(result)
+        return result
+
+    def __getattr__(self, name):
+        """Swallow drawing calls.
+
+        Parameters: self - canvas; name - drawing method name.
+        Returns: a no-op callable for create_* methods.
+        """
+        print(f"self={self} name={name}")
+        if name.startswith("create_"):
+            result = lambda *args, **kwargs: None
+        else:
+            raise AttributeError(name)
+        print(result)
+        return result
+
+
+def _load_afk_module(name):
+    """Load the AFK indicator module under a unique name.
+
+    Parameters: name - module name for the import spec.
+    Returns: the loaded module.
+    """
+    print(f"name={name}")
+    import importlib.util
+    spec = importlib.util.spec_from_file_location(name, SCRIPT)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    print(module)
+    return module
+
+
+def test_manual_show_opens_without_idle_until_clicked_away(monkeypatch, tmp_path):
+    """Open the status window immediately in manual mode and close it on focus loss.
+
+    Parameters: monkeypatch - isolated test patches; tmp_path - isolated tracker state.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch} tmp_path={tmp_path}")
+    from types import SimpleNamespace
+    module = _load_afk_module("acc_afk_manual_show")
+    window = _ManualWindow()
+    canvas = _ManualCanvas()
+    monkeypatch.setattr(module, "tk", SimpleNamespace(Tk=lambda: window, Canvas=lambda *a, **k: canvas))
+    monkeypatch.setattr(module, "primary_geometry", lambda: "1920x1080+0+0")
+    monkeypatch.setattr(module, "idle_milliseconds", lambda: 0)
+    monkeypatch.setattr(module, "activity_socket", lambda: None)
+    monkeypatch.setattr(module, "start_desktop_media_monitor", lambda: None)
+    monkeypatch.setattr(module, "spotify_playback_title", lambda: None)
+    monkeypatch.setattr(module, "draw_dashboard", lambda c, s: [])
+    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    (tmp_path / "settings.json").write_text(json.dumps({"afk_timeout_seconds": 300}))
+    (tmp_path / "agent_status_snapshot.json").write_text(json.dumps({"entries": [
+        {"tmux_name": "acc-one", "phase": "RUNNING", "kind": "codex"},
+    ]}))
+    module.watch(manual=True)
+    assert "show" in window.events, window.events
+    assert ("-alpha", 0.95) in window.events, window.events
+    assert window.focused and "focus_force" in window.events
+    assert "<FocusOut>" in window.handlers
+    assert not window.destroyed
+    window.handlers["<FocusOut>"](SimpleNamespace())
+    assert window.destroyed and "destroy" in window.events
+    print(None)
+
+

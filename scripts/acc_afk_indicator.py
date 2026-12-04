@@ -1493,13 +1493,13 @@ def start_desktop_media_monitor():
     return result
 
 
-def watch():
-    """Show status after five minutes idle and hide it on activity.
+def watch(manual=False):
+    """Show status after the AFK timeout and hide it on activity.
 
-    Parameters: none.
+    Parameters: manual - True to open immediately and keep the window until the user clicks outside it.
     Returns: None when the window closes.
     """
-    print("parameters=none")
+    print(f"manual={manual}")
     window = tk.Tk()
     window.overrideredirect(True)
     geometry = inset_geometry(primary_geometry())
@@ -1513,6 +1513,23 @@ def watch():
     canvas.pack(fill="both", expand=True)
     window.update_idletasks()
     visible = False
+    closed = False
+
+    def close_window():
+        """Close the status window, e.g. after a click outside its box.
+
+        Parameters: none.
+        Returns: None.
+        """
+        print("parameters=none")
+        nonlocal closed
+        if not closed:
+            closed = True
+            window.destroy()
+        print(None)
+
+    if manual:
+        window.bind("<FocusOut>", lambda _event: close_window())
     receiver = activity_socket()
     media_monitor = start_desktop_media_monitor()
     last_captured = None
@@ -1529,6 +1546,9 @@ def watch():
         """
         print("parameters=none")
         nonlocal visible, geometry, last_captured, previous_idle, idle_offset, media_pending, pending_reset
+        if closed:
+            print(None)
+            return
         activity = captured_activity(receiver)
         idle = idle_milliseconds()
         activity.update(captured_activity(receiver))
@@ -1577,8 +1597,8 @@ def watch():
         timeout = read_afk_timeout(state / "settings.json")
         is_idle = (idle is not None and idle >= timeout * 1000
                    and (last_captured is None or time.monotonic() - last_captured >= timeout))
-        status = read_snapshot(state / "agent_status_snapshot.json") if is_idle else {}
-        should_show = is_idle and bool(dashboard_entries(status, datetime.now(timezone.utc)))
+        status = read_snapshot(state / "agent_status_snapshot.json") if (is_idle or manual) else {}
+        should_show = True if manual else is_idle and bool(dashboard_entries(status, datetime.now(timezone.utc)))
         if should_show:
             registry = state / "sessions/registry.json"
             snapshot = workspace_snapshot(status, read_snapshot(state / "model_status_bar.json"), read_session_models(registry), read_session_efforts(registry))
@@ -1592,7 +1612,9 @@ def watch():
             if not visible:
                 window.deiconify()
                 window.update_idletasks()
-                window.attributes("-alpha", 0.8)
+                window.attributes("-alpha", 0.95 if manual else 0.8)
+                if manual:
+                    window.focus_force()
             if desired_geometry and (not visible or desired_geometry != geometry):
                 window.geometry(desired_geometry)
                 geometry = desired_geometry
@@ -1600,7 +1622,8 @@ def watch():
         elif visible and not should_show:
             window.withdraw()
         visible = should_show
-        window.after(1000, tick)
+        if not closed:
+            window.after(1000, tick)
         print(None)
 
     try:
@@ -1623,7 +1646,12 @@ def main():
     print("parameters=none")
     parser = argparse.ArgumentParser(description="Show ACC agent status")
     parser.add_argument("--watch", action="store_true", help="show a window while idle")
+    parser.add_argument("--show", action="store_true", help="open the status window now and keep it until clicked away")
     args = parser.parse_args()
+    if args.show:
+        watch(manual=True)
+        print(None)
+        return
     if args.watch:
         watch()
         print(None)
