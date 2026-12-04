@@ -2379,6 +2379,9 @@ including launches with a custom `CLAUDE_CONFIG_DIR`. A saved successful
 final reply keeps the session idle even if Claude did not save its turn-duration
 record. An unanswered question or a pending plan approval also keeps it idle. Automatic continuation reuses the saved Claude
 conversation ID even when the original launch used `--fork-session`.
+The `ccra` picker saves the exact selected conversation for login recovery.
+When several Claude bookmarks in a project refer to that conversation, the
+newest explicit resume takes precedence if no matching pane is already live.
 For Claude Code, Grok, and OpenCode, ACC records the continuation when the
 native prompt hook reports that the CLI received it.
 Ordinary manual attachment reopens the session without the login continuation.
