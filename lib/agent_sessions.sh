@@ -83,6 +83,7 @@ EOF
 
   local systemd_dir="$TARGET_HOME/.config/systemd/user"
   local restore_service="$systemd_dir/acc-agent-sessions-restore.service"
+  local harness_refresh_service="${AGENT_COMMAND_CENTER_HARNESS_REFRESH_SERVICE_NAME:-acc-harness-refresh.service}"
   run_as_target mkdir -p "$systemd_dir"
 
   if [ -f "$env_file" ]; then
@@ -97,8 +98,6 @@ EOF
       run_as_target tee -a "$env_file" >/dev/null <<'EOF'
 export AGENT_COMMAND_CENTER_SESSIONS_RESTORE_ON_BOOT=0
 EOF
-    else
-      run_as_target sed -i 's/^export AGENT_COMMAND_CENTER_SESSIONS_RESTORE_ON_BOOT=.*/export AGENT_COMMAND_CENTER_SESSIONS_RESTORE_ON_BOOT=0/' "$env_file"
     fi
   else
     run_as_target tee "$env_file" >/dev/null <<'EOF'
@@ -110,7 +109,7 @@ EOF
   run_as_target tee "$restore_service" >/dev/null <<EOF
 [Unit]
 Description=ACC session registry check after login (restore only when RESTORE_ON_BOOT=1)
-After=graphical-session.target
+After=graphical-session.target ${harness_refresh_service}
 
 [Service]
 Type=oneshot
@@ -122,7 +121,11 @@ RemainAfterExit=yes
 WantedBy=graphical-session.target
 EOF
   reload_systemd_daemon
-  enable_systemd_service "acc-agent-sessions-restore.service"
+  # During login this function is running inside the refresh service. A
+  # synchronous start would wait for that same service to finish.
+  if [[ "${ACC_HARNESS_REFRESH_ONLY:-0}" != 1 ]]; then
+    enable_systemd_service "acc-agent-sessions-restore.service"
+  fi
 
   acc_hotkey_register "$ACC_SESSIONS_KEY_PATH" 'ACC Agent Sessions' '<Super>s' \
     "/bin/bash ${bin_dir}/acc-agent-sessions" \
