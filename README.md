@@ -2310,19 +2310,20 @@ Unstarted transfers require a manual retry after login.
 
 After graphical login following a reboot, Phrase Automation automatically
 reopens saved sessions for unbenched **In Progress** tasks, including sessions
-whose tmux panes disappeared. Recovery runs once per boot in a background
-worker, uses the task's exact saved conversation, and skips already attached
-windows. Automatic startup reopening avoids GNOME monitor 1: a remembered
-connected monitor other than 1 is retained, otherwise the primary display or
-another connected monitor is used. If no alternative can be verified, the
+whose tmux panes disappeared. Recovery runs once per boot in the background
+and starts eligible attaches concurrently. Each saved session gets at most one
+window, and startup skips already attached windows. Automatic startup reopening
+avoids GNOME monitor 1. It keeps a remembered connected monitor other than 1
+and uses the primary display or another connected monitor when needed. If no alternative can be verified, the
 window is not reopened automatically. Manual reopening continues to use the
 remembered monitor. Historical and ambiguous bookmarks are not launched; a
 note without an identifiable saved conversation remains available for explicit
 recovery. When Notes reopens sessions through `acc sessions attach SESSION_ID`
 at login, skipped restores report a nonzero exit status without opening an
-error dialog. ACC waits for each restored terminal window to map and finish placement.
-Notes then applies the Super+T grid in one background request across the
-restored windows' workspaces and monitors.
+error dialog. Each ACC attach reports its window IDs after mapping and placement.
+Once the concurrent attaches finish and placement is confirmed, Notes applies
+the Super+T grid in one background request across the restored windows'
+workspaces and monitors.
 ACC's separate `sessions restore` bulk-history opt-in is off by default.
 When enabled, the login restore service waits for the harness refresh to
 finish. The refresh preserves the saved opt-in and atomically replaces
