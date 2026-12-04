@@ -302,6 +302,9 @@ def capture(payload: dict) -> None:
                             "--prompt", str(payload.get("prompt") or "")]
             elif event == "post_agent":
                 command += ["turn-complete", "--token", token, "--status", "0"]
+                turn_id = payload.get("turn_id")
+                if isinstance(turn_id, str) and turn_id:
+                    command += ["--turn-id", turn_id]
             else:
                 turn_id = failed_turn_id(payload)
                 if not turn_id:
