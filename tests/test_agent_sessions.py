@@ -4726,3 +4726,61 @@ def test_restore_codex_model_display_labels(display, expected):
     result = tracker_sessions.build_restore_command(entry, runtime_session_id="runtime")
     assert result == ["/bin/codex", "-m", expected, "resume", "runtime"], display
     print(None)
+
+
+@pytest.mark.parametrize("shared_conversation", [False, True])
+def test_concurrent_startup_attaches_claim_inferred_conversations_once(
+    monkeypatch, tmp_path, shared_conversation,
+):
+    """Run concurrent startup attaches with dummy panes and a real isolated registry.
+
+    Parameters: monkeypatch - startup environment and dummy launch effects;
+        tmp_path - isolated ACC state and project; shared_conversation - use the same inferred ID for both bookmarks.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch} tmp_path={tmp_path} shared_conversation={shared_conversation}")
+    from concurrent.futures import ThreadPoolExecutor
+    from unittest.mock import Mock
+
+    monkeypatch.setenv("PHRASE_AUTOMATION_STARTUP_RESTORE", "1")
+    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    monkeypatch.setattr(tracker_sessions, "tmux_has_session", lambda name: False)
+    monkeypatch.setattr(tracker_sessions, "_boot_continuation", lambda *args: ("", ""))
+    create_pane = Mock(return_value=0)
+    open_terminal = Mock(return_value=0)
+    monkeypatch.setattr(tracker_sessions, "create_tmux_agent_session", create_pane)
+    monkeypatch.setattr(tracker_sessions, "spawn_terminal_with_command", open_terminal)
+    monkeypatch.setattr(tracker_sessions, "spawn_detached_title_reassert", lambda session_id: None)
+
+    candidate_ids = {"first": "native-first", "second": "native-second"}
+    if shared_conversation:
+        candidate_ids["second"] = "native-first"
+    for session_id in candidate_ids:
+        tracker_sessions.record_session(
+            kind="qwen", project_path=str(tmp_path), project_name="dummy", summary=session_id,
+            tmux_name=f"acc-qwen-{session_id}", session_id=session_id,
+            launch_command=["qwen", f"Dummy task {session_id}"], copy_prompt=f"Dummy task {session_id}",
+            root=tmp_path,
+        )
+
+    both_resolved = threading.Barrier(2)
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        attaches = [pool.submit(
+            tracker_sessions.attach_session_in_new_terminal, session_id, root=tmp_path,
+            runtime_id_resolver=lambda entry: candidate_ids[entry["id"]],
+            runtime_id_validator=lambda entry, candidate: both_resolved.wait(timeout=5) in (0, 1),
+        ) for session_id in candidate_ids]
+        statuses = sorted(attach.result() for attach in attaches)
+
+    saved = {
+        row["id"]: row["runtime_session_id"] for row in tracker_sessions.list_sessions(root=tmp_path)
+        if row.get("runtime_session_id")
+    }
+    assert len(saved) == (1 if shared_conversation else 2), saved
+    assert all(candidate_ids[session_id] == runtime_id for session_id, runtime_id in saved.items())
+    assert statuses == ([0, 1] if shared_conversation else [0, 0])
+    assert create_pane.call_count == open_terminal.call_count == len(saved)
+    for call in create_pane.call_args_list:
+        pane_name, _, argv = call.args
+        assert argv[-2:] == ["resume", saved[pane_name.removeprefix("acc-qwen-")]]
+    print(None)

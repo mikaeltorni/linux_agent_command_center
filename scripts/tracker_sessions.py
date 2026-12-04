@@ -1840,19 +1840,42 @@ def update_runtime_session_id(
     acc_session_id: str,
     runtime_session_id: str,
     root: Path | None = None,
+    *,
+    require_unclaimed: bool = False,
 ) -> dict[str, Any] | None:
-    """Persist the upstream agent runtime session id for one registry row."""
+    """Persist the upstream agent runtime session ID for one registry row.
+
+    Parameters: acc_session_id - registry row ID; runtime_session_id - native
+        conversation ID; root - optional ACC state root; require_unclaimed -
+        reject IDs already owned by another same-kind bookmark in this project.
+    Returns: the updated registry row, or None when the update is rejected.
+    """
+    print(f"acc_session_id={acc_session_id} runtime_session_id={runtime_session_id} root={root} "
+          f"require_unclaimed={require_unclaimed}", file=sys.stderr)
     runtime_id = str(runtime_session_id or "").strip()
     if not runtime_id:
+        print(None, file=sys.stderr)
         return None
     with locked_registry(root) as data:
         entry = data.get("sessions", {}).get(acc_session_id)
         if not entry:
+            print(None, file=sys.stderr)
             return None
         if entry.get("kind") == "opencode" and entry.get("opencode_hook_session_id") not in (None, runtime_id):
+            print(None, file=sys.stderr)
+            return None
+        # Read the current claims while the same lock holds off other writers.
+        if require_unclaimed and runtime_id in claimed_runtime_session_ids(
+            str(entry.get("project_path") or ""), str(entry.get("kind") or ""),
+            exclude_session_id=acc_session_id, root=root,
+        ):
+            logger.info("session restore could not claim runtime id=%s acc=%s", runtime_id, acc_session_id)
+            print(None, file=sys.stderr)
             return None
         if str(entry.get("runtime_session_id") or "").strip() == runtime_id:
-            return dict(entry)
+            result = dict(entry)
+            print(object.__repr__(result), file=sys.stderr)
+            return result
         entry["runtime_session_id"] = runtime_id
         data["sessions"][acc_session_id] = entry
         logger.info(
@@ -1860,7 +1883,9 @@ def update_runtime_session_id(
             acc_session_id,
             runtime_id,
         )
-        return dict(entry)
+        result = dict(entry)
+        print(object.__repr__(result), file=sys.stderr)
+        return result
 
 
 @log_call(logger)
@@ -3343,9 +3368,8 @@ def restore_session(
         print(False)
         return False
     kind = str(entry.get("kind") or "")
-    login_recovery = not replace_live and kind != "codex" and (
-        boot_restore or _notes_startup_restore_requested()
-    )
+    automatic_restore = not replace_live and (boot_restore or _notes_startup_restore_requested())
+    login_recovery = automatic_restore and kind != "codex"
     stored_id = str(entry.get("runtime_session_id") or "").strip()
     override_id = str(runtime_session_id or "").strip()
     runtime_id = override_id
@@ -3400,8 +3424,11 @@ def restore_session(
         if candidate:
             if (runtime_id_validator is None and not login_recovery
                     or runtime_id_validator is not None and runtime_id_validator(entry, candidate)):
-                runtime_id = candidate
-                updated_entry = update_runtime_session_id(session_id, runtime_id, root=root)
+                updated_entry = update_runtime_session_id(
+                    session_id, candidate, root=root, require_unclaimed=automatic_restore,
+                )
+                if updated_entry is not None or not automatic_restore:
+                    runtime_id = candidate
                 if login_recovery and updated_entry is not None:
                     entry = updated_entry
             else:
