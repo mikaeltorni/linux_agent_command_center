@@ -932,15 +932,23 @@ def test_transfer_window_uses_desktop_picker_before_launch(
     (state_dir / "status.json").write_text(json.dumps({
         "generated_at": time.time() - status_age,
         "clis": {
-            "vibe": {"enabled": True, "available": True},
+            "vibe": {"enabled": True, "available": True, "windows": [
+                {"label": "month", "used_percent": 50},
+            ]},
             "grok": {"enabled": False, "available": True},
             "claude_code": {"enabled": True, "available": False},
             "openrouter": {"enabled": True, "available": True, "stale": True},
             "codex": {
                 "enabled": True, "available": True,
                 "instances": [
-                    {"id": 1, "available": True, "authenticated": True},
-                    {"id": 2, "available": True, "authenticated": True},
+                    {"id": 1, "available": True, "authenticated": True, "windows": [
+                        {"label": "5h", "used_percent": 100},
+                        {"label": "week", "used_percent": 0},
+                    ]},
+                    {"id": 2, "available": True, "authenticated": True, "windows": [
+                        {"label": "5h", "used_percent": 100, "resets_at": time.time() - 10},
+                        {"label": "week", "used_percent": None},
+                    ]},
                     {"id": 3, "available": True, "authenticated": False},
                     {"id": 4, "available": True, "authenticated": True},
                 ],
@@ -965,6 +973,10 @@ def test_transfer_window_uses_desktop_picker_before_launch(
             "codex": [("va", None)], "vibe": [("ca", 1), ("ca", 2)],
         }[source_kind] if target else []
         assert [(row[1], row[2]) for row in destinations] == expected
+        if target and source_kind == "codex":
+            assert [row[3] for row in destinations] == [[("monthly", 50)]]
+        elif target:
+            assert [row[3] for row in destinations] == [[("5h", 0), ("weekly", 100)], [("5h", 100)]]
         events.append("menu")
         result = (target, account, "Continue here") if confirm and target else None
         print(result)
@@ -1002,6 +1014,24 @@ def test_transfer_window_uses_desktop_picker_before_launch(
         ["menu", ("source-id", target, "Continue here", account, None, None)]
         if confirm and target else ["menu"]
     )
+    print(None)
+
+
+def test_focused_transfer_quota_markup_uses_shared_gradient():
+    """Render exhausted, intermediate, full and unknown limits distinctly.
+
+    Parameters: none.
+    Returns: None.
+    """
+    print("parameters=none")
+    from tracker_sessions import focused_transfer_quota_markup
+
+    markup = focused_transfer_quota_markup([("5h", 0), ("weekly", 50), ("monthly", 100)])
+    for label, percentage, color in [
+        ("5h", 0, "#ff0000"), ("weekly", 50, "#f8e45c"), ("monthly", 100, "#8ff0a4"),
+    ]:
+        assert f'background="{color}"> {label} {percentage}% </span>' in markup
+    assert focused_transfer_quota_markup([]) == "Usage unavailable"
     print(None)
 
 

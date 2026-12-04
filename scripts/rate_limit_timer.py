@@ -38,8 +38,10 @@ Components:
 from __future__ import annotations
 
 import json
+import math
 import os
 import re
+import sys
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -461,6 +463,34 @@ def _instance_id(row: Mapping[str, Any]) -> int:
         return int(str(row.get("id")).strip())
     except (TypeError, ValueError):
         return 0
+
+
+def remaining_usage_windows(
+    status: Mapping[str, Any], kind: str, account: int | None, now: float,
+) -> list[tuple[str, int]]:
+    """Return each measured quota for a single verified destination.
+
+    Parameters: status - current poller snapshot; kind - target harness runtime;
+        account - exact CX account or None for a single-login harness; now - epoch time.
+    Returns: descriptive labels and percentages remaining.
+    """
+    print(f"status={object.__repr__(status)} kind={kind} account={account} now={now}", file=sys.stderr)
+    provider = status.get("clis", {}).get(KIND_TO_CLI.get(kind), {})
+    scoped = instance_entry(provider, account)
+    windows = scoped.get("windows")
+    result = []
+    if credit_blocked(scoped.get("credits")):
+        result.append((credit_prefix(scoped["credits"]), 0))
+    for window in windows if isinstance(windows, (list, tuple)) else ():
+        if not isinstance(window, Mapping):
+            continue
+        used = window.get("used_percent")
+        if type(used) not in (int, float) or not math.isfinite(used):
+            continue
+        label = str(window.get("label") or "limit")
+        result.append((WINDOW_TAGS.get(label, label), percent_left(window, now)))
+    print(result, file=sys.stderr)
+    return result
 
 
 def available_cli_instances(

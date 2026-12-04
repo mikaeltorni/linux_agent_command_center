@@ -31,6 +31,7 @@ import tty
 import uuid
 from contextlib import closing, contextmanager
 from datetime import datetime, timezone
+from html import escape
 from pathlib import Path
 from typing import Any, Callable, Mapping, Sequence
 
@@ -47,6 +48,7 @@ from acc_workspace_placement import (
 )
 from acc_session_monitors import read_monitor_layout, remember_session_monitors, saved_monitor_target
 from acc_window_icons import ensure_provider_window_icon, window_can_attach_in_place
+from rate_limit_timer import gradient_rgb
 from session_worktree import (
     latest_codex_effort_checkpoint,
     latest_worktree_for_kind,
@@ -4066,12 +4068,31 @@ def focus_attached_session_window(session_id: str, root: Path | None = None) -> 
     return False
 
 
+def focused_transfer_quota_markup(limits: Sequence[tuple[str, int]]) -> str:
+    """Render the poller's remaining-window percentages as colored quota chips.
+
+    Parameters: limits - display label and remaining percentage per window.
+    Returns: Pango markup for the row's usage column.
+    """
+    print(f"limits={limits}", file=sys.stderr)
+    chips = []
+    for label, left in limits:
+        red, green, blue = gradient_rgb(left)
+        color = f"#{red:02x}{green:02x}{blue:02x}"
+        chips.append(
+            f'<span foreground="#000000" background="{color}"> {escape(label)} {left}% </span>'
+        )
+    markup = "  ".join(chips) or "Usage unavailable"
+    print(markup, file=sys.stderr)
+    return markup
+
+
 def pick_focused_transfer_destination(
-    title: str, destinations: Sequence[tuple[str, str, int | None]],
+    title: str, destinations: Sequence[tuple[str, str, int | None, list[tuple[str, int]]]],
 ) -> tuple[str, int | None, str] | None:
     """Choose one transfer destination in a centered desktop menu.
 
-    Parameters: title - menu title; destinations - label, harness and optional CX account per row.
+    Parameters: title - menu title; destinations - label, harness, optional CX account and quota windows per row.
     Returns: selected harness, optional CX account and instructions, or None when closed.
     """
     print(f"title={title} destinations={destinations}", file=sys.stderr)
@@ -4098,17 +4119,18 @@ def pick_focused_transfer_destination(
     dialog.set_position(Gtk.WindowPosition.CENTER)
     dialog.set_keep_above(True)
     dialog.set_skip_taskbar_hint(True)
-    dialog.set_default_size(420, 260)
+    dialog.set_default_size(490, 260)
     dialog.add_button("Cancel", Gtk.ResponseType.CANCEL)
     dialog.add_button("Transfer", Gtk.ResponseType.OK)
     dialog.set_default_response(Gtk.ResponseType.OK)
 
-    rows = Gtk.ListStore(str)
-    for label, _harness, _account in destinations:
-        rows.append([label])
+    rows = Gtk.ListStore(str, str)
+    for label, _harness, _account, limits in destinations:
+        rows.append([label, focused_transfer_quota_markup(limits)])
     view = Gtk.TreeView(model=rows)
     view.set_headers_visible(False)
     view.append_column(Gtk.TreeViewColumn("Destination", Gtk.CellRendererText(), text=0))
+    view.append_column(Gtk.TreeViewColumn("Remaining", Gtk.CellRendererText(), markup=1))
     view.connect("row-activated", lambda *_args: dialog.response(Gtk.ResponseType.OK))
     view.set_cursor(0)
     scroll = Gtk.ScrolledWindow()
@@ -4129,7 +4151,7 @@ def pick_focused_transfer_destination(
             model, row = view.get_selection().get_selected()
             if row is not None:
                 index = model.get_path(row).get_indices()[0]
-                _label, harness, account = destinations[index]
+                _label, harness, account, _limits = destinations[index]
                 destination = harness, account, instructions.get_text()
     finally:
         dialog.destroy()

@@ -103,7 +103,10 @@ from tracker_phrase_automation import (
 from session_prompt_history import discussion_for_session, prompts_for_session, show_prompt_history_popup
 from stale_pane_monitor import capture_pane_tail, native_interruption_times, resolve_agent_workspace_number, update_stopped_agents_from_panes
 from active_harnesses import read_current_harness_status
-from rate_limit_timer import available_cli_instances, read_status as read_rate_limit_status, timer_for_kind
+from rate_limit_timer import (
+    available_cli_instances, read_status as read_rate_limit_status,
+    remaining_usage_windows, timer_for_kind,
+)
 from agent_workflow_status import (restart_registered_workflow, finish_registered_workflow,
     native_workflow_continuation, workflow_prompt_mode, parse_native_workflow_prompt,
     parse_native_goal_creation, update_workflow_recovery, workflow_request_source)
@@ -2003,15 +2006,18 @@ def cmd_transfer_menu(args) -> int:
     return _transfer_session_with_menu(str(args.source_session or "").strip())
 
 
-def _focused_transfer_destinations(source_kind: str) -> list[tuple[str, str, int | None]]:
+def _focused_transfer_destinations(
+    source_kind: str,
+) -> list[tuple[str, str, int | None, list[tuple[str, int]]]]:
     """Offer verified receiver harnesses other than the focused runtime.
 
     Parameters: source_kind - runtime kind of the focused terminal.
-    Returns: display label, harness command and optional Codex pin for each destination.
+    Returns: display label, harness command, optional CX pin and quota windows per destination.
     """
     print(f"source_kind={source_kind}", file=sys.stderr)
-    snapshot = read_current_harness_status()
-    available = set(available_cli_instances(snapshot or {}).values())
+    snapshot = read_current_harness_status() or {}
+    available = set(available_cli_instances(snapshot).values())
+    now = time.time()
     destinations = []
     for label, harness in _transfer_agent_options():
         kind = HARNESS_TO_KIND[harness]
@@ -2019,12 +2025,12 @@ def _focused_transfer_destinations(source_kind: str) -> list[tuple[str, str, int
             continue
         if kind == "codex" and any(candidate == kind for candidate, _account in available):
             destinations.extend(
-                (label, harness, account)
+                (label, harness, account, remaining_usage_windows(snapshot, kind, account, now))
                 for label, account, _selected in _transfer_codex_instance_options(logged_in_only=True)
                 if (kind, account) in available
             )
         elif (kind, 1) in available:
-            destinations.append((label, harness, None))
+            destinations.append((label, harness, None, remaining_usage_windows(snapshot, kind, None, now)))
     print(destinations, file=sys.stderr)
     return destinations
 
