@@ -2325,7 +2325,9 @@ Notes then applies the Super+T grid in one background request across the
 restored windows' workspaces and monitors.
 ACC's separate `sessions restore` bulk-history opt-in is off by default.
 When enabled, the login restore service waits for the harness refresh to
-finish. The refresh preserves the saved opt-in. In Progress recovery does
+finish. The refresh preserves the saved opt-in and atomically replaces
+`agent-command-center` and `codex-agent-tracker` so their installed paths
+stay executable during refresh. In Progress recovery does
 not require bulk restore.
 
 ACC checks the model-and-reasoning status line every two seconds in tracked
