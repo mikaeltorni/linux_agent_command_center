@@ -12,6 +12,8 @@
   selection indicator installer to add it.
 - ACC can reuse the CLI setup, selection indicator and Programming Prompts
   from the same checkout parent, including with earlier Mt_stack profiles.
+- Documented the Node.js 22 and npm prerequisite for native Cline setup and
+  verified the updated workstation path on Ubuntu 24.04 with GNOME.
 - The GNOME monitor lookup can fall back to the system Python from a virtual
   environment even if the Python binaries resolve to the same executable.
 - Added the stack disclaimer alongside the MIT license and documented the

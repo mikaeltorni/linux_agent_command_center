@@ -400,8 +400,10 @@ checkouts already in place, use `--offline` instead of `--fetch`. Use the same
 directory. Workstation profiles with dependency staging prepare Linux CLI
 Setup, the window selection indicator, and Programming Prompts. With an
 earlier profile, place those three checkouts alongside ACC under the same
-projects directory before applying the selection. The local checkout
-paths and repository URLs are listed below.
+projects directory before applying the selection. The workstation profile
+with Node.js dependency routing supplies Node.js 22 and npm through Linux
+Installations Setup before it runs ACC. With an earlier profile, prepare
+the runtime as described below.
 
 ### Via `installation_scripts`
 
@@ -418,6 +420,12 @@ sudo bash install.sh
 ACC launches, tracks, resumes, and transfers sessions independently of Phrase
 Automation. Notes integration is available when Phrase Automation is installed.
 Git read access is required to clone the private ACC repository.
+The default CLI setup requires Node.js 22 and npm for Cline. Check the active
+runtime with `node --version` and `npm --version`. If needed, use the
+`nodejs` component in your [Linux Installations Setup checkout](https://github.com/mikaeltorni/linux_installations_setup)
+with `sudo bash ~/projects/linux_installations_setup/install.sh --select nodejs`.
+The native installers need network access for missing packages and sources.
+
 For a direct install, prepare the CLI setup, focused-window indicator and
 Programming Prompts checkouts first. These examples use the default
 `~/projects` location.
@@ -2636,6 +2644,13 @@ bash tests/check_mt_stack_install.sh /path/to/mt_stack /path/to/programming_prom
 The second check uses the real installers with a temporary home and fixture
 providers. It exercises workstation preview, installation, reconfiguration,
 and installed CLI help and session listing.
+
+The native workstation check ran on Ubuntu 24.04.5 with GNOME on X11. It
+verified Node.js 22 provisioning, the tracker service and monitor tmux session,
+and version commands for Codex, Claude Code, Cline, Grok, opencode, and Vibe.
+It exercised package installation without provider credentials. The local
+Codex fork builds from source by default. Allow time and memory for Cargo,
+or consult Linux CLI Setup for the prebuilt npm option.
 
 ### Logging And Debugging
 
