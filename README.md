@@ -3071,24 +3071,27 @@ bash install.sh --uninstall codex_wrapper
 
 ### AFK agent status display (prototype)
 
-The optional `afk_indicator` installer component shows published ACC agent
-statuses as color-coded agent cards after desktop inactivity. Each card has
-a workspace badge in its top-right corner, such as `W4` or `W5`, using the
-bottom taskbar's colors. Unassigned sessions show a gray `W?` and sort last.
+The `afk_indicator` installer component puts X11 monitors in standby after the
+configured AFK delay. Keyboard or pointer activity wakes the monitors. ACC
+also provides a dashboard with published agent statuses as color-coded cards.
+Each card has a workspace badge in its top-right corner, such as `W4` or `W5`,
+using the bottom taskbar's colors. Unassigned sessions show a gray `W?` and
+sort last.
 Cards follow workspace order within each group and can share a row across
 workspaces. Sessions that need a reply flash in an **Awaiting answers** group
 above the running sessions, with vertical space between the groups. Sessions
 with a future auto-continue deadline sit below running sessions. Their cards
 show an amber countdown such as `-4:12` in the elapsed-time position. The
-indicator opens after desktop inactivity when a session is running, awaiting
-an answer, or scheduled to resume. Vibe sessions with a live activity spinner
-stay visible during quiet generation and long tool calls. Cards wrap into
-wider rows when space permits. Crowded displays cycle cards above the pinned
-activity grid.
-Playback and volume media keys keep the display visible and continue controlling
-media; ordinary keyboard or pointer activity dismisses it. On X11, standalone
-media-key detection uses `xinput` and `xmodmap` (provided by the `xinput` and
-`x11-xserver-utils` packages); the installer reports missing packages.
+dashboard opens after the AFK delay when display power control is unavailable
+and an agent is running, awaiting an answer, or scheduled to resume.
+Vibe sessions with a live activity spinner stay visible during quiet generation
+and long tool calls. Cards wrap into wider rows when space permits. Crowded
+displays cycle cards above the pinned activity grid.
+When the automatic dashboard is visible, playback and volume keys continue
+controlling media and ordinary keyboard or pointer activity dismisses it.
+On X11, display standby uses DPMS through `xset`, and media-key detection
+uses `xinput` and `xmodmap`. The `xinput` and `x11-xserver-utils` packages
+provide these tools. The installer reports missing packages.
 Each compact card uses its whole background as a segmented workflow progress
 bar, with the phase and progress details on the right. Muted phase colors and
 a brighter lower edge distinguish completed phases, the current step, and
@@ -3245,19 +3248,20 @@ from 36 hours onward (`1d13h`).
 This applies to reset countdowns and projected offsets before or after reset.
 
 The component is selected by default. The service runs
-`acc-afk-indicator --watch` for the idle dashboard. Running `acc-afk-indicator`
-with no arguments prints the current status snapshot to the terminal. Use the
-installer and ACC timeout commands to manage the display:
+`acc-afk-indicator --watch` for standby and the dashboard fallback.
+Running `acc-afk-indicator` with no arguments prints the current status
+snapshot to the terminal. The installer and ACC timeout commands manage the
+display.
 
 ```bash
 bash install.sh --select afk_indicator
 bash install.sh --uninstall afk_indicator
 at                    # show the delay in seconds
-at 10                 # show the display after ten seconds
+at 10                 # put X11 displays in standby after ten seconds idle
 acc at --clear        # restore the 300-second default
 acc help at           # describe the short command
 acc afk-time          # long form: show the delay in seconds
-acc afk-time 60       # show the display after one minute idle
+acc afk-time 60       # put X11 displays in standby after one minute idle
 acc afk-time --clear  # restore the 300-second default
 acc help afk-time
 acc help env          # includes registered environment commands
