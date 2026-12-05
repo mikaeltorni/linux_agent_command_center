@@ -47,7 +47,17 @@ cat > "$fixture_bin/blocked-effect" <<'SH'
 printf 'unexpected effect: %s %s\n' "${0##*/}" "$*" >> "$ACC_TEST_CALLS"
 exit 97
 SH
-chmod +x "$fixture_bin/getent" "$fixture_bin/blocked-effect"
+cat > "$fixture_bin/node" <<'SH'
+#!/bin/sh
+[ "$#" -eq 1 ] && [ "$1" = --version ] || exit 96
+printf 'v22.23.5\n'
+SH
+cat > "$fixture_bin/npm" <<'SH'
+#!/bin/sh
+[ "$#" -eq 1 ] && [ "$1" = --version ] || exit 96
+printf '10.9.9\n'
+SH
+chmod +x "$fixture_bin/getent" "$fixture_bin/blocked-effect" "$fixture_bin/node" "$fixture_bin/npm"
 for name in apt apt-get sudo systemctl gsettings gnome-extensions curl wget; do
   ln -s blocked-effect "$fixture_bin/$name"
 done
