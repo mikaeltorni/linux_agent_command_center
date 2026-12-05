@@ -97,7 +97,9 @@ EOF
     python3 "$bin_dir/acc_afk_hotkey.py" resolve 2>/dev/null \
     | grep -E '^(<[^>]+>)+[^<]+$|^[A-Za-z]$' | tail -n 1 || true)"
   if [ -z "$binding" ]; then
-    binding="<Super>d"
+    # Last-resort fallback when the resolver cannot run; <Super>d is reserved
+    # for the system hide-all-windows hotkey, so use the next closest letter.
+    binding="<Super>f"
   fi
   run_as_target env "CODEX_AGENT_TRACKER_STATE_DIR=$state_dir" \
     python3 "$bin_dir/acc_afk_hotkey.py" persist "$binding" >/dev/null 2>&1 || true

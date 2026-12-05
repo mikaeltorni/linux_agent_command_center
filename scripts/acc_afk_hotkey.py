@@ -4,10 +4,12 @@
 The AFK status window (``acc-afk-indicator --show``) gets a custom GNOME
 keybinding. The default is the letter key physically closest to the left
 Super key that no existing ``<Super>`` combo uses, scanned live from
-``gsettings``. Setup can override it with the ``ACC_AFK_STATUS_HOTKEY``
-environment variable (GTK form ``<Super>d`` or friendly ``super+d``); the
-resolved binding is persisted as ``afk_status_hotkey`` in the tracker
-settings so re-installs keep the user's choice.
+``gsettings``; letters the system reserves for its own Super combos (the
+hide-all-windows ``<Super>d``) are never chosen. Setup can override the
+binding with the ``ACC_AFK_STATUS_HOTKEY`` environment variable (GTK form
+``<Super>f`` or friendly ``super+f``); the resolved binding is persisted as
+``afk_status_hotkey`` in the tracker settings so re-installs keep the user's
+choice.
 
 Usage:
     acc_afk_hotkey.py scan                # print each used Super+letter, one per line
@@ -31,6 +33,9 @@ MEDIA_KEYS_SCHEMA = "org.gnome.settings-daemon.plugins.media-keys"
 CUSTOM_KEYBINDINGS_KEY = "custom-keybindings"
 SETTINGS_KEY = "afk_status_hotkey"
 ENV_OVERRIDE = "ACC_AFK_STATUS_HOTKEY"
+# This feature's own slot: its current binding must not count as "in use"
+# when scanning for a free key, or the default would drift on every reinstall.
+OWN_SLOT = "/org/gnome/settings-daemon/plugins/media-keys/custom-keybindings/acc-afk-status/"
 
 # Approximate QWERTY key centers in key units: x across the main block, y by
 # row (number row 0, QWERTY row 1, home row 2, bottom letter row 3, modifier
@@ -46,6 +51,11 @@ LETTER_POSITIONS = {
     "b": (5.5, 3.0), "n": (6.5, 3.0), "m": (7.5, 3.0),
 }
 LEFT_SUPER_POSITION = (2.125, 4.0)
+
+# Letters the system reserves for its own Super combos even when gsettings
+# shows no binding for them: the hide-all-windows action (show desktop) owns
+# <Super>d on this setup, so the AFK status hotkey must never take it.
+RESERVED_SUPER_LETTERS = frozenset({"d"})
 
 FRIENDLY_MODIFIERS = {
     "super": "Super", "super_l": "Super", "super_r": "Super", "meta": "Super",
@@ -122,7 +132,7 @@ def collect_bindings(run=subprocess.run):
     bindings = {value for value in extract_quoted(gsettings_text(["list-recursively"], run)) if value}
     slots = extract_quoted(gsettings_text(["get", MEDIA_KEYS_SCHEMA, CUSTOM_KEYBINDINGS_KEY], run))
     for slot in slots:
-        if not slot.startswith("/"):
+        if not slot.startswith("/") or slot == OWN_SLOT:
             continue
         schema = f"{MEDIA_KEYS_SCHEMA}.custom-keybinding:{slot}"
         bindings.update(value for value in extract_quoted(gsettings_text(["get", schema, "binding"], run)) if value)
@@ -142,6 +152,20 @@ def used_super_letters(bindings):
     return result
 
 
+def reserved_super_letter_of(binding):
+    """Read the letter of a plain Super combo on a system-reserved key.
+
+    Parameters: binding - GTK accelerator.
+    Returns: the lowercase letter when it is a plain Super+letter on a reserved key, else None.
+    """
+    print(f"binding={binding}")
+    modifiers, key = split_binding(binding)
+    letter = key.lower() if modifiers == frozenset({"Super"}) and len(key) == 1 and key.isalpha() else None
+    result = letter if letter is not None and letter in RESERVED_SUPER_LETTERS else None
+    print(result)
+    return result
+
+
 def letter_distance(letter, positions=LETTER_POSITIONS, origin=LEFT_SUPER_POSITION):
     """Measure the physical distance from the left Super key to a letter key.
 
@@ -155,16 +179,16 @@ def letter_distance(letter, positions=LETTER_POSITIONS, origin=LEFT_SUPER_POSITI
     return result
 
 
-def closest_free_super_letter(used, positions=LETTER_POSITIONS):
-    """Pick the unused letter physically closest to the left Super key.
+def closest_free_super_letter(used, positions=LETTER_POSITIONS, reserved=RESERVED_SUPER_LETTERS):
+    """Pick the unused, unreserved letter physically closest to the left Super key.
 
-    Parameters: used - lowercase letters already bound with Super; positions - coordinate table.
-    Returns: the closest unused lowercase letter.
+    Parameters: used - lowercase letters already bound with Super; positions - coordinate table; reserved - letters the system owns.
+    Returns: the closest free lowercase letter.
     """
-    print(f"used={used} positions={positions}")
-    free = [letter for letter in positions if letter not in used]
+    print(f"used={used} positions={positions} reserved={reserved}")
+    free = [letter for letter in positions if letter not in used and letter not in reserved]
     if not free:
-        raise ValueError("every letter key is already bound with Super")
+        raise ValueError("every letter key is already bound or reserved with Super")
     result = min(free, key=lambda letter: (letter_distance(letter, positions), letter))
     print(result)
     return result
@@ -263,15 +287,19 @@ def resolve_binding(env_value, persisted, used):
     env_text = (env_value or "").strip()
     if env_text and env_text.lower() not in ("auto", "default", "scan"):
         result = require_valid_binding(env_text)
+        if reserved_super_letter_of(result) is not None:
+            raise ValueError(f"binding {result} uses a Super letter reserved for the system hide-all-windows hotkey")
         print(result)
         return result
     if persisted:
         try:
-            result = require_valid_binding(persisted)
+            candidate = require_valid_binding(persisted)
+        except ValueError:
+            candidate = None
+        if candidate is not None and reserved_super_letter_of(candidate) is None:
+            result = candidate
             print(result)
             return result
-        except ValueError:
-            pass
     result = default_binding(used)
     print(result)
     return result
@@ -313,7 +341,7 @@ def parse_command(argv):
     sub.add_parser("default", help="print the scanned default binding")
     sub.add_parser("resolve", help="print the binding to register (env, then persisted, then scan)")
     persist = sub.add_parser("persist", help="store the binding in tracker settings")
-    persist.add_argument("binding", help="GTK or friendly binding, e.g. '<Super>d' or 'super+d'")
+    persist.add_argument("binding", help="GTK or friendly binding, e.g. '<Super>f' or 'super+f'")
     args = parser.parse_args(argv)
     result = (args.command, args)
     print(result)
