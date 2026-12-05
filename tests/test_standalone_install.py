@@ -1725,7 +1725,7 @@ configure_afk_indicator
 
 
 def test_afk_status_launcher_runs_show_with_tkinter_capable_python(tmp_path):
-    """Run the generated acc-afk-status launcher end to end in a fake home.
+    """Run the generated AFK launcher with either Python candidate providing Tk.
 
     Parameters: tmp_path - isolated home and tracker state.
     Returns: None.
@@ -1735,14 +1735,6 @@ def test_afk_status_launcher_runs_show_with_tkinter_capable_python(tmp_path):
     (home / ".local" / "bin").mkdir(parents=True)
     (home / "projects" / "fake" / ".venv" / "bin").mkdir(parents=True)
     venv_py = home / "projects" / "fake" / ".venv" / "bin" / "python3"
-    venv_py.write_text(
-        "#!/usr/bin/env bash\n"
-        'if [ "${1:-}" = "-c" ]; then exit 0; fi\n'
-        'printf "PYCALL %s\\n" "$*" >> "$HOME/record"\n'
-        'exec "$@"\n',
-        encoding="utf-8",
-    )
-    venv_py.chmod(0o755)
     shell = r'''
 set -euo pipefail
 TARGET_HOME="$1"
@@ -1771,21 +1763,32 @@ configure_afk_indicator
     assert result.returncode == 0, result.stderr
     launcher = home / ".local" / "bin" / "acc-afk-status"
     assert launcher.is_file()
-    # Replace the freshly installed indicator with a recording stub after
-    # configure, so the launcher run proves the interpreter + --show path.
     indicator = home / ".local" / "bin" / "acc-afk-indicator"
     indicator.write_text(
-        '#!/usr/bin/env bash\nprintf "SHOW %s\\n" "$*" >> "$HOME/record"\nsleep 30\n',
+        'import sys\nfrom pathlib import Path\n'
+        'with (Path.home() / "record").open("a") as log:\n'
+        '    print("SHOW", *sys.argv[1:], file=log)\n',
         encoding="utf-8",
     )
-    indicator.chmod(0o755)
-    run = subprocess.run(
-        ["bash", "-c", f'timeout 5 /bin/bash "$1"; rc=$?; [ "$rc" = 124 ] || exit "$rc"', "run-launcher", str(launcher)],
-        capture_output=True, text=True, check=False,
-        env={**os.environ, "HOME": str(home), "PATH": str(home / "projects/fake/.venv/bin") + ":/usr/bin:/bin"},
-    )
-    assert run.returncode == 0, (run.returncode, run.stderr)
-    record = (home / "record").read_text(encoding="utf-8").splitlines()
-    assert any(line.startswith("PYCALL") and "acc-afk-indicator --show" in line for line in record), record
-    assert any(line == "SHOW --show" for line in record), record
+    preferred = indicator.with_name("python3")
+    for candidate, label in ((preferred, "preferred"), (venv_py, "fallback")):
+        candidate.write_text(
+            "#!/usr/bin/env bash\n"
+            f'if [ "${{1:-}}" = "-c" ]; then [ "$ACC_TEST_TK" = {label} ]; exit $?; fi\n'
+            f'printf "PYTHON {label}\\n" >> "$HOME/record"\n'
+            'exec "$ACC_TEST_PYTHON" "$@"\n',
+            encoding="utf-8",
+        )
+        candidate.chmod(0o755)
+
+    record = home / "record"
+    for expected in ("preferred", "fallback"):
+        record.unlink(missing_ok=True)
+        run = subprocess.run(
+            ["/bin/bash", str(launcher)], timeout=5, capture_output=True, text=True,
+            env={"HOME": str(home), "PATH": os.defpath, "ACC_TEST_TK": expected,
+                 "ACC_TEST_PYTHON": sys.executable},
+        )
+        assert run.returncode == 0, (expected, run.stderr)
+        assert record.read_text(encoding="utf-8").splitlines() == [f"PYTHON {expected}", "SHOW --show"]
     print(None)
