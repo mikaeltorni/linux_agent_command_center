@@ -3170,8 +3170,9 @@ opens the dashboard immediately and keeps it open until you click outside of
 its box. Agent cards in the window are clickable — clicking one focuses that
 agent's terminal, exactly like clicking its box on the taskbar. The default
 binding is the letter key physically closest to the left Super key that no
-existing `<Super>` combo uses (`<Super>d` on a typical setup, scanned live
-from `gsettings` at install time). Configure it during setup with the
+existing `<Super>` combo uses (`<Super>f` on a typical setup, scanned live
+from `gsettings` at install time; `<Super>d` is reserved for the system
+hide-all-windows hotkey and is never chosen). Configure it during setup with the
 `ACC_AFK_STATUS_HOTKEY` environment variable (GTK form `<Super>t` or friendly
 `super+t`); the resolved binding is stored as `afk_status_hotkey` in the
 tracker settings and reused by later installs:

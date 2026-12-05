@@ -1634,7 +1634,7 @@ uninstall_afk_indicator
 
 
 def test_afk_indicator_default_binding_scans_free_super_letter(tmp_path):
-    """Fall back to the scanned closest free <Super><letter> without an env override.
+    """Fall back to the scanned closest free <Super><letter> (d is reserved for hide-all-windows).
 
     Parameters: tmp_path - isolated target home.
     Returns: None.
@@ -1677,7 +1677,7 @@ configure_afk_indicator
     )
     assert result.returncode == 0, result.stderr
     calls = (tmp_path / "hotkey-calls").read_text(encoding="utf-8").splitlines()
-    assert len(calls) == 1 and calls[0].split("|")[3] == "<Super>d", calls
+    assert len(calls) == 1 and calls[0].split("|")[3] == "<Super>f", calls
     settings = json.loads((tmp_path / ".local/state/codex-agent-tracker/settings.json").read_text(encoding="utf-8"))
-    assert settings["afk_status_hotkey"] == "<Super>d"
+    assert settings["afk_status_hotkey"] == "<Super>f"
     print(None)

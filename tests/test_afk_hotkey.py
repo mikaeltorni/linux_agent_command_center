@@ -29,7 +29,7 @@ org.gnome.settings-daemon.plugins.media-keys custom-keybindings ['/org/gnome/set
 org.gnome.desktop.wm.keybindings panel-main-menu ['<Super><Shift>a', '<Alt>F2']
 """
 
-CUSTOM_LIST = "['/org/gnome/settings-daemon/plugins/media-keys/custom-keybindings/acc-agent-sessions/', '/org/gnome/settings-daemon/plugins/media-keys/custom-keybindings/acc-window-select-1/']"
+CUSTOM_LIST = "['/org/gnome/settings-daemon/plugins/media-keys/custom-keybindings/acc-agent-sessions/', '/org/gnome/settings-daemon/plugins/media-keys/custom-keybindings/acc-window-select-1/', '/org/gnome/settings-daemon/plugins/media-keys/custom-keybindings/acc-afk-status/']"
 
 
 def _fake_run(outputs):
@@ -89,11 +89,14 @@ def test_collect_bindings_includes_custom_slots():
         f"get {module.MEDIA_KEYS_SCHEMA} {module.CUSTOM_KEYBINDINGS_KEY}": CUSTOM_LIST,
         f"get {module.MEDIA_KEYS_SCHEMA}.custom-keybinding:/org/gnome/settings-daemon/plugins/media-keys/custom-keybindings/acc-agent-sessions/ binding": "'<Super>s'",
         f"get {module.MEDIA_KEYS_SCHEMA}.custom-keybinding:/org/gnome/settings-daemon/plugins/media-keys/custom-keybindings/acc-window-select-1/ binding": "'<Control><Super>1'",
+        f"get {module.MEDIA_KEYS_SCHEMA}.custom-keybinding:{module.OWN_SLOT} binding": "'<Super>f'",
     }
     bindings = module.collect_bindings(_fake_run(outputs))
     assert "<Super>s" in bindings and "<Control><Super>1" in bindings and "<Super>v" in bindings
     letters = module.used_super_letters(bindings)
+    # The feature's own slot never counts as "in use" when scanning for a free key.
     assert letters == {"v", "m", "s", "a"}, letters
+    assert "f" not in letters
     print(None)
 
 
@@ -107,12 +110,26 @@ def test_closest_free_letter_uses_keyboard_distance():
     module = _load()
     assert module.closest_free_super_letter(set()) == "x"
     assert module.closest_free_super_letter({"x", "z", "c", "v", "s", "a", "w", "e", "d"}) == "f"
+    # <Super>d is reserved for the system hide-all-windows hotkey even when no
+    # gsettings binding lists it.
+    assert module.RESERVED_SUPER_LETTERS == frozenset({"d"})
+    assert module.reserved_super_letter_of("<Super>d") == "d"
+    assert module.reserved_super_letter_of("<Super>D") == "d"
+    assert module.reserved_super_letter_of("<Super>f") is None
+    assert module.reserved_super_letter_of("<Ctrl><Super>d") is None
+    assert module.closest_free_super_letter({"x", "z", "c", "v", "s", "a", "w", "e", "f"}) == "g"
+    try:
+        module.closest_free_super_letter(set(module.LETTER_POSITIONS) - {"d"})
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("expected ValueError when only the reserved letter is free")
     assert module.letter_distance("d") < module.letter_distance("s") < module.letter_distance("b")
     print(None)
 
 
 def test_default_binding_matches_live_scan():
-    """Return <Super>d for the letters currently bound with Super on this system profile.
+    """Return <Super>f for the live system profile, skipping the reserved <Super>d.
 
     Parameters: none.
     Returns: None.
@@ -120,7 +137,8 @@ def test_default_binding_matches_live_scan():
     print("parameters=none")
     module = _load()
     used = {"a", "c", "e", "l", "m", "n", "o", "p", "q", "r", "s", "v", "w", "x", "z"}
-    assert module.default_binding(used) == "<Super>d"
+    assert module.default_binding(used) == "<Super>f"
+    assert module.default_binding(used | {"d"}) == "<Super>f"
     print(None)
 
 
@@ -158,8 +176,18 @@ def test_resolve_binding_priority_order():
     assert module.resolve_binding("<Super>b", None, used) == "<Super>b"
     assert module.resolve_binding("auto", "<Super>t", used) == "<Super>t"
     assert module.resolve_binding("", "<Super>t", used) == "<Super>t"
-    assert module.resolve_binding("", None, used) == "<Super>d"
-    assert module.resolve_binding("", "not a binding <", used) == "<Super>d"
+    assert module.resolve_binding("", None, used) == "<Super>f"
+    assert module.resolve_binding("", "not a binding <", used) == "<Super>f"
+    # A persisted or requested <Super>d is reserved for hide-all-windows: the
+    # persisted value falls through to the scan, an explicit env value raises.
+    assert module.resolve_binding("", "<Super>d", used) == "<Super>f"
+    for bad_env in ("<Super>d", "super+d"):
+        try:
+            module.resolve_binding(bad_env, None, used)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError(f"reserved env binding {bad_env!r} must raise")
     try:
         module.resolve_binding("<broken", None, used)
     except ValueError:
