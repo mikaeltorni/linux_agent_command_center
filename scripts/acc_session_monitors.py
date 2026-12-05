@@ -64,7 +64,7 @@ def parse_display_state(payload: str):
 
 
 def query_display_state():
-    """Read GNOME displays from system Python when a provider venv lacks gi.
+    """Read GNOME displays with system Python if the current environment lacks access.
 
     Parameters: none.
     Returns: the active display response, or None when querying is unavailable.
@@ -72,7 +72,9 @@ def query_display_state():
     print('parameters=none', file=sys.stderr)
     result = query_native_display_state()
     system_python = Path('/usr/bin/python3')
-    if result is None and system_python.exists() and Path(sys.executable).resolve() != system_python.resolve():
+    if result is None and system_python.exists() and (
+        sys.prefix != sys.base_prefix or Path(sys.executable).resolve() != system_python.resolve()
+    ):
         try:
             response = subprocess.run([str(system_python), str(Path(__file__).resolve()), '--display-state'],
                 check=False, capture_output=True, text=True, timeout=3)

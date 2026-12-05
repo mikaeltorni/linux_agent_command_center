@@ -1,6 +1,7 @@
 """Remember actual session displays through polling and public reopen paths."""
 
 import subprocess
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock
 
@@ -324,22 +325,39 @@ configure_agent_sessions
     print(None)
 
 
-def test_saved_monitor_resolves_from_provider_venv(monkeypatch):
-    """Resolve a saved monitor when an ACC attach inherits a venv without PyGObject.
+@pytest.mark.parametrize("runtime", ("linked-venv", "other-python", "system"))
+def test_saved_monitor_resolves_from_provider_venv(tmp_path, monkeypatch, runtime):
+    """Resolve a monitor from another Python environment without retrying the system probe.
 
-    Parameters: monkeypatch - isolated Python imports and display subprocess.
+    Parameters: tmp_path - isolated runtime paths; monkeypatch - Python and display probe substitutes;
+        runtime - provider virtual environment, separate interpreter, or system interpreter.
     Returns: None.
     """
-    print(f'monkeypatch={monkeypatch}')
+    print(f'tmp_path={tmp_path} monkeypatch={monkeypatch} runtime={runtime}')
     import json
     import sys
     calls = []
+    system_python = Path('/usr/bin/python3')
+    executable = tmp_path / 'python3'
+    if runtime == "linked-venv":
+        executable.symlink_to(system_python)
+    elif runtime == "other-python":
+        executable.touch()
+    else:
+        executable = system_python
+    monkeypatch.setattr(sys, 'executable', str(executable))
+    monkeypatch.setattr(sys, 'base_prefix', '/usr')
+    monkeypatch.setattr(sys, 'prefix', str(tmp_path) if runtime == 'linked-venv' else '/usr')
     monkeypatch.setitem(sys.modules, 'gi', None)
     monkeypatch.setattr(monitors.subprocess, 'run', lambda argv, **kw:
         calls.append(argv) or subprocess.CompletedProcess(argv, 0, json.dumps(display_state()), ''))
-    assert monitors.saved_monitor_target({'connector': 'DP-4', 'vendor': 'Vendor',
-        'product': 'DP-4', 'serial': 'serial-DP-4'}) == 2
-    assert calls and calls[0][0] == '/usr/bin/python3'
+    target = monitors.saved_monitor_target({'connector': 'DP-4', 'vendor': 'Vendor',
+        'product': 'DP-4', 'serial': 'serial-DP-4'})
+    if runtime == 'system':
+        assert target is None and not calls
+    else:
+        assert target == 2
+        assert calls and calls[0][0] == '/usr/bin/python3'
     print(None)
 
 
