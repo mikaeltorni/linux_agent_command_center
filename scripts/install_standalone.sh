@@ -40,12 +40,27 @@ AGENT_COMMAND_CENTER_COMMAND="${AGENT_COMMAND_CENTER_COMMAND:-agent-command-cent
 AGENT_COMMAND_CENTER_STATE_DIR="${AGENT_COMMAND_CENTER_STATE_DIR:-$CODEX_AGENT_TRACKER_STATE_DIR}"
 AGENT_COMMAND_CENTER_QWEN_PARALLELISM="${AGENT_COMMAND_CENTER_QWEN_PARALLELISM:-1}"
 AGENT_COMMAND_CENTER_DIR="${AGENT_COMMAND_CENTER_DIR:-$SCRIPT_DIR}"
-CODEX_CLAUDE_SETUP_DIR="${CODEX_CLAUDE_SETUP_DIR:-$TARGET_HOME/projects/linux_codex_claude_code_setup}"
+
+# Prefer an explicit override or a prepared neighboring checkout.
+# Parameters: $1 - optional directory override; $2 - owner repository name;
+# $3 - file identifying the owner checkout for this integration.
+# Returns: the chosen directory on stdout and a zero exit status.
+acc_install_owner_path() {
+  printf 'override=%s owner=%s marker=%s\n' "$1" "$2" "$3" >&2
+  local sibling="${SCRIPT_DIR%/*}/$2" result="${1:-$TARGET_HOME/projects/$2}"
+  if [[ -z "$1" && -f "$sibling/$3" ]]; then
+    result="$sibling"
+  fi
+  printf '%s\n' "$result"
+  return 0
+}
+
+CODEX_CLAUDE_SETUP_DIR="$(acc_install_owner_path "${CODEX_CLAUDE_SETUP_DIR:-}" linux_codex_claude_code_setup install.sh)"
 CODEX_CLAUDE_SETUP_REPO_URL="${CODEX_CLAUDE_SETUP_REPO_URL:-https://github.com/mikaeltorni/linux_codex_claude_code_setup.git}"
 CLAUDE_CODE_STATUS_BAR_DIR="${CLAUDE_CODE_STATUS_BAR_DIR:-$TARGET_HOME/projects/claude_code_status_bar}"
 # Optional source checkout used by the explicit `acc pp enable` lifecycle
 # command. Programming prompts are not installed during the ACC preflight.
-PROGRAMMING_PROMPTS_DIR="${PROGRAMMING_PROMPTS_DIR:-$TARGET_HOME/projects/programming_prompts}"
+PROGRAMMING_PROMPTS_DIR="$(acc_install_owner_path "${PROGRAMMING_PROMPTS_DIR:-}" programming_prompts scripts/global_instructions.py)"
 export PROGRAMMING_PROMPTS_DIR
 # Comma-separated skill names enabled after provider setup. The lifecycle is
 # dynamic; this is only the configurable baseline, not a catalog of skills.
@@ -76,7 +91,7 @@ KITTY_TERMINAL_DESCRIPTION_REPO_URL="${KITTY_TERMINAL_DESCRIPTION_REPO_URL:-http
 
 # The separate GNOME Shell extension owns the teal focus indicator for every
 # application window. ACC keeps agent state and its colored Kitty outlines.
-WINDOW_SELECTION_INDICATOR_DIR="${WINDOW_SELECTION_INDICATOR_DIR:-$TARGET_HOME/projects/linux_window_selection_indicator}"
+WINDOW_SELECTION_INDICATOR_DIR="$(acc_install_owner_path "${WINDOW_SELECTION_INDICATOR_DIR:-}" linux_window_selection_indicator install.sh)"
 WINDOW_SELECTION_INDICATOR_REPO_URL="${WINDOW_SELECTION_INDICATOR_REPO_URL:-https://github.com/mikaeltorni/linux_window_selection_indicator.git}"
 
 # Refresh installed tracker runtime modules before delegated installers run.

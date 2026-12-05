@@ -40,13 +40,19 @@ def _sibling_checkout(name: str, marker: str) -> Path | None:
 
 
 def test_window_focus_renderer_is_a_linked_install_dependency():
-    """ACC installs the standalone focus renderer without owning its extension."""
+    """Verify ACC delegates only the focus outline before installing its runtime.
+
+    Parameters: none.
+    Returns: None.
+    """
+    print("parameters=none")
     installer = (ROOT_DIR / "scripts" / "install_standalone.sh").read_text(encoding="utf-8")
-    assert 'WINDOW_SELECTION_INDICATOR_DIR="${WINDOW_SELECTION_INDICATOR_DIR:-$TARGET_HOME/projects/linux_window_selection_indicator}"' in installer
-    assert 'bash "$WINDOW_SELECTION_INDICATOR_DIR/install.sh"' in installer
+    assert 'acc_install_owner_path "${WINDOW_SELECTION_INDICATOR_DIR:-}" linux_window_selection_indicator install.sh' in installer
+    assert 'bash "$WINDOW_SELECTION_INDICATOR_DIR/install.sh" --select outline' in installer
     main = installer[installer.index("main() {"):]
     assert main.index("install_window_selection_indicator_dependency") < main.index("preinstall_agent_command_center_runtime")
     assert not list(ROOT_DIR.glob("**/window-selection-indicator@local/extension.js"))
+    print(None)
 
 
 def _python_modules_installed_by_tracker_config(source: str) -> set[str]:
