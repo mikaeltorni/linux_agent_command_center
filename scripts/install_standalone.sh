@@ -308,19 +308,31 @@ install_codex_claude_setup_dependency() {
   bash "$CODEX_CLAUDE_SETUP_DIR/install.sh" --select "$selected"
 }
 
-# Install the focus renderer from its own repository; ACC supplies no agent
-# state to this extension and does not duplicate its window rendering code.
+# Reuse the enabled focus outline or install it through its owning repository.
+# Parameters: none; uses WINDOW_SELECTION_INDICATOR_DIR and its repository URL.
+# Returns: zero when the focus outline is installed, or a dependency failure.
 install_window_selection_indicator_dependency() {
-  ensure_linked_repository \
+  printf 'parameters=none\n' >&2
+  local status=0
+  if ! ensure_linked_repository \
     "window selection indicator" \
     "$WINDOW_SELECTION_INDICATOR_DIR" \
-    "$WINDOW_SELECTION_INDICATOR_REPO_URL" || return 1
-  if [[ ! -f "$WINDOW_SELECTION_INDICATOR_DIR/install.sh" ]]; then
-    log "error" "Window selection installer missing: $WINDOW_SELECTION_INDICATOR_DIR/install.sh"
+    "$WINDOW_SELECTION_INDICATOR_REPO_URL"; then
+    printf '1\n' >&2
     return 1
   fi
-  msg "Installing window selection indicator dependency"
-  bash "$WINDOW_SELECTION_INDICATOR_DIR/install.sh"
+  if [[ ! -f "$WINDOW_SELECTION_INDICATOR_DIR/install.sh" ]]; then
+    log "error" "Window selection installer missing: $WINDOW_SELECTION_INDICATOR_DIR/install.sh"
+    printf '1\n' >&2
+    return 1
+  fi
+  if ! bash "$WINDOW_SELECTION_INDICATOR_DIR/install.sh" --detect |
+      awk -F '\t' '$1 == "outline" && $2 == "installed" { found = 1 } END { exit !found }'; then
+    msg "Installing window selection indicator dependency"
+    bash "$WINDOW_SELECTION_INDICATOR_DIR/install.sh" --select outline || status=$?
+  fi
+  printf '%s\n' "$status" >&2
+  return "$status"
 }
 
 # Load the shared installer framework + shared install-time helpers (msg,
