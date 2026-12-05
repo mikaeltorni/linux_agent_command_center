@@ -2187,7 +2187,8 @@ command accepts the equivalent `--codex-instance N`, `--model MODEL`, and
 
 Phrase Automation's global **F6** key calls
 `agent-command-center transfer-window --title TITLE`. Pass the exact title
-published by a registered session. The desktop menu lists available destinations
+published by a registered session. The blue desktop overlay uses the same
+palette as the Codex account picker and lists available destinations
 from other harnesses using the current usage-poller snapshot. For example, a
 Codex window can offer Mistral Vibe, and a Vibe window can offer separate CX1
 and CX2 rows for the corresponding Codex logins.
