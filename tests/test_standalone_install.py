@@ -258,13 +258,19 @@ def test_configure_does_not_install_bundled_skills():
 
 
 def test_standalone_installer_sources_shared_library():
-    """Standalone setup should source lib/codex_agent_tracker.sh and call its setup function."""
+    """Standalone setup should source lib/codex_agent_tracker.sh and call its setup function.
+
+    Parameters: none.
+    Returns: None.
+    """
+    print(f"parameters=none")
     source = (ROOT_DIR / "scripts" / "install_standalone.sh").read_text(encoding="utf-8")
     components = (ROOT_DIR / "installer" / "components.sh").read_text(encoding="utf-8")
 
     assert 'source "$SCRIPT_DIR/lib/codex_agent_tracker.sh"' in source
     assert "configure_codex_agent_tracker" in components
-    assert "sudo bash scripts/install_standalone.sh" in (ROOT_DIR / "README.md").read_text(encoding="utf-8")
+    assert "bash install.sh --default" in (ROOT_DIR / "README.md").read_text(encoding="utf-8")
+    print(None)
 
 
 def test_standalone_framework_uses_packaged_support():
@@ -303,27 +309,38 @@ def test_agent_installers_are_owned_by_standalone_repository():
 
 
 def test_standalone_installer_refreshes_tracker_before_delegated_setup():
-    """Reinstalls should update tracker imports before Codex hooks can call them."""
+    """Verify reinstalls update tracker imports before delegated Codex setup.
+
+    Parameters: none.
+    Returns: None.
+    """
+    print("parameters=none")
     installer = (ROOT_DIR / "scripts" / "install_standalone.sh").read_text(
         encoding="utf-8"
     )
     main_index = installer.index("main() {")
     preinstall_call = installer.index("preinstall_agent_command_center_runtime", main_index)
-    component_call = installer.index('component_main "$@"', main_index)
+    component_call = installer.index('_isc_apply_plan "$ISC_ARGUMENT_ORIGIN"', main_index)
 
     assert preinstall_call < component_call
     assert "$SCRIPT_DIR/scripts/codex-agent-tracker" in installer
     assert "$SCRIPT_DIR/scripts/acc_logging_utils.py" in installer
     assert "$bin_dir/acc_logging_utils.py" in installer
+    print(None)
 
 
 def test_standalone_installer_rebuilds_installed_generated_tracker_runtime():
-    """A normal reinstall cannot leave generated tracker files one version behind."""
+    """Verify a normal reinstall refreshes generated tracker files.
+
+    Parameters: none.
+    Returns: None.
+    """
+    print("parameters=none")
     installer = (ROOT_DIR / "scripts" / "install_standalone.sh").read_text(
         encoding="utf-8"
     )
     main_index = installer.index("main() {")
-    component_call = installer.index('component_main "$@"', main_index)
+    component_call = installer.index('_isc_apply_plan "$ISC_ARGUMENT_ORIGIN"', main_index)
     refresh_call = installer.index(
         "refresh_installed_agent_tracker_runtime", component_call
     )
@@ -332,20 +349,27 @@ def test_standalone_installer_rebuilds_installed_generated_tracker_runtime():
     assert "ACC_TRACKER_RUNTIME_CONFIGURED_THIS_RUN=1" in (
         ROOT_DIR / "lib" / "codex_agent_tracker.sh"
     ).read_text(encoding="utf-8")
+    print(None)
 
 
 def test_standalone_installer_refreshes_installed_provider_wrappers():
-    """A reinstall must deploy wrapper-template changes even when receipts exist."""
+    """Verify reinstalls deploy wrapper-template changes with existing receipts.
+
+    Parameters: none.
+    Returns: None.
+    """
+    print("parameters=none")
     installer = (ROOT_DIR / "scripts" / "install_standalone.sh").read_text(
         encoding="utf-8"
     )
     main_index = installer.index("main() {")
-    component_call = installer.index('component_main "$@"', main_index)
+    component_call = installer.index('_isc_apply_plan "$ISC_ARGUMENT_ORIGIN"', main_index)
     wrapper_refresh = installer.index(
         "refresh_installed_agent_wrappers", component_call
     )
 
     assert component_call < wrapper_refresh
+    print(None)
 
 
 def test_wrapper_refresh_rebuilds_present_launchers_without_resurrecting_removed_ones(
@@ -1036,6 +1060,12 @@ TARGET_HOME="$1"
 TARGET_USER=test-user
 SCRIPT_DIR="$2"
 source "$SCRIPT_DIR/lib/afk_indicator.sh"
+ISC_ARGUMENT_MODE=select
+ISC_ARGUMENT_ORIGIN=strict
+ISC_ARGUMENT_IDS=()
+ISC_ARGUMENT_CONFIG=
+ISC_ARGUMENT_AUTH=0
+source "$SCRIPT_DIR/.installer-support/component_runtime.sh"
 # Execute only target-home filesystem and mocked service calls.
 # Parameters: command and its arguments. Returns: command status.
 run_as_target() { printf 'arguments=%s\n' "$*" >&2; local status=0; "$@" || status=$?; printf '%s\n' "$status" >&2; return "$status"; }
@@ -1046,11 +1076,12 @@ systemctl() { printf 'arguments=%s\n' "$*" >&2; printf '%s\n' "$*" >> "$TARGET_H
 # Parameters: received installer arguments. Returns: zero.
 skip() { printf 'arguments=%s\n0\n' "$*" >&2; return 0; }
 for stub in msg apt_install install_window_selection_indicator_dependency preinstall_agent_command_center_runtime \
-    install_tts_announcements component_main refresh_installed_agent_wrappers \
+    install_tts_announcements _isc_apply_plan refresh_installed_agent_wrappers \
     refresh_installed_agent_tracker_runtime; do
   alias "$stub=skip"
 done
 shopt -s expand_aliases
+ISC_COMPONENTS=('agent_tracker|Tracker|on|skip')
 '''
     renderer = (ROOT_DIR / "scripts/acc_afk_indicator.py").read_bytes()
     cases = (
@@ -1267,6 +1298,7 @@ def test_dispatcher_is_installed_for_every_selection(tmp_path):
     func = _extract_bash_function(
         installer, "preinstall_agent_command_center_runtime"
     )
+    tracker_lib = (ROOT_DIR / "lib/codex_agent_tracker.sh").read_text(encoding="utf-8")
     script = f"""
 set -euo pipefail
 TARGET_HOME="{tmp_path}"
@@ -1276,6 +1308,7 @@ ISC_COMPONENT_LIB_DIR="{framework}"
 PROGRAMMING_PROMPTS_DIR="{tmp_path / 'unused-prompts'}"
 # Run the fixture installer. Parameters: command arguments. Returns: command status.
 run_as_target() {{ printf 'parameters=%s\\n' "$*" >&2; local status=0; "$@" || status=$?; printf '%s\\n' "$status" >&2; return "$status"; }}
+{_extract_bash_function(tracker_lib, "install_acc_entrypoint")}
 {func}
 preinstall_agent_command_center_runtime
 """
@@ -1326,14 +1359,18 @@ msg() {{ :; }}
 apt_install() {{ printf '%s\\n' "$@" >> "$TARGET_HOME/packages"; }}
 install_window_selection_indicator_dependency() {{ :; }}
 install_tts_announcements() {{ :; }}
-component_main() {{ [[ "$1" == "--default" ]]; }}
+# Prepare the staged default plan. Parameters: none. Returns: zero.
+isc_plan_install() {{ printf 'parameters=none\\n'; ISC_PLAN_ACTION=install; printf '0\\n'; return 0; }}
+# Accept the staged plan. Parameters: $1 - selection origin. Returns: zero for defaults.
+_isc_apply_plan() {{ printf 'origin=%s\\n' "$1"; local status=0; [[ "$1" == "derived" ]] || status=$?; printf '%s\\n' "$status"; return "$status"; }}
 refresh_installed_agent_wrappers() {{ :; }}
 refresh_installed_agent_tracker_runtime() {{ :; }}
 refresh_installed_afk_indicator() {{ :; }}
 {_extract_bash_function(tracker_lib, "install_acc_entrypoint")}
 {_extract_bash_function(installer, "preinstall_agent_command_center_runtime")}
 {_extract_bash_function(installer, "main")}
-main --default
+ISC_ARGUMENT_ORIGIN=derived
+main
 """
     foreign_bin = tmp_path / "venv/bin"
     foreign_bin.mkdir(parents=True)

@@ -27,13 +27,13 @@ def test_monitor_keeps_bulk_traces_out_of_terminal(monkeypatch, capfd, failed_sc
     console = sys.stdout
 
     @contextmanager
-    def background(state_reader, registry_reader):
+    def background(state_reader, registry_reader, completion_text):
         """Exercise worker output inside the monitor's actual stream scope.
 
-        Parameters: state_reader - state query; registry_reader - session query.
+        Parameters: state_reader - state query; registry_reader - session query; completion_text - final speech resolver.
         Returns: context covering a joined diagnostic worker.
         """
-        print(f'state_reader={state_reader} registry_reader={registry_reader}')
+        print(f'state_reader={state_reader} registry_reader={registry_reader} completion_text={completion_text}')
         worker = threading.Thread(target=lambda: print(marker))
         worker.start()
         worker.join(timeout=2)

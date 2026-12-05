@@ -48,7 +48,12 @@ def test_grok_launch_uses_documented_prompt_and_resume_flags() -> None:
 
 
 def test_bare_grok_resume_opens_interactive_session_picker(monkeypatch) -> None:
-    """Bare ``gr`` should open Grok's global session picker inside the TUI."""
+    """Bare ``gr`` should open Grok's global session picker inside the TUI.
+
+    Parameters: monkeypatch - scoped environment and runtime hooks.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch}")
     tracker = load_tracker()
     launched = {}
     monkeypatch.delenv("GROK_CODEX_MODEL", raising=False)
@@ -67,14 +72,12 @@ def test_bare_grok_resume_opens_interactive_session_picker(monkeypatch) -> None:
     assert result == 127
     assert launched["kind"] == "grok"
     assert launched["project_path"] == "/repo"
-    # No-flag default injects -m grok-4.6 before the permission/resume args.
-    assert launched["command"] == [
-        tracker.AGENT_TYPES["grok"]["command"],
-        "-m",
-        "grok-4.6",
-        *tracker.AGENT_TYPES["grok"].get("args", []),
-        "/resume",
-    ]
+    command = launched["command"]
+    assert command[0] == tracker.AGENT_TYPES["grok"]["command"]
+    assert command[command.index("-m") + 1] == "grok-4.6"
+    assert command[command.index("--reasoning-effort") + 1] == "medium"
+    assert command[-1] == "/resume"
+    print(None)
 
 
 def test_prompted_grok_resume_still_continues_latest_session(monkeypatch) -> None:

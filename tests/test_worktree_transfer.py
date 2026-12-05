@@ -826,7 +826,7 @@ def test_transfer_model_options_use_shared_provider_catalogs(monkeypatch):
     tracker = importlib.util.module_from_spec(spec)
     loader.exec_module(tracker)
     configured = {
-        "codex": "gpt-6-astra",
+        "codex": "gpt-6.2-astra",
         "openrouter": "stealth/ox-alpha",
         "cline": "provider/cline-fixture",
         "qwen": "local-fixture",
@@ -844,8 +844,8 @@ def test_transfer_model_options_use_shared_provider_catalogs(monkeypatch):
     options = tracker._transfer_model_options()
 
     assert (
-        "GPT-6 Astra — newest flagship; max reasoning + ultra",
-        "gpt-6-astra",
+        "GPT-6.2 Astra — flagship; ultra reasoning",
+        "gpt-6.2-astra",
         True,
     ) in options["ca"]
     assert options["oa"][0] == (
@@ -864,7 +864,12 @@ def test_transfer_model_options_use_shared_provider_catalogs(monkeypatch):
 
 
 def test_transfer_effort_options_follow_provider_and_model_limits():
-    """Reasoning rows come from shared capabilities and mark provider defaults."""
+    """Reasoning rows come from shared capabilities and mark provider defaults.
+
+    Parameters: none.
+    Returns: None.
+    """
+    print(f"parameters=none")
     import importlib.util
     from importlib.machinery import SourceFileLoader
 
@@ -878,10 +883,11 @@ def test_transfer_effort_options_follow_provider_and_model_limits():
     gpt6 = tracker._transfer_effort_options("ca", "gpt-6-astra")
 
     assert gpt6[0] == ("Low", "low", False)
-    assert [value for _label, value, selected in gpt6 if selected] == ["xhigh"]
+    assert [value for _label, value, selected in gpt6 if selected] == ["medium"]
     assert [value for _label, value, _selected in gpt6][-2:] == ["max", "ultra"]
     assert tracker._transfer_effort_options("ga", "grok-composer-2.5-fast") == []
     assert tracker._transfer_effort_options("cca", "opus[1m]")[-1][1] == "max"
+    print(None)
 
 
 @pytest.mark.parametrize("confirm", [False, True])
