@@ -2,6 +2,7 @@
 import json
 import os
 from pathlib import Path
+import shlex
 import shutil
 import subprocess
 import tempfile
@@ -42,7 +43,8 @@ else:
         marker = temporary / 'forbidden-call'
         for name in ('curl', 'wget', 'git', 'sudo', 'gsettings', 'dconf', 'systemctl', 'gnome-extensions', 'apt', 'apt-get'):
             file = tools / name
-            file.write_text('#!/bin/sh\nprintf "%s\\n" "$0 $*" >> "$FORBIDDEN_MARKER"\nexit 97\n')
+            lookup = '[ "$*" != "config --global --get core.hooksPath" ] || exit 1\n' if name == 'git' else ''
+            file.write_text('#!/bin/sh\n' + lookup + 'printf "%s\\n" "$0 $*" >> "$FORBIDDEN_MARKER"\nexit 97\n')
             file.chmod(0o755)
         getent = tools / 'getent'
         getent.write_text('#!/bin/sh\nprintf "%s:x:%s:%s::%s:/bin/bash\\n" "$USER" "$(id -u)" "$(id -g)" "$HOME"\n')
@@ -50,13 +52,37 @@ else:
         home = temporary / 'home'
         home.mkdir()
         env = dict(HOME=str(home), USER=os.environ.get('USER', 'mk'), LOGNAME=os.environ.get('USER', 'mk'), PATH=str(tools)+':/usr/bin:/bin', XDG_CONFIG_HOME=str(temporary/'config'), XDG_CACHE_HOME=str(temporary/'cache'), XDG_STATE_HOME=str(temporary/'state'), FORBIDDEN_MARKER=str(marker), TERM='xterm', LANG='C.UTF-8')
-        for arguments in (['--help'], ['--list-components'], ['--help', 'unexpected'], ['--list-components', 'unexpected']):
+        queries = (['--help'], ['--list-components'], ['--help', 'unexpected'], ['--list-components', 'unexpected'])
+        if (checkout / 'scripts/install_standalone.sh').is_file():
+            queries += (
+                ['--config', 'release-test', '--help'],
+                ['--list-select-configure-components'],
+                ['--list-component-config-values'],
+                ['--select', 'unknown-component'],
+                ['--reconfigure=agent_tracker,agent_tracker'],
+                ['--select=agent_tracker,,codex_wrapper'],
+                ['--default', '--all'],
+            )
+        for arguments in queries:
             # Task Workspaces is atomic; its component protocol is a later cycle.
             if arguments == ['--list-components'] and (root / 'src/chrome.rs').is_file():
                 continue
             result = subprocess.run(['bash', str(checkout/'install.sh'), *arguments], cwd=checkout, env=env, capture_output=True, text=True, timeout=30)
-            expected_status = 2 if 'unexpected' in arguments else 0
+            expected_status = 2 if arguments[-1] in {
+                'unexpected', 'unknown-component', '--reconfigure=agent_tracker,agent_tracker',
+                '--select=agent_tracker,,codex_wrapper', '--all',
+            } else 0
             assert result.returncode == expected_status, (arguments, result.returncode, result.stdout, result.stderr)
             assert not marker.exists(), marker.read_text() if marker.exists() else ''
         assert not (home / 'projects').exists(), 'Discovery created sibling checkouts'
+        if (checkout / 'scripts/install_standalone.sh').is_file():
+            command = shlex.join(['bash', str(checkout / 'install.sh')])
+            cancelled = subprocess.run(
+                ['script', '-qec', command, '/dev/null'], cwd=checkout, env=env,
+                input='q\n', capture_output=True, text=True, timeout=30,
+            )
+            assert cancelled.returncode == 0, cancelled.stdout[-2000:] + cancelled.stderr
+            assert 'Selection cancelled' in cancelled.stdout, cancelled.stdout[-2000:]
+            assert not marker.exists(), marker.read_text() if marker.exists() else ''
+            assert not (home / '.local/bin/agent-command-center').exists(), 'Discovery or rejection installed ACC'
     print('PASS: packaged licensed framework; isolated help/discovery uses no network, credentials or desktop mutations')

@@ -519,24 +519,31 @@ isc_activate_components
 # shellcheck source=/dev/null
 source "$SCRIPT_DIR/installer/components.sh"
 
-# Run the standalone installer entry point.
-# Parameters: installer arguments forwarded to the component selector.
-# Returns: zero on success or a failed component selection or AFK refresh status.
+# Apply a validated installation plan and refresh installed ACC entrypoints.
+# Parameters: none; uses the shared framework's prepared component plan.
+# Returns: zero on success or a component application or AFK refresh failure status.
 main() {
-  printf 'arguments:' >&2
-  printf ' %q' "$@" >&2
-  printf '\n' >&2
-  msg "Installing Agent Command Center for $TARGET_USER"
-  # The dispatcher is installed even when the optional tracker service is off.
-  # Its desktop menus use GTK bindings for the distribution's /usr/bin/python3.
-  apt_install python3 python3-gi gir1.2-gtk-3.0
-  install_window_selection_indicator_dependency
-  preinstall_agent_command_center_runtime
-  # Backward-compatible environment opt-in; the optional component uses the
-  # same owner and keeps automatic invocations noninteractive.
-  install_tts_announcements
+  printf 'parameters=none\n' >&2
   local component_rc=0 afk_rc=0
-  component_main "$@" || component_rc=$?
+  # Resolve the shared menu before installing packages, dependencies, or files.
+  isc_plan_install || { component_rc=$?; printf '%s\n' "$component_rc" >&2; return "$component_rc"; }
+  if [[ "$ISC_PLAN_ACTION" == install ]]; then
+    msg "Installing Agent Command Center for $TARGET_USER"
+    # Keep the dispatcher available for wrappers even with the tracker off.
+    # Its desktop menus use GTK bindings for the system Python.
+    apt_install python3 python3-gi gir1.2-gtk-3.0
+    install_window_selection_indicator_dependency
+    preinstall_agent_command_center_runtime
+    # Preserve the environment opt-in for delegated noninteractive TTS setup.
+    install_tts_announcements
+  fi
+
+  _isc_apply_plan "$ISC_ARGUMENT_ORIGIN" || component_rc=$?
+  if [[ "$ISC_PLAN_ACTION" != install ]]; then
+    printf '%s\n' "$component_rc" >&2
+    return "$component_rc"
+  fi
+
   refresh_installed_agent_wrappers
   refresh_installed_agent_tracker_runtime
   refresh_installed_afk_indicator || afk_rc=$?
@@ -553,8 +560,8 @@ main() {
   return 0
 }
 
-# Listing/help must print only their own output (the master installer parses
-# --list-components); bypass the surrounding messages for those.
+# ACC's maintenance entrypoints use their own actions. For all shared installer
+# modes, parse and validate once and handle queries/removal before the install.
 case "${1:-}" in
   --instructions-only)
     # Deploy instruction/runtime files without rebuilding native provider CLIs.
@@ -570,7 +577,7 @@ case "${1:-}" in
     refresh_harnesses_from_source
     exit 0
     ;;
-  --list-components|--list-configurable-components|--configure-component|--configure-component=*|--export-selection|--detect|--help|-h|--uninstall|--uninstall=*) component_main "$@"; exit $? ;;
 esac
 
-main "$@"
+isc_route_readonly_args "$@" || :
+main
