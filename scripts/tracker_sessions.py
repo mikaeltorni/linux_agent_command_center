@@ -4107,10 +4107,59 @@ def focused_transfer_quota_markup(limits: Sequence[tuple[str, int]]) -> str:
     return markup
 
 
+# Match the palette and type of Phrase Automation's Codex account overlay.
+_FOCUSED_TRANSFER_OVERLAY_CSS = b"""
+#acc-transfer-overlay {
+    background: transparent;
+    box-shadow: none;
+}
+#acc-transfer-overlay .transfer-panel {
+    background-color: rgba(74, 95, 173, 0.92);
+    color: #f5f5f5;
+    border: 1px solid rgba(255, 255, 255, 0.18);
+    border-radius: 8px;
+    padding: 8px 12px;
+    font: 13pt monospace;
+}
+#acc-transfer-overlay .transfer-title {
+    font-weight: bold;
+}
+#acc-transfer-overlay treeview.view {
+    background-color: transparent;
+    color: #f5f5f5;
+}
+#acc-transfer-overlay treeview.view:selected {
+    background-color: rgba(24, 39, 93, 0.65);
+}
+#acc-transfer-overlay entry,
+#acc-transfer-overlay button {
+    background: rgba(24, 39, 93, 0.62);
+    color: #f5f5f5;
+    border: 1px solid rgba(255, 255, 255, 0.26);
+    border-radius: 4px;
+    box-shadow: none;
+    text-shadow: none;
+    caret-color: #f5f5f5;
+}
+#acc-transfer-overlay entry:focus,
+#acc-transfer-overlay button:focus,
+#acc-transfer-overlay button:hover {
+    border-color: #ffffff;
+}
+#acc-transfer-overlay entry placeholder,
+#acc-transfer-overlay entry:disabled {
+    color: #e2e8ff;
+}
+#acc-transfer-overlay .dialog-action-box {
+    padding: 0;
+}
+"""
+
+
 def pick_focused_transfer_destination(
     title: str, destinations: Sequence[tuple[str, str, int | None, list[tuple[str, int]]]],
 ) -> tuple[str, int | None, str] | None:
-    """Choose one transfer destination in a centered desktop menu.
+    """Choose one transfer destination in a centered blue desktop overlay.
 
     Parameters: title - menu title; destinations - label, harness, optional CX account and quota windows per row.
     Returns: selected harness, optional CX account and instructions, or None when closed.
@@ -4136,10 +4185,17 @@ def pick_focused_transfer_destination(
         return None
 
     dialog = Gtk.Dialog(title=title)
+    dialog.set_name("acc-transfer-overlay")
+    dialog.set_decorated(False)
     dialog.set_position(Gtk.WindowPosition.CENTER)
     dialog.set_keep_above(True)
     dialog.set_skip_taskbar_hint(True)
-    dialog.set_default_size(490, 260)
+    dialog.set_skip_pager_hint(True)
+    dialog.set_default_size(520, -1)
+    screen = dialog.get_screen()
+    visual = screen.get_rgba_visual()
+    if visual is not None:
+        dialog.set_visual(visual)
     dialog.add_button("Cancel", Gtk.ResponseType.CANCEL)
     dialog.add_button("Transfer", Gtk.ResponseType.OK)
     dialog.set_default_response(Gtk.ResponseType.OK)
@@ -4154,16 +4210,27 @@ def pick_focused_transfer_destination(
     view.connect("row-activated", lambda *_args: dialog.response(Gtk.ResponseType.OK))
     view.set_cursor(0)
     scroll = Gtk.ScrolledWindow()
+    scroll.set_propagate_natural_height(True)
+    scroll.set_max_content_height(260)
     scroll.add(view)
     instructions = Gtk.Entry(placeholder_text="Additional instructions (optional)")
     instructions.set_activates_default(True)
     content = dialog.get_content_area()
-    content.set_border_width(10)
+    content.get_style_context().add_class("transfer-panel")
     content.set_spacing(8)
+    heading = Gtk.Label(label=title, xalign=0, wrap=True)
+    heading.get_style_context().add_class("transfer-title")
+    content.pack_start(heading, False, False, 0)
     content.pack_start(scroll, True, True, 0)
     content.pack_start(instructions, False, False, 0)
+    content.reorder_child(heading, 0)
+    content.reorder_child(scroll, 1)
+    content.reorder_child(instructions, 2)
 
     destination = None
+    style = Gtk.CssProvider()
+    style.load_from_data(_FOCUSED_TRANSFER_OVERLAY_CSS)
+    Gtk.StyleContext.add_provider_for_screen(screen, style, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
     try:
         dialog.show_all()
         view.grab_focus()
@@ -4175,6 +4242,7 @@ def pick_focused_transfer_destination(
                 destination = harness, account, instructions.get_text()
     finally:
         dialog.destroy()
+        Gtk.StyleContext.remove_provider_for_screen(screen, style)
     print(destination, file=sys.stderr)
     return destination
 
