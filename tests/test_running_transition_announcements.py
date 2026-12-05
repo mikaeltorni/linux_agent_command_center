@@ -363,3 +363,148 @@ def test_vibe_in_flight_turn_terminal_endings_still_announce(tmp_path, ending):
     ]}
     assert publisher.claim_all_agents_finished(ended, state_dir=tmp_path) is True
     print(None)
+
+
+@pytest.mark.parametrize("event", ["turn-complete", "watch-sessions-once"])
+def test_two_vibe_turns_resumed_after_boot_keep_completion_armed(tmp_path, monkeypatch, event):
+    """Keep both exact native turns active across a missing or delayed startup hook.
+
+    Parameters: tmp_path - isolated tracker state and native transcripts;
+        monkeypatch - external-effect replacements; event - first public tracker event.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path} monkeypatch={monkeypatch} event={event}")
+    import importlib.util
+    import json
+    import time
+    from importlib.machinery import SourceFileLoader
+    from pathlib import Path
+    from types import SimpleNamespace
+
+    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    path = Path(__file__).resolve().parents[1] / "scripts/codex-agent-tracker"
+    loader = SourceFileLoader("tracker_vibe_reboot_transition", str(path))
+    tracker = importlib.util.module_from_spec(importlib.util.spec_from_loader(loader.name, loader))
+    loader.exec_module(tracker)
+    calls = []
+    for name in ("append_log", "clean_stale_agents", "scan_live_agents", "stop_rate_limited_turns",
+                 "process_pending_qwen_interrupts", "_maybe_rescan_live_titles", "announce_rate_limits_once",
+                 "update_stopped_agents_from_panes", "maybe_capture_wrapped_runtime_session_id"):
+        monkeypatch.setattr(tracker, name, lambda *args, **kwargs: 0)
+    monkeypatch.setattr(tracker, "list_session_files", lambda: [])
+    monkeypatch.setattr(tracker, "completion_has_active_goal", lambda *args: False)
+    monkeypatch.setattr(tracker, "native_interruption_times", lambda *args: {})
+    monkeypatch.setattr(publisher, "subprocess", SimpleNamespace(
+        Popen=lambda argv, **kwargs: calls.append(argv), DEVNULL=publisher.subprocess.DEVNULL,
+    ))
+    monkeypatch.setattr(publisher.shutil, "which", lambda name: "/mock/agent-tts")
+    monkeypatch.setattr(publisher, "list_acc_tmux_session_starts", lambda: {})
+    monkeypatch.setattr(publisher, "publish_model_status_bar", lambda *args, **kwargs: None)
+    monkeypatch.setattr(publisher, "remember_finished_cli_windows", lambda *args, **kwargs: None)
+    monkeypatch.setattr(publisher, "attach_task_estimates", lambda *args, **kwargs: None)
+
+    boot_ns = time.time_ns() - time.clock_gettime_ns(time.CLOCK_BOOTTIME)
+    before_boot = boot_ns - 30_000_000_000
+    agents = {"other": {"token": "other", "kind": "claude",
+                        "active_turn": True, "active_started_at": datetime.now(timezone.utc).isoformat()}}
+    project = tmp_path / "project"
+    project.mkdir()
+    registry = []
+    panes = {}
+    plans = []
+    original_plan = "# Workflow\n\nWork in progress before reboot.\n"
+    for index in (1, 2):
+        token = f"vibe-{index}"
+        name = f"acc-{token}"
+        native_id = f"00000000-0000-0000-0000-{index:012d}"
+        transcript = tmp_path / native_id
+        projection = transcript / "generations/1/projection-state.json"
+        projection.parent.mkdir(parents=True)
+        (transcript / "CURRENT").write_text(json.dumps({"session_id": native_id, "generation": "1"}))
+        projection.write_text(json.dumps({"snapshot_sequence": 1, "snapshot": {"latestTurn": {
+            "id": f"turn-{index}", "sessionId": native_id, "status": "in_progress",
+            "startedAt": before_boot // 1_000_000}}}))
+        receipt = transcript / "recovery-attempts.json"
+        receipt.write_text(json.dumps({"turnId": "unrelated" if index == 2 else "turn-1"}))
+        plan = tmp_path / "workflow" / f"{token}.md"
+        plan.parent.mkdir(exist_ok=True)
+        plan.write_text(original_plan)
+        plan.with_suffix(".request.json").write_text(json.dumps({
+            "requested_at_ns": before_boot, "turn_id": f"turn-{index}", "mode": "task"}))
+        plans.append(plan)
+        env = {"CODEX_AGENT_FEATURE_KEY": token, "CODEX_HOME": str(tmp_path), "ACC_WORKFLOW_FILE": str(plan)}
+        registry.append({"id": token, "kind": "vibe", "tmux_name": name, "runtime_session_id": native_id,
+                         "vibe_transcript_path": str(transcript), "project_path": str(project), "launch_env": env})
+        agents[token] = {"token": token, "kind": "vibe", "feature_key": token,
+                         "active_turn": False, "active_started_at": "", "active_turn_id": ""}
+        panes[name] = "⠸  Generating… (26m39s Esc/Ctrl+C to interrupt)\n────────── Mistral Large 4[high] · auto approve ──\n>\n"
+    tracker.STATE_FILE.write_text(json.dumps({"boot_id": tracker.boot_id(), "agents": agents}))
+    monkeypatch.setattr(tracker, "list_sessions", lambda: registry)
+
+    def publish(state, rows, **options):
+        """Publish the real terminal status against isolated pane captures.
+
+        Parameters: state - tracker lifecycle state; rows - session registry;
+            options - production publisher options from the watcher.
+        Returns: the persisted lifecycle snapshot.
+        """
+        print(f"state={state} rows={rows} options={options}")
+        result = publisher.publish_agent_status_tick(
+            state, rows, capture_pane=panes.get, tmux_has_session=lambda name: name in panes,
+            state_dir=tmp_path, activity_state={}, apply_outlines=False, rate_limit_status={}, **options,
+        )
+        print(result)
+        return result
+
+    monkeypatch.setattr(tracker, "publish_agent_status_tick", publish)
+    # The first tracker command of the new boot can run before the publisher.
+    preboot_at = datetime.fromtimestamp(before_boot / 1_000_000_000, timezone.utc)
+    persisted = publisher.build_status_snapshot([
+        publisher.AgentStatusEntry(key="old-vibe", kind="vibe", run_token="old-vibe",
+                                   phase="RUNNING", phase_reason="in-flight-footer", last_activity_at=preboot_at),
+    ], now=preboot_at)
+    publisher.write_status_snapshot(persisted, path=publisher.snapshot_path(tmp_path))
+    tracker.STATE_FILE.write_text(json.dumps({"boot_id": tracker.boot_id(), "agents": {}}))
+    assert tracker.main(["turn-complete", "--token", "old-vibe", "--status", "0"]) == 0
+    assert publish(tracker.load_state(), [])["entries"] == []
+    assert calls == []
+    tracker.STATE_FILE.write_text(json.dumps({"boot_id": tracker.boot_id(), "agents": agents}))
+
+    first = publish(tracker.load_state(), registry)
+    assert [first["by_tmux"][name]["phase"] for name in panes] == ["RUNNING", "RUNNING"]
+    if event == "turn-complete":
+        assert tracker.main(["turn-complete", "--token", "other", "--status", "0"]) == 0
+        assert calls == []
+        publish(tracker.load_state(), registry)
+    else:
+        assert tracker.main(["watch-sessions-once"]) == 0
+        after = tracker.load_state()["agents"]
+        assert after["vibe-1"]["active_turn_id"] == "turn-1"
+        assert after["vibe-2"]["active_turn"] is False
+        assert calls == []
+
+    receipt.write_text(json.dumps({"turnId": "turn-2"}))
+    assert tracker.main(["watch-sessions-once"]) == 0
+    after = tracker.load_state()["agents"]
+    assert [after[token]["active_turn_id"] for token in ("vibe-1", "vibe-2")] == ["turn-1", "turn-2"]
+    assert all(plan.read_text() == original_plan for plan in plans)
+    assert calls == []
+
+    if event == "watch-sessions-once":
+        assert tracker.main(["turn-complete", "--token", "other", "--status", "0"]) == 0
+    assert tracker.main(["turn-complete", "--token", "vibe-1", "--turn-id", "turn-2", "--status", "0"]) == 0
+    assert tracker.load_state()["agents"]["vibe-1"]["active_turn"] is True
+    assert calls == []
+    for index in (1, 2):
+        assert tracker.main(["turn-complete", "--token", f"vibe-{index}", "--turn-id", f"turn-{index}", "--status", "0"]) == 0
+        assert len(calls) == index - 1
+        assert tracker.load_state()["agents"][f"vibe-{index}"]["active_turn"] is False
+        # The end hook can be delivered before the final spinner disappears.
+        snapshot = publish(tracker.load_state(), registry)
+        assert snapshot["by_tmux"][f"acc-vibe-{index}"]["phase"] == "DONE"
+        assert len(calls) == index - 1
+        panes[f"acc-vibe-{index}"] = "────────── Mistral Large 4[high] · auto approve ──\n>\n"
+    assert "All agents finished." in calls[0]
+    assert tracker.main(["turn-complete", "--token", "vibe-2", "--turn-id", "turn-2", "--status", "0"]) == 0
+    assert len(calls) == 1
+    print(None)

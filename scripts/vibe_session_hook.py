@@ -16,6 +16,7 @@ from tracker_sessions import (
     bind_vibe_runtime_session,
     get_session,
     persist_runtime_session_id_for_entry,
+    recover_vibe_resumed_turn,
     state_dir,
 )
 
@@ -220,56 +221,16 @@ def failed_turn_id(payload: dict) -> str:
 
 
 def track_resumed_turn(entry: dict, runtime_id: str, transcript: Path) -> None:
-    """Reconnect ACC tracking to an exact turn Vibe carried across reboot.
+    """Reconnect the live wrapper to a turn observed by the native startup hook.
 
     Parameters: entry - saved ACC session; runtime_id - conversation reported by Vibe;
         transcript - the native conversation directory.
     Returns: None after forwarding or ignoring the native resume.
     """
     print(f"entry={object.__repr__(entry)} runtime_id={runtime_id} transcript={transcript}", file=sys.stderr)
-    from agent_workflow_status import (
-        finish_registered_workflow,
-        read_workflow_completion,
-        read_workflow_request,
-        reopen_vibe_workflow,
-        workflow_ended_during_shutdown,
-        workflow_request_source,
-    )
-    from session_worktree import vibe_turn_recovery_state
-
     token = os.environ.get("CODEX_AGENT_RUN_ID", "").strip()
-    plan = workflow_request_source(entry)
-    if not token or plan is None or entry.get("runtime_session_id") != runtime_id:
-        print(None, file=sys.stderr)
-        return
-    request = read_workflow_request(plan)
-    turn_id = request.get("turn_id")
-    requested_at = request.get("requested_at_ns", 0)
-    boot_at = time.time_ns() - time.clock_gettime_ns(time.CLOCK_BOOTTIME)
-    if not turn_id or not 0 < requested_at < boot_at:
-        print(None, file=sys.stderr)
-        return
-    try:
-        receipt = transcript / "recovery-attempts.json"
-        attempt = json.loads(receipt.read_bytes())
-        attempted = (receipt.stat().st_mtime_ns >= boot_at and isinstance(attempt, dict)
-                     and attempt.get("turnId") == turn_id)
-    except (OSError, ValueError):
-        attempted = False
-    completion = read_workflow_completion(plan)
-    has_saved_end = completion.get("requested_at_ns") == requested_at
-    if not attempted or (has_saved_end and not workflow_ended_during_shutdown(completion, requested_at, boot_at)):
-        print(None, file=sys.stderr)
-        return
-    state, completed_ns = vibe_turn_recovery_state(
-        runtime_id, turn_id, "", boot_ns=boot_at, transcript_path=str(transcript),
-    )
-    if state == "complete" and boot_at <= completed_ns <= time.time_ns():
-        finish_registered_workflow(entry, completed_ns / 1_000_000_000, state_dir())
-    elif state == "open":
-        if has_saved_end and not reopen_vibe_workflow(entry, requested_at, turn_id, completion, state_dir()):
-            print(None, file=sys.stderr)
-            return
+    turn_id = recover_vibe_resumed_turn(entry, runtime_id, transcript, state_dir()) if token else ""
+    if turn_id:
         subprocess.run(
             [str(Path.home() / ".local/bin/codex-agent-tracker"), "turn-start",
              "--token", token, "--turn-id", turn_id],

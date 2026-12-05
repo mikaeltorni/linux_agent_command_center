@@ -135,6 +135,7 @@ from agent_status_publisher import (
 from tracker_sessions import (
     BOOT_CONTINUATION_PROMPT,
     vibe_home_at_project,
+    recover_vibe_resumed_turn,
     LAUNCHER_MODEL_KINDS,
     SESSION_KINDS,
     TITLE_RESCAN_INTERVAL_SECONDS,
@@ -5310,7 +5311,7 @@ def recover_registered_session_turns(state: dict, files: list[Path]) -> None:
     Registry thread ids and account homes identify the rollout; cwd alone is
     ambiguous when several agents share a project. Only lifecycle records are
     read during recovery, so old prompts, titles, queue work, and speech are
-    never replayed. The original task timestamp survives monitor restarts.
+    never replayed. Vibe uses its native reboot receipt and current projection.
 
     Parameters: state - mutable tracker state; files - available rollout paths.
     Returns: None.
@@ -5332,6 +5333,16 @@ def recover_registered_session_turns(state: dict, files: list[Path]) -> None:
         if not candidates:
             continue
         agent = next((a for a in candidates if not a.get("discovered")), candidates[-1])
+        if row.get("kind") == "vibe":
+            # Vibe can publish its recovery receipt after session_start has
+            # returned. The live wrapper can still adopt that exact turn.
+            transcript = row.get("vibe_transcript_path")
+            if transcript and not agent.get("active_started_at"):
+                turn_id = recover_vibe_resumed_turn(row, runtime_id, Path(transcript), STATE_DIR)
+                if turn_id:
+                    mark_agent_turn_started(state, agent, Path(transcript), {"turn_id": turn_id})
+                    append_log(f"Vibe resumed turn recovered token={agent['token']} turn_id={turn_id}")
+            continue
         root = Path(home).expanduser() / "sessions"
         for path in files:
             if not path.is_relative_to(root) or not path.name.endswith(f"{runtime_id}.jsonl"):
