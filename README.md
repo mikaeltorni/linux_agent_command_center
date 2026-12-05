@@ -397,9 +397,11 @@ bash install.sh --workstation --fetch --select agent_command_center
 GitHub Git read access is required while ACC is private. With the project
 checkouts already in place, use `--offline` instead of `--fetch`. Use the same
 `--projects-dir` value for both commands if you keep the checkouts in a custom
-directory. The workstation profile prepares the Linux CLI Setup, window
-selection indicator, and Programming Prompts checkouts. It can install ACC on
-its own or before Phrase Automation if you select both.
+directory. Workstation profiles with dependency staging prepare Linux CLI
+Setup, the window selection indicator, and Programming Prompts. With an
+earlier profile, place those three checkouts alongside ACC under the same
+projects directory before applying the selection. The local checkout
+paths and repository URLs are listed below.
 
 ### Via `installation_scripts`
 
@@ -433,7 +435,8 @@ bash install.sh --default
 "$HOME/.local/bin/agent-command-center" sessions list
 ```
 
-For checkouts in another directory, set `CODEX_CLAUDE_SETUP_DIR`,
+ACC looks for these three owners alongside its checkout, then falls back to
+`~/projects`. To use different locations, set `CODEX_CLAUDE_SETUP_DIR`,
 `WINDOW_SELECTION_INDICATOR_DIR`, and `PROGRAMMING_PROMPTS_DIR` to their paths.
 Open a new shell after install to use the `acc` shortcut.
 
