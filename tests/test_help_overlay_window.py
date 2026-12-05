@@ -24,19 +24,30 @@ def test_overlay_window_opens_and_escape_closes_it(close_key):
     process = subprocess.Popen(["/usr/bin/python3", str(root / "scripts/acc_help_overlay.py")], stdout=subprocess.DEVNULL, stderr=log, text=True)
     try:
         window = ""
+        properties = ""
+        expected_state = ("_NET_WM_STATE_ABOVE", "_NET_WM_STATE_SKIP_TASKBAR")
         for _ in range(100):
-            found = subprocess.run(["xdotool", "search", "--onlyvisible", "--pid", str(process.pid), "--name", "ACC command help"], capture_output=True, text=True)
-            if found.returncode == 0:
-                window = found.stdout.splitlines()[0]
-                break
             if process.poll() is not None:
                 break
+            if not window:
+                found = subprocess.run(
+                    ["xdotool", "search", "--onlyvisible", "--pid", str(process.pid), "--name", "ACC command help"],
+                    capture_output=True, text=True,
+                )
+                if found.returncode == 0:
+                    window = found.stdout.splitlines()[0]
+            if window:
+                properties = subprocess.run(
+                    ["xprop", "-id", window, "_MOTIF_WM_HINTS", "_NET_WM_STATE"],
+                    capture_output=True, text=True, check=True,
+                ).stdout
+                if all(state in properties for state in expected_state):
+                    break
             time.sleep(0.05)
         log.seek(0)
         assert window, f"overlay did not open: {log.read() if process.poll() is not None else 'timed out'}"
-        properties = subprocess.run(["xprop", "-id", window, "_MOTIF_WM_HINTS", "_NET_WM_STATE"], capture_output=True, text=True, check=True).stdout
         assert "_MOTIF_WM_HINTS" in properties and "0x2, 0x0, 0x0" in properties
-        assert "_NET_WM_STATE_ABOVE" in properties and "_NET_WM_STATE_SKIP_TASKBAR" in properties
+        assert all(state in properties for state in expected_state), properties
         subprocess.run(["xdotool", "windowactivate", "--sync", window], check=True)
         subprocess.run(["xdotool", "key", "Page_Down"], check=True)
         subprocess.run(["xdotool", "key", close_key], check=True)
