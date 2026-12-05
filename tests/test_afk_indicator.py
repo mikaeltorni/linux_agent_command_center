@@ -5,7 +5,21 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pytest
+
 SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "acc_afk_indicator.py"
+
+
+@pytest.fixture(autouse=True)
+def isolate_display_session(monkeypatch):
+    """Keep simulated watch loops detached from the actual desktop power controls.
+
+    Parameters: monkeypatch - isolated environment patches.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch}")
+    monkeypatch.delenv("XDG_SESSION_TYPE", raising=False)
+    print(None)
 
 
 def test_status_snapshot_is_visible(tmp_path):
@@ -3839,4 +3853,88 @@ def test_watch_mode_still_hides_on_activity_and_keeps_cards_clickable(monkeypatc
     canvas.handlers["<Button-1>"](SimpleNamespace(x=200, y=250))
     assert len(spawned) == 1 and spawned[0][1:] == ["--note-id", "note-7"], spawned
     assert not window.destroyed
+    print(None)
+
+
+@pytest.mark.parametrize(
+    "mode,session_type,running,power_available,expected_commands,expected_show",
+    [
+        ("--watch", "x11", False, True, [(10000, "off"), (400, "on"), (10100, "off"), (10100, "on")], False),
+        ("--watch", "x11", True, True, [(10000, "off"), (400, "on"), (10100, "off"), (10100, "on")], False),
+        ("--watch", "x11", True, False, [(10000, "off"), (10100, "off")], True),
+        ("--watch", "wayland", True, True, [], True),
+        ("--show", "x11", True, True, [], True),
+    ],
+)
+def test_afk_display_standby(
+    monkeypatch, tmp_path, mode, session_type, running, power_available, expected_commands, expected_show,
+):
+    """Exercise the CLI through two idle periods, a lost reading, and a wake.
+
+    Parameters: monkeypatch - simulated graphical session; tmp_path - isolated tracker state; mode - CLI flag;
+        session_type - desktop backend; running - whether an agent is running; power_available - DPMS request result;
+        expected_commands - idle sample and DPMS mode for each request; expected_show - whether the dashboard appears.
+    Returns: None.
+    """
+    print(
+        f"monkeypatch={monkeypatch} tmp_path={tmp_path} mode={mode} session_type={session_type} "
+        f"running={running} power_available={power_available} expected_commands={expected_commands} "
+        f"expected_show={expected_show}"
+    )
+    from types import SimpleNamespace
+
+    module = _load_afk_module("acc_afk_display_standby")
+    window = _ManualWindow()
+    canvas = _ManualCanvas()
+    idle = 9999
+    ticks = []
+    requests = []
+    monkeypatch.setattr(sys, "argv", [str(SCRIPT), mode])
+    monkeypatch.setenv("XDG_SESSION_TYPE", session_type)
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
+    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    monkeypatch.setattr(module, "tk", SimpleNamespace(Tk=lambda: window, Canvas=lambda *a, **k: canvas))
+    monkeypatch.setattr(module, "primary_geometry", lambda: None)
+    monkeypatch.setattr(module, "idle_milliseconds", lambda: idle)
+    monkeypatch.setattr(module, "activity_socket", lambda: None)
+    monkeypatch.setattr(module, "start_desktop_media_monitor", lambda: None)
+    monkeypatch.setattr(module, "spotify_playback_title", lambda: None)
+    monkeypatch.setattr(module, "draw_dashboard", lambda c, s: [])
+    monkeypatch.setattr(window, "after", lambda delay, callback: ticks.append(callback))
+    (tmp_path / "settings.json").write_text(json.dumps({"afk_timeout_seconds": 10}))
+    entries = [{"tmux_name": "acc-one", "phase": "RUNNING", "kind": "codex"}] if running else []
+    (tmp_path / "agent_status_snapshot.json").write_text(json.dumps({"entries": entries}))
+
+    def run_power_command(argv, **kwargs):
+        """Record a power request without contacting X11.
+
+        Parameters: argv - external command and arguments; kwargs - subprocess options.
+        Returns: the simulated process result.
+        """
+        print(f"argv={argv} kwargs={kwargs}")
+        assert argv[:3] == ["xset", "dpms", "force"], argv
+        requests.append((idle, argv[3]))
+        result = subprocess.CompletedProcess(argv, 0 if power_available else 1)
+        if kwargs.get("check"):
+            result.check_returncode()
+        print(result)
+        return result
+
+    def run_ticks():
+        """Replay the watcher callback at the configured idle samples.
+
+        Parameters: none.
+        Returns: None.
+        """
+        print("parameters=none")
+        nonlocal idle
+        for idle in (10000, 11000, None, 400, 7100, 10100):
+            ticks.pop(0)()
+        print(None)
+
+    monkeypatch.setattr(module.subprocess, "run", run_power_command)
+    monkeypatch.setattr(window, "mainloop", run_ticks)
+    module.main()
+    assert requests == expected_commands, requests
+    assert ("show" in window.events) is expected_show, window.events
     print(None)
