@@ -18,6 +18,7 @@ import json
 import os
 import re
 import subprocess
+import sys
 from pathlib import Path
 
 
@@ -1621,6 +1622,9 @@ uninstall_afk_indicator
     bin_dir = tmp_path / ".local" / "bin"
     launcher = (tmp_path / "launcher-copy").read_text(encoding="utf-8")
     assert "--show" in launcher and "afk-show.pid" in launcher
+    # The launcher must pick a tkinter-capable interpreter, not rely on the
+    # shebang (system python3 often lacks python3-tk).
+    assert "import tkinter" in launcher and '"$afk_python"' in launcher and ".venv/bin/python3" in launcher
     key_path = "/org/gnome/settings-daemon/plugins/media-keys/custom-keybindings/acc-afk-status/"
     calls = (tmp_path / "hotkey-calls").read_text(encoding="utf-8").splitlines()
     assert calls == [
@@ -1680,4 +1684,71 @@ configure_afk_indicator
     assert len(calls) == 1 and calls[0].split("|")[3] == "<Super>f", calls
     settings = json.loads((tmp_path / ".local/state/codex-agent-tracker/settings.json").read_text(encoding="utf-8"))
     assert settings["afk_status_hotkey"] == "<Super>f"
+    print(None)
+
+
+def test_afk_status_launcher_runs_show_with_tkinter_capable_python(tmp_path):
+    """Run the generated acc-afk-status launcher end to end in a fake home.
+
+    Parameters: tmp_path - isolated home and tracker state.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path}")
+    home = tmp_path / "home"
+    (home / ".local" / "bin").mkdir(parents=True)
+    (home / "projects" / "fake" / ".venv" / "bin").mkdir(parents=True)
+    venv_py = home / "projects" / "fake" / ".venv" / "bin" / "python3"
+    venv_py.write_text(
+        "#!/usr/bin/env bash\n"
+        'if [ "${1:-}" = "-c" ]; then exit 0; fi\n'
+        'printf "PYCALL %s\\n" "$*" >> "$HOME/record"\n'
+        'exec "$@"\n',
+        encoding="utf-8",
+    )
+    venv_py.chmod(0o755)
+    shell = r'''
+set -euo pipefail
+TARGET_HOME="$1"
+TARGET_USER=test-user
+SCRIPT_DIR="$2"
+source "$SCRIPT_DIR/lib/acc_hotkeys.sh"
+acc_hotkey_register() { :; }
+acc_hotkey_unregister() { :; }
+source "$SCRIPT_DIR/lib/afk_indicator.sh"
+run_as_target() { local status=0; "$@" || status=$?; return "$status"; }
+systemctl() { return 0; }
+reload_systemd_daemon() { :; }
+enable_systemd_service() { :; }
+msg() { :; }
+note_sudo_required() { :; }
+id() { if [ "$1" = "-u" ]; then printf '1000\n'; else command id "$@"; fi; }
+unset ACC_AFK_STATUS_HOTKEY
+configure_afk_indicator
+'''
+    venv_bin = str(Path(sys.executable).parent)
+    result = subprocess.run(
+        ["bash", "-c", shell, "afk-launcher", str(home), str(ROOT_DIR)],
+        capture_output=True, text=True, check=False,
+        env={**os.environ, "PATH": venv_bin + ":/usr/bin:/bin"},
+    )
+    assert result.returncode == 0, result.stderr
+    launcher = home / ".local" / "bin" / "acc-afk-status"
+    assert launcher.is_file()
+    # Replace the freshly installed indicator with a recording stub after
+    # configure, so the launcher run proves the interpreter + --show path.
+    indicator = home / ".local" / "bin" / "acc-afk-indicator"
+    indicator.write_text(
+        '#!/usr/bin/env bash\nprintf "SHOW %s\\n" "$*" >> "$HOME/record"\nsleep 30\n',
+        encoding="utf-8",
+    )
+    indicator.chmod(0o755)
+    run = subprocess.run(
+        ["bash", "-c", f'timeout 5 /bin/bash "$1"; rc=$?; [ "$rc" = 124 ] || exit "$rc"', "run-launcher", str(launcher)],
+        capture_output=True, text=True, check=False,
+        env={**os.environ, "HOME": str(home), "PATH": str(home / "projects/fake/.venv/bin") + ":/usr/bin:/bin"},
+    )
+    assert run.returncode == 0, (run.returncode, run.stderr)
+    record = (home / "record").read_text(encoding="utf-8").splitlines()
+    assert any(line.startswith("PYCALL") and "acc-afk-indicator --show" in line for line in record), record
+    assert any(line == "SHOW --show" for line in record), record
     print(None)

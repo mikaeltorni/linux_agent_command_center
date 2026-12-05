@@ -83,7 +83,25 @@ if [ -f "$pid_file" ] && kill -0 "$(cat "$pid_file")" 2>/dev/null; then
 fi
 printf '%s\n' "$$" > "$pid_file"
 trap 'rm -f "$pid_file"' EXIT
-"${HOME}/.local/bin/acc-afk-indicator" --show
+
+# Pick an interpreter that can actually import tkinter: the system python3
+# often lacks python3-tk, while the project venvs ship it (the systemd unit
+# already runs through such a venv via its drop-in).
+afk_python="$(command -v python3 || true)"
+if [ -z "$afk_python" ] || ! "$afk_python" -c 'import tkinter' >/dev/null 2>&1; then
+  afk_python=""
+  for candidate in "$HOME"/projects/*/.venv/bin/python3; do
+    if [ -x "$candidate" ] && "$candidate" -c 'import tkinter' >/dev/null 2>&1; then
+      afk_python="$candidate"
+      break
+    fi
+  done
+fi
+if [ -z "$afk_python" ]; then
+  printf 'acc-afk-status: no python3 with tkinter found (install python3-tk)\n' >&2
+  exit 1
+fi
+"$afk_python" "${HOME}/.local/bin/acc-afk-indicator" --show
 EOF
   run_as_target chmod +x "$bin_dir/acc-afk-status"
 
