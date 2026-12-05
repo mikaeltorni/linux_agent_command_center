@@ -2,6 +2,7 @@
 
 import json
 from concurrent.futures import Future
+from pathlib import Path
 from unittest.mock import MagicMock
 
 import pytest
@@ -86,7 +87,19 @@ def test_restored_frames_keep_cached_summaries_between_other_sessions(tmp_path, 
     print(f'tmp_path={tmp_path} monkeypatch={monkeypatch}')
     paths = [cycle_plan(tmp_path, name='first'), cycle_plan(tmp_path, second=True, name='second')]
     generated = MagicMock(return_value='Parser support')
-    monkeypatch.setattr(summaries, 'summarize_code_action', generated)
+
+    def summarize_fixture(action, project):
+        """Count summary requests for the plans created in this test.
+
+        Parameters: action - requested description; project - plan's project root.
+        Returns: fixture summary for owned plans or an empty result.
+        """
+        print(f'action={action} project={project}')
+        result = generated(action, project) if Path(project) == tmp_path else ''
+        print(result)
+        return result
+
+    monkeypatch.setattr(summaries, 'summarize_code_action', summarize_fixture)
     cache = tmp_path / 'cache.sqlite3'
     original = {path: path.read_bytes() for path in paths}
     initial = summaries.WorkflowCodeSummaries(executor=ImmediateExecutor(), cache_path=cache)
