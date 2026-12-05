@@ -146,3 +146,29 @@ printf '%s\\n' "$PROMPT_COMMAND"
     )
 
     assert output == ["acc_update_project_env;existing_prompt"]
+
+
+def test_prefers_linux_keyboard_workflows_shortcuts(tmp_path: Path):
+    """Use the current shortcut registry and fall back for existing installations.
+    Parameters: tmp_path - isolated home and checkout parent.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path}")
+    projects = tmp_path / "projects"
+    current = projects / "linux_keyboard_workflows"
+    legacy = projects / "phrase_automation"
+    for directory, sequence in ((current, "cpa"), (legacy, "old")):
+        directory.mkdir(parents=True)
+        (directory / "default.json").write_text(json.dumps({"bindings": [{
+            "sequence": sequence, "action": "change_directory", "path": str(directory),
+        }]}))
+    script = f"""
+export HOME={shlex.quote(str(tmp_path))}
+unset ACC_PROJECT_SHORTCUTS_FILE
+acc_update_project_env
+printf '%s\\n' "$ACC_PROJECT_SHORTCUT"
+"""
+    assert _run_helper(current, script) == ["cpa"]
+    (current / "default.json").unlink()
+    assert _run_helper(legacy, script) == ["old"]
+    print(None)

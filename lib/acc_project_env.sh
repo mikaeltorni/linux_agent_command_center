@@ -52,7 +52,13 @@ acc_update_project_env() {
   local project_name=""
   local variable_stem=""
   local project_variable=""
-  local shortcut_file="${ACC_PROJECT_SHORTCUTS_FILE:-${HOME:-}/projects/phrase_automation/default.json}"
+  local shortcut_file="${ACC_PROJECT_SHORTCUTS_FILE:-}"
+  if [[ -z "$shortcut_file" ]]; then
+    shortcut_file="${HOME:-}/projects/linux_keyboard_workflows/default.json"
+    if [[ ! -r "$shortcut_file" ]]; then
+      shortcut_file="${HOME:-}/projects/phrase_automation/default.json"
+    fi
+  fi
   local shortcut_signature=""
   local shortcut=""
 
