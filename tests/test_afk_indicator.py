@@ -215,7 +215,12 @@ def test_installer_uses_the_interpreter_it_checks(tmp_path):
     """
     print(f"tmp_path={tmp_path}")
     root = SCRIPT.parent.parent
-    command = r'''source "$1/lib/afk_indicator.sh"
+    command = r'''source "$1/lib/acc_hotkeys.sh"
+# Never touch the real GNOME keybinding store from a test: stub the slot
+# registration after sourcing the pure path helpers.
+acc_hotkey_register() { :; }
+acc_hotkey_unregister() { :; }
+source "$1/lib/afk_indicator.sh"
 TARGET_HOME="$2"; SCRIPT_DIR="$1"
 run_as_target() { "$@"; }
 systemctl() { :; }
@@ -3030,7 +3035,12 @@ def test_installer_reports_missing_x11_media_tools_without_sudo(tmp_path):
     """
     print(f"tmp_path={tmp_path}")
     root = SCRIPT.parent.parent
-    command = r'''source "$1/lib/afk_indicator.sh"
+    command = r'''source "$1/lib/acc_hotkeys.sh"
+# Never touch the real GNOME keybinding store from a test: stub the slot
+# registration after sourcing the pure path helpers.
+acc_hotkey_register() { printf 'REGISTER:%s\n' "$3"; }
+acc_hotkey_unregister() { :; }
+source "$1/lib/afk_indicator.sh"
 TARGET_HOME="$2"; SCRIPT_DIR="$1"
 run_as_target() { "$@"; }
 systemctl() { :; }
