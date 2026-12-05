@@ -1493,13 +1493,36 @@ def start_desktop_media_monitor():
     return result
 
 
+def set_x11_display_power(awake):
+    """Request the X server's DPMS off or on state for the displays.
+
+    Parameters: awake - True to wake the displays, False to let them enter standby.
+    Returns: whether the X server accepted the request.
+    """
+    print(f"awake={awake}")
+    try:
+        subprocess.run(
+            ["xset", "dpms", "force", "on" if awake else "off"],
+            capture_output=True, timeout=2, check=True,
+        )
+        result = True
+    except (OSError, subprocess.SubprocessError) as error:
+        print(f"AFK display power request failed: {error}")
+        result = False
+    print(result)
+    return result
+
+
 def watch(manual=False):
-    """Show status after the AFK timeout and hide it on activity.
+    """Power down idle X11 displays or show the status dashboard as a fallback.
 
     Parameters: manual - True to open immediately and keep the window until the user clicks outside it.
     Returns: None when the window closes.
     """
     print(f"manual={manual}")
+    manage_power = not manual and os.environ.get("XDG_SESSION_TYPE") == "x11"
+    # None allows a request this idle period, False records a failed request.
+    power_saved = None
     window = tk.Tk()
     window.overrideredirect(True)
     geometry = inset_geometry(primary_geometry())
@@ -1556,13 +1579,14 @@ def watch(manual=False):
     pending_reset = None
 
     def tick():
-        """Refresh idle state and the published status.
+        """Refresh idle state and apply display power or update the dashboard.
 
         Parameters: none.
         Returns: None.
         """
         print("parameters=none")
         nonlocal visible, geometry, last_captured, previous_idle, idle_offset, media_pending, pending_reset
+        nonlocal power_saved
         if closed:
             print(None)
             return
@@ -1614,8 +1638,15 @@ def watch(manual=False):
         timeout = read_afk_timeout(state / "settings.json")
         is_idle = (idle is not None and idle >= timeout * 1000
                    and (last_captured is None or time.monotonic() - last_captured >= timeout))
-        status = read_snapshot(state / "agent_status_snapshot.json") if (is_idle or manual) else {}
-        should_show = True if manual else is_idle and bool(dashboard_entries(status, datetime.now(timezone.utc)))
+        if manage_power:
+            if is_idle and power_saved is None:
+                power_saved = set_x11_display_power(awake=False)
+            elif not is_idle and (idle is not None or b"activity" in activity):
+                if not power_saved or set_x11_display_power(awake=True):
+                    power_saved = None
+        show_status = manual or (is_idle and not power_saved)
+        status = read_snapshot(state / "agent_status_snapshot.json") if show_status else {}
+        should_show = manual or (show_status and bool(dashboard_entries(status, datetime.now(timezone.utc))))
         if should_show:
             registry = state / "sessions/registry.json"
             snapshot = workspace_snapshot(status, read_snapshot(state / "model_status_bar.json"), read_session_models(registry), read_session_efforts(registry))
@@ -1647,6 +1678,8 @@ def watch(manual=False):
         tick()
         window.mainloop()
     finally:
+        if power_saved:
+            set_x11_display_power(awake=True)
         if receiver is not None:
             receiver.close()
         if media_monitor is not None:
@@ -1655,14 +1688,14 @@ def watch(manual=False):
 
 
 def main():
-    """Print the current indicator status.
+    """Dispatch the indicator's watch, manual dashboard, or terminal status mode.
 
     Parameters: none.
     Returns: None.
     """
     print("parameters=none")
     parser = argparse.ArgumentParser(description="Show ACC agent status")
-    parser.add_argument("--watch", action="store_true", help="show a window while idle")
+    parser.add_argument("--watch", action="store_true", help="put idle X11 displays in standby, with a dashboard fallback")
     parser.add_argument("--show", action="store_true", help="open the status window now and keep it until clicked away")
     args = parser.parse_args()
     if args.show:

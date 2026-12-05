@@ -44,12 +44,13 @@ configure_afk_indicator() {
       msg 'AFK indicator requires Cairo and Pango libraries for smooth text'
     fi
   fi
-  if ! command -v xinput >/dev/null 2>&1 || ! command -v xmodmap >/dev/null 2>&1; then
+  if ! command -v xinput >/dev/null 2>&1 || ! command -v xmodmap >/dev/null 2>&1 ||
+      ! command -v xset >/dev/null 2>&1; then
     if [ "$(id -u)" -eq 0 ]; then
       apt-get install -y xinput x11-xserver-utils || { printf '1\n' >&2; return 1; }
     else
       note_sudo_required 'apt install xinput x11-xserver-utils'
-      msg 'AFK media-key detection on X11 requires xinput and xmodmap'
+      msg 'AFK media-key detection and display standby on X11 require xinput, xmodmap, and xset'
     fi
   fi
   run_as_target mkdir -p "$unit_dir" || { printf '1\n' >&2; return 1; }
