@@ -338,7 +338,12 @@ def test_launch_agent_preserves_notes_menu_linkage_without_duplicate(monkeypatch
 
 
 def test_all_supported_terminal_harnesses_have_a_note_mapping(tracker):
-    """Every requested terminal front-end maps to Phrase Automation metadata."""
+    """Every requested terminal front-end maps to Phrase Automation metadata.
+
+    Parameters: tracker - loaded ACC tracker.
+    Returns: None.
+    """
+    print(f"tracker={tracker}")
     assert tracker.AGENT_HARNESS_FOR_KIND == {
         "codex": "ca",
         "openrouter": "oa",
@@ -348,7 +353,9 @@ def test_all_supported_terminal_harnesses_have_a_note_mapping(tracker):
         "grok": "ga",
         "qwen": "qa",
         "opencode": "oca",
+        "vibe": "va",
     }
+    print(None)
 
 
 def test_codex_front_end_passes_raw_prompt_to_shared_note_registration(

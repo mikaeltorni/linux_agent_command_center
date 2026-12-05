@@ -311,8 +311,10 @@ MANAGEMENT_EXAMPLES: dict[str, tuple[str, ...]] = {
 
 # Cross-cutting environment variables read by the dispatcher and its wrappers.
 GLOBAL_ENVIRONMENT: dict[str, str] = {
+    "ACC_AFK_STATUS_HOTKEY": "override the AFK status shortcut at installation (for example <Super>y)",
     "ACC_GROK_WRAPPER_RUN_ID": "internal guard preventing a tracked Grok wrapper from re-entering the same run",
     "ACC_HARNESS_REFRESH_ONLY": "internal installer refresh flag; regenerates harnesses without rebuilding native runtimes",
+    "ACC_SKIP_SERVICE_START": "internal installer flag; 1 refreshes files without starting or restarting user services",
     "ACC_DEFAULT_WORKSPACE": "override the saved fallback workspace (1–10); explicit projects still win",
     "ACC_PROJECTS_FILE": "shared project metadata path (default ~/.config/agent-command-center/projects.json)",
     "CODEX_AGENT_TRACKER_STATE_DIR": "state root for notes, queue, and the session registry (default ~/.local/state/codex-agent-tracker)",

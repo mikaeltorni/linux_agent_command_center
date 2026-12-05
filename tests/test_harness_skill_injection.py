@@ -86,7 +86,12 @@ def test_launch_commands_forward_only_user_prompt(monkeypatch, tmp_path, command
 
 
 def test_rate_limit_probe_skips_skill_flags_and_prompt_annotations(monkeypatch):
-    """Synthetic rate-limit probes bypass both programming-prompt paths."""
+    """Synthetic probe launches suppress host instructions and leave the prompt intact.
+
+    Parameters: monkeypatch - scoped environment and runtime hooks.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch}")
     tracker = _load_tracker_module()
     monkeypatch.setenv(tracker.RATE_LIMIT_PROBE_ENV, "1")
     monkeypatch.setattr(
@@ -95,5 +100,11 @@ def test_rate_limit_probe_skips_skill_flags_and_prompt_annotations(monkeypatch):
         lambda *_args, **_kwargs: '-c skills="unexpected"',
     )
 
-    assert tracker.programming_prompt_launch_args("codex") == []
+    args = tracker.programming_prompt_launch_args("codex")
+    options = list(zip(args, args[1:]))
+    assert ("-c", "project_doc_max_bytes=0") in options
+    assert ("-c", "skills.include_instructions=false") in options
+    assert ("--enable", "skip_host_skill_discovery") in options
+    assert 'skills="unexpected"' not in " ".join(args)
     assert tracker.annotate_agent_prompt("codex", "ping") == "ping"
+    print(None)

@@ -258,13 +258,19 @@ def test_configure_does_not_install_bundled_skills():
 
 
 def test_standalone_installer_sources_shared_library():
-    """Standalone setup should source lib/codex_agent_tracker.sh and call its setup function."""
+    """Standalone setup should source lib/codex_agent_tracker.sh and call its setup function.
+
+    Parameters: none.
+    Returns: None.
+    """
+    print(f"parameters=none")
     source = (ROOT_DIR / "scripts" / "install_standalone.sh").read_text(encoding="utf-8")
     components = (ROOT_DIR / "installer" / "components.sh").read_text(encoding="utf-8")
 
     assert 'source "$SCRIPT_DIR/lib/codex_agent_tracker.sh"' in source
     assert "configure_codex_agent_tracker" in components
-    assert "sudo bash scripts/install_standalone.sh" in (ROOT_DIR / "README.md").read_text(encoding="utf-8")
+    assert "bash install.sh --default" in (ROOT_DIR / "README.md").read_text(encoding="utf-8")
+    print(None)
 
 
 def test_standalone_framework_uses_packaged_support():
@@ -1267,6 +1273,7 @@ def test_dispatcher_is_installed_for_every_selection(tmp_path):
     func = _extract_bash_function(
         installer, "preinstall_agent_command_center_runtime"
     )
+    tracker_lib = (ROOT_DIR / "lib/codex_agent_tracker.sh").read_text(encoding="utf-8")
     script = f"""
 set -euo pipefail
 TARGET_HOME="{tmp_path}"
@@ -1276,6 +1283,7 @@ ISC_COMPONENT_LIB_DIR="{framework}"
 PROGRAMMING_PROMPTS_DIR="{tmp_path / 'unused-prompts'}"
 # Run the fixture installer. Parameters: command arguments. Returns: command status.
 run_as_target() {{ printf 'parameters=%s\\n' "$*" >&2; local status=0; "$@" || status=$?; printf '%s\\n' "$status" >&2; return "$status"; }}
+{_extract_bash_function(tracker_lib, "install_acc_entrypoint")}
 {func}
 preinstall_agent_command_center_runtime
 """

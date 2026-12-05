@@ -333,17 +333,29 @@ def test_slow_backfill_does_not_block_status_publisher(tmp_path, monkeypatch):
 
 
 def test_isolated_installed_estimator_import(tmp_path):
+    """Verify the installed estimator imports without the source checkout.
+
+    Parameters: tmp_path - isolated installation and estimator state.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path}")
     import subprocess
     import sys
     from test_standalone_install import _extract_bash_function
     root = Path(__file__).resolve().parents[1]
     function = _extract_bash_function((root / 'scripts/install_standalone.sh').read_text(),
                                      'preinstall_agent_command_center_runtime')
+    entrypoint = _extract_bash_function((root / 'lib/codex_agent_tracker.sh').read_text(),
+                                        'install_acc_entrypoint')
     script = f'''set -euo pipefail
 TARGET_HOME="{tmp_path}"
 SCRIPT_DIR="{root}"
 CODEX_AGENT_TRACKER_COMMAND="codex-agent-tracker"
-run_as_target() {{ "$@"; }}
+ISC_COMPONENT_LIB_DIR="$SCRIPT_DIR/.installer-support"
+PROGRAMMING_PROMPTS_DIR="$TARGET_HOME/unused-prompts"
+# Run locally. Parameters: command and its arguments. Returns: command status.
+run_as_target() {{ printf 'arguments=%s\\n' "$*" >&2; local status=0; "$@" || status=$?; printf '%s\\n' "$status" >&2; return "$status"; }}
+{entrypoint}
 {function}
 preinstall_agent_command_center_runtime
 '''
@@ -356,6 +368,7 @@ preinstall_agent_command_center_runtime
         'assert TaskTimeHistory(__import__("pathlib").Path(sys.argv[2])).estimate(WorkflowProgress())["status"] == "unavailable"',
         str(tmp_path / '.local/bin'), str(tmp_path / 'state')], capture_output=True, text=True)
     assert result.returncode == 0, result.stderr
+    print(None)
 
 
 def test_phase_only_history_estimates_whole_task_until_microsteps_are_calibrated(tmp_path):

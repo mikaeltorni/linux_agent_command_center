@@ -2333,7 +2333,12 @@ def test_opencode_variants_accept_spelled_out_aliases():
 
 
 def test_tracker_parser_accepts_goal_and_supergoal_shortcuts():
-    """Command-line flags should be recognized before the REMAINDER prompt."""
+    """Command-line flags should be recognized before the REMAINDER prompt.
+
+    Parameters: none.
+    Returns: None.
+    """
+    print(f"parameters=none")
     tracker = load_tracker_module()
 
     args = tracker.parse_args(["ca", "-l", "fix", "tests"])
@@ -2356,7 +2361,7 @@ def test_tracker_parser_accepts_goal_and_supergoal_shortcuts():
 
 
     args = tracker.parse_args(["ca", "-sg", "start", "editing"])
-    assert args.reasoning_effort == "xhigh"
+    assert args.reasoning_effort == "medium"
     assert args.goal is False
     repo_arg, supergoal_requested = tracker._supergoal_args(args)
     assert repo_arg == ""
@@ -2372,6 +2377,7 @@ def test_tracker_parser_accepts_goal_and_supergoal_shortcuts():
     args = tracker.parse_args(["ccr", "-xh"])
     assert args.reasoning_effort == "xhigh"
     assert args.prompt == []
+    print(None)
 
 
 def test_copy_prompt_parser_reuses_goal_controls():
@@ -2775,7 +2781,12 @@ def test_ca_goal_supergoal_prefixes_and_researches(monkeypatch):
 
 
 def test_ca_supergoal_also_uses_goal_prefix(monkeypatch):
-    """A prompted -sg supergoal request should run the repo question prefix too."""
+    """A prompted -sg supergoal request should run the repo question prefix too.
+
+    Parameters: monkeypatch - scoped environment and runtime hooks.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch}")
     tracker = load_tracker_module()
     launched = {}
     fetch_calls = []
@@ -2803,7 +2814,8 @@ def test_ca_supergoal_also_uses_goal_prefix(monkeypatch):
     assert fetch_calls == [""]
     assert launched["prompt"].startswith("/goal start editing\n")
     assert "\nSearch results for `the default repository`:\nresearch for \n" in launched["prompt"]
-    assert launched["reasoning_effort"] == "xhigh"
+    assert launched["reasoning_effort"] == "medium"
+    print(None)
 
 
 def test_sg_search_prints_supergoal_results(monkeypatch):
@@ -3359,7 +3371,7 @@ def test_queued_qwen_resume_pins_default_project(monkeypatch):
 
 
 def test_default_model_for_kind_uses_pinned_codex_and_runtime_configs(monkeypatch, tmp_path):
-    """Codex uses Terra by default while other providers read their configs.
+    """Codex uses GPT-6.2 Sol by default while other providers read their configs.
 
     Parameters: monkeypatch - pytest monkeypatch fixture; tmp_path - isolated temporary directory.
     Returns: None.
@@ -3378,7 +3390,7 @@ def test_default_model_for_kind_uses_pinned_codex_and_runtime_configs(monkeypatc
     monkeypatch.setenv("QWEN_CODEX_LMSTUDIO_MODEL", "qwen3-coder-30b")
     monkeypatch.setenv("CLAUDE_MODEL", "sonnet-5[1m]")
 
-    assert tracker.default_model_for_kind("codex") == "gpt-6.1-terra"
+    assert tracker.default_model_for_kind("codex") == "gpt-6.2-sol"
     assert tracker.default_model_for_kind("claude") == "sonnet-5[1m]"
     assert tracker.default_model_for_kind("qwen") == "qwen3-coder-30b"
     monkeypatch.delenv("CLAUDE_MODEL")
