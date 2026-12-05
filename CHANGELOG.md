@@ -1,0 +1,16 @@
+# Changelog
+
+## Unreleased
+
+- Agent Command Center provides project-aware launch commands for coding-agent
+  CLIs, a tmux monitor, and a session browser for resuming tracked work.
+- The standalone installer validates selections before deploying packages and
+  runtime files. Help, discovery, invalid requests, and menu cancellation
+  bypass the install path.
+- The Mt_stack workstation installer can select ACC on its own or before
+  Phrase Automation. ACC reuses the installed focus outline or asks the window
+  selection indicator installer to add it.
+- The GNOME monitor lookup can fall back to the system Python from a virtual
+  environment even if the Python binaries resolve to the same executable.
+- Added the stack disclaimer alongside the MIT license and documented the
+  standalone and workstation installation paths.

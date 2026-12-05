@@ -2,17 +2,35 @@
 
 This repository is part of [Mt_stack](https://github.com/mikaeltorni/mt_stack), a collection of independent Linux setup projects.
 
-Agent Command Center delegates coding-agent CLI setup to [Linux CLI Setup](https://github.com/mikaeltorni/linux_codex_claude_code_setup). The Mt_stack workstation installer prepares its owner checkout and installs tmux if the tracker is selected and tmux is absent. Speech announcements remain a selectable integration. [TTS Announcements](https://github.com/mikaeltorni/linux_codex_claude_code_tts_announcements)
+Agent Command Center is a Linux coding-agent workspace for launching, tracking, and resuming tmux sessions across projects and providers.
 
-[![Last commit: 2026-11-25](docs/badges/last-commit.svg)](https://github.com/mikaeltorni/agent_command_center/commits/master)
-[![Commits in 30 days: 475](docs/badges/commit-activity.svg)](https://github.com/mikaeltorni/agent_command_center/graphs/commit-activity)
+The Mt_stack workstation profile prepares [Linux CLI Setup](https://github.com/mikaeltorni/linux_codex_claude_code_setup)
+and installs tmux if the tracker needs it. Speech is available through the
+optional [TTS Announcements](https://github.com/mikaeltorni/linux_codex_claude_code_tts_announcements) integration.
+
+[![Last commit: 2026-12-05](docs/badges/last-commit.svg)](https://github.com/mikaeltorni/agent_command_center/commits/master)
+[![Commits in 30 days: 1011](docs/badges/commit-activity.svg)](https://github.com/mikaeltorni/agent_command_center/graphs/commit-activity)
 [![Open issues: 0](docs/badges/issues.svg)](https://github.com/mikaeltorni/agent_command_center/issues)
 
-GitHub default-branch activity measured on 2026-11-25.
+GitHub default-branch activity measured on 2026-12-05.
 
-Agent Command Center is a Linux terminal workspace for launching, tracking, and resuming coding-agent sessions across projects and providers.
+[Installation](#installation) · [Session commands](#usage) · [Configuration](#configuration) · [FAQ](#frequently-asked-questions) · [License and disclaimer](#disclaimer)
 
-[Installation](#installation) · [Session commands](#usage) · [Architecture](#architecture) · [Troubleshooting](#troubleshooting) · [License and disclaimer](#disclaimer)
+## Linux coding-agent workspace features
+
+- Launch providers such as Codex CLI, Claude Code, Cline and OpenCode through
+  project-aware commands.
+- Follow active sessions in a tmux monitor, with optional GNOME and Kitty status
+  displays.
+- Reopen tracked sessions from the session list and resume work in the same project.
+
+```mermaid
+flowchart LR
+    accTitle: ACC session lifecycle
+    accDescr: A project launcher starts a native coding agent in tmux. ACC tracks the session in the monitor and lets the user reopen it later.
+    A["Launch an agent from a project"] --> B["Track the tmux session"]
+    B --> C["List and reopen a saved session"]
+```
 
 ## Inspect the coding-agent installer
 
@@ -333,7 +351,7 @@ See the full cross-repository map in
 
 ## Project Structure
 
-```
+```text
 agent_command_center/
 ├── configs/
 │   └── lmstudio/                  # LM Studio defaults, boot assets, and service docs
@@ -2728,6 +2746,36 @@ ps aux | grep codex-agent-tracker | grep -v grep
   run, start a fresh shell or run `reset`; new `qwen` runs restore the terminal
   before returning.
 
+## Frequently asked questions
+
+### Can I install ACC without Phrase Automation?
+
+Yes. The installer, launcher commands, tracker, and session browser work on
+their own. Install Phrase Automation if you also want to launch or revisit ACC
+sessions from Notes.
+
+### Can I preview the install before making changes?
+
+Run `bash install.sh --list-components` from the ACC checkout to see the available
+components. In the Mt_stack checkout, use `--dry-run` with your workstation
+selection to preview checkout and installer commands.
+
+### Which project installs the native provider CLIs?
+
+Linux CLI Setup owns the native command installations. ACC installs the
+tracking-aware launchers and hands off authentication to the provider.
+
+### How do I find and reopen a tracked session?
+
+Use `acc sessions list` to see the saved sessions or `acc sessions browse` to
+open the picker. If you already know the ID, run `acc sessions attach ID`.
+
+### What do I need for the desktop features?
+
+The supported desktop setup is Ubuntu 24.04 LTS with GNOME. The monitor runs in
+tmux. Desktop menus use GTK, and X11-specific placement and overlay features
+also require their corresponding setup components.
+
 ## Contributing
 
 Keep runtime behavior in this repository and installer orchestration in `installation_scripts`. Add tests before moving tracker behavior into a new module, and update this README when setup, commands, or module boundaries change.
@@ -3100,7 +3148,7 @@ service is configured. To apply a checkout update manually, run
 `bash install.sh --refresh-harnesses` and then
 `systemctl --user restart acc-afk-indicator.service` if you use the AFK display.
 
-#### Daily agent time
+### Daily agent time
 
 Both calendars read `daily.runtime` from
 `$CODEX_AGENT_TRACKER_STATE_DIR/daily_activity.json`. Each local date has
