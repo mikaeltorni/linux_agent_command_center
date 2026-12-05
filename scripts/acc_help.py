@@ -360,7 +360,7 @@ GLOBAL_ENVIRONMENT: dict[str, str] = {
     "ACC_VIBE_ADMIN_WORKSPACE_ID": "Mistral admin workspace id whose usage page feeds Vibe tokens into the daily token totals (default 6b685734-9baf-462e-b0d0-4136b5dc5c63)",
     "ACC_VIBE_ADMIN_USAGE": "set to 0 to disable the daily admin.mistral.ai Vibe token scrape (default enabled)",
     "ACC_CODEX_INSTANCE": "ChatGPT Codex account instance id (ca1/ca2 pin this; 1 is ~/.codex; extra homes from acc ca instance create)",
-    "ACC_PROJECT_SHORTCUTS_FILE": "JSON project-path shortcuts file (default ~/projects/phrase_automation/default.json)",
+    "ACC_PROJECT_SHORTCUTS_FILE": "JSON project-path shortcuts file (prefers ~/projects/linux_keyboard_workflows/default.json)",
     "ACC_PROJECT_SHORTCUT_PATH": "internal cache of the project path selected by the shortcut helper; do not set manually",
     "ACC_PROJECT_SHORTCUT_FILE_CACHE": "internal cache of the shortcut file path used by the project helper; do not set manually",
     "ACC_PROJECT_SHORTCUT_SIGNATURE": "internal shortcut-file change signature used to refresh cached project selection; do not set manually",
