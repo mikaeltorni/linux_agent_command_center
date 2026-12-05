@@ -675,6 +675,11 @@ def _agent_row(
         run_active = bool(row.get("run_active"))
     else:
         run_active = phase in RUNNING_PHASES and bool(run_started_at)
+    model_source = str(env.get("CODEX_AGENT_MODEL_NAME") or "").strip()
+    if not model_source and kind == "vibe":
+        from session_prompt_history import vibe_session_model
+
+        model_source = vibe_session_model(registry_entry)
     result = {
         "key": str(row.get("key") or ""),
         "kind": kind,
@@ -687,7 +692,7 @@ def _agent_row(
         "worktrees": linked_roots,
         "worktree_count": len(linked_roots),
         "branch": git_branch(worktree),
-        "model": display_model(kind, env.get("CODEX_AGENT_MODEL_NAME")),
+        "model": display_model(kind, model_source),
         "instance": str(env.get("CODEX_AGENT_INSTANCE") or "").strip(),
         "codex_instance": codex_instance,
         "tmux_name": tmux_name,

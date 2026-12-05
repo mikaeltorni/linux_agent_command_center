@@ -102,6 +102,28 @@ def vibe_model_environment(model: str | None, effort: str | None) -> dict[str, s
     return result
 
 
+def vibe_model_label(model: str | None) -> str | None:
+    """Map a Vibe model id, alias, launcher flag or label to its catalog label.
+
+    Vibe keeps its interactive picker aliases separate from MODEL_CATALOGS so
+    launcher argv parsing is untouched; this helper only resolves display text.
+
+    Parameters: model - raw Vibe model id, alias, flag, or label text.
+    Returns: the catalog display label when the value matches a known Vibe model, else None.
+    """
+    print(f"model={model}", file=sys.stderr)
+    value = str(model or "").strip()
+    folded = value.casefold()
+    result = None
+    for flag, label, alias, provider_id, _levels, _vision in VIBE_MODELS:
+        spellings = {item.casefold() for item in (flag, label, alias, provider_id) if item}
+        if folded in spellings or folded == label.replace("-", " ").casefold():
+            result = label
+            break
+    print(result, file=sys.stderr)
+    return result
+
+
 # Runtime profiles own command families and native selector conventions.
 @dataclass(frozen=True)
 class HarnessSelectors:
@@ -481,6 +503,12 @@ def model_metadata_label(kind: str, model_id: str) -> str:
             result = _drop_vendor_prefix(kind, _space_model_label(spec.label))
             print(result, file=sys.stderr)
             return result
+    if kind == "vibe":
+        vibe_label = vibe_model_label(normalized) or vibe_model_label(bare)
+        if vibe_label:
+            result = _drop_vendor_prefix(kind, _space_model_label(vibe_label))
+            print(result, file=sys.stderr)
+            return result
     name = normalized.rsplit("/", 1)[-1].removesuffix(":free")
     words = [part for part in re.split(r"[-_]+", name) if part]
     spoken = " ".join(
@@ -527,6 +555,11 @@ def display_model(kind: str | None, model: str | None) -> str:
     folded = value.casefold()
     result = value
     provider = str(kind or "").lower()
+    if provider == "vibe":
+        vibe_label = vibe_model_label(value)
+        if vibe_label:
+            print(vibe_label, file=sys.stderr)
+            return vibe_label
     for spec in MODEL_CATALOGS.get(provider, ()):
         if folded in {item.casefold() for item in (spec.label, *spec.spellings)} or (
             folded == _drop_vendor_prefix(provider, spec.label.replace("-", " ")).casefold()

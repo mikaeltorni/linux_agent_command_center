@@ -24,7 +24,7 @@ from agent_activity_age import format_run_timer
 from agent_run_start import parse_iso_instant, run_phase_is_active
 from agent_model_catalog import display_model
 from agent_task_estimation import task_time_dimensions
-from session_prompt_history import compact_context_images
+from session_prompt_history import compact_context_images, vibe_session_model
 
 
 def read_snapshot(path):
@@ -149,6 +149,8 @@ def read_session_models(path):
                     if token in ("-m", "--model") and isinstance(command[index + 1], str):
                         model = command[index + 1]
                         break
+            if not model and str(row.get("kind") or "").lower() == "vibe":
+                model = vibe_session_model(row)
             if isinstance(model, str) and model.strip():
                 result[str(row["tmux_name"])] = model.strip()
     except (OSError, ValueError):

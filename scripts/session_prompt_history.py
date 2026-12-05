@@ -13,6 +13,10 @@ import os
 import re
 import sqlite3
 import subprocess
+try:
+    import tomllib
+except ModuleNotFoundError:  # pragma: no cover - Python < 3.11
+    tomllib = None
 from datetime import datetime, timezone
 from functools import lru_cache
 from pathlib import Path
@@ -533,6 +537,147 @@ def vibe_prompt_context(entry: dict[str, Any]) -> tuple[bool, str, int]:
         text = text.partition(f"\n\n{IMAGE_CONTEXT_HEADER}\n")[0]
     is_goal = text.startswith(VIBE_GOAL_PREFIX)
     result = is_goal, text.removeprefix(VIBE_GOAL_PREFIX).strip(), images
+    print(result)
+    return result
+
+
+def _vibe_transcript_roots(entry: dict[str, Any], env: dict[str, Any]) -> list[Path]:
+    """List candidate transcript roots for one Vibe registry row, saved path first.
+
+    Parameters: entry - ACC registry row for one vibe session; env - its launch_env mapping.
+    Returns: absolute session directories named after the runtime id, possibly empty.
+    """
+    print(f"entry={object.__repr__(entry)} env={env}")
+    runtime_id = str(entry.get("runtime_session_id") or "").strip()
+    if not runtime_id or not all(char.isalnum() or char in "-_" for char in runtime_id):
+        print([])
+        return []
+    roots: list[Path] = []
+    saved = Path(str(entry.get("vibe_transcript_path") or ""))
+    if saved.is_absolute() and saved.name == runtime_id:
+        roots.append(saved)
+    home = str(env.get("VIBE_HOME") or env.get("CODEX_HOME") or os.environ.get("VIBE_HOME") or Path.home() / ".vibe")
+    roots.append(Path(home).expanduser() / "logs" / "session" / "unified" / runtime_id)
+    print(roots)
+    return roots
+
+
+@lru_cache(maxsize=256)
+def _vibe_meta_model(path: Path, modified_ns: int, size: int) -> str:
+    """Read the active model recorded in one session's meta.json.
+
+    Parameters: path - meta.json path; modified_ns - modification time for cache invalidation;
+        size - file size for cache invalidation.
+    Returns: the session's configured active model id, or "" when meta.json lacks one.
+    """
+    print(f"path={path} modified_ns={modified_ns} size={size}")
+    result = ""
+    try:
+        meta = json.loads(path.read_text(encoding="utf-8"))
+        config = meta.get("config") if isinstance(meta, dict) else None
+        if isinstance(config, dict):
+            result = str(config.get("active_model") or config.get("model_name") or "").strip()
+    except (OSError, ValueError):
+        result = ""
+    print(result)
+    return result
+
+
+@lru_cache(maxsize=64)
+def _vibe_config_model(path: Path, modified_ns: int, size: int) -> str:
+    """Read the default active model from a Vibe config.toml.
+
+    Parameters: path - config.toml path; modified_ns - modification time for cache invalidation;
+        size - file size for cache invalidation.
+    Returns: the configured active_model id, or "" when unset or unreadable.
+    """
+    print(f"path={path} modified_ns={modified_ns} size={size}")
+    result = ""
+    try:
+        text = path.read_text(encoding="utf-8")
+        if tomllib is not None:
+            try:
+                value = tomllib.loads(text).get("active_model")
+                result = value.strip() if isinstance(value, str) else ""
+            except Exception:
+                result = ""
+        if not result:
+            match = re.search(r'^\s*active_model\s*=\s*"([^"]+)"', text, re.MULTILINE)
+            result = match.group(1).strip() if match else ""
+    except OSError:
+        result = ""
+    print(result)
+    return result
+
+
+def _vibe_journal_model(roots: list[Path]) -> str:
+    """Scan session journals newest-first for the resolved completion model.
+
+    Parameters: roots - candidate session transcript roots from _vibe_transcript_roots.
+    Returns: the last agent_config completion model in the newest segment that has one, or "".
+    """
+    print(f"roots={roots}")
+    result = ""
+    files: list[Path] = []
+    for root in roots:
+        journal = root / "journal"
+        if journal.is_dir():
+            files.extend(sorted(journal.glob("*.jsonl")))
+    for path in reversed(files):
+        found = ""
+        for record in _records([path]):
+            payload = record.get("payload")
+            session_api = payload.get("session_api") if isinstance(payload, dict) else None
+            agent_config = session_api.get("agent_config") if isinstance(session_api, dict) else None
+            completion = agent_config.get("completion") if isinstance(agent_config, dict) else None
+            model = completion.get("model") if isinstance(completion, dict) else None
+            if isinstance(model, str) and model.strip():
+                found = model.strip()
+        if found:
+            result = found
+            break
+    print(result)
+    return result
+
+
+def vibe_session_model(entry: dict[str, Any]) -> str:
+    """Resolve the model one Vibe session actually runs, for status and taskbar display.
+
+    Parameters: entry - ACC registry row for one vibe session.
+    Returns: raw model id/alias from launch env, observed model, transcript, or Vibe config; "" when unknown.
+    """
+    print(f"entry={object.__repr__(entry)}")
+    env = entry.get("launch_env") if isinstance(entry.get("launch_env"), dict) else {}
+    for key in ("VIBE_ACTIVE_MODEL", "CODEX_AGENT_MODEL_NAME"):
+        selected = str(env.get(key) or "").strip()
+        if selected:
+            print(selected)
+            return selected
+    observed = str(entry.get("observed_model") or "").strip()
+    if observed:
+        print(observed)
+        return observed
+    roots = _vibe_transcript_roots(entry, env)
+    result = ""
+    for root in roots:
+        meta = root / "meta.json"
+        try:
+            stamp = meta.stat()
+            result = _vibe_meta_model(meta, stamp.st_mtime_ns, stamp.st_size)
+        except OSError:
+            result = ""
+        if result:
+            break
+    if not result:
+        result = _vibe_journal_model(roots)
+    if not result:
+        home = str(env.get("VIBE_HOME") or env.get("CODEX_HOME") or os.environ.get("VIBE_HOME") or Path.home() / ".vibe")
+        config = Path(home).expanduser() / "config.toml"
+        try:
+            stamp = config.stat()
+            result = _vibe_config_model(config, stamp.st_mtime_ns, stamp.st_size)
+        except OSError:
+            result = ""
     print(result)
     return result
 

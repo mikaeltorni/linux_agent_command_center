@@ -3840,3 +3840,34 @@ def test_watch_mode_still_hides_on_activity_and_keeps_cards_clickable(monkeypatc
     assert len(spawned) == 1 and spawned[0][1:] == ["--note-id", "note-7"], spawned
     assert not window.destroyed
     print(None)
+
+
+def test_vibe_session_models_resolve_for_afk_cards(tmp_path):
+    """Vibe registry rows contribute their model to the AFK overlay like codex rows.
+
+    Parameters: tmp_path - isolated tracker state directory.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path}")
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("afk_vibe_models", SCRIPT)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    home = tmp_path / "vibe"
+    root = home / "logs" / "session" / "unified" / "vibe-9"
+    root.mkdir(parents=True)
+    (root / "meta.json").write_text(json.dumps({"config": {"active_model": "mistral-large-4-0"}}), encoding="utf-8")
+    path = tmp_path / "registry.json"
+    path.write_text(json.dumps({"sessions": {
+        "1": {"tmux_name": "one", "kind": "codex", "launch_command": ["codex", "-m", "gpt-6.1-terra"]},
+        "2": {"tmux_name": "two", "kind": "vibe", "launch_command": ["vibe-acc", "--yolo", "prompt"],
+              "launch_env": {"VIBE_ACTIVE_MODEL": "zai-glm-5-3-flash"}},
+        "3": {"tmux_name": "three", "kind": "vibe", "runtime_session_id": "vibe-9",
+              "launch_command": ["vibe-acc", "--yolo", "prompt"], "launch_env": {"VIBE_HOME": str(home)}},
+    }}))
+    models = module.read_session_models(path)
+    assert models == {"one": "gpt-6.1-terra", "two": "zai-glm-5-3-flash", "three": "mistral-large-4-0"}, models
+    assert module.display_model("vibe", models["two"]) == "GLM-5.3 Flash"
+    assert module.display_model("vibe", models["three"]) == "Mistral Large 4"
+    assert module.display_model("vibe", "unknown-model") == "unknown-model"
+    print(None)
