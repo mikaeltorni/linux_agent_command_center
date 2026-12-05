@@ -1914,7 +1914,10 @@ terminal indicator can arm the next announcement. A pending answer can hold
 the cycle open for the turn that was already running. A parked question, idle
 startup, terminal redraw, or completed goal stays quiet. A hook-confirmed
 in-flight turn stays active through transient completed footers until a turn
-end, stop, interrupt, or rate-limit wait. The standalone `agent-tts` engine
+end, stop, interrupt, or rate-limit wait. After reboot, ACC starts the
+announcement count from current activity. A live Vibe spinner or an already
+tracked question can keep that count above zero while the tracker reconnects
+to the resumed turn. The standalone `agent-tts` engine
 coalesces repeated global playback requests and honors silent mode.
 
 ### Silent mode
@@ -2384,7 +2387,10 @@ storage location when reopening at login. Managed launches preserve
 ACC checks the saved override or the default directory under `VIBE_HOME`.
 A relative `VIBE_HOME` is resolved from the saved launch project.
 Vibe gets the first chance to resume an open turn. When Vibe confirms that it
-resumed the saved turn, ACC marks it active under the existing workflow so its completion can be tracked.
+resumed the saved turn, ACC marks it active under the existing workflow so its
+completion can be tracked. If the recovery receipt arrives after the startup
+hook, the tracker picks it up on a subsequent scan and binds the live wrapper
+to the same conversation and turn.
 If the same turn resumes after a confirmed system shutdown, ACC clears its
 old interruption so the original workflow can show the turn as active again.
 If ACC missed the live finish, the exact completed turn in Vibe's saved
