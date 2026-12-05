@@ -1,11 +1,18 @@
 [project]
 name = "agent-command-center"
 version = "0.1.0"
-description = "Agent command center components for LM Studio, Codex, Qwen, and TTS automation."
+description = "Agent Command Center is a Linux coding-agent workspace for launching, tracking, and resuming tmux sessions across projects and providers."
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE", "DISCLAIMER.md"]
+keywords = ["linux", "coding-agent-workspace", "tmux", "codex", "claude-code", "session-management"]
 requires-python = ">=3.12"
 dependencies = [
     "pyyaml>=6.0.3",
 ]
+
+[project.urls]
+Repository = "https://github.com/mikaeltorni/agent_command_center"
 
 [project.optional-dependencies]
 test = [
