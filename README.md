@@ -12,7 +12,7 @@ GitHub default-branch activity measured on 2026-11-25.
 
 Agent Command Center is a Linux terminal workspace for launching, tracking, and resuming coding-agent sessions across projects and providers.
 
-[Installation](#installation) · [Session commands](#usage) · [Architecture](#architecture) · [Troubleshooting](#troubleshooting)
+[Installation](#installation) · [Session commands](#usage) · [Architecture](#architecture) · [Troubleshooting](#troubleshooting) · [License and disclaimer](#disclaimer)
 
 ## Inspect the coding-agent installer
 
@@ -362,6 +362,27 @@ agent_command_center/
 
 ## Installation
 
+ACC is developed for Ubuntu 24.04 LTS with GNOME. The tracker uses tmux and the
+desktop menus use the distribution's Python and GTK bindings. Window placement
+and focus features depend on the GNOME session and the linked desktop helpers.
+
+### Via Mt_stack
+
+From a Mt_stack checkout with ACC support in the workstation profile, preview
+the selection and then apply it as the desktop user:
+
+```bash
+bash install.sh --workstation --fetch --select agent_command_center --dry-run
+bash install.sh --workstation --fetch --select agent_command_center
+```
+
+GitHub Git read access is required while ACC is private. With the project
+checkouts already in place, use `--offline` instead of `--fetch`. Use the same
+`--projects-dir` value for both commands if you keep the checkouts in a custom
+directory. The workstation profile prepares the Linux CLI Setup, window
+selection indicator, and Programming Prompts checkouts. It can install ACC on
+its own or before Phrase Automation if you select both.
+
 ### Via `installation_scripts`
 
 This is the full desktop setup path. The installer clones this repository to `~/projects/agent_command_center`, sources `lib/codex_agent_tracker.sh` from that clone, and creates the command-center user service and shell helpers.
@@ -378,20 +399,27 @@ ACC launches, tracks, resumes, and transfers sessions independently of Phrase
 Automation. Notes integration is available when Phrase Automation is installed.
 Git read access is required to clone the private ACC repository.
 For a direct install, prepare the CLI setup, focused-window indicator and
-Programming Prompts sibling checkouts first.
+Programming Prompts checkouts first. These examples use the default
+`~/projects` location.
 
 ```bash
+mkdir -p ~/projects
+git clone https://github.com/mikaeltorni/linux_codex_claude_code_setup.git ~/projects/linux_codex_claude_code_setup
+git clone https://github.com/mikaeltorni/linux_window_selection_indicator.git ~/projects/linux_window_selection_indicator
+git clone https://github.com/mikaeltorni/programming_prompts.git ~/projects/programming_prompts
 git clone https://github.com/mikaeltorni/agent_command_center.git ~/projects/agent_command_center
 cd ~/projects/agent_command_center
 bash install.sh --list-components
 bash install.sh --default
-agent-command-center help
+"$HOME/.local/bin/agent-command-center" help
+"$HOME/.local/bin/agent-command-center" sessions list
 ```
 
-The [Mt_stack workstation profile](https://github.com/mikaeltorni/mt_stack#install-the-workstation-profile)
-can also install ACC by itself or alongside Phrase Automation.
+For checkouts in another directory, set `CODEX_CLAUDE_SETUP_DIR`,
+`WINDOW_SELECTION_INDICATOR_DIR`, and `PROGRAMMING_PROMPTS_DIR` to their paths.
+Open a new shell after install to use the `acc` shortcut.
 
-Both installation paths provision `python3`, `python3-gi`, and
+The installer checks for `python3`, `python3-gi`, and
 `gir1.2-gtk-3.0` for the desktop transfer menu and prompt history. ACC uses
 the distribution's Python to load those GTK bindings, including when a hotkey
 comes from Phrase Automation's virtual environment. An unprivileged install
@@ -399,6 +427,8 @@ reports the package command if any of the system packages are missing.
 
 The standalone installer:
 
+- Reuses the enabled focus outline when available. Otherwise, it delegates
+  installation of the `outline` component to the window selection indicator.
 - Clones and runs `linux_codex_claude_code_setup` first, installing Codex,
   Claude Code, and its other configured components. The general programming
   prompt is excluded from this automatic preflight. The standalone installer
@@ -2571,6 +2601,21 @@ that states its responsibility. Every shell function must have a concise
 responsibility comment immediately above its definition. The test suite
 enforces both requirements in `tests/test_function_documentation.py`.
 
+### Release checks
+
+Run the locked test environment with `uv run --locked --extra test pytest -q`.
+On Ubuntu, the AFK dashboard tests also need `python3-tk` for the Python
+interpreter used by pytest, and the Cairo and Pango runtime libraries.
+
+```bash
+python3 tests/check_standalone_support.py
+bash tests/check_mt_stack_install.sh /path/to/mt_stack /path/to/programming_prompts
+```
+
+The second check uses the real installers with a temporary home and fixture
+providers. It exercises workstation preview, installation, reconfiguration,
+and installed CLI help and session listing.
+
 ### Logging And Debugging
 
 - Tracker lifecycle and diagnostic events go through `append_log()` and are
@@ -2830,13 +2875,10 @@ step simply clears that receipt on uninstall.
 
 ## Disclaimer
 
-This software is provided under the MIT License on an **“as is”** basis, without warranties of any kind. To the maximum extent permitted by applicable law, the authors and copyright holders shall not be liable for any claims, damages, losses, or other liability arising from the use of this software.
+Agent Command Center is distributed under the [MIT License](LICENSE).
+See the [project disclaimer](DISCLAIMER.md) for suitability and warranty information.
 
-You are solely responsible for determining whether this software is suitable, safe, lawful, and appropriate for your intended use. Unless explicitly stated otherwise, this project is general-purpose software and is not designed, tested, certified, or approved for safety-critical, medical, automotive, aviation, industrial-control, life-support, cybersecurity-critical, financial-critical, or other high-risk use cases.
-
-The authors and copyright holders make no guarantees regarding security, reliability, availability, correctness, compliance, non-infringement, or fitness for any particular purpose.
-
-This notice is intended to clarify the nature of the project and does not impose additional restrictions beyond the MIT License.
+## Desktop placement and workflow checks
 
 Automatic project workspace/monitor placement from terminal commands runs in the
 background: it moves and tiles the terminal without activating its workspace.
