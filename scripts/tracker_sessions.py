@@ -1837,6 +1837,60 @@ def bind_vibe_runtime_session(entry: dict[str, Any], runtime_id: str, transcript
     print(None, file=sys.stderr)
 
 
+def recover_vibe_resumed_turn(entry: dict, runtime_id: str, transcript: Path, root: Path) -> str:
+    """Reconcile the workflow with the exact turn Vibe carried across reboot.
+
+    Parameters: entry - saved ACC session; runtime_id - conversation reported by Vibe;
+        transcript - native conversation directory; root - tracker state directory.
+    Returns: the open resumed turn ID, or an empty string after a finish or no match.
+    """
+    print(f"entry={object.__repr__(entry)} runtime_id={runtime_id} transcript={transcript} root={root}", file=sys.stderr)
+    from agent_workflow_status import (
+        finish_registered_workflow,
+        read_workflow_completion,
+        read_workflow_request,
+        reopen_vibe_workflow,
+        workflow_ended_during_shutdown,
+        workflow_request_source,
+    )
+    from session_worktree import vibe_turn_recovery_state
+
+    plan = workflow_request_source(entry)
+    if (plan is None or entry.get("runtime_session_id") != runtime_id
+            or not transcript.is_absolute() or transcript.name != runtime_id):
+        print("", file=sys.stderr)
+        return ""
+    request = read_workflow_request(plan)
+    turn_id = request.get("turn_id")
+    requested_at = request.get("requested_at_ns", 0)
+    boot_at = time.time_ns() - time.clock_gettime_ns(time.CLOCK_BOOTTIME)
+    if not turn_id or not 0 < requested_at < boot_at:
+        print("", file=sys.stderr)
+        return ""
+    try:
+        receipt = transcript / "recovery-attempts.json"
+        attempt = json.loads(receipt.read_bytes()) if receipt.stat().st_mtime_ns >= boot_at else None
+        attempted = isinstance(attempt, dict) and attempt.get("turnId") == turn_id
+    except (OSError, ValueError):
+        attempted = False
+    completion = read_workflow_completion(plan)
+    has_saved_end = completion.get("requested_at_ns") == requested_at
+    if not attempted or (has_saved_end and not workflow_ended_during_shutdown(completion, requested_at, boot_at)):
+        print("", file=sys.stderr)
+        return ""
+    state, completed_ns = vibe_turn_recovery_state(
+        runtime_id, turn_id, "", boot_ns=boot_at, transcript_path=str(transcript),
+    )
+    if state == "complete" and boot_at <= completed_ns <= time.time_ns():
+        finish_registered_workflow(entry, completed_ns / 1_000_000_000, root)
+    elif state == "open":
+        if not has_saved_end or reopen_vibe_workflow(entry, requested_at, turn_id, completion, root):
+            print(turn_id, file=sys.stderr)
+            return turn_id
+    print("", file=sys.stderr)
+    return ""
+
+
 @log_call(logger)
 def update_runtime_session_id(
     acc_session_id: str,

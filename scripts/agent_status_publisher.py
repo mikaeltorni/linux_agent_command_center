@@ -1302,10 +1302,13 @@ def build_agent_status_entries(
             # a fresh countdown, spinner, new hook, draft, or attention takes priority.
             decision = LifecycleDecision(PHASE_DONE, "completed-footer")
         hook_end = _parse_iso((agent or {}).get("active_completed_at"))
-        if (
+        hook_ended = (
             not active_turn and hook_end is not None
             and (hook_start is None or hook_end >= hook_start)
-            and 0 <= (reference - hook_end).total_seconds() <= 10
+        )
+        hook_just_ended = hook_ended and 0 <= (reference - hook_end).total_seconds() <= 10
+        if (
+            hook_just_ended
             and decision.reason in {
                 "recent-pane-activity", "empty-prompt-grace", "inactive-shell-grace",
             }
@@ -1313,16 +1316,12 @@ def build_agent_status_entries(
             # A native end event supersedes inferred activity grace, while
             # current spinners, drafts, attention, and blocked states still win.
             decision = LifecycleDecision(PHASE_DONE, "completed-hook")
-        if (
-            not active_turn and hook_end is not None
-            and (hook_start is None or hook_end >= hook_start)
-            and decision.reason == "in-flight-footer"
-            and live_text_box_has_draft(pane_text)
-        ):
+        if hook_ended and decision.reason == "in-flight-footer":
             # A finished turn can leave its last spinner frame on screen.
-            # The authoritative end exposes the queued draft and stops its
-            # clock until another native task-start event arrives.
-            decision = LifecycleDecision(PHASE_DRAFT, "completed-hook-with-draft")
+            if live_text_box_has_draft(pane_text):
+                decision = LifecycleDecision(PHASE_DRAFT, "completed-hook-with-draft")
+            elif kind == "vibe" and hook_just_ended:
+                decision = LifecycleDecision(PHASE_DONE, "completed-hook")
         limit_timer = (
             timer_for_kind(
                 kind,
@@ -2218,18 +2217,25 @@ def hook_running_snapshot(state: dict[str, Any], *, state_dir: Path | None = Non
     Parameters: state - locked tracker state after a hook; state_dir - tracker directory.
     Returns: timestamped running rows, preserving untracked sessions, blocked statuses and current goal deferrals.
     """
-    print(f"state={state} state_dir={state_dir}")
+    print(f"state={object.__repr__(state)} state_dir={state_dir}")
     snapshot = read_status_snapshot(snapshot_path(state_dir or default_state_dir()))
     observed_at = _parse_iso(snapshot.get("updated_at"))
+    boot_at = time.time() - time.clock_gettime(time.CLOCK_BOOTTIME)
+    if observed_at is not None and observed_at.timestamp() < boot_at:
+        # The first wrapper can register before the new monitor publishes.
+        snapshot = {}
+        observed_at = None
     agents = state.get("agents", {})
     rows = [dict(row) for row in snapshot.get("entries", []) if row.get("run_token") not in agents]
     published = {row.get("run_token"): row for row in snapshot.get("entries", []) if row.get("run_token")}
     for token, agent in agents.items():
         row = published.get(token) or {}
         started = _parse_iso(agent.get("active_started_at"))
+        ended = _parse_iso(agent.get("active_completed_at"))
         # A new prompt overrides an older blocked/idle snapshot. For the same
         # turn, preserve the publisher's RATE/ATTN/INTERRUPTED presentation.
         newer_turn = started is not None and (observed_at is None or started > observed_at)
+        newer_end = ended is not None and (observed_at is None or ended > observed_at)
         running = bool(agent.get("active_turn")) and (not row or newer_turn or row.get("phase") == PHASE_RUNNING)
         goal_active = bool(agent.get("goal_completion_deferred"))
         checked_at = _parse_iso(agent.get("goal_completion_checked_at"))
@@ -2238,7 +2244,13 @@ def hook_running_snapshot(state: dict[str, Any], *, state_dir: Path | None = Non
         if row and observed_at is not None and checked_at is not None and observed_at > checked_at:
             goal_active = bool(row.get("goal_active"))
         stopped_by_limit = started is not None and agent.get("rate_limited_turn_at") == agent.get("active_started_at")
-        if not newer_turn and (row.get("phase") == "RATE" or (
+        if (row.get("kind") == "vibe" and not newer_turn and not newer_end
+                and (row.get("phase_reason") == AWAITING_USER_ANSWER
+                     or (row.get("phase") == PHASE_RUNNING and row.get("phase_reason") == "in-flight-footer"))):
+            # A native Vibe replay can run before ACC observes its start.
+            # The live spinner or question is evidence even on an idle hook record.
+            rows.append(row)
+        elif not newer_turn and (row.get("phase") == "RATE" or (
                 agent.get("active_turn") and row.get("phase_reason") == AWAITING_USER_ANSWER)):
             rows.append(row)
         elif not running and stopped_by_limit:
