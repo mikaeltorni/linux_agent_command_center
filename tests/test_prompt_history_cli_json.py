@@ -2,9 +2,12 @@
 
 import json
 import os
+import sqlite3
 import subprocess
 import sys
 from pathlib import Path
+
+import pytest
 
 
 def test_history_json_is_clean_for_session_and_window_title(tmp_path):
@@ -31,4 +34,116 @@ def test_history_json_is_clean_for_session_and_window_title(tmp_path):
         data = json.loads(result.stdout)
         assert data["prompts"] == ["hello"], selector
         assert data["turns"][0]["text"] == "hello", selector
+    print(None)
+
+
+@pytest.mark.parametrize("kind", ["codex", "qwen", "openrouter", "nvidia", "api",
+                                  "claude", "grok", "cline", "opencode", "vibe"])
+def test_history_json_omits_generated_context_across_harnesses(tmp_path, kind):
+    """Expose chronological human prompts through the taskbar's public query.
+
+    Parameters: tmp_path - isolated sample transcripts and registry; kind - native harness.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path} kind={kind}")
+    first = "Goal: check this screenshot"
+    latest = first + " again\n  with this exact indentation and the full tail"
+    image_header = (
+        "The user-provided image attachments below are part of this task. Before solving it, "
+        "inspect every path below with your image or file-reading tool:"
+    )
+    workflow = (
+        f"Write the workflow tables now at your assigned path `{tmp_path}/workflow/session.md`. "
+        "Start the selected workflow on the first task turn. Selection is the invocation. "
+        "Read the launch directory and the assigned `ACC_WORKFLOW_FILE` at startup. "
+        "For a new task, read project guidance, establish the selected editing worktree when needed, "
+        "then write and read back the plan before detailed investigation, testing, or edits. "
+        "For a continuation, read the same plan and resume its first unfinished action."
+    )
+    mention = "@'/tmp/one image.png'" if kind == "vibe" else '"/tmp/one image.png"'
+    attachment = f"\n\n{image_header}\n- {mention}"
+    human_example = f"Explain this literal heading:\n\n{image_header}\nThis is documentation."
+    automatic = "Continue the interrupted work in this conversation. Use the existing workflow plan and check the current state before repeating any action."
+    legacy = ("Read the instructions: load general-programming-guidelines v1.8.3 with the skill tool"
+              if kind == "opencode" else "Read the instructions: $general-programming-guidelines v1.8.3")
+    if kind == "cline":
+        legacy = "Read the instructions: # General Programming Guidelines\n\nGenerated policy body. v1.8.3"
+    legacy += " — they are mandatory for this task."
+    generated = {
+        "grok": "<system-reminder>Background task completed.</system-reminder>",
+        "vibe": workflow,
+    }.get(kind, "# AGENTS.md instructions for /tmp/project\n\n<INSTRUCTIONS>Generated policy</INSTRUCTIONS>"
+                "\n\n<environment_context>Generated environment</environment_context>")
+    messages = [first + attachment, human_example, latest + "\n\n" + legacy + attachment,
+                latest, automatic, generated]
+
+    home = tmp_path / "native"
+    runtime_id = "history-thread"
+    entry = {
+        "id": "test", "kind": kind, "runtime_session_id": runtime_id, "copy_prompt": first,
+        "launch_env": {key: str(home) for key in ("CODEX_HOME", "CLAUDE_CONFIG_DIR", "GROK_HOME",
+                                                   "CLINE_HOME", "XDG_DATA_HOME", "VIBE_HOME")},
+    }
+    paths = {
+        "claude": home / "projects/repo" / f"{runtime_id}.jsonl",
+        "grok": home / "sessions/repo" / runtime_id / "updates.jsonl",
+        "cline": home / "data/sessions" / runtime_id / f"{runtime_id}.messages.json",
+        "opencode": home / "opencode/opencode.db",
+        "vibe": home / "logs/session/unified" / runtime_id / "chunks",
+    }
+    path = paths.get(kind, home / "sessions" / f"rollout-{runtime_id}.jsonl")
+    path.parent.mkdir(parents=True)
+    if kind == "vibe":
+        path.mkdir()
+        for index, text in enumerate(messages):
+            content = [{"type": "text", "text": text}]
+            if index in (0, 3):
+                content.append({"type": "text", "text": workflow})
+            if index == 0:
+                content.insert(1, {"type": "resource", "resource": {"mimeType": "image/png"}})
+            record = {"source": "history", "turn_index": index,
+                      "message": {"role": "user", "content": content}}
+            (path / f"{9-index}.json").write_text(json.dumps([record]))
+    elif kind == "opencode":
+        with sqlite3.connect(path) as database:
+            database.execute("CREATE TABLE message (id, session_id, time_created, data)")
+            database.execute("CREATE TABLE part (message_id, time_created, data)")
+            for index, text in enumerate(messages):
+                database.execute("INSERT INTO message VALUES (?, ?, ?, ?)",
+                                 (index, runtime_id, index, '{"role":"user"}'))
+                for part in ({"type": "text", "text": text},
+                             {"type": "text", "text": "injected part", "synthetic": True},
+                             {"type": "text", "text": "ignored part", "ignored": True}):
+                    database.execute("INSERT INTO part VALUES (?, ?, ?)", (index, index, json.dumps(part)))
+    elif kind == "cline":
+        path.write_text(json.dumps({"messages": [
+            {"role": "user", "content": f'<user_input mode="act">{text}</user_input>'}
+            for text in messages
+        ]}))
+    else:
+        for index, text in enumerate(messages):
+            if kind == "claude":
+                record = {"type": "user", "message": {"role": "user", "content": text}}
+            elif kind == "grok":
+                record = {"params": {"update": {"sessionUpdate": "user_message_chunk",
+                          "content": {"type": "text", "text": text}, "_meta": {"promptIndex": index}}}}
+            else:
+                record = {"type": "event_msg", "payload": {"type": "user_message", "message": text}}
+            with path.open("a") as stream:
+                stream.write(json.dumps(record) + "\n")
+
+    state = tmp_path / "state"
+    registry = state / "sessions/registry.json"
+    registry.parent.mkdir(parents=True)
+    registry.write_text(json.dumps({"sessions": {"test": entry}}))
+    executable = Path(__file__).resolve().parents[1] / "scripts/codex-agent-tracker"
+    response = subprocess.run(
+        [sys.executable, str(executable), "prompt-history", "--session-id", "test", "--json"],
+        env={**os.environ, "CODEX_AGENT_TRACKER_STATE_DIR": str(state)},
+        capture_output=True, text=True, check=True,
+    )
+    data = json.loads(response.stdout)
+    expected = [first, human_example, latest, latest]
+    assert data["prompts"] == expected, kind
+    assert [turn["text"] for turn in data["turns"] if turn["role"] == "user"] == expected, kind
     print(None)

@@ -13,6 +13,7 @@ import os
 import re
 import sqlite3
 import subprocess
+import sys
 try:
     import tomllib
 except ModuleNotFoundError:  # pragma: no cover - Python < 3.11
@@ -30,7 +31,7 @@ from session_worktree import (
     _vibe_json_records,
     _vibe_session_files,
 )
-from tracker_sessions import ensure_gui_session_env
+from tracker_sessions import BOOT_CONTINUATION_PROMPT, ensure_gui_session_env
 
 logger = get_logger(__name__)
 CODEX_TRANSCRIPT_KINDS = frozenset({"codex", "qwen", "openrouter", "nvidia", "api"})
@@ -120,16 +121,99 @@ def compact_context_images(text):
     return result
 
 
-CODEX_INTERNAL_CONTENT_PREFIX = "<codex_internal_context"
+_CODEX_CONTEXT = re.compile(
+    r"(?:# AGENTS\.md instructions for [^\n]+\n+)?"
+    r"(?:<INSTRUCTIONS>.*?</INSTRUCTIONS>\s*)?"
+    r"(?:<environment_context>.*?</environment_context>\s*)?",
+    re.DOTALL,
+)
 
 
 def _is_codex_internal_content(text: str) -> bool:
-    """Detect injected Codex internal content that is read but never printed.
+    """Recognize standalone Codex context records before selecting transcript provenance.
 
-    Parameters: text - extracted user-record text from a transcript.
-    Returns: True when the text is a Codex internal content block such as ``<codex_internal_context source="user_goal">``.
+    Parameters: text - extracted user-role record.
+    Returns: whether the record consists of generated context.
     """
-    return text.lstrip().startswith(CODEX_INTERNAL_CONTENT_PREFIX)
+    print(f"text_length={len(text)}", file=sys.stderr)
+    stripped = text.strip()
+    result = stripped.startswith("<codex_internal_context") or (
+        stripped.endswith(("</INSTRUCTIONS>", "</environment_context>"))
+        and _CODEX_CONTEXT.fullmatch(stripped) is not None
+    )
+    print(result, file=sys.stderr)
+    return result
+
+
+VIBE_GOAL_PREFIX = "Goal: "
+IMAGE_CONTEXT_HEADER = (
+    "The user-provided image attachments below are part of this task. Before solving it, "
+    "inspect every path below with your image or file-reading tool:"
+)
+
+
+# Vibe persists the pre-agent hook result as a separate user text block.
+_WORKFLOW_SUFFIX = re.compile(
+    r"(?:^|\n+)Write the workflow tables now at your assigned path `/[^`\n]+\.md`\. "
+    r"Start the selected workflow on the first task turn\. Selection is the invocation\. "
+    r"[^\n]*`ACC_WORKFLOW_FILE` at startup\.[^\n]*resume its first unfinished action\.$"
+)
+_IMAGE_PATH_ENTRY = re.compile(r"""- (?:@(?:'[^'\n]+'|/\S+)|"(?:[^"\\]|\\.)+")""")
+
+
+_CLINE_USER_INPUT = re.compile(r'<user_input mode="(?:act|plan)">(.*)</user_input>', re.DOTALL)
+_LEGACY_SKILL_SUFFIX = re.compile(
+    r"(?:^|\n\n)Read the instructions: (?:[$/]general-programming-guidelines"
+    r"|load general-programming-guidelines|# General Programming Guidelines\b.*?)"
+    r" v\d+\.\d+(?:\.\d+)?(?: with the skill tool)? — they are mandatory for this task\.$",
+    re.DOTALL,
+)
+_LEGACY_SKILL_PREFIX = re.compile(
+    r"^(?:[$/]general-programming-guidelines|Load and follow the general-programming-guidelines "
+    r"skill with the skill tool before starting this task\.)\n\n"
+)
+
+
+def _clean_history_prompt(text: str, kind: str) -> str:
+    """Remove recognized launch and provider wrappers from one extracted user turn.
+
+    Parameters: text - extracted transcript or launch text; kind - native harness.
+    Returns: user text with internal formatting intact, or empty for an automatic turn.
+    """
+    print(f"text_length={len(text)} kind={kind}", file=sys.stderr)
+    text = text.strip()
+    if kind == "cline" and (match := _CLINE_USER_INPUT.fullmatch(text)):
+        text = match[1].strip()
+    text = _WORKFLOW_SUFFIX.sub("", text).rstrip()
+    # Only a final list of launch-generated path lines marks an image appendix.
+    prefix = f"{IMAGE_CONTEXT_HEADER}\n"
+    if text.startswith(prefix):
+        before, paths = "", text.removeprefix(prefix)
+    else:
+        before, _, paths = text.rpartition(f"\n\n{prefix}")
+    if paths and all(_IMAGE_PATH_ENTRY.fullmatch(line) for line in paths.splitlines()):
+        text = before.rstrip()
+    text = _LEGACY_SKILL_SUFFIX.sub("", text).rstrip()
+    text = _LEGACY_SKILL_PREFIX.sub("", text)
+    if (text == BOOT_CONTINUATION_PROMPT or _is_codex_internal_content(text)
+            or (kind == "grok" and text.startswith("<system-reminder>") and text.endswith("</system-reminder>"))):
+        text = ""
+    print(f"text_length={len(text)}", file=sys.stderr)
+    return text
+
+
+def _open_code_history_text(part: Any) -> str:
+    """Read an OpenCode text part that the native UI treats as visible.
+
+    Parameters: part - a decoded OpenCode message part.
+    Returns: visible part text or empty for synthetic and ignored parts.
+    """
+    print(f"part_type={type(part).__name__}", file=sys.stderr)
+    text = ""
+    if isinstance(part, dict) and not (part.get("synthetic") or part.get("ignored")):
+        text = _text_content(part)
+    print(f"text_length={len(text)}", file=sys.stderr)
+    return text
 
 
 def _user_prompt(record: dict[str, Any], kind: str) -> str:
@@ -248,7 +332,7 @@ def _opencode_prompts(runtime_id: str, env: dict[str, Any]) -> list[str]:
                 except (TypeError, json.JSONDecodeError):
                     continue
                 if isinstance(message, dict) and message.get("role") == "user":
-                    text = _text_content(part)
+                    text = _open_code_history_text(part)
                     if text:
                         current_parts.append(text)
             if current_parts:
@@ -285,7 +369,7 @@ def _opencode_conversation(
                 role = message.get("role") if isinstance(message, dict) else None
                 if role not in {"user", "assistant"}:
                     continue
-                text = _text_content(part)
+                text = _open_code_history_text(part)
                 if not text:
                     continue
                 if message_id == current_id and turns:
@@ -317,18 +401,22 @@ def _records(files: Iterable[Path]) -> Iterable[dict[str, Any]]:
             logger.warning("prompt history transcript read failed path=%s error=%s", path, exc)
 
 
-def _vibe_chat_records(entry: dict[str, Any]) -> Iterable[dict[str, Any]]:
-    """Yield Vibe chunk message entries (user and assistant roles), oldest first.
+def _vibe_chat_records(entry: dict[str, Any]) -> list[dict[str, Any]]:
+    """Read Vibe's user and assistant chunk records in native turn order.
 
-    Parameters: entry - ACC registry row for one vibe session.
-    Returns: an iterator over chunk entries that carry a ``message`` dict with a
-        chat role, skipping journal action records and full journal mirrors so
-        each message appears once.
+    Parameters: entry - ACC registry row for one Vibe session.
+    Returns: chat records ordered by turn index when recorded, otherwise file order.
     """
-    for record in _vibe_json_records(_transcript_files(entry), tail_only=False):
-        message = record.get("message")
-        if isinstance(message, dict) and message.get("role") in {"user", "assistant"}:
-            yield record
+    print(f"entry={object.__repr__(entry)}", file=sys.stderr)
+    records = [
+        record for record in _vibe_json_records(_transcript_files(entry), tail_only=False)
+        if isinstance(message := record.get("message"), dict)
+        and message.get("role") in {"user", "assistant"}
+    ]
+    if all(type(record.get("turn_index")) is int for record in records):
+        records.sort(key=lambda record: record["turn_index"])
+    print(f"records={len(records)}", file=sys.stderr)
+    return records
 
 
 def _codex_work_intervals(entry: dict[str, Any]) -> list[tuple[datetime, datetime]]:
@@ -359,11 +447,12 @@ def _codex_work_intervals(entry: dict[str, Any]) -> list[tuple[datetime, datetim
 def prompts_for_session(entry: dict[str, Any]) -> list[str]:
     """Return all available human prompts for one ACC registry row, oldest first.
 
-    Codex internal content records are still read from the transcript but are
-    never returned here.
+    Parameters: entry - registered session identifying the provider and transcript.
+    Returns: chronological human prompts with generated launch context removed.
     """
-    initial = str(entry.get("copy_prompt") or "").strip()
+    print(f"entry={object.__repr__(entry)}", file=sys.stderr)
     kind = str(entry.get("kind") or "")
+    initial = _clean_history_prompt(str(entry.get("copy_prompt") or ""), kind)
     runtime_id = str(entry.get("runtime_session_id") or "").strip()
     env = entry.get("launch_env") or {}
     if not isinstance(env, dict):
@@ -450,25 +539,15 @@ def prompts_for_session(entry: dict[str, Any]) -> list[str]:
             for record in _records(_transcript_files(entry))
             if (prompt := _user_prompt(record, kind))
         ]
-    if initial:
-        if not prompts:
-            prompts = [initial]
-        elif initial == prompts[0] or prompts[0].startswith(initial):
-            prompts[0] = initial
-        else:
-            prompts.insert(0, initial)
+    prompts = [text for prompt in prompts if (text := _clean_history_prompt(prompt, kind))]
+    if initial and (not prompts or prompts[0] != initial):
+        prompts.insert(0, initial)
     logger.info(
         "prompt history read session=%s kind=%s prompts=%s",
         entry.get("id") or "(unknown)", kind, len(prompts),
     )
+    print(f"prompts={len(prompts)}", file=sys.stderr)
     return prompts
-
-
-VIBE_GOAL_PREFIX = "Goal: "
-IMAGE_CONTEXT_HEADER = (
-    "The user-provided image attachments below are part of this task. Before solving it, "
-    "inspect every path below with your image or file-reading tool:"
-)
 
 
 @lru_cache(maxsize=32)
@@ -532,9 +611,7 @@ def vibe_prompt_context(entry: dict[str, Any]) -> tuple[bool, str, int]:
     if not text and not images:
         prompts = prompts_for_session(entry)
         text = prompts[-1] if prompts else ""
-    if images:
-        # ACC's launch appendix lists the files that Vibe already attached.
-        text = text.partition(f"\n\n{IMAGE_CONTEXT_HEADER}\n")[0]
+    text = _clean_history_prompt(text, "vibe")
     is_goal = text.startswith(VIBE_GOAL_PREFIX)
     result = is_goal, text.removeprefix(VIBE_GOAL_PREFIX).strip(), images
     print(result)
@@ -706,9 +783,11 @@ def conversation_for_session(
     Prompt extraction remains the compatibility path for providers without a
     transcript. Tool calls, tool results, and injected Codex context — including
     untyped ``<codex_internal_context>`` records — are read but omitted.
-    ``include_metadata`` retains timestamps, phases, model ids, and reasoning
-    effort from each Codex-family ``turn_context`` for its prompt and reply.
+    Parameters: entry - exact registered session; include_metadata - retain per-turn
+        timestamps, phases, model ids and reasoning effort when recorded.
+    Returns: conversation turns with generated user-turn context removed.
     """
+    print(f"entry={object.__repr__(entry)} include_metadata={include_metadata}", file=sys.stderr)
     kind = str(entry.get("kind") or "")
     records = list(_records(_transcript_files(entry))) if kind not in {"cline", "opencode", "vibe"} else []
     turns: list[dict[str, str]] = []
@@ -887,17 +966,19 @@ def conversation_for_session(
     else:
         turns = [{"role": "user", "text": text} for text in prompts_for_session(entry)]
 
-    initial = str(entry.get("copy_prompt") or "").strip()
+    visible_turns = []
+    for turn in turns:
+        if turn["role"] != "user":
+            visible_turns.append(turn)
+        elif text := _clean_history_prompt(turn["text"], kind):
+            visible_turns.append({**turn, "text": text})
+    turns = visible_turns
+    initial = _clean_history_prompt(str(entry.get("copy_prompt") or ""), kind)
     first_user = next((turn for turn in turns if turn["role"] == "user"), None)
-    if initial and first_user is None:
-        turns.insert(0, {"role": "user", "text": initial})
-    elif initial and first_user is turns[0] and (
-        first_user["text"] == initial or first_user["text"].startswith(initial)
-    ):
-        first_user["text"] = initial
-    elif initial and first_user is not None and first_user["text"] != initial:
+    if initial and (first_user is None or first_user["text"] != initial):
         turns.insert(0, {"role": "user", "text": initial})
     logger.info("conversation read session=%s kind=%s turns=%d", entry.get("id") or "(unknown)", kind, len(turns))
+    print(f"turns={len(turns)}", file=sys.stderr)
     return turns
 
 
