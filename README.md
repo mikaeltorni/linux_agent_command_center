@@ -664,6 +664,10 @@ Selecting workflow for Vibe adds a startup instruction to its global
 turn-start hook supplies that path before the first model call. Refresh Vibe's
 global instructions with `acc pp rebuild -va`. To load the refreshed prompt
 in an existing conversation, use `acc sessions reload SESSION_ID`.
+When an assigned Vibe plan update is overdue, the next successful tool call in
+the main agent adds one reminder for that plan revision. The managed workflow
+policy tells Vibe to record observed evidence in the assigned plan and read it
+back. The elapsed time next to Vibe's activity spinner measures the current turn.
 
 ### CLI window ids and `acc w`
 
@@ -1360,6 +1364,9 @@ Use `--` if a literal prompt must start with an option-looking word.
   investigation or implementation. The startup requirement is also stated in
   [AGENTS.md](AGENTS.md). `Awaiting plan` exposes an agent that has not yet
   written its plan; a visible strip alone does not establish workflow use.
+  An unfinished plan for an active turn shows `Plan update overdue` after
+  15 minutes without a plan update. The caption keeps the last reported
+  counts and clears the notice when the plan is saved or the turn ends.
   Check native delivery with `acc pp status --skill v2:workflow --check`, then
   check that the affected agent's assigned plan exists and advances. Use
   `acc pp rebuild` for missing or stale native content, and start a fresh agent
