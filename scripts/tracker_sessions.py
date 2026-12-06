@@ -1614,16 +1614,15 @@ def resolve_transfer_session_by_window_title(
 ) -> dict[str, Any] | None:
     """Resolve a focused Kitty title to its registered transfer source.
 
-    ACC publishes each managed terminal title through
-    :func:`session_window_title`. Matching that same value keeps the global
-    hotkey title-scoped and prevents an unrelated terminal from becoming a
-    transfer source. Registry descriptions are checked first so unrelated
-    transcripts are never scanned. The changing `` ·N`` worktree-count badge
-    is decoration; the description and worktree still must match exactly.
+    Match the title published to the live tmux window first. The desktop can
+    still show that title when newer transcript activity changes the inferred
+    worktree. Compare the reconstructed title for sessions without a live
+    match. The changing `` ·N`` worktree-count badge is decoration.
 
     Parameters: title - focused Kitty window title reported by Phrase Automation;
         root - optional registry root used by tests and alternate stores.
-    Returns: resolved transfer metadata, or None when no session publishes the title.
+    Returns: resolved transfer metadata, or None for ambiguous live titles or
+        titles that cannot be found.
     """
     print(f"title={title} root={root}", file=sys.stderr)
     wanted = str(title or "").strip()
@@ -1631,39 +1630,58 @@ def resolve_transfer_session_by_window_title(
         print(None, file=sys.stderr)
         return None
     wanted_identity = re.sub(r" ·[0-9]+$", "", wanted)
+    candidates = []
     for entry in list_sessions(root=root):
         summary = " ".join(str(entry.get("summary") or "(no summary)").split())
         description = _sanitize_window_title(window_title_description(summary), max_length=255)
         # Keep matching windows from the legacy 120-character publisher until
         # rescan reasserts their full title. Full title validation still follows.
         prefixes = {description, _sanitize_window_title(description, max_length=120)}
-        if not any(
+        if any(
             wanted_identity == prefix or wanted_identity.startswith(prefix + " - ")
             for prefix in prefixes
         ):
-            continue
-        composed = session_window_title(entry).strip()
-        # Match full titles, initial terminal titles and legacy short titles.
-        published_titles = {
-            composed,
-            _sanitize_window_title(composed),
-            _sanitize_window_title(composed, max_length=200),
-            _sanitize_window_title(composed, max_length=120),
-        }
-        if wanted_identity not in {re.sub(r" ·[0-9]+$", "", value) for value in published_titles}:
-            continue
-        resolved = dict(entry)
-        resolved["transfer_worktree"] = _session_worktree_path(entry)
-        logger.info(
-            "resolved focused transfer source id=%s tmux=%s",
-            resolved.get("id"),
-            resolved.get("tmux_name"),
-        )
-        print(resolved, file=sys.stderr)
-        return resolved
-    logger.warning("focused transfer title did not match a registered session")
-    print(None, file=sys.stderr)
-    return None
+            candidates.append(entry)
+
+    matches = []
+    for entry in candidates:
+        tmux_name = str(entry.get("tmux_name") or "").strip()
+        # The exact session target also rules out tmux's prefix matching.
+        live_title = current_tmux_window_name(f"={tmux_name}:") if tmux_name else ""
+        if re.sub(r" ·[0-9]+$", "", live_title) == wanted_identity:
+            matches.append(entry)
+    if len(matches) > 1:
+        logger.warning("focused transfer title matched multiple live sessions")
+        print(None, file=sys.stderr)
+        return None
+
+    if not matches:
+        for entry in candidates:
+            composed = session_window_title(entry).strip()
+            published_titles = {
+                composed,
+                _sanitize_window_title(composed),
+                _sanitize_window_title(composed, max_length=200),
+                _sanitize_window_title(composed, max_length=120),
+            }
+            if wanted_identity in {re.sub(r" ·[0-9]+$", "", value) for value in published_titles}:
+                matches.append(entry)
+                break
+
+    if not matches:
+        logger.warning("focused transfer title did not match a registered session")
+        print(None, file=sys.stderr)
+        return None
+    entry = matches[0]
+    resolved = dict(entry)
+    resolved["transfer_worktree"] = _session_worktree_path(entry)
+    logger.info(
+        "resolved focused transfer source id=%s tmux=%s",
+        resolved.get("id"),
+        resolved.get("tmux_name"),
+    )
+    print(resolved, file=sys.stderr)
+    return resolved
 
 
 def worktree_list_text_for_entry(entry: dict[str, Any]) -> str:

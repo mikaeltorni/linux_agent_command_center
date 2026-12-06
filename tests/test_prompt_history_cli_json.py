@@ -2,6 +2,7 @@
 
 import json
 import os
+import shutil
 import sqlite3
 import subprocess
 import sys
@@ -146,4 +147,76 @@ def test_history_json_omits_generated_context_across_harnesses(tmp_path, kind):
     expected = [first, human_example, latest, latest]
     assert data["prompts"] == expected, kind
     assert [turn["text"] for turn in data["turns"] if turn["role"] == "user"] == expected, kind
+    print(None)
+
+
+@pytest.mark.skipif(shutil.which("tmux") is None, reason="requires an isolated tmux server")
+def test_history_json_uses_live_title_after_worktree_changes(tmp_path):
+    """Read the exact live Vibe title after transcript-derived worktree context changes.
+
+    Parameters: tmp_path - isolated tmux server, registry and transcript directory.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path}")
+    state = tmp_path / "state"
+    registry = state / "sessions/registry.json"
+    registry.parent.mkdir(parents=True)
+    home = tmp_path / "vibe"
+    runtime_id = "history-thread"
+    chunks = home / "logs/session/unified" / runtime_id / "chunks"
+    chunks.mkdir(parents=True)
+    expected = ["Initial question", "Follow-up question"]
+    for index, prompt in enumerate(expected):
+        (chunks / f"{index}.json").write_text(json.dumps([{
+            "source": "history", "turn_index": index,
+            "message": {"role": "user", "content": [{"type": "text", "text": prompt}]},
+        }]))
+    session = "acc-vibe-registered"
+    entry = {
+        "id": "registered", "tmux_name": session, "kind": "vibe",
+        "summary": "Account instance switcher", "project_path": str(tmp_path),
+        "runtime_session_id": runtime_id, "launch_env": {"VIBE_HOME": str(home)},
+    }
+    registry.write_text(json.dumps({"sessions": {"registered": entry}}))
+    live_title = "Account instance switcher - previous-worktree ·3"
+    env = {**os.environ, "CODEX_AGENT_TRACKER_STATE_DIR": str(state), "TMUX_TMPDIR": str(tmp_path)}
+    env.pop("TMUX", None)
+    executable = Path(__file__).resolve().parents[1] / "scripts/codex-agent-tracker"
+    command = [sys.executable, str(executable), "prompt-history", "--json"]
+    subprocess.run(
+        ["tmux", "-f", "/dev/null", "new-session", "-d", "-s", session, "-n", live_title,
+         "-c", str(tmp_path), "sleep", "60"],
+        env=env, capture_output=True, text=True, check=True,
+    )
+    try:
+        # The registry ID still reads the transcript. The outer console's
+        # title must resolve to the same entry even with the older worktree.
+        for selector in (["--session-id", "registered"], ["--title", live_title]):
+            result = subprocess.run([*command, *selector], env=env, capture_output=True, text=True)
+            assert result.returncode == 0, (selector, result.stderr[-300:])
+            data = json.loads(result.stdout)
+            assert data["prompts"] == expected
+            assert [turn["text"] for turn in data["turns"] if turn["role"] == "user"] == expected
+
+        result = subprocess.run(
+            [*command, "--title", "Account instance switcher - unrelated-worktree ·3"],
+            env=env, capture_output=True, text=True,
+        )
+        assert result.returncode == 2
+        assert result.stdout == ""
+
+        duplicate = {**entry, "id": "second", "tmux_name": f"{session}-second"}
+        registry.write_text(json.dumps({"sessions": {"registered": entry, "second": duplicate}}))
+        subprocess.run(
+            ["tmux", "new-session", "-d", "-s", duplicate["tmux_name"], "-n", live_title,
+             "-c", str(tmp_path), "sleep", "60"],
+            env=env, capture_output=True, text=True, check=True,
+        )
+        result = subprocess.run(
+            [*command, "--title", live_title], env=env, capture_output=True, text=True,
+        )
+        assert result.returncode == 2
+        assert result.stdout == ""
+    finally:
+        subprocess.run(["tmux", "kill-server"], env=env, capture_output=True, check=False)
     print(None)
