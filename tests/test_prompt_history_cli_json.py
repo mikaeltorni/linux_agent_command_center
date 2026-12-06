@@ -220,3 +220,56 @@ def test_history_json_uses_live_title_after_worktree_changes(tmp_path):
     finally:
         subprocess.run(["tmux", "kill-server"], env=env, capture_output=True, check=False)
     print(None)
+
+
+@pytest.mark.parametrize("kind", ["codex", "qwen", "openrouter", "nvidia", "api"])
+@pytest.mark.parametrize("typed", [True, False])
+def test_codex_history_omits_native_image_wrappers(tmp_path, kind, typed):
+    """Keep authored image labels and prose through the taskbar history query.
+
+    Parameters: tmp_path - isolated tracker state; kind - Codex-family harness; typed - native metadata present.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path} kind={kind} typed={typed}")
+    state = tmp_path / "state"
+    registry = state / "sessions/registry.json"
+    registry.parent.mkdir(parents=True)
+    transcript = tmp_path / "sessions/rollout-image-thread.jsonl"
+    transcript.parent.mkdir()
+    first = 'Explain this literal markup: <image name=[Image #9] path="/tmp/example.png">\n</image>'
+    latest = "[Image #1] Compare it with [Image #2].\n  Keep this line break."
+    records = [
+        [{"type": "input_text", "text": first}],
+        [
+            {"type": "input_text", "text": latest},
+            {"type": "input_text", "text": '<image name=[Image #1] path="/tmp/clipboard image.png">'},
+            {"type": "input_image", "image_url": "data:image/png;base64,AA=="},
+            {"type": "input_text", "text": "</image>"},
+            {"type": "input_text", "text": "<image>"},
+            {"type": "input_image", "image_url": "data:image/png;base64,AA=="},
+            {"type": "input_text", "text": "</image>"},
+        ],
+    ]
+    with transcript.open("w") as stream:
+        for content in records:
+            payload = {"type": "message", "role": "user", "content": content}
+            if typed:
+                payload["internal_chat_message_metadata_passthrough"] = {
+                    "content_item_kinds": ["user.image" if part["type"] == "input_image" else "user.text"
+                                           for part in content],
+                }
+            stream.write(json.dumps({"type": "response_item", "payload": payload}) + "\n")
+
+    entry = {"id": "test", "kind": kind, "runtime_session_id": "image-thread",
+             "launch_env": {"CODEX_HOME": str(tmp_path)}}
+    registry.write_text(json.dumps({"sessions": {"test": entry}}))
+    executable = Path(__file__).resolve().parents[1] / "scripts/codex-agent-tracker"
+    response = subprocess.run(
+        [sys.executable, str(executable), "prompt-history", "--session-id", "test", "--json"],
+        env={**os.environ, "CODEX_AGENT_TRACKER_STATE_DIR": str(state)},
+        capture_output=True, text=True, check=True,
+    )
+    data = json.loads(response.stdout)
+    assert data["prompts"] == [first, latest]
+    assert [turn["text"] for turn in data["turns"] if turn["role"] == "user"] == [first, latest]
+    print(None)
