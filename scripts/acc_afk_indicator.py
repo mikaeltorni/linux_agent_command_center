@@ -60,19 +60,49 @@ def format_status(snapshot):
     return result
 
 
+def default_audio_sink_muted():
+    """Read whether the current default audio output is muted.
+
+    Parameters: none.
+    Returns: True for a muted output, or False if unmuted or unavailable.
+    """
+    print("parameters=none")
+    try:
+        mute = subprocess.check_output(
+            ["env", "LC_ALL=C", "pactl", "get-sink-mute", "@DEFAULT_SINK@"],
+            text=True, stderr=subprocess.DEVNULL, timeout=1,
+        )
+        result = mute.strip() == "Mute: yes"
+    except (OSError, subprocess.SubprocessError):
+        result = False
+    print(result)
+    return result
+
+
 def read_afk_timeout(path):
-    """Read only the configured delay from tracker preferences.
+    """Select the configured delay for the current system output mute state.
 
     Parameters: path - tracker settings file.
-    Returns: a positive timeout in seconds, defaulting to 300.
+    Returns: a positive timeout in seconds, defaulting to 300. A missing muted
+        override or unavailable audio output uses the base delay.
     """
     print(f"path={path}")
     try:
         settings = json.loads(path.read_text(encoding="utf-8"))
-        value = settings.get("afk_timeout_seconds", 300) if isinstance(settings, dict) else 300
     except (OSError, ValueError):
-        value = 300
-    result = value if isinstance(value, int) and not isinstance(value, bool) and value > 0 else 300
+        settings = {}
+    if not isinstance(settings, dict):
+        settings = {}
+
+    delays = {}
+    for key in ("afk_timeout_seconds", "afk_muted_timeout_seconds"):
+        value = settings.get(key)
+        if type(value) is int and value > 0:
+            delays[key] = value
+    result = delays.get("afk_timeout_seconds", 300)
+    muted_delay = delays.get("afk_muted_timeout_seconds", result)
+    if muted_delay != result and default_audio_sink_muted():
+        result = muted_delay
     print(result)
     return result
 

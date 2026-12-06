@@ -53,6 +53,14 @@ configure_afk_indicator() {
       msg 'AFK media-key detection and display standby on X11 require xinput, xmodmap, and xset'
     fi
   fi
+  if ! command -v pactl >/dev/null 2>&1; then
+    if [ "$(id -u)" -eq 0 ]; then
+      apt-get install -y pulseaudio-utils || { printf '1\n' >&2; return 1; }
+    else
+      note_sudo_required 'apt install pulseaudio-utils'
+      msg 'The muted AFK timeout requires pactl to read the default output mute state'
+    fi
+  fi
   run_as_target mkdir -p "$unit_dir" || { printf '1\n' >&2; return 1; }
   install_afk_indicator_program || { printf '1\n' >&2; return 1; }
   run_as_target install -D -m 0644 "$SCRIPT_DIR/scripts/acc_afk_hotkey.py" \

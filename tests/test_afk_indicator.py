@@ -271,6 +271,35 @@ def test_afk_time_command_and_help(tmp_path):
     print(None)
 
 
+
+def test_afk_time_muted_override(tmp_path):
+    """Set, read, reject, and clear the muted override through the public CLI.
+
+    Parameters: tmp_path - isolated tracker state directory.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path}")
+    tracker = SCRIPT.parent / "codex-agent-tracker"
+    env = {**os.environ, "CODEX_AGENT_TRACKER_STATE_DIR": str(tmp_path)}
+    cases = [
+        (["afk-time", "10800"], 0, "AFK timeout: 10800 seconds"),
+        (["afk-time", "--muted"], 0, "AFK timeout while muted: 10800 seconds"),
+        (["afk-time", "--muted", "300"], 0, "AFK timeout while muted: 300 seconds"),
+        (["at", "--muted", "0"], 2, "AFK timeout must be a positive number of seconds"),
+        (["at", "--muted", "invalid"], 2, "invalid int value"),
+        (["at", "--muted", "1", "--clear"], 2, "not allowed with"),
+        (["at", "--muted"], 0, "AFK timeout while muted: 300 seconds"),
+        (["at"], 0, "AFK timeout: 10800 seconds"),
+        (["afk-time", "--muted", "--clear"], 0, "AFK timeout while muted: 10800 seconds"),
+        (["help", "afk-time"], 0, "--muted"),
+        (["help", "at"], 0, "--muted"),
+    ]
+    for arguments, exit_code, expected in cases:
+        result = subprocess.run([sys.executable, str(tracker), *arguments], env=env, capture_output=True, text=True)
+        assert result.returncode == exit_code and expected in result.stdout + result.stderr, (arguments, result.stderr)
+    print(None)
+
+
 def test_environment_command_registry_updates_help(monkeypatch):
     """List newly registered environment controls automatically in help.
 
@@ -4004,6 +4033,85 @@ def test_afk_display_standby(
     assert requests == expected_commands, requests
     assert ("show" in window.events) is expected_show, window.events
     print(None)
+
+
+
+def test_afk_watch_uses_current_output_mute_delay(monkeypatch, tmp_path):
+    """Exercise exact idle boundaries while changing the default output mute state.
+
+    Parameters: monkeypatch - simulated graphical session and audio output; tmp_path - isolated tracker state.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch} tmp_path={tmp_path}")
+    from types import SimpleNamespace
+
+    module = _load_afk_module("acc_afk_audio_policy")
+    window = _ManualWindow()
+    ticks, power = [], []
+    idle, muted = 299999, True
+    monkeypatch.setattr(sys, "argv", [str(SCRIPT), "--watch"])
+    monkeypatch.setenv("XDG_SESSION_TYPE", "x11")
+    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    monkeypatch.setattr(module, "tk", SimpleNamespace(Tk=lambda: window, Canvas=lambda *a, **k: _ManualCanvas()))
+    monkeypatch.setattr(module, "idle_milliseconds", lambda: idle)
+    monkeypatch.setattr(module, "read_x11_display_layout", lambda: None)
+    monkeypatch.setattr(module, "activity_socket", lambda: None)
+    monkeypatch.setattr(module, "start_desktop_media_monitor", lambda: None)
+    monkeypatch.setattr(window, "after", lambda delay, callback: ticks.append(callback))
+    (tmp_path / "settings.json").write_text(json.dumps({
+        "afk_timeout_seconds": 10800,
+        "afk_muted_timeout_seconds": 300,
+    }))
+
+    def probe_mute(argv, **kwargs):
+        """Simulate a pulse-compatible sink, including an unavailable query.
+
+        Parameters: argv - external command and arguments; kwargs - subprocess options.
+        Returns: the pactl mute status line.
+        """
+        print(f"argv={argv} kwargs={kwargs}")
+        assert argv == ["env", "LC_ALL=C", "pactl", "get-sink-mute", "@DEFAULT_SINK@"], argv
+        if muted is None:
+            raise OSError("no default audio sink")
+        result = "Mute: yes\n" if muted else "Mute: no\n"
+        print(result)
+        return result
+
+    def execute(argv, **kwargs):
+        """Record X11 power requests without changing the live desktop.
+
+        Parameters: argv - external command and arguments; kwargs - subprocess options.
+        Returns: a successful simulated process result.
+        """
+        print(f"argv={argv} kwargs={kwargs}")
+        assert argv[:3] == ["xset", "dpms", "force"], argv
+        power.append((idle, argv[3]))
+        result = subprocess.CompletedProcess(argv, 0)
+        print(result)
+        return result
+
+    def run_ticks():
+        """Advance through muted and unmuted standby and wake transitions.
+
+        Parameters: none.
+        Returns: None.
+        """
+        print("parameters=none")
+        nonlocal idle, muted
+        for idle, muted in (
+            (300000, None), (10799999, False), (10800000, False), (200, False),
+            (299999, True), (300000, True), (210, True),
+        ):
+            ticks.pop(0)()
+        print(None)
+
+    monkeypatch.setattr(module.subprocess, "check_output", probe_mute)
+    monkeypatch.setattr(module.subprocess, "run", execute)
+    monkeypatch.setattr(window, "mainloop", run_ticks)
+    module.main()
+    assert power == [(10800000, "off"), (200, "on"), (300000, "off"), (210, "on")], power
+    print(None)
+
 
 
 @pytest.mark.parametrize(
