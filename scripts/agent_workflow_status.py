@@ -20,6 +20,7 @@ from pathlib import Path
 
 WorkflowTask = tuple[str, str]
 PLAN_SIZE_LIMIT = 64_000
+WORKFLOW_CHECKPOINT_INTERVAL_NS = 15 * 60 * 10**9
 PHASE_NAMES = ('Establish worktree', 'Plan', 'Write code', 'Write documentation')
 STAGE_LABELS = {'3.1': 'Write tests', '3.2': 'Write code', '3.3': 'Commit'}
 SKIPPED_STEP_PREVIEW_LIMIT = 3
@@ -104,6 +105,7 @@ class WorkflowProgress:
     interaction_mode: str = ''
     interaction_state: str = ''
     task_pending: bool = False
+    checkpoint_due: bool = False
 
     @property
     def skipped_text(self) -> str:
@@ -225,6 +227,8 @@ class WorkflowProgress:
                 label += f' · {current.action}'
         separator = ' · ' if cycles else ' '
         result = f'{label}{separator}{completed} out of {total}' if total else label
+        if self.checkpoint_due:
+            result += ' · Plan update overdue'
         print(result)
         return result
 
@@ -1255,13 +1259,34 @@ def read_workflow_progress(source: str | Path) -> WorkflowProgress:
         result = replace(progress, interaction_mode=mode, interaction_state='complete' if ended else 'active')
     elif progress.tasks and any(status in {'pending', 'in_progress'} for _, status in progress.tasks):
         interaction_state = 'complete' if ended else 'active'
-        result = replace(progress, interaction_mode=mode, interaction_state=interaction_state, task_pending=ended)
+        result = replace(
+            progress, interaction_mode=mode, interaction_state=interaction_state, task_pending=ended,
+            checkpoint_due=not ended and workflow_checkpoint_due(plan, requested_at_ns, time.time_ns()),
+        )
     elif mode:
         result = replace(result, interaction_mode=mode, interaction_state='complete' if ended else 'active')
     if request.get('steering') and progress.tasks and not ended:
         try:
             if plan.stat().st_mtime_ns <= max(requested_at_ns, request.get('steering_receipt_ns', 0)):
                 result = replace(result, interaction_mode='steering', interaction_state='active')
+        except OSError:
+            pass
+    print(result)
+    return result
+
+
+def workflow_checkpoint_due(plan: Path, requested_at_ns: int, now_ns: int) -> bool:
+    """Check whether the active plan has missed its periodic reporting checkpoint.
+
+    Parameters: plan - absolute path of the current unfinished plan;
+        requested_at_ns - start time of its current request in nanoseconds; now_ns - current time in nanoseconds.
+    Returns: whether both the request and its latest plan update are at least 15 minutes old.
+    """
+    print(f'plan={plan} requested_at_ns={requested_at_ns} now_ns={now_ns}')
+    result = False
+    if requested_at_ns and now_ns - requested_at_ns >= WORKFLOW_CHECKPOINT_INTERVAL_NS:
+        try:
+            result = now_ns - plan.stat().st_mtime_ns >= WORKFLOW_CHECKPOINT_INTERVAL_NS
         except OSError:
             pass
     print(result)

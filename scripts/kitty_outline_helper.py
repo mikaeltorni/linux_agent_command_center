@@ -993,6 +993,7 @@ class WorkflowProgressSpec:
     interaction_mode: str = ''
     interaction_state: str = ''
     task_pending: bool = False
+    checkpoint_due: bool = False
 
     @property
     def progress(self) -> WorkflowProgress:
@@ -1007,6 +1008,7 @@ class WorkflowProgressSpec:
             unreported=self.unreported, skip_reason=self.skip_reason,
             interaction_mode=self.interaction_mode, interaction_state=self.interaction_state,
             task_pending=self.task_pending,
+            checkpoint_due=self.checkpoint_due,
         )
         print(result)
         return result
@@ -2909,7 +2911,8 @@ class OutlineFrameHost:
                                          ended=progress.ended, unreported=progress.unreported,
                                          skip_reason=progress.skip_reason, feature_estimates=estimate.get('feature_estimates'),
                                          loaded_skills=skills, interaction_mode=progress.interaction_mode,
-                                         interaction_state=progress.interaction_state, task_pending=progress.task_pending)
+                                         interaction_state=progress.interaction_state, task_pending=progress.task_pending,
+                                         checkpoint_due=progress.checkpoint_due)
                      if tasks else WorkflowProgressSpec((), awaiting_plan=True, awaiting_update=progress.awaiting_update,
                                                         loaded_skills=skills, interaction_mode=progress.interaction_mode,
                                                         interaction_state=progress.interaction_state)

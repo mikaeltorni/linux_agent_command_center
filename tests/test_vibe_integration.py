@@ -235,12 +235,14 @@ def test_vibe_hook_install_preserves_existing_hooks_and_is_idempotent(tmp_path):
     assert hooks.read_text().startswith(existing)
     assert [item["name"] for item in parsed["hooks"]] == [
         "existing", "acc-session-id", "acc-turn-start", "acc-turn-complete",
-        "acc-turn-failed", "acc-workflow-startup",
+        "acc-turn-failed", "acc-workflow-startup", "acc-workflow-checkpoint",
     ]
-    workflow = parsed["hooks"][-1]
+    workflow, checkpoint = parsed["hooks"][-2:]
     assert workflow["type"] == "pre_agent" and workflow["match"] == "main"
     assert "--workflow-context" in workflow["command"]
     assert ">/dev/null" not in workflow["command"].replace("2>/dev/null", "")
+    assert checkpoint["type"] == "post_tool" and "match" not in checkpoint
+    assert "--workflow-checkpoint" in checkpoint["command"]
     print(None)
 
 
@@ -616,7 +618,7 @@ def test_vibe_hook_upgrades_existing_session_hook_without_duplication(tmp_path):
     assert [(item["name"], item.get("match")) for item in entries] == [
         ("acc-session-id", None), ("acc-turn-start", "main"),
         ("acc-turn-complete", "main"), ("acc-turn-failed", "turn_failed"),
-        ("acc-workflow-startup", "main"),
+        ("acc-workflow-startup", "main"), ("acc-workflow-checkpoint", None),
     ]
     print(None)
 

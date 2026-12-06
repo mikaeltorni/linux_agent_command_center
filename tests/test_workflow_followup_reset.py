@@ -15,6 +15,7 @@ import kitty_outline_helper as outline
 import agent_status_publisher as publisher
 import acc_model_status_bar as model
 from agent_workflow_status import read_workflow_request_time, record_workflow_request
+import agent_workflow_status as workflow
 from acc_model_status_bar import agent_workflow_payload, build_model_status_payload
 from test_agent_tracker_runtime import load_tracker_module
 from test_kitty_outline import _host_with_mock_display
@@ -107,6 +108,7 @@ def session(tmp_path, monkeypatch):
     monkeypatch.setattr(tracker, "stored_completion_message", lambda *args, **kwargs: "")
     monkeypatch.setattr(tracker, "update_all_finished_announcement", lambda *args: None)
     monkeypatch.setattr(outline.time, "monotonic", lambda: clock["poll"])
+    monkeypatch.setattr(workflow.time, "time_ns", lambda: int(clock["epoch"] * 10**9))
     result = tracker, state, row, plan, second, clock
     print(result)
     return result
