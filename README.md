@@ -941,7 +941,9 @@ Use `--` if a literal prompt must start with an option-looking word.
   changes color and also shows the reset countdown where the poller supplies one.
   **Left-click the badge** to schedule automatic failover. Each click walks
   the other enabled, verified CLI logins from the taskbar status poller, then
-  turns the schedule off. For example, with two Codex logins and Vibe active,
+  turns the schedule off. Alt+left-click is identical to a plain left-click
+  and changes only the clicked console; changing every instance at once is
+  the taskbar indicator's Alt+left-click. For example, with two Codex logins and Vibe active,
   a CX1 console cycles through `CX1→2`, `CX1→VB1`, then `CX1`. A Vibe
   console can schedule `VB1→CX1` or `VB1→CX2`. Claude Code, Grok, OpenCode
   Go and OpenRouter are selectable when the poller verifies their accounts.
