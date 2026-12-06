@@ -2321,6 +2321,16 @@ the clipboard write. The bridge is `agent-command-center copy-window --title TIT
 
 Run `agent-command-center prompt-history` from a wrapped ACC console to open a
 wide, scrollable popup with each user turn and its last completed agent reply.
+
+Use `agent-command-center prompt-history --session-id ID` to select a registry
+session explicitly, or `agent-command-center prompt-history --title "WINDOW TITLE"`
+to select a console by its published title. Title lookup checks live tmux titles
+before reconstructing them from session metadata, so the focused F8 shortcut can
+still resolve a console whose displayed worktree label is older than its transcript.
+When multiple live consoles share a title, use the session ID. Add `--json` to
+any of these forms for the title, chronological prompts, and discussion turns
+instead of the popup.
+
 The popup takes at most three quarters (75%) of the screen: it uses 75% of the
 focused window’s width and height and is centered over it, leaving about 12.5%
 on each edge, and when no active window is available it uses 75% of the primary
