@@ -181,13 +181,13 @@ def test_idle_window_appears_and_hides(monkeypatch, tmp_path, capsys):
             print(f"self={self} sequence={sequence} handler={handler}")
             print(None)
     monkeypatch.setattr(module, "tk", SimpleNamespace(Tk=Window, Canvas=Label))
-    monkeypatch.setattr(module, "draw_dashboard", lambda canvas, snapshot: None)
+    monkeypatch.setattr(module, "draw_dashboard", lambda *args: None)
     monkeypatch.setattr(module, "idle_milliseconds", lambda: next(idle))
     monkeypatch.setattr(module, "primary_geometry", lambda: "3840x2160+0+2160")
     monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
     (tmp_path / "agent_status_snapshot.json").write_text(json.dumps({"entries":[{"phase":"RUNNING", "tmux_name":"active"}]}))
     module.watch()
-    assert events == [("geometry", "3456x1944+192+2268"), ("-topmost", True), "hide", "show", ("-alpha", 0.8), ("geometry", "3456x1944+192+2268"), "hide"]
+    assert events == ["hide", ("-topmost", True), ("geometry", "3456x1944+192+2268"), "show", ("-alpha", 0.8), "hide"]
     assert "DO_NOT_EXPOSE" not in capsys.readouterr().out
     print(None)
 
@@ -517,7 +517,7 @@ def test_afk_shows_observed_rate_for_each_running_codex_account(monkeypatch, tmp
     canvas.winfo_height.return_value = 1200
     window = MagicMock()
     monkeypatch.setattr(module, "tk", MagicMock(Tk=MagicMock(return_value=window), Canvas=MagicMock(return_value=canvas)))
-    monkeypatch.setattr(module, "primary_geometry", lambda: "1920x1080+0+0")
+    monkeypatch.setattr(module, "primary_geometry", lambda: "2000x1333+0+0")
     monkeypatch.setattr(module, "idle_milliseconds", lambda: 400000)
     monkeypatch.setattr(module, "spotify_playback_title", lambda: None)
     monkeypatch.setattr(module, "activity_socket", lambda: None)
@@ -652,7 +652,7 @@ def test_watcher_tracks_primary_monitor_changes(monkeypatch, tmp_path):
         print(None)
     window.after.side_effect = next_tick
     monkeypatch.setattr(module, "tk", MagicMock(Tk=MagicMock(return_value=window), Canvas=MagicMock(return_value=canvas)))
-    monitors = iter(["1920x1080+0+0", "1920x1080+0+0", "1280x1024+1920+0"])
+    monitors = iter(["1920x1080+0+0", "1280x1024+1920+0"])
     monkeypatch.setattr(module, "primary_geometry", lambda: next(monitors))
     monkeypatch.setattr(module, "idle_milliseconds", lambda: 400000)
     monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
@@ -1000,10 +1000,10 @@ def test_model_label_fallbacks(tmp_path):
     spec.loader.exec_module(module)
     path = tmp_path / "registry.json"
     path.write_text(json.dumps({"sessions":{"1":{"tmux_name":"one", "launch_command":["codex", "-m", "gpt-6.1-terra", "private prompt"]}}}))
-    assert module.read_session_models(path) == {"one":"gpt-6.1-terra"}
+    assert module.read_session_metadata(path, {"one"}) == ({"one": "gpt-6.1-terra"}, {})
     assert module.display_model("codex", "GPT 6 point 1 Terra") == "GPT-6.1 Terra"
     assert module.display_model("codex", "unknown/vendor") == "unknown/vendor"
-    assert module.read_session_models(tmp_path / "missing") == {}
+    assert module.read_session_metadata(tmp_path / "missing", {"one"}) == ({}, {})
     print(None)
 
 
@@ -1225,7 +1225,7 @@ def test_session_cards_are_compact_and_preserve_details(monkeypatch, tmp_path):
     canvas.winfo_width.return_value = 1600
     canvas.winfo_height.return_value = 900
     monkeypatch.setattr(module, "tk", MagicMock(Tk=MagicMock(), Canvas=MagicMock(return_value=canvas)))
-    monkeypatch.setattr(module, "primary_geometry", lambda: "1920x1080+0+0")
+    monkeypatch.setattr(module, "primary_geometry", lambda: "1778x1000+0+0")
     monkeypatch.setattr(module, "idle_milliseconds", lambda: 400000)
     monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
@@ -1870,13 +1870,14 @@ def test_provider_logo_is_centered_on_title_at_multiple_scales(monkeypatch, tmp_
             self.size //= factor
             print(self)
             return self
-    monkeypatch.setattr(module, "primary_geometry", lambda: "1920x1080+0+0")
     monkeypatch.setattr(module, "idle_milliseconds", lambda: 400000)
     monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
     (tmp_path / "agent_status_snapshot.json").write_text(json.dumps({"entries": [{"tmux_name": "a", "phase": "RUNNING", "kind": "codex"}]}))
     (tmp_path / "model_status_bar.json").write_text(json.dumps({"providers": [{"agents": [{"tmux_name": "a", "title": "Align this title"}]}]}))
     for width in (1600, 3200):
+        monitor = f"{round(width / 0.9)}x2000+0+0"
+        monkeypatch.setattr(module, "primary_geometry", lambda: monitor)
         canvas = MagicMock()
         canvas.winfo_width.return_value = width
         canvas.winfo_height.return_value = 1800
@@ -2016,7 +2017,7 @@ def test_afk_heading_shows_playing_spotify_track(monkeypatch, tmp_path):
     canvas.winfo_width.return_value = 1600
     canvas.winfo_height.return_value = 900
     monkeypatch.setattr(module, "tk", MagicMock(Tk=MagicMock(), Canvas=MagicMock(return_value=canvas)))
-    monkeypatch.setattr(module, "primary_geometry", lambda: "1920x1080+0+0")
+    monkeypatch.setattr(module, "primary_geometry", lambda: "1778x1000+0+0")
     monkeypatch.setattr(module, "idle_milliseconds", lambda: 400000)
     monkeypatch.setattr(module, "spotify_playback_title", lambda: "Example Song", raising=False)
     monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
@@ -2141,7 +2142,7 @@ def test_afk_shows_queued_resume_but_not_ordinary_idle(monkeypatch, tmp_path):
     canvas.winfo_width.return_value = 1600
     canvas.winfo_height.return_value = 900
     monkeypatch.setattr(module, "tk", MagicMock(Tk=MagicMock(return_value=window), Canvas=MagicMock(return_value=canvas)))
-    monkeypatch.setattr(module, "primary_geometry", lambda: "1920x1080+0+0")
+    monkeypatch.setattr(module, "primary_geometry", lambda: "1778x1000+0+0")
     monkeypatch.setattr(module, "idle_milliseconds", lambda: 400000)
     monkeypatch.setattr(module, "spotify_playback_title", lambda: None)
     monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
@@ -3765,7 +3766,7 @@ def test_manual_show_opens_without_idle_until_clicked_away(monkeypatch, tmp_path
     monkeypatch.setattr(module, "activity_socket", lambda: None)
     monkeypatch.setattr(module, "start_desktop_media_monitor", lambda: None)
     monkeypatch.setattr(module, "spotify_playback_title", lambda: None)
-    monkeypatch.setattr(module, "draw_dashboard", lambda c, s: [])
+    monkeypatch.setattr(module, "draw_dashboard", lambda *args: [])
     monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
     (tmp_path / "settings.json").write_text(json.dumps({"afk_timeout_seconds": 300}))
     (tmp_path / "agent_status_snapshot.json").write_text(json.dumps({"entries": [
@@ -3779,6 +3780,70 @@ def test_manual_show_opens_without_idle_until_clicked_away(monkeypatch, tmp_path
     assert not window.destroyed
     window.handlers["<FocusOut>"](SimpleNamespace())
     assert window.destroyed and "destroy" in window.events
+    print(None)
+
+
+@pytest.mark.parametrize("have_primary", [True, False])
+def test_manual_show_maps_a_readable_first_frame(monkeypatch, tmp_path, have_primary):
+    """Render a correctly sized first frame without waiting on idle-monitor setup.
+
+    Parameters: monkeypatch - isolated desktop patches; tmp_path - isolated tracker state; have_primary - whether X11 reports a primary monitor.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch} tmp_path={tmp_path} have_primary={have_primary}")
+    import tkinter as tk
+
+    if not os.environ.get("DISPLAY"):
+        pytest.skip("X11 display is unavailable")
+    module = _load_afk_module("acc_afk_first_frame")
+    monkeypatch.setattr(sys, "argv", [str(SCRIPT), "--show"])
+    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
+    (tmp_path / "agent_status_snapshot.json").write_text(json.dumps({"entries": [
+        {"tmux_name": "acc-one", "phase": "RUNNING", "kind": "codex", "title": "Readable agent"},
+    ]}))
+    monkeypatch.setattr(module, "primary_geometry", lambda: "1600x900+0+0" if have_primary else None)
+    monkeypatch.setattr(module, "spotify_playback_title", lambda: None)
+    desktop_calls = []
+    monkeypatch.setattr(module, "activity_socket", lambda: desktop_calls.append("activity"))
+    monkeypatch.setattr(module, "start_desktop_media_monitor", lambda: desktop_calls.append("media"))
+    monkeypatch.setattr(module, "idle_milliseconds", lambda: desktop_calls.append("idle"))
+    monkeypatch.setattr(module, "read_afk_timeout", lambda path: desktop_calls.append("timeout"))
+    first_frames = []
+    deiconify = tk.Tk.deiconify
+
+    def record_first_frame(window):
+        """Record the drawn header and a card at the first map request.
+
+        Parameters: window - real Tk root about to be mapped.
+        Returns: None.
+        """
+        print(f"window={window}")
+        canvas, = window.winfo_children()
+        width = 1600 if have_primary else window.winfo_screenwidth()
+        height = 900 if have_primary else window.winfo_screenheight()
+        expected_size = (round(width * 0.9), round(height * 0.9))
+        accent = next(
+            item for item in canvas.find_all()
+            if canvas.type(item) == "rectangle" and canvas.itemcget(item, "fill") == "#5ee5af"
+            and canvas.coords(item)[:2] == [0, 0]
+        )
+        top_line = canvas.coords(accent)
+        title_sizes = [size for text, size, _, _ in canvas._afk_text_cache if text == "Readable agent"]
+        deiconify(window)
+        window.update_idletasks()
+        actual_size = (canvas.winfo_width(), canvas.winfo_height())
+        first_frames.append((top_line, title_sizes, actual_size, expected_size))
+        print(None)
+
+    monkeypatch.setattr(tk.Tk, "deiconify", record_first_frame)
+    monkeypatch.setattr(tk.Tk, "mainloop", lambda window: window.destroy())
+    module.main()
+    (top_line, title_sizes, actual_size, expected_size), = first_frames
+    assert top_line == [0, 0, expected_size[0], 7]
+    assert title_sizes and min(title_sizes) >= 16
+    assert actual_size == expected_size
+    assert desktop_calls == []
     print(None)
 
 
@@ -3801,7 +3866,7 @@ def test_manual_card_click_focuses_agent_like_taskbar(monkeypatch, tmp_path):
     monkeypatch.setattr(module, "activity_socket", lambda: None)
     monkeypatch.setattr(module, "start_desktop_media_monitor", lambda: None)
     monkeypatch.setattr(module, "spotify_playback_title", lambda: None)
-    monkeypatch.setattr(module, "draw_dashboard", lambda c, s: setattr(c, "_afk_card_regions", regions) or regions)
+    monkeypatch.setattr(module, "draw_dashboard", lambda c, *_: setattr(c, "_afk_card_regions", regions) or regions)
     spawned = []
     monkeypatch.setattr(module.subprocess, "Popen", lambda argv, **kwargs: spawned.append(argv))
     monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
@@ -3838,7 +3903,7 @@ def test_watch_mode_still_hides_on_activity_and_keeps_cards_clickable(monkeypatc
     monkeypatch.setattr(module, "activity_socket", lambda: None)
     monkeypatch.setattr(module, "start_desktop_media_monitor", lambda: None)
     monkeypatch.setattr(module, "spotify_playback_title", lambda: None)
-    monkeypatch.setattr(module, "draw_dashboard", lambda c, s: setattr(c, "_afk_card_regions", regions) or regions)
+    monkeypatch.setattr(module, "draw_dashboard", lambda c, *_: setattr(c, "_afk_card_regions", regions) or regions)
     spawned = []
     monkeypatch.setattr(module.subprocess, "Popen", lambda argv, **kwargs: spawned.append(argv))
     monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
@@ -3899,7 +3964,7 @@ def test_afk_display_standby(
     monkeypatch.setattr(module, "activity_socket", lambda: None)
     monkeypatch.setattr(module, "start_desktop_media_monitor", lambda: None)
     monkeypatch.setattr(module, "spotify_playback_title", lambda: None)
-    monkeypatch.setattr(module, "draw_dashboard", lambda c, s: [])
+    monkeypatch.setattr(module, "draw_dashboard", lambda *args: [])
     monkeypatch.setattr(window, "after", lambda delay, callback: ticks.append(callback))
     (tmp_path / "settings.json").write_text(json.dumps({"afk_timeout_seconds": 10}))
     entries = [{"tmux_name": "acc-one", "phase": "RUNNING", "kind": "codex"}] if running else []
@@ -3961,7 +4026,7 @@ def test_vibe_session_models_resolve_for_afk_cards(tmp_path):
         "3": {"tmux_name": "three", "kind": "vibe", "runtime_session_id": "vibe-9",
               "launch_command": ["vibe-acc", "--yolo", "prompt"], "launch_env": {"VIBE_HOME": str(home)}},
     }}))
-    models = module.read_session_models(path)
+    models, _ = module.read_session_metadata(path, {"one", "two", "three"})
     assert models == {"one": "gpt-6.1-terra", "two": "zai-glm-5-3-flash", "three": "mistral-large-4-0"}, models
     assert module.display_model("vibe", models["two"]) == "GLM-5.3 Flash"
     assert module.display_model("vibe", models["three"]) == "Mistral Large 4"
