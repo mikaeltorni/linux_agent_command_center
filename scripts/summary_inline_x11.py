@@ -7,7 +7,7 @@ from summary_rename import SummaryEditor, session_for_outline, rename_summary
 
 SHIFT_MASK = 1
 CONTROL_MASK = 4
-MOD1_MASK = 8  # X11 Mod1, normally Alt: Alt+left-click syncs the failover target
+MOD1_MASK = 8  # X11 Mod1, normally Alt; Alt+left-click cycles only the clicked console
 LOCK_MASKS = (0, 2, 16, 18)  # CapsLock and NumLock combinations
 
 
@@ -170,9 +170,9 @@ class InlineSummaryController:
                     if clicked is not None:
                         if event.button.button == 3:
                             handler = clicked.banner.record_right_click
-                        elif event.button.state & MOD1_MASK:
-                            handler = clicked.banner.record_alt_click
                         else:
+                            # Plain and Alt+left-click both cycle only this
+                            # console; Alt+click-all lives on the taskbar.
                             handler = clicked.banner.record_click
                     if handler is not None and handler() and on_banner_update is not None:
                         on_banner_update(clicked)

@@ -1080,12 +1080,14 @@ def test_scheduled_handoff_captures_the_existing_tmux_context(state, monkeypatch
     print(None)
 
 
-def test_alt_click_group_syncs_only_same_state_sessions(state, monkeypatch):
-    """Alt-click cycles the clicked session and syncs every same-state follower.
 
-    Two CX1 consoles, one CX2 console and one Vibe console are registered;
-    alt-clicking one CX1 badge moves both CX1 rows to the same next target
-    while the CX2 and Vibe rows keep no target at all.
+
+def test_alt_click_cycles_only_the_clicked_console(state, monkeypatch):
+    """Alt+click is the plain click: only the clicked console's target changes.
+
+    Two CX1 consoles and one CX2 console are registered; cycling cx-a moves
+    only cx-a while the same-instance sibling cx-b keeps no target, and a
+    stale badge is rejected without changes.
 
     Parameters: state - isolated state root fixture; monkeypatch - account discovery.
     Returns: None.
@@ -1097,109 +1099,46 @@ def test_alt_click_group_syncs_only_same_state_sessions(state, monkeypatch):
     first = _codex_row(state, instance="1", note_id="cx-a", tmux_name="acc-a")
     second = _codex_row(state, instance="1", note_id="cx-b", tmux_name="acc-b")
     other = _codex_row(state, instance="2", note_id="cx-c", tmux_name="acc-c")
-    vibe = sessions.record_session(
-        kind="vibe", project_path=str(state), project_name="test", summary="Vibe",
-        tmux_name="acc-vibe", root=state,
-    )
 
-    result = codex_failover.cycle_outline_failover_group("cx-a", "CX1")
-    assert result == (2, ["cx-a", "cx-b"]), result
-    for row in (first, second):
-        stored = sessions.get_session(row["id"], root=state)
-        assert stored["codex_failover_target"] == 2
-    for row in (other, vibe):
+    assert codex_failover.cycle_outline_failover("cx-a", "CX1") == 2
+    stored = sessions.get_session(first["id"], root=state)
+    assert stored["codex_failover_target"] == 2
+    for row in (second, other):
         stored = sessions.get_session(row["id"], root=state)
         assert "codex_failover_target" not in stored
         assert "cli_failover_target" not in stored
 
-    # The next alt-click advances the whole same-state group together.
-    result = codex_failover.cycle_outline_failover_group("cx-b", "CX1")
-    assert result == ("VB1", ["cx-b", "cx-a"]), result
-    for row in (first, second):
-        stored = sessions.get_session(row["id"], root=state)
-        assert stored["cli_failover_target"] == "VB1"
-    stored = sessions.get_session(other["id"], root=state)
+    # The next click advances from cx-a's own stored target; the sibling is
+    # still untouched.
+    assert codex_failover.cycle_outline_failover("cx-a", "CX1") == "VB1"
+    stored = sessions.get_session(first["id"], root=state)
+    assert stored["cli_failover_target"] == "VB1"
+    stored = sessions.get_session(second["id"], root=state)
     assert "cli_failover_target" not in stored and "codex_failover_target" not in stored
 
     # A stale badge (displayed tag != live tag) is rejected and changes nothing.
-    assert codex_failover.cycle_outline_failover_group("cx-a", "CX2") is None
+    assert codex_failover.cycle_outline_failover("cx-a", "CX2") is None
     stored = sessions.get_session(first["id"], root=state)
     assert stored["cli_failover_target"] == "VB1"
     print(None)
 
 
-def test_alt_click_group_rejects_without_alternatives(state, monkeypatch):
-    """A group alt-click with no other verified login is rejected like a plain click.
+def test_banner_has_no_group_alt_click_handler(state, monkeypatch):
+    """The banner exposes only the single-console click and the right-click toggle.
 
     Parameters: state - isolated state root fixture; monkeypatch - account discovery.
     Returns: None.
     """
     print(f"state={state} monkeypatch={monkeypatch}")
-    monkeypatch.setattr(codex_failover, "available_cli_instances", lambda status=None: {
-        "CX1": ("codex", 1),
-    })
-    row = _codex_row(state, instance="1", note_id="cx-a", tmux_name="acc-a")
-    assert codex_failover.cycle_outline_failover_group("cx-a", "CX1") is None
-    stored = sessions.get_session(row["id"], root=state)
-    assert "codex_failover_target" not in stored and "cli_failover_target" not in stored
-    # An unknown outline id is rejected as well.
-    assert codex_failover.cycle_outline_failover_group("missing", "CX1") is None
-    print(None)
-
-
-def test_alt_click_group_skips_transferred_sources(state, monkeypatch):
-    """Transferred-source rows never follow a group alt-click.
-
-    Parameters: state - isolated state root fixture; monkeypatch - account discovery.
-    Returns: None.
-    """
-    print(f"state={state} monkeypatch={monkeypatch}")
-    monkeypatch.setattr(codex_failover, "available_cli_instances", lambda status=None: {
-        "CX1": ("codex", 1), "CX2": ("codex", 2),
-    })
-    from tracker_sessions import TRANSFERRED_SOURCE_SESSION_TAG
-
-    first = _codex_row(state, instance="1", note_id="cx-a", tmux_name="acc-a")
-    stale = _codex_row(state, instance="1", note_id="cx-old", tmux_name="acc-old")
-    with sessions.locked_registry(state) as data:
-        data["sessions"][stale["id"]]["session_tags"] = [TRANSFERRED_SOURCE_SESSION_TAG]
-
-    result = codex_failover.cycle_outline_failover_group("cx-a", "CX1")
-    assert result == (2, ["cx-a"]), result
-    stored = sessions.get_session(stale["id"], root=state)
-    assert "codex_failover_target" not in stored and "cli_failover_target" not in stored
-    stored = sessions.get_session(first["id"], root=state)
-    assert stored["codex_failover_target"] == 2
-    print(None)
-
-
-def test_banner_record_alt_click_syncs_group_and_repaints(state, monkeypatch):
-    """Alt-click on the banner persists the group target and repaints the badge.
-
-    Parameters: state - isolated state root fixture; monkeypatch - account discovery.
-    Returns: None.
-    """
-    print(f"state={state} monkeypatch={monkeypatch}")
-    monkeypatch.setattr(codex_failover, "available_cli_instances", lambda status=None: {
-        "CX1": ("codex", 1), "CX2": ("codex", 2), "CX3": ("codex", 3),
-    })
-    row = _codex_row(state, instance="1", note_id="n1")
-    _codex_row(state, instance="1", note_id="n2", tmux_name="acc-b")
     banner = TerminalBannerHost(MagicMock(), "n1")
-    banner.update_spec(BannerSpec("CX1", 0, (192, 132, 252)))
-    banner.set_clickable(True)
-    assert banner.record_alt_click() is True
-    assert banner.spec.prefix == "CX1→2"
-    stored = sessions.get_session(row["id"], root=state)
-    assert stored["codex_failover_target"] == 2
-    # A stale or non-clickable banner records nothing.
-    banner.set_clickable(False)
-    assert banner.record_alt_click() is False
+    assert not hasattr(banner, "record_alt_click")
+    assert callable(banner.record_click)
+    assert callable(banner.record_right_click)
     print(None)
 
 
-def test_summary_controller_routes_alt_clicks_to_record_alt_click(monkeypatch):
-    """Alt+left-click on a clickable CX banner records a group sync, not a plain click.
+def test_summary_controller_routes_alt_clicks_to_record_click(monkeypatch):
+    """Alt+left-click on a clickable CX banner records the same plain click.
 
     Parameters: monkeypatch - fixture.
     Returns: None.
@@ -1221,9 +1160,8 @@ def test_summary_controller_routes_alt_clicks_to_record_alt_click(monkeypatch):
     banner = SimpleNamespace(
         win=7,
         clickable=True,
-        record_click=MagicMock(),
+        record_click=MagicMock(return_value=True),
         record_right_click=MagicMock(),
-        record_alt_click=MagicMock(return_value=True),
     )
     workflow = SimpleNamespace(win=0, toggle_workflow_details=MagicMock())
     host = SimpleNamespace(
@@ -1232,17 +1170,15 @@ def test_summary_controller_routes_alt_clicks_to_record_alt_click(monkeypatch):
 
     controller.poll({"acc-a": host}, on_banner_update=MagicMock())
 
-    banner.record_alt_click.assert_called_once_with()
-    banner.record_click.assert_not_called()
+    banner.record_click.assert_called_once_with()
     banner.record_right_click.assert_not_called()
     workflow.toggle_workflow_details.assert_not_called()
 
-    # Without the Alt modifier the plain left-click path still applies.
-    banner.record_alt_click.reset_mock()
+    # Without the Alt modifier the plain left-click path is unchanged.
+    banner.record_click.reset_mock()
     source.button.state = 0
     lib.XPending.side_effect = [1, 0]
-    banner.record_click.return_value = True
     controller.poll({"acc-a": host}, on_banner_update=MagicMock())
     banner.record_click.assert_called_once_with()
-    banner.record_alt_click.assert_not_called()
+    banner.record_right_click.assert_not_called()
     print(None)

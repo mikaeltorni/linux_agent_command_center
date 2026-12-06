@@ -2,8 +2,9 @@
 """Schedule console failover against the taskbar poller's verified CLI logins.
 
 The top-left identity badge advances the session's saved destination on a
-left-click, advances it on every console with the same live CLI state on an
-Alt+left-click, and toggles recurring failover on a right-click. On quota exhaustion,
+left-click — plain or Alt-modified, always only the clicked console, since
+Alt-group syncing moved to the taskbar's Alt+click-all — and toggles recurring
+failover on a right-click. On quota exhaustion,
 CX-to-CX transfers retain the exact native conversation and pane via account
 retargeting. Provider changes use the regular ACC transfer command, which
 captures the source transcript and starts a provider-branded receiver in the
@@ -539,71 +540,6 @@ def toggle_outline_failover_forever(
     """
     print(f"outline_id={outline_id} displayed_instance={displayed_instance}")
     result = _update_outline_failover(outline_id, displayed_instance, toggle_forever=True)
-    print(result)
-    return result
-
-
-def _update_outline_failover_group(
-    outline_id: str, displayed_instance: int | str,
-) -> tuple[int | str, list[str]] | None:
-    """Cycle the clicked console's destination and sync every same-state console.
-
-    The clicked row's next target is computed exactly like a plain click, then
-    stored on every live console whose current CLI tag equals the clicked
-    badge, so all instances in the same state follow together. Consoles in a
-    different state keep their own schedule.
-
-    Parameters: outline_id - console identity; displayed_instance - current badge
-        or legacy Codex id.
-    Returns: the persisted target and the outline ids synced to it (clicked row
-        first), or None for a stale or ineligible click.
-    """
-    print(f"outline_id={outline_id} displayed_instance={displayed_instance}")
-    from tracker_sessions import TRANSFERRED_SOURCE_SESSION_TAG, locked_registry
-
-    displayed = target_cli_tag(displayed_instance)
-    choices = [tag for tag in available_cli_instances() if tag != displayed]
-    with locked_registry(state_root()) as data:
-        row = _row_for_outline_id(data, outline_id)
-        if row is None or not displayed or current_cli_tag(row) != displayed:
-            print(None)
-            return None
-        previous = target_cli_tag(session_failover_target(row))
-        if not choices and not previous:
-            print(None)
-            return None
-        tag = _next_choice(previous, choices) or ""
-        target = _store_cli_target(row, displayed, tag)
-        synced = [outline_id_for_row(row)]
-        for other in data["sessions"].values():
-            if not isinstance(other, dict) or other is row:
-                continue
-            if (not other.get("tmux_name")
-                    or TRANSFERRED_SOURCE_SESSION_TAG in (other.get("session_tags") or ())):
-                continue
-            if current_cli_tag(other) != displayed:
-                continue
-            _store_cli_target(other, displayed, tag)
-            follower = outline_id_for_row(other)
-            if follower:
-                synced.append(follower)
-        result = (target, synced)
-    print(result)
-    return result
-
-
-def cycle_outline_failover_group(
-    outline_id: str, displayed_instance: int | str,
-) -> tuple[int | str, list[str]] | None:
-    """Cycle the failover destination for the clicked badge and all same-state consoles.
-
-    Parameters: outline_id - console identity; displayed_instance - current badge
-        or legacy Codex id.
-    Returns: the new target and the synced outline ids, zero for off, or None
-        for a rejected click.
-    """
-    print(f"outline_id={outline_id} displayed_instance={displayed_instance}")
-    result = _update_outline_failover_group(outline_id, displayed_instance)
     print(result)
     return result
 

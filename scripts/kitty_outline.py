@@ -611,9 +611,9 @@ def build_frame_clickable_line(note_id: str, enabled: bool) -> str:
 
     Args:
         note_id: Stable outline id the banner belongs to.
-        enabled: True to make the banner record clicks: left-click cycles the
-            failover target, Alt+left-click cycles it on every same-state
-            console, right-click toggles forever-cycling mode.
+        enabled: True to make the banner record clicks: left-click (plain or
+            Alt) cycles only that console's failover target, right-click
+            toggles forever-cycling mode.
 
     Returns:
         A single protocol line without a trailing newline.
@@ -1990,7 +1990,8 @@ class OutlineFrameController:
 
         Args:
             note_id: Stable outline id.
-            enabled: True to grab and record left-clicks (plain and Alt) on the banner.
+            enabled: True to grab and record left-clicks (plain or Alt, both
+            single-console) on the banner.
 
         Returns:
             True when a line was written or the state was already current.
