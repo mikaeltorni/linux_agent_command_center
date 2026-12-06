@@ -1110,3 +1110,38 @@ def test_dock_payload_uses_dotted_model_version(model):
     codex = next(provider for provider in payload["providers"] if provider["kind"] == "codex")
     assert codex["agents"][0]["model"] == "GPT-6.2 Sol"
     print(None)
+
+
+def test_vibe_agent_rows_publish_the_session_model(tmp_path):
+    """Vibe instances publish their model like codex instances do.
+
+    Parameters: tmp_path - isolated Vibe home fixture.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path}")
+    home = tmp_path / "vibe"
+    root = home / "logs" / "session" / "unified" / "vibe-1"
+    root.mkdir(parents=True)
+    (root / "meta.json").write_text(
+        json.dumps({"session_id": "vibe-1", "config": {"active_model": "mistral-large-4-0"}}),
+        encoding="utf-8",
+    )
+    rows = [
+        {"key": "9", "kind": "vibe", "phase": "RUNNING", "tmux_name": "acc-vibe-1", "active_turn": True},
+        {"key": "10", "kind": "vibe", "phase": "DONE", "tmux_name": "acc-vibe-2"},
+    ]
+    registry = [
+        {"id": "v1", "tmux_name": "acc-vibe-1", "kind": "vibe", "project_name": "agent_command_center",
+         "project_path": "/tmp/does-not-exist", "runtime_session_id": "vibe-1",
+         "launch_env": {"VIBE_HOME": str(home)}},
+        {"id": "v2", "tmux_name": "acc-vibe-2", "kind": "vibe", "project_name": "notes",
+         "project_path": "/tmp/does-not-exist",
+         "launch_env": {"VIBE_ACTIVE_MODEL": "zai-glm-5-3-flash"}},
+    ]
+    payload = build_model_status_payload(rows, registry, now=NOW)
+    vibe_provider = next(p for p in payload["providers"] if p["kind"] == "vibe")
+    models = {agent["tmux_name"]: agent["model"] for agent in vibe_provider["agents"]}
+    assert models["acc-vibe-1"] == "Mistral Large 4"
+    assert models["acc-vibe-2"] == "GLM-5.3 Flash"
+    print(models)
+    print(None)

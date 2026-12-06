@@ -850,3 +850,72 @@ def test_vibe_goal_for_session_uses_latest_transcript_prompt(tmp_path):
     entry = {"kind": "vibe", "runtime_session_id": "vibe-goal", "launch_env": {"VIBE_HOME": str(home)}}
     assert session_prompt_history.vibe_goal_for_session(entry) == "ship the fix"
     print(None)
+
+
+def test_vibe_session_model_prefers_explicit_launch_env(tmp_path):
+    """An explicit Vibe model selection wins over transcript and config sources.
+
+    Parameters: tmp_path - isolated Vibe home fixture.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path}")
+    entry = {
+        "kind": "vibe",
+        "runtime_session_id": "vibe-env",
+        "launch_env": {"VIBE_HOME": str(tmp_path), "VIBE_ACTIVE_MODEL": "zai-glm-5-3-flash"},
+    }
+    assert session_prompt_history.vibe_session_model(entry) == "zai-glm-5-3-flash"
+    print(None)
+
+
+def test_vibe_session_model_falls_back_to_meta_and_journal_and_config(tmp_path):
+    """Transcript meta.json, journal agent config, then config.toml resolve the model.
+
+    Parameters: tmp_path - isolated Vibe home fixture.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path}")
+    home = tmp_path / "vibe"
+    root = home / "logs" / "session" / "unified" / "vibe-meta"
+    root.mkdir(parents=True)
+    (root / "meta.json").write_text(json.dumps({"session_id": "vibe-meta", "config": {"active_model": "mistral-large-4-0"}}), encoding="utf-8")
+    entry = {"kind": "vibe", "runtime_session_id": "vibe-meta", "launch_env": {"VIBE_HOME": str(home)}}
+    assert session_prompt_history.vibe_session_model(entry) == "mistral-large-4-0"
+
+    root_j = home / "logs" / "session" / "unified" / "vibe-journal"
+    (root_j / "journal").mkdir(parents=True)
+    _write(root_j / "journal" / "0000000000000001.jsonl", [
+        {"type": "projection_delta", "payload": {"session_api": {"agent_config": {"completion": {"model": "zai-glm-5-3"}}}}},
+    ])
+    entry_j = {"kind": "vibe", "runtime_session_id": "vibe-journal", "launch_env": {"VIBE_HOME": str(home)}}
+    assert session_prompt_history.vibe_session_model(entry_j) == "zai-glm-5-3"
+
+    (home / "config.toml").write_text('active_model = "mistral-large-4-0"\n', encoding="utf-8")
+    entry_c = {"kind": "vibe", "runtime_session_id": "vibe-none", "launch_env": {"VIBE_HOME": str(home)}}
+    assert session_prompt_history.vibe_session_model(entry_c) == "mistral-large-4-0"
+
+    empty_home = tmp_path / "empty"
+    empty_home.mkdir()
+    entry_e = {"kind": "vibe", "runtime_session_id": "vibe-none", "launch_env": {"VIBE_HOME": str(empty_home)}}
+    assert session_prompt_history.vibe_session_model(entry_e) == ""
+    print(None)
+
+
+def test_vibe_session_model_uses_observed_model_and_saved_transcript(tmp_path):
+    """A recorded observed model and a saved transcript path also resolve the model.
+
+    Parameters: tmp_path - isolated Vibe home fixture.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path}")
+    entry = {"kind": "vibe", "runtime_session_id": "vibe-obs", "observed_model": "glm-5-3",
+             "launch_env": {"VIBE_HOME": str(tmp_path)}}
+    assert session_prompt_history.vibe_session_model(entry) == "glm-5-3"
+
+    saved = tmp_path / "elsewhere" / "vibe-saved"
+    saved.mkdir(parents=True)
+    (saved / "meta.json").write_text(json.dumps({"config": {"model_name": "zai-glm-5-3-flash"}}), encoding="utf-8")
+    entry_s = {"kind": "vibe", "runtime_session_id": "vibe-saved", "vibe_transcript_path": str(saved),
+               "launch_env": {"VIBE_HOME": str(tmp_path / "missing")}}
+    assert session_prompt_history.vibe_session_model(entry_s) == "zai-glm-5-3-flash"
+    print(None)
