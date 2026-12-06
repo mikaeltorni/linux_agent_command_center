@@ -88,7 +88,11 @@ preview, and the Shell-owned F2/F3 shortcuts. The Super preview reads
 `prompt-history --session-id ID --json`, the same source as console history.
 Keep the first and latest prompts complete and in chronological order, with
 the intervening count when applicable. Retain the tile anchor, wheel scrolling,
-and cleanup on Super release or hover exit.
+and cleanup on Super release or hover exit. Keep provider provenance and
+launch-context filtering in `scripts/session_prompt_history.py` so console
+history and Super-hover share the same user turns. Use native turn indexes
+for Vibe history, and verify any new launcher annotation or harness against
+the public history JSON before it reaches either view.
 
 When modifying a console hotkey, keep the same action available for the
 hovered registered tile, including while Super is held. Phrase Automation's
