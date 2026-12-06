@@ -3144,10 +3144,10 @@ bash install.sh --uninstall codex_wrapper
 ### AFK agent status display (prototype)
 
 The `afk_indicator` installer component puts X11 monitors in standby after the
-configured AFK delay. Keyboard or pointer activity wakes the monitors. On GNOME
-X11, ACC briefly checks the display layout after wake. If the same monitors are
-connected and the primary is still inactive, ACC temporarily restores the
-pre-standby layout, including the refresh rates and screen positions.
+configured monitor standby delay. Keyboard or pointer activity wakes the
+monitors. On GNOME X11, ACC briefly checks the display layout after wake. If the
+same monitors are connected and the primary is still inactive, ACC temporarily
+restores the pre-standby layout, including refresh rates and screen positions.
 ACC also provides a dashboard with published agent statuses as color-coded cards.
 Each card has a workspace badge in its top-right corner, such as `W4` or `W5`,
 using the bottom taskbar's colors. Unassigned sessions show a gray `W?` and
@@ -3157,8 +3157,9 @@ workspaces. Sessions that need a reply flash in an **Awaiting answers** group
 above the running sessions, with vertical space between the groups. Sessions
 with a future auto-continue deadline sit below running sessions. Their cards
 show an amber countdown such as `-4:12` in the elapsed-time position. The
-dashboard opens after the AFK delay when display power control is unavailable
-and an agent is running, awaiting an answer, or scheduled to resume.
+dashboard opens after **10 seconds of desktop idle** when an agent is running,
+awaiting an answer, or scheduled to resume. Monitor standby has its own delay.
+The dashboard stays hidden while ACC has the monitors in standby.
 Vibe sessions with a live activity spinner stay visible during quiet generation
 and long tool calls. Cards wrap into wider rows when space permits. Crowded
 displays cycle cards above the pinned activity grid.
@@ -3323,16 +3324,15 @@ from 36 hours onward (`1d13h`).
 This applies to reset countdowns and projected offsets before or after reset.
 
 The component is selected by default. The service runs
-`acc-afk-indicator --watch` for standby and the dashboard fallback.
+`acc-afk-indicator --watch` for the automatic dashboard and monitor standby.
 Running `acc-afk-indicator` with no arguments prints the current status
-snapshot to the terminal. The installer and ACC timeout commands manage the
-display.
+snapshot to the terminal. ACC timeout commands manage monitor standby.
 
 ```bash
 bash install.sh --select afk_indicator
 bash install.sh --uninstall afk_indicator
-at                    # show the delay in seconds
-at 10                 # put X11 displays in standby after ten seconds idle
+at                    # show the monitor standby delay in seconds
+at 10800              # put X11 displays in standby after three hours idle
 acc at --clear        # restore the 300-second default
 acc help at           # describe the short command
 acc afk-time          # long form: show the delay in seconds
@@ -3350,6 +3350,19 @@ as reported by `pactl`. An unset override or unavailable audio output uses
 the base delay. If the desktop also has an idle-blanking timer, set that timer
 later than the corresponding ACC delay so ACC can save the layout before
 putting the displays in standby.
+
+To change the automatic dashboard delay, use
+`systemctl --user edit acc-afk-indicator.service` to set the service environment.
+`ACC_AFK_SCREENSAVER_SECONDS` accepts a positive whole number of seconds and
+defaults to 10.
+
+```ini
+[Service]
+Environment=ACC_AFK_SCREENSAVER_SECONDS=20
+```
+
+Apply the dashboard override with
+`systemctl --user restart acc-afk-indicator.service`.
 
 The same component installs a custom hotkey for on-demand agent status.
 The `acc-afk-status` command runs `acc-afk-indicator --show`, which opens
@@ -3377,8 +3390,8 @@ setting shortcuts include `sp` (speech speed), `vol` (speech volume), `sil`
 (announcement mute), and `gd` (automatic goal prefix). Each also works as an
 `acc` subcommand and has detailed help with `acc help <name>`.
 
-The setting is persistent and changes apply to the running indicator on its next
-poll. The display depends on ACC's tracker publishing its agent snapshot and
-model-status document. The quota projections use two recent readings from
-the same account and reset window. They expire when the poller's activity or
-usage evidence expires.
+Standby settings are persistent and changes apply to the running indicator on
+its next poll. The dashboard depends on ACC's tracker publishing its agent
+snapshot and model-status document. The quota projections use two recent
+readings from the same account and reset window. They expire when the poller's
+activity or usage evidence expires.
