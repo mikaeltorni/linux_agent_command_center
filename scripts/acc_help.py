@@ -204,13 +204,13 @@ MANAGEMENT_COMMANDS: dict[str, str] = {
         "pick a receiving agent, CX account, model, reasoning effort, and optional context"
     ),
     "transfer-window": (
-        "choose an available cross-harness destination in a desktop menu with colored remaining limits; Enter opens its console, Esc cancels"
+        "choose an available cross-harness destination in a desktop menu with colored remaining limits; Enter opens its console, Esc cancels; select with --title TITLE or --session-id ID"
     ),
     "transfer-stopped": (
         "pick one CX account and transfer all live STOPPED Codex windows pinned to secondary accounts"
     ),
     "copy-window": (
-        "copy the handoff prompt for the ACC session behind a focused Kitty title"
+        "copy the handoff prompt for an ACC session selected by --title TITLE or --session-id ID"
     ),
     "queue": "inspect the Local/Qwen launch queue (list, cancel, retry, clear-done)",
     "sg": "search tracked repos for a supergoal target",
@@ -282,7 +282,8 @@ MANAGEMENT_EXAMPLES: dict[str, tuple[str, ...]] = {
         "The tracker checks published Codex status every two seconds.",
     ),
     "sessions": ("acc sessions attach SESSION_ID", 'acc sessions rename SESSION_ID "New summary"'),
-    "transfer-window": ('acc transfer-window --title "AI - Project - Current task"',),
+    "transfer-window": ('acc transfer-window --title "AI - Project - Current task"', "acc transfer-window --session-id ID"),
+    "copy-window": ("acc copy-window --session-id ID",),
     "dws": (
         "acc dws                         show the effective default (initially 6)",
         "acc dws 6                       save the default for unassigned projects",
