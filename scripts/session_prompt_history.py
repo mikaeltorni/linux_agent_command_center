@@ -182,9 +182,11 @@ IMAGE_CONTEXT_HEADER = (
 
 # Vibe persists the pre-agent hook result as a separate user text block.
 _WORKFLOW_SUFFIX = re.compile(
-    r"(?:^|\n+)Write the workflow tables now at your assigned path `/[^`\n]+\.md`\. "
+    r"(?:^|\n+)(?:Use the assigned workflow path|Write the workflow tables now at your assigned path)"
+    r" `/[^`\n]+\.md`\. "
     r"Start the selected workflow on the first task turn\. Selection is the invocation\. "
-    r"[^\n]*`ACC_WORKFLOW_FILE` at startup\.[^\n]*resume its first unfinished action\.$"
+    r"[^\n]*`ACC_WORKFLOW_FILE` at startup\.[^\n]*resume its first unfinished action\."
+    r"(?: During the turn, [^\n]*)?$"
 )
 _IMAGE_PATH_ENTRY = re.compile(r"""- (?:@(?:'[^'\n]+'|/\S+)|"(?:[^"\\]|\\.)+")""")
 

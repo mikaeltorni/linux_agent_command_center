@@ -1739,13 +1739,12 @@ def save_instruction_snapshot(
                 startup_key,
                 "Start the selected workflow on the first task turn. "
                 "Selection is the invocation. Read the launch directory and the assigned "
-                "`ACC_WORKFLOW_FILE` at startup. For a new task, read project guidance, "
-                "establish the selected editing worktree when needed, then write and read back the plan "
-                "before detailed investigation, testing, or edits. For a continuation, read "
-                "the same plan and resume its first unfinished action. During the turn, "
+                "`ACC_WORKFLOW_FILE` at startup. Follow the selected workflow's startup order. "
+                "During the turn, "
                 "when ACC reports an overdue workflow checkpoint, update and read back your "
                 "assigned plan before continuing. Record observed evidence for the action it "
-                "verifies. Leave unverified steps pending, even if later work has started.",
+                "verifies. Leave unverified steps pending, even if later work has started. "
+                "For a continuation, read the same plan and resume its first unfinished action.",
             ))
     changed = []
     for path in harness.instruction_paths(home):

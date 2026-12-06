@@ -338,7 +338,7 @@ def workflow_startup_context(payload: dict) -> str:
     _, _, block = instructions.partition(f"<!-- {marker}:start -->")
     body, end, _ = block.partition(f"<!-- {marker}:end -->")
     startup = body.partition("\n\n")[2].strip()
-    result = f"Write the workflow tables now at your assigned path `{plan}`. {startup}" if end and startup else ""
+    result = f"Use the assigned workflow path `{plan}`. {startup}" if end and startup else ""
     print(result, file=sys.stderr)
     return result
 

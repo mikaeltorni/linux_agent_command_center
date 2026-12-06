@@ -4,11 +4,10 @@
 
 Check the selected policies in the injected global instructions at task startup.
 When `v2:workflow` is selected there, it is already invoked, even when the user
-does not type `$workflow`. Apply its startup order: read project guidance,
-establish the editing worktree with only the scope discovery needed to choose
-it, then write and read back the workflow plan before detailed investigation,
-regression-test authoring, or implementation. A commentary plan or a Feature
-ledger alone does not satisfy this requirement.
+does not type `$workflow`. Follow the selected policy's startup order.
+Investigate the request and relevant project guidance, then save and read back
+the evidence-based workflow plan. Establish an editing worktree after planning
+when the task calls for codebase edits and the selected worktree policy applies.
 
 ACC launches provide an absolute `ACC_WORKFLOW_FILE` in the tracker state
 directory outside the launch repository. Retain that exact path before entering
@@ -27,8 +26,8 @@ at that assigned path. Never create fabricated completed rows or a launcher
 plan to conceal a missing agent plan.
 
 When an idle prompt starts a new turn, ACC archives the previous plan and
-opens a fresh file at the same assigned path. Write and read back the new
-workflow tables before investigation, checks or edits, including for questions.
+opens a fresh file at the same assigned path. Investigate first, then write and
+read back the new workflow tables before implementation checks or edits.
 For an explicit request to resume, bring relevant evidence and checkout
 details from the archive into the new plan. Automatic continuations use the
 current file. Verify the checkout again when a follow-up changes the task.
