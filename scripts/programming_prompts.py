@@ -1744,8 +1744,8 @@ def save_instruction_snapshot(
                 "before detailed investigation, testing, or edits. For a continuation, read "
                 "the same plan and resume its first unfinished action. During the turn, "
                 "when ACC reports an overdue workflow checkpoint, update and read back your "
-                "assigned plan with observed evidence before continuing. Use the assigned path "
-                "from startup and verify the evidence yourself.",
+                "assigned plan before continuing. Record observed evidence for the action it "
+                "verifies. Leave unverified steps pending, even if later work has started.",
             ))
     changed = []
     for path in harness.instruction_paths(home):
