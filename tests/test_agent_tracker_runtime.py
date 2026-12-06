@@ -2032,40 +2032,49 @@ def test_ca_passes_reasoning_separately_from_prompt(monkeypatch):
     }
 
 
-def test_ca_sets_terminal_title_from_prompt_summary(monkeypatch):
-    """Codex launches title the terminal with the summarized feature label.
+@pytest.mark.parametrize("harness, handler", [("ca", "launch_agent"), ("qa", "queue_qwen_turn")])
+def test_launch_sets_terminal_title_from_deferred_summary(monkeypatch, harness, handler):
+    """Show the neutral title immediately and publish the cached label later.
 
-    The label is summarized from the raw prompt and
-    cached for the project so the finish announcement speaks the same feature;
-    the title still carries the project context appended after " · ".
+    Parameters: monkeypatch - mock summary, process and terminal operations;
+        harness - public launcher; handler - mocked native dispatch.
+    Returns: None.
     """
+    print(f"monkeypatch={monkeypatch} harness={harness} handler={handler}", file=sys.stderr)
     tracker = load_tracker_module()
     titled = []
-    stored = []
-
+    workers = []
+    summarized = []
     monkeypatch.setattr(tracker, "resolve_project_root", lambda cwd=None: "/repo")
-    monkeypatch.setattr(tracker, "read_pending_tty_paste", lambda: "")
-    monkeypatch.setattr(tracker, "set_terminal_prompt_title", titled.append)
+    monkeypatch.setattr(tracker, "goal_default_enabled", lambda: False)
+    monkeypatch.setattr(tracker, "set_terminal_prompt_title", lambda title, **_kw: titled.append(title))
+    monkeypatch.setattr(tracker, "kitty_description_executable", lambda: "/fake/description")
+    monkeypatch.setattr(tracker, "subprocess", SimpleNamespace(**{
+        **vars(tracker.subprocess),
+        "Popen": lambda command, **kwargs: workers.append((command, kwargs)),
+    }))
     monkeypatch.setattr(
-        tracker,
-        "external_kitty_description",
-        lambda *a, **k: {"status": tracker.STATUS_OK, "label": "Fix tests", "title": "Fix tests · Repo", "detail": ""},
+        tracker, "external_kitty_description",
+        lambda prompt, _project: summarized.append(prompt)
+        or {"status": tracker.STATUS_OK, "label": "Fix tests"},
     )
-    monkeypatch.setattr(
-        tracker,
-        "store_project_feature_label",
-        lambda project_path, label, feature_key="": stored.append((project_path, label)),
-    )
-    monkeypatch.setattr(tracker, "launch_agent", lambda *args, **kwargs: 127)
+    monkeypatch.setattr(tracker, handler, lambda *args, **kwargs: 127)
 
-    result = tracker.cmd_launch_codex(tracker.parse_args(["ca", "fix", "tests"]))
-
-    assert result == 127
-    # The launch title is composed as "AI description - worktree";
-    # "/repo" is not a real checkout, so project and worktree collapse to the
-    # basename and the duplicate worktree segment becomes "no worktree".
-    assert titled == ["Fix tests - no worktree"]
-    assert stored == [("/repo", "Fix tests")]
+    assert tracker.main([harness, "fix", "tests"]) == 127
+    assert titled == ["Task - no worktree"]
+    assert summarized == []
+    (command, worker_options), = workers
+    assert worker_options["start_new_session"]
+    owner = worker_options["env"]["ACC_LAUNCH_TITLE_OWNER"]
+    monkeypatch.setenv("ACC_LAUNCH_TITLE_OWNER", owner)
+    assert tracker.main(command[1:]) == 0
+    assert summarized == ["fix tests"]
+    assert titled == ["Task - no worktree", "Fix tests - no worktree"]
+    assert tracker.read_project_feature_label("/repo", tracker.launch_feature_key()) == "Fix tests"
+    monkeypatch.setenv("ACC_LAUNCH_TITLE_OWNER", f"{os.getpid()}:0")
+    assert tracker.main(command[1:]) == 0
+    assert titled == ["Task - no worktree", "Fix tests - no worktree"]
+    print(None, file=sys.stderr)
 
 
 def test_codex_title_override_uses_trailing_multiword_title_without_summarizing(monkeypatch):
@@ -2125,7 +2134,7 @@ def test_empty_trailing_title_override_keeps_summary_generation(monkeypatch):
     print(f"monkeypatch={monkeypatch}", file=sys.stderr)
     tracker = load_tracker_module()
     titled = []
-    summarized = []
+    workers = []
     launched = {}
     monkeypatch.setattr(tracker, "apply_codex_instance_arg", lambda _args: None)
     monkeypatch.setattr(tracker, "goal_default_enabled", lambda: False)
@@ -2134,13 +2143,8 @@ def test_empty_trailing_title_override_keeps_summary_generation(monkeypatch):
     monkeypatch.setattr(tracker, "build_window_title", lambda label, _path: label)
     monkeypatch.setattr(tracker, "normalize_task_description", lambda prompt: prompt)
     monkeypatch.setattr(tracker, "read_project_feature_label", lambda *_args: "")
-    monkeypatch.setattr(
-        tracker,
-        "external_kitty_description",
-        lambda prompt, _path: summarized.append(prompt)
-        or {"status": tracker.STATUS_OK, "label": "Generated label"},
-    )
-    monkeypatch.setattr(tracker, "store_project_feature_label", lambda *_args: None)
+    monkeypatch.setattr(tracker, "kitty_description_executable", lambda: "/fake/description")
+    monkeypatch.setattr(tracker.subprocess, "Popen", lambda command, **_kw: workers.append(command))
     monkeypatch.setattr(tracker, "launch_feature_key", lambda: "title-session")
     monkeypatch.setattr(tracker, "launch_note_text", lambda *_args, **_kwargs: "")
     monkeypatch.setattr(
@@ -2155,8 +2159,9 @@ def test_empty_trailing_title_override_keeps_summary_generation(monkeypatch):
     assert tracker.run_cli(args) == 0
 
     assert launched == {"kind": "codex", "prompt": "repair the test"}
-    assert summarized == ["repair the test"]
-    assert titled == ["Generated label"]
+    assert len(workers) == 1
+    assert workers[0][1:3] == ["title", "--prompt=repair the test"]
+    assert titled == [tracker.TITLE_PENDING_SUMMARY]
     print(None, file=sys.stderr)
 
 
@@ -2174,48 +2179,6 @@ def test_resume_prompt_keeps_trailing_title_like_tokens():
     assert args.prompt == ["continue", "-t", "keep title literal"]
     assert not hasattr(args, "title_override")
     print(None, file=sys.stderr)
-
-
-def test_qa_sets_terminal_title_from_prompt_summary(monkeypatch):
-    """Local launches title the terminal with the summarized feature label."""
-    tracker = load_tracker_module()
-    titled = []
-    queued = []
-    stored = []
-
-    monkeypatch.setattr(tracker, "resolve_project_root", lambda cwd=None: "/repo")
-    monkeypatch.setattr(tracker, "read_pending_tty_paste", lambda: "")
-    monkeypatch.setattr(tracker, "set_terminal_prompt_title", titled.append)
-    monkeypatch.setattr(
-        tracker,
-        "external_kitty_description",
-        lambda *a, **k: {"status": tracker.STATUS_OK, "label": "Fix tests", "title": "Fix tests · Repo", "detail": ""},
-    )
-    monkeypatch.setattr(
-        tracker,
-        "store_project_feature_label",
-        lambda project_path, label, feature_key="": stored.append((project_path, label)),
-    )
-    monkeypatch.setattr(
-        tracker,
-        "queue_qwen_turn",
-        lambda prompt, resume=False, **kwargs: queued.append(prompt) or 127,
-    )
-
-    monkeypatch.setattr(tracker, "goal_default_enabled", lambda: False)
-    result = tracker.cmd_queue_qwen(
-        type("Args", (), {"prompt": ["fix", "tests"], "goal": False, "supergoal_repo": ""})()
-    )
-
-    assert result == 127
-    # The launch title is composed as "AI description - worktree";
-    # "/repo" is not a real checkout, so project and worktree collapse to the
-    # basename and the duplicate worktree segment becomes "no worktree".
-    assert titled == ["Fix tests - no worktree"]
-    assert stored == [("/repo", "Fix tests")]
-    # Launch-time programming-prompt injection was retired (the helper is now a
-    # pass-through compatibility surface), so the raw prompt is queued as typed.
-    assert queued == ["fix tests"]
 
 
 def test_qa_goal_preserves_goal_prefix_for_local_activation(monkeypatch):

@@ -2,6 +2,7 @@
 
 import json
 import subprocess
+from types import SimpleNamespace
 
 from test_agent_tracker_runtime import load_tracker_module
 import tracker_sessions
@@ -23,13 +24,18 @@ def test_launch_uses_placeholder_when_summary_is_throttled(monkeypatch, tmp_path
     original_which = tracker.shutil.which
     titles = []
     calls = []
+    workers = []
     monkeypatch.setenv("AGENT_COMMAND_CENTER_USE_EXTERNAL_KITTY_DESCRIPTION", "1")
     monkeypatch.setattr(tracker.shutil, "which", lambda name: "/fake/description" if name == "kitty-terminal-description" else original_which(name))
     monkeypatch.setattr(tracker, "resolve_project_root", lambda *args: str(tmp_path))
     monkeypatch.setattr(tracker, "apply_codex_instance_arg", lambda args: None)
     monkeypatch.setattr(tracker, "goal_default_enabled", lambda: False)
     monkeypatch.setattr(tracker, "read_pending_tty_paste", lambda: "")
-    monkeypatch.setattr(tracker, "set_terminal_prompt_title", titles.append)
+    monkeypatch.setattr(tracker, "set_terminal_prompt_title", lambda title, **_kw: titles.append(title))
+    monkeypatch.setattr(tracker, "subprocess", SimpleNamespace(**{
+        **vars(tracker.subprocess),
+        "Popen": lambda command, **_kw: workers.append(command),
+    }))
     monkeypatch.setattr(tracker, "launch_agent", lambda *args, **kwargs: 0)
     monkeypatch.setattr(tracker, "launch_feature_key", lambda: "regression-session")
     monkeypatch.setattr(tracker.time, "sleep", lambda seconds: None)
@@ -51,9 +57,13 @@ def test_launch_uses_placeholder_when_summary_is_throttled(monkeypatch, tmp_path
         return result
 
     monkeypatch.setattr(tracker.subprocess, "run", respond)
-    assert tracker.run_cli(tracker.parse_args(["cx", PROMPT])) == 0
-    assert len(calls) == 2
+    assert tracker.main(["cx", PROMPT]) == 0
+    assert calls == []
     assert titles == ["Task - no worktree"]
+    command, = workers
+    assert tracker.main(command[1:]) == 0
+    assert len(calls) == 2
+    assert titles == ["Task - no worktree", "Task - no worktree"]
     assert tracker_sessions.resolve_summary_label(str(tmp_path), "codex", "regression-session", PROMPT, root=tmp_path) == "Task"
     print(None)
 

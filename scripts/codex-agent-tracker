@@ -22,7 +22,7 @@ import time
 import html as html_module
 from concurrent.futures import ThreadPoolExecutor
 from urllib import error, parse, request
-from contextlib import contextmanager, redirect_stdout
+from contextlib import contextmanager, nullcontext, redirect_stdout
 from contextvars import ContextVar
 from datetime import datetime, timezone
 from pathlib import Path
@@ -1425,6 +1425,20 @@ def _exec_agent_command_impl(
     print(None, file=sys.stderr)
 
 
+def should_wrap_agent_launch(kind: str, transfer_receiver: bool) -> bool:
+    """Apply the shared tmux wrapping rule for a launch.
+
+    Parameters: kind - runtime key; transfer_receiver - whether this receives an ACC session transfer.
+    Returns: whether to attempt a new tracked tmux session.
+    """
+    print(f"kind={kind} transfer_receiver={transfer_receiver}", file=sys.stderr)
+    result = kind in TMUX_WRAP_KINDS and (
+        transfer_receiver or (sessions_enabled() and not session_run_active())
+    )
+    print(result, file=sys.stderr)
+    return result
+
+
 def exec_agent_command(kind: str, project_path: str, env: dict[str, str], command: list[str]) -> None:
     """Run or replace the current process with an agent command.
 
@@ -1462,9 +1476,7 @@ def exec_agent_command(kind: str, project_path: str, env: dict[str, str], comman
     transfer_receiver = bool(
         str(env.get(ACC_TRANSFER_SOURCE_TMUX_ENV) or "").strip()
     )
-    wrap_session = kind in TMUX_WRAP_KINDS and (
-        transfer_receiver or (sessions_enabled() and not session_run_active())
-    )
+    wrap_session = should_wrap_agent_launch(kind, transfer_receiver)
     if wrap_session and kind == "grok":
         append_log("grok launch wrapped in tmux")
     if wrap_session:
@@ -2631,11 +2643,7 @@ def cmd_transfer(args) -> int:
         os.environ[ACC_CODEX_INSTANCE_ENV] = str(requested_instance)
     _clear_inherited_transfer_identity()
     prompt = plan.prompt
-    set_terminal_prompt_title(
-        summarized_prompt_title(
-            plan.prompt, plan.worktree, feature_key=launch_feature_key()
-        )
-    )
+    set_launch_prompt_title(plan.kind, plan.prompt, plan.worktree)
     effort = _normalize_transfer_effort(plan.effort)
     append_log(
         f"transfer launch worktree={plan.worktree} kind={plan.kind} "
@@ -2841,6 +2849,21 @@ def kitty_description_rate_limited(payload: dict[str, str]) -> bool:
     return result
 
 
+def kitty_description_executable() -> str | None:
+    """Find the enabled standalone title helper.
+
+    Parameters: none.
+    Returns: the executable path, or None when disabled or unavailable.
+    """
+    print("parameters=none", file=sys.stderr)
+    enabled = os.environ.get("AGENT_COMMAND_CENTER_USE_EXTERNAL_KITTY_DESCRIPTION", "1")
+    result = None if enabled.strip().lower() in {"0", "false", "no", "off"} else shutil.which(
+        "kitty-terminal-description"
+    )
+    print(result, file=sys.stderr)
+    return result
+
+
 def external_kitty_description(prompt: str, project_path: str = "") -> dict[str, str] | None:
     """Ask the standalone title helper, retrying an explicit throttle once.
 
@@ -2848,11 +2871,7 @@ def external_kitty_description(prompt: str, project_path: str = "") -> dict[str,
     Returns: parsed helper metadata, or None when the helper is unavailable or invalid.
     """
     print(f"prompt={prompt} project_path={project_path}", file=sys.stderr)
-    disabled = os.environ.get("AGENT_COMMAND_CENTER_USE_EXTERNAL_KITTY_DESCRIPTION", "1").strip().lower()
-    if disabled in {"0", "false", "no", "off"}:
-        print(None, file=sys.stderr)
-        return None
-    command = shutil.which("kitty-terminal-description")
+    command = kitty_description_executable()
     if not command:
         print(None, file=sys.stderr)
         return None
@@ -6781,6 +6800,50 @@ def summarized_prompt_title(
     return fallback
 
 
+def set_launch_prompt_title(kind: str, prompt: str, project_path: str) -> None:
+    """Show a provisional launch title and resolve uncached labels in the background.
+
+    Parameters: kind - runtime key; prompt - original task text; project_path - launch directory.
+    Returns: None after preparing the title or scheduling its resolution.
+    """
+    print(f"kind={kind} prompt={prompt} project_path={project_path}", file=sys.stderr)
+    feature_key = launch_feature_key()
+    if PROMPT_TITLE_OVERRIDE_CONTEXT.get().strip():
+        title = summarized_prompt_title(prompt, project_path, feature_key=feature_key)
+        set_terminal_prompt_title(title)
+        print(None, file=sys.stderr)
+        return
+
+    # Wrapped sessions use the registry's title and its session-scoped rescan.
+    # The detached worker must not write into the terminal that launched them.
+    transfer_receiver = bool(os.environ.get(ACC_TRANSFER_SOURCE_TMUX_ENV, "").strip())
+    wrapped = should_wrap_agent_launch(kind, transfer_receiver) and shutil.which("tmux")
+    label = read_project_feature_label(project_path, feature_key)
+    if not wrapped:
+        set_terminal_prompt_title(build_window_title(label or TITLE_PENDING_SUMMARY, project_path))
+    if not label and normalize_task_description(prompt) and kitty_description_executable():
+        worker_env = dict(os.environ)
+        command = [
+            _tracker_executable_path(), "title", f"--prompt={prompt}",
+            "--project-path", project_path, "--feature-key", feature_key,
+        ]
+        if wrapped:
+            worker_env.pop("KITTY_WINDOW_ID", None)
+        else:
+            pid = os.getpid()
+            worker_env["ACC_LAUNCH_TITLE_OWNER"] = f"{pid}:{read_stat(pid)[1]}"
+            if sys.stdout.isatty():
+                command.extend(["--terminal-device", os.ttyname(sys.stdout.fileno())])
+        try:
+            subprocess.Popen(
+                command, env=worker_env, start_new_session=True,
+                stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            )
+        except OSError as exc:
+            append_log(f"launch title worker unavailable: {exc}")
+    print(None, file=sys.stderr)
+
+
 def announce_dedup_window() -> float:
     """Return the hook-announcement dedup window in seconds (0 disables).
 
@@ -6978,20 +7041,35 @@ def cmd_title(args) -> int:
     summarization is unavailable.
 
     Parameters: args - parsed title command arguments.
-    Returns: zero after setting the title.
+    Returns: zero after resolving the title for the target terminal or session cache.
     """
     print(f"args={args}", file=sys.stderr)
-    title = summarized_prompt_title(
-        args.prompt or "",
-        args.project_path or "",
-        args.codex_home or "",
-        getattr(args, "feature_key", "") or "",
-    )
-    set_terminal_prompt_title(
-        title,
-        kitty_window_id=args.kitty_window_id or None,
-        terminal_device=args.terminal_device or None,
-    )
+    feature_key = getattr(args, "feature_key", "") or ""
+    project_path = args.project_path or ""
+    lock = nullcontext()
+    if feature_key:
+        # A fast native prompt hook can request the same title before the
+        # background launch worker has populated the cache.
+        path = _project_feature_label_path(project_path, feature_key).with_suffix(".lock")
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            lock = path.open("a")
+        except OSError as exc:
+            append_log(f"feature label lock unavailable: {exc}")
+    with lock as scope:
+        if scope is not None:
+            fcntl.flock(scope.fileno(), fcntl.LOCK_EX)
+        title = summarized_prompt_title(
+            args.prompt or "", project_path, args.codex_home or "", feature_key,
+        )
+    owner_pid, _, owner_start = os.environ.get("ACC_LAUNCH_TITLE_OWNER", "").partition(":")
+    if not owner_pid or (owner_pid.isdecimal() and owner_start not in {"", "0"}
+                         and str(read_stat(int(owner_pid))[1]) == owner_start):
+        set_terminal_prompt_title(
+            title,
+            kitty_window_id=args.kitty_window_id or None,
+            terminal_device=args.terminal_device or None,
+        )
     print(0, file=sys.stderr)
     return 0
 
@@ -8240,7 +8318,7 @@ def cmd_launch_vibe(args) -> int:
     else:
         prompt = vibe_goal_text(prompt)
         project = resolve_project_root()
-        set_terminal_prompt_title(summarized_prompt_title(raw_prompt, project, feature_key=launch_feature_key()))
+        set_launch_prompt_title("vibe", raw_prompt, project)
     result = launch_agent("vibe", prompt, model=args.model,
                           reasoning_effort=args.reasoning_effort,
                           note_text=launch_note_text(args, raw_prompt),
@@ -8312,13 +8390,7 @@ def cmd_launch_codex(args) -> int:
         # external request; their caller already owns session identification.
         append_log("rate-limit probe skipped terminal title summarization")
     else:
-        # Normal launches summarize the prompt for the title and cache the label
-        # so the finish announcement speaks the same feature (one API call).
-        set_terminal_prompt_title(
-            summarized_prompt_title(
-                raw_prompt, project_path, feature_key=launch_feature_key()
-            )
-        )
+        set_launch_prompt_title(kind, raw_prompt, project_path)
     if commit_mode:
         prompt = apply_commit_skill(prompt)
     kwargs = {}
@@ -8378,13 +8450,7 @@ def cmd_launch_claude(args) -> int:
         # raw prompt as the title rather than spending an OpenRouter call.
         set_terminal_prompt_title(build_window_title(raw_prompt, project_path))
     else:
-        # Normal launches summarize the prompt for the title and cache the label
-        # so the finish announcement speaks the same feature (one API call).
-        set_terminal_prompt_title(
-            summarized_prompt_title(
-                raw_prompt, project_path, feature_key=launch_feature_key()
-            )
-        )
+        set_launch_prompt_title("claude", raw_prompt, project_path)
     if commit_mode:
         prompt = apply_claude_commit_skill(prompt)
     kwargs = {}
@@ -8424,11 +8490,7 @@ def cmd_launch_cline(args) -> int:
         set_terminal_prompt_title(build_window_title(raw_prompt, project_path))
         prompt = apply_claude_commit_skill(raw_prompt)
     else:
-        set_terminal_prompt_title(
-            summarized_prompt_title(
-                raw_prompt, project_path, feature_key=launch_feature_key()
-            )
-        )
+        set_launch_prompt_title("cline", raw_prompt, project_path)
         prompt = raw_prompt
     kwargs = {}
     if commit_mode:
@@ -8529,11 +8591,7 @@ def _launch_opencode_from_args(args, *, resume: bool = False) -> int:
         set_terminal_prompt_title(build_window_title(raw_prompt, project_path))
         prompt = apply_commit_skill(prompt)
     elif raw_prompt:
-        set_terminal_prompt_title(
-            summarized_prompt_title(
-                raw_prompt, project_path, feature_key=launch_feature_key()
-            )
-        )
+        set_launch_prompt_title("opencode", raw_prompt, project_path)
     project_name = human_project_name(project_path)
     with locked_state() as state:
         instance = active_project_instance_number(state, project_path, "opencode")
@@ -8614,11 +8672,7 @@ def cmd_launch_grok(args) -> int:
         set_terminal_prompt_title(build_window_title(raw_prompt, project_path))
         prompt = apply_claude_commit_skill(prompt)
     else:
-        set_terminal_prompt_title(
-            summarized_prompt_title(
-                raw_prompt, project_path, feature_key=launch_feature_key()
-            )
-        )
+        set_launch_prompt_title("grok", raw_prompt, project_path)
     kwargs = {}
     if commit_mode:
         kwargs["completion_message"] = completion_message_for_project(human_project_name(project_path))
@@ -9234,13 +9288,7 @@ def cmd_queue_qwen(args) -> int:
         # raw prompt as the title rather than spending an OpenRouter call.
         set_terminal_prompt_title(build_window_title(raw_prompt, project_path))
     else:
-        # Normal launches summarize the prompt for the title and cache the label
-        # so the finish announcement speaks the same feature (one API call).
-        set_terminal_prompt_title(
-            summarized_prompt_title(
-                raw_prompt, project_path, feature_key=launch_feature_key()
-            )
-        )
+        set_launch_prompt_title("qwen", raw_prompt, project_path)
     if commit_mode:
         prompt = apply_commit_skill(prompt)
     kwargs = {}
@@ -9513,7 +9561,9 @@ def wait_for_qwen_slot_and_exec(item_id: str) -> int:
                 append_log(f"queue exec qwen {item_id}")
                 exec_payload = (item["project_path"], env, command)
         if exec_payload:
-            time.sleep(float(os.environ.get("AGENT_COMMAND_CENTER_QWEN_HANDOFF_DELAY", "6")))
+            delay = float(os.environ.get("AGENT_COMMAND_CENTER_QWEN_HANDOFF_DELAY", "0"))
+            if delay:
+                time.sleep(delay)
             project_path, env, command = exec_payload
             exec_agent_command("qwen", project_path, env, command)
             _selector_result = 127
