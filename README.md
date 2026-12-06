@@ -2070,12 +2070,18 @@ Agent launches do not modify project `AGENTS.md` files or plugin caches.
 
 `lib/codex_agent_tracker.sh` is the shared installation boundary. Both the standalone installer and `installation_scripts` call `configure_codex_agent_tracker()` from this file, which keeps service generation and shell-helper creation single-sourced.
 
-Kitty prompt-title generation lives in the sibling [`linux_kitty_terminal_description`](https://github.com/mikaeltorni/linux_kitty_terminal_description) repository. ACC installs and uses it when available, copies `OPENROUTER_API_KEY` from this repository's `.env` to `~/.config/linux-kitty-terminal-description/openrouter.env`, and uses the neutral title `Task` if the command is absent or summarization fails. A rate-limited request is retried once; if a session-scoped summary arrives later, the title monitor promotes it while preserving a manually chosen title. The original prompt remains available for copying. Successful initialization titles are cached for the runtime session and reused by finish TTS; session scoping prevents concurrent agents in the same project from crossing their announcements.
+Kitty prompt-title generation lives in the sibling [`linux_kitty_terminal_description`](https://github.com/mikaeltorni/linux_kitty_terminal_description) repository. ACC installs and uses it when available, copies `OPENROUTER_API_KEY` from this repository's `.env` to `~/.config/linux-kitty-terminal-description/openrouter.env`, and uses the neutral title `Task` if the command is absent or summarization fails. The title monitor promotes a session-scoped summary while preserving a manually chosen title. The original prompt remains available for copying. Successful initialization titles are cached for the runtime session and reused by finish TTS; session scoping prevents concurrent agents in the same project from crossing their announcements.
 
-An upstream title-service rate limit (HTTP 429) gets one retry after one
-second. If it persists, the agent still launches with the neutral `Task` title.
-Missing credentials, billing failures, and malformed helper replies do not
-trigger retries. Session registration remains independent of title generation.
+Launchers start the agent while automatic titles resolve in the background.
+The terminal shows `Task` while a summary is pending.
+A supplied title such as `ca -luna -l "fix upload retries" -t "Upload retries"`
+is available immediately. The title helper retries an upstream HTTP 429 once
+after one second. Missing credentials, billing errors, malformed replies, and
+a repeated throttle leave the neutral title in place.
+
+Local/Qwen starts as soon as the queue reserves an available slot. Set
+`AGENT_COMMAND_CENTER_QWEN_HANDOFF_DELAY` to add a handoff delay in seconds.
+It defaults to zero. See `acc help env` for the runtime settings.
 
 Fresh terminal launches retain their linked Phrase Automation In Progress note
 when its CLI prints diagnostics before its final JSON reply. A failed process
@@ -2651,6 +2657,12 @@ enforces both requirements in `tests/test_function_documentation.py`.
 Run the locked test environment with `uv run --locked --extra test pytest -q`.
 On Ubuntu, the AFK dashboard tests also need `python3-tk` for the Python
 interpreter used by pytest, and the Cairo and Pango runtime libraries.
+
+Run `python3 -m pytest -q -s tests/test_harness_startup.py` to time launch
+through the shared dispatcher into a dummy runtime. The check uses isolated
+tmux sessions and a simulated slow title helper. It exercises all nine
+launcher families with zero model calls. The Codex case selects GPT-6 Luna
+and low reasoning.
 
 ```bash
 python3 tests/check_standalone_support.py
