@@ -1742,7 +1742,10 @@ def save_instruction_snapshot(
                 "`ACC_WORKFLOW_FILE` at startup. For a new task, read project guidance, "
                 "establish the selected editing worktree when needed, then write and read back the plan "
                 "before detailed investigation, testing, or edits. For a continuation, read "
-                "the same plan and resume its first unfinished action.",
+                "the same plan and resume its first unfinished action. During the turn, "
+                "when ACC reports an overdue workflow checkpoint, update and read back your "
+                "assigned plan with observed evidence before continuing. Use the assigned path "
+                "from startup and verify the evidence yourself.",
             ))
     changed = []
     for path in harness.instruction_paths(home):

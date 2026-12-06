@@ -2,6 +2,8 @@
 """Install and handle Vibe's native session identity hook for ACC."""
 
 import json
+from contextlib import redirect_stdout
+import fcntl
 import os
 import re
 import subprocess
@@ -11,6 +13,7 @@ import tempfile
 import time
 import tomllib
 
+from agent_workflow_status import read_workflow_progress, workflow_file_signature
 from tracker_sessions import (
     BOOT_CONTINUATION_PROMPT,
     bind_vibe_runtime_session,
@@ -22,12 +25,14 @@ from tracker_sessions import (
 
 HOOK_NAME = "acc-session-id"
 WORKFLOW_HOOK = "acc-workflow-startup"
+CHECKPOINT_HOOK = "acc-workflow-checkpoint"
 HOOK_TYPES = {
     HOOK_NAME: "session_start",
     "acc-turn-start": "pre_agent",
     "acc-turn-complete": "post_agent",
     "acc-turn-failed": "notification",
     WORKFLOW_HOOK: "pre_agent",
+    CHECKPOINT_HOOK: "post_tool",
 }
 HOOK_MATCHES = {
     "acc-turn-start": "main",
@@ -36,7 +41,10 @@ HOOK_MATCHES = {
     WORKFLOW_HOOK: "main",
 }
 HOOK_COMMAND = '"$HOME/.local/bin/acc-vibe-hook" >/dev/null 2>&1'
-HOOK_COMMANDS = {WORKFLOW_HOOK: '"$HOME/.local/bin/acc-vibe-hook" --workflow-context 2>/dev/null'}
+HOOK_COMMANDS = {
+    WORKFLOW_HOOK: '"$HOME/.local/bin/acc-vibe-hook" --workflow-context 2>/dev/null',
+    CHECKPOINT_HOOK: '"$HOME/.local/bin/acc-vibe-hook" --workflow-checkpoint 2>/dev/null',
+}
 
 
 def _pending_update(cache: dict) -> str:
@@ -360,6 +368,41 @@ def block_unmatched_recovery(payload: dict) -> bool:
     return blocked
 
 
+def workflow_checkpoint_context(event_name: str, tool_status: str, parent_session_id: str | None, plan: Path) -> str:
+    """Remind the main Vibe agent once per overdue request and plan revision.
+
+    Parameters: event_name - native hook event type; tool_status - native tool outcome;
+        parent_session_id - parent for child agents; plan - assigned workflow Markdown path.
+    Returns: checkpoint context for Vibe, or empty text if no reminder is due.
+    """
+    print(f"event_name={event_name} tool_status={tool_status} parent_session_id={parent_session_id} plan={plan}",
+          file=sys.stderr)
+    if (event_name != "post_tool" or tool_status != "success" or parent_session_id
+            or not plan.is_absolute() or plan.suffix != ".md"):
+        print("", file=sys.stderr)
+        return ""
+    result = ""
+    with redirect_stdout(sys.stderr):
+        signature = workflow_file_signature(plan)
+        if read_workflow_progress(plan).checkpoint_due:
+            revision = json.dumps(signature)
+            try:
+                # Tool calls can finish concurrently. Keep the claim local to
+                # this plan and allow a new reminder after the agent updates it.
+                with plan.with_suffix(".checkpoint-reminder").open("a+", encoding="utf-8") as receipt:
+                    fcntl.flock(receipt, fcntl.LOCK_EX)
+                    receipt.seek(0)
+                    if receipt.read(256) != revision and workflow_file_signature(plan) == signature:
+                        receipt.seek(0)
+                        receipt.truncate()
+                        receipt.write(revision)
+                        result = f"ACC reports an overdue workflow checkpoint for `{plan}`."
+            except OSError:
+                pass
+    print(result, file=sys.stderr)
+    return result
+
+
 def main(arguments: list[str]) -> int:
     """Install hooks, prepare a managed startup, or read a native event from standard input.
 
@@ -373,11 +416,21 @@ def main(arguments: list[str]) -> int:
             install(home)
             if arguments[0] == "--prepare-launch":
                 dismiss_vibe_startup_update(home)
-        elif not arguments or arguments == ["--workflow-context"]:
+        elif not arguments or arguments in (["--workflow-context"], ["--workflow-checkpoint"]):
             payload = json.load(sys.stdin)
             if not isinstance(payload, dict):
                 raise ValueError("invalid hook payload")
-            if block_unmatched_recovery(payload):
+            if arguments == ["--workflow-checkpoint"]:
+                context = workflow_checkpoint_context(
+                    payload.get("hook_event_name"), payload.get("tool_status"), payload.get("parent_session_id"),
+                    Path(os.environ.get("ACC_WORKFLOW_FILE", "")),
+                )
+                if context:
+                    print(json.dumps({
+                        "system_message": "Plan update overdue",
+                        "hook_specific_output": {"additional_context": context},
+                    }))
+            elif block_unmatched_recovery(payload):
                 if arguments:
                     print(json.dumps({
                         "decision": "deny",
@@ -390,7 +443,8 @@ def main(arguments: list[str]) -> int:
             else:
                 capture(payload)
         else:
-            raise ValueError("expected --install VIBE_HOME, --prepare-launch VIBE_HOME, --workflow-context, or a hook payload")
+            raise ValueError("expected --install VIBE_HOME, --prepare-launch VIBE_HOME, "
+                             "--workflow-context, --workflow-checkpoint, or a hook payload")
     except (OSError, ValueError, subprocess.TimeoutExpired, tomllib.TOMLDecodeError) as exc:
         print(f"Vibe hook: {exc}", file=sys.stderr)
         print(1, file=sys.stderr)
