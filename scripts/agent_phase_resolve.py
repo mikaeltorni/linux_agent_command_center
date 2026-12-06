@@ -210,10 +210,14 @@ def _pane_footer_lines(pane_text: str) -> list[str]:
     """Return the bounded footer above unused trailing tmux screen rows.
 
     Parameters: pane_text - raw pane capture including blank screen padding.
-    Returns: at most fifteen footer lines, preserving interior blank rows.
+    Returns: at most fifteen footer lines, excluding Vibe's composer and its chrome.
     """
-    print(f"pane_text={pane_text}")
-    result = (pane_text or "").rstrip().splitlines()[-_TURN_IN_PROGRESS_TAIL_LINES:]
+    print(f"pane_text={object.__repr__(pane_text)}")
+    lines = (pane_text or "").rstrip().splitlines()
+    vibe = _vibe_composer_region(lines)
+    if vibe is not None:
+        lines = lines[:vibe[0]]
+    result = lines[-_TURN_IN_PROGRESS_TAIL_LINES:]
     print(result)
     return result
 
@@ -636,6 +640,64 @@ def _is_empty_box_placeholder(body: str) -> bool:
     return any(pattern.match(normalized) for pattern in _PLACEHOLDER_PATTERNS)
 
 
+# Vibe reserves the bottom row for the project and optional usage/context.
+# Its composer sits between two rules, the top one labelled with the model
+# and approval mode, or just the approval mode in a narrow pane.
+_VIBE_COMPACT_APPROVAL_LABELS = ("accept edits", "auto approve", "smart approve", "ask", "custom")
+_VIBE_COMPOSER_HEADER_RE = re.compile(
+    r"─+ (?:.+ · [^─]+|" + "|".join(_VIBE_COMPACT_APPROVAL_LABELS) + r") ─+"
+)
+_VIBE_COMPOSER_BOTTOM_RE = re.compile(r"(?:─+|(?:─+ )?(?:\S+ )?navigate ─+)")
+_VIBE_INPUT_START_RE = re.compile(r"^(?:>(?: |$)|[/!])")
+_VIBE_SUGGESTION_TOP_RE = re.compile(r"┌─+┐")
+_VIBE_SUGGESTION_BOTTOM_RE = re.compile(r"└─+┘")
+
+
+def _vibe_composer_region(lines: list[str]) -> tuple[int, int, int] | None:
+    """Locate Vibe's live input between the native rules at the end of the screen.
+
+    Parameters: lines - visible pane rows, including leading indentation.
+    Returns: start of editor chrome, first input row, and exclusive input end,
+        or None if the capture has no native Vibe composer.
+    """
+    print(f"lines={object.__repr__(lines)}")
+    status = len(lines) - 1
+    while status >= 0 and not lines[status].strip():
+        status -= 1
+    end = status - 1
+    if end < 2 or not _VIBE_COMPOSER_BOTTOM_RE.fullmatch(lines[end].rstrip()):
+        print(None)
+        return None
+    start = end - 1
+    while start > 0 and (not lines[start].strip() or lines[start].startswith("  ")):
+        start -= 1
+    chrome = start - 1
+    if chrome < 0 or not _VIBE_INPUT_START_RE.match(lines[start]):
+        print(None)
+        return None
+    header = lines[chrome].rstrip()
+    compact_label = header.strip()
+    compact = header.startswith(" ") and len(compact_label) >= 3 and any(
+        label.startswith(compact_label) for label in _VIBE_COMPACT_APPROVAL_LABELS
+    )
+    if not compact and not _VIBE_COMPOSER_HEADER_RE.fullmatch(header):
+        print(None)
+        return None
+    # Slash and mention suggestions appear directly above the editor and can
+    # change with each key. Leave ordinary boxes in the conversation intact.
+    if lines[start].removeprefix("> ").lstrip().startswith(("/", "@")):
+        menu_bottom = chrome - 1
+        if menu_bottom >= 0 and _VIBE_SUGGESTION_BOTTOM_RE.fullmatch(lines[menu_bottom].rstrip()):
+            menu_top = menu_bottom - 1
+            while menu_top >= 0 and lines[menu_top].startswith("│"):
+                menu_top -= 1
+            if menu_top >= 0 and _VIBE_SUGGESTION_TOP_RE.fullmatch(lines[menu_top].rstrip()):
+                chrome = menu_top
+    result = (chrome, start, end)
+    print(result)
+    return result
+
+
 def live_text_box_draft_text(pane_text: str) -> str:
     """Return the live input text-box draft body without the prompt glyph.
 
@@ -648,6 +710,16 @@ def live_text_box_draft_text(pane_text: str) -> str:
     """
     print(f"pane_text={object.__repr__(pane_text)}")
     lines = [ln.rstrip() for ln in (pane_text or "").splitlines()]
+    vibe = _vibe_composer_region(lines)
+    if vibe is not None:
+        _, start, end = vibe
+        first = lines[start]
+        if first == ">" or first.startswith("> "):
+            first = first[1:].removeprefix(" ")
+        continuation = [line.removeprefix("  ") for line in lines[start + 1 : end]]
+        draft = "\n".join([first, *continuation]).strip()
+        print(f"draft={object.__repr__(draft)}")
+        return draft
     region = _live_text_box_line_indices(lines)
     if region is None:
         print("")
@@ -685,10 +757,16 @@ def strip_live_text_box_draft(pane_text: str) -> str:
     real agent output still changes the fingerprint.
 
     Parameters: pane_text - raw tmux pane capture.
-    Returns: pane text with the live draft body removed, keeping the prompt glyph.
+    Returns: pane text with the draft body and Vibe's volatile composer chrome
+        removed, keeping a bare prompt glyph.
     """
     print(f"pane_text={object.__repr__(pane_text)}")
     lines = [ln.rstrip() for ln in (pane_text or "").splitlines()]
+    vibe = _vibe_composer_region(lines)
+    if vibe is not None:
+        result = "\n".join([*lines[:vibe[0]], ">"])
+        print(f"pane={object.__repr__(result)}")
+        return result
     region = _live_text_box_line_indices(lines)
     if region is None:
         result = pane_text or ""
@@ -722,7 +800,7 @@ def live_text_box_present(pane_text: str) -> bool:
     """
     print(f"pane_text={object.__repr__(pane_text)}")
     lines = [ln.rstrip() for ln in (pane_text or "").splitlines()]
-    result = _live_text_box_line_indices(lines) is not None
+    result = _vibe_composer_region(lines) is not None or _live_text_box_line_indices(lines) is not None
     print(result)
     return result
 
