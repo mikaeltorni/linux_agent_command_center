@@ -620,6 +620,12 @@ saved help checks to stay current whenever the command interface changes.
 
 Vibe instances show their model in the AFK status and the taskbar model menu like other agents: ACC resolves it from `VIBE_ACTIVE_MODEL`/`--model` when selected, otherwise from the session transcript (`meta.json` or journal agent config) or the Vibe `active_model` default in `$VIBE_HOME/config.toml`, and maps known aliases (`-ml4`, `-53`, `-53f`) to labels such as `Mistral Large 4`.
 
+Type in an idle `va` or `vx` console to see `DRAFT` in the taskbar and on
+the console outline. One non-whitespace character is enough, including when
+Vibe opens command or mention suggestions. Clearing or submitting the composer
+clears the draft status. While Vibe is working, the console keeps its running
+status and shows any remaining draft after the turn ends.
+
 ACC starts and resumes Vibe without blocking on its startup update dialog. It
 dismisses any cached release notice and sets `VIBE_ENABLE_UPDATE_CHECKS=false`
 for the managed process. Run `vibe update` to check for and install releases
