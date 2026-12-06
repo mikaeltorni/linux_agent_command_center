@@ -321,6 +321,7 @@ MANAGEMENT_EXAMPLES: dict[str, tuple[str, ...]] = {
 
 # Cross-cutting environment variables read by the dispatcher and its wrappers.
 GLOBAL_ENVIRONMENT: dict[str, str] = {
+    "ACC_AFK_SCREENSAVER_SECONDS": "idle delay for the automatic AFK status dashboard (default 10 seconds)",
     "ACC_AFK_STATUS_HOTKEY": "override the AFK status shortcut at installation (for example <Super>y)",
     "ACC_GROK_WRAPPER_RUN_ID": "internal guard preventing a tracked Grok wrapper from re-entering the same run",
     "ACC_HARNESS_REFRESH_ONLY": "internal installer refresh flag; regenerates harnesses without rebuilding native runtimes",

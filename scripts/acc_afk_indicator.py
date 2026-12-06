@@ -28,6 +28,9 @@ from agent_task_estimation import task_time_dimensions
 from session_prompt_history import compact_context_images, vibe_session_model
 
 
+DEFAULT_SCREENSAVER_SECONDS = 10
+
+
 def read_snapshot(path):
     """Read a published snapshot, tolerating missing or malformed data.
 
@@ -79,8 +82,36 @@ def default_audio_sink_muted():
     return result
 
 
+def idle_delay_or(value, fallback):
+    """Use a positive integer idle delay or its configured fallback.
+
+    Parameters: value - converted delay candidate; fallback - delay to use if invalid.
+    Returns: the effective delay in seconds.
+    """
+    print(f"value={value} fallback={fallback}")
+    result = value if type(value) is int and value > 0 else fallback
+    print(result)
+    return result
+
+
+def read_screensaver_delay():
+    """Read the automatic dashboard delay from the watcher's environment.
+
+    Parameters: none.
+    Returns: a positive delay in seconds, defaulting to 10.
+    """
+    print("parameters=none")
+    try:
+        value = int(os.environ.get("ACC_AFK_SCREENSAVER_SECONDS", ""))
+    except ValueError:
+        value = None
+    result = idle_delay_or(value, DEFAULT_SCREENSAVER_SECONDS)
+    print(result)
+    return result
+
+
 def read_afk_timeout(path):
-    """Select the configured delay for the current system output mute state.
+    """Select the configured monitor standby delay for the current output mute state.
 
     Parameters: path - tracker settings file.
     Returns: a positive timeout in seconds, defaulting to 300. A missing muted
@@ -94,13 +125,8 @@ def read_afk_timeout(path):
     if not isinstance(settings, dict):
         settings = {}
 
-    delays = {}
-    for key in ("afk_timeout_seconds", "afk_muted_timeout_seconds"):
-        value = settings.get(key)
-        if type(value) is int and value > 0:
-            delays[key] = value
-    result = delays.get("afk_timeout_seconds", 300)
-    muted_delay = delays.get("afk_muted_timeout_seconds", result)
+    result = idle_delay_or(settings.get("afk_timeout_seconds"), 300)
+    muted_delay = idle_delay_or(settings.get("afk_muted_timeout_seconds"), result)
     if muted_delay != result and default_audio_sink_muted():
         result = muted_delay
     print(result)
@@ -1650,7 +1676,7 @@ def set_x11_display_power(awake):
 
 
 def watch(manual=False):
-    """Power down idle X11 displays or show the status dashboard as a fallback.
+    """Show the agent status dashboard and manage X11 monitor standby on separate timers.
 
     Parameters: manual - True to open immediately and keep the window until the user clicks outside it.
     Returns: None when the window closes.
@@ -1824,17 +1850,19 @@ def watch(manual=False):
                 media_pending = None
             previous_idle = idle
             idle += idle_offset
-        timeout = read_afk_timeout(state / "settings.json")
-        is_idle = (idle is not None and idle >= timeout * 1000
-                   and (last_captured is None or time.monotonic() - last_captured >= timeout))
+        idle_seconds = idle / 1000 if idle is not None else 0
+        if last_captured is not None:
+            idle_seconds = min(idle_seconds, time.monotonic() - last_captured)
         if manage_power:
-            if is_idle and power_saved is None:
+            standby_seconds = read_afk_timeout(state / "settings.json")
+            standby_due = idle_seconds >= standby_seconds
+            if standby_due and power_saved is None:
                 standby_layout = read_x11_display_layout()
                 wake_deadline = None
                 restore_serial = None
                 attempted_serial = None
                 power_saved = set_x11_display_power(awake=False)
-            elif not is_idle and (idle is not None or b"activity" in activity):
+            elif not standby_due and (idle is not None or b"activity" in activity):
                 if not power_saved or set_x11_display_power(awake=True):
                     if power_saved and standby_layout and standby_layout.primary and standby_layout.arguments:
                         wake_deadline = time.monotonic() + X11_WAKE_CHECK_SECONDS
@@ -1854,7 +1882,7 @@ def watch(manual=False):
                         restore_serial = current.serial
                     else:
                         restore_serial = None
-        show_status = is_idle and not power_saved
+        show_status = idle_seconds >= screensaver_seconds and not power_saved
         status = read_snapshot(status_path) if show_status else {}
         if show_status and dashboard_entries(status, datetime.now(timezone.utc)):
             refresh_dashboard(status)
@@ -1869,6 +1897,7 @@ def watch(manual=False):
         if manual:
             refresh_manual()
         else:
+            screensaver_seconds = read_screensaver_delay()
             tick()
         window.mainloop()
     finally:
@@ -1889,7 +1918,11 @@ def main():
     """
     print("parameters=none")
     parser = argparse.ArgumentParser(description="Show ACC agent status")
-    parser.add_argument("--watch", action="store_true", help="put idle X11 displays in standby, with a dashboard fallback")
+    parser.add_argument(
+        "--watch", action="store_true",
+        help=f"show the agent status dashboard after {DEFAULT_SCREENSAVER_SECONDS} seconds of idle by default "
+             "and apply the configured X11 monitor standby delay",
+    )
     parser.add_argument("--show", action="store_true", help="open the status window now and keep it until clicked away")
     args = parser.parse_args()
     if args.show:
