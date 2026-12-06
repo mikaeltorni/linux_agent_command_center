@@ -3337,11 +3337,12 @@ acc help afk-time
 acc help env          # includes registered environment commands
 ```
 
-The same component also installs a custom hotkey that opens the agent status
-window on demand: `acc-afk-status` runs `acc-afk-indicator --show`, which
-opens the dashboard immediately and keeps it open until you click outside of
-its box. Agent cards in the window are clickable — clicking one focuses that
-agent's terminal, exactly like clicking its box on the taskbar. The default
+The same component installs a custom hotkey for on-demand agent status.
+The `acc-afk-status` command runs `acc-afk-indicator --show`, which opens
+the dashboard without waiting for desktop idle. The first frame uses the
+display's dimensions for readable text, with the window centered on the
+primary monitor when available. Click outside the window to dismiss it or
+click an agent card to focus that agent's terminal. The default
 binding is the letter key physically closest to the left Super key that no
 existing `<Super>` combo uses (`<Super>f` on a typical setup, scanned live
 from `gsettings` at install time; `<Super>d` is reserved for the system
