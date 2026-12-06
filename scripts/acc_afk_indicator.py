@@ -17,6 +17,7 @@ import tkinter as tk
 from tkinter import Canvas as TkCanvas, TclError
 from tkinter import font as tkfont
 from pathlib import Path
+from typing import NamedTuple
 from datetime import date, datetime, timedelta, timezone
 
 from acc_daily_runtime import runtime_cell
@@ -1482,6 +1483,121 @@ def start_desktop_media_monitor():
     return result
 
 
+MUTTER_DISPLAY_CONFIG = "org.gnome.Mutter.DisplayConfig"
+MUTTER_DISPLAY_CALL = [
+    "busctl", "--user", "--json=short", "call", MUTTER_DISPLAY_CONFIG,
+    "/org/gnome/Mutter/DisplayConfig", MUTTER_DISPLAY_CONFIG,
+]
+X11_WAKE_CHECK_SECONDS = 10
+
+
+class X11DisplayLayout(NamedTuple):
+    """Mutter's current display identities and restorable layout."""
+
+    serial: int
+    connected: set
+    active: set
+    primary: set
+    layout_mode: int
+    arguments: list
+
+
+def read_x11_display_layout():
+    """Read the connected monitors and prepare the current layout for temporary reapplication.
+
+    Parameters: none.
+    Returns: the available Mutter layout snapshot, or None if it could not be read.
+    """
+    print("parameters=none")
+    result = None
+    try:
+        reply = subprocess.check_output(
+            [*MUTTER_DISPLAY_CALL, "GetCurrentState"], text=True, stderr=subprocess.DEVNULL, timeout=1,
+        )
+        serial, monitors, logical, properties = json.loads(reply)["data"]
+        connected, active, primary = set(), set(), set()
+        current_modes, underscanning = {}, {}
+        for spec, modes, options in monitors:
+            identity = tuple(spec)
+            connected.add(identity)
+            for mode_id, *_, flags in modes:
+                if flags.get("is-current", {}).get("data", False):
+                    current_modes[identity] = mode_id
+            underscanning[identity] = options.get("is-underscanning", {}).get("data")
+
+        arguments = [str(len(logical))]
+        complete = True
+        for x, y, scale, transform, is_primary, specs, _ in logical:
+            arguments.extend([str(x), str(y), str(scale), str(transform), str(is_primary).lower(), str(len(specs))])
+            for connector, *details in specs:
+                identity = (connector, *details)
+                if is_primary:
+                    primary.add(identity)
+                if identity not in current_modes:
+                    complete = False
+                    continue
+                active.add(identity)
+                arguments.extend([connector, current_modes[identity]])
+                underscan = underscanning.get(identity)
+                if underscan is None:
+                    arguments.append("0")
+                else:
+                    arguments.extend(["1", "enable_underscanning", "b", str(underscan).lower()])
+
+        layout_mode = properties.get("layout-mode", {}).get("data", 1)
+        if properties.get("supports-changing-layout-mode", {}).get("data", False):
+            arguments.extend(["1", "layout-mode", "u", str(layout_mode)])
+        else:
+            arguments.append("0")
+        result = X11DisplayLayout(serial, connected, active, primary, layout_mode, arguments if complete else [])
+    except (OSError, subprocess.SubprocessError, ValueError, TypeError, KeyError) as error:
+        print(f"AFK display layout unavailable: {error}", flush=True)
+    print(result)
+    return result
+
+
+def primary_needs_restore(saved, current):
+    """Allow recovery only for a changed layout that left a known primary inactive.
+
+    Parameters: saved - layout captured before standby; current - latest layout reported after wake.
+    Returns: whether the old layout can be reapplied without disabling a newly active display.
+    """
+    print(f"saved={saved} current={current}")
+    result = (
+        current is not None
+        and saved.serial != current.serial
+        and saved.connected == current.connected
+        and saved.layout_mode == current.layout_mode
+        and current.active <= saved.active
+        and not saved.primary <= current.active
+    )
+    print(result)
+    return result
+
+
+def restore_x11_display_layout(saved, current):
+    """Temporarily reapply the pre-standby layout using the latest configuration serial.
+
+    Parameters: saved - layout captured before standby; current - latest layout reported after wake.
+    Returns: whether Mutter accepted the temporary configuration.
+    """
+    print(f"saved={saved} current={current}")
+    try:
+        subprocess.run(
+            [*MUTTER_DISPLAY_CALL, "ApplyMonitorsConfig", "uua(iiduba(ssa{sv}))a{sv}",
+             str(current.serial), "1", *saved.arguments],
+            capture_output=True, text=True, timeout=2, check=True,
+        )
+        print("AFK wake restored the pre-standby display layout", flush=True)
+        result = True
+    except (OSError, subprocess.SubprocessError) as error:
+        detail = getattr(error, "stderr", None) or str(error)
+        print(f"AFK wake could not restore the display layout: {detail.strip()}", flush=True)
+        result = False
+    print(result)
+    return result
+
+
 def set_x11_display_power(awake):
     """Request the X server's DPMS off or on state for the displays.
 
@@ -1498,6 +1614,7 @@ def set_x11_display_power(awake):
     except (OSError, subprocess.SubprocessError) as error:
         print(f"AFK display power request failed: {error}")
         result = False
+    print(f"AFK X11 display power request awake={awake} accepted={result}", flush=True)
     print(result)
     return result
 
@@ -1512,6 +1629,10 @@ def watch(manual=False):
     manage_power = not manual and os.environ.get("XDG_SESSION_TYPE") == "x11"
     # None allows a request this idle period, False records a failed request.
     power_saved = None
+    standby_layout = None
+    wake_deadline = None
+    restore_serial = None
+    attempted_serial = None
     window = tk.Tk()
     window.withdraw()
     window.overrideredirect(True)
@@ -1625,7 +1746,7 @@ def watch(manual=False):
         """
         print("parameters=none")
         nonlocal visible, last_captured, previous_idle, idle_offset, media_pending, pending_reset
-        nonlocal power_saved
+        nonlocal power_saved, standby_layout, wake_deadline, restore_serial, attempted_serial
         if closed:
             print(None)
             return
@@ -1678,10 +1799,31 @@ def watch(manual=False):
                    and (last_captured is None or time.monotonic() - last_captured >= timeout))
         if manage_power:
             if is_idle and power_saved is None:
+                standby_layout = read_x11_display_layout()
+                wake_deadline = None
+                restore_serial = None
+                attempted_serial = None
                 power_saved = set_x11_display_power(awake=False)
             elif not is_idle and (idle is not None or b"activity" in activity):
                 if not power_saved or set_x11_display_power(awake=True):
+                    if power_saved and standby_layout and standby_layout.primary and standby_layout.arguments:
+                        wake_deadline = time.monotonic() + X11_WAKE_CHECK_SECONDS
                     power_saved = None
+
+            if wake_deadline is not None:
+                if time.monotonic() >= wake_deadline:
+                    wake_deadline = None
+                else:
+                    current = read_x11_display_layout()
+                    if primary_needs_restore(standby_layout, current):
+                        # Give Mutter one more tick to restore the layout on its own.
+                        if restore_serial == current.serial and attempted_serial != current.serial:
+                            attempted_serial = current.serial
+                            if restore_x11_display_layout(standby_layout, current):
+                                wake_deadline = None
+                        restore_serial = current.serial
+                    else:
+                        restore_serial = None
         show_status = is_idle and not power_saved
         status = read_snapshot(status_path) if show_status else {}
         if show_status and dashboard_entries(status, datetime.now(timezone.utc)):

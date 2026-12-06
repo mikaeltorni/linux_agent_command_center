@@ -3997,12 +3997,135 @@ def test_afk_display_standby(
             ticks.pop(0)()
         print(None)
 
+    monkeypatch.setattr(module, "read_x11_display_layout", lambda: None)
     monkeypatch.setattr(module.subprocess, "run", run_power_command)
     monkeypatch.setattr(window, "mainloop", run_ticks)
     module.main()
     assert requests == expected_commands, requests
     assert ("show" in window.events) is expected_show, window.events
     print(None)
+
+
+@pytest.mark.parametrize(
+    "outcome",
+    ["lost_mode", "healthy", "self_recovered", "different_monitor", "still_disconnected", "stale_serial"],
+)
+def test_afk_wake_restores_reconnected_primary(monkeypatch, tmp_path, outcome):
+    """Replay the X11 wake where the Samsung reconnects without its scanout mode.
+
+    Parameters: monkeypatch - desktop and clock stand-ins; tmp_path - isolated tracker state; outcome - post-wake connection and mode sequence.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch} tmp_path={tmp_path} outcome={outcome}")
+    from types import SimpleNamespace
+
+    module = _load_afk_module("acc_afk_wake")
+    window = _ManualWindow()
+    ticks, power, applied = [], [], []
+    elapsed = 0
+    idle = 10_000
+    main = ["DP-4", "SAM", "Odyssey G70B", "samsung"]
+    other = ["HDMI-0", "SAM", "LU28R55", "side"]
+    main_mode, other_mode = "3840x2160@120.000", "3840x2160@60.000"
+    main_enabled = [main, [[main_mode, 3840, 2160, 120.0, 1.0, [1.0], {"is-current": {"type": "b", "data": True}}]], {}]
+    main_inactive = [main, [[main_mode, 3840, 2160, 120.0, 1.0, [1.0], {}]], {}]
+    other_enabled = [other, [[other_mode, 3840, 2160, 60.0, 1.0, [1.0], {"is-current": {"type": "b", "data": True}}]], {}]
+    main_layout = [0, 0, 1.0, 0, True, [main], {}]
+    other_layout = [3840, 0, 1.0, 3, False, [other], {}]
+    other_only_layout = [0, 0, 1.0, 0, True, [other], {}]
+    layout_properties = {"layout-mode": {"type": "u", "data": 2}}
+
+    monkeypatch.setattr(sys, "argv", [str(SCRIPT), "--watch"])
+    monkeypatch.setenv("XDG_SESSION_TYPE", "x11")
+    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    monkeypatch.setattr(module, "tk", SimpleNamespace(Tk=lambda: window, Canvas=lambda *a, **k: _ManualCanvas()))
+    monkeypatch.setattr(module, "idle_milliseconds", lambda: idle)
+    monkeypatch.setattr(module, "activity_socket", lambda: None)
+    monkeypatch.setattr(module, "start_desktop_media_monitor", lambda: None)
+    monkeypatch.setattr(module.time, "monotonic", lambda: float(elapsed))
+    monkeypatch.setattr(window, "after", lambda delay, callback: ticks.append(callback))
+    (tmp_path / "settings.json").write_text(json.dumps({"afk_timeout_seconds": 10}))
+
+    def get_display_state(argv, **kwargs):
+        """Return the cache state the display server would report at this time.
+
+        Parameters: argv - external command and arguments; kwargs - subprocess options.
+        Returns: typed Mutter reply as a JSON string.
+        """
+        print(f"argv={argv} kwargs={kwargs}")
+        assert argv[0] == "busctl" and argv[-1] == "GetCurrentState", argv
+        if elapsed == 0:
+            assert power == [], power
+            serial, monitors, layout = 20, [main_enabled, other_enabled], [main_layout, other_layout]
+        elif (outcome == "healthy"
+              or (outcome == "self_recovered" and elapsed >= 4)
+              or len(applied) > (outcome == "stale_serial")):
+            serial, monitors, layout = 24, [main_enabled, other_enabled], [main_layout, other_layout]
+        elif elapsed <= 2 or outcome == "still_disconnected":
+            serial, monitors, layout = 21, [other_enabled], [other_only_layout]
+        else:
+            reconnected = main_inactive
+            if outcome == "different_monitor":
+                reconnected = [[*main[:3], "replacement"], main_inactive[1], {}]
+            serial = 23 if outcome == "stale_serial" and applied else 22
+            monitors, layout = [reconnected, other_enabled], [other_only_layout]
+        result = json.dumps({
+            "type": "ua((ssss)a(siiddada{sv})a{sv})a(iiduba(ssss)a{sv})a{sv}",
+            "data": [serial, monitors, layout, layout_properties],
+        })
+        print(result)
+        return result
+
+    def execute(argv, **kwargs):
+        """Capture DPMS or a temporary Mutter configuration request.
+
+        Parameters: argv - external command and arguments; kwargs - subprocess options.
+        Returns: successful simulated subprocess result.
+        """
+        print(f"argv={argv} kwargs={kwargs}")
+        if argv[:3] == ["xset", "dpms", "force"]:
+            power.append(argv[3])
+        else:
+            assert argv[0] == "busctl" and "ApplyMonitorsConfig" in argv, argv
+            applied.append((elapsed, argv[argv.index("ApplyMonitorsConfig") + 1:]))
+            if outcome == "stale_serial" and len(applied) == 1:
+                raise subprocess.CalledProcessError(1, argv, stderr="The requested configuration is stale")
+        result = subprocess.CompletedProcess(argv, 0, "", "")
+        print(result)
+        return result
+
+    def run_ticks():
+        """Advance through one idle period and a delayed return of the primary.
+
+        Parameters: none.
+        Returns: None.
+        """
+        print("parameters=none")
+        nonlocal elapsed, idle
+        for elapsed in range(1, 13):
+            idle = 100
+            ticks.pop(0)()
+        print(None)
+
+    monkeypatch.setattr(module.subprocess, "check_output", get_display_state)
+    monkeypatch.setattr(module.subprocess, "run", execute)
+    monkeypatch.setattr(window, "mainloop", run_ticks)
+    module.main()
+
+    assert power == ["off", "on"], power
+    expected_serials = {"lost_mode": ["22"], "stale_serial": ["22", "23"]}.get(outcome, [])
+    assert [command[1] for _, command in applied] == expected_serials, applied
+    for elapsed_at_apply, command in applied:
+        assert elapsed_at_apply >= 4, applied
+        assert command[0] == "uua(iiduba(ssa{sv}))a{sv}", command
+        assert command[2:] == [
+            "1", "2",
+            "0", "0", "1.0", "0", "true", "1", "DP-4", main_mode, "0",
+            "3840", "0", "1.0", "3", "false", "1", "HDMI-0", other_mode, "0", "0",
+        ], command
+    print(None)
+
+
 def test_vibe_session_models_resolve_for_afk_cards(tmp_path):
     """Vibe registry rows contribute their model to the AFK overlay like codex rows.
 
