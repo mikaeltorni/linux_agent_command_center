@@ -2128,12 +2128,13 @@ save, or **Esc** to cancel.
 
 Hold **Super** over the tile to show the full first and latest user prompts
 from console history above the normal details. A one-prompt session shows its
-prompt once. The preview shows the user’s text with its line breaks. ACC’s
-image-reading instructions, workflow setup, and provider-generated context
-are omitted from both the hover preview and console history.
-The ellipsis between two displayed prompts counts any skipped
-prompts. Scroll over the tile to read long prompts, and release **Super** to
-return to the ordinary hover card.
+prompt once. The preview preserves the user’s line breaks and inline image
+labels such as `[Image #1]`. Both the preview and console history omit native
+attachment wrappers and paths, ACC image-reading instructions, workflow setup,
+and provider-generated context. A smaller grey line like `... 1 ...` shows how
+many prompts are skipped. Adjacent prompts are separated by `...`. Scroll over
+the tile to read long prompts, and release **Super** to return to the ordinary
+hover card.
 
 The same console keys can act on the hovered registered agent even when
 another window has focus. This works with or without **Super** held. **F2**
