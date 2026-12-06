@@ -2076,21 +2076,32 @@ def _show_focused_transfer(source: dict) -> int:
     return status
 
 
-def cmd_transfer_window(args) -> int:
-    """Open the desktop transfer picker for the ACC session behind a title.
+def _desktop_command_source(args):
+    """Select the registered source for a desktop command.
 
-    Parameters: args - parsed command containing the focused window title.
-    Returns: picker status, or 2 if the title matches no session.
+    Parameters: args - parsed exact session id or focused Kitty title.
+    Returns: the matching registry row, or None.
     """
     print(f"args={args}", file=sys.stderr)
+    session_id = str(getattr(args, "session_id", "") or "").strip()
     title = str(getattr(args, "title", "") or "").strip()
-    source = resolve_transfer_session_by_window_title(title)
+    source = get_session(session_id) if session_id else resolve_transfer_session_by_window_title(title)
+    print(f"matched={source is not None}", file=sys.stderr)
+    return source
+
+
+def cmd_transfer_window(args) -> int:
+    """Open the desktop transfer picker for a registered source.
+
+    Parameters: args - parsed exact session id or focused window title.
+    Returns: picker status, or 2 if the source cannot be resolved.
+    """
+    print(f"args={args}", file=sys.stderr)
+    source = _desktop_command_source(args)
     if source is None:
-        print(
-            "transfer refused: no ACC session matches focused window title",
-            file=sys.stderr,
-        )
-        append_log("focused transfer refused unmatched title")
+        selector = "that id" if getattr(args, "session_id", None) else "focused window title"
+        print(f"transfer refused: no ACC session matches {selector}", file=sys.stderr)
+        append_log("focused transfer refused unmatched source")
         print(2, file=sys.stderr)
         return 2
     status = _show_focused_transfer(source)
@@ -2289,23 +2300,22 @@ def cmd_transfer_stopped(args) -> int:
 
 
 def cmd_copy_window(args) -> int:
-    """Export the focused terminal's F6 handoff prompt, not its launch argv.
+    """Export a registered session's transfer handoff prompt.
 
-    This is the non-destructive bridge used by Phrase Automation's focused
-    prompt-copy confirmation flow. It never opens a terminal or changes the
-    source session. The shared transfer builder packages the current transcript
-    before the clipboard write and notification; no receiver is launched.
+    Parameters: args - parsed exact session id or focused Kitty title.
+    Returns: copy status, or 2 if the source cannot be resolved.
     """
-    title = str(getattr(args, "title", "") or "").strip()
-    source = resolve_transfer_session_by_window_title(title)
+    print(f"args={args}", file=sys.stderr)
+    source = _desktop_command_source(args)
     if source is None:
-        print(
-            "prompt copy refused: no ACC session matches focused window title",
-            file=sys.stderr,
-        )
-        append_log("focused prompt copy refused unmatched title")
+        selector = "that id" if getattr(args, "session_id", None) else "focused window title"
+        print(f"prompt copy refused: no ACC session matches {selector}", file=sys.stderr)
+        append_log("focused prompt copy refused unmatched source")
+        print(2, file=sys.stderr)
         return 2
-    return cmd_transfer(argparse.Namespace(source_session=source["id"], copy_only=True))
+    status = cmd_transfer(argparse.Namespace(source_session=source["id"], copy_only=True))
+    print(status, file=sys.stderr)
+    return status
 
 
 def cmd_prompt_history(args) -> int:
@@ -11029,10 +11039,12 @@ def _build_parser():
         "transfer-window",
         help="choose a transfer destination in a desktop menu before opening its console",
     )
-    transfer_window.add_argument(
-        "--title",
-        required=True,
-        help="exact focused Kitty title published by the source ACC session",
+    transfer_window_source = transfer_window.add_mutually_exclusive_group(required=True)
+    transfer_window_source.add_argument(
+        "--title", help="exact focused Kitty title published by the source ACC session",
+    )
+    transfer_window_source.add_argument(
+        "--session-id", help="exact registered ACC session id",
     )
     transfer_window.set_defaults(func=cmd_transfer_window)
 
@@ -11045,10 +11057,12 @@ def _build_parser():
         "copy-window",
         help="copy the transfer handoff for the ACC session behind a Kitty title",
     )
-    copy_window.add_argument(
-        "--title",
-        required=True,
-        help="exact focused Kitty title published by the source ACC session",
+    copy_window_source = copy_window.add_mutually_exclusive_group(required=True)
+    copy_window_source.add_argument(
+        "--title", help="exact focused Kitty title published by the source ACC session",
+    )
+    copy_window_source.add_argument(
+        "--session-id", help="exact registered ACC session id",
     )
     copy_window.set_defaults(func=cmd_copy_window)
 

@@ -80,6 +80,25 @@ opening windows, or modifying user metadata. After delivery, refresh installed
 harnesses and verify the installed `acc help` matches the merged source.
 Update the root README's terminal examples after the feature cycles finish.
 
+## Taskbar hover and console shortcuts
+
+The `acc-model-status@local` extension in
+`linux_taskbar_agentic_coding_cli_status_bar` owns the hovered tile, its Super
+preview, and the Shell-owned F2/F3 shortcuts. The Super preview reads
+`prompt-history --session-id ID --json`, the same source as console history.
+Keep the first and latest prompts complete and in chronological order, with
+the intervening count when applicable. Retain the tile anchor, wheel scrolling,
+and cleanup on Super release or hover exit.
+
+When modifying a console hotkey, keep the same action available for the
+hovered registered tile, including while Super is held. Phrase Automation's
+`console_function_key_action` owns its console key mapping and passes the
+hovered identity through the same handlers as focused use. Keep exact ACC IDs
+or tmux names through command and confirmation boundaries, including when two
+tiles have identical titles. F7 is the desktop-wide STOPPED batch action.
+Check the taskbar hover probe and Phrase Automation router checks along with
+any affected ACC command tests.
+
 ## Restarting the agent tracker after code changes
 
 If you modify `scripts/codex-agent-tracker` (or any file it sources), restart the tracker so changes take effect:

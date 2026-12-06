@@ -1257,3 +1257,46 @@ def test_copy_window_refuses_unknown_title(monkeypatch, capsys):
     args = tracker.parse_args(["copy-window", "--title", "plain shell"])
     assert tracker.cmd_copy_window(args) == 2
     assert "no ACC session matches focused window title" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("command", ["transfer-window", "copy-window"])
+def test_desktop_window_action_resolves_only_the_supplied_session(monkeypatch, command):
+    """Use the exact taskbar source for desktop transfer and copy.
+    Parameters: monkeypatch - isolated dependency replacements; command - desktop public command.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch} command={command}")
+    import importlib.util
+    from unittest.mock import Mock
+    from importlib.machinery import SourceFileLoader
+
+    tracker_path = Path(__file__).resolve().parents[1] / "scripts" / "codex-agent-tracker"
+    loader = SourceFileLoader("tracker_exact_window_source", str(tracker_path))
+    spec = importlib.util.spec_from_loader(loader.name, loader)
+    assert spec is not None
+    tracker = importlib.util.module_from_spec(spec)
+    loader.exec_module(tracker)
+    picked = Mock(return_value=0)
+    copied = Mock(return_value=0)
+    resolve_title = Mock(side_effect=AssertionError("Must not use the focused title"))
+    source = {"id": "hover-exact", "summary": "Same title as another console"}
+    monkeypatch.setattr(tracker, "get_session", lambda session_id: source if session_id == source["id"] else None)
+    monkeypatch.setattr(tracker, "resolve_transfer_session_by_window_title", resolve_title)
+    monkeypatch.setattr(tracker, "_show_focused_transfer", picked)
+    monkeypatch.setattr(tracker, "cmd_transfer", copied)
+
+    args = tracker.parse_args([command, "--session-id", "hover-exact"])
+    assert args.func(args) == 0
+    if command == "transfer-window":
+        picked.assert_called_once_with(source)
+        copied.assert_not_called()
+    else:
+        sent = copied.call_args.args[0]
+        assert (sent.source_session, sent.copy_only) == ("hover-exact", True)
+        picked.assert_not_called()
+
+    missing = tracker.parse_args([command, "--session-id", "missing"])
+    assert missing.func(missing) == 2
+    assert picked.call_count + copied.call_count == 1
+    resolve_title.assert_not_called()
+    print(None)

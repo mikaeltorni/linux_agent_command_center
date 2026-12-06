@@ -13,6 +13,8 @@ import io
 import logging
 import re
 import sys
+
+import pytest
 from contextlib import redirect_stdout
 from importlib.machinery import SourceFileLoader
 from pathlib import Path
@@ -97,6 +99,23 @@ def test_focused_transfer_help_describes_desktop_selection():
         assert "Enter opens its console, Esc cancels" in reference
     detail = _reference("transfer-window")
     assert 'acc transfer-window --title "AI - Project - Current task"' in detail
+    print(None)
+
+
+@pytest.mark.parametrize("command", ["transfer-window", "copy-window"])
+def test_desktop_actions_select_exact_session(command):
+    """Expose the exact-session selector while retaining the title form.
+
+    Parameters: command - desktop command to parse.
+    Returns: None.
+    """
+    print(f"command={command}")
+    args = tracker.parse_args([command, "--session-id", "hover-id"])
+    assert args.session_id == "hover-id"
+    assert "--session-id" in _reference(command)
+    with pytest.raises(SystemExit) as error:
+        tracker.parse_args([command, "--session-id", "hover-id", "--title", "Conflicting title"])
+    assert error.value.code == 2
     print(None)
 
 
