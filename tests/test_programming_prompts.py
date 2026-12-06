@@ -821,6 +821,7 @@ def test_vibe_global_workflow_starts_before_investigation(tmp_path: Path):
         assert lead < current.index("ACC_WORKFLOW_FILE", lead)
         assert current.index("before detailed investigation", lead) < first_workflow
         assert current.index("when ACC reports an overdue workflow checkpoint", lead) < first_workflow
+        assert current.index("Leave unverified steps pending", lead) < first_workflow
         assert current.count(start) == 1
         assert start not in codex_file.read_text(encoding="utf-8")
     pp.apply_action("rebuild", **options)
