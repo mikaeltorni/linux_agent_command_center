@@ -2113,6 +2113,19 @@ press **F2**. The title becomes an editable field in the same hover card,
 with the current title selected. Type the new title and press **Enter** to
 save, or **Esc** to cancel.
 
+Hold **Super** over the tile to show the full first and latest user prompts
+from console history above the normal details. A one-prompt session shows its
+prompt once. The ellipsis between two displayed prompts counts any skipped
+prompts. Scroll over the tile to read long prompts, and release **Super** to
+return to the ordinary hover card.
+
+The same console keys can act on the hovered registered agent even when
+another window has focus. This works with or without **Super** held. **F2**
+renames and **Shift+F2** starts an empty title. With Phrase Automation running,
+the other instance-scoped keys open their usual review, copy, transfer,
+history, account, directory, and note actions. **F7** opens the desktop-wide
+STOPPED Codex batch picker.
+
 The same operation is available from the shared CLI:
 
 ```bash
@@ -2251,7 +2264,8 @@ command accepts the equivalent `--codex-instance N`, `--model MODEL`, and
 
 Phrase Automation's global **F6** key calls
 `agent-command-center transfer-window --title TITLE`. Pass the exact title
-published by a registered session. The blue desktop overlay uses the same
+published by a registered session, or use `transfer-window --session-id ID`
+to select a registered session directly. The blue desktop overlay uses the same
 palette as the Codex account picker and lists available destinations
 from other harnesses using the current usage-poller snapshot. For example, a
 Codex window can offer Mistral Vibe, and a Vibe window can offer separate CX1
@@ -2293,8 +2307,8 @@ worktree instructions, and selected skills, for pasting into Cursor. It uses the
 same transfer builder, not the original launch text or a shell command. Clipboard
 export omits the receiver's source-closing instruction; no terminal is opened,
 closed, or relaunched, and no note is marked transferred. A notification confirms
-the clipboard write. The bridge is `agent-command-center copy-window --title TITLE`;
-the shared CLI also supports `agent-command-center transfer --source-session ID --copy`.
+the clipboard write. The bridge is `agent-command-center copy-window --title TITLE` or
+`agent-command-center copy-window --session-id ID`. The shared CLI also supports `agent-command-center transfer --source-session ID --copy`.
 
 Run `agent-command-center prompt-history` from a wrapped ACC console to open a
 wide, scrollable popup with each user turn and its last completed agent reply.
