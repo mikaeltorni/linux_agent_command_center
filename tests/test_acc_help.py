@@ -407,6 +407,20 @@ def test_env_topic_renders_every_documented_variable() -> None:
         assert description in text, f"{name} has no rendered description"
 
 
+def test_env_help_describes_the_afk_screensaver_delay() -> None:
+    """Document the automatic status dashboard timer and its default.
+
+    Parameters: none.
+    Returns: None.
+    """
+    print("parameters=none")
+    text = _reference("env")
+    entry = re.search(r"^  ACC_AFK_SCREENSAVER_SECONDS\n      (.+)$", text, re.MULTILINE)
+    assert entry is not None, "missing dashboard timeout in acc help env"
+    assert "dashboard" in entry[1] and "10 seconds" in entry[1], entry[1]
+    print(None)
+
+
 def test_rs_alias_uses_request_shutdown_handler_and_is_documented() -> None:
     """Route rs to the existing shutdown handler and list it in shared help.
 

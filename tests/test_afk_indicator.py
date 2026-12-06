@@ -3951,6 +3951,76 @@ def test_watch_mode_still_hides_on_activity_and_keeps_cards_clickable(monkeypatc
 
 
 @pytest.mark.parametrize(
+    "configured_delay,expected_delay",
+    [(None, 10), ("15", 15), ("bad", 10), ("0", 10), ("-2", 10)],
+)
+def test_afk_screensaver_delay_is_independent_of_standby(monkeypatch, tmp_path, configured_delay, expected_delay):
+    """Open and dismiss the status dashboard independently of monitor power.
+
+    Parameters: monkeypatch - simulated graphical session; tmp_path - isolated tracker state;
+        configured_delay - optional environment value; expected_delay - dashboard threshold in seconds.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch} tmp_path={tmp_path} configured_delay={configured_delay} expected_delay={expected_delay}")
+    from types import SimpleNamespace
+
+    module = _load_afk_module("acc_afk_screensaver_delay")
+    window = _ManualWindow()
+    ticks, power = [], []
+    idle = 0
+    boundary = expected_delay * 1000
+    monkeypatch.setattr(sys, "argv", [str(SCRIPT), "--watch"])
+    monkeypatch.setenv("XDG_SESSION_TYPE", "x11")
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
+    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    if configured_delay is None:
+        monkeypatch.delenv("ACC_AFK_SCREENSAVER_SECONDS", raising=False)
+    else:
+        monkeypatch.setenv("ACC_AFK_SCREENSAVER_SECONDS", configured_delay)
+    monkeypatch.setattr(module, "tk", SimpleNamespace(Tk=lambda: window, Canvas=lambda *a, **k: _ManualCanvas()))
+    monkeypatch.setattr(module, "idle_milliseconds", lambda: idle)
+    monkeypatch.setattr(module, "default_audio_sink_muted", lambda: False)
+    monkeypatch.setattr(module, "read_x11_display_layout", lambda: None)
+    monkeypatch.setattr(module, "set_x11_display_power", lambda awake: power.append((idle, awake)) or True)
+    monkeypatch.setattr(module, "activity_socket", lambda: None)
+    monkeypatch.setattr(module, "start_desktop_media_monitor", lambda: None)
+    monkeypatch.setattr(module, "primary_geometry", lambda: "1920x1080+0+0")
+    monkeypatch.setattr(module, "spotify_playback_title", lambda: None)
+    monkeypatch.setattr(module, "draw_dashboard", lambda *args: [])
+    monkeypatch.setattr(window, "after", lambda delay, callback: ticks.append(callback))
+    (tmp_path / "settings.json").write_text(json.dumps({
+        "afk_timeout_seconds": 10800,
+        "afk_muted_timeout_seconds": 300,
+    }))
+    (tmp_path / "agent_status_snapshot.json").write_text(json.dumps({
+        "entries": [{"tmux_name": "acc-one", "phase": "RUNNING", "kind": "codex"}],
+    }))
+
+    def run_ticks():
+        """Check the dashboard and power state after each sampled idle period.
+
+        Parameters: none.
+        Returns: None.
+        """
+        print("parameters=none")
+        nonlocal idle
+        for idle, visible, power_count in (
+            (boundary - 1, False, 0), (boundary, True, 0), (0, False, 0),
+            (boundary, True, 0), (10_800_000, False, 1), (200, False, 2),
+        ):
+            ticks.pop(0)()
+            visibility = [event for event in window.events if event in ("show", "hide")]
+            assert visibility[-1] == ("show" if visible else "hide"), (idle, window.events)
+            assert len(power) == power_count, (idle, power)
+        print(None)
+
+    monkeypatch.setattr(window, "mainloop", run_ticks)
+    module.main()
+    assert power == [(10_800_000, False), (200, True)], power
+    print(None)
+
+
+@pytest.mark.parametrize(
     "mode,session_type,running,power_available,expected_commands,expected_show",
     [
         ("--watch", "x11", False, True, [(10000, "off"), (400, "on"), (10100, "off"), (10100, "on")], False),
