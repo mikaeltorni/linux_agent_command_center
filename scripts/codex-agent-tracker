@@ -8258,7 +8258,11 @@ def cmd_launch_codex(args) -> int:
     ``/goal`` and ``-l/-m/-h`` reasoning handling as ``ca`` instead of a
     duplicated wrapper. ``ca instance …`` and ``cx instance …`` are reserved
     for ChatGPT account management and are not sent as prompts.
+
+    Parameters: args - parsed Codex-family options and prompt.
+    Returns: launch or account-management status.
     """
+    print(f"args={args}", file=sys.stderr)
     kind = getattr(args, "kind", "codex")
     command_name = getattr(args, "command", "ca")
     try:
@@ -8266,6 +8270,7 @@ def cmd_launch_codex(args) -> int:
     except CodexInstanceError as exc:
         append_log(f"codex instance select failed: {exc}")
         print(f"acc: {exc}", file=sys.stderr)
+        print(2, file=sys.stderr)
         return 2
     if (
         kind == "codex"
@@ -8274,11 +8279,14 @@ def cmd_launch_codex(args) -> int:
         and args.prompt
         and args.prompt[0] == "instance"
     ):
-        return cmd_codex_instance(args.prompt[1:])
+        result = cmd_codex_instance(args.prompt[1:])
+        print(result, file=sys.stderr)
+        return result
     # The ``ls`` model-list shortcut only applies to runtimes with a flag
     # catalog. Single-model runtimes (openrouter) treat ``ls`` as a normal prompt.
     if args.prompt == ["ls"] and model_specs(kind):
         print(format_model_list(kind, command_name))
+        print(0, file=sys.stderr)
         return 0
     project_path = resolve_project_root()
     raw_prompt, prompt, supergoal_only = prepare_codex_prompt(
@@ -8287,10 +8295,12 @@ def cmd_launch_codex(args) -> int:
 
     if supergoal_only:
         print(prompt)
+        print(0, file=sys.stderr)
         return 0
     commit_mode = getattr(args, "commit_mode", False)
     if not raw_prompt and not commit_mode:
         print(f"{getattr(args, 'command', 'ca')} requires a prompt.", file=sys.stderr)
+        print(2, file=sys.stderr)
         return 2
 
     if commit_mode:
@@ -8317,7 +8327,7 @@ def cmd_launch_codex(args) -> int:
     model = getattr(args, "model", None)
     if model:
         kwargs["model"] = model
-    return launch_agent(
+    result = launch_agent(
         kind,
         prompt,
         resume=False,
@@ -8327,22 +8337,32 @@ def cmd_launch_codex(args) -> int:
         no_skills=getattr(args, "no_skills", False),
         **kwargs,
     )
+    print(result, file=sys.stderr)
+    return result
 
 
 def cmd_launch_claude(args) -> int:
-    """Launch Claude Code with ACC prompt conventions."""
+    """Launch Claude Code with ACC prompt conventions.
+
+    Parameters: args - parsed Claude options and prompt.
+    Returns: launch or information-command status.
+    """
+    print(f"args={args}", file=sys.stderr)
     if args.prompt == ["ls"]:
         print(format_model_list("claude", "cca"))
+        print(0, file=sys.stderr)
         return 0
     project_path = resolve_project_root()
     raw_prompt = prompt_from_args_or_stdin(args.prompt, allow_empty=getattr(args, "commit_mode", False))
     supergoal_repo, supergoal_requested = _supergoal_args(args)
     if not raw_prompt and supergoal_requested:
         print(fetch_supergoal_research(supergoal_repo))
+        print(0, file=sys.stderr)
         return 0
     commit_mode = getattr(args, "commit_mode", False)
     if not raw_prompt and not commit_mode:
         print(f"{getattr(args, 'command', 'cca')} requires a prompt.", file=sys.stderr)
+        print(2, file=sys.stderr)
         return 2
     prompt = raw_prompt
     if should_prefix_goal(args, supergoal_requested):
@@ -8373,7 +8393,7 @@ def cmd_launch_claude(args) -> int:
     model = getattr(args, "model", None)
     if model:
         kwargs["model"] = model
-    return launch_agent(
+    result = launch_agent(
         "claude",
         prompt,
         reasoning_effort=args.reasoning_effort,
@@ -8382,15 +8402,23 @@ def cmd_launch_claude(args) -> int:
         no_skills=getattr(args, "no_skills", False),
         **kwargs,
     )
+    print(result, file=sys.stderr)
+    return result
 
 
 def cmd_launch_cline(args) -> int:
-    """Launch Cline with ACC project context, title, and prompt conventions."""
+    """Launch Cline with ACC project context, title, and prompt conventions.
+
+    Parameters: args - parsed Cline options and prompt.
+    Returns: runtime launch or validation status.
+    """
+    print(f"args={args}", file=sys.stderr)
     project_path = resolve_project_root()
     commit_mode = getattr(args, "commit_mode", False)
     raw_prompt = prompt_from_args_or_stdin(args.prompt, allow_empty=commit_mode)
     if not raw_prompt and not commit_mode:
         print("cla requires a prompt.", file=sys.stderr)
+        print(2, file=sys.stderr)
         return 2
     if commit_mode:
         set_terminal_prompt_title(build_window_title(raw_prompt, project_path))
@@ -8407,7 +8435,7 @@ def cmd_launch_cline(args) -> int:
         kwargs["completion_message"] = completion_message_for_project(
             human_project_name(project_path)
         )
-    return launch_agent(
+    result = launch_agent(
         "cline",
         prompt,
         reasoning_effort=args.reasoning_effort,
@@ -8418,6 +8446,8 @@ def cmd_launch_cline(args) -> int:
         no_skills=getattr(args, "no_skills", False),
         **kwargs,
     )
+    print(result, file=sys.stderr)
+    return result
 
 
 def default_opencode_variant() -> str:
@@ -8481,12 +8511,18 @@ def build_opencode_launch_command(
 
 
 def _launch_opencode_from_args(args, *, resume: bool = False) -> int:
-    """Shared OpenCode launch/resume path for ``oca``/``ocr``/``ocac``."""
+    """Shared OpenCode launch/resume path for ``oca``/``ocr``/``ocac``.
+
+    Parameters: args - parsed OpenCode options and prompt; resume - continue the latest conversation.
+    Returns: runtime launch or validation status.
+    """
+    print(f"args={args} resume={resume}", file=sys.stderr)
     project_path = resolve_project_root()
     commit_mode = getattr(args, "commit_mode", False)
     raw_prompt = prompt_from_args_or_stdin(args.prompt, allow_empty=commit_mode)
     if not raw_prompt and not commit_mode and not resume:
         print("oca requires a prompt.", file=sys.stderr)
+        print(2, file=sys.stderr)
         return 2
     prompt = prefix_goal(raw_prompt) if should_prefix_goal(args) else raw_prompt
     if commit_mode:
@@ -8539,6 +8575,7 @@ def _launch_opencode_from_args(args, *, resume: bool = False) -> int:
         env,
         PromptLaunchCommand(command, copy_prompt=copy_prompt),
     )
+    print(127, file=sys.stderr)
     return 127
 
 
