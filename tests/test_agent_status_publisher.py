@@ -4282,6 +4282,92 @@ def test_vibe_completed_reply_does_not_create_an_answer_wait(tmp_path, monkeypat
     print(None)
 
 
+def test_vibe_composer_drafts_reach_console_status(tmp_path, monkeypatch):
+    """Track native Vibe input edits through the timeline, taskbar, and Kitty.
+
+    Parameters: tmp_path - isolated status directory; monkeypatch - external service overrides.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path} monkeypatch={monkeypatch}")
+    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    project_file = tmp_path / "acc-projects.json"
+    project_file.write_text("[]")
+    monkeypatch.setenv("ACC_PROJECTS_FILE", str(project_file))
+    monkeypatch.setattr(publisher, "list_acc_tmux_session_starts", lambda: {})
+    monkeypatch.setattr(publisher, "announce_finished_transition", MagicMock())
+    name = "acc-vibe-composer"
+    sibling = "acc-vibe-sibling"
+    registry = [{"id": item, "kind": "vibe", "tmux_name": item,
+                 "project_name": "Example", "project_path": str(tmp_path)}
+                for item in (name, sibling)]
+    agent = {"token": name, "kind": "vibe", "active_turn": False}
+    state = {"agents": {name: agent}}
+    activity = {}
+    outline = MagicMock()
+    now = _now()
+    transcript = "A submitted message and its earlier reply.\n\n"
+    header = "──────────────────── Mistral Large 4[high] · auto approve ─\n"
+    rule = "──────────────────────────────────────────────────────────\n"
+    idle_footer = (
+        "──────────────────────────────────────── Ctrl+X navigate ─\n"
+        "← sessions · ~/projects/example    usage ▋ 9% · ctx ███ 201k/400k\n"
+    )
+    typing_footer = rule + "~/projects/example    usage ▋ 9% · ctx ███ 201k/400k\n"
+    menu = "┌─────────────────────┐\n│ /help     Show help │\n└─────────────────────┘\n"
+    spinner = "⠸  Generating… (26m39s Esc/Ctrl+C to interrupt)\n"
+    cases = [
+        ("initial empty", header + ">\n\n\n" + idle_footer, "", False, PHASE_DONE),
+        ("one key", header + "> x\n\n\n" + typing_footer, "x", False, PHASE_DRAFT),
+        ("multiline", header + "> first\n\n  - list item\n" + typing_footer,
+         "first\n\n- list item", False, PHASE_DRAFT),
+        ("placeholder typed literally", header + "> Ask anything\n\n\n" + typing_footer,
+         "Ask anything", False, PHASE_DRAFT),
+        ("slash suggestions", menu + header + "/\n\n\n" + idle_footer,
+         "/", False, PHASE_DRAFT),
+        ("mention suggestions", menu.replace("/help", "@file") + header + "> @\n\n" + typing_footer,
+         "@", False, PHASE_DRAFT),
+        ("shell editor", header + "!\n\n\n" + idle_footer, "!", False, PHASE_DRAFT),
+        ("clear", header + ">   \n\n\n" + typing_footer, "", False, PHASE_DONE),
+        ("short width", " accept edits\n> x\n\n\n──────────────\n…ject ⧉ ctx\n",
+         "x", False, PHASE_DRAFT),
+        ("clipped header", " auto approv\n> x\n\n\n────────────\n…ect ⧉ ctx\n",
+         "x", False, PHASE_DRAFT),
+        ("spinner text in draft", header + "> line\n  " + spinner + "\n" + typing_footer,
+         "line\n" + spinner.rstrip(), False, PHASE_DRAFT),
+        ("submitted", spinner + header + ">\n\n\n" + idle_footer, "", True, PHASE_RUNNING),
+        ("typing while running", spinner + header + "> next\n\n\n" + typing_footer,
+         "next", True, PHASE_RUNNING),
+        ("completed with draft", header + "> next\n\n\n" + typing_footer,
+         "next", False, PHASE_DRAFT),
+    ]
+    idle_pane = transcript + cases[0][1]
+    for step, (label, screen, draft, active, phase) in enumerate(cases):
+        agent["active_turn"] = active
+        at = now + timedelta(milliseconds=200 * step)
+        pane = transcript + screen
+        snapshot = publish_agent_status_tick(
+            state, registry, now=at, capture_pane=lambda item: pane if item == name else idle_pane,
+            tmux_has_session=lambda _: True, state_dir=tmp_path, activity_state=activity,
+            outline_sync=outline, rate_limit_status={}, harness_rates=[],
+        )
+        row = snapshot["by_tmux"][name]
+        assert row["phase"] == phase, (label, row["phase_reason"])
+        assert snapshot["by_tmux"][sibling]["phase"] == PHASE_DONE, label
+        saved = read_status_snapshot(tmp_path / "agent_status_snapshot.json")
+        assert saved["by_tmux"][name]["phase"] == phase, label
+        bar = json.loads((tmp_path / "model_status_bar.json").read_text())
+        display = next(provider for provider in bar["providers"] if provider["kind"] == "vibe")
+        assert {item["tmux_name"]: item["phase"] for item in display["agents"]} == {
+            name: phase, sibling: PHASE_DONE,
+        }, label
+        assert outline.sync.call_args.kwargs["phases"] == {name: phase, sibling: PHASE_DONE}, label
+        assert live_text_box_draft_text(pane) == draft, label
+        if not active:
+            assert pane_write_fingerprint(pane) == pane_write_fingerprint(idle_pane), label
+    assert pane_write_fingerprint("A new reply.\n\n" + idle_pane) != pane_write_fingerprint(idle_pane)
+    print(None)
+
+
 def test_vibe_native_spinner_keeps_quiet_turn_on_afk_display(tmp_path, monkeypatch):
     """Keep the live Vibe turn visible until its spinner leaves the live footer.
 
