@@ -2,6 +2,7 @@
 
 import json
 import subprocess
+from types import SimpleNamespace
 
 import pytest
 
@@ -127,7 +128,7 @@ def test_public_launch_retries_only_transient_title_failure(
     tracker = load_tracker_module()
     project = tmp_path / "linux_codex_claude_code_setup"
     project.mkdir()
-    titled, calls, launched = [], [], []
+    titled, calls, launched, workers = [], [], [], []
     run = subprocess.run
     which = tracker.shutil.which
     monkeypatch.setenv("AGENT_COMMAND_CENTER_USE_EXTERNAL_KITTY_DESCRIPTION", "1")
@@ -136,7 +137,11 @@ def test_public_launch_retries_only_transient_title_failure(
     monkeypatch.setattr(tracker, "apply_codex_instance_arg", lambda args: None)
     monkeypatch.setattr(tracker, "goal_default_enabled", lambda: False)
     monkeypatch.setattr(tracker, "read_pending_tty_paste", lambda: "")
-    monkeypatch.setattr(tracker, "set_terminal_prompt_title", titled.append)
+    monkeypatch.setattr(tracker, "set_terminal_prompt_title", lambda title, **_kw: titled.append(title))
+    monkeypatch.setattr(tracker, "subprocess", SimpleNamespace(**{
+        **vars(tracker.subprocess),
+        "Popen": lambda command, **_kw: workers.append(command),
+    }))
     monkeypatch.setattr(tracker, "launch_agent", lambda *args, **kwargs: launched.append((args, kwargs)) or 0)
     monkeypatch.setattr(tracker, "launch_feature_key", lambda: "isolated-session")
     monkeypatch.setattr(tracker.time, "sleep", lambda seconds: None)
@@ -160,13 +165,17 @@ def test_public_launch_retries_only_transient_title_failure(
         return result
 
     monkeypatch.setattr(tracker.subprocess, "run", respond)
-    assert tracker.run_cli(tracker.parse_args(["ca", REPORTED_PROMPT])) == 0
-    assert len(calls) == expected_calls
+    assert tracker.main(["ca", REPORTED_PROMPT]) == 0
     assert len(launched) == 1
+    assert calls == []
+    assert titled == ["Task - no worktree"]
+    command, = workers
+    assert tracker.main(command[1:]) == 0
+    assert len(calls) == expected_calls
     if succeeds:
-        assert titled == ["Prepare release - no worktree"]
+        assert titled == ["Task - no worktree", "Prepare release - no worktree"]
         assert tracker.read_project_feature_label(str(project), "isolated-session") == "Prepare release"
     else:
-        assert titled == ["Task - no worktree"]
+        assert titled == ["Task - no worktree", "Task - no worktree"]
         assert tracker.read_project_feature_label(str(project), "isolated-session") == ""
     print(None)
