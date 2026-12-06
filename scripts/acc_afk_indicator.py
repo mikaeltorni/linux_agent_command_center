@@ -94,15 +94,17 @@ def idle_milliseconds():
 
 
 def primary_geometry():
-    """Read the X11 primary monitor geometry when available.
+    """Read the X11 primary monitor geometry or another active monitor.
 
     Parameters: none.
     Returns: Tk geometry string, or None when unavailable.
     """
     print("parameters=none")
     try:
-        output = subprocess.check_output(["xrandr", "--query"], text=True, stderr=subprocess.DEVNULL, timeout=2)
+        output = subprocess.check_output(["xrandr", "--current"], text=True, stderr=subprocess.DEVNULL, timeout=2)
         match = re.search(r"^\S+ connected primary (\d+x\d+[+-]\d+[+-]\d+)", output, re.MULTILINE)
+        if match is None:
+            match = re.search(r"^\S+ connected (\d+x\d+[+-]\d+[+-]\d+)", output, re.MULTILINE)
         result = match.group(1) if match else None
     except (OSError, subprocess.SubprocessError):
         result = None
@@ -114,33 +116,40 @@ def inset_geometry(geometry):
     """Center a window at ninety percent of the monitor dimensions.
 
     Parameters: geometry - X11 monitor geometry.
-    Returns: centered Tk geometry, or None for an invalid geometry.
+    Returns: centered Tk geometry and drawing dimensions, or (None, None) for invalid geometry.
     """
     print(f"geometry={geometry}")
     match = re.fullmatch(r"(\d+)x(\d+)([+-]\d+)([+-]\d+)", geometry or "")
-    result = None
+    result = (None, None)
     if match:
         width, height, x, y = map(int, match.groups())
         inner_width, inner_height = round(width * 0.9), round(height * 0.9)
-        result = f"{inner_width}x{inner_height}{x + (width - inner_width) // 2:+d}{y + (height - inner_height) // 2:+d}"
+        left, top = x + (width - inner_width) // 2, y + (height - inner_height) // 2
+        result = (f"{inner_width}x{inner_height}{left:+d}{top:+d}", (inner_width, inner_height))
     print(result)
     return result
 
 
-def read_session_models(path):
-    """Read only model identities from the session registry.
+def read_session_metadata(path, tmux_names):
+    """Resolve model and effort for published sessions in one registry read.
 
-    Parameters: path - registry JSON file path.
-    Returns: mapping from tmux name to observed or launch-selected model.
+    Parameters: path - registry JSON file path; tmux_names - published tmux session names.
+    Returns: two mappings keyed by tmux name, for model and reasoning effort.
     """
-    print(f"path={path}")
-    result = {}
-    try:
-        document = json.loads(path.read_text(encoding="utf-8"))
+    print(f"path={path} tmux_names={tmux_names}")
+    models, efforts = {}, {}
+    if tmux_names:
+        try:
+            document = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            document = {}
         sessions = document.get("sessions", {}) if isinstance(document, dict) else {}
         rows = sessions.values() if isinstance(sessions, dict) else sessions if isinstance(sessions, list) else []
         for row in rows:
-            if not isinstance(row, dict) or not row.get("tmux_name"):
+            if not isinstance(row, dict):
+                continue
+            name = str(row.get("tmux_name") or "")
+            if name not in tmux_names:
                 continue
             model = row.get("observed_model") or ""
             command = row.get("launch_command")
@@ -152,32 +161,11 @@ def read_session_models(path):
             if not model and str(row.get("kind") or "").lower() == "vibe":
                 model = vibe_session_model(row)
             if isinstance(model, str) and model.strip():
-                result[str(row["tmux_name"])] = model.strip()
-    except (OSError, ValueError):
-        pass
-    print(result)
-    return result
-
-
-def read_session_efforts(path):
-    """Read explicit reasoning selectors from the saved session registry.
-
-    Parameters: path - registry JSON file path.
-    Returns: mapping from tmux session name to recorded effort.
-    """
-    print(f"path={path}")
-    result = {}
-    try:
-        document = json.loads(path.read_text(encoding="utf-8"))
-        sessions = document.get("sessions", {}) if isinstance(document, dict) else {}
-        rows = sessions.values() if isinstance(sessions, dict) else sessions if isinstance(sessions, list) else []
-        for row in rows:
-            if isinstance(row, dict) and row.get("tmux_name"):
-                _, effort = task_time_dimensions(row)
-                if effort:
-                    result[str(row["tmux_name"])] = effort
-    except (OSError, ValueError):
-        pass
+                models[name] = model.strip()
+            _, effort = task_time_dimensions(row)
+            if effort:
+                efforts[name] = effort
+    result = (models, efforts)
     print(result)
     return result
 
@@ -1110,18 +1098,17 @@ def focus_agent_argv(row):
     return result
 
 
-def draw_dashboard(canvas, snapshot):
+def draw_dashboard(canvas, snapshot, viewport=None):
     """Draw active cards above scheduled cards, ordered by workspace within each group.
 
-    Parameters: canvas - Tk drawing surface; snapshot - published agent status document.
+    Parameters: canvas - Tk drawing surface; snapshot - published agent status document; viewport - target pixel dimensions when supplied by the window.
     Returns: list of (x0, y0, x1, y1, row) hit boxes for the drawn agent cards.
     """
-    print(f"canvas={canvas} snapshot={snapshot}")
+    print(f"canvas={canvas} snapshot={snapshot} viewport={viewport}")
     canvas.delete("all")
     if "_afk_frame_images" in canvas.__dict__:
         canvas._afk_frame_images.clear()
-    width = max(canvas.winfo_width(), 1)
-    height = max(canvas.winfo_height(), 1)
+    width, height = viewport or (max(canvas.winfo_width(), 1), max(canvas.winfo_height(), 1))
     now = datetime.now(timezone.utc)
     rows = dashboard_entries(snapshot, now)
     scale = max(0.1, min(2.0, max(1.0, width / 1600), width / 800, height / 600))
@@ -1526,19 +1513,19 @@ def watch(manual=False):
     # None allows a request this idle period, False records a failed request.
     power_saved = None
     window = tk.Tk()
-    window.overrideredirect(True)
-    geometry = inset_geometry(primary_geometry())
-    if geometry:
-        window.geometry(geometry)
-    window.attributes("-topmost", True)
     window.withdraw()
+    window.overrideredirect(True)
+    window.attributes("-topmost", True)
     canvas = tk.Canvas(window, bg="#0a1421", highlightthickness=0)
     if isinstance(canvas, TkCanvas):
         enable_smooth_text(canvas)
     canvas.pack(fill="both", expand=True)
-    window.update_idletasks()
+    geometry = None
     visible = False
     closed = False
+    state = Path(os.environ.get("CODEX_AGENT_TRACKER_STATE_DIR", Path.home() / ".local/state/codex-agent-tracker"))
+    status_path = state / "agent_status_snapshot.json"
+    status_root = Path(os.environ.get("XDG_STATE_HOME", Path.home() / ".local/state"))
 
     def close_window():
         """Close the status window, e.g. after a click outside its box.
@@ -1572,13 +1559,63 @@ def watch(manual=False):
     canvas.bind("<Button-1>", on_card_click)
     if manual:
         window.bind("<FocusOut>", lambda _event: close_window())
-    receiver = activity_socket()
-    media_monitor = start_desktop_media_monitor()
+    receiver = None if manual else activity_socket()
+    media_monitor = None if manual else start_desktop_media_monitor()
     last_captured = None
     previous_idle = None
     idle_offset = 0
     media_pending = None
     pending_reset = None
+
+    def refresh_dashboard(status):
+        """Draw a complete frame at the target monitor size and show the window.
+
+        Parameters: status - published agent status document.
+        Returns: None.
+        """
+        print(f"status={status}")
+        nonlocal geometry, visible
+        monitor = primary_geometry()
+        if monitor is None and isinstance(canvas, TkCanvas):
+            monitor = f"{window.winfo_screenwidth()}x{window.winfo_screenheight()}+0+0"
+        desired_geometry, viewport = inset_geometry(monitor)
+        if desired_geometry and desired_geometry != geometry:
+            window.geometry(desired_geometry)
+            geometry = desired_geometry
+
+        entries = status.get("entries")
+        tmux_names = {
+            str(row["tmux_name"])
+            for row in (entries if isinstance(entries, list) else ())
+            if isinstance(row, dict) and row.get("tmux_name")
+        }
+        models, efforts = read_session_metadata(state / "sessions/registry.json", tmux_names)
+        snapshot = workspace_snapshot(status, read_snapshot(state / "model_status_bar.json"), models, efforts)
+        snapshot["codex_status"] = read_snapshot(status_root / "agentic-cli-status/status.json")
+        snapshot["daily_activity"] = read_snapshot(state / "daily_activity.json")
+        snapshot["spotify_title"] = spotify_playback_title()
+        draw_dashboard(canvas, snapshot, viewport)
+        if not visible:
+            window.deiconify()
+            window.update_idletasks()
+            window.attributes("-alpha", 0.95 if manual else 0.8)
+            if manual:
+                window.focus_force()
+        window.lift()
+        visible = True
+        print(None)
+
+    def refresh_manual():
+        """Refresh an explicitly opened window without checking for desktop idle.
+
+        Parameters: none.
+        Returns: None.
+        """
+        print("parameters=none")
+        if not closed:
+            refresh_dashboard(read_snapshot(status_path))
+            window.after(1000, refresh_manual)
+        print(None)
 
     def tick():
         """Refresh idle state and apply display power or update the dashboard.
@@ -1587,7 +1624,7 @@ def watch(manual=False):
         Returns: None.
         """
         print("parameters=none")
-        nonlocal visible, geometry, last_captured, previous_idle, idle_offset, media_pending, pending_reset
+        nonlocal visible, last_captured, previous_idle, idle_offset, media_pending, pending_reset
         nonlocal power_saved
         if closed:
             print(None)
@@ -1636,7 +1673,6 @@ def watch(manual=False):
                 media_pending = None
             previous_idle = idle
             idle += idle_offset
-        state = Path(os.environ.get("CODEX_AGENT_TRACKER_STATE_DIR", Path.home() / ".local/state/codex-agent-tracker"))
         timeout = read_afk_timeout(state / "settings.json")
         is_idle = (idle is not None and idle >= timeout * 1000
                    and (last_captured is None or time.monotonic() - last_captured >= timeout))
@@ -1646,38 +1682,22 @@ def watch(manual=False):
             elif not is_idle and (idle is not None or b"activity" in activity):
                 if not power_saved or set_x11_display_power(awake=True):
                     power_saved = None
-        show_status = manual or (is_idle and not power_saved)
-        status = read_snapshot(state / "agent_status_snapshot.json") if show_status else {}
-        should_show = manual or (show_status and bool(dashboard_entries(status, datetime.now(timezone.utc))))
-        if should_show:
-            registry = state / "sessions/registry.json"
-            snapshot = workspace_snapshot(status, read_snapshot(state / "model_status_bar.json"), read_session_models(registry), read_session_efforts(registry))
-            status_root = Path(os.environ.get("XDG_STATE_HOME", Path.home() / ".local/state"))
-            snapshot["codex_status"] = read_snapshot(status_root / "agentic-cli-status/status.json")
-            snapshot["daily_activity"] = read_snapshot(state / "daily_activity.json")
-            snapshot["spotify_title"] = spotify_playback_title()
-            draw_dashboard(canvas, snapshot)
-        if should_show:
-            desired_geometry = inset_geometry(primary_geometry())
-            if not visible:
-                window.deiconify()
-                window.update_idletasks()
-                window.attributes("-alpha", 0.95 if manual else 0.8)
-                if manual:
-                    window.focus_force()
-            if desired_geometry and (not visible or desired_geometry != geometry):
-                window.geometry(desired_geometry)
-                geometry = desired_geometry
-            window.lift()
-        elif visible and not should_show:
+        show_status = is_idle and not power_saved
+        status = read_snapshot(status_path) if show_status else {}
+        if show_status and dashboard_entries(status, datetime.now(timezone.utc)):
+            refresh_dashboard(status)
+        elif visible:
             window.withdraw()
-        visible = should_show
+            visible = False
         if not closed:
             window.after(1000, tick)
         print(None)
 
     try:
-        tick()
+        if manual:
+            refresh_manual()
+        else:
+            tick()
         window.mainloop()
     finally:
         if power_saved:
