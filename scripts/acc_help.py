@@ -215,8 +215,8 @@ MANAGEMENT_COMMANDS: dict[str, str] = {
     "queue": "inspect the Local/Qwen launch queue (list, cancel, retry, clear-done)",
     "sg": "search tracked repos for a supergoal target",
     "goal-default": "read or set whether prompts get the default /goal prefix",
-    "afk-time": "read or set the AFK display standby delay in seconds (default 300)",
-    "at": "read or set the AFK display standby delay in seconds (alias of afk-time)",
+    "afk-time": "read or set the AFK display standby delay in seconds, with an optional muted override",
+    "at": "read or set the base or muted AFK display standby delay in seconds (alias of afk-time)",
     "sp": "read or set announcement speed (alias of speed)",
     "vol": "read or set announcement volume (alias of volume)",
     "sil": "mute or unmute announcements (alias of silent)",
@@ -266,8 +266,17 @@ INACTIVE_WRAPPERS: dict[str, str] = {
 
 # Examples complement parser-derived operands and nested options.
 MANAGEMENT_EXAMPLES: dict[str, tuple[str, ...]] = {
-    "at": ("acc at 10                     put X11 displays in standby after 10 seconds idle", "acc at --clear                restore the 300-second default"),
-    "afk-time": ("acc afk-time 60                 put X11 displays in standby after 60 seconds idle", "acc afk-time --clear            restore the 300-second default"),
+    "at": (
+        "acc at 10800                   set a three-hour base idle delay",
+        "acc at --muted 300             set a five-minute idle delay when system audio is muted",
+    ),
+    "afk-time": (
+        "acc afk-time 10800             set a three-hour base idle delay",
+        "acc afk-time --muted           read the delay used when system audio is muted",
+        "acc afk-time --muted 300       set a five-minute idle delay when system audio is muted",
+        "acc afk-time --muted --clear   use the base delay when system audio is muted",
+        "acc afk-time --clear           restore the 300-second base delay",
+    ),
     "request-shutdown": (
         "acc request-shutdown               shut down after tracked agents finish",
         "acc rs                             short alias for the same shutdown request",
