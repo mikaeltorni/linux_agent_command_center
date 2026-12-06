@@ -1367,9 +1367,9 @@ Use `--` if a literal prompt must start with an option-looking word.
   explanation. Regression checks:
   `python3 -m pytest tests/test_workflow_skipped_stages.py -q`.
 
-  Selected global workflow instructions require agents to establish their
-  editing checkout, then write and read back the assigned plan before detailed
-  investigation or implementation. The startup requirement is also stated in
+  Selected global workflow instructions require agents to investigate first,
+  then write and read back the assigned plan. Set up an editing checkout after
+  planning when codebase edits require isolation. The startup order is stated in
   [AGENTS.md](AGENTS.md). `Awaiting plan` exposes an agent that has not yet
   written its plan; a visible strip alone does not establish workflow use.
   An unfinished plan for an active turn shows `Plan update overdue` after
@@ -1625,10 +1625,10 @@ Use `--` if a literal prompt must start with an option-looking word.
   sources in `programming_prompts`, run `acc pp rebuild` to refresh every saved
   selection across all harnesses and registered Codex accounts; verify with
   `acc pp status --skill v2:workflow,v2:worktree --check`. No harness flag means
-  all harnesses. Notes launches append the explicit checkout-before-planning
-  instruction from Phrase Automation, including reuse of assigned checkouts
-  and the read-only exception. Reload its app after source changes; native
-  policy snapshots are loaded on the next normal launch/resume.
+  all harnesses. Notes launches can also supply checkout guidance and an
+  assigned checkout. Follow the selected workflow's startup order and reuse an
+  assigned checkout. Native policy snapshots load on the next normal launch
+  or resume.
 
   Reapplication refreshes an owned skill
   copy when it matches its prior managed block; user-modified copies are preserved.
