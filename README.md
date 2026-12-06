@@ -3144,8 +3144,11 @@ bash install.sh --uninstall codex_wrapper
 ### AFK agent status display (prototype)
 
 The `afk_indicator` installer component puts X11 monitors in standby after the
-configured AFK delay. Keyboard or pointer activity wakes the monitors. ACC
-also provides a dashboard with published agent statuses as color-coded cards.
+configured AFK delay. Keyboard or pointer activity wakes the monitors. On GNOME
+X11, ACC briefly checks the display layout after wake. If the same monitors are
+connected and the primary is still inactive, ACC temporarily restores the
+pre-standby layout, including the refresh rates and screen positions.
+ACC also provides a dashboard with published agent statuses as color-coded cards.
 Each card has a workspace badge in its top-right corner, such as `W4` or `W5`,
 using the bottom taskbar's colors. Unassigned sessions show a gray `W?` and
 sort last.
