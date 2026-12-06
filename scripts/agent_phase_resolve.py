@@ -643,15 +643,14 @@ def live_text_box_draft_text(pane_text: str) -> str:
     are all excluded, so the result is non-empty only when the user has really
     typed something into the live input box.
 
-    Args:
-        pane_text: Raw tmux pane capture.
-
-    Returns:
-        The typed draft body, or ``""`` when the input box is effectively empty.
+    Parameters: pane_text - raw tmux pane capture.
+    Returns: the typed draft body, or empty text when the input box is effectively empty.
     """
+    print(f"pane_text={object.__repr__(pane_text)}")
     lines = [ln.rstrip() for ln in (pane_text or "").splitlines()]
     region = _live_text_box_line_indices(lines)
     if region is None:
+        print("")
         return ""
     start, end = region
     parts: list[str] = []
@@ -669,7 +668,9 @@ def live_text_box_draft_text(pane_text: str) -> str:
             parts.append(body)
     draft = "\n".join(parts).strip()
     if _is_empty_box_placeholder(draft):
+        print("")
         return ""
+    print(f"draft={object.__repr__(draft)}")
     return draft
 
 
@@ -683,16 +684,16 @@ def strip_live_text_box_draft(pane_text: str) -> str:
     settled to DRAFT once typing paused. History above the live box is kept so
     real agent output still changes the fingerprint.
 
-    Args:
-        pane_text: Raw tmux pane capture.
-
-    Returns:
-        Pane text with the live draft body removed, keeping the prompt glyph.
+    Parameters: pane_text - raw tmux pane capture.
+    Returns: pane text with the live draft body removed, keeping the prompt glyph.
     """
+    print(f"pane_text={object.__repr__(pane_text)}")
     lines = [ln.rstrip() for ln in (pane_text or "").splitlines()]
     region = _live_text_box_line_indices(lines)
     if region is None:
-        return pane_text or ""
+        result = pane_text or ""
+        print(f"pane={object.__repr__(result)}")
+        return result
     start, end = region
     prompt_glyph = ">"
     for index in range(start, end + 1):
@@ -703,7 +704,9 @@ def strip_live_text_box_draft(pane_text: str) -> str:
             break
     # Keep a single empty prompt line so residual structure stays stable.
     new_lines = lines[:start] + [prompt_glyph] + lines[end + 1 :]
-    return "\n".join(new_lines)
+    result = "\n".join(new_lines)
+    print(f"pane={object.__repr__(result)}")
+    return result
 
 
 def live_text_box_has_draft(pane_text: str) -> bool:
@@ -712,9 +715,16 @@ def live_text_box_has_draft(pane_text: str) -> bool:
 
 
 def live_text_box_present(pane_text: str) -> bool:
-    """Return whether a live input prompt box is visible in the pane capture."""
+    """Detect a visible live input prompt box.
+
+    Parameters: pane_text - raw tmux pane capture.
+    Returns: whether the capture contains the live composer.
+    """
+    print(f"pane_text={object.__repr__(pane_text)}")
     lines = [ln.rstrip() for ln in (pane_text or "").splitlines()]
-    return _live_text_box_line_indices(lines) is not None
+    result = _live_text_box_line_indices(lines) is not None
+    print(result)
+    return result
 
 
 def parse_iso_timestamp(value: object) -> datetime | None:
