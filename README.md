@@ -3337,10 +3337,19 @@ acc at --clear        # restore the 300-second default
 acc help at           # describe the short command
 acc afk-time          # long form: show the delay in seconds
 acc afk-time 60       # put X11 displays in standby after one minute idle
-acc afk-time --clear  # restore the 300-second default
+acc afk-time --clear  # restore the 300-second base delay
+acc afk-time --muted           # show the idle delay used while muted
+acc afk-time --muted 300       # use five minutes while muted
+acc at --muted --clear        # make the muted profile inherit the base delay
 acc help afk-time
 acc help env          # includes registered environment commands
 ```
+
+The optional muted delay follows the mute state of the default audio output,
+as reported by `pactl`. An unset override or unavailable audio output uses
+the base delay. If the desktop also has an idle-blanking timer, set that timer
+later than the corresponding ACC delay so ACC can save the layout before
+putting the displays in standby.
 
 The same component installs a custom hotkey for on-demand agent status.
 The `acc-afk-status` command runs `acc-afk-indicator --show`, which opens
