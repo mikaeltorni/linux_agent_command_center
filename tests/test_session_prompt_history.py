@@ -919,3 +919,66 @@ def test_vibe_session_model_uses_observed_model_and_saved_transcript(tmp_path):
                "launch_env": {"VIBE_HOME": str(tmp_path / "missing")}}
     assert session_prompt_history.vibe_session_model(entry_s) == "zai-glm-5-3-flash"
     print(None)
+
+
+def test_vibe_session_effort_prefers_explicit_launch_env(tmp_path):
+    """An explicit Vibe thinking override in the launch env wins over every other source.
+
+    Parameters: tmp_path - isolated Vibe home fixture.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path}")
+    entry = {
+        "kind": "vibe",
+        "runtime_session_id": "vibe-env",
+        "launch_env": {"VIBE_HOME": str(tmp_path), "VIBE_MODELS__mistral-large-4-0__THINKING": "High"},
+    }
+    assert session_prompt_history.vibe_session_effort(entry) == "high"
+    entry_flag = {
+        "kind": "vibe",
+        "runtime_session_id": "vibe-env2",
+        "launch_env": {"VIBE_HOME": str(tmp_path), "CODEX_AGENT_REASONING_EFFORT": "max"},
+    }
+    assert session_prompt_history.vibe_session_effort(entry_flag) == "max"
+    print(None)
+
+
+def test_vibe_session_effort_falls_back_to_observed_meta_journal_and_config(tmp_path):
+    """Observed value, transcript meta.json, journal agent config, then config.toml resolve the effort.
+
+    Parameters: tmp_path - isolated Vibe home fixture.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path}")
+    home = tmp_path / "vibe"
+    entry_obs = {"kind": "vibe", "runtime_session_id": "vibe-obs", "observed_reasoning_effort": "xhigh",
+                 "launch_env": {"VIBE_HOME": str(home)}}
+    assert session_prompt_history.vibe_session_effort(entry_obs) == "xhigh"
+
+    root = home / "logs" / "session" / "unified" / "vibe-meta"
+    root.mkdir(parents=True)
+    (root / "meta.json").write_text(json.dumps({"session_id": "vibe-meta", "config": {"thinking": "medium"}}), encoding="utf-8")
+    entry_meta = {"kind": "vibe", "runtime_session_id": "vibe-meta", "launch_env": {"VIBE_HOME": str(home)}}
+    assert session_prompt_history.vibe_session_effort(entry_meta) == "medium"
+
+    root_j = home / "logs" / "session" / "unified" / "vibe-journal"
+    (root_j / "journal").mkdir(parents=True)
+    _write(root_j / "journal" / "0000000000000001.jsonl", [
+        {"type": "projection_delta", "payload": {"session_api": {"agent_config": {"completion": {"model": "mistral-large-4-0", "reasoning_effort": "high"}}}}},
+    ])
+    entry_j = {"kind": "vibe", "runtime_session_id": "vibe-journal", "launch_env": {"VIBE_HOME": str(home)}}
+    assert session_prompt_history.vibe_session_effort(entry_j) == "high"
+
+    (home / "config.toml").write_text(
+        'active_model = "mistral-large-4-0"\n\n[[models]]\nalias = "mistral-large-4-0"\nthinking = "low"\n',
+        encoding="utf-8",
+    )
+    entry_c = {"kind": "vibe", "runtime_session_id": "vibe-none",
+               "launch_env": {"VIBE_HOME": str(home), "VIBE_ACTIVE_MODEL": "mistral-large-4-0"}}
+    assert session_prompt_history.vibe_session_effort(entry_c) == "low"
+
+    empty_home = tmp_path / "empty"
+    empty_home.mkdir()
+    entry_e = {"kind": "vibe", "runtime_session_id": "vibe-none", "launch_env": {"VIBE_HOME": str(empty_home)}}
+    assert session_prompt_history.vibe_session_effort(entry_e) == ""
+    print(None)

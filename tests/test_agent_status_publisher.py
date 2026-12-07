@@ -700,6 +700,76 @@ def test_publish_tick_refreshes_codex_reasoning_effort(tmp_path, monkeypatch):
     print(None)
 
 
+def test_publish_tick_publishes_vibe_reasoning_effort_from_session_journal(tmp_path, monkeypatch):
+    """Publish the vibe session's live thinking level into snapshot and taskbar rows.
+
+    Parameters: tmp_path - isolated tracker state; monkeypatch - environment fixture.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path} monkeypatch={monkeypatch}")
+    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    vibe_home = tmp_path / "vibe-home"
+    journal = vibe_home / "logs" / "session" / "unified" / "vibe-effort" / "journal"
+    journal.mkdir(parents=True)
+    (journal / "0000000000000001.jsonl").write_text(
+        json.dumps({"type": "projection_delta", "payload": {"session_api": {"agent_config": {"completion": {"model": "mistral-large-4-0", "reasoning_effort": "high"}}}}}) + "\n",
+        encoding="utf-8",
+    )
+    name = "acc-vibe-effort"
+    registry = [{
+        "id": "vibe-effort", "kind": "vibe", "tmux_name": name,
+        "runtime_session_id": "vibe-effort",
+        "launch_env": {"VIBE_HOME": str(vibe_home)},
+        "launch_command": ["/home/mk/.local/bin/vibe-acc", "--yolo", "Goal: show effort"],
+    }]
+    pane = "⠋ working on the task\n"
+    snapshot = publish_agent_status_tick(
+        {"agents": {}}, registry, now=_now(),
+        capture_pane=lambda _: pane, tmux_has_session=lambda _: True,
+        state_dir=tmp_path, apply_outlines=False, activity_state={},
+        harness_rates=[],
+    )
+    status_row = snapshot["by_tmux"][name]
+    bar = json.loads((tmp_path / "model_status_bar.json").read_text())
+    bar_row = bar["providers"][0]["agents"][0]
+    assert status_row.get("reasoning_effort") == "high"
+    assert bar_row.get("reasoning_effort") == "high"
+    assert bar_row.get("model") == "Mistral Large 4"
+    print(None)
+
+
+def test_publish_tick_prefers_vibe_launch_env_thinking_over_journal(tmp_path, monkeypatch):
+    """An explicit Vibe thinking override in the launch env wins over the journal value.
+
+    Parameters: tmp_path - isolated tracker state; monkeypatch - environment fixture.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path} monkeypatch={monkeypatch}")
+    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    vibe_home = tmp_path / "vibe-home"
+    journal = vibe_home / "logs" / "session" / "unified" / "vibe-env-effort" / "journal"
+    journal.mkdir(parents=True)
+    (journal / "0000000000000001.jsonl").write_text(
+        json.dumps({"type": "projection_delta", "payload": {"session_api": {"agent_config": {"completion": {"reasoning_effort": "high"}}}}}) + "\n",
+        encoding="utf-8",
+    )
+    name = "acc-vibe-env-effort"
+    registry = [{
+        "id": "vibe-env-effort", "kind": "vibe", "tmux_name": name,
+        "runtime_session_id": "vibe-env-effort",
+        "launch_env": {"VIBE_HOME": str(vibe_home), "VIBE_MODELS__mistral-large-4-0__THINKING": "low"},
+        "launch_command": ["/home/mk/.local/bin/vibe-acc", "--yolo", "Goal: show effort"],
+    }]
+    snapshot = publish_agent_status_tick(
+        {"agents": {}}, registry, now=_now(),
+        capture_pane=lambda _: "idle\n", tmux_has_session=lambda _: True,
+        state_dir=tmp_path, apply_outlines=False, activity_state={},
+        harness_rates=[],
+    )
+    assert snapshot["by_tmux"][name].get("reasoning_effort") == "low"
+    print(None)
+
+
 @pytest.mark.parametrize(("kind", "model", "effort", "expected"), [
     ("codex", "GPT-6.2-Sol", "low", "low"),
     ("codex", "GPT-6.2-Sol", "default", "none"),
