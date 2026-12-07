@@ -8,9 +8,9 @@ The Mt_stack workstation profile prepares [Linux CLI Setup](https://github.com/m
 and installs tmux if the tracker needs it. Speech is available through the
 optional [TTS Announcements](https://github.com/mikaeltorni/linux_codex_claude_code_tts_announcements) integration.
 
-[![Last commit: 2026-12-05](docs/badges/last-commit.svg)](https://github.com/mikaeltorni/agent_command_center/commits/master)
-[![Commits in 30 days: 1011](docs/badges/commit-activity.svg)](https://github.com/mikaeltorni/agent_command_center/graphs/commit-activity)
-[![Open issues: 0](docs/badges/issues.svg)](https://github.com/mikaeltorni/agent_command_center/issues)
+[![Last commit: 2026-12-05](docs/badges/last-commit.svg)](https://github.com/mikaeltorni/linux_agent_command_center/commits/master)
+[![Commits in 30 days: 1011](docs/badges/commit-activity.svg)](https://github.com/mikaeltorni/linux_agent_command_center/graphs/commit-activity)
+[![Open issues: 0](docs/badges/issues.svg)](https://github.com/mikaeltorni/linux_agent_command_center/issues)
 
 GitHub default-branch activity measured on 2026-12-05.
 
@@ -159,7 +159,7 @@ elapsed display uses the goal's recorded active runtime across Working turns
 and turns purple. Time while the computer is off is excluded. When native
 accounting is unavailable, the display falls back to the current task clock.
 Paused and completed goals use the current task's normal yellow timer. An active goal alone cannot activate an idle project. ACC publishes
-one display start (`run_started_at`) to terminal banners, Phrase Automation and
+one display start (`run_started_at`) to terminal banners, Linux Keyboard Workflows and
 the optional taskbar model status menu, while `task_started_at` preserves the
 turn clock for workflow estimates. Active window outlines stay yellow. Active
 labels always show elapsed time; older payloads with an unknown start show
@@ -216,7 +216,7 @@ actual memory use grows with retained output. Existing panes keep the capacity
 assigned when they were created, and discarded rows cannot be recovered from tmux.
 
 Background diagnostics use a separate memory policy. The ACC `monitor` and
-Phrase Automation `app` keep 2,000 lines in tmux while the shared
+Linux Keyboard Workflows `app` keep 2,000 lines in tmux while the shared
 `tmux-background-output` recorder saves recent console output in bounded
 compressed disk archives. Agent conversation panes retain their maximum history
 limit. Before a background reload, the recorder saves the existing visible
@@ -335,7 +335,7 @@ below only enhance it and never block installation when absent.
   owns the extension and ACC retains all agent state and colored Kitty outlines.
   The currently focused in-progress Kitty window uses the same teal for its ACC
   border; other agent terminals retain their phase or rate-limit colors. The
-  selector reads GNOME focus directly and never enters Phrase Automation's note
+  selector reads GNOME focus directly and never enters Linux Keyboard Workflows's note
   display or ACC's agent-status payload.
 
 See the full cross-repository map in
@@ -407,7 +407,7 @@ the runtime as described below.
 
 ### Via `installation_scripts`
 
-This is the full desktop setup path. The installer clones this repository to `~/projects/agent_command_center`, sources `lib/codex_agent_tracker.sh` from that clone, and creates the command-center user service and shell helpers.
+This is the full desktop setup path. The installer clones this repository to `~/projects/linux_agent_command_center`, sources `lib/codex_agent_tracker.sh` from that clone, and creates the command-center user service and shell helpers.
 
 ```bash
 git clone https://github.com/mikaeltorni/installation_scripts.git ~/projects/installation_scripts
@@ -418,7 +418,7 @@ sudo bash install.sh
 ### Standalone Install
 
 ACC launches, tracks, resumes, and transfers sessions independently of Phrase
-Automation. Notes integration is available when Phrase Automation is installed.
+Automation. Notes integration is available when Linux Keyboard Workflows is installed.
 Git read access is required to clone the private ACC repository.
 The default CLI setup requires Node.js 22 and npm for Cline. Check the active
 runtime with `node --version` and `npm --version`. If needed, use the
@@ -435,8 +435,8 @@ mkdir -p ~/projects
 git clone https://github.com/mikaeltorni/linux_codex_claude_code_setup.git ~/projects/linux_codex_claude_code_setup
 git clone https://github.com/mikaeltorni/linux_window_selection_indicator.git ~/projects/linux_window_selection_indicator
 git clone https://github.com/mikaeltorni/programming_prompts.git ~/projects/programming_prompts
-git clone https://github.com/mikaeltorni/agent_command_center.git ~/projects/agent_command_center
-cd ~/projects/agent_command_center
+git clone https://github.com/mikaeltorni/linux_agent_command_center.git ~/projects/linux_agent_command_center
+cd ~/projects/linux_agent_command_center
 bash install.sh --list-components
 bash install.sh --default
 "$HOME/.local/bin/agent-command-center" help
@@ -451,7 +451,7 @@ Open a new shell after install to use the `acc` shortcut.
 The installer checks for `python3`, `python3-gi`, and
 `gir1.2-gtk-3.0` for the desktop transfer menu and prompt history. ACC uses
 the distribution's Python to load those GTK bindings, including when a hotkey
-comes from Phrase Automation's virtual environment. An unprivileged install
+comes from Linux Keyboard Workflows's virtual environment. An unprivileged install
 reports the package command if any of the system packages are missing.
 
 The standalone installer:
@@ -595,7 +595,7 @@ acc help projects     # list/add usage, path default, name/label/color options, 
 ```
 
 In Kitty, press **Ctrl+F1** (either Ctrl key) to open the compact reference in
-a borderless, translucent overlay styled like Phrase Automation, but running
+a borderless, translucent overlay styled like Linux Keyboard Workflows, but running
 independently. Use the arrow keys or Page Up/Down to scroll; press Escape or
 Ctrl+F1 to close it. The `kitty_command_help` installer component installs the
 shortcut; reload the Kitty configuration or start a new Kitty instance to pick
@@ -991,7 +991,7 @@ Use `--` if a literal prompt must start with an option-looking word.
   and makes the command return a nonzero status. At graphical login the service
   retries failures after 60 seconds, up to five attempts in ten minutes. Probe
   panes close after one minute.
-  `acc s -nn` runs the same refresh; probe turns do not create Phrase Automation
+  `acc s -nn` runs the same refresh; probe turns do not create Linux Keyboard Workflows
   notes. The optional graphical-login startup uses the same checks.
   While the ACC tracker is running, it checks existing Codex usage observations
   every two seconds. If a 5h or weekly window expires, the worker starts the next
@@ -1053,7 +1053,7 @@ Use `--` if a literal prompt must start with an option-looking word.
   While Codex is queued to auto-continue at its usage reset, this same corner
   shows a yellow-green negative countdown such as `-4:01:42` instead of age.
   It works for note-less `cx1` and `cx2` sessions because ACC owns the pane
-  state and publishes the reset instant; no Phrase Automation note is needed.
+  state and publishes the reset instant; no Linux Keyboard Workflows note is needed.
 - Every outlined agent terminal also carries a **workspace number badge** in
   its own small box at the **top-left**, just left of the identity marker. The
   terminals of one workspace are numbered row by row exactly as they sit on
@@ -1694,9 +1694,9 @@ Use `--` if a literal prompt must start with an option-looking word.
   it.
 - `ca/cr/qa/qr -sg/--supergoal "prompt"` searches the current Git remote (or this repo's default) for its supergoal, prefixes the prompt with `/goal`, and includes that research in the launch prompt. Use `<owner/repo>` or a GitHub URL before the prompt when you want another repository, for example `agent-command-center qa -sg mikaeltorni/agent_command_center improve project direction`. For a print-only lookup, use `agent-command-center sg <repo>`.
 - Fresh `ca`, `oa`, `na`, `cca`, `cla`, `ga`, `qa`, and `oca` terminal
-  launches register the original prompt in Phrase Automation's in-progress
+  launches register the original prompt in Linux Keyboard Workflows's in-progress
   notes with project, harness, model, and effort metadata. Resume and
-  commit-only variants do not create duplicates. If Phrase Automation is
+  commit-only variants do not create duplicates. If Linux Keyboard Workflows is
   unavailable, the agent still launches and the tracker logs an unlinked
   fallback.
 
@@ -1789,7 +1789,7 @@ row carries `queued_reset_at`, derived from Codex's pane countdown so workspace
 limits remain accurate even when the account-wide usage window differs. ACC
 keeps the earliest deadline observed while a detached pane's countdown is
 frozen and uses the rate-limit poller's reset when it closely agrees. ACC
-publishes this status for sessions without a Phrase Automation note as well.
+publishes this status for sessions without a Linux Keyboard Workflows note as well.
 
 `model-status` (entrypoint `agent-command-center`) also publishes per-harness
 estimated tokens-per-second, tokens-per-minute, and tokens-per-hour in
@@ -1802,7 +1802,7 @@ sum all sessions of a harness, so simultaneous agents can raise the total.
 ACC counts reported tokens from
 local Codex, Claude, Grok (``~/.grok/logs/unified.jsonl`` ``inference_done``
 loops), OpenCode, and Gemini CLI histories itself; it does not
-call Phrase Automation. Numbered Codex accounts (`ca1` / `ca2`) share the Codex
+call Linux Keyboard Workflows. Numbered Codex accounts (`ca1` / `ca2`) share the Codex
 row. The status menu and ``model-status`` plain text list only harnesses
 with tokens in the last minute; idle 0 tok/s rows stay hidden. Codex rates
 use generated ``output_tokens`` (which already includes reasoning), treat
@@ -1810,7 +1810,7 @@ reported zero-output records as zero, and use cumulative output deltas when a
 record lacks last-turn output. They exclude cached prompt context and use
 compact ``k``/``M`` labels. The same scan writes
 `$CODEX_AGENT_TRACKER_STATE_DIR/daily_token_usage.json` (`daily` and
-`by_project`) so Phrase Automation's tokens-per-day graph can consume ACC's
+`by_project`) so Linux Keyboard Workflows's tokens-per-day graph can consume ACC's
 totals, including retained sources after a history file disappears. Daily and
 weekly graphs count **all processed tokens**: input (including reused cached
 context) plus output. Codex uses deltas of cumulative `total_tokens`, while
@@ -1861,7 +1861,7 @@ schemas, installed extension schemas, and the sibling desktop hotkey owners.
 The installer removes only the matching Super shortcut from GNOME's
 `switch-group` array, retaining Alt+Above_Tab and other alternatives. It saves
 that array once and restores the reserved shortcut on uninstall while preserving
-subsequent user additions. Phrase Automation passes the section key through
+subsequent user additions. Linux Keyboard Workflows passes the section key through
 while either Super key is held, so this chord does not start its prefix capture.
 The former Ctrl+Super+N assignment is replaced in the same custom-shortcut slot.
 The remaining desktop assignments are:
@@ -1870,7 +1870,7 @@ The remaining desktop assignments are:
 | --- | --- |
 | Super+S / Super+U / Super+T | ACC sessions / workspace send mode / tile focused application |
 | Super+Z, X, C, A, Q, W, E, R | Select workspaces 1–8; Shift moves the window |
-| Super+1–9 | GNOME dock application selection; Phrase Automation uses Super+digits within Notes mode |
+| Super+1–9 | GNOME dock application selection; Linux Keyboard Workflows uses Super+digits within Notes mode |
 | Ctrl+Super+1–0 / Shift+Ctrl+Super+1–0 | ACC window badges 1–10 / 11–20 |
 | Ctrl+Super+arrows | ACC window selection through the existing grid |
 | Super+arrows / Shift+Super+arrows | Window placement / move to monitor or workspace |
@@ -2111,7 +2111,7 @@ Local/Qwen starts as soon as the queue reserves an available slot. Set
 `AGENT_COMMAND_CENTER_QWEN_HANDOFF_DELAY` to add a handoff delay in seconds.
 It defaults to zero. See `acc help env` for the runtime settings.
 
-Fresh terminal launches retain their linked Phrase Automation In Progress note
+Fresh terminal launches retain their linked Linux Keyboard Workflows In Progress note
 when its CLI prints diagnostics before its final JSON reply. A failed process
 or invalid final reply leaves the launch usable without retrying note creation.
 Use `acc sessions list --plain` to inspect registered sessions; the rename
@@ -2138,7 +2138,7 @@ the start/end — then type or press Backspace/Delete to paint over
 the selection. **Enter** saves the replacement; **Esc** cancels and
 keeps the original summary. An empty draft also leaves the summary unchanged.
 Editing keys are captured by the editor while it is open. The saved summary
-updates the window title and the linked Phrase Automation In Progress entry,
+updates the window title and the linked Linux Keyboard Workflows In Progress entry,
 preserving the task text and worktree identity. In Notes, **F2** edits the AI
 summary only for a selected In Progress task with a registered ACC session.
 
@@ -2159,7 +2159,7 @@ hover card.
 
 The same console keys can act on the hovered registered agent even when
 another window has focus. This works with or without **Super** held. **F2**
-renames and **Shift+F2** starts an empty title. With Phrase Automation running,
+renames and **Shift+F2** starts an empty title. With Linux Keyboard Workflows running,
 the other instance-scoped keys open their usual review, copy, transfer,
 history, account, directory, and note actions. **F7** opens the desktop-wide
 STOPPED Codex batch picker.
@@ -2176,7 +2176,7 @@ summaries and unknown ids are rejected. Summaries are limited to 180 characters.
 
 `agent-command-center sessions worktrees` prints every repository identity
 together with its linked worktree name and path for the focused Kitty window's
-session. Phrase Automation's `§tw` (`§` then `T` then `W`, so it does not
+session. Linux Keyboard Workflows's `§tw` (`§` then `T` then `W`, so it does not
 prefix-clash with `§tn`) shows that same focused-session list in the Phrase §
 overlay. `--all` lists every recorded session.
 
@@ -2232,7 +2232,7 @@ Common environment overrides:
 | `ACC_PROJECT_NAME` | current checkout name | basename used to form the project-specific ACC variable |
 | `ACC_<PROJECT>_DIR` | set after visiting a project | project-specific path shorthand, such as `ACC_INSTALLATION_SCRIPTS_DIR` |
 | `ACC_PROJECT_SHORTCUT` | empty when unconfigured | current directory shortcut from the configured directory bindings, such as `kwad` |
-| `ACC_PROJECT_SHORTCUTS_FILE` | `~/projects/linux_keyboard_workflows/default.json` | JSON directory bindings such as `cpa`. Falls back to the original Phrase Automation registry if the new checkout is absent. |
+| `ACC_PROJECT_SHORTCUTS_FILE` | `~/projects/linux_keyboard_workflows/default.json` | JSON directory bindings such as `cpa`. Falls back to the former automation registry if the new checkout is absent. |
 | `ACC_CODEX_INSTANCE` | `1` | ChatGPT Codex account instance for `ca`/`cx`/`cr`/`cac` and bare `codex` (`ca2` or `cx2` sets this to 2; `1` is `~/.codex`) |
 | `AGENT_COMMAND_CENTER_USE_EXTERNAL_KITTY_DESCRIPTION` | `1` | use `kitty-terminal-description` for prompt title summaries when installed |
 | `PROGRAMMING_PROMPTS_DIR` | `~/projects/programming_prompts` | source tree used by `acc pp`; skills are discovered below the configured family roots |
@@ -2260,13 +2260,13 @@ project-specific variable after you visit that project, so the installation
 scripts checkout can be reused with `cd "$ACC_INSTALLATION_SCRIPTS_DIR"`.
 Names are derived from the directory name, uppercased, and prefixed with
 `ACC_`; for example, `webar-demo` becomes `ACC_WEBAR_DEMO_DIR`. These variables
-are owned by ACC and do not replace Phrase Automation's environment variables.
+are owned by ACC and do not replace Linux Keyboard Workflows's environment variables.
 When the current directory matches a configured directory binding, use
 `echo "$ACC_PROJECT_SHORTCUT"` to print its shortcut—for example, `kwad` for
 `webar-demo`. ACC reads the existing directory-binding JSON when available and
 leaves the variable empty when no binding matches.
 
-Wrapped launches handed off from Phrase Automation persist its in-progress
+Wrapped launches handed off from Linux Keyboard Workflows persist its in-progress
 note id and notes-file identity in the ACC session registry. Recreated tmux
 sessions therefore retain the same interface link across tracker restarts and
 reboots. Fresh wrapped Claude launches also receive a provider-native
@@ -2300,7 +2300,7 @@ supported choices do not drift between entry points. The direct `transfer`
 command accepts the equivalent `--codex-instance N`, `--model MODEL`, and
 `--effort LEVEL` overrides.
 
-Phrase Automation's global **F6** key calls
+Linux Keyboard Workflows's global **F6** key calls
 `agent-command-center transfer-window --title TITLE`. Pass the exact title
 published by a registered session, or use `transfer-window --session-id ID`
 to select a registered session directly. The blue desktop overlay uses the same
@@ -2315,7 +2315,7 @@ its configured model and reasoning defaults. Each measured usage window shows
 the percentage remaining on a red-to-green scale, with red at 0%, yellow at
 50%, and green at 100%. The menu accepts one activation at a time. After a
 transfer, close the receiver console before transferring again from the same
-source. Linked Phrase Automation notes follow the receiver's harness,
+source. Linked Linux Keyboard Workflows notes follow the receiver's harness,
 model, effort, CX account, and worktree when the optional Notes bridge is available.
 
 `agent-command-center transfer-stopped` opens a CX destination picker and then
@@ -2339,7 +2339,7 @@ source keeps its ACC note link and can be transferred again.
 When a receiver closes its old source, that handoff does not announce the old
 agent's task as newly finished.
 
-Phrase Automation's global **F5**, then **Enter**, copies the focused registered
+Linux Keyboard Workflows's global **F5**, then **Enter**, copies the focused registered
 ACC session's **F6 handoff prompt**, including the current transcript-file path,
 worktree instructions, and selected skills, for pasting into Cursor. It uses the
 same transfer builder, not the original launch text or a shell command. Clipboard
@@ -2367,7 +2367,7 @@ monitor’s work area. A window geometry hint hard-caps it at 75% of the active
 monitor’s work area, so even a window frame larger than the screen — or a manual
 resize — can never push the popup past 3/4 of the screen. Taller
 content scrolls inside the popup behind an always-visible vertical scrollbar on
-its right edge, like a web page. Phrase Automation’s F8 history overlay uses
+its right edge, like a web page. Linux Keyboard Workflows’s F8 history overlay uses
 the same focused-window centering and adjusts its page length to fit.
 Codex-family turns show the model and reasoning effort recorded for that prompt;
 these values follow model or effort changes made during the session. JSON `turns`
@@ -2378,7 +2378,7 @@ recorded by native turn lifecycle events, excluding idle time, plus the number
 of agent messages. When those intervals are unavailable
 (including for other providers), it shows the count alone. JSON turns carry
 recorded UTC timestamps for dated prompts, finish lines, and replies; the
-focused Phrase Automation overlay displays them in local time.
+focused Linux Keyboard Workflows overlay displays them in local time.
 The popup keeps live counters for logical transcript lines above and below
 the visible region; each counter reaches zero at its end of the history.
 `--session-id ID` selects a registered session explicitly, and `--title TITLE`
@@ -2402,12 +2402,12 @@ tag and appears as `[#trasfered]` until it is closed. These markers are generate
 from transfer authorization metadata and are not user-supplied project or note
 tags. When the source is linked to a Phrase
 Automation note, ACC carries that exact linkage into the receiver and invokes
-Phrase Automation's internal transfer marker; the note's reserved
+Linux Keyboard Workflows's internal transfer marker; the note's reserved
 `context-transfer` provenance tag is not exposed through its user tag menu.
 
 ### Per-project workspace, monitor, and tile routing
 
-Every project tagged in Phrase Automation's Projects menu carries a desktop
+Every project tagged in Linux Keyboard Workflows's Projects menu carries a desktop
 workspace, and a workspace can additionally be pinned to a monitor (Left Ctrl +
 Left Alt + `1`–`6`) and a half-screen tile. ACC reads its shared project catalog
 and Phrase's workspace placement settings for every tracked launch. An agent
@@ -2446,7 +2446,7 @@ Vibe may ask whether you trust that folder before it starts a conversation.
 Once Vibe reports a conversation ID, subsequent opens resume that conversation.
 Unstarted transfers require a manual retry after login.
 
-After graphical login following a reboot, Phrase Automation automatically
+After graphical login following a reboot, Linux Keyboard Workflows automatically
 reopens saved sessions for unbenched **In Progress** tasks, including sessions
 whose tmux panes disappeared. Recovery runs once per boot in the background
 and starts eligible attaches concurrently. Each saved session gets at most one
@@ -2593,7 +2593,7 @@ Automation's equivalent placement path, and the
 two paths are drift-guarded by
 `tests/test_workspace_placement_parity.py`. Projects without a workspace tag
 use workspace **6** by default, editable with `acc dws N` (workspace numbers 1–10).
-Phrase Automation shows inherited assignments as `W6 (default)`. `acc dws`
+Linux Keyboard Workflows shows inherited assignments as `W6 (default)`. `acc dws`
 shows the effective choice; `ACC_DEFAULT_WORKSPACE=N` overrides it for a process.
 Settings live in `~/.config/agent-command-center/projects.json`, or the path
 selected by `ACC_PROJECTS_FILE`. Explicit project assignments take priority.
@@ -2607,20 +2607,20 @@ add [path]` registers the current repository by default, with optional
 keeps the existing id and metadata. Subdirectories and linked worktrees resolve
 to the primary checkout. The existing 50-project limit applies.
 
-ACC owns the shared catalog independently of Phrase Automation. Existing
+ACC owns the shared catalog independently of Linux Keyboard Workflows. Existing
 Phrase project ids, colors, ordering, and extra fields are adopted on the first
 project edit, and its menus keep managing the same metadata. Listing and ACC
 registration never rewrite the notes document. The catalog records its original
 notes path so unrelated exported notes documents keep their own project metadata.
 
-Terminal assignments and Phrase Automation's existing workspace menu share
+Terminal assignments and Linux Keyboard Workflows's existing workspace menu share
 ACC metadata; reading or assigning from ACC does not rewrite notes. If such a session later gains
 its first linked worktree, the title monitor places its attached terminal using
 that project's assignment. Later title updates leave manual window moves alone.
 
 Placement always applies the workspace first (`xdotool
 set_desktop_for_window`), then the monitor, then the tile — the same order
-Phrase Automation uses. Monitor and tile moves go through the active
+Linux Keyboard Workflows uses. Monitor and tile moves go through the active
 `monitor-window-hotkeys@local` GNOME Shell extension over `gdbus`. A launch
 that opens a new terminal is identified by that terminal's process id; a launch
 that attaches in place — a Phrase-branded notes window, or an ACC provider
@@ -2648,7 +2648,7 @@ available from Super+S. The installer supplies both
 command-line dependencies and routing soft-fails without disrupting the agent
 launch if the extension is unavailable.
 
-Phrase Automation's live monitor can also record a model selected after launch
+Linux Keyboard Workflows's live monitor can also record a model selected after launch
 from any ACC runtime status row (Codex, Claude, OpenRouter, NVIDIA, Local/Qwen,
 Cline, Grok, or OpenCode). ACC stores that observed id in the registry and
 reuses the runtime's native model flag when recreating the tmux session. Codex
@@ -2820,9 +2820,9 @@ ps aux | grep codex-agent-tracker | grep -v grep
 ## Troubleshooting
 
 - Runtime logs are stored under the repository-local `.log/` directory.
-- Logs: `cat ~/projects/agent_command_center/.log/events.log`
+- Logs: `cat ~/projects/linux_agent_command_center/.log/events.log`
 - Global plugins: `codex plugin list` and `claude plugin list`
-- Voice logs: `cat ~/projects/agent_command_center/.log/voice.log`
+- Voice logs: `cat ~/projects/linux_agent_command_center/.log/voice.log`
 - Service status: `systemctl --user status agent-command-center-tmux.service`
 - Restart monitor: `systemctl --user restart agent-command-center-tmux.service`
 - If an AI title request is rate-limited, the agent starts with the neutral
@@ -2844,10 +2844,10 @@ ps aux | grep codex-agent-tracker | grep -v grep
 
 ## Frequently asked questions
 
-### Can I install ACC without Phrase Automation?
+### Can I install ACC without Linux Keyboard Workflows?
 
 Yes. The installer, launcher commands, tracker, and session browser work on
-their own. Install Phrase Automation if you also want to launch or revisit ACC
+their own. Install Linux Keyboard Workflows if you also want to launch or revisit ACC
 sessions from Notes.
 
 ### Can I preview the install before making changes?
@@ -3214,7 +3214,7 @@ icon and the Spotify artist and track when its MPRIS player reports playback. If
 metadata is unavailable, it shows the track alone. When playback is idle it
 shows “No song playing” without the icon. At the
 bottom, a pinned twelve-week activity grid uses ACC’s shared daily commit, star and
-token snapshot, the same source used by Phrase Automation Notes. Weeks run
+token snapshot, the same source used by Linux Keyboard Workflows Notes. Weeks run
 newest first. Each header shows total tokens and active agent time for that
 week through the latest elapsed day. The muted violet time meter on the left and
 the teal token meter on the right are equally wide. Each fills from the
@@ -3236,11 +3236,11 @@ changes per local day and user, so a user who stars and unstars on the same day
 cancels out, while a different remover keeps both visible: `daily.stars` counts
 gainers and `daily.minus_stars` counts removals, with `daily.star_actors`
 naming the `added` and `removed` usernames per day. The AFK grid and
-Phrase Automation Notes calendars use a yellow `★N` for star gains and a
+Linux Keyboard Workflows Notes calendars use a yellow `★N` for star gains and a
 red `★N` for removals. In AFK, commits, tokens and agent time stay centered
 in the day cell. Stars are centered vertically near the quarter point on
 the left, with the red star first when both colors appear.
-Phrase Automation Notes reads the same ACC document for its activity log and
+Linux Keyboard Workflows Notes reads the same ACC document for its activity log and
 -REDSTAR notifications; the notes file's legacy `github_activity` is unioned
 into ACC's source (deduped by event key), so removals that happened before
 ACC's poller started — the GitHub API cannot report those retroactively —
@@ -3327,7 +3327,7 @@ rate would exhaust the allowance at or after reset. A large local clock
 updates once per second at the right of the header. The window is
 centered at 90% of the primary monitor size with 80% opacity on X11. It hides
 when keyboard or mouse activity resumes and refreshes the displayed status while
-visible. Phrase Automation also reports keyboard and pointer input it captures
+visible. Linux Keyboard Workflows also reports keyboard and pointer input it captures
 for menus, so interacting with Notes resets the delay even when GNOME does not
 receive those events. The default
 idle delay is 300 seconds. On X11 the prototype uses `xrandr` to place the

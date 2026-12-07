@@ -97,12 +97,12 @@ for Vibe history, and verify any new launcher annotation or harness against
 the public history JSON before it reaches either view.
 
 When modifying a console hotkey, keep the same action available for the
-hovered registered tile, including while Super is held. Phrase Automation's
+hovered registered tile, including while Super is held. Linux Keyboard Workflows's
 `console_function_key_action` owns its console key mapping and passes the
 hovered identity through the same handlers as focused use. Keep exact ACC IDs
 or tmux names through command and confirmation boundaries, including when two
 tiles have identical titles. F7 is the desktop-wide STOPPED batch action.
-Check the taskbar hover probe and Phrase Automation router checks along with
+Check the taskbar hover probe and Linux Keyboard Workflows router checks along with
 any affected ACC command tests.
 
 ## Restarting the agent tracker after code changes
@@ -244,7 +244,7 @@ The OpenRouter Codex model id is duplicated across four repositories. When
 instructed to change the OpenRouter model, update **every** location below in
 the same change set, and keep the slug plus its short display label in sync:
 
-1. `agent_command_center`
+1. `linux_agent_command_center`
    - `configs/lmstudio/defaults.sh` — `OPENROUTER_CODEX_MODEL` default.
    - `lib/openrouter_codex.sh` — documentation comment of the default slug.
    - `scripts/generate_model_catalog.py` — `_KNOWN_DISPLAY_NAMES` short label
@@ -272,12 +272,12 @@ the same change set, and keep the slug plus its short display label in sync:
    - `README.md` — documented default slug.
 
 After editing, run each repo's tests, then follow the install/reload order
-below (ACC and setup installers, service restart, Phrase Automation respawn).
+below (ACC and setup installers, service restart, Linux Keyboard Workflows respawn).
 
-## Changing the GPT-6 Sol model — ACC and Phrase Automation
+## Changing the GPT-6 Sol model — ACC and Linux Keyboard Workflows
 
 The GPT-6 Sol choice appears in both the Agent Command Center transfer menu
-and Phrase Automation Notes model picker. Upgrade both catalogs together so
+and Linux Keyboard Workflows Notes model picker. Upgrade both catalogs together so
 they expose the same model id (`gpt-6.1-sol`), launcher flag
 (`-gpt-6.1-sol`), and display label (`GPT-6.1 Sol`). Keep the supported
 reasoning ceiling at `max`; legacy saved Notes assignments using `ultra` must
@@ -285,7 +285,7 @@ be clamped when launched. Preserve GPT-6 Luna's xhigh default slot.
 
 Update these locations in the same change:
 
-1. `agent_command_center`
+1. `linux_agent_command_center`
    - `scripts/agent_model_catalog.py` — canonical model id, flag, label,
      supported effort, and legacy alias used by the transfer menu.
    - `scripts/tracker_sessions.py` — normalize previously observed Sol model
@@ -307,7 +307,7 @@ Update these locations in the same change:
 Keep `gpt-6-sol` as a compatibility alias so existing commands and saved Notes
 assignments resolve to GPT-6.1 Sol. Normalize old observed session labels when
 reading them, and do not rewrite the user's saved `notes.json` as part of a
-model upgrade. The Phrase Automation app must be reloaded from the merged live
+model upgrade. The Linux Keyboard Workflows app must be reloaded from the merged live
 checkout; follow its `AGENTS.md` **Runtime Verification** procedure to respawn
 `phrase_automation:app`, then check the pane and `.log/phrase_automation.log`.
 
@@ -318,7 +318,7 @@ that invokes it, install both owners before restarting the runtime:
 
 ```bash
 bash /home/mk/projects/linux_codex_claude_code_setup/install.sh --select grok_cli,openrouter_cli,codex_cli
-bash /home/mk/projects/agent_command_center/install.sh --select codex_wrapper,grok_wrapper,openrouter_notify_hook,agent_tracker
+bash ~/projects/linux_agent_command_center/install.sh --select codex_wrapper,grok_wrapper,openrouter_notify_hook,agent_tracker
 systemctl --user restart agent-command-center-tmux.service
 ```
 
@@ -326,7 +326,7 @@ The first command refreshes native CLIs/configuration; the second regenerates
 all ACC harnesses and tracker modules. Verify the installed `~/.local/bin/grok`,
 `codex`, and `openrouter` wrappers contain the expected `raw-launch` kind and
 `GROK_CODEX_MODEL` forwarding before testing. If a change also touches
-Phrase Automation runtime code, follow its separate `app`-window respawn rule
+Linux Keyboard Workflows runtime code, follow its separate `app`-window respawn rule
 after the ACC service is healthy.
 
 ### Mandatory post-change verification (generated wrappers go stale)
@@ -335,7 +335,7 @@ after the ACC service is healthy.
 `lib/openrouter_codex.sh`. Editing the repo source alone changes nothing at
 runtime: the installed launcher keeps hardcoding the old slug in
 `CODEX_AGENT_MODEL_NAME` and in the `-m "<slug>"` exec line, and that stale
-value is what the tracker records and what the status bar and Phrase Automation
+value is what the tracker records and what the status bar and Linux Keyboard Workflows
 Notes mode display. A model change is not done until the installer has been
 re-run and this grep is clean:
 

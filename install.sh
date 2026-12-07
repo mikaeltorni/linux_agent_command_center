@@ -15,7 +15,7 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 if [ ! -f "$SCRIPT_DIR/scripts/install_standalone.sh" ]; then
-  echo "Error: scripts/install_standalone.sh not found in agent_command_center"
+  echo "Error: scripts/install_standalone.sh not found in linux_agent_command_center"
   exit 1
 fi
 

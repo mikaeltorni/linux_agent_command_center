@@ -12,7 +12,7 @@ dependencies = [
 ]
 
 [project.urls]
-Repository = "https://github.com/mikaeltorni/agent_command_center"
+Repository = "https://github.com/mikaeltorni/linux_agent_command_center"
 
 [project.optional-dependencies]
 test = [

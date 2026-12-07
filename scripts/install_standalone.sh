@@ -57,7 +57,6 @@ acc_install_owner_path() {
 
 CODEX_CLAUDE_SETUP_DIR="$(acc_install_owner_path "${CODEX_CLAUDE_SETUP_DIR:-}" linux_codex_claude_code_setup install.sh)"
 CODEX_CLAUDE_SETUP_REPO_URL="${CODEX_CLAUDE_SETUP_REPO_URL:-https://github.com/mikaeltorni/linux_codex_claude_code_setup.git}"
-CLAUDE_CODE_STATUS_BAR_DIR="${CLAUDE_CODE_STATUS_BAR_DIR:-$TARGET_HOME/projects/claude_code_status_bar}"
 # Optional source checkout used by the explicit `acc pp enable` lifecycle
 # command. Programming prompts are not installed during the ACC preflight.
 PROGRAMMING_PROMPTS_DIR="$(acc_install_owner_path "${PROGRAMMING_PROMPTS_DIR:-}" programming_prompts scripts/global_instructions.py)"

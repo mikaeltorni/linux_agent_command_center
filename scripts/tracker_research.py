@@ -14,7 +14,7 @@ import re
 from pathlib import Path
 from urllib import error, parse, request
 
-DEFAULT_GITHUB_REPOSITORY = "mikaeltorni/agent_command_center"
+DEFAULT_GITHUB_REPOSITORY = "mikaeltorni/linux_agent_command_center"
 
 
 class RequestWithHeaders(request.Request):

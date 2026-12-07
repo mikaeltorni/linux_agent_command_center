@@ -106,6 +106,11 @@ def candidate_notes_files(
     _add_candidate(
         candidates,
         seen,
+        projects_root / "linux_keyboard_workflows" / ".notes-session" / "notes.json",
+    )
+    _add_candidate(
+        candidates,
+        seen,
         projects_root / "phrase_automation" / ".notes-session" / "notes.json",
     )
     for row in registry_rows:
