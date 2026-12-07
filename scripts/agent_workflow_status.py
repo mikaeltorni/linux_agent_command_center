@@ -21,7 +21,10 @@ from pathlib import Path
 WorkflowTask = tuple[str, str]
 PLAN_SIZE_LIMIT = 64_000
 WORKFLOW_CHECKPOINT_INTERVAL_NS = 15 * 60 * 10**9
-PHASE_NAMES = ('Establish worktree', 'Plan', 'Write code', 'Write documentation')
+INVESTIGATE_PHASE = 'Investigate'
+AWAITING_WORKFLOW_LABEL = f'{INVESTIGATE_PHASE} · Awaiting plan'
+LEGACY_PHASE_NAMES = ('Establish worktree', 'Plan', 'Write code', 'Write documentation')
+PHASE_NAMES = (INVESTIGATE_PHASE, 'Plan', 'Establish worktree', 'Write code', 'Write documentation')
 STAGE_LABELS = {'3.1': 'Write tests', '3.2': 'Write code', '3.3': 'Commit'}
 SKIPPED_STEP_PREVIEW_LIMIT = 3
 STATUSES = frozenset({'pending', 'in_progress', 'complete', 'skipped'})
@@ -41,15 +44,27 @@ class WorkflowMicrostep:
     stage: str = ''
 
 
-def workflow_feature_numbers(cycles: list[WorkflowMicrostep]) -> dict[str, int]:
+def workflow_phase_order(tasks: tuple[WorkflowTask, ...]) -> tuple[str, ...]:
+    """Choose the display order associated with the saved task format.
+
+    Parameters: tasks - parsed outer workflow rows.
+    Returns: the investigation-first order or the archived four-phase order.
+    """
+    print(f'tasks={tasks}')
+    result = PHASE_NAMES if any(phase == INVESTIGATE_PHASE for phase, _ in tasks) else LEGACY_PHASE_NAMES
+    print(result)
+    return result
+
+
+def workflow_feature_numbers(cycles: list[WorkflowMicrostep], phases: tuple[str, ...]) -> dict[str, int]:
     """Map distinct feature cycles to their stable displayed major numbers.
 
-    Parameters: cycles - parsed code-cycle rows in plan order.
-    Returns: one display number per feature, starting after the two setup phases.
+    Parameters: cycles - parsed code-cycle rows in plan order; phases - plan's display order.
+    Returns: one display number per feature, starting at Write code.
     """
-    print(f'cycles={cycles}')
+    print(f'cycles={cycles} phases={phases}')
     features = dict.fromkeys(s.feature for s in cycles)
-    result = {feature: 3 + index for index, feature in enumerate(features)}
+    result = {feature: number for number, feature in enumerate(features, phases.index('Write code') + 1)}
     print(result)
     return result
 
@@ -68,23 +83,24 @@ def workflow_current_code_step(cycles: list[WorkflowMicrostep]) -> WorkflowMicro
     return result
 
 
-def _workflow_action_label(phase: str, cycles: list[WorkflowMicrostep]) -> str:
-    """Number feature cycles consecutively after the two setup phases.
+def _workflow_action_label(phase: str, cycles: list[WorkflowMicrostep], phases: tuple[str, ...]) -> str:
+    """Number setup phases and feature cycles for the current plan format.
 
-    Parameters: phase - active outer phase; cycles - accepted code-cycle rows in plan order.
+    Parameters: phase - active outer phase; cycles - accepted code-cycle rows in plan order;
+        phases - plan's display order.
     Returns: current numbered action or the compatible outer phase caption.
     """
-    print(f'phase={phase} cycles={cycles}')
-    numbers = workflow_feature_numbers(cycles)
+    print(f'phase={phase} cycles={cycles} phases={phases}')
+    numbers = workflow_feature_numbers(cycles, phases)
     current = workflow_current_code_step(cycles)
     if phase == 'Write code' and current is not None:
         major = numbers[current.feature]
         substep = current.stage.rsplit('.', 1)[1]
         result = f'{major}.{substep} {STAGE_LABELS[current.stage]}'
-    elif cycles and phase in PHASE_NAMES:
-        major = PHASE_NAMES.index(phase) + 1
+    elif phase in phases and (cycles or phases == PHASE_NAMES):
+        major = phases.index(phase) + 1
         if phase == 'Write documentation':
-            major += len(numbers) - 1
+            major += max(0, len(numbers) - 1)
         result = f'{major} {phase}'
     else:
         result = phase
@@ -118,7 +134,7 @@ class WorkflowProgress:
         tasks = dict(self.tasks)
         names = [phase for phase, status in self.tasks if status == 'skipped' and phase not in self.unreported]
         cycles = [s for s in self.microsteps if s.phase == 'Write code' and s.stage in STAGE_LABELS]
-        numbers = workflow_feature_numbers(cycles) if cycles else {}
+        numbers = workflow_feature_numbers(cycles, workflow_phase_order(self.tasks)) if cycles else {}
         groups: dict[tuple[str, str], list[WorkflowMicrostep]] = {}
         for step in self.microsteps:
             if step.status == 'skipped' and tasks.get(step.phase) != 'skipped':
@@ -152,7 +168,7 @@ class WorkflowProgress:
         Returns: active, pending, completed or interrupted phase label.
         """
         print(f'self={object.__repr__(self)}')
-        result = self.ended or (PHASE_NAMES[0] if self.awaiting_update else workflow_stage(self.tasks))
+        result = self.ended or (INVESTIGATE_PHASE if self.awaiting_update else workflow_stage(self.tasks))
         print(result)
         return result
 
@@ -213,19 +229,20 @@ class WorkflowProgress:
             print(self.ended)
             return self.ended
         if self.awaiting_update:
-            result = 'Establish worktree · Awaiting plan'
+            result = AWAITING_WORKFLOW_LABEL
             print(result)
             return result
         phase = self.stage
         completed, total = self.phase_counts(phase)
         cycles = [s for s in self.microsteps if s.phase == 'Write code' and s.stage in STAGE_LABELS]
-        label = _workflow_action_label(phase, cycles)
+        phases = workflow_phase_order(self.tasks)
+        label = _workflow_action_label(phase, cycles, phases)
         docs = [s for s in self.microsteps if s.phase == 'Write documentation']
         if phase == 'Write documentation' and len(docs) > 1:
             current = workflow_current_code_step(docs)
             if current is not None:
                 label += f' · {current.action}'
-        separator = ' · ' if cycles else ' '
+        separator = ' · ' if cycles or phases == PHASE_NAMES else ' '
         result = f'{label}{separator}{completed} out of {total}' if total else label
         if self.checkpoint_due:
             result += ' · Plan update overdue'
@@ -1175,7 +1192,7 @@ def _parse_workflow_content(content: str) -> WorkflowProgress:
         cells = [c.strip().replace(r'\|', '|') for c in re.split(r'(?<!\\)\|', stripped.strip('|'))]
         if section == '## Tasks' and len(cells) == 4 and cells[0].isdigit():
             task, status = cells[1][:60], cells[2]
-            if task and status in STATUSES and len(tasks) < 4:
+            if task and status in STATUSES and len(tasks) < len(PHASE_NAMES):
                 tasks.append((task, status))
         elif section == '## Microsteps':
             step = _parse_microstep(cells, seen)
@@ -1204,7 +1221,7 @@ def effective_phase_tasks(tasks: tuple[WorkflowTask, ...],
     Returns: the same phases with statuses reconciled against microstep evidence.
     """
     print(f'tasks={tasks} microsteps={microsteps}')
-    order = {name: index for index, name in enumerate(PHASE_NAMES)}
+    order = {name: index for index, name in enumerate(workflow_phase_order(tasks))}
     later_started = False
     result: list[WorkflowTask] = []
     for index in range(len(tasks) - 1, -1, -1):

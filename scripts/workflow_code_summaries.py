@@ -13,7 +13,7 @@ from contextlib import closing
 from pathlib import Path
 
 from agent_workflow_status import (
-    PHASE_NAMES, STAGE_LABELS, _plan_path, read_workflow_progress, workflow_feature_numbers,
+    STAGE_LABELS, _plan_path, read_workflow_progress, workflow_feature_numbers, workflow_phase_order,
 )
 
 
@@ -50,12 +50,13 @@ def _ready_code_rows(progress) -> tuple[dict, ...]:
     """
     print(f'progress={progress}')
     tasks = dict(progress.tasks)
-    if (progress.awaiting_update or tuple(name for name, _ in progress.tasks) != PHASE_NAMES
+    phases = workflow_phase_order(progress.tasks)
+    if (progress.awaiting_update or tuple(tasks) != phases
             or tasks.get('Plan') != 'complete' or tasks.get('Write code') == 'skipped'):
         print(())
         return ()
     cycles = [s for s in progress.microsteps if s.phase == 'Write code' and s.stage in STAGE_LABELS]
-    numbers = workflow_feature_numbers(cycles)
+    numbers = workflow_feature_numbers(cycles, phases)
     for feature in numbers:
         stages = [s.stage for s in cycles if s.feature == feature]
         if len(stages) % 3 or any(stages[start:start + 3] != list(STAGE_LABELS)

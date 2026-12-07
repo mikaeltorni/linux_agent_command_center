@@ -124,6 +124,8 @@ from acc_cli_windows import (  # type: ignore
 from agent_task_estimation import read_plan_estimate
 from workflow_code_summaries import read_workflow_code_summaries
 from agent_workflow_status import (  # type: ignore
+    AWAITING_WORKFLOW_LABEL,
+    INVESTIGATE_PHASE,
     WorkflowTask,
     WorkflowMicrostep,
     WorkflowProgress,
@@ -131,6 +133,7 @@ from agent_workflow_status import (  # type: ignore
     workflow_file_signature,
     workflow_current_code_step,
     workflow_feature_numbers,
+    workflow_phase_order,
     STAGE_LABELS,
 )
 
@@ -1024,7 +1027,7 @@ class WorkflowProgressSpec:
         if self.awaiting_plan and self.interaction_mode == 'question':
             result = 'Question answered' if self.interaction_state == 'complete' else 'Question'
         elif self.awaiting_plan:
-            result = "Establish worktree · Awaiting plan" if self.awaiting_update else "Awaiting plan"
+            result = AWAITING_WORKFLOW_LABEL if self.awaiting_update else "Awaiting plan"
         else:
             progress = self.progress
             label = progress.label
@@ -1057,6 +1060,8 @@ class WorkflowProgressSpec:
             print(result)
             return result
         palette = ((92, 168, 255), (174, 129, 255), (55, 211, 190), (238, 171, 87))
+        if any(phase == INVESTIGATE_PHASE for phase, _ in self.tasks):
+            palette = ((151, 196, 111), *palette)
         active_rgb = (92, 168, 255) if self.interaction_mode == 'question' else workflow_indicator_rgb(now)
         segments = []
         for index, (phase, phase_status) in enumerate(self.tasks):
@@ -1112,7 +1117,7 @@ def workflow_description_lines(progress: WorkflowProgress, code_summaries: tuple
         docs = []
     cycles = [s for s in progress.microsteps if s.phase == 'Write code' and s.stage in STAGE_LABELS]
     current = workflow_current_code_step(cycles) if progress.stage == 'Write code' else None
-    numbers = workflow_feature_numbers(cycles)
+    numbers = workflow_feature_numbers(cycles, workflow_phase_order(progress.tasks))
     code_order = {f'{numbers[step.feature]}.2': index
                   for index, step in enumerate(progress.microsteps, start=1)
                   if step.phase == 'Write code' and step.stage == '3.2'}

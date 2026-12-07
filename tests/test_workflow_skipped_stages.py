@@ -48,13 +48,13 @@ def test_completed_question_reports_unreported_stages(session, tmp_path, plan_ki
     with path.open('a') as stream:
         stream.write(native_event('task_started', clock['epoch']))
     assert observer.poll() == 1
-    assert model.agent_workflow_payload(row)['label'] == 'Establish worktree · Awaiting plan'
+    assert model.agent_workflow_payload(row)['label'] == 'Investigate · Awaiting plan'
     with path.open('a') as stream:
         stream.write(native_event('task_complete', clock['epoch'] + 2))
     observer.poll()
     progress = model.agent_workflow_payload(row)
     assert progress['label'] == 'Complete'
-    assert progress['skipped_text'] == ('Skipped (not reported): Establish worktree, Plan, Write code, '
+    assert progress['skipped_text'] == ('Skipped (not reported): Investigate, Plan, Establish worktree, Write code, '
                                        'Write documentation · Turn ended without an updated workflow plan')
     assert progress['segments'] == [{'phase': name, 'status': 'skipped'} for name in workflow.PHASE_NAMES]
     assert progress['completed'] == progress['total'] == 0
@@ -81,7 +81,7 @@ def test_completed_question_reports_unreported_stages(session, tmp_path, plan_ki
     with path.open('a') as stream:
         stream.write(native_event('task_started', clock['epoch'] + 3, 'next'))
     observer.poll()
-    assert model.agent_workflow_payload(row)['label'] == 'Establish worktree · Awaiting plan'
+    assert model.agent_workflow_payload(row)['label'] == 'Investigate · Awaiting plan'
     assert not model.agent_workflow_payload(row).get('skipped_text')
     print(None)
 
@@ -108,7 +108,7 @@ def test_public_end_hook_reports_skips_and_rejects_stale_end(session, kind):
     clock['epoch'] += 1
     assert submit_prompt(tracker, 'next', 'Implement a change') == 0
     assert tracker.cmd_turn_complete(argparse.Namespace(token='owned', queue_id='', turn_id='question', status=0)) == 0
-    assert model.agent_workflow_payload(row)['label'] == 'Establish worktree · Awaiting plan'
+    assert model.agent_workflow_payload(row)['label'] == 'Investigate · Awaiting plan'
     assert model.agent_workflow_payload(dict(row, id='second', launch_env={'ACC_WORKFLOW_FILE': str(second)}))['label'] == 'Complete'
     print(None)
 
@@ -230,7 +230,7 @@ def test_native_public_scanner_finishes_workflow(session, tmp_path, ending, labe
     print(f'session={session} tmp_path={tmp_path} ending={ending} label={label}')
     tracker, state, row, plan, _, clock, path = native_fixture(session, tmp_path)
     tracker.process_session_line(state, path, native_event('task_started', clock['epoch']))
-    assert model.agent_workflow_payload(row)['label'] == 'Establish worktree · Awaiting plan'
+    assert model.agent_workflow_payload(row)['label'] == 'Investigate · Awaiting plan'
     tracker.process_session_line(state, path, native_event(ending, clock['epoch'] + 2))
     assert model.agent_workflow_payload(row)['label'] == label
     host, _ = _host_with_mock_display()

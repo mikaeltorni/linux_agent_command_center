@@ -66,7 +66,7 @@ def test_native_user_start_resets_public_scanner_without_prompt_hook(session, tm
     original = plan.read_text()
     assert model.agent_workflow_payload(row)['label'] == 'Complete'
     tracker.process_session_line(state, path, native_event('task_started', clock['epoch']))
-    assert model.agent_workflow_payload(row)['label'] == 'Establish worktree · Awaiting plan'
+    assert model.agent_workflow_payload(row)['label'] == 'Investigate · Awaiting plan'
     assert model.agent_workflow_payload(dict(row, id='second', launch_env={
         'ACC_WORKFLOW_FILE': str(second)}))['label'] == 'Complete'
     assert plan.read_text() == ''
@@ -126,7 +126,7 @@ def test_native_start_reaches_both_displays_while_status_tick_is_blocked(session
                 menu = json.loads(target.read_text())['providers'][0]['agents'][0]
             clock['poll'] += 0.01
             host._refresh_workflow()
-            assert host.workflow.spec.text() == 'Establish worktree · Awaiting plan'
+            assert host.workflow.spec.text() == 'Investigate · Awaiting plan'
             assert menu['workflow']['label'] == host.workflow.spec.text()
             assert menu['phase'] == 'RUNNING'
             assert menu['ready_completed_at'] == ''
@@ -180,7 +180,7 @@ def test_native_observer_handles_partial_duplicate_invalid_and_newer_plan(sessio
         stream.write(event[40:])
     assert observer.poll() == 1
     checkpoint = workflow.read_workflow_request_time(plan)
-    assert model.agent_workflow_payload(row)['label'] == 'Establish worktree · Awaiting plan'
+    assert model.agent_workflow_payload(row)['label'] == 'Investigate · Awaiting plan'
     write_plan(plan, 'in_progress', clock['epoch'] + 1)
     rejected = [event, native_event('task_started', clock['epoch'] - 2),
                 '{bad json}\n', json.dumps({'type': 'event_msg', 'timestamp': 'invalid',
@@ -194,5 +194,5 @@ def test_native_observer_handles_partial_duplicate_invalid_and_newer_plan(sessio
     # Truncation starts a new file epoch; an actual later event remains visible.
     path.write_text(native_event('task_started', clock['epoch'] + 2, 'later'))
     assert observer.poll() == 1
-    assert model.agent_workflow_payload(row)['label'] == 'Establish worktree · Awaiting plan'
+    assert model.agent_workflow_payload(row)['label'] == 'Investigate · Awaiting plan'
     print(None)

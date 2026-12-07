@@ -350,7 +350,7 @@ def test_frame_refresh_isolates_missing_invalid_and_second_plan(tmp_path, monkey
     import time
     assert record_workflow_request(other, time.time() + 10)
     host._refresh_workflow()
-    assert host.workflow.update_spec.call_args.args[0].text() == 'Establish worktree · Awaiting plan'
+    assert host.workflow.update_spec.call_args.args[0].text() == 'Investigate · Awaiting plan'
     assert generate.call_count == 4
     print(None)
 
