@@ -92,7 +92,12 @@ def test_resolve_project_monitor_rejects_invalid_or_unassigned_monitors(tmp_path
 def test_candidate_notes_files_prefers_launch_link_and_canonical_project_store(
     tmp_path, monkeypatch
 ):
-    """Discovery prefers exact session linkage and keeps a clean-install fallback."""
+    """Prefer linked and canonical note paths while retaining the former checkout.
+
+    Parameters: tmp_path - isolated home; monkeypatch - environment fixture.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path}, monkeypatch={monkeypatch}")
     home = tmp_path / "home"
     project = home / "projects" / "demo"
     linked = tmp_path / "linked.json"
@@ -111,11 +116,13 @@ def test_candidate_notes_files_prefers_launch_link_and_canonical_project_store(
         ],
     )
 
-    assert candidates[:2] == [
+    assert candidates[:3] == [
         linked,
+        home / "projects" / "linux_keyboard_workflows" / ".notes-session" / "notes.json",
         home / "projects" / "phrase_automation" / ".notes-session" / "notes.json",
     ]
     assert candidates[-1] == Path("/stale/notes.json")
+    print(None)
 
 
 def test_resolve_project_monitor_skips_broken_document_for_later_candidate(tmp_path):

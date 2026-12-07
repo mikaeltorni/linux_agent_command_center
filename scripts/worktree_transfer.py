@@ -363,6 +363,8 @@ def _openrouter_api_key() -> str:
     if key:
         return key
     candidates = [
+        Path.home() / "projects" / "linux_agent_command_center" / ".env",
+        Path.home() / "projects" / "linux_keyboard_workflows" / ".env",
         Path.home() / "projects" / "agent_command_center" / ".env",
         Path.home() / "projects" / "phrase_automation" / ".env",
     ]
