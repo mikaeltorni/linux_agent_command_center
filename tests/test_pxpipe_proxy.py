@@ -136,6 +136,9 @@ def test_install_source_is_public_registry_only() -> None:
     assert "npm install -g --prefix" in source
     # Registry package name appears as the install target (not only in comments).
     assert "pxpipe-proxy" in source
+    # The package spec must be pinned to an immutable version, not left unpinned.
+    assert "PXPIPE_NPM_PACKAGE:-pxpipe-proxy@0.9.0" in source
+    assert "Keep unpinned" not in source
     # No clone/build helpers for a git/local tree.
     assert "_pxpipe_prepare_source" not in source
     assert "_pxpipe_ensure_built" not in source
@@ -186,17 +189,17 @@ install_pxpipe_proxy
     joined = "\n".join(npm_lines)
     # Must install the public package name via registry, not a local path or GitHub URL.
     assert "npm install -g --prefix" in joined
-    assert any(line.rstrip().endswith(" pxpipe-proxy") for line in npm_lines), (
-        f"expected trailing package name pxpipe-proxy in npm lines, got: {npm_lines!r}"
+    assert any(line.rstrip().endswith(" pxpipe-proxy@0.9.0") for line in npm_lines), (
+        f"expected trailing pinned package spec pxpipe-proxy@0.9.0 in npm lines, got: {npm_lines!r}"
     )
     assert "mikaeltorni" not in joined
     assert "github.com" not in joined
     assert "--install-links" not in joined
-    # Install target (final npm arg) must be the package name, not a path/URL.
+    # Install target (final npm arg) must be the pinned package spec, not a path/URL.
     for line in npm_lines:
         if "npm install" in line:
             tokens = line.split()
-            assert tokens[-1] == "pxpipe-proxy"
+            assert tokens[-1] == "pxpipe-proxy@0.9.0"
             assert not tokens[-1].startswith("/")
             assert "://" not in tokens[-1]
 

@@ -111,6 +111,16 @@ def test_configure_installs_claude_auth_token_helper():
     assert "read -r -s token" in helper_source
 
 
+def test_tracker_env_file_writes_are_chmod_600() -> None:
+    """Env-file writes via tee in lib/ must be followed by chmod 600 (owner-only)."""
+    tracker = (ROOT_DIR / "lib" / "codex_agent_tracker.sh").read_text(encoding="utf-8")
+    sessions = (ROOT_DIR / "lib" / "agent_sessions.sh").read_text(encoding="utf-8")
+    assert 'tee "$env_file"' in tracker
+    assert 'chmod 600 "$env_file"' in tracker
+    assert 'tee -a "$env_file"' in sessions or 'tee "$env_file"' in sessions
+    assert 'chmod 600 "$env_file"' in sessions
+
+
 def test_configure_installs_tracker_project_context_module():
     """configure_codex_agent_tracker should install tracker project helpers."""
     source = (ROOT_DIR / "lib" / "codex_agent_tracker.sh").read_text(encoding="utf-8")
