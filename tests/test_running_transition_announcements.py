@@ -508,3 +508,86 @@ def test_two_vibe_turns_resumed_after_boot_keep_completion_armed(tmp_path, monke
     assert tracker.main(["turn-complete", "--token", "vibe-2", "--turn-id", "turn-2", "--status", "0"]) == 0
     assert len(calls) == 1
     print(None)
+
+
+def test_first_turn_keeps_speech_armed_while_scanner_saves_state(tmp_path, monkeypatch):
+    """Keep the first native turn from completing against the previous idle state.
+
+    Parameters: tmp_path - isolated tracker state and TTS ledger; monkeypatch - controlled pane and speech effects.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path} monkeypatch={monkeypatch}")
+    from functools import partial
+    from importlib.machinery import SourceFileLoader
+    import importlib.util
+    import json
+    from pathlib import Path
+    from threading import Event
+    from types import SimpleNamespace
+
+    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    path = Path(__file__).resolve().parents[1] / "scripts/codex-agent-tracker"
+    loader = SourceFileLoader("tracker_first_turn_transition", str(path))
+    tracker = importlib.util.module_from_spec(importlib.util.spec_from_loader(loader.name, loader))
+    loader.exec_module(tracker)
+
+    token = "first-run"
+    name = "acc-codex-first"
+    agent = {"token": token, "kind": "codex", "feature_key": "first", "pid": 0}
+    registry = [{"id": "session", "kind": "codex", "tmux_name": name,
+                 "launch_env": {"CODEX_AGENT_FEATURE_KEY": "first"}}]
+    tracker.STATE_FILE.write_text(json.dumps({"boot_id": tracker.boot_id(), "agents": {token: agent}}))
+    ledger = tmp_path / "all-finished-transition.json"
+    ledger.write_text(json.dumps({"boot_id": "previous-boot", "running": True, "running_tokens": ["old-run"]}))
+    published = Event()
+    calls = []
+    monkeypatch.setattr(publisher, "publish_model_status_bar", lambda *args, **kwargs: published.set())
+    monkeypatch.setattr(publisher, "list_acc_tmux_session_starts", lambda: {})
+    monkeypatch.setattr(publisher, "_refresh_harness_rates", lambda *args: None)
+    monkeypatch.setattr(publisher.TaskTimeHistory, "backfill", lambda *args, **kwargs: 0)
+    monkeypatch.setattr(publisher, "_poll_live_reasoning_efforts", lambda *args: None)
+    monkeypatch.setattr(publisher.shutil, "which", lambda _: "/mock/agent-tts")
+    monkeypatch.setattr(publisher, "subprocess", SimpleNamespace(
+        Popen=lambda argv, **kwargs: calls.append(argv), DEVNULL=publisher.subprocess.DEVNULL,
+    ))
+    monkeypatch.setattr(publisher, "publish_agent_status_tick", partial(
+        publisher.publish_agent_status_tick, state_dir=tmp_path, activity_state={},
+        tmux_has_session=lambda session: session == name, capture_pane=lambda _: "› \n",
+        apply_outlines=False, rate_limit_status={},
+    ))
+
+    def process_native_start(state):
+        """Pause the native scan after it arms speech and before the state is saved.
+
+        Parameters: state - mutable state from the real watch command.
+        Returns: number of starts seen by the scan.
+        """
+        print(f"state={state}")
+        tracker.mark_agent_turn_started(state, state["agents"][token], tmp_path / "rollout.jsonl",
+                                        {"turn_id": "turn-one"})
+        assert json.loads(ledger.read_text())["running_tokens"] == [token]
+        assert not tracker.load_state()["agents"][token].get("active_turn")
+        with publisher.background_status_publisher(tracker.load_state, lambda: registry):
+            assert published.wait(5), "the status display waited for the scanner"
+            snapshot = publisher.read_status_snapshot(publisher.snapshot_path(tmp_path))
+            assert snapshot["by_tmux"][name]["phase"] == "INIT"
+            assert calls == []
+            assert snapshot["completion_claim_deferred"] is True
+        print(1)
+        return 1
+
+    for callback in ("append_log", "clean_stale_agents", "scan_live_agents", "stop_rate_limited_turns",
+                     "process_pending_qwen_interrupts", "update_stopped_agents_from_panes",
+                     "announce_rate_limits_once", "_maybe_rescan_live_titles",
+                     "maybe_capture_wrapped_runtime_session_id"):
+        monkeypatch.setattr(tracker, callback, lambda *args, **kwargs: 0)
+    monkeypatch.setattr(tracker, "list_sessions", lambda: registry)
+    monkeypatch.setattr(tracker, "watch_session_logs_once", process_native_start)
+    monkeypatch.setattr(tracker, "publish_agent_status_tick", publisher.publish_agent_status_tick)
+    assert tracker.main(["watch-sessions-once"]) == 0
+    assert tracker.load_state()["agents"][token]["active_turn"] is True
+    assert calls == []
+    for _ in range(2):
+        assert tracker.main(["turn-complete", "--token", token, "--turn-id", "turn-one", "--status", "1"]) == 0
+        assert [command[command.index("--completion-message") + 1] for command in calls] == ["All agents finished."]
+    print(None)

@@ -38,6 +38,7 @@ def watch(monkeypatch, tmp_path):
     monkeypatch.setattr(tracker, "spawn_agent_tts", lambda args, **kwargs: context["speech"].append((args, kwargs)))
     monkeypatch.setattr(tracker, "now", lambda: context["now"].isoformat())
     monkeypatch.setattr(tracker.time, "time", lambda: context["now"].timestamp())
+    monkeypatch.setattr(publisher, "annotate_worktree_changes", lambda rows, **kwargs: rows)
 
     def tick(state, rows, *, completion_text=None):
         """Publish the real lifecycle result without desktop or network effects.
@@ -86,6 +87,29 @@ def watch(monkeypatch, tmp_path):
     result = tracker, context, run
     print(result)
     return result
+
+
+def test_rate_limit_waits_for_combined_completion_observation(watch):
+    """Keep the separate rate alert behind a deferred completion observation.
+
+    Parameters: watch - isolated public watch runner.
+    Returns: None.
+    """
+    print(f"watch={watch}")
+    _, context, run = watch
+    pane = "Personal usage limit reached (Auto-continue is enabled)\nResuming in 2m\n"
+    context["snapshot"] = {
+        "updated_at": NOW.isoformat(),
+        "completion_claim_deferred": True,
+        "entries": [{"kind": "codex", "codex_instance": "2", "tmux_name": "acc-test",
+                     "run_token": "token", "phase": "RATE", "rate_speech_deadline": NOW.timestamp() + 120}],
+    }
+    assert run(pane) == 0
+    assert context["speech"] == []
+    del context["snapshot"]["completion_claim_deferred"]
+    assert run(pane) == 0
+    assert len(context["speech"]) == 1
+    print(None)
 
 
 def test_countdown_announces_once_across_ticks_and_saved_state(watch):

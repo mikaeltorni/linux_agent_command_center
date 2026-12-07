@@ -32,7 +32,7 @@ import subprocess
 import sys
 import threading
 import time
-from contextlib import closing, contextmanager
+from contextlib import closing, contextmanager, nullcontext
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -2290,16 +2290,31 @@ def announce_finished_transition(
     snapshot: dict[str, Any],
     state_dir: Path,
     completion_text: Callable[[dict[str, Any]], str] | None = None,
-) -> None:
+    *,
+    guard_tracker_write: bool = False,
+) -> bool:
     """Queue a running-to-zero announcement from a lifecycle observer.
 
-    Parameters: state - tracker's lifecycle state; snapshot - current phases; state_dir - tracker directory; completion_text - optional resolver for the final agent's cached or fallback wording.
-    Returns: None.
+    Parameters: state - tracker's lifecycle state; snapshot - current phases;
+        state_dir - tracker directory; completion_text - optional final-agent wording resolver;
+        guard_tracker_write - defer the claim while a tracker transaction is open.
+    Returns: True after observing the transition, or False if the tracker is writing.
     """
-    print(f"state={object.__repr__(state)} snapshot={object.__repr__(snapshot)} state_dir={state_dir} completion_text={completion_text}")
-    claim = claim_all_agents_finished(
-        snapshot, state_dir=state_dir, awaiting_hooks=awaiting_finish_hooks(state, snapshot),
-    )
+    print(f"state={object.__repr__(state)} snapshot={object.__repr__(snapshot)} state_dir={state_dir} completion_text={completion_text} guard_tracker_write={guard_tracker_write}")
+    awaiting_hooks = awaiting_finish_hooks(state, snapshot)
+    with ((state_dir / "state.lock").open("a+") if guard_tracker_write else nullcontext()) as tracker_lock:
+        if tracker_lock is not None:
+            try:
+                # The scanner can arm the speech ledger before saving the
+                # active turn. Let the writer or a later poll observe saved
+                # state while display updates continue.
+                fcntl.flock(tracker_lock.fileno(), fcntl.LOCK_SH | fcntl.LOCK_NB)
+            except BlockingIOError:
+                print(False)
+                return False
+        claim = claim_all_agents_finished(
+            snapshot, state_dir=state_dir, awaiting_hooks=awaiting_hooks,
+        )
     if isinstance(claim, dict):
         agent = state.get("agents", {}).get(claim.get("run_token")) or {}
         at = _parse_iso(snapshot["updated_at"])
@@ -2313,7 +2328,8 @@ def announce_finished_transition(
         announce_zero_running_agents(state_dir, message, agent.get("voice", ""))
     elif claim:
         announce_zero_running_agents(state_dir)
-    print(None)
+    print(True)
+    return True
 
 
 def announce_zero_running_agents(state_dir: Path, completion_message: str = "", voice: str = "", *, rate_limited: bool = False) -> None:
@@ -2407,6 +2423,7 @@ def publish_agent_status_tick(
     harness_rates: list[dict[str, object]] | None = None,
     completion_text: Callable[[dict[str, Any]], str] | None = None,
     persist_effort: bool = True,
+    guard_tracker_write: bool = False,
 ) -> dict[str, Any]:
     """Derive, publish, and optionally outline agent lifecycle status.
 
@@ -2427,11 +2444,12 @@ def publish_agent_status_tick(
         completion_text: Optional resolver for final-agent speech when the end hook times out.
         persist_effort: Persist effort in a standalone tick. The continuous publisher
             delegates this to its independent effort poller.
+        guard_tracker_write - defer speech claims while a tracker transaction is open.
 
     Returns: The snapshot document that was written. Persists changed live Codex effort
         and queues a completion sentence on a running-to-zero transition.
     """
-    print(f"state={object.__repr__(state)} registry_rows={object.__repr__(registry_rows)} now={now} capture_pane={capture_pane} tmux_has_session={tmux_has_session} state_dir={state_dir} apply_outlines={apply_outlines} outline_sync={outline_sync} activity_state={object.__repr__(activity_state)} work_history={work_history} rate_limit_status={object.__repr__(rate_limit_status)} harness_rates={harness_rates} completion_text={completion_text} persist_effort={persist_effort}")
+    print(f"state={object.__repr__(state)} registry_rows={object.__repr__(registry_rows)} now={now} capture_pane={capture_pane} tmux_has_session={tmux_has_session} state_dir={state_dir} apply_outlines={apply_outlines} outline_sync={outline_sync} activity_state={object.__repr__(activity_state)} work_history={work_history} rate_limit_status={object.__repr__(rate_limit_status)} harness_rates={harness_rates} completion_text={completion_text} persist_effort={persist_effort} guard_tracker_write={guard_tracker_write}")
     base = state_dir or default_state_dir()
     reference = now or datetime.now(timezone.utc)
     if reference.tzinfo is None:
@@ -2574,8 +2592,9 @@ def publish_agent_status_tick(
             row["rate_speech_deadline"] = rate_limit_announcement_deadline(
                 row, quota, reference, capture=capture_pane or capture_pane_tail,
             )
-    # Publish the coverage before exposing the snapshot to the standalone rate watcher.
-    announce_finished_transition(state, snapshot, base, completion_text)
+    # Keep the separate rate watcher behind the combined announcement claim.
+    if not announce_finished_transition(state, snapshot, base, completion_text, guard_tracker_write=guard_tracker_write):
+        snapshot["completion_claim_deferred"] = True
     write_status_snapshot(snapshot, path=snapshot_path(base))
     for session in registry_rows:
         name = session.get("tmux_name")
@@ -2717,7 +2736,7 @@ def background_status_publisher(
                 snapshot = publish_agent_status_tick(
                     read_state(), read_registry(), now=reference,
                     harness_rates=rate_state["rows"], completion_text=completion_text,
-                    persist_effort=False,
+                    persist_effort=False, guard_tracker_write=True,
                 )
                 active_counts: dict[str, int] = {}
                 for entry in snapshot["entries"]:

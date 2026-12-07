@@ -4760,6 +4760,9 @@ def announce_rate_limits_once(state: dict, registry_rows: list[dict]) -> int:
     """
     print(f"state={object.__repr__(state)} registry_rows={object.__repr__(registry_rows)}")
     snapshot = read_status_snapshot()
+    if snapshot.get("completion_claim_deferred"):
+        print(0)
+        return 0
     at = datetime.fromisoformat(now())
     try:
         age = (at - datetime.fromisoformat(snapshot.get("updated_at") or "")).total_seconds()
