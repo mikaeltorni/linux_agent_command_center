@@ -1991,10 +1991,12 @@ the cycle open for the turn that was already running. A parked question, idle
 startup, terminal redraw, or completed goal stays quiet. A hook-confirmed
 in-flight turn stays active through transient completed footers until a turn
 end, stop, interrupt, or rate-limit wait. After reboot, ACC starts the
-announcement count from current activity. A live Vibe spinner or an already
-tracked question can keep that count above zero while the tracker reconnects
-to the resumed turn. The standalone `agent-tts` engine
-coalesces repeated global playback requests and honors silent mode.
+announcement count from current activity. While the tracker records a turn
+start, the status display can update and completion speech waits for the
+saved turn state. A live Vibe spinner or an already tracked question can keep
+that count above zero while the tracker reconnects to the resumed turn. The
+standalone `agent-tts` engine coalesces repeated global playback requests and
+honors silent mode.
 
 ### Silent mode
 
