@@ -936,9 +936,9 @@ Use `--` if a literal prompt must start with an option-looking word.
   bound account as a purple `CXn` label in the top-left rate-limit banner.
   The label changes color when the account is rate limited; Codex itself shows
   its reset timer inside the terminal.
-- **CX routing priority.** Shift-click a `CX` taskbar tile to prefer it.
-  The teal underline marks the preferred account. Shift-click it again to clear
-  the preference. From a shell, `acc ca instance priority` prints the preferred
+- **CX routing priority.** Ctrl-click a `CX` taskbar tile to prefer it.
+  The teal underline marks the preferred account. Ctrl-click it again to clear
+  the preference. Shift-click is also supported. From a shell, `acc ca instance priority` prints the preferred
   account id (or `0`), `acc ca instance priority 2` prefers CX2, and
   `acc ca instance priority clear` clears the setting. The same forms work
   with `acc cx instance priority`.
