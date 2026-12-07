@@ -8402,16 +8402,32 @@ def cmd_launch_codex(args) -> int:
     model = getattr(args, "model", None)
     if model:
         kwargs["model"] = model
-    result = launch_agent(
-        kind,
-        prompt,
-        resume=False,
-        reasoning_effort=args.reasoning_effort,
-        note_text=launch_note_text(args, raw_prompt, commit_mode=commit_mode),
-        image_paths=getattr(args, "images", []),
-        no_skills=getattr(args, "no_skills", False),
-        **kwargs,
-    )
+    priority_instance = 0
+    explicit_instance = os.environ.get(ACC_CODEX_INSTANCE_ENV)
+    if (kind == "codex" and command_name == "cx" and not commit_mode
+            and not (explicit_instance or "").strip()):
+        from codex_failover import preferred_cx_launch
+
+        priority_instance = preferred_cx_launch()
+    if priority_instance:
+        os.environ[ACC_CODEX_INSTANCE_ENV] = str(priority_instance)
+    try:
+        result = launch_agent(
+            kind,
+            prompt,
+            resume=False,
+            reasoning_effort=args.reasoning_effort,
+            note_text=launch_note_text(args, raw_prompt, commit_mode=commit_mode),
+            image_paths=getattr(args, "images", []),
+            no_skills=getattr(args, "no_skills", False),
+            **kwargs,
+        )
+    finally:
+        if priority_instance:
+            if explicit_instance is None:
+                os.environ.pop(ACC_CODEX_INSTANCE_ENV)
+            else:
+                os.environ[ACC_CODEX_INSTANCE_ENV] = explicit_instance
     print(result, file=sys.stderr)
     return result
 

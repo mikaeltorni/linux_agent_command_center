@@ -55,7 +55,7 @@ import time
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Callable, Iterator
+from typing import Any, Callable, Iterator, Literal
 
 try:
     from acc_logging_utils import get_logger, log_call
@@ -67,6 +67,7 @@ logger = get_logger(__name__)
 # Selector consumed by ``ca``/``cr``/``cac`` and bare ``codex`` launches.
 INSTANCE_ENV = "ACC_CODEX_INSTANCE"
 REGISTRY_NAME = "codex-instances.json"
+PRIORITY_NAME = "codex-priority"
 REGISTRY_VERSION = 1
 ACCOUNT_HOME_PREFIX = ".codex-account-"
 PRIMARY_ID = 1
@@ -699,6 +700,56 @@ def create_instance(
     return public
 
 
+def preferred_codex_instance(root: Path | None = None) -> int:
+    """Read the independent priority preference shared with the status bar.
+
+    Parameters: root - optional tracker state root.
+    Returns: the preferred account id, or zero when no priority is set.
+    """
+    print(f"root={root}", file=sys.stderr)
+    try:
+        result = max(0, int(((root or _state_dir()) / PRIORITY_NAME).read_text(encoding="utf-8")))
+    except (OSError, ValueError):
+        result = 0
+    print(result, file=sys.stderr)
+    return result
+
+
+def _write_codex_priority(path: Path, instance_id: int) -> None:
+    """Atomically publish a priority change while the caller owns its lock.
+
+    Parameters: path - preference file path; instance_id - registered id or zero to clear.
+    Returns: None.
+    """
+    print(f"path={path} instance_id={instance_id}", file=sys.stderr)
+    temporary = path.with_suffix(".tmp")
+    temporary.write_text(f"{instance_id}\n", encoding="utf-8")
+    temporary.replace(path)
+    print(None, file=sys.stderr)
+
+
+def configure_codex_priority(instance_id: int | Literal["clear"] | None) -> int:
+    """Query, set or clear the CX account priority.
+
+    Parameters: instance_id - registered id to prefer, "clear" to reset, or None to query.
+    Returns: the resulting preferred account id or zero.
+    """
+    print(f"instance_id={instance_id}", file=sys.stderr)
+    path = _state_dir() / PRIORITY_NAME
+    if instance_id is None:
+        result = preferred_codex_instance(path.parent)
+        print(result, file=sys.stderr)
+        return result
+    try:
+        with _exclusive_lock(path.with_suffix(".lock"), blocking=True):
+            result = 0 if instance_id == "clear" else resolve_instance(instance_id)["id"]
+            _write_codex_priority(path, result)
+    except OSError as exc:
+        raise CodexInstanceError(f"cannot save CX priority: {exc}") from exc
+    print(result, file=sys.stderr)
+    return result
+
+
 @log_call(logger)
 def remove_instance(instance_id: int, *, keep_home: bool = False) -> dict[str, Any]:
     """Remove an extra Codex instance and optionally its home.
@@ -723,7 +774,11 @@ def remove_instance(instance_id: int, *, keep_home: bool = False) -> dict[str, A
     if int(registry.get("selected") or PRIMARY_ID) == instance_id:
         registry["selected"] = PRIMARY_ID
         logger.info("selected Codex instance fell back to %s after remove id=%s", PRIMARY_ID, instance_id)
-    save_registry(registry)
+    priority_path = _state_dir() / PRIORITY_NAME
+    with _exclusive_lock(priority_path.with_suffix(".lock"), blocking=True):
+        if preferred_codex_instance(priority_path.parent) == instance_id:
+            _write_codex_priority(priority_path, 0)
+        save_registry(registry)
     home = Path(str(match.get("home") or _account_home(instance_id)))
     if not keep_home and home.exists():
         shutil.rmtree(home)
@@ -865,6 +920,18 @@ def _instance_id_operand(raw: str) -> int:
     return instance_id
 
 
+def _priority_operand(raw: str) -> int | Literal["clear"]:
+    """Parse a priority account number or the clear command.
+
+    Parameters: raw - optional account operand from argparse.
+    Returns: the converted instance id or the clear selector.
+    """
+    print(f"raw={raw!r}", file=sys.stderr)
+    result = "clear" if raw == "clear" else _instance_id_operand(raw)
+    print(result, file=sys.stderr)
+    return result
+
+
 def _instance_parser() -> argparse.ArgumentParser:
     """Return the parser for words after ``ca instance``.
 
@@ -898,6 +965,8 @@ def _instance_parser() -> argparse.ArgumentParser:
     )
     listing = sub.add_parser("list", help="show registered Codex account instances")
     listing.add_argument("--json", action="store_true", help="print machine-readable JSON")
+    priority = sub.add_parser("priority", help="query, set or clear the preferred CX account")
+    priority.add_argument("instance_id", metavar="N|clear", nargs="?", type=_priority_operand)
     remove = sub.add_parser("remove", help="delete extra instance N")
     remove.add_argument("instance_id", help="numeric instance id from the list")
     remove.add_argument(
@@ -961,7 +1030,7 @@ def run_instance_command(
     spawn_terminal: Callable[..., int] | None = None,
     reload_session_fn: Callable[[str], bool] | None = None,
 ) -> int:
-    """Execute ``create`` / ``login`` / ``list`` / ``remove`` / ``retarget``.
+    """Execute the Codex account management command, including priority changes.
 
     Parameters: argv - tokens after ``ca instance``; spawn_terminal -
         optional injected login-console launcher for tests;
@@ -974,7 +1043,7 @@ def run_instance_command(
     )
     if not argv:
         print(
-            "usage: acc ca instance {create,login,list,remove,retarget} ...",
+            "usage: acc ca instance {create,login,list,priority,remove,retarget} ...",
             file=sys.stderr,
         )
         print(2, file=sys.stderr)
@@ -988,6 +1057,10 @@ def run_instance_command(
         print(status, file=sys.stderr)
         return status
     try:
+        if args.action == "priority":
+            print(configure_codex_priority(args.instance_id))
+            print(0, file=sys.stderr)
+            return 0
         if args.action == "list":
             rows = list_instances()
             if args.json:
@@ -1104,7 +1177,7 @@ def run_instance_command(
         print(2, file=sys.stderr)
         return 2
     print(
-        "usage: acc ca instance {create,login,list,remove,retarget} ...",
+        "usage: acc ca instance {create,login,list,priority,remove,retarget} ...",
         file=sys.stderr,
     )
     print(2, file=sys.stderr)

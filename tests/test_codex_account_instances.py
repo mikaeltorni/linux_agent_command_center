@@ -1363,3 +1363,51 @@ def test_codex_account_launcher_reports_a_missing_wrapper(tmp_path):
 
     assert run.returncode == 127
     assert "codex" in run.stderr
+
+
+def test_priority_command_and_cx_launch(isolated_home, monkeypatch, capsys):
+    """Persist, query and clear priority separately from the saved launch default.
+
+    Parameters: isolated_home - test account home; monkeypatch - pytest patch fixture;
+        capsys - captured command output.
+    Returns: None.
+    """
+    print(f"isolated_home={isolated_home} monkeypatch={monkeypatch} capsys={capsys}")
+    tracker = load_tracker()
+    create_instance(open_login=False)
+    assert tracker.cmd_launch_codex(tracker.parse_args(["cx", "instance", "priority", "2"])) == 0
+    assert tracker.cmd_launch_codex(tracker.parse_args(["ca", "instance", "priority", "9"])) == 2
+    assert tracker.cmd_launch_codex(tracker.parse_args(["ca", "instance", "priority", "bad"])) == 2
+    assert tracker.cmd_launch_codex(tracker.parse_args(["ca", "instance", "priority"])) == 0
+    assert capsys.readouterr().out.splitlines()[-1] == "2"
+    assert selected_instance_id() == 1
+    import codex_failover
+
+    quota = {"clis": {"codex": {"enabled": True, "instances": [
+        {"id": account, "available": True, "authenticated": True, "windows": [
+            {"label": "5h", "used_percent": 10, "resets_at": deadline},
+        ]}
+        for account, deadline in [(1, 2000), (2, 2300)]
+    ]}}}
+    monkeypatch.setattr(codex_failover, "read_status", lambda: quota)
+    monkeypatch.setattr(codex_failover.time, "time", lambda: 1000)
+    monkeypatch.setattr(tracker, "goal_default_enabled", lambda: False)
+    monkeypatch.setattr(tracker, "resolve_project_root", lambda *args: "/repo")
+    monkeypatch.setattr(tracker, "set_launch_prompt_title", lambda *args: None)
+    monkeypatch.delenv(INSTANCE_ENV)
+    accounts = []
+    monkeypatch.setattr(tracker, "launch_agent", lambda *a, **k: accounts.append(
+        resolve_selected_instance()["id"]
+    ) or 0)
+    for command in ["cx", "ca", "cx1", "cx"]:
+        assert tracker.cmd_launch_codex(tracker.parse_args([command, "hello"])) == 0
+    assert accounts == [2, 1, 1, 1]
+    monkeypatch.delenv(INSTANCE_ENV)
+    quota["clis"]["codex"]["instances"][1]["windows"][0]["used_percent"] = 100
+    assert tracker.cmd_launch_codex(tracker.parse_args(["cx", "hello"])) == 0
+    select_instance(2)
+    assert tracker.cmd_launch_codex(tracker.parse_args(["cx", "hello"])) == 0
+    assert accounts[-1] == 1
+    assert tracker.cmd_launch_codex(tracker.parse_args(["cx", "instance", "priority", "clear"])) == 0
+    assert capsys.readouterr().out.splitlines()[-1] == "0"
+    print(None)

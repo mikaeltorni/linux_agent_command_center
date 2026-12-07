@@ -22,9 +22,10 @@ from pathlib import Path
 from subprocess import DEVNULL, TimeoutExpired, run as run_transfer_command
 from typing import Any, Callable, Mapping, TypeVar
 
+from codex_account_instances import preferred_codex_instance, selected_instance_id
 from rate_limit_timer import (
     KIND_IDENTITY_TAGS, KIND_TO_CLI, available_cli_instances, instance_entry,
-    read_status, target_cli_tag, timer_for_kind,
+    credit_blocked, read_status, select_window, target_cli_tag, timer_for_kind,
 )
 
 CLICKS_FILENAME = "outline_clicks.jsonl"
@@ -34,6 +35,10 @@ CLICKS_FILENAME = "outline_clicks.jsonl"
 FAILOVER_FIELD = "codex_failover_target"
 CLI_FAILOVER_FIELD = "cli_failover_target"
 _FAILED_TRANSFER_RETRY_SECONDS = 60
+CX_PRIORITY_RESET_SECONDS = 300
+# Keep an observed reset pair across a poller refresh that replaces the earlier
+# quota window before the preferred account's own deadline.
+_priority_waits: dict[tuple[Path, str, str], int] = {}
 _failed_transfers: dict[tuple[Path, str, str, str], float] = {}
 
 #: Registry row field marking forever-cycling failover. Present and truthy
@@ -691,6 +696,136 @@ def instance_blocked(
     return blocked
 
 
+def _cx_reset_at(
+    tag: str, candidates: Mapping[str, tuple[str, int]], quota: Mapping[str, Any], now: float
+) -> int:
+    """Get the account's effective reset from its verified quota windows.
+
+    Parameters: tag - candidate badge; candidates - verified accounts; quota - poller snapshot;
+        now - reference epoch, optionally before a just-completed rollover.
+    Returns: the last blocking reset or the next healthy reset, or zero if unknown.
+    """
+    print(f"tag={tag} candidates={candidates} quota={object.__repr__(quota)} now={now}", file=sys.stderr)
+    instance = candidates[tag][1]
+    account = instance_entry(quota.get("clis", {}).get("codex", {}), instance)
+    if credit_blocked(account.get("credits")):
+        print(0, file=sys.stderr)
+        return 0
+    windows = account.get("windows")
+    if not isinstance(windows, list):
+        print(0, file=sys.stderr)
+        return 0
+    readings = [selected for window in windows if (selected := select_window([window], now))]
+    blocked = [int(float(window["resets_at"])) for window, left in readings if left == 0]
+    healthy = [int(float(window["resets_at"])) for window, _ in readings]
+    result = max(blocked) if blocked else min(healthy, default=0)
+    print(result, file=sys.stderr)
+    return result
+
+
+def preferred_cx_launch() -> int:
+    """Choose a launch-only override for a bare CX command.
+
+    Parameters: none.
+    Returns: preferred CX id when appropriate, or zero to keep the launch default.
+    """
+    print("parameters=none", file=sys.stderr)
+    preferred = preferred_codex_instance()
+    if not preferred:
+        print(0, file=sys.stderr)
+        return 0
+    quota = read_status()
+    candidates = available_cli_instances(quota)
+    current = selected_instance_id()
+    current_tag = f"CX{current}"
+    priority_tag = f"CX{preferred}"
+    result = 0
+    if priority_tag in candidates:
+        now = time.time()
+        resets = {
+            tag: _cx_reset_at(tag, candidates, quota, now)
+            for tag in candidates if tag.startswith("CX")
+        }
+        ready = [
+            tag for tag in resets
+            if not instance_blocked(candidates[tag][1], quota, now=now)
+        ]
+        if ready:
+            destination = current_tag if current_tag in ready else ready[0]
+            if priority_tag in ready and (current_tag not in ready or (
+                resets[priority_tag] and resets[current_tag]
+                and abs(resets[priority_tag] - resets[current_tag]) <= CX_PRIORITY_RESET_SECONDS
+            )):
+                destination = priority_tag
+        else:
+            timed = [tag for tag in resets if resets[tag]]
+            destination = min(timed, key=resets.__getitem__, default=current_tag)
+            if (resets[priority_tag] and destination in resets
+                    and resets[priority_tag] - resets[destination] <= CX_PRIORITY_RESET_SECONDS):
+                destination = priority_tag
+        if destination != current_tag:
+            result = candidates[destination][1]
+    print(result, file=sys.stderr)
+    return result
+
+
+def _cx_priority_destination(
+    current: str, destination: str, preferred: str, candidates: Mapping[str, tuple[str, int]],
+    blocked: set[str], quota: Mapping[str, Any], now: float, root: Path,
+) -> str:
+    """Resolve competing CX destinations and hold briefly for a nearby preferred reset.
+
+    Parameters: current - blocked source badge; destination - runnable alternate;
+        preferred - verified preferred badge; candidates - verified accounts; blocked - blocked badges;
+        quota - poller snapshot; now - reference epoch; root - tracker state root.
+    Returns: the selected destination, or empty to wait for the preferred reset.
+    """
+    print(f"current={current} destination={destination} preferred={preferred} candidates={candidates} "
+          f"blocked={blocked} quota={object.__repr__(quota)} now={now} root={root}", file=sys.stderr)
+    if not preferred or not current.startswith("CX") or not destination.startswith("CX") or destination == preferred:
+        print(destination, file=sys.stderr)
+        return destination
+    priority_reset = _cx_reset_at(preferred, candidates, quota, now)
+    other_reset = _cx_reset_at(destination, candidates, quota, now - CX_PRIORITY_RESET_SECONDS)
+    near = bool(priority_reset and other_reset and abs(priority_reset - other_reset) <= CX_PRIORITY_RESET_SECONDS)
+    result = destination
+    if preferred not in blocked and near:
+        result = preferred
+    elif preferred in blocked and priority_reset > now:
+        key = (root, preferred, destination)
+        # A healthy account with a reset in the future already has quota.
+        # Only wait on its behalf when its exhausted window just rolled over.
+        if (near and other_reset <= now) or _priority_waits.get(key) == priority_reset:
+            result = ""
+    print(result, file=sys.stderr)
+    return result
+
+
+def _observe_cx_resets(
+    preferred: str, candidates: Mapping[str, tuple[str, int]], blocked: set[str],
+    quota: Mapping[str, Any], now: float, root: Path,
+) -> None:
+    """Remember nearby exhausted-account resets before their windows roll over.
+
+    Parameters: preferred - verified preference; candidates - verified accounts; blocked - blocked badges;
+        quota - poller snapshot; now - reference epoch; root - tracker state root.
+    Returns: None.
+    """
+    print(f"preferred={preferred} candidates={candidates} blocked={blocked} "
+          f"quota={object.__repr__(quota)} now={now} root={root}", file=sys.stderr)
+    for key, deadline in list(_priority_waits.items()):
+        if deadline <= now or (key[0] == root and key[1] != preferred):
+            del _priority_waits[key]
+    if preferred in blocked:
+        reset_at = _cx_reset_at(preferred, candidates, quota, now)
+        for tag in blocked:
+            if tag != preferred and tag.startswith("CX"):
+                other_reset = _cx_reset_at(tag, candidates, quota, now)
+                if other_reset and 0 <= reset_at - other_reset <= CX_PRIORITY_RESET_SECONDS:
+                    _priority_waits[(root, preferred, tag)] = reset_at
+    print(None, file=sys.stderr)
+
+
 def _default_retarget(session_id: str, target: int) -> int:
     """Run the existing manual ``ca instance retarget`` path for one session.
 
@@ -833,22 +968,26 @@ def auto_failover_once(
     candidates = available_cli_instances(document)
     moment = time.time() if now is None else now
     registry_root = state_root(root)
+    preference_root = registry_root if root is not None else None
+    preferred = target_cli_tag(preferred_codex_instance(preference_root))
+    preferred = preferred if preferred in candidates else ""
     performed: list[dict[str, Any]] = []
     pending = [
         row for row in registry_rows if isinstance(row, Mapping)
-        and session_failover_target(row)
+        and (session_failover_target(row) or (preferred and row.get("kind") == "codex"))
         and TRANSFERRED_SOURCE_SESSION_TAG not in (row.get("session_tags") or ())
     ]
     for key, failed_at in list(_failed_transfers.items()):
         if moment - failed_at >= _FAILED_TRANSFER_RETRY_SECONDS:
             del _failed_transfers[key]
-    if not candidates or not pending:
+    if not candidates or (not pending and not preferred):
         print(performed)
         return performed
     blocked = {
         tag for tag, (kind, instance) in candidates.items()
         if instance_blocked(instance, document, now=moment, kind=kind)
     }
+    _observe_cx_resets(preferred, candidates, blocked, document, moment, registry_root)
     for row in pending:
         session_id = str(row.get("id") or "")
         tmux_name = str(row.get("tmux_name") or "")
@@ -865,6 +1004,13 @@ def auto_failover_once(
         target = session_failover_target(row)
         forever = session_failover_forever(row)
         destination = _scheduled_destination(current, target_cli_tag(target), forever, list(candidates), blocked)
+        if preferred and current.startswith("CX") and not target:
+            destination = preferred if preferred not in blocked else next(
+                (tag for tag in candidates if tag.startswith("CX") and tag not in blocked), ""
+            )
+        destination = _cx_priority_destination(
+            current, destination, preferred, candidates, blocked, document, moment, registry_root
+        )
         if not destination or not probe(tmux_name):
             continue
         retry_key = (registry_root, session_id, current, destination)
@@ -884,7 +1030,7 @@ def auto_failover_once(
         )
         if status != 0:
             _failed_transfers[retry_key] = moment
-        elif forever:
+        elif forever and target:
             _apply_rotation(row, destination, list(candidates), native=native, root=registry_root)
         performed.append({
             "session_id": session_id,
