@@ -182,3 +182,70 @@ def test_main_fails_closed_on_non_loopback_host(monkeypatch):
     assert proxy.main([]) == 2
     monkeypatch.setenv("NVIDIA_PROXY_HOST", "")
     assert proxy.main([]) == 2
+
+
+def test_resolve_upstream_defaults_when_unset_or_empty(monkeypatch):
+    """Unset/empty NVIDIA_PROXY_UPSTREAM resolves to the default NVIDIA upstream."""
+    monkeypatch.delenv("NVIDIA_PROXY_UPSTREAM", raising=False)
+    proxy = load_proxy()
+    assert proxy.UPSTREAM == proxy.DEFAULT_UPSTREAM == "https://integrate.api.nvidia.com/v1"
+    assert proxy.resolve_upstream() == proxy.DEFAULT_UPSTREAM
+    assert proxy.resolve_upstream("") == proxy.DEFAULT_UPSTREAM
+    assert proxy.resolve_upstream("   ") == proxy.DEFAULT_UPSTREAM
+    monkeypatch.setenv("NVIDIA_PROXY_UPSTREAM", "https://integrate.api.nvidia.com/v2")
+    assert proxy.resolve_upstream() == "https://integrate.api.nvidia.com/v2"
+
+
+def test_resolve_upstream_accepts_only_allowlisted_nvidia_urls():
+    """Only https://integrate.api.nvidia.com/ prefix URLs pass the allowlist."""
+    proxy = load_proxy()
+    for good in ["https://integrate.api.nvidia.com",
+                 "https://integrate.api.nvidia.com/",
+                 "https://integrate.api.nvidia.com/v1",
+                 "https://integrate.api.nvidia.com/v1/",
+                 "https://integrate.api.nvidia.com/v2"]:
+        assert proxy.resolve_upstream(good) == good.rstrip("/")
+
+
+def test_resolve_upstream_rejects_non_allowlisted_fail_closed():
+    """Other hosts, look-alikes, userinfo tricks, non-https schemes, paths reject."""
+    proxy = load_proxy()
+    bad_values = [
+        "https://evil.example.com/v1",
+        "http://integrate.api.nvidia.com/v1",
+        "https://integrate.api.nvidia.com.evil.com/",
+        "https://integrate.api.nvidia.com@evil.com/",
+        "https://integrate.api.nvidia.com:443@evil.com/",
+        "ftp://integrate.api.nvidia.com/",
+        "file:///etc/passwd",
+        "/tmp/evil",
+        "127.0.0.1:11435",
+        "integrate.api.nvidia.com/v1",
+    ]
+    for bad in bad_values:
+        try:
+            proxy.resolve_upstream(bad)
+        except ValueError:
+            continue
+        raise AssertionError(f"accepted non-allowlisted upstream {bad!r}")
+
+
+def test_module_refuses_to_import_with_non_allowlisted_upstream(monkeypatch):
+    """Loading the proxy with a poisoned NVIDIA_PROXY_UPSTREAM must fail closed."""
+    monkeypatch.setenv("NVIDIA_PROXY_UPSTREAM", "https://evil.example.com/v1")
+    try:
+        load_proxy()
+    except ValueError:
+        return
+    raise AssertionError("proxy module imported despite non-allowlisted upstream")
+
+
+def test_main_fails_closed_on_non_allowlisted_upstream(monkeypatch):
+    """main() must refuse to start (exit 2) on a non-allowlisted upstream."""
+    proxy = load_proxy()
+    monkeypatch.setenv("NVIDIA_PROXY_UPSTREAM", "https://evil.example.com/v1")
+    assert proxy.main([]) == 2
+    monkeypatch.setenv("NVIDIA_PROXY_UPSTREAM", "http://integrate.api.nvidia.com/v1")
+    assert proxy.main([]) == 2
+    monkeypatch.setenv("NVIDIA_PROXY_UPSTREAM", "https://integrate.api.nvidia.com.evil.com/")
+    assert proxy.main([]) == 2

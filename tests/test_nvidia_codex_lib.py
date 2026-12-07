@@ -191,6 +191,101 @@ def test_install_nvidia_responses_proxy_refuses_non_loopback_host():
     assert "loopback only" in proc.stderr
 
 
+def test_nvidia_proxy_upstream_allowlist_guard():
+    """nvidia_proxy_upstream_allowed accepts only the NVIDIA integrate API prefix.
+
+    The default, bare host, /v1 and other sub-paths pass; empty resolves to the
+    default; other hosts, look-alikes, userinfo tricks and non-https schemes are
+    rejected fail-closed.
+    """
+    proc = subprocess.run(
+        [
+            "bash",
+            "-c",
+            "\n".join(
+                [
+                    "set -uo pipefail",
+                    "msg() { printf '%s\\n' \"$*\" >&2; }",
+                    f"source {str(NVIDIA_LIB)!r}",
+                    'for good in "https://integrate.api.nvidia.com/v1" "https://integrate.api.nvidia.com" "https://integrate.api.nvidia.com/" "https://integrate.api.nvidia.com/v2" ""; do',
+                    '  NVIDIA_CODEX_BASE_URL="$good"',
+                    "  nvidia_proxy_upstream_allowed || { echo \"REJECTED-ALLOWED:$good\"; exit 1; }",
+                    "done",
+                    'for bad in "https://evil.example.com/v1" "http://integrate.api.nvidia.com/v1" "https://integrate.api.nvidia.com.evil.com/" "https://integrate.api.nvidia.com@evil.com/" "file:///tmp/x" "127.0.0.1:11435"; do',
+                    '  NVIDIA_CODEX_BASE_URL="$bad"',
+                    "  if nvidia_proxy_upstream_allowed; then echo \"ACCEPTED-BAD:$bad\"; exit 1; fi",
+                    "done",
+                    'NVIDIA_CODEX_BASE_URL=""',
+                    '[ "$(nvidia_proxy_upstream)" = "https://integrate.api.nvidia.com/v1" ] || { echo BAD-DEFAULT; exit 1; }',
+                    'NVIDIA_CODEX_BASE_URL="https://integrate.api.nvidia.com/v1/"',
+                    '[ "$(nvidia_proxy_upstream)" = "https://integrate.api.nvidia.com/v1" ] || { echo BAD-RESOLVE; exit 1; }',
+                ]
+            ),
+        ],
+        cwd=ROOT_DIR,
+        text=True,
+        capture_output=True,
+        check=False,
+    )
+    assert proc.returncode == 0, proc.stderr + proc.stdout
+
+
+def test_install_nvidia_responses_proxy_refuses_non_allowlisted_upstream():
+    """install_nvidia_responses_proxy fails closed on a non-allowlisted upstream.
+
+    A non-allowlisted NVIDIA_CODEX_BASE_URL aborts before the unit is written;
+    an empty value falls back to the default and is baked into the unit; an
+    allowlisted sub-path is accepted verbatim.
+    """
+    with tempfile.TemporaryDirectory() as tmp:
+        proc = subprocess.run(
+            [
+                "bash",
+                "-c",
+                "\n".join(
+                    [
+                        "set -uo pipefail",
+                        f"export TARGET_HOME={tmp!r}",
+                        'msg() { printf \'%s\\n\' "$*" >&2; }',
+                        'run_as_target() {',
+                        '  printf \'%s\\n\' "$*" >> "$LOG"',
+                        '  case "$1" in',
+                        '    mkdir|install) "$@" ;;',
+                        '    tee) shift; cat > "$1" ;;',
+                        '    *) return 0 ;;',
+                        '  esac',
+                        '}',
+                        f"source {str(NVIDIA_LIB)!r}",
+                        f'LOG={tmp!r}/calls.log',
+                        f'SERVICE={tmp!r}/.config/systemd/user/nvidia-responses-proxy.service',
+                        'NVIDIA_CODEX_PROXY_SERVICE=nvidia-responses-proxy.service',
+                        'NVIDIA_CODEX_PROXY_PORT=11435',
+                        'NVIDIA_CODEX_PROXY_HOST=127.0.0.1',
+                        'NVIDIA_CODEX_PROVIDER_BASE_URL="http://${NVIDIA_CODEX_PROXY_HOST}:${NVIDIA_CODEX_PROXY_PORT}/v1"',
+                        # Non-allowlisted upstream: install must refuse before writing anything.
+                        'NVIDIA_CODEX_BASE_URL=https://evil.example.com/v1',
+                        'if install_nvidia_responses_proxy; then echo EVIL-UPSTREAM-ACCEPTED; exit 1; fi',
+                        '[ ! -e "$SERVICE" ] || { echo SERVICE-WRITTEN-DESPITE-GUARD; exit 1; }',
+                        # Empty upstream falls back to the default in the generated unit.
+                        'NVIDIA_CODEX_BASE_URL=""',
+                        'install_nvidia_responses_proxy || { echo EMPTY-DEFAULT-REJECTED; exit 1; }',
+                        'grep -F "Environment=NVIDIA_PROXY_UPSTREAM=https://integrate.api.nvidia.com/v1" "$SERVICE" >/dev/null',
+                        # Allowlisted sub-path is accepted and baked in verbatim.
+                        'NVIDIA_CODEX_BASE_URL=https://integrate.api.nvidia.com/v2',
+                        'install_nvidia_responses_proxy || { echo ALLOWLISTED-REJECTED; exit 1; }',
+                        'grep -F "Environment=NVIDIA_PROXY_UPSTREAM=https://integrate.api.nvidia.com/v2" "$SERVICE" >/dev/null',
+                    ]
+                ),
+            ],
+            cwd=ROOT_DIR,
+            text=True,
+            capture_output=True,
+            check=False,
+        )
+    assert proc.returncode == 0, proc.stderr + proc.stdout
+    assert "allowlisted" in proc.stderr
+
+
 if __name__ == "__main__":
     test_nvidia_codex_lib_exists_with_expected_functions()
     test_nvidia_config_toml_targets_nvidia_provider()
