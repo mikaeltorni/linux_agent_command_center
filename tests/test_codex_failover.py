@@ -1182,3 +1182,38 @@ def test_summary_controller_routes_alt_clicks_to_record_click(monkeypatch):
     banner.record_click.assert_called_once_with()
     banner.record_right_click.assert_not_called()
     print(None)
+
+
+@pytest.mark.parametrize("preferred, offset, target, expected", [
+    (1, 300, 2, []), (1, 301, 2, [2]), (2, 300, 2, [2]), (2, 300, 0, [2]),
+])
+def test_priority_routes_at_nearby_quota_resets(state, preferred, offset, target, expected):
+    """Check that the preferred account wins nearby quota resets when available.
+
+    Parameters: state - isolated state root; preferred - account chosen;
+        offset - source reset offset in seconds; target - optional scheduled account; expected - successful destinations.
+    Returns: None.
+    """
+    print(f"state={state} preferred={preferred} offset={offset} target={target} expected={expected}")
+    from codex_account_instances import create_instance, run_instance_command
+
+    create_instance(open_login=False)
+    assert run_instance_command(["priority", str(preferred)]) == 0
+    row = _codex_row(state)
+    assert codex_failover.set_session_failover_target(row["id"], target, root=state)
+    quota = {"clis": {"codex": {"enabled": True, "instances": [
+        {"id": account, "available": True, "authenticated": True, "windows": [
+            {"label": "5h", "used_percent": 100, "resets_at": deadline},
+        ]}
+        for account, deadline in [(1, 1000 + offset), (2, 1000)]
+    ]}}}
+    options = dict(quota=quota, root=state, tmux_has_session=lambda _: True, retarget_fn=lambda *_: 0)
+    assert codex_failover.auto_failover_once(sessions.list_sessions(root=state), now=999, **options) == []
+    if preferred == 1 and offset == 300:
+        # The poller has already replaced the earlier exhausted window.
+        quota["clis"]["codex"]["instances"][1]["windows"][0].update(
+            resets_at=19000, used_percent=0,
+        )
+    result = codex_failover.auto_failover_once(sessions.list_sessions(root=state), now=1000, **options)
+    assert [attempt["to_instance"] for attempt in result] == expected
+    print(None)

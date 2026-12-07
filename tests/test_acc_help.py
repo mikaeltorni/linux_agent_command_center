@@ -56,6 +56,22 @@ def test_codex_help_documents_native_goal_preservation() -> None:
 
 
 
+def test_codex_help_documents_cx_priority():
+    """Expose the three priority command forms and the reset tolerance.
+
+    Parameters: none.
+    Returns: None.
+    """
+    print("parameters=none")
+    for topic in (None, "ca", "cx"):
+        text = _reference(topic)
+        assert "acc ca instance priority`" in text
+        assert "acc ca instance priority N" in text
+        assert "acc ca instance priority clear" in text
+        assert "within five minutes" in text
+    print(None)
+
+
 def test_rate_limit_help_explains_automatic_rollover():
     """Document automatic expiry checks and their active-work guard.
 
