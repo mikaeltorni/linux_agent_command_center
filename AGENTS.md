@@ -12,22 +12,22 @@ when the task calls for codebase edits and the selected worktree policy applies.
 ACC launches provide an absolute `ACC_WORKFLOW_FILE` in the tracker state
 directory outside the launch repository. Retain that exact path before entering
 the task worktree and use it for every phase, microstep and ledger update.
-Create its parent directory if needed. Keep the selected workflow's four-row
+Create its parent directory if needed. Keep the selected workflow's five-row
 `## Tasks` table and concrete `## Microsteps` table; do not create a substitute
 plan in the linked worktree. Without a valid assigned path, follow the selected
 workflow's launch-project fallback. Read back the same plan after each update
 and at handoff. Investigation and clarification are still task work: update
 their evidence in that plan rather than silently omitting it.
 
-The terminal's initial `Awaiting plan` strip means ACC has assigned a workflow
-source but has not read a valid plan. It does **not** prove the agent is using
-workflow. Actual use requires the agent-authored tables to appear and advance
-at that assigned path. Never create fabricated completed rows or a launcher
-plan to conceal a missing agent plan.
+The terminal shows `Investigate · Awaiting plan` for a tracked new task until
+the agent saves its workflow tables. The agent reports Investigate before
+drafting Plan, then updates those rows as work advances. A source assignment
+without a tracked request shows `Awaiting plan`.
 
 When an idle prompt starts a new turn, ACC archives the previous plan and
-opens a fresh file at the same assigned path. Investigate first, then write and
-read back the new workflow tables before implementation checks or edits.
+opens a fresh file at the same assigned path. Save the initial tables with
+Investigate active and Plan pending. Draft and read back the plan after
+investigation and before implementation checks or edits.
 For an explicit request to resume, bring relevant evidence and checkout
 details from the archive into the new plan. Automatic continuations use the
 current file. Verify the checkout again when a follow-up changes the task.
@@ -51,11 +51,14 @@ indicator alone is insufficient. If native content is missing or stale, use
 `acc pp rebuild` and repeat the status check; start a fresh agent to load the
 new context. Preserve existing user sessions.
 
-For launch or outline changes, exercise the first tracked frame with no plan,
-then an invalid plan, a real plan and a second session in the same project.
-The strip must immediately show `Awaiting plan`, then measured progress,
-without borrowing another session's state. Verify the installed helper matches
-the merged source and restart the tracker through the service below.
+Whenever the workflow prompt changes its phase names, order, or table structure,
+update this repository's parser, Kitty progress strip, and published workflow
+status together. Update affected status consumers, including the GNOME
+taskbar. Apply the prompt to the configured harnesses and deploy the display
+changes in the same delivery. Verify the first tracked frame and a real plan
+as it advances, including a second session in the same project and retained
+plans. Compare installed files with the merged source and restart the tracker
+through the service below.
 
 ## Environment commands
 
