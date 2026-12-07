@@ -352,7 +352,7 @@ See the full cross-repository map in
 ## Project Structure
 
 ```text
-agent_command_center/
+linux_agent_command_center/
 ├── configs/
 │   └── lmstudio/                  # LM Studio defaults, boot assets, and service docs
 ├── lib/
@@ -771,7 +771,7 @@ clr --id SESSION_ID "continue a specific Cline session"
 clac "commit the current repository with Cline"
 ccr "resume the latest Claude session"
 ca -sg "start editing all of the code"
-agent-command-center sg mikaeltorni/agent_command_center
+agent-command-center sg mikaeltorni/linux_agent_command_center
 qa "prompt for the Local/Qwen queue"
 qa -g "ask the repo /goal question with Local/Qwen"
 qa -sg "research the repo goal, then queue Local/Qwen"
@@ -1287,7 +1287,7 @@ Use `--` if a literal prompt must start with an option-looking word.
 
   ```text
   3.1 Write tests · 0 out of 6 · ~7m left
-  3 · agent_command_center · Update scripts/kitty_outline_helper.py · ~3m left
+  3 · linux_agent_command_center · Update scripts/kitty_outline_helper.py · ~3m left
 
   Todo:
   4 · linux_hotkey_setup · Update the tmux restore keybinding
@@ -1297,7 +1297,7 @@ Use `--` if a literal prompt must start with an option-looking word.
 
   ```text
   Completed:
-  3 · agent_command_center · Update scripts/kitty_outline_helper.py
+  3 · linux_agent_command_center · Update scripts/kitty_outline_helper.py
   4 · linux_hotkey_setup · Update the tmux restore keybinding
 
   prompt_engineering, skill2, skill3
@@ -1692,7 +1692,7 @@ Use `--` if a literal prompt must start with an option-looking word.
   back to the raw prompt. Bare `cac` and `ccc` use economical fixed defaults;
   Cline keeps its configured provider/model unless `clac --model ...` overrides
   it.
-- `ca/cr/qa/qr -sg/--supergoal "prompt"` searches the current Git remote (or this repo's default) for its supergoal, prefixes the prompt with `/goal`, and includes that research in the launch prompt. Use `<owner/repo>` or a GitHub URL before the prompt when you want another repository, for example `agent-command-center qa -sg mikaeltorni/agent_command_center improve project direction`. For a print-only lookup, use `agent-command-center sg <repo>`.
+- `ca/cr/qa/qr -sg/--supergoal "prompt"` searches the current Git remote (or this repo's default) for its supergoal, prefixes the prompt with `/goal`, and includes that research in the launch prompt. Use `<owner/repo>` or a GitHub URL before the prompt when you want another repository, for example `agent-command-center qa -sg mikaeltorni/linux_agent_command_center improve project direction`. For a print-only lookup, use `agent-command-center sg <repo>`.
 - Fresh `ca`, `oa`, `na`, `cca`, `cla`, `ga`, `qa`, and `oca` terminal
   launches register the original prompt in Linux Keyboard Workflows's in-progress
   notes with project, harness, model, and effort metadata. Resume and
@@ -1700,7 +1700,7 @@ Use `--` if a literal prompt must start with an option-looking word.
   unavailable, the agent still launches and the tracker logs an unlinked
   fallback.
 
-If no repository is supplied, these options default to the current Git remote; outside a git checkout they use `mikaeltorni/agent_command_center`.
+If no repository is supplied, these options default to the current Git remote; outside a git checkout they use `mikaeltorni/linux_agent_command_center`.
 
 Shell metacharacters such as semicolons must be quoted or escaped when a
 prompt is supplied on the command line. Otherwise, the shell interprets them
