@@ -701,18 +701,12 @@ def create_instance(
 
 @log_call(logger)
 def remove_instance(instance_id: int, *, keep_home: bool = False) -> dict[str, Any]:
-    """Remove an extra Codex instance from the registry and optionally its home.
+    """Remove an extra Codex instance and optionally its home.
 
-    Args:
-        instance_id: Numeric id from :func:`list_instances`.
-        keep_home: When True, leave ``~/.codex-account-N`` on disk.
-
-    Returns:
-        The removed public row.
-
-    Raises:
-        CodexInstanceError: When the id is the primary or is unknown.
+    Parameters: instance_id - registered account id; keep_home - preserve its account directory.
+    Returns: the removed public registry row.
     """
+    print(f"instance_id={instance_id} keep_home={keep_home}", file=sys.stderr)
     if instance_id == PRIMARY_ID:
         raise CodexInstanceError("cannot remove the primary Codex instance (id 1)")
     registry = load_registry()
@@ -736,7 +730,9 @@ def remove_instance(instance_id: int, *, keep_home: bool = False) -> dict[str, A
         logger.info("removed Codex instance home id=%s path=%s", instance_id, home)
     else:
         logger.info("removed Codex instance registry row id=%s keep_home=%s", instance_id, keep_home)
-    return _row_public(match)
+    result = _row_public(match)
+    print(result, file=sys.stderr)
+    return result
 
 
 @log_call(logger)
