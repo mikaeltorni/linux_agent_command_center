@@ -868,7 +868,7 @@ Use `--` if a literal prompt must start with an option-looking word.
 
 - `ca/cx/cr -l`, `-m`, `-h`, and `-xh` pass Codex reasoning effort separately from the prompt. Each effort also accepts its spelled-out `-low`/`--low`, `-medium`/`--medium`, `-high`/`--high`, and `-xhigh`/`--xhigh` aliases; provider-specific `max` and `ultra` options follow the same pattern where supported.
 - Codex model aliases compose with effort suffixes. For GPT-6.1 Terra, `-terra` selects the model and `-terrah` selects it with high reasoning; `-terral`, `-terram`, `-terraxh`, and `-terramax` select the other supported tiers. The compatibility `-terraultra` spelling clamps to Terra's maximum tier.
-- `cx` and `cx1`…`cx9` are aliases for `ca` and `ca1`…`ca9`; they use the same shared dispatcher, account selection, model shortcuts, reasoning flags, and prompt handling. For example, `cx1 -6 -l "hi"` launches on Codex account 1 with GPT-6 Astra and low reasoning effort. Bare `cx` reuses the latest account selected by `caN` or `cxN`.
+- `cx` and `cx1`…`cx9` are aliases for `ca` and `ca1`…`ca9`; they use the same shared dispatcher, model shortcuts, reasoning flags, and prompt handling. For example, `cx1 -6 -l "hi"` launches on Codex account 1 with GPT-6 Astra and low reasoning effort. Bare `cx` starts with the latest account selected by `caN` or `cxN` and applies the optional CX priority below.
 - `cap "prompt"` applies the same default `/goal` prefix as `ca`, copies the final
   prompt to the desktop clipboard, and shows a confirmation notification without
   starting an agent. Use `cap -ng "prompt"` when Cursor or another client should
@@ -903,7 +903,7 @@ Use `--` if a literal prompt must start with an option-looking word.
   shows every account; `acc ca instance remove N` drops extras (id 1 is the
   existing `~/.codex` and cannot be removed). Launch with `ca2 "prompt"` (or
   `cx2`, `cr2` / `cac2`). A numbered fresh launch (`ca1`…`ca9` or `cx1`…`cx9`) changes the
-  default reused by later plain `ca` / `cx` / `cr` / `cac`; numbered resume/commit
+  default reused by later plain `ca` / `cr` / `cac` and by `cx` when priority routing keeps that account. Numbered resume/commit
   commands override their own launch only. `ca1` is the original account.
   `ca3` works as soon as instance 3
   exists. `cat1`…`cat9` switch that default *without* launching anything (no
@@ -936,6 +936,20 @@ Use `--` if a literal prompt must start with an option-looking word.
   bound account as a purple `CXn` label in the top-left rate-limit banner.
   The label changes color when the account is rate limited; Codex itself shows
   its reset timer inside the terminal.
+- **CX routing priority.** Shift-click a `CX` taskbar tile to prefer it.
+  The teal underline marks the preferred account. Shift-click it again to clear
+  the preference. From a shell, `acc ca instance priority` prints the preferred
+  account id (or `0`), `acc ca instance priority 2` prefers CX2, and
+  `acc ca instance priority clear` clears the setting. The same forms work
+  with `acc cx instance priority`.
+  Bare `cx` prefers the chosen, verified account when the reset times are within
+  five minutes. It uses available quota when only one account is ready.
+  An explicit `cxN` or `ACC_CODEX_INSTANCE` still pins a launch.
+  A quota-blocked wrapped CX session can resume the same conversation on
+  another verified CX account. If both accounts are exhausted and the
+  preferred account will refill within five minutes of the other, ACC can
+  wait for its reset before switching. Active sessions with quota continue
+  on their current account.
   The same top-left badge shows the CLI identity on other wrapped consoles,
   including Mistral Vibe (`va`, `VB1`). When quota is exhausted, the badge
   changes color and also shows the reset countdown where the poller supplies one.
