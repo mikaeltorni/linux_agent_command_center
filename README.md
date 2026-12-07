@@ -1174,25 +1174,24 @@ Use `--` if a literal prompt must start with an option-looking word.
   workflow; `docs` supplies its documentation phase.
   For ACC agent terminals using X11 (including XWayland), a slim segmented
   progress bar sits beneath the window controls at the upper right, with the
-  current phase below it. Completed blocks use blue, purple, teal and amber
-  phase colors; the current action is gold and remaining actions are charcoal.
+  current phase below it. Completed blocks use green, blue, purple, teal and amber
+  phase colors. The current action is gold and remaining actions are charcoal.
   Wider gaps separate phases, medium gaps separate features, and each feature's
   3.1 tests, 3.2 code and 3.3 commit actions get separate cells. The caption
   identifies the current numbered substep, for example
-  `3.2 Write code · 1 out of 6`; internal feature identifiers such as `F1`
-  stay in the plan rather than the caption. Feature numbers advance after the two
-  setup phases: the second feature uses `4.1`/`4.2`/`4.3`, and the fifteenth
-  feature's code step displays `17.2 Write code`. Numbers follow each feature's
+  `4.2 Write code · 1 out of 6`. Internal feature identifiers such as `F1`
+  stay in the plan. Feature numbers advance after the three startup phases.
+  The second feature uses `5.1`, `5.2`, and `5.3`. Numbers follow each feature's
   first appearance in the plan, including skipped features, and documentation
   uses the next number after the last feature. Counts measure completed code
   actions across the planned features; skipped actions are excluded.
   ACC gives each wrapped session its own workflow plan under
   `~/.local/state/codex-agent-tracker/workflow/`, or the configured tracker
   state directory. Request, lock and completion files stay beside that plan. The initial
-  plan retains the four-row `## Tasks` table and adds `## Microsteps` with
+  plan has a five-row `## Tasks` table and `## Microsteps` with
   `Step`, `Phase`, `Feature`, `Stage`, `Action`, `Status`, and `Evidence`.
-  The outer order is 1 Establish worktree, 2 Plan, 3 Write code, then
-  4 Write documentation. Within Write code, each feature finishes 3.1 saved
+  The outer order is 1 Investigate, 2 Plan, 3 Establish worktree, 4 Write code,
+  and 5 Write documentation. Within Write code, each feature finishes 3.1 saved
   checks and baseline, 3.2 implementation and cumulative checks, then 3.3 commit
   and required delivery before the next feature begins. Documentation follows
   all feature cycles, with separate `Write documentation` microsteps for
@@ -1203,17 +1202,17 @@ Use `--` if a literal prompt must start with an option-looking word.
   explicit skipped steps keep their skip explanation. These stored outer phase and `3.1`/`3.2`/`3.3` stage IDs
   stay the same for every feature; the UI derives sequential display numbers
   without rewriting the plan. Non-code rows use `-` for Feature and Stage. Agents update
-  this same file at every transition. Legacy five-column microsteps and
-  phase-only plans at `tmp/workflow.md` retain their earlier captions.
-  From the first tracked terminal frame, an assigned source with a missing,
-  unreadable or invalid plan shows a charcoal strip and `Awaiting plan`.
+  this same file at every transition. Retained four-phase plans, legacy five-column
+  microsteps, and phase-only plans retain their earlier captions.
+  When ACC has an assigned source and is waiting for a tracked request, it shows
+  a charcoal strip and `Awaiting plan`.
   Actual agent-written rows replace it with measured progress as soon as they
   are readable. Switching session sources refreshes the display immediately.
 
   Submit a prompt in a wrapped agent terminal such as `ca`. When the agent
   is idle, ACC archives the preceding plan as a sibling `*.previous.md` file
   and reserves a fresh Markdown file at the same `ACC_WORKFLOW_FILE` path.
-  The next display frame shows `Establish worktree · Awaiting plan` until
+  The next display frame shows `Investigate · Awaiting plan` until
   the agent writes its workflow tables. This includes a new `/goal`, a
   question, or an explicit `continue`, `cont` or `resume` prompt. A resume
   can bring unfinished actions and evidence into the new plan from the archive.
@@ -1367,11 +1366,9 @@ Use `--` if a literal prompt must start with an option-looking word.
   explanation. Regression checks:
   `python3 -m pytest tests/test_workflow_skipped_stages.py -q`.
 
-  Selected global workflow instructions require agents to investigate first,
-  then write and read back the assigned plan. Set up an editing checkout after
-  planning when codebase edits require isolation. The startup order is stated in
-  [AGENTS.md](AGENTS.md). `Awaiting plan` exposes an agent that has not yet
-  written its plan; a visible strip alone does not establish workflow use.
+  Selected global workflow instructions require agents to report Investigate
+  first, then write and read back the plan. Set up an editing checkout after
+  planning when codebase edits require isolation. See [AGENTS.md](AGENTS.md).
   An unfinished plan for an active turn shows `Plan update overdue` after
   15 minutes without a plan update. The caption keeps the last reported
   counts and clears the notice when the plan is saved or the turn ends.
