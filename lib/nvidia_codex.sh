@@ -23,6 +23,8 @@
 #   - write_nvidia_config_toml(): Write config.toml from shared defaults.
 #   - install_nvidia_codex_cli(): Provision the isolated NVIDIA runtime.
 #   - write_nvidia_wrapper() / write_nvidia_plain_wrapper(): launchers.
+#   - install_nvidia_responses_proxy(): proxy script + user service, loopback-guarded.
+#   - nvidia_proxy_host_is_loopback(): refuse non-loopback NVIDIA_CODEX_PROXY_HOST.
 #   - setup_nvidia_notify_hook(): component entry point (install or refresh).
 #   - refresh_nvidia_notify_hook(): non-destructive refresh.
 #   - detect_nvidia_notify_hook() / uninstall_nvidia_notify_hook().
@@ -145,17 +147,46 @@ install_nvidia_codex_cli() {
   nvidia_api_key_notice
 }
 
+# nvidia_proxy_host_is_loopback — fail closed unless NVIDIA_CODEX_PROXY_HOST is
+# a loopback address. The proxy forwards the client's NVIDIA API key bearer
+# header, so binding it to anything but 127.0.0.1 / ::1 / localhost would
+# expose that traffic to the network; the proxy script enforces the same rule
+# at runtime, and this guard stops a non-loopback host from ever reaching the
+# generated systemd unit or Codex config.
+#
+# Parameters: none (uses NVIDIA_CODEX_PROXY_HOST).
+# Returns: 0 for a loopback host, 1 (with a message) for anything else,
+#   including an empty value.
+nvidia_proxy_host_is_loopback() {
+  local host="${NVIDIA_CODEX_PROXY_HOST:-}"
+  host="${host#\"}"
+  host="${host%\"}"
+  host="${host#[}"
+  host="${host%]}"
+  case "${host,,}" in
+    127.0.0.1|::1|localhost)
+      return 0
+      ;;
+    *)
+      msg "nvidia: refusing NVIDIA_CODEX_PROXY_HOST='${NVIDIA_CODEX_PROXY_HOST:-}' — the Responses->Chat proxy must bind loopback only (127.0.0.1, ::1, localhost)" >&2
+      return 1
+      ;;
+  esac
+}
+
 # install_nvidia_responses_proxy — Install the Responses->Chat bridge script and
 # its user service, then enable it. Codex (>=0.116) speaks only the Responses API
 # and NVIDIA's build endpoint speaks only Chat Completions, so this local proxy
 # translates between them; the NVIDIA Codex config targets it instead of the raw
-# endpoint. Idempotent and root-optional (systemd --user).
+# endpoint. Idempotent and root-optional (systemd --user). Fails closed when
+# NVIDIA_CODEX_PROXY_HOST is not loopback.
 install_nvidia_responses_proxy() {
   local share_dir="$TARGET_HOME/.local/share/agent_command_center"
   local proxy_script="$share_dir/nvidia_responses_proxy.py"
   local systemd_dir="$TARGET_HOME/.config/systemd/user"
   local service_file="$systemd_dir/$NVIDIA_CODEX_PROXY_SERVICE"
 
+  nvidia_proxy_host_is_loopback || return 1
   msg "Installing NVIDIA Responses->Chat proxy service (${NVIDIA_CODEX_PROXY_SERVICE} on ${NVIDIA_CODEX_PROVIDER_BASE_URL})"
   run_as_target mkdir -p "$share_dir" "$systemd_dir"
   run_as_target install -D -m 0755 "$ACC_DIR/scripts/nvidia_responses_proxy.py" "$proxy_script"

@@ -152,3 +152,33 @@ def test_iter_chat_stream_events_parses_sse_and_stops_on_done():
     ]
     got = list(proxy.iter_chat_stream_events(lines))
     assert [c["choices"][0]["delta"]["content"] for c in got] == ["a", "b"]
+
+
+def test_resolve_bind_host_accepts_loopback_only():
+    """resolve_bind_host normalizes and accepts 127.0.0.1, ::1 and localhost."""
+    proxy = load_proxy()
+    assert proxy.resolve_bind_host("127.0.0.1") == "127.0.0.1"
+    assert proxy.resolve_bind_host("::1") == "::1"
+    assert proxy.resolve_bind_host("[::1]") == "::1"
+    assert proxy.resolve_bind_host("localhost") == "localhost"
+    assert proxy.resolve_bind_host(" LocalHost ") == "localhost"
+
+
+def test_resolve_bind_host_rejects_non_loopback():
+    """resolve_bind_host raises ValueError for anything that is not loopback."""
+    proxy = load_proxy()
+    for bad in ["0.0.0.0", "192.168.1.10", "10.0.0.5", "example.com", "", "   ", "::", "127.0.0.1.evil.com"]:
+        try:
+            proxy.resolve_bind_host(bad)
+        except ValueError:
+            continue
+        raise AssertionError(f"accepted non-loopback host {bad!r}")
+
+
+def test_main_fails_closed_on_non_loopback_host(monkeypatch):
+    """main() must refuse to bind a non-loopback NVIDIA_PROXY_HOST (exit 2)."""
+    proxy = load_proxy()
+    monkeypatch.setenv("NVIDIA_PROXY_HOST", "0.0.0.0")
+    assert proxy.main([]) == 2
+    monkeypatch.setenv("NVIDIA_PROXY_HOST", "")
+    assert proxy.main([]) == 2

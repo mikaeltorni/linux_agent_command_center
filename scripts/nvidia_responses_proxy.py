@@ -16,13 +16,15 @@ otherwise a transparent pass-through for ``GET /v1/models``.
 
 Env:
   NVIDIA_PROXY_UPSTREAM   upstream base URL (default https://integrate.api.nvidia.com/v1)
-  NVIDIA_PROXY_HOST       bind host (default 127.0.0.1)
+  NVIDIA_PROXY_HOST       bind host — loopback only: 127.0.0.1, ::1, localhost
+                          (default 127.0.0.1; any other value fails closed)
   NVIDIA_PROXY_PORT       bind port  (default 11435)
 
 Components:
   - responses_to_chat(): translate a Responses request body into a Chat body.
   - iter_chat_stream_events(): parse an upstream chat SSE byte stream.
   - build_responses_events(): turn accumulated chat deltas into Responses SSE.
+  - resolve_bind_host(): validate NVIDIA_PROXY_HOST is loopback-only (fail closed).
   - Handler / main(): the HTTP server wiring.
 """
 
@@ -39,6 +41,35 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 UPSTREAM = os.environ.get("NVIDIA_PROXY_UPSTREAM", "https://integrate.api.nvidia.com/v1").rstrip("/")
 HOST = os.environ.get("NVIDIA_PROXY_HOST", "127.0.0.1")
 PORT = int(os.environ.get("NVIDIA_PROXY_PORT", "11435"))
+
+# The proxy forwards the client's Authorization header upstream and is the only
+# local hop in front of the NVIDIA API, so it must never bind a non-loopback
+# address (that would expose the API key bearer traffic to the network). Only
+# loopback hosts are allowed; anything else fails closed before binding.
+LOOPBACK_BIND_HOSTS = frozenset({"127.0.0.1", "::1", "localhost"})
+
+
+def resolve_bind_host(value: str | None = None) -> str:
+    """Return the validated loopback bind host for NVIDIA_PROXY_HOST.
+
+    Parameters:
+      value: host string to validate; when None, NVIDIA_PROXY_HOST is read
+        from the environment (default 127.0.0.1).
+    Returns:
+      The normalized loopback host (lowercased, brackets stripped).
+    Raises:
+      ValueError: when the value is empty or not a loopback host.
+    """
+    raw = os.environ.get("NVIDIA_PROXY_HOST", "127.0.0.1") if value is None else value
+    host = raw.strip().lower()
+    if host.startswith("[") and host.endswith("]"):
+        host = host[1:-1]
+    if host not in LOOPBACK_BIND_HOSTS:
+        raise ValueError(
+            f"NVIDIA_PROXY_HOST={raw!r} is not loopback "
+            f"(allowed: {', '.join(sorted(LOOPBACK_BIND_HOSTS))})"
+        )
+    return host
 
 # ── Daily request counter (monitoring data source) ─────────────────────────
 #
@@ -537,9 +568,21 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def main(argv: list[str] | None = None) -> int:
-    """Run the proxy server until interrupted."""
-    server = ThreadingHTTPServer((HOST, PORT), Handler)
-    print(f"nvidia-responses-proxy listening on http://{HOST}:{PORT} -> {UPSTREAM}", file=sys.stderr)
+    """Run the proxy server until interrupted.
+
+    Parameters:
+      argv: unused CLI arguments (kept for symmetry with other scripts).
+    Returns:
+      0 on clean shutdown, 2 when the configured bind host is not loopback
+      (fail closed: the server never binds a non-loopback address).
+    """
+    try:
+        host = resolve_bind_host()
+    except ValueError as exc:
+        print(f"nvidia-responses-proxy: refusing to start: {exc}", file=sys.stderr)
+        return 2
+    server = ThreadingHTTPServer((host, PORT), Handler)
+    print(f"nvidia-responses-proxy listening on http://{host}:{PORT} -> {UPSTREAM}", file=sys.stderr)
     try:
         server.serve_forever()
     except KeyboardInterrupt:

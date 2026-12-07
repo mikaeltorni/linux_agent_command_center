@@ -187,7 +187,10 @@ NVIDIA_CODEX_PROVIDER_NAME="NVIDIA"
 NVIDIA_CODEX_BASE_URL="https://integrate.api.nvidia.com/v1"
 NVIDIA_CODEX_ENV_KEY="NVIDIA_API_KEY"
 NVIDIA_CODEX_WIRE_API="responses"
-# Local Responses->Chat proxy the Codex config actually targets.
+# Local Responses->Chat proxy the Codex config actually targets. The proxy
+# forwards the NVIDIA API key bearer header, so the host must stay loopback
+# (127.0.0.1, ::1, localhost); lib/nvidia_codex.sh and the proxy script both
+# fail closed on any non-loopback value.
 NVIDIA_CODEX_PROXY_HOST="127.0.0.1"
 NVIDIA_CODEX_PROXY_PORT="11435"
 NVIDIA_CODEX_PROXY_SERVICE="nvidia-responses-proxy.service"
