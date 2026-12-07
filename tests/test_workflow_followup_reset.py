@@ -137,7 +137,7 @@ def test_new_prompt_resets_old_plan_in_menu_and_terminal(session, kind, finished
     clock["poll"] += 1
     host._refresh_workflow()
     progress = agent_workflow_payload(row)
-    assert progress["label"] == "Establish worktree · Awaiting plan"
+    assert progress["label"] == "Investigate · Awaiting plan"
     assert progress["available"] is False
     assert progress["completed"] == progress["total"] == progress["fraction"] == 0
     snapshot = build_model_status_payload(
@@ -265,7 +265,7 @@ def test_followup_waits_for_a_valid_agent_plan(session, content):
     if content is not None:
         plan.write_text(content)
         os.utime(plan, (clock["epoch"] + 1, clock["epoch"] + 1))
-    assert agent_workflow_payload(row)["label"] == "Establish worktree · Awaiting plan"
+    assert agent_workflow_payload(row)["label"] == "Investigate · Awaiting plan"
     write_plan(plan, "in_progress", clock["epoch"] + 2)
     assert agent_workflow_payload(row)["available"] is True
     print(None)
@@ -338,10 +338,10 @@ def test_prompt_resets_ui_before_tracker_lock_is_available(session, monkeypatch,
     worker.start()
     try:
         assert entered.wait(1)
-        assert agent_workflow_payload(row)["label"] == "Establish worktree · Awaiting plan"
+        assert agent_workflow_payload(row)["label"] == "Investigate · Awaiting plan"
         # This is the next display frame, without advancing the old half-second timer.
         host._refresh_workflow()
-        assert host.workflow.spec.text() == "Establish worktree · Awaiting plan"
+        assert host.workflow.spec.text() == "Investigate · Awaiting plan"
         snapshot = build_model_status_payload(
             [{"kind": kind, "phase": "DONE", "tmux_name": "acc-first",
               "ready_completed_at": datetime.fromtimestamp(clock["epoch"] - 5, timezone.utc).isoformat(),
@@ -349,7 +349,7 @@ def test_prompt_resets_ui_before_tracker_lock_is_available(session, monkeypatch,
             [dict(row, kind=kind, tmux_name="acc-first")],
             worktree_for=lambda name: row["project_path"])
         visible = snapshot["providers"][0]["agents"][0]
-        assert visible["workflow"]["label"] == "Establish worktree · Awaiting plan"
+        assert visible["workflow"]["label"] == "Investigate · Awaiting plan"
         assert visible["phase"] == "RUNNING"
         assert visible["ready_completed_at"] == ""
         assert visible["task_time_estimate"] is None
@@ -459,7 +459,7 @@ def test_background_taskbar_publication_does_not_wait_for_lifecycle_lock(session
                           activity_state={}, rate_limit_status={}, **options)
         document = json.loads((destination / model.PAYLOAD_FILENAME).read_text())
         visible = document["providers"][0]["agents"][0]
-        if visible["workflow"] and visible["workflow"]["label"] == "Establish worktree · Awaiting plan":
+        if visible["workflow"] and visible["workflow"]["label"] == "Investigate · Awaiting plan":
             reset_visible.set()
         print(result)
         return result
@@ -510,7 +510,7 @@ def test_concurrent_prompt_checkpoints_keep_the_latest_submission(session):
         results = list(pool.map(lambda timestamp: record_workflow_request(plan, timestamp), submissions))
     assert any(results)
     assert read_workflow_request_time(plan) == int((clock["epoch"] + 9) * 1_000_000_000)
-    assert agent_workflow_payload(row)["label"] == "Establish worktree · Awaiting plan"
+    assert agent_workflow_payload(row)["label"] == "Investigate · Awaiting plan"
     assert plan.read_text() == original
     assert record_workflow_request(plan, clock["epoch"] + 1) is False
     assert read_workflow_request_time(plan) == int((clock["epoch"] + 9) * 1_000_000_000)
@@ -541,7 +541,7 @@ def test_prompt_updates_existing_taskbar_payload_before_any_poll(session, monkey
     assert submit_prompt(tracker, "next", "Refresh immediately") == 0
     published = json.loads((destination / model.PAYLOAD_FILENAME).read_text())
     visible = published["providers"][0]["agents"][0]
-    assert visible["workflow"]["label"] == "Establish worktree · Awaiting plan"
+    assert visible["workflow"]["label"] == "Investigate · Awaiting plan"
     assert visible["phase"] == "RUNNING"
     assert visible["ready_completed_at"] == ""
     # An already built old tick must not erase the prompt when it eventually writes.

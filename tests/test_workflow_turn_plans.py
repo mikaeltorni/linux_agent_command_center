@@ -56,7 +56,7 @@ def test_idle_question_opens_fresh_plan_in_both_displays(session, tmp_path, rout
     assert other.read_bytes() == other_bytes
     clock['poll'] += 1
     host._refresh_workflow()
-    assert host.workflow.spec.text() == 'Establish worktree · Awaiting plan'
+    assert host.workflow.spec.text() == 'Investigate · Awaiting plan'
     assert model.agent_workflow_payload(row)['label'] == host.workflow.spec.text()
     write_plan(plan, 'in_progress', clock['epoch'] + 1)
     clock['poll'] += 1
@@ -193,7 +193,7 @@ def test_new_native_goal_from_idle_opens_a_plan_but_its_continuation_reuses_it(s
             observer.poll()
     assert plan.is_file() and plan.read_bytes() == b''
     assert list(plan.parent.glob('first.*.previous.md'))[0].read_bytes() == old
-    assert model.agent_workflow_payload(row)['label'] == 'Establish worktree · Awaiting plan'
+    assert model.agent_workflow_payload(row)['label'] == 'Investigate · Awaiting plan'
     written = write_plan(plan, 'in_progress', epoch + 1)
     inode = plan.stat().st_ino
     steering = json.loads(launch)

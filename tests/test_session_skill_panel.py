@@ -41,7 +41,7 @@ def test_startup_skills_have_separator_and_wrap(awaiting_update):
     names = tuple(f'example_skill_{index}' for index in range(12))
     spec = WorkflowProgressSpec((), awaiting_plan=True, awaiting_update=awaiting_update, loaded_skills=names)
     lines = spec.text().splitlines()
-    assert lines[:2] == ['Establish worktree · Awaiting plan' if awaiting_update else 'Awaiting plan', '']
+    assert lines[:2] == ['Investigate · Awaiting plan' if awaiting_update else 'Awaiting plan', '']
     assert ' '.join(lines[2:]) == ', '.join(names)
     assert all(len(line) <= 64 for line in lines[2:])
     assert WorkflowProgressSpec((), awaiting_plan=True, awaiting_update=awaiting_update).text() == lines[0]

@@ -35,7 +35,7 @@ def test_continue_keeps_task_and_survives_end(session, prompt):
     tracker, state, row, plan, other, clock = session
     original = write_plan(plan, 'in_progress', clock['epoch'] - 1)
     assert submit_prompt(tracker, 'resume-turn', prompt) == 0
-    assert model.agent_workflow_payload(row)['label'] == 'Establish worktree · Awaiting plan'
+    assert model.agent_workflow_payload(row)['label'] == 'Investigate · Awaiting plan'
     assert next(plan.parent.glob('first.*.previous.md')).read_text() == original
     write_plan(plan, 'in_progress', clock['epoch'] + 1)
     progress = model.agent_workflow_payload(row)
@@ -129,7 +129,7 @@ def test_question_without_plan_still_has_conversational_status(session):
     tracker,_,row,plan,_,clock=session
     submit_prompt(tracker,'q','What is the status?')
     progress=model.agent_workflow_payload(row)
-    assert progress['label']=='Establish worktree · Awaiting plan'
+    assert progress['label']=='Investigate · Awaiting plan'
     assert progress['available'] is False
     workflow.record_workflow_completion(plan,clock['epoch']+2,'Complete')
     progress=model.agent_workflow_payload(row)

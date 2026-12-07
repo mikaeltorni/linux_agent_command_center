@@ -50,7 +50,8 @@ from acc_token_usage import (
 from agent_model_catalog import display_model
 from agent_activity_age import format_run_timer, task_estimate_label
 from agent_run_start import parse_iso_instant
-from agent_workflow_status import WorkflowProgress, read_workflow_progress, read_workflow_request_time, workflow_interaction
+from agent_workflow_status import (AWAITING_WORKFLOW_LABEL, INVESTIGATE_PHASE, WorkflowProgress,
+                                   read_workflow_progress, read_workflow_request_time, workflow_interaction)
 from agent_task_estimation import workflow_source
 from session_skills import session_skill_reads
 from codex_account_instances import REGISTRY_NAME
@@ -430,8 +431,8 @@ def agent_workflow_payload(registry_entry: dict[str, Any]) -> dict[str, Any]:
         result = {"label": progress.label if progress.awaiting_update or progress.interaction_mode else "Awaiting plan", "available": False,
                   "completed": 0, "total": 0, "fraction": 0,
                   "phase_completed": 0, "phase_total": 0,
-                  "segments": [{"phase": "Establish worktree", "status": "in_progress"}]
-                  if progress.awaiting_update else [{"phase": "Plan", "status": "pending"}]}
+                  "segments": [{"phase": INVESTIGATE_PHASE,
+                                "status": "in_progress" if progress.awaiting_update else "pending"}]}
         if progress.interaction_mode:
             result['interaction'] = workflow_interaction(progress)
             result['task_complete'] = False
@@ -475,7 +476,7 @@ def _workflow_presentation(
     print(f"row={row} registry_entry={registry_entry} observed_at={observed_at}")
     workflow = agent_workflow_payload(registry_entry)
     awaiting_prompt = (not workflow["available"]
-                       and workflow["label"] == "Establish worktree · Awaiting plan")
+                       and workflow["label"] == AWAITING_WORKFLOW_LABEL)
     phase = str(row.get("phase") or "").upper()
     completed_at = parse_iso_instant(row.get("ready_completed_at"))
     source = workflow_source(registry_entry)

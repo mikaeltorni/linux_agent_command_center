@@ -47,11 +47,11 @@ def test_overdue_plan_is_distinguished_from_current_outline_progress(tmp_path):
     request.write_text(json.dumps({"requested_at_ns": previous - 1, "mode": "task"}))
     host, _ = _host_with_mock_display()
     host.set_workflow_project(str(plan))
-    assert host.workflow.spec.text() == "Establish worktree · Awaiting plan"
+    assert host.workflow.spec.text() == "Investigate · Awaiting plan"
 
     plan.write_text("invalid workflow")
     host._refresh_workflow()
-    assert host.workflow.spec.text() == "Establish worktree · Awaiting plan"
+    assert host.workflow.spec.text() == "Investigate · Awaiting plan"
     plan.write_text(PLAN)
     os.utime(plan, ns=(previous, previous))
     host._refresh_workflow()

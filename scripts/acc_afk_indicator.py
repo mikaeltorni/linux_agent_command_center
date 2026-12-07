@@ -566,7 +566,8 @@ def workflow_segments(workflow, width):
     Returns: list of start, end and color tuples for the available segments.
     """
     print(f"workflow={workflow} width={width}")
-    phases = {"Establish worktree": "#5ca8ff", "Plan": "#ae81ff", "Write code": "#37d3be", "Write documentation": "#eeab57"}
+    phases = {"Investigate": "#97c46f", "Establish worktree": "#5ca8ff", "Plan": "#ae81ff",
+              "Write code": "#37d3be", "Write documentation": "#eeab57"}
     raw = workflow.get("segments", []) if isinstance(workflow, dict) else []
     rows = [item for item in raw if isinstance(item, dict)] if isinstance(raw, list) else []
     result = []

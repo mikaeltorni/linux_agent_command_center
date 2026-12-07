@@ -35,7 +35,7 @@ def test_missing_plan_retains_indicator_without_invented_counts(tmp_path, conten
     assert progress["completed"] == progress["total"] == 0
     assert progress["phase_completed"] == progress["phase_total"] == 0
     assert progress["fraction"] == 0
-    assert progress["segments"] == [{"phase": "Plan", "status": "pending"}]
+    assert progress["segments"] == [{"phase": "Investigate", "status": "pending"}]
     assert plan.exists() is (content is not None)
     print(None)
 

@@ -108,7 +108,7 @@ def test_goal_continuations_preserve_plan_and_both_displays(session, tmp_path, s
     assert model.agent_workflow_payload(row)['label'] == 'Complete'
     # A genuine new user task still requires a fresh plan.
     tracker.process_session_line(state, path, native_event('task_started', clock['epoch'] + 6, 'user-next'))
-    assert model.agent_workflow_payload(row)['label'] == 'Establish worktree · Awaiting plan'
+    assert model.agent_workflow_payload(row)['label'] == 'Investigate · Awaiting plan'
     assert model.agent_workflow_payload(dict(row, id='second', launch_env={
         'ACC_WORKFLOW_FILE': str(second)}))['label'] == 'Complete'
     assert plan.read_text() == ''
@@ -133,7 +133,7 @@ def test_attribution_controls_plan_reset_through_native_scanner(session, tmp_pat
     event['payload']['turn_attribution'] = attribution
     tracker.process_session_line(state, path, json.dumps(event))
     expected = ('3.2 Write code · 1 out of 3' if attribution == {'turn_trigger': 'goal'}
-                else 'Establish worktree · Awaiting plan')
+                else 'Investigate · Awaiting plan')
     assert model.agent_workflow_payload(row)['label'] == expected
     if attribution == {'turn_trigger': 'goal'}:
         assert plan.read_text() == original
@@ -176,7 +176,7 @@ def test_goal_continuation_cannot_make_an_unupdated_user_plan_current(session, t
     tracker, state, row, plan, _, clock, path = native_fixture(session, tmp_path)
     tracker.process_session_line(state, path, native_event('task_started', clock['epoch']))
     tracker.process_session_line(state, path, goal_start(clock['epoch'] + 2, 'goal-next'))
-    assert model.agent_workflow_payload(row)['label'] == 'Establish worktree · Awaiting plan'
+    assert model.agent_workflow_payload(row)['label'] == 'Investigate · Awaiting plan'
     write_plan(plan, 'in_progress', clock['epoch'] + 1)
     assert model.agent_workflow_payload(row)['label'] == '3.2 Write code · 1 out of 3'
     print(None)
@@ -232,5 +232,5 @@ def test_native_steering_keeps_visible_workflow_progress(session, tmp_path, sour
     assert workflow.read_workflow_request(plan)['plan_requested_at_ns'] == (0 if goal else int(epoch * 1_000_000_000))
 
     tracker.process_session_line(state, path, native_event('task_started', epoch + 300, 'next-task'))
-    assert model.agent_workflow_payload(row)['label'] == 'Establish worktree · Awaiting plan'
+    assert model.agent_workflow_payload(row)['label'] == 'Investigate · Awaiting plan'
     print(None)
