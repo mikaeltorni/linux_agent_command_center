@@ -1145,3 +1145,77 @@ def test_vibe_agent_rows_publish_the_session_model(tmp_path):
     assert models["acc-vibe-2"] == "GLM-5.3 Flash"
     print(models)
     print(None)
+
+
+def test_vibe_bar_row_publishes_session_reasoning_effort(tmp_path):
+    """A vibe status row without a snapshot effort still shows the session's thinking level.
+
+    Parameters: tmp_path - isolated tracker state with a fake Vibe home.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path}")
+    home = tmp_path / "vibe"
+    journal = home / "logs" / "session" / "unified" / "vibe-bar" / "journal"
+    journal.mkdir(parents=True)
+    (journal / "0000000000000001.jsonl").write_text(
+        json.dumps({"type": "projection_delta", "payload": {"session_api": {"agent_config": {"completion": {"model": "mistral-large-4-0", "reasoning_effort": "high"}}}}}) + "\n",
+        encoding="utf-8",
+    )
+    owner = {
+        "id": "vibe-bar",
+        "kind": "vibe",
+        "tmux_name": "acc-vibe-bar",
+        "summary": "Agent count merge",
+        "project_name": "agent_command_center",
+        "runtime_session_id": "vibe-bar",
+        "launch_env": {"VIBE_HOME": str(home)},
+    }
+    row = {
+        "key": "vibe-bar",
+        "kind": "vibe",
+        "phase": "RUNNING",
+        "tmux_name": "acc-vibe-bar",
+        "active_turn": True,
+        "run_active": True,
+        "run_started_at": NOW.isoformat(),
+    }
+    payload = build_model_status_payload([row], [owner], now=NOW)
+    agent = payload["providers"][0]["agents"][0]
+    assert agent["model"] == "Mistral Large 4"
+    assert agent["reasoning_effort"] == "high"
+    print(None)
+
+
+def test_vibe_bar_row_keeps_snapshot_effort_over_session(tmp_path):
+    """A snapshot-published vibe effort is not overwritten by the transcript fallback.
+
+    Parameters: tmp_path - isolated tracker state with a fake Vibe home.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path}")
+    home = tmp_path / "vibe"
+    journal = home / "logs" / "session" / "unified" / "vibe-snap" / "journal"
+    journal.mkdir(parents=True)
+    (journal / "0000000000000001.jsonl").write_text(
+        json.dumps({"type": "projection_delta", "payload": {"session_api": {"agent_config": {"completion": {"reasoning_effort": "high"}}}}}) + "\n",
+        encoding="utf-8",
+    )
+    owner = {
+        "id": "vibe-snap",
+        "kind": "vibe",
+        "tmux_name": "acc-vibe-snap",
+        "runtime_session_id": "vibe-snap",
+        "launch_env": {"VIBE_HOME": str(home)},
+    }
+    row = {
+        "key": "vibe-snap",
+        "kind": "vibe",
+        "phase": "RUNNING",
+        "tmux_name": "acc-vibe-snap",
+        "active_turn": True,
+        "reasoning_effort": "max",
+    }
+    payload = build_model_status_payload([row], [owner], now=NOW)
+    agent = payload["providers"][0]["agents"][0]
+    assert agent["reasoning_effort"] == "max"
+    print(None)

@@ -690,6 +690,27 @@ def _vibe_meta_model(path: Path, modified_ns: int, size: int) -> str:
     return result
 
 
+@lru_cache(maxsize=256)
+def _vibe_meta_effort(path: Path, modified_ns: int, size: int) -> str:
+    """Read the active thinking level recorded in one session's meta.json.
+
+    Parameters: path - meta.json path; modified_ns - modification time for cache invalidation;
+        size - file size for cache invalidation.
+    Returns: the session's configured lowercase thinking level, or "" when meta.json lacks one.
+    """
+    print(f"path={path} modified_ns={modified_ns} size={size}")
+    result = ""
+    try:
+        meta = json.loads(path.read_text(encoding="utf-8"))
+        config = meta.get("config") if isinstance(meta, dict) else None
+        if isinstance(config, dict):
+            result = str(config.get("reasoning_effort") or config.get("thinking") or "").strip().lower()
+    except (OSError, ValueError):
+        result = ""
+    print(result)
+    return result
+
+
 @lru_cache(maxsize=64)
 def _vibe_config_model(path: Path, modified_ns: int, size: int) -> str:
     """Read the default active model from a Vibe config.toml.
@@ -717,13 +738,56 @@ def _vibe_config_model(path: Path, modified_ns: int, size: int) -> str:
     return result
 
 
-def _vibe_journal_model(roots: list[Path]) -> str:
-    """Scan session journals newest-first for the resolved completion model.
+@lru_cache(maxsize=64)
+def _vibe_config_thinking(path: Path, modified_ns: int, size: int, active_model: str) -> str:
+    """Read the default thinking level of the active model from a Vibe config.toml.
 
-    Parameters: roots - candidate session transcript roots from _vibe_transcript_roots.
-    Returns: the last agent_config completion model in the newest segment that has one, or "".
+    Parameters: path - config.toml path; modified_ns - modification time for cache invalidation;
+        size - file size for cache invalidation; active_model - resolved active model id or alias.
+    Returns: the ``[[models]]`` entry thinking for ``active_model``, else the top-level
+        ``thinking`` value, lowercase, or "" when unset or unreadable.
     """
-    print(f"roots={roots}")
+    print(f"path={path} modified_ns={modified_ns} size={size} active_model={active_model}")
+    result = ""
+    try:
+        text = path.read_text(encoding="utf-8")
+        if tomllib is not None:
+            try:
+                document = tomllib.loads(text)
+                models = document.get("models")
+                wanted = active_model.strip().casefold()
+                if isinstance(models, list) and wanted:
+                    for model_entry in models:
+                        if not isinstance(model_entry, dict):
+                            continue
+                        spellings = {str(model_entry.get(key) or "").casefold() for key in ("alias", "id", "name")}
+                        thinking = model_entry.get("thinking")
+                        if wanted in spellings and isinstance(thinking, str) and thinking.strip():
+                            result = thinking.strip().lower()
+                            break
+                if not result:
+                    top_level = document.get("thinking")
+                    if isinstance(top_level, str) and top_level.strip():
+                        result = top_level.strip().lower()
+            except Exception:
+                result = ""
+        if not result:
+            match = re.search(r'^\s*thinking\s*=\s*"([^"]+)"', text, re.MULTILINE)
+            result = match.group(1).strip().lower() if match else ""
+    except OSError:
+        result = ""
+    print(result)
+    return result
+
+
+def _vibe_journal_completion(roots: list[Path], field: str) -> str:
+    """Scan session journals newest-first for one agent_config completion field.
+
+    Parameters: roots - candidate session transcript roots from _vibe_transcript_roots;
+        field - completion key to read, e.g. ``model`` or ``reasoning_effort``.
+    Returns: the last recorded completion value in the newest segment that has one, or "".
+    """
+    print(f"roots={roots} field={field}")
     result = ""
     files: list[Path] = []
     for root in roots:
@@ -737,12 +801,34 @@ def _vibe_journal_model(roots: list[Path]) -> str:
             session_api = payload.get("session_api") if isinstance(payload, dict) else None
             agent_config = session_api.get("agent_config") if isinstance(session_api, dict) else None
             completion = agent_config.get("completion") if isinstance(agent_config, dict) else None
-            model = completion.get("model") if isinstance(completion, dict) else None
-            if isinstance(model, str) and model.strip():
-                found = model.strip()
+            value = completion.get(field) if isinstance(completion, dict) else None
+            if isinstance(value, str) and value.strip():
+                found = value.strip()
         if found:
             result = found
             break
+    print(result)
+    return result
+
+
+def _vibe_journal_model(roots: list[Path]) -> str:
+    """Scan session journals newest-first for the resolved completion model.
+
+    Parameters: roots - candidate session transcript roots from _vibe_transcript_roots.
+    Returns: the last agent_config completion model in the newest segment that has one, or "".
+    """
+    result = _vibe_journal_completion(roots, "model")
+    print(result)
+    return result
+
+
+def _vibe_journal_effort(roots: list[Path]) -> str:
+    """Scan session journals newest-first for the resolved completion reasoning effort.
+
+    Parameters: roots - candidate session transcript roots from _vibe_transcript_roots.
+    Returns: the last agent_config completion reasoning_effort in the newest segment that has one, or "".
+    """
+    result = _vibe_journal_completion(roots, "reasoning_effort")
     print(result)
     return result
 
@@ -785,6 +871,59 @@ def vibe_session_model(entry: dict[str, Any]) -> str:
             result = _vibe_config_model(config, stamp.st_mtime_ns, stamp.st_size)
         except OSError:
             result = ""
+    print(result)
+    return result
+
+
+def vibe_session_effort(entry: dict[str, Any]) -> str:
+    """Resolve the thinking level one Vibe session actually runs, for status and taskbar display.
+
+    Parameters: entry - ACC registry row for one vibe session.
+    Returns: lowercase effort from launch env, observed value, transcript meta or journal,
+        or the Vibe config; "" when unknown.
+    """
+    print(f"entry={object.__repr__(entry)}")
+    env = entry.get("launch_env") if isinstance(entry.get("launch_env"), dict) else {}
+    for key in ("CODEX_AGENT_REASONING_EFFORT", "VIBE_REASONING_EFFORT", "VIBE_THINKING"):
+        selected = str(env.get(key) or "").strip()
+        if selected:
+            result = selected.lower()
+            print(result)
+            return result
+    thinking_keys = sorted(key for key in env if key.startswith("VIBE_MODELS__") and key.endswith("__THINKING"))
+    for key in thinking_keys:
+        selected = str(env.get(key) or "").strip()
+        if selected:
+            result = selected.lower()
+            print(result)
+            return result
+    observed = str(entry.get("observed_reasoning_effort") or "").strip()
+    if observed:
+        result = observed.lower()
+        print(result)
+        return result
+    roots = _vibe_transcript_roots(entry, env)
+    result = ""
+    for root in roots:
+        meta = root / "meta.json"
+        try:
+            stamp = meta.stat()
+            result = _vibe_meta_effort(meta, stamp.st_mtime_ns, stamp.st_size)
+        except OSError:
+            result = ""
+        if result:
+            break
+    if not result:
+        result = _vibe_journal_effort(roots)
+    if not result:
+        home = str(env.get("VIBE_HOME") or env.get("CODEX_HOME") or os.environ.get("VIBE_HOME") or Path.home() / ".vibe")
+        config = Path(home).expanduser() / "config.toml"
+        try:
+            stamp = config.stat()
+            result = _vibe_config_thinking(config, stamp.st_mtime_ns, stamp.st_size, vibe_session_model(entry))
+        except OSError:
+            result = ""
+    result = result.strip().lower()
     print(result)
     return result
 

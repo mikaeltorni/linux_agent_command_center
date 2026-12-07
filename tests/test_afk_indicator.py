@@ -4333,3 +4333,48 @@ def test_vibe_session_models_resolve_for_afk_cards(tmp_path):
     assert module.display_model("vibe", models["three"]) == "Mistral Large 4"
     assert module.display_model("vibe", "unknown-model") == "unknown-model"
     print(None)
+
+
+def test_afk_shows_vibe_reasoning_effort_from_session_journal(monkeypatch, tmp_path):
+    """Render the vibe session's live thinking level as the colored effort label on the AFK card.
+
+    Parameters: monkeypatch - isolated desktop probes; tmp_path - isolated tracker state.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch} tmp_path={tmp_path}")
+    import importlib.util
+    from unittest.mock import MagicMock
+    spec = importlib.util.spec_from_file_location("afk_vibe_effort", SCRIPT)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    canvas = MagicMock()
+    canvas.winfo_width.return_value = 1800
+    canvas.winfo_height.return_value = 1100
+    monkeypatch.setattr(module, "tk", MagicMock(Tk=MagicMock(), Canvas=MagicMock(return_value=canvas)))
+    monkeypatch.setattr(module, "primary_geometry", lambda: "1920x1080+0+0")
+    monkeypatch.setattr(module, "idle_milliseconds", lambda: 400000)
+    monkeypatch.setattr(module, "spotify_playback_title", lambda: None)
+    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
+    (tmp_path / "agent_status_snapshot.json").write_text(json.dumps({"entries": [
+        {"phase": "RUNNING", "tmux_name": "acc-vibe-one", "kind": "vibe"},
+    ]}))
+    vibe_home = tmp_path / "vibe-home"
+    journal = vibe_home / "logs" / "session" / "unified" / "vibe-afk" / "journal"
+    journal.mkdir(parents=True)
+    (journal / "0000000000000001.jsonl").write_text(
+        json.dumps({"type": "projection_delta", "payload": {"session_api": {"agent_config": {"completion": {"model": "mistral-large-4-0", "reasoning_effort": "high"}}}}}) + "\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "sessions").mkdir()
+    (tmp_path / "sessions/registry.json").write_text(json.dumps({"sessions": {"1": {
+        "tmux_name": "acc-vibe-one", "kind": "vibe", "runtime_session_id": "vibe-afk",
+        "launch_env": {"VIBE_HOME": str(vibe_home)},
+        "launch_command": ["/home/mk/.local/bin/vibe-acc", "--yolo", "Goal: show effort"],
+    }}}))
+    module.watch()
+    calls = canvas.create_text.call_args_list
+    high = next(call for call in calls if call.kwargs.get("text") == "HIGH")
+    assert high.kwargs["fill"] == "#ffc64f"
+    assert any("Mistral Large 4" in str(call.kwargs.get("text", "")) for call in calls)
+    print(None)

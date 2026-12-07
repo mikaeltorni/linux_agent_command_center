@@ -712,8 +712,13 @@ def _agent_row(
         "goal_active": bool(row.get("goal_active")),
         "queued_reset_at": str(row.get("queued_reset_at") or "").strip(),
     }
-    if row.get("reasoning_effort"):
-        result["reasoning_effort"] = row["reasoning_effort"]
+    effort_source = str(row.get("reasoning_effort") or "").strip()
+    if not effort_source and kind == "vibe":
+        from session_prompt_history import vibe_session_effort
+
+        effort_source = vibe_session_effort(registry_entry)
+    if effort_source:
+        result["reasoning_effort"] = effort_source
     result.update(_workflow_presentation(result, registry_entry, observed_at))
     if result["phase"] in RUNNING_PHASES:
         result.update(_session_context_presentation(registry_entry, bool(result["goal_active"])))

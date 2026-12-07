@@ -25,7 +25,7 @@ from agent_activity_age import format_run_timer
 from agent_run_start import parse_iso_instant, run_phase_is_active
 from agent_model_catalog import display_model
 from agent_task_estimation import task_time_dimensions
-from session_prompt_history import compact_context_images, vibe_session_model
+from session_prompt_history import compact_context_images, vibe_session_effort, vibe_session_model
 
 
 DEFAULT_SCREENSAVER_SECONDS = 10
@@ -220,6 +220,8 @@ def read_session_metadata(path, tmux_names):
             if isinstance(model, str) and model.strip():
                 models[name] = model.strip()
             _, effort = task_time_dimensions(row)
+            if not effort and str(row.get("kind") or "").lower() == "vibe":
+                effort = vibe_session_effort(row)
             if effort:
                 efforts[name] = effort
     result = (models, efforts)

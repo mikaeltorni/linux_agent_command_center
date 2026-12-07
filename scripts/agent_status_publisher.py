@@ -106,7 +106,7 @@ import codex_failover
 from acc_daily_runtime import RuntimeLedger
 from worktree_activity import newest_change_epochs
 from worktree_behind import WorktreeBehindCache, compute_unpushed_commits, compute_unpushed_count
-from session_prompt_history import CODEX_TRANSCRIPT_KINDS, vibe_goal_for_session
+from session_prompt_history import CODEX_TRANSCRIPT_KINDS, vibe_goal_for_session, vibe_session_effort
 from session_skills import attach_session_skills
 from session_worktree import latest_worktree_for_kind, linked_worktrees_for_kind
 
@@ -1536,6 +1536,8 @@ def build_agent_status_entries(
         )
         pane_store[tmux_name]["run_clock"] = clock_state
         live_effort = codex_footer_reasoning_effort(pane_text) if kind in CODEX_TRANSCRIPT_KINDS else ""
+        if not live_effort and kind == "vibe":
+            live_effort = vibe_session_effort(reg)
         _, launch_effort = task_time_dimensions(reg)
         entries.append(
             AgentStatusEntry(
