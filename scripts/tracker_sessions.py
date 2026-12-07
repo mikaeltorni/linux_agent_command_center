@@ -2087,18 +2087,22 @@ def update_session_codex_home(
     home: str,
     instance_id: int,
     root: Path | None = None,
+    expected_runtime_id: str | None = None,
 ) -> dict[str, Any] | None:
     """Point one wrapped session at another ChatGPT login.
 
     Link the current rollout and copy its native goal before changing metadata.
     Sharing the rollout preserves appended history on return switches. Missing
     or conflicting transcripts and incompatible goal stores reject the switch
-    before interrupting the pane. Credentials remain isolated.
+    before interrupting the pane. Boot recovery can also pin an account whose
+    home already matches without moving the rollout. Credentials remain isolated.
     Parameters: session_id - ACC registry id; home - destination CODEX_HOME;
-        instance_id - chosen account number; root - optional tracker state root.
-    Returns: the updated registry row, or None for an unknown or empty id/home.
+        instance_id - chosen account number; root - optional tracker state root;
+        expected_runtime_id - exact ID required for a startup switch, or empty when unresolved.
+    Returns: the updated registry row, or None for missing or changed session metadata.
     """
-    print(f"session_id={session_id} home={home} instance_id={instance_id} root={root}", file=sys.stderr)
+    print(f"session_id={session_id} home={home} instance_id={instance_id} root={root} "
+          f"expected_runtime_id={expected_runtime_id}", file=sys.stderr)
     wanted = str(session_id or "").strip()
     dest = str(home or "").strip()
     if not wanted or not dest:
@@ -2110,22 +2114,28 @@ def update_session_codex_home(
             print(None, file=sys.stderr)
             return None
         env = dict(entry.get("launch_env") or {})
-        runtime_id, source, destination = _require_retarget_rollout(entry, Path(dest))
-        if not (destination.exists() and destination.samefile(source)):
-            destination.parent.mkdir(parents=True, exist_ok=True)
-            # A hard link remains a regular rollout file for native Codex
-            # discovery and shares appended history in both account homes.
-            os.link(source.resolve(), destination)
-        _copy_codex_thread_goal(
-            Path(env.get("CODEX_HOME") or Path.home() / ".codex"), Path(dest), runtime_id,
-        )
+        source_home = Path(env.get("CODEX_HOME") or Path.home() / ".codex").expanduser()
+        destination_home = Path(dest)
+        startup = expected_runtime_id is not None
+        if startup and entry.get("kind") != "codex":
+            print(None, file=sys.stderr)
+            return None
+        if not startup or source_home.resolve() != destination_home.resolve():
+            if startup and (not expected_runtime_id or entry.get("runtime_session_id") != expected_runtime_id):
+                raise ValueError("no exact recorded Codex conversation to preserve")
+            runtime_id, source, destination = _require_retarget_rollout(entry, destination_home)
+            if not (destination.exists() and destination.samefile(source)):
+                destination.parent.mkdir(parents=True, exist_ok=True)
+                # A hard link stays discoverable and shares appended history across logins.
+                os.link(source.resolve(), destination)
+            _copy_codex_thread_goal(source_home, destination_home, runtime_id)
+            entry["runtime_session_id"] = runtime_id
         env["CODEX_HOME"] = dest
         env["ACC_CODEX_INSTANCE"] = str(instance_id)
         entry["launch_env"] = env
-        entry["runtime_session_id"] = runtime_id
         data["sessions"][wanted] = entry
         result = dict(entry)
-        print(result, file=sys.stderr)
+        print(object.__repr__(result), file=sys.stderr)
         return result
 
 
@@ -3425,6 +3435,42 @@ def _submit_boot_prompt(
     return submitted
 
 
+def _prepare_codex_startup_account(
+    entry: dict[str, Any], runtime_id: str, root: Path | None,
+) -> dict[str, Any] | None:
+    """Prepare a restored ChatGPT Codex pane to start on the preferred login.
+
+    Parameters: entry - saved session; runtime_id - resolved native conversation;
+        root - optional tracker state directory.
+    Returns: launch metadata ready for restore, or None when a switch is unsafe.
+    """
+    print(f"entry={object.__repr__(entry)} runtime_id={runtime_id} root={root}", file=sys.stderr)
+    from codex_account_instances import preferred_codex_instance, resolve_instance
+
+    preferred = preferred_codex_instance(root)
+    if not preferred:
+        print(object.__repr__(entry), file=sys.stderr)
+        return entry
+
+    session_id = str(entry["id"])
+    try:
+        selected = resolve_instance(preferred)
+        home = str(selected["home"])
+        saved_env = entry.get("launch_env") or {}
+        if saved_env.get("CODEX_HOME") == home and saved_env.get("ACC_CODEX_INSTANCE") == str(preferred):
+            result = entry
+        else:
+            result = update_session_codex_home(
+                session_id, home=home, instance_id=preferred, root=root, expected_runtime_id=runtime_id,
+            )
+    except (OSError, ValueError) as exc:
+        logger.warning("session login restore could not switch id=%s to CX%s: %s", session_id, preferred, exc)
+        print(f"Could not restore Codex session {session_id} on CX{preferred}: {exc}", file=sys.stderr)
+        result = None
+    print(object.__repr__(result), file=sys.stderr)
+    return result
+
+
 @log_call(logger)
 def restore_session(
     session_id: str,
@@ -3442,7 +3488,8 @@ def restore_session(
         runtime_session_id - explicit native id; runtime_id_resolver - fallback
         lookup; runtime_id_validator - exact native session check;
         replace_live - whether to respawn a live pane;
-        boot_restore - whether this request is a bulk login recovery.
+        boot_restore - whether this request is a bulk login recovery. Login recovery
+            applies the saved CX priority when creating a native Codex pane.
     Returns: whether the requested session is available or was restored.
     """
     print(f"session_id={session_id} root={root} runtime_session_id={runtime_session_id} "
@@ -3523,7 +3570,7 @@ def restore_session(
                 )
                 if updated_entry is not None or not automatic_restore:
                     runtime_id = candidate
-                if login_recovery and updated_entry is not None:
+                if automatic_restore and updated_entry is not None:
                     entry = updated_entry
             else:
                 logger.info(
@@ -3531,6 +3578,11 @@ def restore_session(
                     candidate,
                     session_id,
                 )
+    if automatic_restore and kind == "codex":
+        entry = _prepare_codex_startup_account(entry, runtime_id, root)
+        if entry is None:
+            print(False, file=sys.stderr)
+            return False
     restore_path, restore_env = session_restore_context(entry, runtime_id)
     if kind == "vibe":
         vibe_home = vibe_home_at_project(
@@ -3627,6 +3679,10 @@ def restore_session(
             return False
     else:
         rc = create_tmux_agent_session(tmux_name, restore_path, inner)
+        if rc and automatic_restore and kind == "codex" and tmux_has_session(tmux_name):
+            # The other login entrypoint may have created the pane first.
+            print(True, file=sys.stderr)
+            return True
     if rc == 0:
         logger.info(
             "session restored id=%s tmux=%s runtime=%s",
