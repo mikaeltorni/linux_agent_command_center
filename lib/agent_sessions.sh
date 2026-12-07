@@ -105,6 +105,8 @@ export AGENT_COMMAND_CENTER_SESSIONS=1
 export AGENT_COMMAND_CENTER_SESSIONS_RESTORE_ON_BOOT=0
 EOF
   fi
+  # Keep the env file owner-only (0600) after any tee/sed write to it.
+  run_as_target chmod 600 "$env_file" 2>/dev/null || true
 
   run_as_target tee "$restore_service" >/dev/null <<EOF
 [Unit]

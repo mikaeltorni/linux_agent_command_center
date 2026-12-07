@@ -7,9 +7,12 @@
 
 PXPIPE_NPM_PREFIX="${PXPIPE_NPM_PREFIX:-$TARGET_HOME/.local/pxpipe-proxy}"
 PXPIPE_SERVICE_NAME="${PXPIPE_SERVICE_NAME:-pxpipe-proxy.service}"
-# Public registry package name. Keep unpinned so installs track latest; Opus 5
-# is present in published 0.11.x+ (DEFAULT_MODEL_BASES includes claude-opus-5).
-PXPIPE_NPM_PACKAGE="${PXPIPE_NPM_PACKAGE:-pxpipe-proxy}"
+# Public registry package, pinned to an immutable version: pxpipe-proxy@0.9.0
+# (published 2026-07-14). Never leave this unpinned — `npm install -g pxpipe-proxy`
+# tracks whatever `latest` points at, so a renamed or compromised publish would
+# be installed. An empty PXPIPE_NPM_PACKAGE falls back to this pin (fail closed);
+# override only with another explicit version.
+PXPIPE_NPM_PACKAGE="${PXPIPE_NPM_PACKAGE:-pxpipe-proxy@0.9.0}"
 
 # configure_pxpipe_proxy_runtime installs the side-effect-free detector/launcher
 # and user service. When a Node package is already present—including a manual

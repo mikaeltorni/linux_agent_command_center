@@ -620,6 +620,9 @@ codex-agents-goal-default() {
   agent-command-center goal-default "\$@"
 }
 EOF
+  # Env files hold exports consumed by launchers and services; keep them
+  # owner-only (0600) instead of tee's default 0644.
+  run_as_target chmod 600 "$env_file" 2>/dev/null || true
 
   # Add bashrc sourcing hook
   run_as_target touch "$TARGET_HOME/.bashrc"
