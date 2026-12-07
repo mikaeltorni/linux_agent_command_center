@@ -828,6 +828,78 @@ def test_numbered_qwen_wrapper_template_is_valid_bash():
         assert proc.returncode == 0, proc.stderr
 
 
+def test_tts_model_files_are_sha256_pinned_in_defaults():
+    """Kokoro model-files-v1.0 downloads must carry fail-closed sha256 pins."""
+    defaults = (ROOT_DIR / "configs" / "lmstudio" / "defaults.sh").read_text(encoding="utf-8")
+
+    assert "releases/download/model-files-v1.0/kokoro-v1.0.onnx" in defaults
+    assert "releases/download/model-files-v1.0/voices-v1.0.bin" in defaults
+    assert 'QWEN_CODEX_TTS_MODEL_SHA256="7d5df8ecf7d4b1878015a32686053fd0eebe2bc377234608764cc0ef3636a6c5"' in defaults
+    assert 'QWEN_CODEX_TTS_VOICES_SHA256="bca610b8308e8d99f32e6fe4197e7ec01679264efed0cac9140fe9c29f1fbf7d"' in defaults
+    assert 'CODEX_TTS_MODEL_SHA256="${QWEN_CODEX_TTS_MODEL_SHA256}"' in defaults
+    assert 'CODEX_TTS_VOICES_SHA256="${QWEN_CODEX_TTS_VOICES_SHA256}"' in defaults
+
+
+def test_download_tts_models_verifies_sha256_and_fails_closed():
+    """download_tts_models must verify both files and fail closed on empty/mismatched pins."""
+    with tempfile.TemporaryDirectory() as tmp:
+        proc = subprocess.run(
+            [
+                "bash",
+                "-c",
+                "\n".join(
+                    [
+                        "set -uo pipefail",
+                        f"source {str(QWEN_CODEX_LIB)!r}",
+                        'msg() { printf \'%s\\n\' "$*" >&2; }',
+                        'run_as_target() { "$@"; }',
+                        f"tmp={tmp!r}",
+                        'mkdir -p "$tmp/src" "$tmp/tts"',
+                        'printf "fake-model-bytes" > "$tmp/src/model.bin"',
+                        'printf "fake-voices-bytes" > "$tmp/src/voices.bin"',
+                        'model_sha="$(sha256sum "$tmp/src/model.bin" | cut -d" " -f1)"',
+                        'voices_sha="$(sha256sum "$tmp/src/voices.bin" | cut -d" " -f1)"',
+                        # Correct pins: download succeeds and files are kept.
+                        'download_tts_models "$tmp/tts" "file://$tmp/src/model.bin" "file://$tmp/src/voices.bin" "$model_sha" "$voices_sha"',
+                        'test -s "$tmp/tts/kokoro-v1.0.onnx"',
+                        'test -s "$tmp/tts/voices-v1.0.bin"',
+                        # Mismatched pin: fails closed and removes the bad file.
+                        'rm -f "$tmp/tts/kokoro-v1.0.onnx" "$tmp/tts/voices-v1.0.bin"',
+                        'if download_tts_models "$tmp/tts" "file://$tmp/src/model.bin" "file://$tmp/src/voices.bin" "0000000000000000000000000000000000000000000000000000000000000000" "$voices_sha"; then',
+                        '  echo "MISMATCH-ACCEPTED"; exit 1',
+                        'fi',
+                        'test ! -e "$tmp/tts/kokoro-v1.0.onnx"',
+                        # Empty pin: fails closed before any download happens.
+                        'rm -f "$tmp/tts/kokoro-v1.0.onnx" "$tmp/tts/voices-v1.0.bin"',
+                        'if download_tts_models "$tmp/tts" "file://$tmp/src/model.bin" "file://$tmp/src/voices.bin" "" "$voices_sha"; then',
+                        '  echo "EMPTY-PIN-ACCEPTED"; exit 1',
+                        'fi',
+                        'test ! -e "$tmp/tts/kokoro-v1.0.onnx"',
+                        # Pre-existing tampered file is caught and removed too.
+                        'printf "tampered" > "$tmp/tts/kokoro-v1.0.onnx"',
+                        'printf "fake-voices-bytes" > "$tmp/tts/voices-v1.0.bin"',
+                        'if download_tts_models "$tmp/tts" "file://$tmp/src/model.bin" "file://$tmp/src/voices.bin" "$model_sha" "$voices_sha"; then',
+                        '  echo "TAMPERED-ACCEPTED"; exit 1',
+                        'fi',
+                        'test ! -e "$tmp/tts/kokoro-v1.0.onnx"',
+                    ]
+                ),
+            ],
+            cwd=ROOT_DIR,
+            text=True,
+            capture_output=True,
+            check=False,
+        )
+    assert proc.returncode == 0, proc.stderr + proc.stdout
+
+
+def test_install_qwen_codex_cli_passes_sha256_pins_to_download():
+    """The installer call site must forward the pinned hashes, not just the URLs."""
+    source = QWEN_CODEX_LIB.read_text(encoding="utf-8")
+    assert 'download_tts_models "$QWEN_CODEX_HOME/tts" "$QWEN_CODEX_TTS_MODEL_URL" "$QWEN_CODEX_TTS_VOICES_URL"' in source
+    assert '"${QWEN_CODEX_TTS_MODEL_SHA256:-}" "${QWEN_CODEX_TTS_VOICES_SHA256:-}"' in source
+
+
 if __name__ == "__main__":
     tests = [t for name, t in sorted(globals().items()) if name.startswith("test_") and callable(t)]
     failed = 0

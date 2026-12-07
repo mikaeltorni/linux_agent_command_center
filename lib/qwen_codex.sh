@@ -3,7 +3,8 @@
 #
 # Components:
 #   - write_qwen_config_toml(): Write config.toml and qwen.config.toml from shared defaults.
-#   - download_tts_models(): Download TTS models with resume support.
+#   - download_tts_models(): Download TTS models with resume support and verify
+#     them against sha256 pins (fails closed on empty pin or hash mismatch).
 #   - install_qwen_codex_cli(): Install the isolated Local Codex CLI with TTS,
 #     config.toml, wrapper script, numbered wrappers, and voice pre-warming.
 #   - refresh_qwen_notify_hook(): Refresh existing Local/Qwen config and wrapper files.
@@ -81,23 +82,46 @@ status_line = ${qwen_status_line}
 EOF
 }
 
-# download_tts_models DIR MODEL_URL VOICES_URL — Download TTS models with resume support.
+# download_tts_models DIR MODEL_URL VOICES_URL MODEL_SHA256 VOICES_SHA256 — Download
+#   TTS models with resume support, then verify both files against the sha256 pins.
+#   Fails closed: an empty pin aborts before any download, and any hash mismatch
+#   (including for a pre-existing file) aborts the install and removes the bad file.
 #   Args:
 #     $1: Target directory for TTS models
 #     $2: Model URL (kokoro-onnx)
 #     $3: Voices URL (voices-bin)
+#     $4: Expected sha256 of kokoro-v1.0.onnx (required, must not be empty)
+#     $5: Expected sha256 of voices-v1.0.bin (required, must not be empty)
 download_tts_models() {
-  local tts_dir="$1" model_url="$2" voices_url="$3"
+  local tts_dir="$1" model_url="$2" voices_url="$3" model_sha="$4" voices_sha="$5"
+  # Fail closed: never download (or accept) model files without a pin.
+  if [ -z "$model_sha" ] || [ -z "$voices_sha" ]; then
+    msg "download_tts_models: refusing to fetch TTS models without sha256 pins (model/voices pin empty)" >&2
+    return 1
+  fi
   run_as_target bash -lc '
     set -euo pipefail
     cd "$1"
+    # verify_sha256 FILE EXPECTED — abort (and drop the file) on any hash mismatch.
+    verify_sha256() {
+      local file="$1" expected="$2" actual
+      actual="$(sha256sum "$file")"
+      actual="${actual%% *}"
+      if [ "$actual" != "$expected" ]; then
+        echo "sha256 mismatch for $file: expected $expected, got $actual" >&2
+        rm -f "$file"
+        exit 1
+      fi
+    }
     if [ ! -s kokoro-v1.0.onnx ]; then
       curl -L --fail --continue-at - "$2" --output kokoro-v1.0.onnx
     fi
+    verify_sha256 kokoro-v1.0.onnx "$4"
     if [ ! -s voices-v1.0.bin ]; then
       curl -L --fail --continue-at - "$3" --output voices-v1.0.bin
     fi
-  ' _ "$tts_dir" "$model_url" "$voices_url"
+    verify_sha256 voices-v1.0.bin "$5"
+  ' _ "$tts_dir" "$model_url" "$voices_url" "$model_sha" "$voices_sha"
 }
 
 # ── Local Codex CLI installation ─────────────────────────────────────────────
@@ -128,8 +152,9 @@ install_qwen_codex_cli() {
     QWEN_CODEX_CONTEXT_WINDOW="${QWEN_CODEX_CONTEXT_WINDOW:-98304}" \
     python3 "$model_catalog_script" "$QWEN_CODEX_HOME" "$QWEN_CODEX_LMSTUDIO_MODEL"
 
-  # Download TTS models (resume-capable)
-  download_tts_models "$QWEN_CODEX_HOME/tts" "$QWEN_CODEX_TTS_MODEL_URL" "$QWEN_CODEX_TTS_VOICES_URL"
+  # Download TTS models (resume-capable, sha256-verified against the pinned hashes)
+  download_tts_models "$QWEN_CODEX_HOME/tts" "$QWEN_CODEX_TTS_MODEL_URL" "$QWEN_CODEX_TTS_VOICES_URL" \
+    "${QWEN_CODEX_TTS_MODEL_SHA256:-}" "${QWEN_CODEX_TTS_VOICES_SHA256:-}"
 
 
   # Generate config.toml from shared template

@@ -74,8 +74,15 @@ CODEX_TTS_VOICE="af_bella"
 # ATTS_VOLUME_PERCENT="1000"
 QWEN_CODEX_TTS_MODEL_URL="https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0/kokoro-v1.0.onnx"
 QWEN_CODEX_TTS_VOICES_URL="https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0/voices-v1.0.bin"
+# sha256 pins for the kokoro-onnx model-files-v1.0 release assets. Verified
+# after every download (and against pre-existing files); a missing or
+# mismatching pin fails the install closed. Never leave these empty.
+QWEN_CODEX_TTS_MODEL_SHA256="7d5df8ecf7d4b1878015a32686053fd0eebe2bc377234608764cc0ef3636a6c5"
+QWEN_CODEX_TTS_VOICES_SHA256="bca610b8308e8d99f32e6fe4197e7ec01679264efed0cac9140fe9c29f1fbf7d"
 CODEX_TTS_MODEL_URL="${QWEN_CODEX_TTS_MODEL_URL}"
 CODEX_TTS_VOICES_URL="${QWEN_CODEX_TTS_VOICES_URL}"
+CODEX_TTS_MODEL_SHA256="${QWEN_CODEX_TTS_MODEL_SHA256}"
+CODEX_TTS_VOICES_SHA256="${QWEN_CODEX_TTS_VOICES_SHA256}"
 
 # The Local/Qwen (qa) status line matches Codex's rich native default (tokens
 # used, input/output totals, git branch, branch changes, ...), excluding only
