@@ -2469,6 +2469,14 @@ finish. The refresh preserves the saved opt-in and atomically replaces
 stay executable during refresh. In Progress recovery does
 not require bulk restore.
 
+Both login paths start recreated Codex panes on the account underlined in
+the taskbar. Ctrl-click a CX tile or run `acc ca instance priority N` to choose
+that account. ACC preserves each exact conversation and its native goal when
+it switches accounts. A missing or conflicting conversation prevents an
+automatic account switch and skips that startup restore. With the priority
+cleared (`acc ca instance priority clear`), login uses each session's saved
+account.
+
 ACC checks the model-and-reasoning status line every two seconds in tracked
 Codex, Local/Qwen, OpenRouter, NVIDIA, and API panes. This poll runs independently
 of dashboard refreshes. Changes from native effort hotkeys or the model picker
