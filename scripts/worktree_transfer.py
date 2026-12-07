@@ -430,7 +430,7 @@ def compact_transcript_via_openrouter(
     req = url_request.Request(OPENROUTER_ENDPOINT, data=data, method="POST")
     req.add_header("Authorization", f"Bearer {api_key}")
     req.add_header("Content-Type", "application/json")
-    req.add_header("HTTP-Referer", "https://github.com/mikaeltorni/agent_command_center")
+    req.add_header("HTTP-Referer", "https://github.com/mikaeltorni/linux_agent_command_center")
     req.add_header("X-Title", "ACC worktree transfer compact")
     try:
         with url_request.urlopen(req, timeout=120) as response:
