@@ -113,6 +113,84 @@ def test_existing_nvidia_runtime_is_realigned_to_main_before_refresh():
     assert body.index(install_call) < body.index("refresh_nvidia_notify_hook")
 
 
+def test_nvidia_proxy_host_loopback_guard():
+    """nvidia_proxy_host_is_loopback accepts only 127.0.0.1/::1/localhost."""
+    proc = subprocess.run(
+        [
+            "bash",
+            "-c",
+            "\n".join(
+                [
+                    "set -uo pipefail",
+                    "msg() { printf '%s\\n' \"$*\" >&2; }",
+                    f"source {str(NVIDIA_LIB)!r}",
+                    'for good in 127.0.0.1 ::1 localhost [::1] LOCALHOST "127.0.0.1"; do',
+                    "  NVIDIA_CODEX_PROXY_HOST=\"$good\"",
+                    "  nvidia_proxy_host_is_loopback || { echo \"REJECTED-LOOPBACK:$good\"; exit 1; }",
+                    "done",
+                    'for bad in "" 0.0.0.0 192.168.1.5 10.0.0.5 example.com 127.0.0.1.evil.com ::; do',
+                    "  NVIDIA_CODEX_PROXY_HOST=\"$bad\"",
+                    "  if nvidia_proxy_host_is_loopback; then echo \"ACCEPTED-NON-LOOPBACK:$bad\"; exit 1; fi",
+                    "done",
+                ]
+            ),
+        ],
+        cwd=ROOT_DIR,
+        text=True,
+        capture_output=True,
+        check=False,
+    )
+    assert proc.returncode == 0, proc.stderr + proc.stdout
+
+
+def test_install_nvidia_responses_proxy_refuses_non_loopback_host():
+    """install_nvidia_responses_proxy fails closed on a non-loopback proxy host."""
+    with tempfile.TemporaryDirectory() as tmp:
+        proc = subprocess.run(
+            [
+                "bash",
+                "-c",
+                "\n".join(
+                    [
+                        "set -uo pipefail",
+                        f"export TARGET_HOME={tmp!r}",
+                        'msg() { printf \'%s\\n\' "$*" >&2; }',
+                        'run_as_target() {',
+                        '  printf \'%s\\n\' "$*" >> "$LOG"',
+                        '  case "$1" in',
+                        '    mkdir|install) "$@" ;;',
+                        '    tee) shift; cat > "$1" ;;',
+                        '    *) return 0 ;;',
+                        '  esac',
+                        '}',
+                        f"source {str(NVIDIA_LIB)!r}",
+                        f'LOG={tmp!r}/calls.log',
+                        f'SERVICE={tmp!r}/.config/systemd/user/nvidia-responses-proxy.service',
+                        'NVIDIA_CODEX_PROXY_SERVICE=nvidia-responses-proxy.service',
+                        'NVIDIA_CODEX_PROXY_PORT=11435',
+                        'NVIDIA_CODEX_BASE_URL=https://integrate.api.nvidia.com/v1',
+                        # Non-loopback host: install must refuse before writing anything.
+                        'NVIDIA_CODEX_PROXY_HOST=0.0.0.0',
+                        'NVIDIA_CODEX_PROVIDER_BASE_URL="http://${NVIDIA_CODEX_PROXY_HOST}:${NVIDIA_CODEX_PROXY_PORT}/v1"',
+                        'if install_nvidia_responses_proxy; then echo NON-LOOPBACK-ACCEPTED; exit 1; fi',
+                        '[ ! -e "$SERVICE" ] || { echo SERVICE-WRITTEN-DESPITE-GUARD; exit 1; }',
+                        # Loopback host: install proceeds and bakes the loopback host into the unit.
+                        'NVIDIA_CODEX_PROXY_HOST=127.0.0.1',
+                        'NVIDIA_CODEX_PROVIDER_BASE_URL="http://${NVIDIA_CODEX_PROXY_HOST}:${NVIDIA_CODEX_PROXY_PORT}/v1"',
+                        'install_nvidia_responses_proxy || { echo LOOPBACK-REJECTED; exit 1; }',
+                        'grep -F "Environment=NVIDIA_PROXY_HOST=127.0.0.1" "$SERVICE" >/dev/null',
+                    ]
+                ),
+            ],
+            cwd=ROOT_DIR,
+            text=True,
+            capture_output=True,
+            check=False,
+        )
+    assert proc.returncode == 0, proc.stderr + proc.stdout
+    assert "loopback only" in proc.stderr
+
+
 if __name__ == "__main__":
     test_nvidia_codex_lib_exists_with_expected_functions()
     test_nvidia_config_toml_targets_nvidia_provider()

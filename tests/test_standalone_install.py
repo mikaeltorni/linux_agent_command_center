@@ -1167,8 +1167,12 @@ def test_graphify_component_keeps_claude_and_removes_codex_registration(tmp_path
     assert "install_graphify()" in lib
     assert "detect_graphify()" in lib
     assert "uninstall_graphify()" in lib
-    # CLI install goes through uv, matching the repo's Python supply-chain policy.
-    assert "uv tool install --upgrade" in lib
+    # CLI install goes through uv with an exact PyPI pin, matching the repo's
+    # Python supply-chain policy. --upgrade is opt-in only (GRAPHIFY_UPGRADE=1).
+    assert 'GRAPHIFY_PACKAGE="${GRAPHIFY_PACKAGE-graphifyy==0.9.124}"' in lib
+    assert "uv tool install" in lib
+    assert 'uv tool install ${upgrade_args[@]+"${upgrade_args[@]}"} "$GRAPHIFY_PACKAGE"' in lib
+    assert '"$GRAPHIFY_UPGRADE" = "1"' in lib
     assert "uv --version" in lib
     assert "run_as_target command -v uv" not in lib
     # Claude Code is the only remaining registration target.

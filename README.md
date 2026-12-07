@@ -2944,7 +2944,7 @@ as separate provider-native references after the user prompt; no skill names
 are embedded in the ACC source.
 
 The `graphify` component installs the [`graphifyy`](https://pypi.org/project/graphifyy/)
-CLI as an isolated `uv` tool (`~/.local/bin/graphify`) and registers the graphify
+CLI pinned to `graphifyy==0.9.124` as an isolated `uv` tool (`~/.local/bin/graphify`) and registers the graphify
 skill with Claude Code only. Re-running the installer removes leftover
 non-Claude skill/plugin/rule copies — including `~/.codex/skills/graphify`,
 the shared `~/.agents/skills/graphify` directory Codex still loads, Cursor

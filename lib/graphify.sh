@@ -13,12 +13,43 @@
 #      ~/.agents/skills location Codex still loads, Cursor, and every other
 #      non-Claude platform an earlier installer may have registered.
 #
-# Everything here is idempotent: re-running upgrades the tool, re-registers
-# Claude, and sweeps leftover non-Claude copies.
+# Everything here is idempotent: re-running re-installs the pinned tool,
+# re-registers Claude, and sweeps leftover non-Claude copies. Upgrading to a
+# newer graphify requires setting GRAPHIFY_UPGRADE=1 (and a new pin).
 
-# PyPI distribution name (the command it installs is `graphify`).
-GRAPHIFY_PACKAGE="${GRAPHIFY_PACKAGE:-graphifyy}"
+# PyPI distribution requirement (the command it installs is `graphify`). The
+# default is pinned to an exact version (graphifyy 0.9.124, published on PyPI
+# 2026-11-30). An unset GRAPHIFY_PACKAGE falls back to the pin; an explicitly
+# empty GRAPHIFY_PACKAGE stays empty and fails closed in install_graphify_cli
+# (an empty override must never disable the pin).
+GRAPHIFY_PACKAGE="${GRAPHIFY_PACKAGE-graphifyy==0.9.124}"
 GRAPHIFY_BIN_NAME="${GRAPHIFY_BIN_NAME:-graphify}"
+# Set GRAPHIFY_UPGRADE=1 to pass --upgrade to `uv tool install` (opt-in only;
+# the default install never upgrades past the pin).
+GRAPHIFY_UPGRADE="${GRAPHIFY_UPGRADE:-0}"
+
+# _graphify_require_pinned_package — fail closed when the resolved package
+# requirement is empty, so a blank env override can never install an unpinned
+# graphify.
+#
+# Parameters: none (uses GRAPHIFY_PACKAGE).
+# Returns: 0 when the pin is non-empty, 1 (with a message) otherwise.
+_graphify_require_pinned_package() {
+  if [ -z "$GRAPHIFY_PACKAGE" ]; then
+    msg "graphify: GRAPHIFY_PACKAGE is empty; refusing to install an unpinned graphify" >&2
+    return 1
+  fi
+  return 0
+}
+
+# _graphify_package_name — the bare PyPI distribution name of the (possibly
+# version-pinned) requirement, for `uv tool uninstall` which takes a name.
+#
+# Parameters: none (uses GRAPHIFY_PACKAGE).
+# Returns: prints the distribution name (e.g. graphifyy).
+_graphify_package_name() {
+  printf '%s\n' "${GRAPHIFY_PACKAGE%%==*}"
+}
 
 # Leftover user-home skill/plugin/rule paths relative to TARGET_HOME. Claude's
 # ~/.claude/skills/graphify is intentionally absent. Codex still loads the
@@ -57,20 +88,28 @@ _graphify_cli() {
   printf '%s\n' "$TARGET_HOME/.local/bin/$GRAPHIFY_BIN_NAME"
 }
 
-# install_graphify_cli - install/upgrade the graphify CLI as an isolated uv tool.
+# install_graphify_cli - install the pinned graphify CLI as an isolated uv tool.
 #
 # uv is the project-standard Python installer; the tool lands in
-# ~/.local/share/uv/tools and is symlinked into ~/.local/bin.
+# ~/.local/share/uv/tools and is symlinked into ~/.local/bin. The package
+# requirement is pinned (graphifyy==0.9.124 by default) and --upgrade is only
+# passed when GRAPHIFY_UPGRADE=1 is explicitly set; an empty GRAPHIFY_PACKAGE
+# fails closed before uv runs.
 #
-# Parameters: none (uses TARGET_HOME, GRAPHIFY_PACKAGE).
+# Parameters: none (uses TARGET_HOME, GRAPHIFY_PACKAGE, GRAPHIFY_UPGRADE).
 install_graphify_cli() {
   local target_path="$TARGET_HOME/.local/bin:${PATH:-}"
+  _graphify_require_pinned_package || return 1
   if ! run_as_target env HOME="$TARGET_HOME" PATH="$target_path" uv --version >/dev/null 2>&1; then
     msg "uv not found; skipping graphify CLI install (install uv, then re-run)"
     return 1
   fi
-  msg "Installing/upgrading $GRAPHIFY_PACKAGE as a uv tool for $TARGET_USER"
-  run_as_target env HOME="$TARGET_HOME" PATH="$target_path" uv tool install --upgrade "$GRAPHIFY_PACKAGE" </dev/null 1>&2
+  local upgrade_args=()
+  if [ "$GRAPHIFY_UPGRADE" = "1" ]; then
+    upgrade_args=(--upgrade)
+  fi
+  msg "Installing $GRAPHIFY_PACKAGE as a uv tool for $TARGET_USER${GRAPHIFY_UPGRADE:+ (upgrade opt-in)}"
+  run_as_target env HOME="$TARGET_HOME" PATH="$target_path" uv tool install ${upgrade_args[@]+"${upgrade_args[@]}"} "$GRAPHIFY_PACKAGE" </dev/null 1>&2
 }
 
 # remove_graphify_non_claude_registration - delete leftover non-Claude copies.
@@ -190,6 +229,8 @@ detect_graphify() {
 # uninstall_graphify - remove the uv tool and the registered agent skills.
 #
 # The Claude hook entries are dropped as well so no dangling command remains.
+# The uv tool is uninstalled by its bare distribution name (the pinned
+# requirement's version spec is stripped).
 #
 # Parameters: none (uses TARGET_HOME, GRAPHIFY_PACKAGE).
 uninstall_graphify() {
@@ -197,7 +238,7 @@ uninstall_graphify() {
   local target_path="$TARGET_HOME/.local/bin:${PATH:-}"
   msg "Uninstalling graphify for $TARGET_USER"
   if run_as_target env HOME="$TARGET_HOME" PATH="$target_path" uv --version >/dev/null 2>&1; then
-    run_as_target env HOME="$TARGET_HOME" PATH="$target_path" uv tool uninstall "$GRAPHIFY_PACKAGE" >/dev/null 2>&1 || true
+    run_as_target env HOME="$TARGET_HOME" PATH="$target_path" uv tool uninstall "$(_graphify_package_name)" >/dev/null 2>&1 || true
   fi
   if [ -f "$settings" ]; then
     run_as_target env HOME="$TARGET_HOME" python3 - "$settings" <<'PY' 1>&2 || true
