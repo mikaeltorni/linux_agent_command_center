@@ -18,25 +18,31 @@
 # newer graphify requires setting GRAPHIFY_UPGRADE=1 (and a new pin).
 
 # PyPI distribution requirement (the command it installs is `graphify`). The
-# default is pinned to an exact version (graphifyy 0.9.124, published on PyPI
-# 2026-11-30). An unset GRAPHIFY_PACKAGE falls back to the pin; an explicitly
-# empty GRAPHIFY_PACKAGE stays empty and fails closed in install_graphify_cli
-# (an empty override must never disable the pin).
-GRAPHIFY_PACKAGE="${GRAPHIFY_PACKAGE-graphifyy==0.9.124}"
+# pin is a plain constant (graphifyy 0.9.124, published on PyPI 2026-11-30). An
+# unset GRAPHIFY_PACKAGE falls back to the pin; any set value that is not
+# exactly the pin — including an explicitly empty one — is rejected fail
+# closed in _graphify_require_pinned_package, so an env override can never
+# swap the installed spec for an unhashed one.
+GRAPHIFY_PACKAGE_PIN="graphifyy==0.9.124"
+GRAPHIFY_PACKAGE="${GRAPHIFY_PACKAGE-$GRAPHIFY_PACKAGE_PIN}"
 GRAPHIFY_BIN_NAME="${GRAPHIFY_BIN_NAME:-graphify}"
 # Set GRAPHIFY_UPGRADE=1 to pass --upgrade to `uv tool install` (opt-in only;
 # the default install never upgrades past the pin).
 GRAPHIFY_UPGRADE="${GRAPHIFY_UPGRADE:-0}"
 
 # _graphify_require_pinned_package — fail closed when the resolved package
-# requirement is empty, so a blank env override can never install an unpinned
-# graphify.
+# requirement is empty or differs from the pinned spec, so neither a blank nor
+# a set-value env override can install anything but the pin.
 #
-# Parameters: none (uses GRAPHIFY_PACKAGE).
-# Returns: 0 when the pin is non-empty, 1 (with a message) otherwise.
+# Parameters: none (uses GRAPHIFY_PACKAGE, GRAPHIFY_PACKAGE_PIN).
+# Returns: 0 when GRAPHIFY_PACKAGE equals the pin, 1 (with a message) otherwise.
 _graphify_require_pinned_package() {
   if [ -z "$GRAPHIFY_PACKAGE" ]; then
     msg "graphify: GRAPHIFY_PACKAGE is empty; refusing to install an unpinned graphify" >&2
+    return 1
+  fi
+  if [ "$GRAPHIFY_PACKAGE" != "$GRAPHIFY_PACKAGE_PIN" ]; then
+    msg "graphify: GRAPHIFY_PACKAGE='$GRAPHIFY_PACKAGE' is not the pinned spec '$GRAPHIFY_PACKAGE_PIN'; refusing to install an overridden package spec" >&2
     return 1
   fi
   return 0
@@ -92,9 +98,9 @@ _graphify_cli() {
 #
 # uv is the project-standard Python installer; the tool lands in
 # ~/.local/share/uv/tools and is symlinked into ~/.local/bin. The package
-# requirement is pinned (graphifyy==0.9.124 by default) and --upgrade is only
-# passed when GRAPHIFY_UPGRADE=1 is explicitly set; an empty GRAPHIFY_PACKAGE
-# fails closed before uv runs.
+# requirement is pinned (GRAPHIFY_PACKAGE_PIN, graphifyy==0.9.124) and --upgrade
+# is only passed when GRAPHIFY_UPGRADE=1 is explicitly set; an empty or
+# non-pin GRAPHIFY_PACKAGE fails closed before uv runs.
 #
 # Parameters: none (uses TARGET_HOME, GRAPHIFY_PACKAGE, GRAPHIFY_UPGRADE).
 install_graphify_cli() {

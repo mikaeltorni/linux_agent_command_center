@@ -1169,7 +1169,10 @@ def test_graphify_component_keeps_claude_and_removes_codex_registration(tmp_path
     assert "uninstall_graphify()" in lib
     # CLI install goes through uv with an exact PyPI pin, matching the repo's
     # Python supply-chain policy. --upgrade is opt-in only (GRAPHIFY_UPGRADE=1).
-    assert 'GRAPHIFY_PACKAGE="${GRAPHIFY_PACKAGE-graphifyy==0.9.124}"' in lib
+    # The pin is a plain constant and any set GRAPHIFY_PACKAGE != pin fails closed.
+    assert 'GRAPHIFY_PACKAGE_PIN="graphifyy==0.9.124"' in lib
+    assert 'GRAPHIFY_PACKAGE="${GRAPHIFY_PACKAGE-$GRAPHIFY_PACKAGE_PIN}"' in lib
+    assert "_graphify_require_pinned_package" in lib
     assert "uv tool install" in lib
     assert 'uv tool install ${upgrade_args[@]+"${upgrade_args[@]}"} "$GRAPHIFY_PACKAGE"' in lib
     assert '"$GRAPHIFY_UPGRADE" = "1"' in lib

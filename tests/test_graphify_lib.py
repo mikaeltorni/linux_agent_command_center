@@ -124,6 +124,48 @@ def test_graphify_uninstall_uses_bare_package_name():
     assert proc.returncode == 0, proc.stderr + proc.stdout
 
 
+def test_graphify_exact_pin_set_value_is_accepted():
+    """Setting GRAPHIFY_PACKAGE to exactly the pin installs the pin as usual."""
+    proc = _run_graphify_script(
+        [
+            'export GRAPHIFY_PACKAGE="graphifyy==0.9.124"',
+            "install_graphify_cli || { echo PIN-REJECTED; exit 1; }",
+            'grep -F "uv tool install graphifyy==0.9.124" "$GRAPHIFY_TEST_LOG" >/dev/null',
+        ]
+    )
+    assert proc.returncode == 0, proc.stderr + proc.stdout
+
+
+def test_graphify_different_version_override_fails_closed():
+    """A set GRAPHIFY_PACKAGE with any other version aborts before uv runs."""
+    proc = _run_graphify_script(
+        [
+            'export GRAPHIFY_PACKAGE="graphifyy==0.9.999"',
+            'if install_graphify_cli; then echo VERSION-OVERRIDE-ACCEPTED; exit 1; fi',
+            'if [ -e "$GRAPHIFY_TEST_LOG" ] && grep -q "uv tool install" "$GRAPHIFY_TEST_LOG"; then',
+            '  echo "UV-RAN-DESPITE-VERSION-OVERRIDE"; exit 1',
+            "fi",
+        ]
+    )
+    assert proc.returncode == 0, proc.stderr + proc.stdout
+    assert "not the pinned spec" in proc.stderr
+
+
+def test_graphify_url_or_path_spec_override_fails_closed():
+    """A URL/path package spec override is rejected, never passed to uv."""
+    proc = _run_graphify_script(
+        [
+            'export GRAPHIFY_PACKAGE="graphifyy @ https://evil.example.com/pkg.tar.gz"',
+            'if install_graphify_cli; then echo URL-SPEC-ACCEPTED; exit 1; fi',
+            'if [ -e "$GRAPHIFY_TEST_LOG" ] && grep -q "uv tool install" "$GRAPHIFY_TEST_LOG"; then',
+            '  echo "UV-RAN-DESPITE-URL-SPEC"; exit 1',
+            "fi",
+        ]
+    )
+    assert proc.returncode == 0, proc.stderr + proc.stdout
+    assert "not the pinned spec" in proc.stderr
+
+
 if __name__ == "__main__":
     tests = [t for name, t in sorted(globals().items()) if name.startswith("test_") and callable(t)]
     failed = 0
