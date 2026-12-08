@@ -537,3 +537,44 @@ def test_startup_attach_reports_windows_after_placement(tmp_path, monkeypatch, d
     assert desktop['calls'] == []
     assert f"ACC_STARTUP_READY_WINDOWS={' '.join(window_ids)}\n" in capsys.readouterr().out
     print(None)
+
+
+@pytest.mark.parametrize("startup,ledger,hidden", [
+    (True, '["one"]', True),
+    (True, '["different-session"]', False),
+    (True, '{"one": true}', False),
+    (False, '["one"]', False),
+])
+def test_hidden_startup_attach_starts_iconified(tmp_path, monkeypatch, desktop, capsys, startup, ledger, hidden):
+    """Use the exact saved taskbar identity before mapping a login terminal.
+
+    Parameters: tmp_path - isolated registry; monkeypatch - isolated effects; desktop - display fixture;
+        capsys - captured ACC readiness; startup - whether the attach is automatic;
+        ledger - saved taskbar JSON; hidden - expected initial visibility.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path} monkeypatch={monkeypatch} desktop={desktop} capsys={capsys} "
+          f"startup={startup} ledger={ledger} hidden={hidden}")
+    seed_session(tmp_path)
+    (tmp_path / 'model-status-hidden-instances.json').write_text(ledger)
+    monkeypatch.setenv('PHRASE_AUTOMATION_STARTUP_RESTORE', '1' if startup else '0')
+    monkeypatch.setattr(sessions, 'ensure_session_live',
+                        lambda *a, **kw: sessions.get_session('one', root=tmp_path))
+    popen = Mock(return_value=SimpleNamespace(pid=9876))
+    monkeypatch.setattr(sessions.subprocess, 'Popen', popen)
+    place = Mock(side_effect=lambda pid, **kw: kw['ready_windows'].append('321'))
+    monkeypatch.setattr(sessions, 'place_terminal_process', place)
+
+    assert sessions.attach_session_in_new_terminal('one', root=tmp_path, route_monitor=True) == 0
+    argv = popen.call_args.args[0]
+    assert ('--start-as=minimized' in argv) == hidden
+    assert ('acc-hidden-startup:one' in argv) == hidden
+    if startup:
+        expected_options = {'include_minimized': True} if hidden else {}
+        place.assert_called_once_with(9876, workspace=5, monitor=2, tile=None if hidden else 'left',
+                                      ready_windows=['321'], **expected_options)
+        assert 'ACC_STARTUP_READY_WINDOWS=321\n' in capsys.readouterr().out
+    else:
+        place.assert_not_called()
+        assert desktop['calls'][0][1]['tile'] == 'left'
+    print(None)

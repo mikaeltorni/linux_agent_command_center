@@ -768,3 +768,39 @@ def test_background_placement_does_not_activate_when_extension_api_is_unavailabl
                                      which=lambda name: name, run=run)
     assert len(calls) == 1
     assert calls[0][-2:] == ["0x2a", "MoveToMonitor2"]
+
+
+def test_startup_placement_finds_iconified_terminal_without_activating_it():
+    """Place an exact minimized terminal and report it ready without applying a grid.
+
+    Parameters: none.
+    Returns: None.
+    """
+    print("parameters=none")
+    calls = []
+
+    def run(command, **options):
+        """Respond as X11 and the monitor bridge for one minimized window.
+
+        Parameters: command - desktop command and operands; options - subprocess options.
+        Returns: successful subprocess response.
+        """
+        print(f"command={command} options={options}")
+        calls.append(command)
+        output = "321\n" if command[1] == "search" and "--onlyvisible" not in command else ""
+        result = subprocess.CompletedProcess(command, 0, output, "")
+        print(result)
+        return result
+
+    ready = []
+    assert place_terminal_process(
+        987, monitor=2, ready_windows=ready, include_minimized=True,
+        which=lambda name: name, run=run, attempts=1,
+    )
+    assert ready == ["321"]
+    assert calls[0] == ["xdotool", "search", "--pid", "987"]
+    assert calls[1][-3:] == [
+        "org.gnome.shell.extensions.MonitorWindowHotkeys.PerformWindowAction", "321", "MoveToMonitor2",
+    ]
+    assert len(calls) == 2
+    print(None)
