@@ -413,18 +413,22 @@ def _window_ids_for_pid(
     xdotool: str,
     run: Callable[..., subprocess.CompletedProcess[str]],
     wait: bool = True,
+    include_minimized: bool = False,
 ) -> list[str]:
-    """Find visible X11 windows owned by a spawned terminal.
+    """Find X11 windows owned by a spawned terminal.
 
     Parameters: pid - terminal process id; xdotool - executable path;
-        run - command runner; wait - let xdotool wait for a visible match.
+        run - command runner; wait - let xdotool wait for a match;
+        include_minimized - allow windows that start minimized.
     Returns: Window ids as strings, or an empty list without a match.
     """
-    print(f"pid={pid} xdotool={xdotool} run={run} wait={wait}")
+    print(f"pid={pid} xdotool={xdotool} run={run} wait={wait} include_minimized={include_minimized}")
     flags = ["--sync"] if wait else []
+    if not include_minimized:
+        flags.append("--onlyvisible")
     try:
         search = run(
-            [xdotool, "search", *flags, "--onlyvisible", "--pid", str(pid)],
+            [xdotool, "search", *flags, "--pid", str(pid)],
             check=False,
             capture_output=True,
             text=True,
@@ -990,13 +994,14 @@ def place_terminal_process(
     monitor: int | None = None,
     tile: str | None = None,
     ready_windows: list[str] | None = None,
+    include_minimized: bool = False,
     which: Callable[[str], str | None] | None = None,
     run: Callable[..., subprocess.CompletedProcess[str]] = subprocess.run,
     sleep: Callable[[float], None] = time.sleep,
     attempts: int = 10,
     delay: float = 0.5,
 ) -> bool:
-    """Place every visible X11 window owned by ``pid`` on its project desktop.
+    """Place the X11 windows owned by ``pid`` on its project desktop.
 
     The workspace move runs first and the monitor move second, matching Phrase
     Automation's ``run_terminal_placement`` so a raw command-line launch lands
@@ -1008,6 +1013,7 @@ def place_terminal_process(
         monitor: 1-based target monitor, or ``None`` to leave the monitor.
         tile: Half-screen tile mode, or ``None`` to leave the window untiled.
         ready_windows: Optional collector for mapped and placed XIDs. Suppresses individual tiling.
+        include_minimized: Match iconified windows for background placement.
         which: Injectable executable lookup.
         run: Injectable subprocess runner.
         sleep: Injectable sleep used between workspace rescans.
@@ -1017,13 +1023,14 @@ def place_terminal_process(
     Returns: True when at least one window was placed successfully.
     """
     print(f"pid={pid} workspace={workspace} monitor={monitor} tile={tile} ready_windows={ready_windows} "
-          f"which={which} run={run} sleep={sleep} attempts={attempts} delay={delay}")
+          f"include_minimized={include_minimized} which={which} run={run} sleep={sleep} attempts={attempts} delay={delay}")
     if not isinstance(pid, int) or isinstance(pid, bool) or pid <= 0:
         print(False)
         return False
     result = _place_windows(
         lambda xdotool, runner: _window_ids_for_pid(
-            pid, xdotool=xdotool, run=runner, wait=ready_windows is None
+            pid, xdotool=xdotool, run=runner, wait=ready_windows is None,
+            include_minimized=include_minimized,
         ),
         target=f"pid={pid}",
         workspace=workspace,

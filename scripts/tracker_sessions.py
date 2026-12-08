@@ -3194,6 +3194,23 @@ def _notes_startup_restore_requested() -> bool:
     return requested
 
 
+def _startup_session_is_hidden(session_id: str, root: Path | None) -> bool:
+    """Check whether the taskbar saved this exact ACC session as hidden.
+
+    Parameters: session_id - stable ACC registry identity; root - optional state directory.
+    Returns: whether the persisted taskbar visibility list contains this session.
+    """
+    print(f"session_id={session_id} root={root}", file=sys.stderr)
+    ledger = (root if root is not None else state_dir()) / "model-status-hidden-instances.json"
+    try:
+        keys = json.loads(ledger.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        keys = []
+    result = isinstance(keys, list) and session_id in keys
+    print(result, file=sys.stderr)
+    return result
+
+
 def startup_restore_monitor(monitor: int | None) -> int | None:
     """Select a connected startup display other than monitor one.
 
@@ -3218,6 +3235,7 @@ def spawn_terminal_with_command(
     launch_env: dict[str, str] | None = None,
     close_on_child_exit: bool = False,
     saved_monitor: int | None = None,
+    hidden_startup_session_id: str = "",
 ) -> int:
     """Open a provider terminal on its assigned project workspace.
 
@@ -3237,14 +3255,16 @@ def spawn_terminal_with_command(
         worktree used for workspace lookup; launch_env - persisted Phrase
         Automation linkage; close_on_child_exit - close a temporary Kitty
         window when its command returns; saved_monitor - remembered connected
-        display for a reopened session.
+        display for a reopened session; hidden_startup_session_id - saved
+        hidden taskbar identity for a login launch.
 
     Returns: 0 when a terminal process stayed up, otherwise 1.
     """
     print(
         f"shell_command={shell_command} title={title} kind={kind} "
         f"project_path={project_path} launch_env={launch_env} "
-        f"close_on_child_exit={close_on_child_exit} saved_monitor={saved_monitor}"
+        f"close_on_child_exit={close_on_child_exit} saved_monitor={saved_monitor} "
+        f"hidden_startup_session_id={hidden_startup_session_id}"
     )
     ensure_gui_session_env()
     window_title = _sanitize_window_title(title, max_length=200) if title else "ACC Agent Session"
@@ -3269,6 +3289,11 @@ def spawn_terminal_with_command(
     if shutil.which("kitty"):
         wm_class = ensure_provider_window_icon(kind)
         class_args = ["--class", wm_class] if wm_class else []
+        hidden_args = (
+            ["--start-as=minimized", "--name", f"acc-hidden-startup:{hidden_startup_session_id}"]
+            if hidden_startup_session_id
+            else []
+        )
         close_args = (
             ["--override", "close_on_child_death=yes"]
             if close_on_child_exit
@@ -3278,6 +3303,7 @@ def spawn_terminal_with_command(
             [
                 "kitty",
                 *class_args,
+                *hidden_args,
                 *close_args,
                 "bash",
                 "-lc",
@@ -3285,11 +3311,15 @@ def spawn_terminal_with_command(
                 f"printf '\\033]2;%s\\007' {shlex.quote(window_title)}; {script}",
             ]
         )
-    if shutil.which("gnome-terminal"):
+    if hidden_startup_session_id and not launchers:
+        print("startup restore skipped: Kitty is unavailable for a hidden session", file=sys.stderr)
+        print(1)
+        return 1
+    if not hidden_startup_session_id and shutil.which("gnome-terminal"):
         launchers.append(["gnome-terminal", f"--title={window_title}", "--", "bash", "-lc", script])
-    if shutil.which("konsole"):
+    if not hidden_startup_session_id and shutil.which("konsole"):
         launchers.append(["konsole", "-p", f"tabtitle={window_title}", "-e", "bash", "-lc", script])
-    if shutil.which("xterm"):
+    if not hidden_startup_session_id and shutil.which("xterm"):
         launchers.append(["xterm", "-title", window_title, "-e", "bash", "-lc", script])
     for command in launchers:
         try:
@@ -3318,9 +3348,11 @@ def spawn_terminal_with_command(
             pid = int(getattr(process, "pid", 0) or 0)
             if startup_restore:
                 ready_windows: list[str] = []
+                hidden_options = {"include_minimized": True} if hidden_startup_session_id else {}
                 place_terminal_process(
                     pid, workspace=workspace, monitor=monitor,
-                    tile=placement.tile if placement else None, ready_windows=ready_windows,
+                    tile=placement.tile if placement and not hidden_startup_session_id else None,
+                    ready_windows=ready_windows, **hidden_options,
                 )
                 print("ACC_STARTUP_READY_WINDOWS=" + " ".join(ready_windows))
             elif pid:
@@ -3334,7 +3366,10 @@ def spawn_terminal_with_command(
             return 0
         except OSError as exc:
             print("terminal launch failed cmd=%s error=%s" % (command[0], exc,), file=sys.stderr)
-    zenity_error("No terminal emulator found to attach the selected session.")
+    if startup_restore:
+        print("No terminal emulator could open the selected login session.", file=sys.stderr)
+    else:
+        zenity_error("No terminal emulator found to attach the selected session.")
     print(1)
     return 1
 
@@ -4114,7 +4149,7 @@ def attach_session_in_new_terminal(
     runtime_id_validator: Callable[[dict[str, Any], str], bool] | None = None,
     route_monitor: bool = False,
 ) -> int:
-    """Reopen a recorded session in a fresh terminal on its remembered display.
+    """Reopen a recorded session on its remembered display, with saved login visibility.
 
     Parameters: session_id - recorded session identity; root - optional state root;
         runtime_id_resolver - validated runtime lookup; runtime_id_validator - runtime validator;
@@ -4151,6 +4186,8 @@ def attach_session_in_new_terminal(
         "title": title,
         "kind": str(entry.get("kind") or ""),
     }
+    if _notes_startup_restore_requested() and _startup_session_is_hidden(session_id, root):
+        spawn_kwargs["hidden_startup_session_id"] = session_id
     if entry.get('terminal_monitor'):
         ensure_gui_session_env()
         saved_monitor = saved_monitor_target(entry.get('terminal_monitor'))
