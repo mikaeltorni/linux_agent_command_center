@@ -170,17 +170,30 @@ class TerminalBanner:
             ``CXn`` identity label. The outline reads this to paint the
             terminal's border red, so the banner stays the single place that
             decides whether an account is blocked.
+        preferred: True when this console runs on the preferred CX account.
+        fallback: Automatic destination when no explicit target is set.
     """
 
     prefix: str
     deadline: int
     rgb: tuple[int, int, int]
     limited: bool = False
+    preferred: bool = False
+    fallback: str = ""
 
     def fingerprint(self) -> str:
-        """Return the stable render identity used to skip redundant writes."""
+        """Identify the banner's rendered state for update deduplication.
+
+        Parameters: self - published terminal banner.
+        Returns: the render fingerprint.
+        """
+        print(f"self={self}")
         r, g, b = self.rgb
-        return f"{self.prefix}|{self.deadline}|{r:02x}{g:02x}{b:02x}"
+        result = f"{self.prefix}|{self.deadline}|{r:02x}{g:02x}{b:02x}"
+        if self.preferred or self.fallback:
+            result += f"|{int(self.preferred)}|{self.fallback}"
+        print(result)
+        return result
 
 
 def status_file_path() -> Path:
@@ -547,6 +560,30 @@ def usable_cli_account(account: object) -> bool:
     return result
 
 
+def cx_priority_fallback(
+    current: str, preferred: str, available: Mapping[str, tuple[str, int]],
+    blocked: frozenset[str] | set[str] = frozenset(),
+) -> str:
+    """Choose the default CX fallback for an account with no manual destination.
+
+    Parameters: current - console account tag; preferred - selected priority tag;
+        available - ordered verified account mapping; blocked - ineligible destinations.
+    Returns: the preferred alternate or the first other available CX tag, or empty.
+    """
+    print(f"current={current} preferred={preferred} available={available} blocked={blocked}")
+    result = ""
+    if preferred in available and current.startswith("CX"):
+        if preferred != current and preferred not in blocked:
+            result = preferred
+        else:
+            result = next(
+                (tag for tag in available if tag.startswith("CX") and tag != current and tag not in blocked),
+                "",
+            )
+    print(result)
+    return result
+
+
 def target_cli_tag(target: int | str) -> str:
     """Resolve a saved target to its full account badge.
 
@@ -762,6 +799,7 @@ def terminal_banners_for_entries(
     now: float | None = None,
     failover_targets: Mapping[str, int | str] | None = None,
     failover_forever: Mapping[str, bool] | None = None,
+    preferred_codex: int = 0,
 ) -> dict[str, TerminalBanner]:
     """Compose identity tags with applicable reset timing and limit state.
 
@@ -772,11 +810,15 @@ def terminal_banners_for_entries(
     a session with forever-cycling failover adds the ``∞`` marker
     (``CX1→2∞``), which the outline helper paints as a purple square outline.
 
-    Parameters: entries - published status rows keyed by note_id or tmux_name; status - optional pre-read poller snapshot; now - optional epoch time; failover_targets - optional outline id → failover target tag or Codex number; failover_forever - optional outline id → forever-cycling flag.
+    Parameters: entries - published status rows keyed by note_id or tmux_name;
+        status - optional poller snapshot; now - optional epoch time;
+        failover_targets - explicit destination by outline identity;
+        failover_forever - repeat flag by outline identity;
+        preferred_codex - globally preferred CX account number, or zero when unset.
 
     Returns: outline ids mapped to one identity/countdown banner for the terminal display.
     """
-    print(f"entries={entries} status={status} now={now} failover_targets={failover_targets} failover_forever={failover_forever}")
+    print(f"entries={entries} status={status} now={now} failover_targets={failover_targets} failover_forever={failover_forever} preferred_codex={preferred_codex}")
     rows = list(entries or ())
     document = status if status is not None else read_status()
     timers = (
@@ -788,6 +830,8 @@ def terminal_banners_for_entries(
         if document
         else {}
     )
+    preferred = target_cli_tag(preferred_codex)
+    available = available_cli_instances(document) if preferred else {}
     banners: dict[str, TerminalBanner] = {}
     for entry in rows:
         if not isinstance(entry, Mapping):
@@ -799,6 +843,8 @@ def terminal_banners_for_entries(
             continue
         timer = timers.get(outline_id)
         instance_tag = _instance_tag(entry)
+        is_preferred = bool(preferred and instance_tag == preferred)
+        fallback = cx_priority_fallback(instance_tag, preferred, available)
         if instance_tag:
             instance_tag = cli_banner_identity(
                 instance_tag,
@@ -817,6 +863,8 @@ def terminal_banners_for_entries(
             deadline=int(timer.deadline) if timer and not hide_reset else 0,
             rgb=timer.rgb if limited and timer is not None else CODEX_INSTANCE_RGB,
             limited=limited,
+            preferred=is_preferred,
+            fallback=fallback,
         )
         banners[outline_id] = banner
     print(banners)

@@ -516,3 +516,82 @@ def test_console_overlays_follow_each_windows_hidden_state(workflow_display, tmp
                 raise
     assert app.returncode == 0
     print(None)
+
+
+def test_console_cx_badges_render_account_priority_and_default_route(workflow_display, tmp_path, monkeypatch):
+    """Render the account preference and default route on each real console badge.
+
+    Parameters: workflow_display - private X11 server; tmp_path - isolated tracker root;
+        monkeypatch - environment fixture.
+    Returns: None.
+    """
+    print(f"workflow_display={workflow_display} tmp_path={tmp_path} monkeypatch={monkeypatch}")
+    from datetime import datetime, timezone
+    from unittest.mock import MagicMock
+
+    from agent_status_publisher import AgentStatusEntry, apply_outlines_from_entries
+    from kitty_outline import build_frame_label_line
+
+    monkeypatch.setenv("AGENT_COMMAND_CENTER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    priority = tmp_path / "codex-priority"
+    quota = {"clis": {"codex": {"enabled": True, "instances": [
+        {"id": 1, "available": True, "authenticated": True},
+        {"id": 2, "available": True, "authenticated": True},
+    ]}}}
+    entries = [
+        AgentStatusEntry(key=name, phase="DONE", last_activity_at=datetime(2026, 12, 8, tzinfo=timezone.utc), kind=kind,
+                         tmux_name=name, codex_instance=instance)
+        for name, kind, instance in (
+            ("acc-cx-one", "codex", "1"), ("acc-cx-two", "codex", "2"),
+            ("acc-cx-custom", "codex", "2"), ("acc-vibe", "vibe", ""),
+        )
+    ]
+    registry = [
+        {"kind": "codex", "tmux_name": "acc-cx-custom",
+         "launch_env": {"ACC_CODEX_INSTANCE": "2"}, "cli_failover_target": "VB1"},
+    ]
+    syncer = MagicMock()
+    app = helper.OutlineHelperApp()
+    display = workflow_display
+    try:
+        for i, entry in enumerate(entries):
+            terminal = display.create_strip((0, 0, 0), 1)
+            display.place(terminal, 390 * i, 0, 380, 300, (0, 0, 0), 1)
+            app._handle_line(f"UPSERT {entry.tmux_name} {terminal} 20 120 90 1 4")
+        for selected, expected in (
+            ("1", ("CX1→2", "CX2→1", "CX2→VB1", "VB1")),
+            ("2", ("CX1→2", "CX2→1", "CX2→VB1", "VB1")),
+            ("0", ("CX1", "CX2", "CX2→VB1", "VB1")),
+        ):
+            priority.write_text(selected, encoding="utf-8")
+            apply_outlines_from_entries(entries, outline_sync=syncer, registry_rows=registry, quota=quota)
+            published = syncer.sync.call_args.kwargs["rate_limit_timers"]
+            for entry, label in zip(entries, expected, strict=True):
+                key = entry.tmux_name
+                app._handle_line(build_frame_label_line(key, published[key]))
+                badge = app.frames[key].banner
+                assert badge.spec.text(now=1) == label
+                assert badge.win
+                pixel = helper._X11.XGetImage(
+                    display.dpy, badge.win, 1, badge._last_box[3] - 1, 1, 1, -1, helper.Z_PIXMAP,
+                )
+                assert pixel
+                try:
+                    underlined = helper._X11.XGetPixel(pixel, 0, 0) == display.pixel_for((56, 214, 198))
+                finally:
+                    helper._X11.XDestroyImage(pixel)
+                assert underlined == (entry.kind == "codex" and entry.codex_instance == selected)
+                background = (0x0D, 0x39, 0x35) if label in ("CX1→2", "CX2→1") else (
+                    (0x55, 0x2C, 0x15) if label == "CX2→VB1" else (0x14, 0x14, 0x18)
+                )
+                assert badge_background(display, badge.win) == display.pixel_for(background)
+        current_badge = app.frames["acc-cx-two"].banner
+        baseline = current_badge.spec
+        old_label = build_frame_label_line("acc-cx-two", published["acc-cx-two"])
+        for malformed in (" 1", " maybe CX1", " 1 VB1"):
+            app._handle_line(old_label + malformed)
+            assert current_badge.spec is baseline
+    finally:
+        app._shutdown()
+    print(None)
