@@ -948,7 +948,10 @@ def auto_failover_once(
     tmux_has_session: Callable[[str], bool] | None = None,
     retarget_fn: Callable[[str, int], int] | None = None,
 ) -> list[dict[str, Any]]:
-    """Run scheduled transfers for currently quota-blocked, live consoles.
+    """Run scheduled and priority failover for quota-blocked, live consoles.
+
+    A one-time target that matches the current account leaves priority
+    fallback available.
 
     Parameters: registry_rows - current session registry rows; quota - optional
         status document; now - reference epoch; root - optional state root;
@@ -1002,9 +1005,10 @@ def auto_failover_once(
             if not instance_blocked(account, document, now=moment, kind=kind):
                 continue
         target = session_failover_target(row)
+        target_tag = target_cli_tag(target)
         forever = session_failover_forever(row)
-        destination = _scheduled_destination(current, target_cli_tag(target), forever, list(candidates), blocked)
-        if preferred and current.startswith("CX") and not target:
+        destination = _scheduled_destination(current, target_tag, forever, list(candidates), blocked)
+        if preferred and (not target_tag or (target_tag == current and not forever)):
             destination = cx_priority_fallback(current, preferred, candidates, blocked)
         destination = _cx_priority_destination(
             current, destination, preferred, candidates, blocked, document, moment, registry_root
