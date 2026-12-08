@@ -93,6 +93,40 @@ KITTY_TERMINAL_DESCRIPTION_REPO_URL="${KITTY_TERMINAL_DESCRIPTION_REPO_URL:-http
 WINDOW_SELECTION_INDICATOR_DIR="$(acc_install_owner_path "${WINDOW_SELECTION_INDICATOR_DIR:-}" linux_window_selection_indicator install.sh)"
 WINDOW_SELECTION_INDICATOR_REPO_URL="${WINDOW_SELECTION_INDICATOR_REPO_URL:-https://github.com/mikaeltorni/linux_window_selection_indicator.git}"
 
+# ACC_REPO_URL_ALLOWLIST - the only accepted clone-source URL prefix (fail
+# closed). Only HTTPS URLs under the owner's GitHub account are trusted;
+# anything else (other hosts, ssh://, git@, local paths) is rejected before any
+# git command runs. Plain constant: env overrides can never weaken it.
+declare -ar ACC_REPO_URL_ALLOWLIST=("https://github.com/mikaeltorni/")
+
+# acc_repo_url_allowed - Check a Git URL against ACC_REPO_URL_ALLOWLIST (fail closed).
+# Parameters: $1 - URL to check. Returns: 0 when allowlisted; 1 otherwise.
+acc_repo_url_allowed() {
+  local url="$1" prefix
+  for prefix in "${ACC_REPO_URL_ALLOWLIST[@]}"; do
+    [[ -n "$prefix" && "$url" == "$prefix"* ]] && return 0
+  done
+  return 1
+}
+
+# acc_ensure_linked_repository - Allowlist-gated clone/update of a linked repo.
+# Fails closed on non-allowlisted URLs even when the resolved framework helpers
+# predate the ISC_REPO_URL_ALLOWLIST guard, then delegates to
+# ensure_linked_repository, which clones --single-branch, records and verifies
+# the cloned commit via git rev-parse HEAD, and never pulls an existing checkout
+# without INSTALLER_UPDATE_REPOS=1 (before/after SHAs logged).
+# Parameters: $1 - label; $2 - checkout dir; $3 - clone URL.
+# Returns: 0 when the checkout is available; 1 when refused or unavailable.
+acc_ensure_linked_repository() {
+  local label="$1" repo_dir="$2" repo_url="$3"
+  if ! acc_repo_url_allowed "$repo_url"; then
+    log "warn" "refusing non-allowlisted ${label} repository URL: ${repo_url}"
+    msg "WARN: ${label} repository URL is not allowlisted: ${repo_url} (allowed: https://github.com/mikaeltorni/)"
+    return 1
+  fi
+  ensure_linked_repository "$label" "$repo_dir" "$repo_url"
+}
+
 # Refresh installed tracker runtime modules before delegated installers run.
 # Codex/Claude plugin setup can invoke existing notify hooks, which call the
 # installed tracker. Updating these files first makes reinstalls safe even when
@@ -293,7 +327,7 @@ refresh_harnesses_from_source() {
 
 # Install the standalone Codex/Claude/Cline/Grok setup dependency before ACC.
 install_codex_claude_setup_dependency() {
-  ensure_linked_repository \
+  acc_ensure_linked_repository \
     "standalone Codex/Claude/Cline/Grok setup" \
     "$CODEX_CLAUDE_SETUP_DIR" \
     "$CODEX_CLAUDE_SETUP_REPO_URL" || return 1
@@ -328,7 +362,7 @@ install_codex_claude_setup_dependency() {
 install_window_selection_indicator_dependency() {
   printf 'parameters=none\n' >&2
   local status=0
-  if ! ensure_linked_repository \
+  if ! acc_ensure_linked_repository \
     "window selection indicator" \
     "$WINDOW_SELECTION_INDICATOR_DIR" \
     "$WINDOW_SELECTION_INDICATOR_REPO_URL"; then
@@ -431,7 +465,7 @@ install_tts_announcements() {
     return 0
   fi
 
-  ensure_linked_repository \
+  acc_ensure_linked_repository \
     "TTS announcements" \
     "$TTS_ANNOUNCEMENTS_DIR" \
     "$TTS_ANNOUNCEMENTS_REPO_URL" || {
@@ -460,7 +494,7 @@ install_tts_announcements() {
 # LMSTUDIO_ADD_MODELS, so ACC can select its default models without overwriting
 # custom models added in that repo's interactive selector.
 run_lmstudio_local_agents_installer() {
-  ensure_linked_repository \
+  acc_ensure_linked_repository \
     "LM Studio local-agents" \
     "$LMSTUDIO_LOCAL_AGENTS_DIR" \
     "$LMSTUDIO_LOCAL_AGENTS_REPO_URL" || {

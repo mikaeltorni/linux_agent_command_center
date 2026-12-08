@@ -780,7 +780,10 @@ def test_kitty_titles_is_selectable_default_on_component():
     assert "configure_kitty_titles()" in source
     # Clones the sibling repo on demand so a clean home reproduces the feature.
     assert "KITTY_TERMINAL_DESCRIPTION_REPO_URL" in source
-    assert 'ensure_linked_repository \\' in source
+    # The clone goes through the allowlist-gated wrapper when available.
+    assert "ensure_fn=ensure_linked_repository" in source
+    assert "acc_ensure_linked_repository" in source
+    assert '"$ensure_fn" \\' in source
     # The core tracker must no longer hardwire the Kitty installer; it is now a
     # separate component a user can deselect. Extract the core function body
     # (between its own definition and the next function definition) and assert
