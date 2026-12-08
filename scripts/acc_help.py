@@ -377,7 +377,7 @@ GLOBAL_ENVIRONMENT: dict[str, str] = {
     "ACC_PROJECT_SHORTCUT_SIGNATURE": "internal shortcut-file change signature used to refresh cached project selection; do not set manually",
     "AGENT_COMMAND_CENTER_PASTE_CONTINUE_TIMEOUT": "seconds the prompt reader waits for additional pasted lines",
     "AGENT_COMMAND_CENTER_ANNOUNCE_DEDUP_SECONDS": "window that suppresses repeated TTS announcements",
-    "AGENT_COMMAND_CENTER_LOG_DIR": "override for the repository .log directory",
+    "AGENT_COMMAND_CENTER_LOG_DIR": "tracker event log directory (default ~/projects/linux_agent_command_center/.log)",
     "AGENT_COMMAND_CENTER_USE_EXTERNAL_KITTY_DESCRIPTION": "use the external kitty window-title helper",
     "ACC_PP_DEFAULT_SKILLS": "comma-separated programming skills enabled after provider setup (default general-programming-guidelines,v2:commits,v2:worktree,v2:workflow,v2:docs)",
     "ACC_WORKFLOW_FILE": "stable path to the current Markdown plan in tracker state; an idle prompt opens a fresh file and archives its predecessor beside it; prompts during work extend the current plan",
