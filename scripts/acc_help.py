@@ -83,7 +83,7 @@ class HarnessFamily:
 
 HARNESS_FAMILIES: tuple[HarnessFamily, ...] = (
     HarnessFamily(
-        kind="antigravity", title="Google Antigravity",
+        kind="antigravity", title="Google Antigravity", model_catalog="antigravity",
         summary="Launch the managed Antigravity CLI with native permission review and ACC workflow tracking.",
         commands=(HarnessCommand("aa", "launch Antigravity interactively"), HarnessCommand("ag", "alias for aa")),
     ),

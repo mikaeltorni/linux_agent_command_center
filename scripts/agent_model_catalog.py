@@ -142,7 +142,7 @@ class HarnessSelectors:
 CODEX_COMPAT_CATALOG = "codex_compat"
 
 HARNESS_SELECTORS = {
-    "antigravity": HarnessSelectors("antigravity", (), ("low", "medium", "high", "xhigh", "max"), "--model", "--effort"),
+    "antigravity": HarnessSelectors("antigravity", ("aa", "ag"), ("low", "medium", "high", "xhigh"), "--model", "--effort"),
     "codex": HarnessSelectors("codex", ("ca", "cx", "cr", "cra", "cac"), EFFORT_LADDER[:4]),
     "claude": HarnessSelectors("claude", ("cca", "ccr", "ccra", "ccc"), EFFORT_LADDER[:5], "--model", "--effort"),
     "grok": HarnessSelectors("grok", ("ga", "gr", "gra", "gac"), EFFORT_LADDER[:4], effort_flag="--reasoning-effort"),
@@ -293,7 +293,20 @@ _CODEX_MODEL_SPECS = tuple(
     for model, label, note, aliases, effort_count in CODEX_MODELS
 )
 
+# Native model slugs from agy models. The medium variant is the plain alias.
+ANTIGRAVITY_MODELS = (
+    ModelSpec("neon", "gemini-4-neon-medium", "Gemini 4 Neon", efforts=EFFORT_LADDER[:4]),
+    ModelSpec("carbon", "gemini-4-carbon-medium", "Gemini 4 Carbon", efforts=EFFORT_LADDER[:3]),
+    ModelSpec("hydrogen", "gemini-4-hydrogen-medium", "Gemini 4 Hydrogen", efforts=EFFORT_LADDER[:4]),
+    ModelSpec("opus55", "claude-opus-5-5-medium", "Claude Opus 5.5", efforts=EFFORT_LADDER[:3]),
+    ModelSpec("sonnet55", "claude-sonnet-5-5-medium", "Claude Sonnet 5.5", efforts=EFFORT_LADDER[:3]),
+    ModelSpec("orchestrator-neon", "gemini-pro-orchestrator-neon", "Orchestrator (Neon)", efforts=()),
+    ModelSpec("orchestrator", "gemini-pro-orchestrator", "Orchestrator (Carbon)", efforts=()),
+    ModelSpec("orchestrator-argon", "gemini-pro-orchestrator-argon", "Orchestrator (Argon)", efforts=()),
+)
+
 MODEL_CATALOGS: dict[str, tuple[ModelSpec, ...]] = {
+    "antigravity": ANTIGRAVITY_MODELS,
     "qwen": (ModelSpec("local", "", "Configured Local model", aliases=("qwen",), model_env="QWEN_CODEX_LMSTUDIO_MODEL"),),
     "cline": (ModelSpec("cline", "", "Configured Cline model", model_env="CLINE_MODEL"),),
     "opencode": (ModelSpec("opencode", "", "Configured OpenCode model", model_env="OPENCODE_MODEL"),),
