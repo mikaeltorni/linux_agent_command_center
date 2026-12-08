@@ -178,9 +178,16 @@ class TerminalBanner:
     limited: bool = False
 
     def fingerprint(self) -> str:
-        """Return the stable render identity used to skip redundant writes."""
+        """Identify the banner's rendered state for update deduplication.
+
+        Parameters: self - published terminal banner.
+        Returns: the render fingerprint.
+        """
+        print(f"self={self}")
         r, g, b = self.rgb
-        return f"{self.prefix}|{self.deadline}|{r:02x}{g:02x}{b:02x}"
+        result = f"{self.prefix}|{self.deadline}|{r:02x}{g:02x}{b:02x}"
+        print(result)
+        return result
 
 
 def status_file_path() -> Path:

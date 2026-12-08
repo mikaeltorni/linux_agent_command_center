@@ -588,22 +588,20 @@ def build_frame_label_line(note_id: str, timer: Any | None) -> str:
     countdown, or their composed text. Only the static prefix and absolute
     reset moment cross the pipe; the helper ticks countdowns locally.
 
-    Args:
-        note_id: Stable outline id the banner belongs to.
-        timer: A banner-like object with ``prefix``, ``deadline``, and ``rgb``,
-            or None to clear.
-
-    Returns:
-        A single protocol line without a trailing newline.
+    Parameters: note_id - stable outline identity; timer - banner-like object
+        containing prefix, deadline and RGB, or None to clear.
+    Returns: the LABEL line without its trailing newline.
     """
+    print(f"note_id={note_id} timer={timer}")
     outline_id = (note_id or "").strip()
     if timer is None:
-        return f"LABEL {outline_id} -"
-    r, g, b = timer.rgb
-    prefix = base64.b64encode(
-        str(timer.prefix).encode("utf-8")
-    ).decode("ascii")
-    return f"LABEL {outline_id} {r} {g} {b} {int(timer.deadline)} {prefix}"
+        result = f"LABEL {outline_id} -"
+    else:
+        r, g, b = timer.rgb
+        prefix = base64.b64encode(str(timer.prefix).encode("utf-8")).decode("ascii")
+        result = f"LABEL {outline_id} {r} {g} {b} {int(timer.deadline)} {prefix}"
+    print(result)
+    return result
 
 
 def build_frame_clickable_line(note_id: str, enabled: bool) -> str:

@@ -832,8 +832,15 @@ class BannerSpec:
     rgb: tuple[int, int, int]
 
     def text(self, now: float | None = None) -> str:
-        """Return the rendered banner text for the given moment."""
-        return timer_text(self.prefix, self.deadline, now)
+        """Render the banner and its live countdown.
+
+        Parameters: self - banner spec; now - optional current epoch.
+        Returns: the banner text.
+        """
+        print(f"self={self} now={now}")
+        result = timer_text(self.prefix, self.deadline, now)
+        print(result)
+        return result
 
     @cached_property
     def background_rgb(self) -> tuple[int, int, int]:
@@ -3761,13 +3768,15 @@ class OutlineHelperApp:
         ``<r> <g> <b> <deadline_epoch> <base64 prefix>`` and the helper renders
         the prefix plus a locally-recomputed countdown to that deadline.
 
-        Args:
-            parts: Whitespace-split protocol line.
+        Parameters: self - outline helper; parts - whitespace-split LABEL command.
+        Returns: None.
         """
+        print(f"self={object.__repr__(self)} parts={parts}")
         note_id = parts[1]
         spec: BannerSpec | None = None
         if parts[2] != "-":
             if len(parts) < 7:
+                print(None)
                 return
             try:
                 rgb = (
@@ -3778,6 +3787,7 @@ class OutlineHelperApp:
                 deadline = int(float(parts[5]))
                 prefix = base64.b64decode(parts[6]).decode("utf-8", "replace")
             except (ValueError, binascii.Error):
+                print(None)
                 return
             spec = BannerSpec(prefix=prefix.strip(), deadline=deadline, rgb=rgb)
         if spec is None:
@@ -3788,6 +3798,7 @@ class OutlineHelperApp:
         if host is not None:
             host.set_banner(spec)
             self._place_host(host)
+        print(None)
 
     def _handle_clickable(self, parts: list[str]) -> None:
         """Apply one ``CLICKABLE`` protocol line.
