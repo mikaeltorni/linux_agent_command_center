@@ -83,6 +83,11 @@ class HarnessFamily:
 
 HARNESS_FAMILIES: tuple[HarnessFamily, ...] = (
     HarnessFamily(
+        kind="antigravity", title="Google Antigravity",
+        summary="Launch the managed Antigravity CLI with native permission review and ACC workflow tracking.",
+        commands=(HarnessCommand("aa", "launch Antigravity interactively"), HarnessCommand("ag", "alias for aa")),
+    ),
+    HarnessFamily(
         kind="vibe", title="Mistral Vibe",
         summary="Native Vibe; sign in on first launch. va1/vx1, va2/vx2 and up to va9/vx9 start independent sessions sharing the same Vibe login. Use -ml4 with -l/-m/-h, or -53 / -53f with -l/-h/-max. For example: vx2 -53f -max fix tests. Select other aliases with --model or VIBE_ACTIVE_MODEL. Goal mode sends 'Goal:' text, which ACC tracks as the session's active goal (goal indicator and purple run timer); Vibe has no Codex native goal state. -ns disables native skills for the launch; global AGENTS.md remains active. Attach images with repeatable --image FILE or -i/--image-clipboard; ACC sends them as @-mentions and declares supports_images on the model overlay, so vision-capable models (-ml4, -53f) receive the images natively.",
         commands=(HarnessCommand("va", "launch Vibe interactively without the startup update prompt (run vibe update separately)"), HarnessCommand("vx", "alias for va")),

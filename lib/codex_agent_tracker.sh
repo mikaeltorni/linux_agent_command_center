@@ -471,7 +471,7 @@ EOF
   # cat1..cat9 switch the persisted login without launching anything, so a
   # following bare `codex` run (benchmarks, Harbor) bills the intended account.
   local acc_front_ends=(ca cx cap cca cla qa ga oa na oca cr ccr clr qr gr nr ocr cra ccra clra qra gra ora nra fr acc cac ccc clac qac gac ocac oac nac)
-  acc_front_ends+=(va vx at sp vol sil gd)
+  acc_front_ends+=(va vx aa ag at sp vol sil gd)
   local instance_id
   for instance_id in 1 2 3 4 5 6 7 8 9; do
     acc_front_ends+=("va${instance_id}" "vx${instance_id}" "ca${instance_id}" "cx${instance_id}" "cr${instance_id}" "cac${instance_id}" "cat${instance_id}")
