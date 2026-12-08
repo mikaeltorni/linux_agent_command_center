@@ -3195,7 +3195,7 @@ def _normalize_model_argv(argv: list[str], parser=None) -> list[str]:
                     index += 1
             continue
         combined = resolve_model_effort_flag(kind, value)
-        model = resolve_model_flag(kind, value) if value.startswith("-") else None
+        model = resolve_model_flag(kind, value) if value.startswith("-") or kind == "antigravity" else None
         if combined:
             model, effort = combined
             normalized.extend(["--model", model, f"--{effort}"])
@@ -8357,6 +8357,30 @@ def vibe_goal_text(prompt: str) -> str:
     return result
 
 
+def antigravity_selection(model, effort):
+    """Select the native tiered model slug when ACC knows the model family.
+
+    Parameters: model - parsed identifier or alias; effort - requested effort.
+    Returns: native model slug and any remaining native effort option.
+    """
+    print(f"model={model} effort={effort}", file=sys.stderr)
+    model = resolve_model_flag("antigravity", model) or model if model else (
+        "gemini-4-neon-medium" if effort else None
+    )
+    for spec in model_specs("antigravity"):
+        base = spec.model.removesuffix("-medium")
+        variants = tuple(f"{base}-{tier}" for tier in spec.efforts)
+        if effort and (model == spec.model or model in variants):
+            if effort not in spec.efforts:
+                raise ValueError(f"{spec.label} does not support {effort} reasoning")
+            result = f"{base}-{effort}", None
+            print(result, file=sys.stderr)
+            return result
+    result = model, effort
+    print(result, file=sys.stderr)
+    return result
+
+
 def cmd_launch_antigravity(args) -> int:
     """Open Antigravity's interactive terminal through ACC.
 
@@ -8365,10 +8389,16 @@ def cmd_launch_antigravity(args) -> int:
     """
     print(f"args={args}", file=sys.stderr)
     prompt = " ".join(args.prompt).strip()
+    try:
+        model, effort = antigravity_selection(args.model, args.reasoning_effort)
+    except ValueError as error:
+        print(f"aa: {error}", file=sys.stderr)
+        print(2, file=sys.stderr)
+        return 2
     if prompt:
         set_launch_prompt_title("antigravity", prompt, resolve_project_root())
-    result = launch_agent("antigravity", prompt, model=args.model,
-                          reasoning_effort=args.reasoning_effort, interactive=True)
+    result = launch_agent("antigravity", prompt, model=model,
+                          reasoning_effort=effort, interactive=True)
     print(result, file=sys.stderr)
     return result
 
@@ -11272,10 +11302,15 @@ def _build_parser():
     parser_ca.add_argument("prompt", nargs=argparse.REMAINDER)
     parser_ca.set_defaults(func=cmd_launch_codex)
 
-    parser_aa = sub.add_parser("aa", aliases=["ag"], help="launch Google Antigravity")
+    parser_aa = sub.add_parser("aa", aliases=["ag"], add_help=False, help="launch Google Antigravity")
+    parser_aa.add_argument("--help", action="help")
     parser_aa.add_argument("--model")
     parser_aa.add_argument("--effort", dest="reasoning_effort",
                            choices=HARNESS_SELECTORS["antigravity"].efforts)
+    for effort in effort_specs():
+        if effort.name in HARNESS_SELECTORS["antigravity"].efforts:
+            parser_aa.add_argument(f"-{effort.suffix}", f"--{effort.name}",
+                                   dest="reasoning_effort", action="store_const", const=effort.name)
     parser_aa.add_argument("prompt", nargs=argparse.REMAINDER)
     parser_aa.set_defaults(func=cmd_launch_antigravity)
 

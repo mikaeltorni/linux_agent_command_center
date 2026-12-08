@@ -29,6 +29,8 @@ LOW = ("-c", 'model_reasoning_effort="low"')
     ("ga", "grok", ("-l", "--model", "grok-4.6"), ("-m", "grok-4.6", "--reasoning-effort", "low")),
     ("oca", "opencode", ("-h", "--model", "dummy/model"), ("--model", "dummy/model", "--variant", "high")),
     ("va", "vibe-acc", ("-53f", "-l"), ()),
+    ("aa", "antigravity-acc", ("neonh",), ("--model", "gemini-4-neon-high")),
+    ("ag", "antigravity-acc", ("-h",), ("--model", "gemini-4-neon-high")),
     ("aa", "antigravity-acc", ("--model", "dummy-agy", "--effort", "low"),
      ("--model", "dummy-agy", "--effort", "low", "-i", PROMPT)),
     ("ag", "antigravity-acc", (), ("-i", PROMPT)),
