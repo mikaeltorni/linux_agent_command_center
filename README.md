@@ -397,8 +397,15 @@ acc pp status --aa --skill v2:workflow --check
 acc status
 ```
 
-`aa` and `ag` accept an optional initial prompt. `--effort` accepts
-`low`, `medium`, `high`, `xhigh`, and `max`. Run
+`aa` and `ag` accept an optional initial prompt. `aa neonh` and `ag -h`
+select Gemini 4 Neon High. Use `--help` for launcher help.
+Neon and Hydrogen accept `l`, `m`, `h`, and `xh` suffixes. Carbon,
+`opus55`, and `sonnet55` accept `l`, `m`, and `h`. Orchestrator presets
+are `-orchestrator`, `-orchestrator-neon`, and `-orchestrator-argon`.
+Explicit `--model MODEL` and `--effort LEVEL` also work.
+Press Alt+F1 in Kitty for active harness flags and the reasoning guide, or run
+`acc help active` in a terminal. Ctrl+F1 opens the general command reference.
+Run
 `acc pp enable --aa --v2 --skill NAME` for additional Programming Prompts skills.
 ACC installs a named lifecycle hook group on first tracked launch and supplies
 the status-line command with a launch-local settings override. Antigravity's
