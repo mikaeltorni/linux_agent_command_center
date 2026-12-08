@@ -400,10 +400,11 @@ acc status
 `aa` and `ag` accept an optional initial prompt. `--effort` accepts
 `low`, `medium`, `high`, `xhigh`, and `max`. Run
 `acc pp enable --aa --v2 --skill NAME` for additional Programming Prompts skills.
-ACC supplies the status-line command with a launch-local settings override.
-Antigravity's cumulative input and output token counters feed ACC usage totals.
-Measured agent time covers observed working and tool-use intervals and
-excludes permission-review waits. Telemetry applies to tracked interactive runs.
+ACC installs a named lifecycle hook group on first tracked launch and supplies
+the status-line command with a launch-local settings override. Antigravity's
+cumulative input and output token counters feed ACC usage totals. Agent time uses
+native invocation and stop events and excludes permission-review waits when
+Antigravity reports them. This telemetry applies to tracked interactive runs.
 
 ### Via Mt_stack
 
