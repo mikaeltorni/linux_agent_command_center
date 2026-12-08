@@ -707,7 +707,12 @@ configure_kitty_titles() {
   fi
 
   local repo_dir="${LINUX_KITTY_TERMINAL_DESCRIPTION_DIR:-$TARGET_HOME/projects/linux_kitty_terminal_description}"
-  ensure_linked_repository \
+  # Prefer the allowlist-gated wrapper from install_standalone.sh when present;
+  # otherwise the shared helper still enforces ISC_REPO_URL_ALLOWLIST (fail
+  # closed) at clone time.
+  local ensure_fn=ensure_linked_repository
+  declare -F acc_ensure_linked_repository >/dev/null 2>&1 && ensure_fn=acc_ensure_linked_repository
+  "$ensure_fn" \
     "linux_kitty_terminal_description" \
     "$repo_dir" \
     "$KITTY_TERMINAL_DESCRIPTION_REPO_URL" || {
