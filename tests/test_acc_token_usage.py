@@ -25,12 +25,26 @@ STAMP = "2026-09-24T12:00:00Z"
 
 
 def _jsonl(path: Path, rows: list[dict]) -> None:
+    """Write fixture rows as JSON lines into a history file.
+
+    Parameters: path - target file path; rows - JSON-serializable record dicts.
+    Returns: None.
+    """
+    print(f"path={path} rows={rows}")
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text("\n".join(json.dumps(row) for row in rows) + "\n", encoding="utf-8")
+    print(None)
+    return None
 
 
 def _codex_token_count(total_tokens: int, timestamp: str = STAMP) -> dict:
-    return {
+    """Build one Codex token_count event with a cumulative total.
+
+    Parameters: total_tokens - cumulative total_tokens value; timestamp - event ISO timestamp.
+    Returns: the event record dict.
+    """
+    print(f"total_tokens={total_tokens} timestamp={timestamp}")
+    result = {
         "type": "event_msg",
         "timestamp": timestamp,
         "payload": {
@@ -38,6 +52,8 @@ def _codex_token_count(total_tokens: int, timestamp: str = STAMP) -> dict:
             "info": {"total_token_usage": {"total_tokens": total_tokens}},
         },
     }
+    print(result)
+    return result
 
 
 def test_harness_kind_maps_account_homes_to_codex_not_instance_numbers():
