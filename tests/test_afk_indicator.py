@@ -2031,7 +2031,7 @@ def test_afk_daily_activity_shows_red_redstar_beside_star(monkeypatch):
     print(None)
 
 def test_afk_week_headers_show_smaller_centered_day_month_date(monkeypatch):
-    """Draw each week's date as day.month without a year, smaller and centered below the weekly header.
+    """Draw each column's Sunday as day.month without a year, smaller and centered below the weekly header.
 
     Parameters: monkeypatch - isolated desktop probes.
     Returns: None.
@@ -2067,8 +2067,8 @@ def test_afk_week_headers_show_smaller_centered_day_month_date(monkeypatch):
                     if re.fullmatch(r"W\d{2}  .+", str(call.kwargs.get("text", "")))}
     assert len(header_fonts) == 12
     for week, call in enumerate(date_calls):
-        monday = sunday - timedelta(weeks=week) + timedelta(days=1)
-        expected = f"{monday.day}.{monday.month}"
+        column_sunday = sunday - timedelta(weeks=week)
+        expected = f"{column_sunday.day}.{column_sunday.month}"
         text = str(call.kwargs["text"])
         assert text == expected
         assert re.fullmatch(r"\d{1,2}\.\d{1,2}", text), text
