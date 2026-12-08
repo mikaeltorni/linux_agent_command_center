@@ -342,9 +342,9 @@ def test_load_state_validates_junk(tmp_path):
 
 
 def test_collect_usage_merges_cached_vibe_days_into_totals(monkeypatch, tmp_path):
-    """Integrate the cached Vibe admin days into collect_usage output.
+    """Integrate the cached Vibe admin days into daily totals, not the live rates.
     Parameters: monkeypatch - pytest fixture; tmp_path - pytest temp dir.
-    Returns: None; asserts daily/by_project/increments/payload include vibe days exactly once.
+    Returns: None; asserts daily/by_project/payload include vibe days exactly once while the noon-anchored admin blobs stay out of the live increment stream (the local journal owns vibe rates).
     """
     print(f"monkeypatch={monkeypatch} tmp_path={tmp_path}")
     import acc_token_usage
@@ -360,9 +360,12 @@ def test_collect_usage_merges_cached_vibe_days_into_totals(monkeypatch, tmp_path
     assert snapshot.daily == {YESTERDAY: 1000, TODAY: 2500}
     assert snapshot.by_project[""] == {YESTERDAY: 1000, TODAY: 2500}
     vibe_rows = [item for item in snapshot.increments if item.harness == "vibe"]
-    assert sorted(item.tokens for item in vibe_rows) == [1000, 2500]
+    assert vibe_rows == []
+    rows = {row["kind"]: row for row in acc_token_usage.harness_rates(snapshot.increments, now=datetime(2026, 11, 25, 13, 0, 0))}
+    assert rows["vibe"]["tokens_per_second"] is None
     published = json.loads(acc_token_usage.daily_payload_path(tmp_path).read_text(encoding="utf-8"))
     assert published["daily"] == {YESTERDAY: 1000, TODAY: 2500}
+    assert published["daily_by_harness"]["vibe"] == {YESTERDAY: 1000, TODAY: 2500}
     assert published["vibe_admin"]["enabled"] is True and published["vibe_admin"]["login_required"] is False
     # Rescan does not double count.
     again = acc_token_usage.collect_usage(tmp_path, state_dir=tmp_path)
