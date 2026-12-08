@@ -276,6 +276,11 @@ CLAUDE_COMMIT_INSTRUCTION = (
     "tree has no uncommitted changes left. Start now and run to completion."
 )
 AGENT_TYPES = {
+    "antigravity": {
+        "display": "Google Antigravity",
+        "command": str(Path.home() / ".local/bin/antigravity-acc"),
+        "args": [], "codex_home": str(Path.home() / ".gemini/config"), "queue": False,
+    },
     "vibe": {
         "display": "Mistral Vibe", "command": str(Path.home() / ".local/bin/vibe-acc"),
         "args": ["--yolo"], "codex_home": str(Path.home() / ".vibe"),
@@ -515,6 +520,7 @@ def reexec_monitor_if_runtime_changed(
 # Front-end labels persisted on notes created by fresh terminal launches.
 AGENT_HARNESS_FOR_KIND = {
     "vibe": "va",
+    "antigravity": "aa",
     "codex": "ca",
     "openrouter": "oa",
     "nvidia": "na",
@@ -1378,7 +1384,7 @@ def _exec_agent_command_impl(
     if not (kind == "codex" and merged_env.get(RATE_LIMIT_PROBE_ENV, "").strip().lower() in TRUTHY):
         require_git_project_root(project_path)
     os.chdir(project_path)
-    if kind in {"claude", "cline", "grok", "opencode", "vibe"}:
+    if kind in {"claude", "cline", "grok", "opencode", "vibe", "antigravity"}:
         token = f"{kind}-{os.getpid()}-{time.time_ns()}"
         merged_env["CODEX_AGENT_RUN_ID"] = token
         if kind == "grok":
@@ -1515,7 +1521,7 @@ def exec_agent_command(kind: str, project_path: str, env: dict[str, str], comman
     # executable instead of re-dispatching through raw-launch (which would
     # recurse). tmux-wrapped kinds reach session-exec with SESSION_RUN set and
     # never hit this direct branch.
-    if kind in {"claude", "cline", "grok", "opencode", "vibe"}:
+    if kind in {"claude", "cline", "grok", "opencode", "vibe", "antigravity"}:
         env = dict(env)
         env["AGENT_COMMAND_CENTER_RAW_LAUNCH"] = "1"
         if kind == "vibe":

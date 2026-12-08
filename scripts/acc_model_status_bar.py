@@ -79,6 +79,7 @@ PROVIDERS: tuple[dict[str, str], ...] = (
     {"kind": "openrouter", "label": "OpenRouter", "icon": "acc-provider-openrouter-symbolic"},
     {"kind": "nvidia", "label": "NVIDIA", "icon": "acc-provider-nvidia-symbolic"},
     {"kind": "opencode", "label": "OpenCode", "icon": "acc-provider-opencode-symbolic"},
+    {"kind": "antigravity", "label": "Antigravity", "icon": "applications-development-symbolic"},
     {"kind": "cline", "label": "Cline", "icon": "acc-provider-cline-symbolic"},
     {"kind": "api", "label": "API", "icon": "acc-provider-api-symbolic"},
 )

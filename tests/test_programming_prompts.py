@@ -819,7 +819,7 @@ def test_vibe_global_workflow_starts_before_investigation(tmp_path: Path):
         lead = current.index(start)
         first_workflow = current.index(f"## Policy: {'v2:' if version == 'v2' else ''}workflow\n")
         assert lead < current.index("ACC_WORKFLOW_FILE", lead)
-        assert current.index("before detailed investigation", lead) < first_workflow
+        assert current.index("Follow the selected workflow's startup order", lead) < first_workflow
         assert current.index("when ACC reports an overdue workflow checkpoint", lead) < first_workflow
         assert current.index("Leave unverified steps pending", lead) < first_workflow
         assert current.count(start) == 1
@@ -833,4 +833,30 @@ def test_vibe_global_workflow_starts_before_investigation(tmp_path: Path):
     current = vibe_file.read_text(encoding="utf-8")
     assert start not in current
     assert "## Policy: v2:commenting" in current
+    print(None)
+
+
+def test_antigravity_workflow_and_skills_use_native_paths(tmp_path: Path):
+    """Enable and verify Antigravity's global instructions and skill discovery.
+
+    Parameters: tmp_path - isolated prompt checkout and target home.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path}")
+    prompts = tmp_path / "prompts"
+    _write_dynamic_v2_sources(prompts, ("commenting", "workflow"))
+    home = tmp_path / "home"
+    options = {
+        "home": home,
+        "settings_path": home / "settings.json",
+        "selectors": ["aa"],
+        "environ": {"PROGRAMMING_PROMPTS_DIR": str(prompts)},
+    }
+    pp.apply_action("enable", version="v2", skill_selectors=["workflow", "commenting"], **options)
+    config = home / ".gemini/config"
+    rules = (config / "AGENTS.md").read_text(encoding="utf-8")
+    assert "## Policy: v2:workflow" in rules
+    assert "## Policy: v2:commenting" in rules
+    for name in ("workflow", "commenting"):
+        assert (config / "skills" / name / "SKILL.md").is_file()
     print(None)

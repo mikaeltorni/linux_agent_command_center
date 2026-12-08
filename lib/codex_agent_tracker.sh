@@ -187,6 +187,7 @@ configure_codex_agent_tracker() {
   run_as_target install -D -m 0644 "$scripts_source/tracker_research.py" "$bin_dir/tracker_research.py"
   run_as_target install -D -m 0644 "$scripts_source/session_worktree.py" "$bin_dir/session_worktree.py"
   run_as_target install -D -m 0644 "$scripts_source/tracker_sessions.py" "$bin_dir/tracker_sessions.py"
+  run_as_target install -D -m 0755 "$scripts_source/antigravity_status.py" "$bin_dir/antigravity_status.py"
   run_as_target install -D -m 0755 "$scripts_source/vibe_session_hook.py" "$bin_dir/acc-vibe-hook"
   run_as_target install -D -m 0644 "$scripts_source/acc-opencode-lifecycle.js" "$TARGET_HOME/.config/opencode/plugins/acc-opencode-lifecycle.js"
   run_as_target install -D -m 0644 "$scripts_source/session_prompt_history.py" "$bin_dir/session_prompt_history.py"
@@ -475,6 +476,22 @@ EOF
   for instance_id in 1 2 3 4 5 6 7 8 9; do
     acc_front_ends+=("va${instance_id}" "vx${instance_id}" "ca${instance_id}" "cx${instance_id}" "cr${instance_id}" "cac${instance_id}" "cat${instance_id}")
   done
+  # Configure the native status publisher for tracked Antigravity launches.
+  run_as_target tee "$bin_dir/antigravity-acc" >/dev/null <<'ANTIGRAVITY_WRAPPER'
+#!/usr/bin/env bash
+set -euo pipefail
+binary="$HOME/.local/share/linux_codex_claude_code_setup/antigravity/agy"
+if [[ ! -x "$binary" ]]; then
+  printf '%s\n' 'Install antigravity_cli using linux_codex_claude_code_setup/install.sh.' >&2
+  exit 127
+fi
+if [[ "${AGENT_COMMAND_CENTER_SESSION_RUN:-0}" != 1 && "${AGENT_COMMAND_CENTER_RAW_LAUNCH:-0}" != 1 ]]; then
+  exec "$HOME/.local/bin/agent-command-center" raw-launch --kind antigravity -- "$0" "$@"
+fi
+settings='{"statusLine":{"type":"command","command":"~/.local/bin/antigravity_status.py","stack_with_default":true,"enabled":true}}'
+exec "$binary" --settings "$settings" "$@"
+ANTIGRAVITY_WRAPPER
+  run_as_target chmod +x "$bin_dir/antigravity-acc"
   # Isolated ACC entrypoint leaves the native uv-installed vibe binary intact.
   run_as_target tee "$bin_dir/vibe-acc" >/dev/null <<'VIBE_WRAPPER'
 #!/usr/bin/env bash
