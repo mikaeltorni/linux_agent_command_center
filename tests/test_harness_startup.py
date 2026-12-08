@@ -29,6 +29,9 @@ LOW = ("-c", 'model_reasoning_effort="low"')
     ("ga", "grok", ("-l", "--model", "grok-4.6"), ("-m", "grok-4.6", "--reasoning-effort", "low")),
     ("oca", "opencode", ("-h", "--model", "dummy/model"), ("--model", "dummy/model", "--variant", "high")),
     ("va", "vibe-acc", ("-53f", "-l"), ()),
+    ("aa", "antigravity-acc", ("--model", "dummy-agy", "--effort", "low"),
+     ("--model", "dummy-agy", "--effort", "low", "-i", PROMPT)),
+    ("ag", "antigravity-acc", (), ("-i", PROMPT)),
 ])
 def test_wrapped_harness_starts_during_title_lookup(tmp_path, harness, executable, flags, selectors):
     """Start the dummy pane before its slow title lookup finishes.
@@ -96,7 +99,7 @@ def test_wrapped_harness_starts_during_title_lookup(tmp_path, harness, executabl
         "AGENT_COMMAND_CENTER_USE_EXTERNAL_KITTY_DESCRIPTION": "1",
         "PROGRAMMING_PROMPTS_DIR": str(tmp_path / "skills"),
     }
-    goal_flags = () if harness == "cla" else ("-ng",)
+    goal_flags = () if harness in {"cla", "aa", "ag"} else ("-ng",)
     argv = [str(ENTRYPOINT), harness, *flags, *goal_flags, PROMPT]
     try:
         # Keep a server alive with the isolated environment and empty tmux config.

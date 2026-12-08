@@ -7401,6 +7401,8 @@ def launch_agent(
             command.append(prompt)
         else:
             command.extend(["--single", prompt])
+    elif kind == "antigravity" and prompt:
+        command.extend(["-i", prompt])
     elif kind == "cline" and interactive:
         # Open Cline's interactive TUI seeded with the prompt instead of its
         # default one-shot act mode, which answers once and exits. Cline
@@ -8351,6 +8353,22 @@ def vibe_goal_text(prompt: str) -> str:
         result = "Goal: " + prompt[len("/goal"):].lstrip()
     else:
         result = prompt
+    print(result, file=sys.stderr)
+    return result
+
+
+def cmd_launch_antigravity(args) -> int:
+    """Open Antigravity's interactive terminal through ACC.
+
+    Parameters: args - parsed prompt and optional native model and effort selectors.
+    Returns: native launcher status.
+    """
+    print(f"args={args}", file=sys.stderr)
+    prompt = " ".join(args.prompt).strip()
+    if prompt:
+        set_launch_prompt_title("antigravity", prompt, resolve_project_root())
+    result = launch_agent("antigravity", prompt, model=args.model,
+                          reasoning_effort=args.reasoning_effort, interactive=True)
     print(result, file=sys.stderr)
     return result
 
@@ -11253,6 +11271,13 @@ def _build_parser():
     )
     parser_ca.add_argument("prompt", nargs=argparse.REMAINDER)
     parser_ca.set_defaults(func=cmd_launch_codex)
+
+    parser_aa = sub.add_parser("aa", aliases=["ag"], help="launch Google Antigravity")
+    parser_aa.add_argument("--model")
+    parser_aa.add_argument("--effort", dest="reasoning_effort",
+                           choices=HARNESS_SELECTORS["antigravity"].efforts)
+    parser_aa.add_argument("prompt", nargs=argparse.REMAINDER)
+    parser_aa.set_defaults(func=cmd_launch_antigravity)
 
     parser_va = sub.add_parser("va", aliases=["vx"], add_help=False)
     parser_va.add_argument("--help", action="help")

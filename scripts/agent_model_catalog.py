@@ -142,6 +142,7 @@ class HarnessSelectors:
 CODEX_COMPAT_CATALOG = "codex_compat"
 
 HARNESS_SELECTORS = {
+    "antigravity": HarnessSelectors("antigravity", (), ("low", "medium", "high", "xhigh", "max"), "--model", "--effort"),
     "codex": HarnessSelectors("codex", ("ca", "cx", "cr", "cra", "cac"), EFFORT_LADDER[:4]),
     "claude": HarnessSelectors("claude", ("cca", "ccr", "ccra", "ccc"), EFFORT_LADDER[:5], "--model", "--effort"),
     "grok": HarnessSelectors("grok", ("ga", "gr", "gra", "gac"), EFFORT_LADDER[:4], effort_flag="--reasoning-effort"),
