@@ -1182,7 +1182,12 @@ class X11Display:
     """Thin owner for the X connection + color cache."""
 
     def __init__(self) -> None:
-        """Open the X11 display and cache the screen, root, colormap, and atoms."""
+        """Open the X11 display and initialize its caches.
+
+        Parameters: self - the display wrapper being initialized.
+        Returns: None.
+        """
+        print(f"self={object.__repr__(self)}")
         self.dpy = _X11.XOpenDisplay(None)
         if not self.dpy:
             raise RuntimeError("XOpenDisplay failed")
@@ -1211,6 +1216,7 @@ class X11Display:
         self._xft_colors: dict[tuple[int, int, int], XftColor] = {}
         self._monitors: tuple[MonitorRect, ...] = ()
         self._monitors_read_at: float | None = None
+        print(None)
 
     def monitor_layout(self) -> tuple[MonitorRect, ...]:
         """Return the desktop's heads, re-reading them at most every few seconds.
@@ -4014,17 +4020,15 @@ class OutlineHelperApp:
         another workspace/monitor session). The focused terminal keeps its
         status labels while its colored edges yield to the selector.
 
-        Args:
-            host: Frame host to place.
-            sample: Optional pre-read ``(desktop, geometry)`` from
-                :meth:`_sample_host`; read on demand when omitted.
-
-        Returns:
-            True when the frame geometry jumped (Super+T-sized retile).
+        Parameters: self - the outline helper; host - the frame to place;
+            sample - optional pre-read desktop and frame geometry.
+        Returns: True when the frame geometry jumped (Super+T-sized retile).
         """
+        print(f"self={object.__repr__(self)} host={host} sample={sample}")
         window_desktop, geom = self._sample_host(host) if sample is None else sample
         if geom is None:
             host.hide()
+            print(False)
             return False
         current_desktop = self._current_desktop_cache
         if current_desktop is None:
@@ -4032,9 +4036,11 @@ class OutlineHelperApp:
             self._current_desktop_cache = current_desktop
         if not outline_visible_on_workspace(window_desktop, current_desktop):
             host.hide()
+            print(False)
             return False
         jumped = geometry_delta_large(host.last_frame, geom)
         host.place(*geom, focused_toplevel=self._focused_toplevel_cache)
+        print(jumped)
         return jumped
 
     def _place_all(self) -> bool:
