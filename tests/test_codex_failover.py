@@ -3,6 +3,7 @@
 import ctypes as C
 import json
 import time
+from datetime import datetime, timezone
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
@@ -218,6 +219,49 @@ def test_failover_map_and_clickable_ids(state):
     fresh_rows = sessions.list_sessions(root=state)
     assert codex_failover.failover_targets_by_outline_id(fresh_rows) == {}
     assert other["kind"] == "grok"
+    print(None)
+
+
+def test_status_tick_fails_over_after_cx2_recovers_with_saved_cx1_self_target(state, monkeypatch):
+    """Run automatic priority failover when the saved target matches the blocked source.
+
+    Parameters: state - isolated tracker registry; monkeypatch - fixture for the pane retarget boundary.
+    Returns: None.
+    """
+    print(f"state={state} monkeypatch={monkeypatch}")
+    from agent_status_publisher import publish_agent_status_tick
+    from codex_account_instances import run_instance_command
+
+    assert run_instance_command(["priority", "1"]) == 0
+    row = _codex_row(state)
+    assert codex_failover.set_session_failover_target(row["id"], 1, root=state)
+    accounts = [
+        {
+            "id": account,
+            "available": True,
+            "authenticated": True,
+            "windows": [{"label": "5h", "used_percent": 100, "resets_at": deadline}],
+        }
+        for account, deadline in ((1, 2000), (2, 1000))
+    ]
+    quota = {"clis": {"codex": {"enabled": True, "instances": accounts}}}
+    retarget = MagicMock(return_value=0)
+    monkeypatch.setattr(codex_failover, "_default_retarget", retarget)
+    options = dict(
+        state_dir=state, capture_pane=lambda _: "› \n", tmux_has_session=lambda _: True,
+        apply_outlines=False, activity_state={}, rate_limit_status=quota, harness_rates=[],
+    )
+    publish_agent_status_tick(
+        {"agents": {}}, sessions.list_sessions(root=state),
+        now=datetime.fromtimestamp(999, timezone.utc), **options,
+    )
+    retarget.assert_not_called()
+    accounts[1]["windows"][0].update(used_percent=0, resets_at=19000)
+    publish_agent_status_tick(
+        {"agents": {}}, sessions.list_sessions(root=state),
+        now=datetime.fromtimestamp(1001, timezone.utc), **options,
+    )
+    retarget.assert_called_once_with(row["id"], 2)
     print(None)
 
 
