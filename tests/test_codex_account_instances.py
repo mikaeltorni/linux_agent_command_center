@@ -23,10 +23,14 @@ import pytest
 from codex_account_instances import (
     INSTANCE_ENV,
     CodexInstanceError,
+    configure_codex_priority,
     create_instance,
     format_instance_list,
     list_instances,
+    move_instance,
+    preferred_codex_instance,
     remove_instance,
+    resolve_instance,
     resolve_selected_instance,
     run_instance_command,
     run_login_console,
@@ -1410,4 +1414,172 @@ def test_priority_command_and_cx_launch(isolated_home, monkeypatch, capsys):
     assert accounts[-1] == 1
     assert tracker.cmd_launch_codex(tracker.parse_args(["cx", "instance", "priority", "clear"])) == 0
     assert capsys.readouterr().out.splitlines()[-1] == "0"
+    print(None)
+
+
+def test_remove_clears_session_bindings_and_login_files(isolated_home):
+    """Removing an instance also clears its session bindings and login files."""
+    from tracker_sessions import locked_registry
+
+    created = create_instance(open_login=False, spawn_terminal=lambda *_a, **_k: 0)
+    home = Path(created["home"])
+    entry = record_session(
+        kind="codex",
+        project_path="/repo",
+        project_name="repo",
+        summary="bound",
+        tmux_name="acc-codex-rm",
+        launch_env={"CODEX_HOME": str(home), INSTANCE_ENV: "2"},
+    )
+    other = record_session(
+        kind="codex",
+        project_path="/repo",
+        project_name="repo",
+        summary="unbound",
+        tmux_name="acc-codex-keep",
+        launch_env={"CODEX_HOME": str(isolated_home / ".codex"), INSTANCE_ENV: "1"},
+    )
+    with locked_registry() as data:
+        row = data["sessions"][entry["id"]]
+        row["codex_failover_target"] = "2"
+        row["cli_failover_target"] = "CX2"
+    login_dir = Path(os.environ["CODEX_AGENT_TRACKER_STATE_DIR"]) / "codex-login"
+    login_dir.mkdir(parents=True, exist_ok=True)
+    lock = login_dir / "instance-2.lock"
+    marker = login_dir / "instance-2.opening"
+    lock.touch()
+    marker.touch()
+    removed = remove_instance(2)
+    assert removed["id"] == 2
+    assert not home.exists()
+    stored = get_session(entry["id"])
+    assert stored is not None
+    assert stored["launch_env"] == {}
+    assert "codex_failover_target" not in stored
+    assert "cli_failover_target" not in stored
+    untouched = get_session(other["id"])
+    assert untouched["launch_env"][INSTANCE_ENV] == "1"
+    assert untouched["launch_env"]["CODEX_HOME"] == str(isolated_home / ".codex")
+    assert not lock.exists()
+    assert not marker.exists()
+    print(None)
+
+
+def test_remove_keep_home_still_clears_bindings(isolated_home):
+    """``keep_home`` preserves the directory, but the id bindings are still cleared."""
+    created = create_instance(open_login=False, spawn_terminal=lambda *_a, **_k: 0)
+    home = Path(created["home"])
+    entry = record_session(
+        kind="codex",
+        project_path="/repo",
+        project_name="repo",
+        summary="bound",
+        tmux_name="acc-codex-kh",
+        launch_env={"CODEX_HOME": str(home), INSTANCE_ENV: "2"},
+    )
+    remove_instance(2, keep_home=True)
+    assert home.is_dir()
+    assert get_session(entry["id"])["launch_env"] == {}
+    print(None)
+
+
+def test_remove_clears_priority_of_removed_instance(isolated_home):
+    """A CX priority pointing at the removed account is reset to zero."""
+    create_instance(open_login=False, spawn_terminal=lambda *_a, **_k: 0)
+    configure_codex_priority(2)
+    assert preferred_codex_instance() == 2
+    remove_instance(2)
+    assert preferred_codex_instance() == 0
+    print(None)
+
+
+def test_move_renumbers_instance_everywhere(isolated_home):
+    """``move FROM TO`` renumbers the registry row, home, selection, priority, sessions, and login files."""
+    from tracker_sessions import locked_registry
+
+    first = create_instance(open_login=False, spawn_terminal=lambda *_a, **_k: 0)
+    create_instance(open_login=False, spawn_terminal=lambda *_a, **_k: 0)
+    third = create_instance(open_login=False, spawn_terminal=lambda *_a, **_k: 0)
+    select_instance(4)
+    configure_codex_priority(4)
+    home4 = Path(third["home"])
+    entry = record_session(
+        kind="codex",
+        project_path="/repo",
+        project_name="repo",
+        summary="bound",
+        tmux_name="acc-codex-mv",
+        launch_env={"CODEX_HOME": str(home4), INSTANCE_ENV: "4"},
+    )
+    other = record_session(
+        kind="codex",
+        project_path="/repo",
+        project_name="repo",
+        summary="unbound",
+        tmux_name="acc-codex-mv2",
+        launch_env={"CODEX_HOME": str(first["home"]), INSTANCE_ENV: "2"},
+    )
+    with locked_registry() as data:
+        row = data["sessions"][entry["id"]]
+        row["codex_failover_target"] = "4"
+        row["cli_failover_target"] = "CX4"
+    login_dir = Path(os.environ["CODEX_AGENT_TRACKER_STATE_DIR"]) / "codex-login"
+    login_dir.mkdir(parents=True, exist_ok=True)
+    lock4 = login_dir / "instance-4.lock"
+    lock4.touch()
+    remove_instance(3)
+    moved = move_instance(4, 3)
+    assert moved["id"] == 3
+    assert moved["home"] == str(isolated_home / ".codex-account-3")
+    assert [row["id"] for row in list_instances()] == [1, 2, 3]
+    assert not home4.exists()
+    assert (isolated_home / ".codex-account-3").is_dir()
+    assert selected_instance_id() == 3
+    assert preferred_codex_instance() == 3
+    stored = get_session(entry["id"])
+    assert stored["launch_env"]["CODEX_HOME"] == str(isolated_home / ".codex-account-3")
+    assert stored["launch_env"][INSTANCE_ENV] == "3"
+    assert stored["codex_failover_target"] == "3"
+    assert stored["cli_failover_target"] == "CX3"
+    untouched = get_session(other["id"])
+    assert untouched["launch_env"][INSTANCE_ENV] == "2"
+    assert untouched["launch_env"]["CODEX_HOME"] == str(first["home"])
+    assert not lock4.exists()
+    assert (login_dir / "instance-3.lock").exists()
+    assert resolve_instance(3)["home"] == moved["home"]
+    print(None)
+
+
+def test_move_rejects_primary_unknown_occupied_and_existing_home(isolated_home):
+    """Move refuses the primary id, unknown source, occupied target, and an existing destination home."""
+    create_instance(open_login=False, spawn_terminal=lambda *_a, **_k: 0)
+    create_instance(open_login=False, spawn_terminal=lambda *_a, **_k: 0)
+    with pytest.raises(CodexInstanceError, match="cannot move the primary"):
+        move_instance(1, 4)
+    with pytest.raises(CodexInstanceError, match="cannot move onto the primary"):
+        move_instance(2, 1)
+    with pytest.raises(CodexInstanceError, match="unknown Codex instance 9"):
+        move_instance(9, 4)
+    with pytest.raises(CodexInstanceError, match="already exists"):
+        move_instance(2, 3)
+    (isolated_home / ".codex-account-4").mkdir()
+    with pytest.raises(CodexInstanceError, match="destination home already exists"):
+        move_instance(2, 4)
+    assert [row["id"] for row in list_instances()] == [1, 2, 3]
+    print(None)
+
+
+def test_move_via_instance_command(isolated_home, capsys):
+    """``acc ca instance move FROM TO`` exits 0 and renumbers; bad usage exits 2."""
+    create_instance(open_login=False, spawn_terminal=lambda *_a, **_k: 0)
+    create_instance(open_login=False, spawn_terminal=lambda *_a, **_k: 0)
+    create_instance(open_login=False, spawn_terminal=lambda *_a, **_k: 0)
+    remove_instance(3)
+    rc = run_instance_command(["move", "4", "3"])
+    out = capsys.readouterr().out
+    assert rc == 0
+    assert "moved Codex instance 4 to 3" in out
+    assert [row["id"] for row in list_instances()] == [1, 2, 3]
+    assert run_instance_command(["move", "4", "2"]) == 2
+    assert run_instance_command(["move", "2"]) == 2
     print(None)
