@@ -17,6 +17,7 @@ Commands (reserved first word of ``ca``):
     acc ca instance login N
     acc ca instance list [--json]
     acc ca instance remove N [--keep-home]
+    acc ca instance move FROM TO
     acc ca instance retarget N [--session ID | --tmux NAME] [--no-reload]
 
 Launch selector:
@@ -853,6 +854,136 @@ def remove_instance(instance_id: int, *, keep_home: bool = False) -> dict[str, A
     return result
 
 
+def _rewrite_instance_session_bindings(
+    from_id: int,
+    to_id: int,
+    old_home: Path,
+    new_home: Path,
+) -> int:
+    """Point sessions bound to one instance at its renumbered identity.
+
+    Rewrites the ``CODEX_HOME`` / ``ACC_CODEX_INSTANCE`` launch-env pair and
+    the ``codex_failover_target`` / ``cli_failover_target`` fields of every
+    wrapped session that referenced the old id, home, or CX tag.
+
+    Parameters: from_id - source instance id; to_id - target instance id;
+        old_home - source account home path; new_home - target account home path.
+    Returns: the number of session rows updated.
+    """
+    print(
+        f"from_id={from_id} to_id={to_id} old_home={old_home} new_home={new_home}",
+        file=sys.stderr,
+    )
+    from tracker_sessions import locked_registry
+
+    updated = 0
+    with locked_registry(_state_dir()) as data:
+        sessions = data.get("sessions")
+        if isinstance(sessions, dict):
+            for entry in sessions.values():
+                if not isinstance(entry, dict):
+                    continue
+                env = entry.get("launch_env")
+                env = env if isinstance(env, dict) else {}
+                bound = (
+                    str(env.get(INSTANCE_ENV) or "") == str(from_id)
+                    or str(env.get("CODEX_HOME") or "") == str(old_home)
+                )
+                failover = str(entry.get("codex_failover_target") or "") == str(from_id)
+                cli_tag = str(entry.get("cli_failover_target") or "") == f"CX{from_id}"
+                if not (bound or failover or cli_tag):
+                    continue
+                if bound:
+                    env = dict(env)
+                    if str(env.get(INSTANCE_ENV) or "") == str(from_id):
+                        env[INSTANCE_ENV] = str(to_id)
+                    if str(env.get("CODEX_HOME") or "") == str(old_home):
+                        env["CODEX_HOME"] = str(new_home)
+                    entry["launch_env"] = env
+                if failover:
+                    entry["codex_failover_target"] = str(to_id)
+                if cli_tag:
+                    entry["cli_failover_target"] = f"CX{to_id}"
+                updated += 1
+    logger.info("rewrote Codex instance bindings from=%s to=%s sessions=%s", from_id, to_id, updated)
+    print(updated, file=sys.stderr)
+    return updated
+
+
+def _rename_instance_login_files(from_id: int, to_id: int) -> None:
+    """Move a renumbered instance's login lock and opening marker files.
+
+    Parameters: from_id - source instance id; to_id - target instance id.
+    Returns: None.
+    """
+    print(f"from_id={from_id} to_id={to_id}", file=sys.stderr)
+    for suffix in (".lock", ".opening"):
+        source = _login_lock_dir() / f"instance-{from_id}{suffix}"
+        if source.exists():
+            source.rename(_login_lock_dir() / f"instance-{to_id}{suffix}")
+    print(None, file=sys.stderr)
+
+
+@log_call(logger)
+def move_instance(from_id: int, to_id: int) -> dict[str, Any]:
+    """Renumber a Codex account instance onto a free id, moving its home and every reference.
+
+    Updates the registry row (id and standard home path), renames the
+    ``~/.codex-account-FROM`` directory, rewrites the persisted selection and
+    CX priority when they pointed at the old id, rebinds wrapped session rows,
+    and renames the login lock/marker files. Running panes keep their
+    environment until the session is resumed or retargeted.
+
+    Parameters: from_id - registered instance id to renumber; to_id - free target id (not 1).
+    Returns: the public registry row under its new id.
+
+    Raises:
+        CodexInstanceError: When either id is the primary, the source is
+            unknown, the target is occupied, or the destination home exists.
+    """
+    print(f"from_id={from_id} to_id={to_id}", file=sys.stderr)
+    if from_id == PRIMARY_ID:
+        raise CodexInstanceError("cannot move the primary Codex instance (id 1)")
+    if to_id == PRIMARY_ID:
+        raise CodexInstanceError("cannot move onto the primary Codex instance (id 1)")
+    if to_id < PRIMARY_ID + 1:
+        raise CodexInstanceError(f"target instance id must be >= {PRIMARY_ID + 1}, not {to_id}")
+    registry = load_registry()
+    rows = {int(row.get("id") or 0): row for row in registry["instances"]}
+    match = rows.get(from_id)
+    if match is None:
+        known = ", ".join(str(i) for i in sorted(rows))
+        raise CodexInstanceError(
+            f"unknown Codex instance {from_id} (known: {known or 'none'})"
+        )
+    if to_id in rows:
+        raise CodexInstanceError(f"instance {to_id} already exists")
+    old_home = Path(str(match.get("home") or _account_home(from_id)))
+    new_home = _account_home(to_id) if old_home == _account_home(from_id) else old_home
+    if new_home != old_home and new_home.exists():
+        raise CodexInstanceError(f"destination home already exists: {new_home}")
+    priority_path = _state_dir() / PRIORITY_NAME
+    with _exclusive_lock(priority_path.with_suffix(".lock"), blocking=True):
+        if int(registry.get("selected") or PRIMARY_ID) == from_id:
+            registry["selected"] = to_id
+            logger.info("selected Codex instance moved from=%s to=%s", from_id, to_id)
+        if preferred_codex_instance(priority_path.parent) == from_id:
+            _write_codex_priority(priority_path, to_id)
+        match["id"] = to_id
+        match["home"] = str(new_home)
+        save_registry(registry)
+        if new_home != old_home and old_home.exists():
+            new_home.parent.mkdir(parents=True, exist_ok=True)
+            old_home.rename(new_home)
+            logger.info("moved Codex instance home from=%s to=%s", old_home, new_home)
+        _rewrite_instance_session_bindings(from_id, to_id, old_home, new_home)
+        _rename_instance_login_files(from_id, to_id)
+    result = _row_public(match)
+    logger.info("moved Codex instance from=%s to=%s home=%s", from_id, to_id, new_home)
+    print(result, file=sys.stderr)
+    return result
+
+
 @log_call(logger)
 def selected_instance_id(registry: dict[str, Any] | None = None) -> int:
     """Return the persisted ChatGPT instance id later ``ca`` launches should use.
@@ -1030,13 +1161,19 @@ def _instance_parser() -> argparse.ArgumentParser:
     listing.add_argument("--json", action="store_true", help="print machine-readable JSON")
     priority = sub.add_parser("priority", help="query, set or clear the preferred CX account")
     priority.add_argument("instance_id", metavar="N|clear", nargs="?", type=_priority_operand)
-    remove = sub.add_parser("remove", help="delete extra instance N")
+    remove = sub.add_parser("remove", help="delete extra instance N completely")
     remove.add_argument("instance_id", help="numeric instance id from the list")
     remove.add_argument(
         "--keep-home",
         action="store_true",
         help="unregister without deleting the Codex home directory",
     )
+    move = sub.add_parser(
+        "move",
+        help="renumber instance FROM onto free id TO, moving its home and session references",
+    )
+    move.add_argument("from_id", metavar="FROM", type=_instance_id_operand, help="existing instance id")
+    move.add_argument("to_id", metavar="TO", type=_instance_id_operand, help="free target instance id (not 1)")
     retarget = sub.add_parser(
         "retarget",
         help="select instance N and reload one wrapped session onto that login",
@@ -1106,7 +1243,7 @@ def run_instance_command(
     )
     if not argv:
         print(
-            "usage: acc ca instance {create,login,list,priority,remove,retarget} ...",
+            "usage: acc ca instance {create,login,list,priority,remove,move,retarget} ...",
             file=sys.stderr,
         )
         print(2, file=sys.stderr)
@@ -1161,6 +1298,11 @@ def run_instance_command(
                 ) from exc
             row = remove_instance(instance_id, keep_home=args.keep_home)
             print(f"removed Codex instance {row['id']} home={row['home']}")
+            print(0, file=sys.stderr)
+            return 0
+        if args.action == "move":
+            row = move_instance(args.from_id, args.to_id)
+            print(f"moved Codex instance {args.from_id} to {row['id']} home={row['home']}")
             print(0, file=sys.stderr)
             return 0
         if args.action == "retarget":
@@ -1240,7 +1382,7 @@ def run_instance_command(
         print(2, file=sys.stderr)
         return 2
     print(
-        "usage: acc ca instance {create,login,list,priority,remove,retarget} ...",
+        "usage: acc ca instance {create,login,list,priority,remove,move,retarget} ...",
         file=sys.stderr,
     )
     print(2, file=sys.stderr)

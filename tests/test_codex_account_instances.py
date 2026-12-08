@@ -27,8 +27,10 @@ from codex_account_instances import (
     create_instance,
     format_instance_list,
     list_instances,
+    move_instance,
     preferred_codex_instance,
     remove_instance,
+    resolve_instance,
     resolve_selected_instance,
     run_instance_command,
     run_login_console,
@@ -1488,4 +1490,96 @@ def test_remove_clears_priority_of_removed_instance(isolated_home):
     assert preferred_codex_instance() == 2
     remove_instance(2)
     assert preferred_codex_instance() == 0
+    print(None)
+
+
+def test_move_renumbers_instance_everywhere(isolated_home):
+    """``move FROM TO`` renumbers the registry row, home, selection, priority, sessions, and login files."""
+    from tracker_sessions import locked_registry
+
+    first = create_instance(open_login=False, spawn_terminal=lambda *_a, **_k: 0)
+    create_instance(open_login=False, spawn_terminal=lambda *_a, **_k: 0)
+    third = create_instance(open_login=False, spawn_terminal=lambda *_a, **_k: 0)
+    select_instance(4)
+    configure_codex_priority(4)
+    home4 = Path(third["home"])
+    entry = record_session(
+        kind="codex",
+        project_path="/repo",
+        project_name="repo",
+        summary="bound",
+        tmux_name="acc-codex-mv",
+        launch_env={"CODEX_HOME": str(home4), INSTANCE_ENV: "4"},
+    )
+    other = record_session(
+        kind="codex",
+        project_path="/repo",
+        project_name="repo",
+        summary="unbound",
+        tmux_name="acc-codex-mv2",
+        launch_env={"CODEX_HOME": str(first["home"]), INSTANCE_ENV: "2"},
+    )
+    with locked_registry() as data:
+        row = data["sessions"][entry["id"]]
+        row["codex_failover_target"] = "4"
+        row["cli_failover_target"] = "CX4"
+    login_dir = Path(os.environ["CODEX_AGENT_TRACKER_STATE_DIR"]) / "codex-login"
+    login_dir.mkdir(parents=True, exist_ok=True)
+    lock4 = login_dir / "instance-4.lock"
+    lock4.touch()
+    remove_instance(3)
+    moved = move_instance(4, 3)
+    assert moved["id"] == 3
+    assert moved["home"] == str(isolated_home / ".codex-account-3")
+    assert [row["id"] for row in list_instances()] == [1, 2, 3]
+    assert not home4.exists()
+    assert (isolated_home / ".codex-account-3").is_dir()
+    assert selected_instance_id() == 3
+    assert preferred_codex_instance() == 3
+    stored = get_session(entry["id"])
+    assert stored["launch_env"]["CODEX_HOME"] == str(isolated_home / ".codex-account-3")
+    assert stored["launch_env"][INSTANCE_ENV] == "3"
+    assert stored["codex_failover_target"] == "3"
+    assert stored["cli_failover_target"] == "CX3"
+    untouched = get_session(other["id"])
+    assert untouched["launch_env"][INSTANCE_ENV] == "2"
+    assert untouched["launch_env"]["CODEX_HOME"] == str(first["home"])
+    assert not lock4.exists()
+    assert (login_dir / "instance-3.lock").exists()
+    assert resolve_instance(3)["home"] == moved["home"]
+    print(None)
+
+
+def test_move_rejects_primary_unknown_occupied_and_existing_home(isolated_home):
+    """Move refuses the primary id, unknown source, occupied target, and an existing destination home."""
+    create_instance(open_login=False, spawn_terminal=lambda *_a, **_k: 0)
+    create_instance(open_login=False, spawn_terminal=lambda *_a, **_k: 0)
+    with pytest.raises(CodexInstanceError, match="cannot move the primary"):
+        move_instance(1, 4)
+    with pytest.raises(CodexInstanceError, match="cannot move onto the primary"):
+        move_instance(2, 1)
+    with pytest.raises(CodexInstanceError, match="unknown Codex instance 9"):
+        move_instance(9, 4)
+    with pytest.raises(CodexInstanceError, match="already exists"):
+        move_instance(2, 3)
+    (isolated_home / ".codex-account-4").mkdir()
+    with pytest.raises(CodexInstanceError, match="destination home already exists"):
+        move_instance(2, 4)
+    assert [row["id"] for row in list_instances()] == [1, 2, 3]
+    print(None)
+
+
+def test_move_via_instance_command(isolated_home, capsys):
+    """``acc ca instance move FROM TO`` exits 0 and renumbers; bad usage exits 2."""
+    create_instance(open_login=False, spawn_terminal=lambda *_a, **_k: 0)
+    create_instance(open_login=False, spawn_terminal=lambda *_a, **_k: 0)
+    create_instance(open_login=False, spawn_terminal=lambda *_a, **_k: 0)
+    remove_instance(3)
+    rc = run_instance_command(["move", "4", "3"])
+    out = capsys.readouterr().out
+    assert rc == 0
+    assert "moved Codex instance 4 to 3" in out
+    assert [row["id"] for row in list_instances()] == [1, 2, 3]
+    assert run_instance_command(["move", "4", "2"]) == 2
+    assert run_instance_command(["move", "2"]) == 2
     print(None)
