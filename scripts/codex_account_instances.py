@@ -812,6 +812,72 @@ def _clear_instance_login_files(instance_id: int) -> None:
     print(None, file=sys.stderr)
 
 
+def _rewrite_state_agent_bindings(
+    instance_id: int,
+    home: Path,
+    new_id: int | None,
+    new_home: Path | None,
+) -> int:
+    """Rewrite or clear one instance's account binding in the tracker's volatile state.json agent records.
+
+    Only ``codex_home`` and ``codex_instance`` carry the account binding;
+    ``instance_number`` is the project-local window number and is left alone.
+
+    Parameters: instance_id - instance being removed or renumbered; home - its
+        home path; new_id - target id for a move, or None to clear bindings on
+        remove; new_home - target home for a move, or None on remove.
+    Returns: the number of agent records updated.
+    """
+    print(
+        f"instance_id={instance_id} home={home} new_id={new_id} new_home={new_home}",
+        file=sys.stderr,
+    )
+    state_path = _state_dir() / "state.json"
+    lock_path = _state_dir() / "state.lock"
+    if not state_path.is_file():
+        print(0, file=sys.stderr)
+        return 0
+    updated = 0
+    with lock_path.open("a+", encoding="utf-8") as lock_handle:
+        fcntl.flock(lock_handle.fileno(), fcntl.LOCK_EX)
+        try:
+            state = json.loads(state_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            state = None
+        if isinstance(state, dict):
+            for group in ("agents", "retired_end_hook_agents"):
+                records = state.get(group)
+                if not isinstance(records, dict):
+                    continue
+                for record in records.values():
+                    if not isinstance(record, dict):
+                        continue
+                    home_match = str(record.get("codex_home") or "") == str(home)
+                    id_match = str(record.get("codex_instance") or "") == str(instance_id)
+                    if not (home_match or id_match):
+                        continue
+                    if new_id is None:
+                        if home_match:
+                            record.pop("codex_home", None)
+                        if id_match:
+                            record.pop("codex_instance", None)
+                    else:
+                        if home_match and new_home is not None:
+                            record["codex_home"] = str(new_home)
+                        if id_match:
+                            record["codex_instance"] = (
+                                new_id if isinstance(record.get("codex_instance"), int) else str(new_id)
+                            )
+                    updated += 1
+            if updated:
+                tmp = state_path.with_suffix(".tmp")
+                tmp.write_text(json.dumps(state, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+                tmp.replace(state_path)
+        fcntl.flock(lock_handle.fileno(), fcntl.LOCK_UN)
+    print(updated, file=sys.stderr)
+    return updated
+
+
 @log_call(logger)
 def remove_instance(instance_id: int, *, keep_home: bool = False) -> dict[str, Any]:
     """Remove an extra Codex instance completely: registry row, home, selection, priority, session bindings, and login files.
@@ -843,6 +909,7 @@ def remove_instance(instance_id: int, *, keep_home: bool = False) -> dict[str, A
             _write_codex_priority(priority_path, 0)
         save_registry(registry)
         _clear_instance_session_bindings(instance_id, home)
+        _rewrite_state_agent_bindings(instance_id, home, None, None)
     _clear_instance_login_files(instance_id)
     if not keep_home and home.exists():
         shutil.rmtree(home)
@@ -977,6 +1044,7 @@ def move_instance(from_id: int, to_id: int) -> dict[str, Any]:
             old_home.rename(new_home)
             logger.info("moved Codex instance home from=%s to=%s", old_home, new_home)
         _rewrite_instance_session_bindings(from_id, to_id, old_home, new_home)
+        _rewrite_state_agent_bindings(from_id, old_home, to_id, new_home)
         _rename_instance_login_files(from_id, to_id)
     result = _row_public(match)
     logger.info("moved Codex instance from=%s to=%s home=%s", from_id, to_id, new_home)
