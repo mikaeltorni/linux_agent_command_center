@@ -774,3 +774,33 @@ def test_automatic_s_starts_idle_antigravity_pools_once(monkeypatch, tmp_path):
         assert tracker.main(["s", "--automatic"]) == 0
     assert calls == ["gemini-4-carbon-low", "claude-sonnet-5-5-low"]
     print(None)
+
+
+@pytest.mark.parametrize(("active", "expected"), [(True, []), (False, ["gemini-4-carbon-low"])])
+def test_antigravity_quota_checks_open_idle_session(monkeypatch, tmp_path, active, expected):
+    """Distinguish a working Antigravity terminal from a registered idle terminal.
+
+    Parameters: monkeypatch - runtime stub fixture; tmp_path - isolated project;
+        active - active-turn flag; expected - eligible native model launches.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch} tmp_path={tmp_path} active={active} expected={expected}")
+    tracker, _, _ = prepare_tracker(monkeypatch, tmp_path)
+    now = tracker.time.time()
+    status = {"clis": {"antigravity": {
+        "available": True, "enabled": True, "source": "antigravity_usage", "observed_at": now,
+        "windows": [{"label": "5h", "used_percent": 0, "resets_at": now + 18_000}],
+    }}}
+    calls = []
+    monkeypatch.setattr(tracker, "read_rate_limit_status", lambda: status)
+    monkeypatch.setattr(tracker, "live_wrapped_sessions", lambda: [
+        {"kind": "antigravity", "launch_env": {"CODEX_AGENT_FEATURE_KEY": "test"}},
+    ])
+    monkeypatch.setattr(tracker, "load_state", lambda: {"agents": {"test": {
+        "kind": "antigravity", "feature_key": "test", "active_turn": active,
+        "started_at": "2020-01-01T00:00:00+00:00",
+    }}})
+    monkeypatch.setattr(tracker, "_spawn_antigravity_probe", lambda model, directory: calls.append(model))
+    assert tracker.main(["s", "--automatic"]) == 0
+    assert calls == expected
+    print(None)

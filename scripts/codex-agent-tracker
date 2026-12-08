@@ -6469,7 +6469,11 @@ def _antigravity_has_active_work():
         for session in sessions:
             feature = (session.get("launch_env") or {}).get("CODEX_AGENT_FEATURE_KEY")
             agent = records.get(feature, {})
-            if agent.get("active_turn") or not agent.get("active_completed_at"):
+            started = parse_time(agent.get("started_at"))
+            ready = bool(agent.get("active_completed_at")) or (
+                started is not None and time.time() - started.timestamp() >= 60
+            )
+            if agent.get("active_turn") is not False or not ready:
                 result = True
                 break
     print(result, file=sys.stderr)
