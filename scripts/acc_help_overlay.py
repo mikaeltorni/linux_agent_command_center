@@ -29,18 +29,18 @@ window { background-color: transparent; }
 """
 
 
-def load_reference():
+def load_reference(topic="overview"):
     """Read the current ACC overview from the adjacent dispatcher.
 
-    Parameters: none.
+    Parameters: topic - ACC help topic to display.
     Returns: the compact help reference text.
     """
-    print("parameters=none", file=sys.stderr)
+    print(f"topic={topic}", file=sys.stderr)
     directory = Path(__file__).resolve().parent
     dispatcher = directory / "agent-command-center"
     if not dispatcher.exists():
         dispatcher = directory / "codex-agent-tracker"
-    result = subprocess.run([str(dispatcher), "help", "overview"], check=True, capture_output=True, text=True).stdout
+    result = subprocess.run([str(dispatcher), "help", topic], check=True, capture_output=True, text=True).stdout
     print(result, file=sys.stderr)
     return result
 
@@ -111,7 +111,7 @@ def main():
     Returns: zero after the window closes.
     """
     print("parameters=none", file=sys.stderr)
-    reference = load_reference()
+    reference = load_reference("active" if sys.argv[1:] == ["--active"] else "overview")
     show_overlay(reference)
     result = 0
     print(result, file=sys.stderr)
