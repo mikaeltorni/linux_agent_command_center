@@ -2033,7 +2033,7 @@ def rate_limit_announcement_text(row: dict, deadline: float, at: datetime) -> st
     print(f"row={row} deadline={deadline} at={at}")
     kind = str(row.get("kind") or "")
     names = {"codex": "Codex", "claude": "Claude", "grok": "Grok", "openrouter": "OpenRouter",
-             "nvidia": "NVIDIA", "qwen": "Local", "opencode": "OpenCode", "cline": "Cline", "api": "API"}
+             "nvidia": "NVIDIA", "qwen": "Local", "opencode": "OpenCode", "antigravity": "Antigravity", "cline": "Cline", "api": "API"}
     instance = rate_limit_instance_key(row).rsplit(":", 1)[1]
     result = f"{names.get(kind, kind)} instance {instance} rate limited."
     remaining = max(0, deadline - at.timestamp()) if deadline else 0

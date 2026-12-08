@@ -1,0 +1,72 @@
+"""Exercise the status stream's public ACC reporting consumers."""
+
+import json
+from pathlib import Path
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+
+from acc_runtime_history import collect_runtime_spans
+from acc_token_usage import scan_token_increments
+
+
+def test_antigravity_status_usage_and_agent_time(tmp_path):
+    """Count cumulative deltas and exclude time awaiting a human review.
+
+    Parameters: tmp_path - isolated tracker state and home.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path}")
+    state = tmp_path / "tracker"
+    path = state / "antigravity" / "session.jsonl"
+    path.parent.mkdir(parents=True)
+    records = [
+        {"at": 100, "state": "working", "total": 0, "cwd": "/repo"},
+        {"at": 103, "state": "reviewing", "total": 12, "cwd": "/repo"},
+        {"at": 130, "state": "tool_use", "total": 12, "cwd": "/repo"},
+        {"at": 140, "state": "idle", "total": 32, "cwd": "/repo"},
+        {"at": 145, "state": "idle", "total": 32, "cwd": "/repo"},
+    ]
+    path.write_text("".join(json.dumps(row) + "\n" for row in records))
+    tokens = scan_token_increments(tmp_path, state_dir=state)
+    assert [(row.harness, row.project, row.tokens) for row in tokens] == [
+        ("antigravity", "/repo", 12), ("antigravity", "/repo", 20),
+    ]
+    spans = list(collect_runtime_spans(tmp_path, state))
+    assert [(kind, start, end) for kind, (_, start, end) in spans] == [
+        ("antigravity", 100, 103), ("antigravity", 130, 140),
+    ]
+    print(None)
+
+
+def test_status_bridge_emits_lifecycle_and_drops_account_fields(tmp_path, monkeypatch):
+    """Send native status updates through the status command using a fake tracker.
+
+    Parameters: tmp_path - isolated home and tracker state; monkeypatch - environment fixture.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path} monkeypatch={monkeypatch}")
+    import subprocess
+    from uuid import uuid4
+
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path / "tracker"))
+    monkeypatch.setenv("CODEX_AGENT_RUN_ID", "test-token")
+    tracker = tmp_path / ".local/bin/codex-agent-tracker"
+    tracker.parent.mkdir(parents=True)
+    tracker.write_text('#!/bin/sh\nprintf "%s\\n" "$1" >> "$HOME/events"\n')
+    tracker.chmod(0o700)
+    conversation = str(uuid4())
+    bridge = Path(__file__).resolve().parents[1] / "scripts/antigravity_status.py"
+    for state, total in (("idle", 0), ("working", 0), ("tool_use", 10), ("idle", 20), ("idle", 20)):
+        payload = {
+            "conversation_id": conversation, "agent_state": state, "cwd": "/repo",
+            "context_window": {"total_input_tokens": total, "total_output_tokens": 0},
+            "email": "private@example.test", "conversation_title": "private prompt",
+        }
+        subprocess.run([sys.executable, str(bridge)], input=json.dumps(payload), text=True, check=True)
+    assert (tmp_path / "events").read_text().splitlines() == ["turn-start", "turn-complete"]
+    samples = (tmp_path / "tracker/antigravity" / f"{conversation}.jsonl").read_text()
+    assert len(samples.splitlines()) == 4
+    assert "private" not in samples
+    print(None)

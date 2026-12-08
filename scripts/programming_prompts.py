@@ -329,6 +329,10 @@ HARNESS_SPECS: tuple[HarnessSpec, ...] = (
         "skills/" + SKILL_NAME, skill_invocation_prefix="/",
     ),
     HarnessSpec(
+        "aa", "Google Antigravity", ".gemini/config", (".gemini/config/AGENTS.md",),
+        "skills/" + SKILL_NAME, skill_invocation_prefix="/",
+    ),
+    HarnessSpec(
         "cca",
         "Claude Code",
         ".claude",
@@ -1731,8 +1735,8 @@ def save_instruction_snapshot(
             if _effective_skill_status(home, settings, {}, harness, skill):
                 source = _skill_source_path(skill, root)
                 instructions.append(builder.Instruction(key, _source_body(source), str(source.resolve())))
-    if harness.name == "va":
-        startup_key = "vibe-workflow-startup"
+    if harness.name in {"va", "aa"}:
+        startup_key = {"va": "vibe-workflow-startup", "aa": "antigravity-workflow-startup"}[harness.name]
         owned_keys.append(startup_key)
         if any(item.key in {"workflow", "v2:workflow"} for item in instructions):
             instructions.insert(0, builder.Instruction(

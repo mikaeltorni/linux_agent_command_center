@@ -68,7 +68,7 @@ from tracker_project_context import (
 logger = get_logger(__name__)
 
 SESSION_KINDS = frozenset(
-    {"codex", "claude", "cline", "qwen", "api", "grok", "openrouter", "nvidia", "opencode", "vibe"}
+    {"codex", "claude", "cline", "qwen", "api", "grok", "openrouter", "nvidia", "opencode", "vibe", "antigravity"}
 )
 # Kinds wrapped in a dedicated detached ``acc-*`` tmux session at launch time.
 # Keep this aligned with SESSION_KINDS so front-ends and native wrappers share

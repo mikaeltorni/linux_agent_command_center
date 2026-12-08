@@ -50,6 +50,7 @@ DEFAULT_RATE_HARNESSES: tuple[tuple[str, str], ...] = (
     ("openrouter", "OpenRouter"),
     ("nvidia", "NVIDIA"),
     ("opencode", "OpenCode"),
+    ("antigravity", "Antigravity"),
     ("cline", "Cline"),
     ("api", "API"),
 )
@@ -136,6 +137,7 @@ def harness_kind_for_root(name: str) -> str:
         ".grok": "grok",
         ".gemini": "gemini",
         "opencode": "opencode",
+        "antigravity": "antigravity",
         "vibe-admin": "vibe",
     }
     result = known.get(name, "")
@@ -525,6 +527,30 @@ def _cline_increments(path: Path) -> tuple[TokenIncrement, ...]:
     return increments
 
 
+def _antigravity_increments(path: Path) -> tuple[TokenIncrement, ...]:
+    """Convert cumulative conversation counters to timestamped increases.
+
+    Parameters: path - ACC's sanitized Antigravity status stream.
+    Returns: positive token increments from the available snapshots.
+    """
+    print(f"path={path}")
+    from acc_runtime_history import timed_records
+
+    increments = []
+    previous = None
+    for row in timed_records(path, (b'"total"',)):
+        total = row.get("total")
+        at = parse_timestamp(row.get("at"))
+        if type(total) is not int or total < 0 or at is None:
+            continue
+        if previous is not None and total > previous:
+            increments.append(TokenIncrement(at, total - previous, "antigravity", row.get("cwd") or "", str(path)))
+        previous = total if previous is None else max(total, previous)
+    result = tuple(increments)
+    print(result)
+    return result
+
+
 def _cached_file(
     path: Path, loader: Callable[[], tuple[TokenIncrement, ...]],
 ) -> tuple[TokenIncrement, ...]:
@@ -808,6 +834,9 @@ def collect_usage(
 
     for path in (root / ".cline/data/sessions").rglob("*.messages.json"):
         remember(path, _cached_file(path, lambda current=path: _cline_increments(current)), ".cline")
+
+    for path in (base / "antigravity").glob("*.jsonl"):
+        remember(path, _cached_file(path, lambda current=path: _antigravity_increments(current)), "antigravity")
 
     vibe_state, vibe_increments = _vibe_admin_increments(base)
     if vibe_increments:

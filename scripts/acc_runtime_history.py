@@ -592,6 +592,36 @@ def history_sources(home: Path) -> Iterator[tuple[str, Path, tuple[Path, ...]]]:
     print(None)
 
 
+def antigravity_spans(path: Path) -> list[Span]:
+    """Measure finished active intervals between native status transitions.
+
+    Parameters: path - sanitized status samples for one conversation.
+    Returns: observed active spans with user-review intervals excluded.
+    """
+    print(f"path={path}")
+    from antigravity_status import ACTIVE
+
+    spans = []
+    start = None
+    launch = None
+    for row in timed_records(path, (b'"state"',)):
+        at = timestamp(row.get("at"))
+        if at is None:
+            continue
+        if row.get("launch") != launch:
+            start = None
+            launch = row.get("launch")
+        active = row.get("state") in ACTIVE
+        if active and start is None:
+            start = at
+        elif not active and start is not None:
+            if at > start:
+                spans.append((f"antigravity:{path.stem}", start, at))
+            start = None
+    print(spans)
+    return spans
+
+
 def collect_runtime_spans(home: Path | None, state_dir: Path) -> Iterator[tuple[str, Span]]:
     """Scan changed sources and retain normalized native intervals across restarts.
 
@@ -601,6 +631,7 @@ def collect_runtime_spans(home: Path | None, state_dir: Path) -> Iterator[tuple[
     print(f"home={home} state_dir={state_dir}")
     root = resolve_usage_home(home)
     sources = list(history_sources(root))
+    sources.extend(("antigravity", path, ()) for path in (state_dir / "antigravity").glob("*.jsonl"))
     cache = state_dir / _CACHE_FILENAME
     if sources or cache.is_file():
         state_dir.mkdir(parents=True, exist_ok=True)
@@ -625,6 +656,8 @@ def collect_runtime_spans(home: Path | None, state_dir: Path) -> Iterator[tuple[
                         spans = grok_spans(path)
                     elif kind == "vibe":
                         spans = vibe_spans(path, sidecars)
+                    elif kind == "antigravity":
+                        spans = antigravity_spans(path)
                     elif kind == "opencode":
                         spans = opencode_spans(path)
                     else:
