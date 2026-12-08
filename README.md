@@ -399,9 +399,9 @@ acc status
 
 `aa` and `ag` accept an optional initial prompt. `aa neonh` and `ag -h`
 select Gemini 4 Neon High. Use `--help` for launcher help.
-Neon and Hydrogen accept `l`, `m`, `h`, and `xh` suffixes. Carbon,
-`opus55`, and `sonnet55` accept `l`, `m`, and `h`. Orchestrator presets
-are `-orchestrator`, `-orchestrator-neon`, and `-orchestrator-argon`.
+`neon` and `hydo` accept `l`, `m`, `h`, and `xh` suffixes.
+`carb`, `opus`, and `sonnet` accept `l`, `m`, and `h`. Orchestrator
+presets are `orchn` (Neon), `orcha` (Argon), and `-orchestrator` (Carbon).
 Explicit `--model MODEL` and `--effort LEVEL` also work.
 Press Alt+F1 in Kitty for active harness flags and the reasoning guide, or run
 `acc help active` in a terminal. Ctrl+F1 opens the general command reference.
@@ -1038,10 +1038,13 @@ Use `--` if a literal prompt must start with an option-looking word.
   interval and the Codex request. Rounded pane readings still require about
   three minutes of observations. Stale or unverified data is
   deferred, and attempts are limited to once per account per ten minutes.
-  `acc s --automatic` performs one check using existing Codex status. The
-  tracker's repeated checks also resolve ambiguous sliding timers. Both
-  automatic paths use only Codex accounts and leave other providers' polling
-  alone.
+  `acc s --automatic` performs one check using the existing status snapshot.
+  The background worker also checks Antigravity's two quota pools. It runs
+  Carbon Low (`carbl`) for Gemini quota and Sonnet 5.5 Low (`sonnetl`) for
+  Claude/GPT quota when a verified window needs starting. These short headless
+  requests run without opening ACC terminals. Attempts are limited to one per
+  pool per ten minutes and deferred while a tracked Antigravity launch has
+  active or unverified work.
 
   Each probe uses low reasoning, a short prompt and private Codex home with a
   minimal instruction, no project or global `AGENTS.md`, and no skill catalog.
