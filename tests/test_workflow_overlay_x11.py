@@ -416,3 +416,103 @@ def test_restored_codex_badge_uses_persisted_target_background(workflow_display)
         assert badge_background(display, banner.win) == display.pixel_for(background), prefix
         banner.destroy()
     print(None)
+
+
+def wait_for_console_overlays(window, visible):
+    """Wait for a console's X11 outline and labels to map or unmap.
+
+    Parameters: window - the terminal's X11 ID; visible - whether overlays should be mapped.
+    Returns: the IDs of mapped overlays when the expected state is reached.
+    """
+    print(f"window={window} visible={visible}")
+    deadline = time.monotonic() + 3
+    mapped = []
+    while time.monotonic() < deadline:
+        children = subprocess.check_output(
+            ["xwininfo", "-id", str(window), "-children"], text=True, timeout=1,
+        )
+        overlays = re.findall(r'(?m)^\s+(0x[\da-f]+) "phrase-outline-[^"]+":', children)
+        mapped = [
+            xid for xid in overlays
+            if "Map State: IsViewable" in subprocess.check_output(
+                ["xwininfo", "-id", xid], text=True, timeout=1,
+            )
+        ]
+        if (visible and len(mapped) >= 6) or (not visible and not mapped):
+            print(mapped)
+            return mapped
+        time.sleep(0.02)
+    raise AssertionError(f"Console {window}: expected visible={visible}, mapped overlays={mapped}")
+
+
+def test_console_overlays_follow_each_windows_hidden_state(workflow_display, tmp_path, monkeypatch):
+    """Keep overlays off a minimized console and resume them on the same window.
+
+    Parameters: workflow_display - isolated X11 server; tmp_path - isolated tracker state;
+        monkeypatch - environment fixture.
+    Returns: None.
+    """
+    print(f"workflow_display={workflow_display} tmp_path={tmp_path} monkeypatch={monkeypatch}")
+    monkeypatch.setenv("AGENT_COMMAND_CENTER_STATE_DIR", str(tmp_path))
+    display = workflow_display
+    first = display.create_strip((0, 0, 0), 1)
+    second = display.create_strip((0, 0, 0), 1)
+    for window, x in ((first, 0), (second, 650)):
+        display.place(window, x, 0, 640, 480, (0, 0, 0), 1)
+    subprocess.run(
+        ["xprop", "-id", str(first), "-f", "_NET_WM_STATE", "32a",
+         "-set", "_NET_WM_STATE", "_NET_WM_STATE_HIDDEN"],
+        check=True, timeout=1,
+    )
+    plan = tmp_path / "workflow.md"
+    plan.write_text(
+        "## Tasks\n"
+        "| Order | Task | Status | Details |\n"
+        "| --- | --- | --- | --- |\n"
+        "| 4 | Write code | in_progress | Check X11 visibility. |\n",
+        encoding="utf-8",
+    )
+    with subprocess.Popen(
+        [sys.executable, helper.__file__], stdin=subprocess.PIPE, text=True,
+        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+    ) as app:
+        try:
+            app.stdin.write(
+                f"UPSERT first {first} 20 120 90 1 4\n"
+                f"{build_frame_workflow_line('first', str(plan))}\n"
+                f"UPSERT second {second} 120 90 20 1 4\n"
+                f"{build_frame_workflow_line('second', str(plan))}\n"
+            )
+            app.stdin.flush()
+            wait_for_console_overlays(second, visible=True)
+            wait_for_console_overlays(first, visible=False)
+
+            subprocess.run(
+                ["xprop", "-id", str(second), "-f", "_NET_WM_STATE", "32a",
+                 "-set", "_NET_WM_STATE", "_NET_WM_STATE_HIDDEN"],
+                check=True, timeout=1,
+            )
+            app.stdin.write(f"UPSERT second {second} 200 30 100 1 4\n")
+            app.stdin.flush()
+            wait_for_console_overlays(second, visible=False)
+
+            subprocess.run(
+                ["xprop", "-id", str(first), "-remove", "_NET_WM_STATE"],
+                check=True, timeout=1,
+            )
+            wait_for_console_overlays(first, visible=True)
+            wait_for_console_overlays(second, visible=False)
+            subprocess.run(
+                ["xprop", "-id", str(second), "-remove", "_NET_WM_STATE"],
+                check=True, timeout=1,
+            )
+            wait_for_console_overlays(second, visible=True)
+        finally:
+            try:
+                app.communicate("QUIT\n", timeout=5)
+            except subprocess.TimeoutExpired:
+                app.kill()
+                app.communicate()
+                raise
+    assert app.returncode == 0
+    print(None)
