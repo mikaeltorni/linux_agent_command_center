@@ -70,3 +70,33 @@ def test_status_bridge_emits_lifecycle_and_drops_account_fields(tmp_path, monkey
     assert len(samples.splitlines()) == 4
     assert "private" not in samples
     print(None)
+
+
+def test_native_hooks_track_turn_when_status_is_initializing(tmp_path, monkeypatch):
+    """Use native lifecycle events when the TUI reports a stale startup state.
+
+    Parameters: tmp_path - isolated tracker state; monkeypatch - environment fixture.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path} monkeypatch={monkeypatch}")
+    import subprocess
+    from uuid import uuid4
+
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path / "tracker"))
+    monkeypatch.setenv("ACC_ANTIGRAVITY_RUN_ID", "test-token")
+    tracker = tmp_path / ".local/bin/codex-agent-tracker"
+    tracker.parent.mkdir(parents=True)
+    tracker.write_text('#!/bin/sh\nprintf "%s\\n" "$1" >> "$HOME/events"\n')
+    tracker.chmod(0o700)
+    bridge = Path(__file__).resolve().parents[1] / "scripts/antigravity_status.py"
+    conversation = str(uuid4())
+    for event in ("PreInvocation", "PreInvocation", "Stop"):
+        payload = {"conversationId": conversation, "cwd": "/repo"}
+        payload.update(hookEventName=event, fullyIdle=True)
+        result = subprocess.run([sys.executable, str(bridge), "--hook"], input=json.dumps(payload),
+                                text=True, capture_output=True, check=True)
+        assert json.loads(result.stdout) == {}
+    assert (tmp_path / "events").read_text().splitlines() == ["turn-start", "turn-complete"]
+    assert list(collect_runtime_spans(tmp_path, tmp_path / "tracker"))
+    print(None)

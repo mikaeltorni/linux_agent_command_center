@@ -323,8 +323,19 @@ def session_exec_argv(
     env: dict[str, str],
     command: list[str],
 ) -> list[str]:
-    """Build argv for ``session-exec`` inside a persistent tmux pane."""
-    return [
+    """Build argv for ``session-exec`` inside a persistent tmux pane.
+
+    Parameters: tracker_executable - dispatcher; kind - runtime; project_path - working directory;
+        env - persisted launch environment; command - native argv.
+    Returns: dispatcher argv including the Antigravity tracker root before Python startup.
+    """
+    print(f"tracker_executable={tracker_executable} kind={kind} project_path={project_path} "
+          f"environment_keys={tuple(env)} command_length={len(command)}", file=sys.stderr)
+    prefix = []
+    if kind == "antigravity" and env.get("CODEX_AGENT_TRACKER_STATE_DIR"):
+        prefix = ["env", f"CODEX_AGENT_TRACKER_STATE_DIR={env['CODEX_AGENT_TRACKER_STATE_DIR']}"]
+    result = [
+        *prefix,
         tracker_executable,
         "session-exec",
         "--kind",
@@ -335,6 +346,8 @@ def session_exec_argv(
         json.dumps(env, sort_keys=True),
         *command,
     ]
+    print(f"argument_count={len(result)}", file=sys.stderr)
+    return result
 
 
 def build_persistent_shell_command(inner_argv: list[str]) -> str:
@@ -4856,6 +4869,8 @@ def wrap_launch_in_tmux(
         session_id = uuid.uuid4().hex
         tmux_name = build_tmux_session_name(kind, session_id)
     env = dict(env)
+    if kind == "antigravity":
+        env["CODEX_AGENT_TRACKER_STATE_DIR"] = str(root or state_dir())
     if kind == "vibe":
         env["ACC_VIBE_SESSION_ID"] = session_id
     elif kind == "opencode":
