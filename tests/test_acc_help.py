@@ -82,9 +82,9 @@ def test_rate_limit_help_explains_automatic_rollover():
     for topic in (None, "s"):
         reference = _reference(topic)
         assert "acc s --automatic" in reference
-        assert "expired or idle windows using existing Codex status" in reference
+        assert "expired or idle Codex and Antigravity windows" in reference
         assert "skip accounts with active or unverified work" in reference
-        assert "published Codex status every two seconds" in reference
+        assert "published Codex and Antigravity status every two seconds" in reference
     print(None)
 
 

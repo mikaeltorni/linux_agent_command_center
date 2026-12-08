@@ -746,3 +746,31 @@ def test_worker_recovers_native_completion_without_tracker_receipt(monkeypatch, 
     assert probes == ([(1, str(tracker.STATE_DIR / "auto-rate-limit-work"))] if evidence == "complete" else [])
     assert not polls
     print(None)
+
+
+def test_automatic_s_starts_idle_antigravity_pools_once(monkeypatch, tmp_path):
+    """Start both idle pools once through the public automatic command.
+
+    Parameters: monkeypatch - isolated runtime fixture; tmp_path - temporary project.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch} tmp_path={tmp_path}")
+    tracker, _, _ = prepare_tracker(monkeypatch, tmp_path)
+    now = tracker.time.time()
+    windows = [
+        {"label": "5h", "used_percent": 0, "resets_at": now - 1},
+        {"label": "Claude/GPT 5h", "used_percent": 0, "resets_at": None},
+    ]
+    status = {"clis": {"antigravity": {
+        "available": True, "enabled": True, "source": "antigravity_usage",
+        "observed_at": now, "windows": windows,
+    }}}
+    calls = []
+    monkeypatch.setattr(tracker, "read_rate_limit_status", lambda: status)
+    monkeypatch.setattr(tracker, "live_wrapped_sessions", lambda **kwargs: [], raising=False)
+    monkeypatch.setattr(tracker, "_spawn_antigravity_probe",
+                        lambda model, directory: calls.append(model), raising=False)
+    for _ in range(2):
+        assert tracker.main(["s", "--automatic"]) == 0
+    assert calls == ["gemini-4-carbon-low", "claude-sonnet-5-5-low"]
+    print(None)
