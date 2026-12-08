@@ -982,8 +982,10 @@ Use `--` if a literal prompt must start with an option-looking word.
   every two seconds. If a 5h or weekly window expires, the worker starts the next
   timer once it verifies the rollover and the account has no active or
   unverified work. Tracked Codex terminals can stay open after their turns
-  finish. A session that is starting or whose state is unknown still blocks
-  the probe. The status poller's consoles and metadata readers, and Cursor's
+  finish. If ACC missed the completion, the worker can verify it in the Codex
+  conversation log the pane is writing. The finished turn must belong to the
+  current launch. A session that is starting or whose state is unknown still
+  blocks the probe. The status poller's consoles and metadata readers, and Cursor's
   OpenAI extension bridge when it has no open conversation, also allow the
   probe. A fresh account reading can still show usage from the expired window.
   The status poller reads Codex metadata at a known reset and requests one
