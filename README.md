@@ -381,6 +381,31 @@ ACC is developed for Ubuntu 24.04 LTS with GNOME. The tracker uses tmux and the
 desktop menus use the distribution's Python and GTK bindings. Window placement
 and focus features depend on the GNOME session and the linked desktop helpers.
 
+### Google Antigravity
+
+Install the `antigravity_cli` component from
+[Linux CLI Setup](https://github.com/mikaeltorni/linux_codex_claude_code_setup),
+then run `bash install.sh --select agent_tracker` in this checkout. On first
+launch, follow Antigravity's Google sign-in and workspace trust prompts.
+
+```bash
+aa
+ag "Review the current changes"
+aa --model MODEL --effort low "Review the current changes"
+acc pp enable --aa --v2 --skill workflow
+acc pp status --aa --skill v2:workflow --check
+acc status
+```
+
+`aa` and `ag` accept an optional initial prompt. `--effort` accepts
+`low`, `medium`, `high`, `xhigh`, and `max`. Run
+`acc pp enable --aa --v2 --skill NAME` for additional Programming Prompts skills.
+ACC installs a named lifecycle hook group on first tracked launch and supplies
+the status-line command with a launch-local settings override. Antigravity's
+cumulative input and output token counters feed ACC usage totals. Agent time uses
+native invocation and stop events and excludes permission-review waits when
+Antigravity reports them. This telemetry applies to tracked interactive runs.
+
 ### Via Mt_stack
 
 From a Mt_stack checkout with ACC support in the workstation profile, preview
