@@ -1,5 +1,9 @@
 # Agent Command Center — Linux coding-agent workspace
 
+[![Last commit](https://img.shields.io/github/last-commit/mikaeltorni/linux_agent_command_center)](https://github.com/mikaeltorni/linux_agent_command_center/commits/master)
+[![Commit activity](https://img.shields.io/github/commit-activity/m/mikaeltorni/linux_agent_command_center)](https://github.com/mikaeltorni/linux_agent_command_center/graphs/commit-activity)
+[![Issues](https://img.shields.io/github/issues/mikaeltorni/linux_agent_command_center)](https://github.com/mikaeltorni/linux_agent_command_center/issues)
+
 This repository is part of [Mt_stack](https://github.com/mikaeltorni/mt_stack), a collection of independent Linux setup projects.
 
 Agent Command Center is a Linux coding-agent workspace for launching, tracking, and resuming tmux sessions across projects and providers.
@@ -7,12 +11,6 @@ Agent Command Center is a Linux coding-agent workspace for launching, tracking, 
 The Mt_stack workstation profile prepares [Linux CLI Setup](https://github.com/mikaeltorni/linux_codex_claude_code_setup)
 and installs tmux if the tracker needs it. Speech is available through the
 optional [TTS Announcements](https://github.com/mikaeltorni/linux_codex_claude_code_tts_announcements) integration.
-
-[![Last commit: 2026-12-05](docs/badges/last-commit.svg)](https://github.com/mikaeltorni/linux_agent_command_center/commits/master)
-[![Commits in 30 days: 1011](docs/badges/commit-activity.svg)](https://github.com/mikaeltorni/linux_agent_command_center/graphs/commit-activity)
-[![Open issues: 0](docs/badges/issues.svg)](https://github.com/mikaeltorni/linux_agent_command_center/issues)
-
-GitHub default-branch activity measured on 2026-12-05.
 
 [Installation](#installation) · [Session commands](#usage) · [Configuration](#configuration) · [FAQ](#frequently-asked-questions) · [License and disclaimer](#disclaimer)
 
@@ -55,9 +53,7 @@ standalone ACC checkout clones that public owner on first model
 configuration/install when no sibling checkout exists. This component controls
 the LM Studio model; the separate Qwen Codex CLI harness remains available.
 
-> Part of [installation_scripts](https://github.com/mikaeltorni/installation_scripts) — the master installer that orchestrates a productivity-focused Ubuntu 24.04 desktop setup (workspaces, hotkeys, window tiling, programming tools, and more). Tested on Ubuntu 24.04.4 LTS.
-
-Agent Command Center is the standalone runtime for project-aware Codex, Local/Qwen, Claude, and Cline agent sessions. It owns the tracker, tmux monitor, Local queue, per-harness programming-prompt lifecycle, and wrapper generators. User prompts stay first, normally as `/goal <user prompt>`, and an explicit instruction to read and apply every selected skill precedes the provider-native references by default; `-ns` skips ACC-selected skill prompt injection for one launch. Native programming-prompt files are opt-in through `acc pp`. Spoken announcements are delegated to the standalone [`agent-tts`](https://github.com/mikaeltorni/linux_codex_claude_code_tts_announcements) speech engine — the tracker decides *when* and *what* to announce (delegating finish-label summarization to the standalone [`kitty-terminal-description`](https://github.com/mikaeltorni/linux_kitty_terminal_description) CLI, which now owns OpenRouter summarization outright), and the engine performs all synthesis, playback, and the speed/volume/voice/silent tunables. The `installation_scripts` repo can still install and start it, but the implementation lives here.
+Agent Command Center is the standalone runtime for project-aware Codex, Local/Qwen, Claude, and Cline agent sessions. It owns the tracker, tmux monitor, Local queue, per-harness programming-prompt lifecycle, and wrapper generators. User prompts stay first, normally as `/goal <user prompt>`, and an explicit instruction to read and apply every selected skill precedes the provider-native references by default; `-ns` skips ACC-selected skill prompt injection for one launch. Native programming-prompt files are opt-in through `acc pp`. Spoken announcements are delegated to the standalone [`agent-tts`](https://github.com/mikaeltorni/linux_codex_claude_code_tts_announcements) speech engine — the tracker decides *when* and *what* to announce (delegating finish-label summarization to the standalone [`kitty-terminal-description`](https://github.com/mikaeltorni/linux_kitty_terminal_description) CLI, which now owns OpenRouter summarization outright), and the engine performs all synthesis, playback, and the speed/volume/voice/silent tunables. The MT Stack workstation profile can install ACC and the optional speech integration.
 
 Native provider `--help`/`--version` probes are deliberately outside that
 lifecycle. ACC executes them without allocating a tracked session or emitting
@@ -338,8 +334,7 @@ below only enhance it and never block installation when absent.
   selector reads GNOME focus directly and never enters Linux Keyboard Workflows's note
   display or ACC's agent-status payload.
 
-See the full cross-repository map in
-[installation_scripts/DEPENDENCIES.md](https://github.com/mikaeltorni/installation_scripts/blob/master/DEPENDENCIES.md).
+See the [MT Stack linked projects](https://github.com/mikaeltorni/mt_stack#linked-public-projects) for the other workstation components.
 
 ## Technology Stack
 
@@ -390,12 +385,11 @@ From a Mt_stack checkout with ACC support in the workstation profile, preview
 the selection and then apply it as the desktop user:
 
 ```bash
-bash install.sh --workstation --fetch --select agent_command_center --dry-run
-bash install.sh --workstation --fetch --select agent_command_center
+bash install.sh --workstation --fetch --select linux_agent_command_center --dry-run
+bash install.sh --workstation --fetch --select linux_agent_command_center
 ```
 
-GitHub Git read access is required while ACC is private. With the project
-checkouts already in place, use `--offline` instead of `--fetch`. Use the same
+With the public project checkouts already in place, use `--offline` instead of `--fetch`. Use the same
 `--projects-dir` value for both commands if you keep the checkouts in a custom
 directory. Workstation profiles with dependency staging prepare Linux CLI
 Setup, the window selection indicator, and Programming Prompts. With an
@@ -405,21 +399,10 @@ with Node.js dependency routing supplies Node.js 22 and npm through Linux
 Installations Setup before it runs ACC. With an earlier profile, prepare
 the runtime as described below.
 
-### Via `installation_scripts`
-
-This is the full desktop setup path. The installer clones this repository to `~/projects/linux_agent_command_center`, sources `lib/codex_agent_tracker.sh` from that clone, and creates the command-center user service and shell helpers.
-
-```bash
-git clone https://github.com/mikaeltorni/installation_scripts.git ~/projects/installation_scripts
-cd ~/projects/installation_scripts
-sudo bash install.sh
-```
-
 ### Standalone Install
 
 ACC launches, tracks, resumes, and transfers sessions independently of Phrase
 Automation. Notes integration is available when Linux Keyboard Workflows is installed.
-Git read access is required to clone the private ACC repository.
 The default CLI setup requires Node.js 22 and npm for Cline. Check the active
 runtime with `node --version` and `npm --version`. If needed, use the
 `nodejs` component in your [Linux Installations Setup checkout](https://github.com/mikaeltorni/linux_installations_setup)
@@ -2096,7 +2079,7 @@ persist a per-user override.
 `scripts/agent_command_center_activation.py` owns prompt instruction lookup.
 Agent launches do not modify project `AGENTS.md` files or plugin caches.
 
-`lib/codex_agent_tracker.sh` is the shared installation boundary. Both the standalone installer and `installation_scripts` call `configure_codex_agent_tracker()` from this file, which keeps service generation and shell-helper creation single-sourced.
+`lib/codex_agent_tracker.sh` is the shared installation boundary. The standalone installer calls `configure_codex_agent_tracker()` from this file, which keeps service generation and shell-helper creation single-sourced.
 
 Kitty prompt-title generation lives in the sibling [`linux_kitty_terminal_description`](https://github.com/mikaeltorni/linux_kitty_terminal_description) repository. ACC installs and uses it when available, copies `OPENROUTER_API_KEY` from this repository's `.env` to `~/.config/linux-kitty-terminal-description/openrouter.env`, and uses the neutral title `Task` if the command is absent or summarization fails. The title monitor promotes a session-scoped summary while preserving a manually chosen title. The original prompt remains available for copying. Successful initialization titles are cached for the runtime session and reused by finish TTS; session scoping prevents concurrent agents in the same project from crossing their announcements.
 
@@ -2874,21 +2857,15 @@ also require their corresponding setup components.
 
 ## Contributing
 
-Keep runtime behavior in this repository and installer orchestration in `installation_scripts`. Add tests before moving tracker behavior into a new module, and update this README when setup, commands, or module boundaries change.
+Keep runtime behavior in this repository and cross-repository installer orchestration in MT Stack. Add tests before moving tracker behavior into a new module, and update this README when setup, commands, or module boundaries change.
 
-## Setup-chain membership
+## MT Stack membership
 
-This repository is cloned and run by the master installer
-(`installation_scripts/install.sh`). Membership and order live in
-`installation_scripts/scripts/repository_manifest.sh`; the dependency map is
-[`installation_scripts/DEPENDENCIES.md`](https://github.com/mikaeltorni/installation_scripts/blob/master/DEPENDENCIES.md).
+[MT Stack](https://github.com/mikaeltorni/mt_stack) lists this repository in its [public installer manifest](https://github.com/mikaeltorni/mt_stack/blob/master/repositories.json). You can select it from the hub or run its component installer from this checkout.
 
 ## Component selection
 
-This repository's `install.sh` participates in the shared installer
-component menu (see the [`installation_scripts`](https://github.com/mikaeltorni/installation_scripts)
-master installer). Run standalone, it offers an interactive submenu on a
-terminal; the master installer drives it non-interactively.
+Run this repository's `install.sh` directly for an interactive component menu. MT Stack also passes component selections to the same installer.
 
 ```bash
 bash install.sh                 # interactive component selection (TTY), else defaults
