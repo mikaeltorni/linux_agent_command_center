@@ -1583,3 +1583,60 @@ def test_move_via_instance_command(isolated_home, capsys):
     assert run_instance_command(["move", "4", "2"]) == 2
     assert run_instance_command(["move", "2"]) == 2
     print(None)
+
+
+def _seed_state_agents(state_dir: Path, account_id: int, home: str) -> Path:
+    """Write a volatile state.json with agent records bound to one account.
+
+    Parameters: state_dir - tracker state root; account_id - account id to bind;
+        home - account home path to bind.
+    Returns: the state.json path.
+    """
+    print(f"state_dir={state_dir} account_id={account_id} home={home}")
+    state_path = state_dir / "state.json"
+    state_path.parent.mkdir(parents=True, exist_ok=True)
+    state_path.write_text(json.dumps({"agents": {
+        "codex-a": {"kind": "codex", "codex_home": home, "codex_instance": account_id, "instance_number": 1},
+        "codex-b": {"kind": "codex", "codex_home": home, "codex_instance": str(account_id), "instance_number": 2},
+        "vibe-w": {"kind": "vibe", "instance_number": 4},
+    }}))
+    print(state_path)
+    return state_path
+
+
+def test_remove_clears_state_agent_bindings(isolated_home):
+    """Remove also clears codex_home/codex_instance in state.json agent records, keeping window numbers."""
+    created = create_instance(open_login=False, spawn_terminal=lambda *_a, **_k: 0)
+    state_path = _seed_state_agents(
+        Path(os.environ["CODEX_AGENT_TRACKER_STATE_DIR"]), 2, str(created["home"])
+    )
+    remove_instance(2)
+    state = json.loads(state_path.read_text(encoding="utf-8"))
+    agents = state["agents"]
+    assert "codex_home" not in agents["codex-a"]
+    assert "codex_instance" not in agents["codex-a"]
+    assert agents["codex-a"]["instance_number"] == 1
+    assert "codex_home" not in agents["codex-b"]
+    assert "codex_instance" not in agents["codex-b"]
+    assert agents["vibe-w"]["instance_number"] == 4
+    print(None)
+
+
+def test_move_rewrites_state_agent_bindings(isolated_home):
+    """Move rewrites state.json agent bindings, preserving value types and window numbers."""
+    create_instance(open_login=False, spawn_terminal=lambda *_a, **_k: 0)
+    create_instance(open_login=False, spawn_terminal=lambda *_a, **_k: 0)
+    third = create_instance(open_login=False, spawn_terminal=lambda *_a, **_k: 0)
+    state_path = _seed_state_agents(
+        Path(os.environ["CODEX_AGENT_TRACKER_STATE_DIR"]), 4, str(third["home"])
+    )
+    remove_instance(3)
+    move_instance(4, 3)
+    state = json.loads(state_path.read_text(encoding="utf-8"))
+    agents = state["agents"]
+    assert agents["codex-a"]["codex_home"] == str(isolated_home / ".codex-account-3")
+    assert agents["codex-a"]["codex_instance"] == 3
+    assert agents["codex-a"]["instance_number"] == 1
+    assert agents["codex-b"]["codex_instance"] == "3"
+    assert agents["vibe-w"]["instance_number"] == 4
+    print(None)
