@@ -32,9 +32,11 @@ flowchart LR
 
 ## Inspect the coding-agent installer
 
-From the checkout, list the available components before applying a selection:
+Clone Agent Command Center and list its installer components:
 
 ```bash
+git clone https://github.com/mikaeltorni/linux_agent_command_center.git
+cd linux_agent_command_center
 bash install.sh --list-components
 ```
 
