@@ -996,8 +996,8 @@ def draw_daily_activity(canvas, activity, top, width, scale):
             while font_size > 1 and measure_card_text(canvas, label, font_size, True) > cell_width - 3 * scale:
                 font_size -= 1
         canvas.create_text(x + cell_width / 2, header_y, text=label, fill="#91b2bf", font=("Sans", font_size, "bold"))
-        # Day.month only (no year) in the empty band between the header and the SUN row.
-        date_label = f"{week_monday.day}.{week_monday.month}"
+        # Day.month only (no year) of the column's Sunday in the empty band between header and SUN row.
+        date_label = f"{start.day}.{start.month}"
         canvas.create_text(x + cell_width / 2, header_y + 12 * scale, anchor="center", text=date_label,
                            fill="#5f7f93", font=("Sans", max(1, int(7 * scale)), "bold"), tags="activity-week-date")
     token_peak = max(weekly_tokens) or 1
