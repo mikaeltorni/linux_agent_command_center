@@ -502,3 +502,26 @@ def test_shutdown_help_documents_discord_override() -> None:
         assert "-dc" in _reference(topic), topic
         assert "Discord" in _reference(topic), topic
     print(None)
+
+
+def test_active_help_lists_accounts_models_and_effort_guide(monkeypatch, capsys):
+    """Render the active help through the dispatcher with isolated availability.
+
+    Parameters: monkeypatch - availability patch fixture; capsys - captured CLI output.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch} capsys={capsys}")
+    import acc_help as installed_help
+
+    monkeypatch.setattr(installed_help, "read_current_harness_status", lambda: {"clis": {}})
+    monkeypatch.setattr(installed_help, "available_cli_instances",
+                        lambda snapshot: {f"CX{n}": ("codex", n) for n in (1, 2, 3)})
+    monkeypatch.setattr(installed_help, "live_wrapped_sessions",
+                        lambda: [{"kind": "vibe"}, {"kind": "antigravity"}])
+    assert tracker.main(["help", "active"]) == 0
+    output = capsys.readouterr().out
+    for expected in ("ca1/cx1", "ca2/cx2", "ca3/cx3", "-53f", "-neon", "-hydrogen"):
+        assert expected in output
+    assert "Grok —" not in output
+    assert output.index("REASONING EFFORT") > output.index("-neon")
+    print(None)

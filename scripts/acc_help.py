@@ -35,20 +35,28 @@ import sys
 from dataclasses import dataclass, field
 
 try:
-    from active_harnesses import available_harnesses
+    from active_harnesses import available_harnesses, read_current_harness_status
+    from tracker_sessions import live_wrapped_sessions
+    from rate_limit_timer import available_cli_instances
     from acc_logging_utils import get_logger
     from agent_model_catalog import (
         CODEX_COMPAT_CATALOG,
+        VIBE_MODELS,
+        supported_efforts,
         MODEL_CATALOGS,
         MODEL_FLAG_COMMAND_KINDS,
         effort_specs,
         model_specs,
     )
 except ModuleNotFoundError:  # Imported as part of the ``scripts`` package.
-    from scripts.active_harnesses import available_harnesses
+    from scripts.active_harnesses import available_harnesses, read_current_harness_status
+    from scripts.tracker_sessions import live_wrapped_sessions
+    from scripts.rate_limit_timer import available_cli_instances
     from scripts.acc_logging_utils import get_logger
     from scripts.agent_model_catalog import (
         CODEX_COMPAT_CATALOG,
+        VIBE_MODELS,
+        supported_efforts,
         MODEL_CATALOGS,
         MODEL_FLAG_COMMAND_KINDS,
         model_specs,
@@ -884,6 +892,47 @@ def _render_compact_reference(subparsers: dict, agent_types: dict) -> list[str]:
     return lines
 
 
+def _render_active_models() -> list[str]:
+    """Show model flags for authenticated providers and live ACC sessions.
+
+    Parameters: none.
+    Returns: reference lines ending with the reasoning selector guide.
+    """
+    print("parameters=none", file=sys.stderr)
+    snapshot = read_current_harness_status()
+    providers = snapshot["clis"] if snapshot else {}
+    accounts = available_cli_instances(snapshot) if snapshot else {}
+    visible = {kind for kind, _ in accounts.values()}
+    visible.update(kind for kind in ("vibe", "antigravity")
+                   if providers.get(kind, {}).get("available") is True)
+    visible.update(row.get("kind") for row in live_wrapped_sessions())
+    lines = ["ACTIVE HARNESS MODELS", ""]
+    for family in HARNESS_FAMILIES:
+        if family.kind not in visible:
+            continue
+        commands = ", ".join(command.name for command in family.commands)
+        lines.append(f"{family.title} — {commands}")
+        if family.kind == "codex":
+            ids = sorted(number for kind, number in accounts.values() if kind == "codex")
+            if ids:
+                lines.append("  Accounts: " + ", ".join(f"ca{number}/cx{number}" for number in ids))
+        if family.kind == "vibe":
+            for flag, title, _, _, tiers, _ in VIBE_MODELS:
+                lines.append(f"  {flag:<24} {title}  [{', '.join(tiers)}]")
+        for spec in model_specs(family.model_catalog) if family.model_catalog else ():
+            tiers = supported_efforts(family.kind, spec.model)
+            flags = ", ".join(f"-{flag}" for flag in (spec.flag, *spec.aliases))
+            lines.append(f"  {flags:<24} {spec.label}  [{', '.join(tiers) or 'preset'}]")
+        lines.append("")
+    lines.extend(["REASONING EFFORT", ""])
+    lines.extend(f"  -{effort.suffix:<6} --{effort.name:<8} {effort.description}"
+                 for effort in effort_specs())
+    lines.extend(["", "  Use a tier listed for the model. Example: aa neonh or aa -neon -h.",
+                  "  An effort flag by itself selects the launcher's default model."])
+    print(lines, file=sys.stderr)
+    return lines
+
+
 def _topic_lines(
     topic: str,
     subparsers: dict[str, argparse.ArgumentParser],
@@ -896,6 +945,10 @@ def _topic_lines(
     """
     print(f"topic={topic} subparsers={subparsers} agent_types={agent_types}", file=sys.stderr)
     normalized = topic.strip().lower()
+    if normalized == "active":
+        lines = _render_active_models()
+        print(lines, file=sys.stderr)
+        return lines
     if normalized == "overview":
         lines = _render_compact_reference(subparsers, agent_types)
         print(lines, file=sys.stderr)
