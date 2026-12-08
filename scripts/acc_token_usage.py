@@ -6,10 +6,13 @@ OpenCode, and Gemini history shapes Phrase Automation used to scan, plus Grok
 CLI ``inference_done`` records, but it
 does not import or call that project. Counters are reported values only —
 records without a usage field are skipped, never estimated from prompt text.
-Vibe usage is different: it has no local counter, so the ``vibe`` harness is
-fed from the Mistral admin usage console (``admin.mistral.ai`` … ``view=costs``)
-scraped once per local day by ``vibe_admin_usage`` and merged here from its
-cached state, so Vibe tokens count toward the same daily/total token graph.
+Vibe usage is split across two sources so the same ``vibe`` harness appears in
+both views without double counting: live per-turn rates come from the local
+session journals (``~/.vibe/logs/session/**/journal/*.jsonl``, cumulative
+``session.tokenUsage`` counters converted to timestamped deltas), while the
+Mistral admin usage console (``admin.mistral.ai`` … ``view=costs``) scraped
+once per local day by ``vibe_admin_usage`` feeds only the retained
+daily/total graph from its cached state.
 
 Codex-family homes map to harness ids (``.codex`` / ``.codex-account-N`` →
 ``codex``, ``.codex-qwen`` → ``qwen``, and so on) so numbered instances never
@@ -53,9 +56,10 @@ DEFAULT_RATE_HARNESSES: tuple[tuple[str, str], ...] = (
     ("antigravity", "Antigravity"),
     ("cline", "Cline"),
     ("api", "API"),
+    ("vibe", "Vibe"),
 )
 
-_FILE_CACHE: dict[str, tuple[float, int, tuple["TokenIncrement", ...]]] = {}
+_FILE_CACHE: dict[str, tuple[float, int, tuple[Any, ...]]] = {}
 
 DAILY_PAYLOAD_FILENAME = "daily_token_usage.json"
 SOURCE_STATE_FILENAME = "token_usage_sources.json"
@@ -551,10 +555,108 @@ def _antigravity_increments(path: Path) -> tuple[TokenIncrement, ...]:
     return result
 
 
+def _vibe_segment_samples(path: Path) -> tuple[tuple[float, int, int, int], ...]:
+    """Extract cumulative token-usage samples from one Vibe journal segment.
+
+    Only ``projection_delta`` lines containing ``"tokenUsage"`` are decoded;
+    each carries the session-wide cumulative counters plus the session's
+    ``updatedAt`` millisecond timestamp.
+
+    Parameters: path - one ``journal/*.jsonl`` segment of a Vibe session.
+    Returns: tuples of ``(epoch seconds, sequence, outputTokens, totalTokens)``.
+    """
+    print(f"path={path}")
+    from acc_runtime_history import timed_records
+
+    samples: list[tuple[float, int, int, int]] = []
+    for row in timed_records(path, (b'"tokenUsage"',)):
+        sequence = row.get("sequence")
+        payload = row.get("payload") or {}
+        deltas = payload.get("delta") if isinstance(payload, dict) else None
+        if not isinstance(deltas, list):
+            continue
+        for delta in deltas:
+            state = delta.get("state") if isinstance(delta, dict) else None
+            session = state.get("session") if isinstance(state, dict) else None
+            usage = session.get("tokenUsage") if isinstance(session, dict) else None
+            if not isinstance(usage, dict):
+                continue
+            at = parse_timestamp(session.get("updatedAt")) if isinstance(session, dict) else None
+            total = usage.get("totalTokens")
+            output = usage.get("outputTokens")
+            if at is None or not math.isfinite(at):
+                continue
+            if not isinstance(total, int) or isinstance(total, bool) or total < 0:
+                continue
+            if not isinstance(output, int) or isinstance(output, bool) or output < 0:
+                output = 0
+            samples.append((at, sequence if isinstance(sequence, int) else 0, output, total))
+    result = tuple(samples)
+    print(result)
+    return result
+
+
+def _vibe_session_project(session_dir: Path) -> str:
+    """Read one Vibe session's working directory from its meta document.
+
+    Parameters: session_dir - session root holding ``meta.json`` and ``journal/``.
+    Returns: normalized project path, or an empty string when unreadable.
+    """
+    print(f"session_dir={session_dir}")
+    try:
+        meta = json.loads((session_dir / "meta.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        meta = None
+    environment = meta.get("environment") if isinstance(meta, dict) else None
+    cwd = environment.get("working_directory") if isinstance(environment, dict) else None
+    result = project_key(cwd)
+    print(result)
+    return result
+
+
+def _vibe_session_increments(session_dir: Path) -> tuple[TokenIncrement, ...]:
+    """Convert one Vibe session's cumulative journal counters into deltas.
+
+    ``outputTokens`` deltas measure generation (the rate metric, matching
+    Codex) while ``totalTokens`` deltas carry processed usage. Subagent
+    ``child-*`` sessions are skipped like in ``acc_runtime_history`` because
+    their parent turn already covers them.
+
+    Parameters: session_dir - one directory under ``~/.vibe/logs/session``.
+    Returns: timestamped increments with harness ``vibe`` (generation deltas
+        in ``tokens``, processed deltas in ``processed_tokens``).
+    """
+    print(f"session_dir={session_dir}")
+    if session_dir.name.startswith("child-"):
+        print(tuple())
+        return tuple()
+    journal_dir = session_dir / "journal"
+    samples: list[tuple[float, int, int, int]] = []
+    for segment in sorted(journal_dir.glob("*.jsonl")):
+        samples.extend(_cached_file(segment, lambda current=segment: _vibe_segment_samples(current)))
+    samples.sort(key=lambda item: (item[0], item[1]))
+    project = _vibe_session_project(session_dir)
+    source = str(journal_dir)
+    increments: list[TokenIncrement] = []
+    previous_total = 0
+    previous_output = 0
+    for at, _sequence, output, total in samples:
+        if total > previous_total:
+            generated = output - previous_output if output >= previous_output else output
+            increments.append(
+                TokenIncrement(at, max(generated, 0), "vibe", project, source, total - previous_total)
+            )
+        previous_total = max(previous_total, total)
+        previous_output = max(previous_output, output)
+    result = tuple(increments)
+    print(result)
+    return result
+
+
 def _cached_file(
-    path: Path, loader: Callable[[], tuple[TokenIncrement, ...]],
-) -> tuple[TokenIncrement, ...]:
-    """Return parsed increments for ``path``, reusing an mtime/size cache."""
+    path: Path, loader: Callable[[], tuple[Any, ...]],
+) -> tuple[Any, ...]:
+    """Return parsed rows for ``path``, reusing an mtime/size cache."""
     try:
         stat = path.stat()
     except OSError as error:
@@ -725,7 +827,10 @@ def _vibe_admin_increments(
 
     The scrape itself runs once per local day from the activity publisher (see
     ``acc_activity_stats``); this read-only path only loads the cached state so
-    the fast token scan never blocks on the network.
+    the fast token scan never blocks on the network. The noon-anchored daily
+    totals feed only the retained daily/total graph — never the live rate
+    stream, which the local journal owns (see ``_vibe_session_increments``) —
+    so an hourly rate window never mixes a full-day total with live deltas.
 
     Args:
         base: ACC tracker state directory holding ``vibe_admin_usage.json``.
@@ -838,10 +943,20 @@ def collect_usage(
     for path in (base / "antigravity").glob("*.jsonl"):
         remember(path, _cached_file(path, lambda current=path: _antigravity_increments(current)), "antigravity")
 
+    # Live Vibe rate rows come from the local session journals only; they feed
+    # the increment stream (rates) but not the retained daily sources, which
+    # the admin scrape owns workspace-wide.
+    vibe_sessions = root / ".vibe" / "logs" / "session"
+    if vibe_sessions.is_dir():
+        for journal_dir in sorted(path for path in vibe_sessions.rglob("journal") if path.is_dir()):
+            session_dir = journal_dir.parent
+            vibe_rows = _vibe_session_increments(session_dir)
+            if vibe_rows:
+                by_source[str(session_dir)] = vibe_rows
+
     vibe_state, vibe_increments = _vibe_admin_increments(base)
     if vibe_increments:
         identifier = vibe_increments[0].source
-        by_source[identifier] = vibe_increments
         sources[identifier] = _increments_to_projects(vibe_increments)
         identifiers.setdefault(identifier, "vibe-admin")
     else:

@@ -564,3 +564,127 @@ def test_daily_grok_counts_prompt_once_and_preserves_generated_throughput(tmp_pa
     assert [item.tokens for item in snapshot.increments] == [60]
     grok = next(row for row in harness_rates(snapshot.increments, now=NOW) if row["kind"] == "grok")
     assert grok["tokens_per_minute"] == 60
+
+
+def _vibe_session_delta(sequence: int, updated_at_ms: int, output: int, total: int) -> dict:
+    """Build one Vibe journal projection_delta carrying cumulative tokenUsage.
+
+    Parameters: sequence - journal record sequence number; updated_at_ms - session updatedAt in milliseconds; output - cumulative outputTokens; total - cumulative totalTokens.
+    Returns: the journal record dict.
+    """
+    print(f"sequence={sequence} updated_at_ms={updated_at_ms} output={output} total={total}")
+    result = {
+        "type": "projection_delta",
+        "sequence": sequence,
+        "payload": {"delta": [{"op": "set_envelope", "state": {"session": {
+            "id": "s1",
+            "updatedAt": updated_at_ms,
+            "tokenUsage": {
+                "cachedInputTokens": 0,
+                "inputTokens": max(total - output, 0),
+                "outputTokens": output,
+                "totalTokens": total,
+            },
+        }}}]},
+    }
+    print(result)
+    return result
+
+
+def test_vibe_journal_cumulative_counters_become_live_rate_rows(tmp_path):
+    """Scan a local Vibe session journal into live vibe rate increments.
+
+    Parameters: tmp_path - isolated CLI history root and tracker state.
+    Returns: None; asserts deltas, project mapping, the vibe rate row, and that
+        journal rows stay out of the admin-owned daily graph.
+    """
+    from acc_token_usage import DEFAULT_RATE_HARNESSES, collect_usage
+
+    session = tmp_path / ".vibe/logs/session/unified/s1"
+    _jsonl(session / "journal/0000000000000001.jsonl", [
+        _vibe_session_delta(1, int((NOW_TS - 120) * 1000), output=100, total=1000),
+        # Repeated cumulative counter: no new increment.
+        _vibe_session_delta(2, int((NOW_TS - 90) * 1000), output=100, total=1000),
+        _vibe_session_delta(3, int((NOW_TS - 30) * 1000), output=160, total=1600),
+    ])
+    (session / "meta.json").write_text(
+        json.dumps({"environment": {"working_directory": "/repo"}}), encoding="utf-8"
+    )
+
+    snapshot = collect_usage(tmp_path, state_dir=tmp_path)
+    vibe_rows = [item for item in snapshot.increments if item.harness == "vibe"]
+    assert [(item.tokens, item.processed_tokens) for item in vibe_rows] == [(100, 1000), (60, 600)]
+    assert all(item.project == "/repo" for item in vibe_rows)
+    rows = {row["kind"]: row for row in harness_rates(snapshot.increments, now=NOW)}
+
+    assert ("vibe", "Vibe") in DEFAULT_RATE_HARNESSES
+    assert rows["vibe"]["tokens_per_second"] == pytest.approx(60 / 60)
+    assert rows["vibe"]["tokens_per_minute"] == 60
+    assert rows["vibe"]["tokens_per_hour"] == 160
+    # The admin console owns the daily graph; journal rows must not enter it.
+    assert snapshot.daily == {}
+    print(None)
+    return None
+
+
+def test_vibe_journals_count_each_session_once_and_skip_child_agents(tmp_path):
+    """Keep per-session cumulative counters separate and skip child-* sessions.
+
+    Parameters: tmp_path - isolated CLI history root and tracker state.
+    Returns: None; asserts one increment stream per root session and no child rows.
+    """
+    from acc_token_usage import collect_usage
+
+    for name, samples in (
+        ("s1", [(1, 500, 50), (2, 900, 90)]),
+        ("s2", [(1, 200, 20), (2, 300, 30)]),
+        ("child-x", [(1, 999, 99)]),
+    ):
+        session = tmp_path / ".vibe/logs/session/unified" / name
+        _jsonl(session / "journal/0000000000000001.jsonl", [
+            _vibe_session_delta(sequence, int((NOW_TS - 10) * 1000), output=output, total=total)
+            for sequence, total, output in samples
+        ])
+
+    snapshot = collect_usage(tmp_path, state_dir=tmp_path)
+    vibe_rows = [item for item in snapshot.increments if item.harness == "vibe"]
+
+    assert sorted(item.tokens for item in vibe_rows) == [10, 20, 40, 50]
+    assert len({item.source for item in vibe_rows}) == 2
+    assert all("child-" not in item.source for item in vibe_rows)
+    print(None)
+    return None
+
+
+def test_vibe_journal_rates_and_admin_daily_stay_separate(monkeypatch, tmp_path):
+    """Prove the live vibe row and the admin daily total never double count.
+
+    Parameters: monkeypatch - pytest fixture; tmp_path - isolated home and state.
+    Returns: None; asserts journal increments feed rates while admin days feed daily only.
+    """
+    import acc_token_usage
+    import vibe_admin_usage as vibe
+    from acc_token_usage import collect_usage
+
+    monkeypatch.setattr(vibe, "scraping_enabled", lambda: True)
+    monkeypatch.setattr(vibe, "workspace_id", lambda: "ws-test")
+    today = datetime.fromtimestamp(NOW_TS).date().isoformat()
+    monkeypatch.setattr(
+        vibe, "load_state",
+        lambda base: {"daily": {today: 5000}, "fetched_day": today, "login_required": False, "error": None},
+    )
+    session = tmp_path / ".vibe/logs/session/unified/s1"
+    _jsonl(session / "journal/0000000000000001.jsonl", [
+        _vibe_session_delta(1, int(NOW_TS * 1000), output=70, total=700),
+    ])
+
+    snapshot = collect_usage(tmp_path, state_dir=tmp_path)
+    vibe_increments = [item for item in snapshot.increments if item.harness == "vibe"]
+
+    assert [item.tokens for item in vibe_increments] == [70]
+    assert snapshot.daily == {today: 5000}
+    rows = {row["kind"]: row for row in harness_rates(snapshot.increments, now=NOW)}
+    assert rows["vibe"]["tokens_per_minute"] == 70
+    assert rows["vibe"]["tokens_per_hour"] == 70
+    print(None)
+    return None
