@@ -340,3 +340,67 @@ def test_afk_weekly_runtime_headers_and_meter_geometry(monkeypatch):
         first_token[0].args[2] - first_token[0].args[0]
     )
     print(None)
+
+
+def test_daily_snapshot_skips_vibe_subagent_sessions(tmp_path):
+    """Exclude Vibe subagent (child) turns from the root session's runtime spans.
+
+    A subagent session lives in its own ``child-*`` directory with
+    ``session.parentSessionId`` set; its turn time is already covered by the
+    parent turn that was waiting on it, so counting it again double-counts the
+    agent's runtime.
+
+    Parameters: tmp_path - isolated tracker state and native history home.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path}")
+    import pytest
+    from acc_runtime_history import collect_runtime_spans, history_sources, vibe_spans
+
+    home, state = tmp_path / "home", tmp_path / "state"
+    start = datetime(2026, 9, 24, 12)
+    finish = start + timedelta(minutes=10)
+    root = home / ".vibe/logs/session/unified/root-session/generations/0000000000000001"
+    root.mkdir(parents=True)
+    root_projection = root / "projection-state.json"
+    root_projection.write_text(json.dumps({
+        "snapshot": {"session": {"id": "root-session", "parentSessionId": None}},
+        "session_api": {"turn_outcomes": {
+            "turn-1": {"startedAt": start.timestamp() * 1000, "completedAt": finish.timestamp() * 1000},
+        }},
+    }))
+    child = home / ".vibe/logs/session/unified/child-0123456789abcdef/generations/0000000000000001"
+    child.mkdir(parents=True)
+    child_projection = child / "projection-state.json"
+    child_projection.write_text(json.dumps({
+        "snapshot": {"session": {"id": "child-0123456789abcdef", "parentSessionId": "root-session"}},
+        "session_api": {"turn_outcomes": {
+            "child-0123456789abcdef:turn:1": {
+                "startedAt": (start + timedelta(minutes=1)).timestamp() * 1000,
+                "completedAt": (start + timedelta(minutes=5)).timestamp() * 1000,
+            },
+        }},
+    }))
+    # A subagent whose directory name does not carry the child- prefix is still
+    # excluded by its parentSessionId when the projection itself is read.
+    stealth = home / ".vibe/logs/session/unified/renamed-session/generations/0000000000000001"
+    stealth.mkdir(parents=True)
+    stealth_projection = stealth / "projection-state.json"
+    stealth_projection.write_text(json.dumps({
+        "snapshot": {"session": {"id": "renamed-session", "parentSessionId": "root-session"}},
+        "session_api": {"turn_outcomes": {
+            "renamed-session:turn:1": {
+                "startedAt": (start + timedelta(minutes=2)).timestamp() * 1000,
+                "completedAt": (start + timedelta(minutes=4)).timestamp() * 1000,
+            },
+        }},
+    }))
+    vibe_paths = {str(path) for kind, path, _ in history_sources(home) if kind == "vibe"}
+    assert vibe_paths == {str(root_projection), str(stealth_projection)}
+    assert vibe_spans(child_projection, ()) == []
+    assert vibe_spans(stealth_projection, ()) == []
+    spans = [span for kind, span in collect_runtime_spans(home, state) if kind == "vibe"]
+    assert [span[0] for span in spans] == ["vibe:turn-1"]
+    assert spans[0][1] == pytest.approx(start.timestamp(), abs=0.01)
+    assert spans[0][2] == pytest.approx(finish.timestamp(), abs=0.01)
+    print(None)
