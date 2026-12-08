@@ -15,7 +15,10 @@ It is dependency-free (Python stdlib only), forwards the client's own
 otherwise a transparent pass-through for ``GET /v1/models``.
 
 Env:
-  NVIDIA_PROXY_UPSTREAM   upstream base URL (default https://integrate.api.nvidia.com/v1)
+  NVIDIA_PROXY_UPSTREAM   upstream base URL — allowlisted only:
+                          https://integrate.api.nvidia.com/ prefix (default
+                          https://integrate.api.nvidia.com/v1; empty -> default;
+                          any other value fails closed before the server starts)
   NVIDIA_PROXY_HOST       bind host — loopback only: 127.0.0.1, ::1, localhost
                           (default 127.0.0.1; any other value fails closed)
   NVIDIA_PROXY_PORT       bind port  (default 11435)
@@ -25,6 +28,9 @@ Components:
   - iter_chat_stream_events(): parse an upstream chat SSE byte stream.
   - build_responses_events(): turn accumulated chat deltas into Responses SSE.
   - resolve_bind_host(): validate NVIDIA_PROXY_HOST is loopback-only (fail closed).
+  - resolve_upstream(): validate NVIDIA_PROXY_UPSTREAM against the upstream
+    allowlist (fail closed) — the forwarded Authorization bearer may only ever
+    target the allowlisted NVIDIA API.
   - Handler / main(): the HTTP server wiring.
 """
 
@@ -38,7 +44,47 @@ import urllib.error
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-UPSTREAM = os.environ.get("NVIDIA_PROXY_UPSTREAM", "https://integrate.api.nvidia.com/v1").rstrip("/")
+DEFAULT_UPSTREAM = "https://integrate.api.nvidia.com/v1"
+# Upstream allowlist (fail closed). The proxy forwards the client's
+# Authorization Bearer header to whatever NVIDIA_PROXY_UPSTREAM points at, so
+# only the NVIDIA integrate API is an accepted upstream: any other value
+# (other hosts, look-alike hosts such as integrate.api.nvidia.com.evil.com,
+# userinfo tricks, non-https schemes, local paths) is rejected before the
+# server starts and the module refuses to import with it in the environment.
+UPSTREAM_ALLOWLIST = ("https://integrate.api.nvidia.com/",)
+
+
+def resolve_upstream(value: str | None = None) -> str:
+    """Return the validated upstream base URL for NVIDIA_PROXY_UPSTREAM.
+
+    Parameters:
+      value: upstream candidate to validate; when None, NVIDIA_PROXY_UPSTREAM
+        is read from the environment. An unset or empty/whitespace-only value
+        resolves to DEFAULT_UPSTREAM.
+    Returns:
+      The normalized upstream base URL (surrounding whitespace and trailing
+      slashes stripped).
+    Raises:
+      ValueError: when the value is set but not allowlisted.
+    """
+    raw = os.environ.get("NVIDIA_PROXY_UPSTREAM") if value is None else value
+    if raw is None or not raw.strip():
+        raw = DEFAULT_UPSTREAM
+    candidate = raw.strip().rstrip("/")
+    for prefix in UPSTREAM_ALLOWLIST:
+        base = prefix.rstrip("/")
+        if candidate == base or candidate.startswith(base + "/"):
+            return candidate
+    raise ValueError(
+        f"NVIDIA_PROXY_UPSTREAM={raw!r} is not allowlisted "
+        f"(allowed prefixes: {', '.join(UPSTREAM_ALLOWLIST)})"
+    )
+
+
+# Fail closed at import: with a non-allowlisted NVIDIA_PROXY_UPSTREAM in the
+# environment the module raises instead of loading, so the Authorization
+# bearer can never be redirected to a non-allowlisted upstream.
+UPSTREAM = resolve_upstream()
 HOST = os.environ.get("NVIDIA_PROXY_HOST", "127.0.0.1")
 PORT = int(os.environ.get("NVIDIA_PROXY_PORT", "11435"))
 
@@ -573,11 +619,14 @@ def main(argv: list[str] | None = None) -> int:
     Parameters:
       argv: unused CLI arguments (kept for symmetry with other scripts).
     Returns:
-      0 on clean shutdown, 2 when the configured bind host is not loopback
-      (fail closed: the server never binds a non-loopback address).
+      0 on clean shutdown, 2 when the configured bind host is not loopback or
+      NVIDIA_PROXY_UPSTREAM is not allowlisted (fail closed: the server never
+      binds a non-loopback address nor forwards the bearer to a
+      non-allowlisted upstream).
     """
     try:
         host = resolve_bind_host()
+        resolve_upstream()
     except ValueError as exc:
         print(f"nvidia-responses-proxy: refusing to start: {exc}", file=sys.stderr)
         return 2

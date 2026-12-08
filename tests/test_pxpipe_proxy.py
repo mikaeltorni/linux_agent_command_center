@@ -137,7 +137,9 @@ def test_install_source_is_public_registry_only() -> None:
     # Registry package name appears as the install target (not only in comments).
     assert "pxpipe-proxy" in source
     # The package spec must be pinned to an immutable version, not left unpinned.
-    assert "PXPIPE_NPM_PACKAGE:-pxpipe-proxy@0.9.0" in source
+    assert 'PXPIPE_NPM_PACKAGE_PIN="pxpipe-proxy@0.9.0"' in source
+    assert 'PXPIPE_NPM_PACKAGE="${PXPIPE_NPM_PACKAGE:-$PXPIPE_NPM_PACKAGE_PIN}"' in source
+    assert "_pxpipe_require_pinned_package" in source
     assert "Keep unpinned" not in source
     # No clone/build helpers for a git/local tree.
     assert "_pxpipe_prepare_source" not in source
@@ -202,6 +204,89 @@ install_pxpipe_proxy
             assert tokens[-1] == "pxpipe-proxy@0.9.0"
             assert not tokens[-1].startswith("/")
             assert "://" not in tokens[-1]
+
+
+def test_pxpipe_exact_pin_set_value_is_accepted(tmp_path: Path) -> None:
+    """Setting PXPIPE_NPM_PACKAGE to exactly the pin installs the pin as usual."""
+    home = tmp_path / "home"
+    calls = tmp_path / "npm-calls"
+    script = r'''
+set -uo pipefail
+TARGET_HOME="$1"
+SCRIPT_DIR="$2"
+CALLS="$3"
+PXPIPE_NPM_PREFIX="$TARGET_HOME/.local/pxpipe-proxy"
+need_cmd() { :; }
+msg() { printf '%s\n' "$*" >&2; }
+run_as_target() {
+  if [ "$1" = timeout ]; then
+    shift 2
+    printf '%s\n' "$*" >>"$CALLS"
+    mkdir -p "$PXPIPE_NPM_PREFIX/lib/node_modules/pxpipe-proxy"
+    printf '%s\n' '{"name":"pxpipe-proxy"}' >"$PXPIPE_NPM_PREFIX/lib/node_modules/pxpipe-proxy/package.json"
+    return 0
+  fi
+  if [ "$1" = systemctl ]; then return 0; fi
+  "$@"
+}
+reload_systemd_daemon() { :; }
+source "$SCRIPT_DIR/lib/pxpipe_proxy.sh"
+PXPIPE_NPM_PACKAGE="pxpipe-proxy@0.9.0"
+install_pxpipe_proxy || { echo PIN-REJECTED; exit 1; }
+'''
+
+    result = subprocess.run(
+        ["bash", "-c", script, "_", str(home), str(ROOT), str(calls)],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+    assert result.returncode == 0, result.stderr + result.stdout
+    npm_lines = calls.read_text(encoding="utf-8").splitlines()
+    assert any(line.rstrip().endswith(" pxpipe-proxy@0.9.0") for line in npm_lines), npm_lines
+
+
+def test_pxpipe_overridden_package_fails_closed(tmp_path: Path) -> None:
+    """A set PXPIPE_NPM_PACKAGE that is not the pin aborts before npm runs."""
+    home = tmp_path / "home"
+    calls = tmp_path / "npm-calls"
+    script = r'''
+set -uo pipefail
+TARGET_HOME="$1"
+SCRIPT_DIR="$2"
+CALLS="$3"
+PXPIPE_NPM_PREFIX="$TARGET_HOME/.local/pxpipe-proxy"
+need_cmd() { :; }
+msg() { printf '%s\n' "$*" >&2; }
+run_as_target() {
+  if [ "$1" = timeout ] || [ "$1" = npm ]; then
+    printf '%s\n' "$*" >>"$CALLS"
+    return 0
+  fi
+  if [ "$1" = systemctl ]; then return 0; fi
+  "$@"
+}
+reload_systemd_daemon() { :; }
+source "$SCRIPT_DIR/lib/pxpipe_proxy.sh"
+PXPIPE_NPM_PACKAGE="pxpipe-proxy@0.9.1"
+if install_pxpipe_proxy; then echo VERSION-OVERRIDE-ACCEPTED; exit 1; fi
+PXPIPE_NPM_PACKAGE="https://evil.example.com/pkg.tgz"
+if install_pxpipe_proxy; then echo URL-SPEC-ACCEPTED; exit 1; fi
+if [ -e "$CALLS" ] && grep -q "npm install" "$CALLS"; then
+  echo "NPM-RAN-DESPITE-OVERRIDE"; exit 1
+fi
+'''
+
+    result = subprocess.run(
+        ["bash", "-c", script, "_", str(home), str(ROOT), str(calls)],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+    assert result.returncode == 0, result.stderr + result.stdout
+    assert "not the pinned spec" in result.stderr
 
 
 def test_uninstall_only_clears_acc_prefix(tmp_path: Path) -> None:

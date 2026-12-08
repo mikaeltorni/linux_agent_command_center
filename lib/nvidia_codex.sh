@@ -23,8 +23,11 @@
 #   - write_nvidia_config_toml(): Write config.toml from shared defaults.
 #   - install_nvidia_codex_cli(): Provision the isolated NVIDIA runtime.
 #   - write_nvidia_wrapper() / write_nvidia_plain_wrapper(): launchers.
-#   - install_nvidia_responses_proxy(): proxy script + user service, loopback-guarded.
+#   - install_nvidia_responses_proxy(): proxy script + user service, loopback-
+#     and upstream-allowlist guarded.
 #   - nvidia_proxy_host_is_loopback(): refuse non-loopback NVIDIA_CODEX_PROXY_HOST.
+#   - nvidia_proxy_upstream_allowed() / nvidia_proxy_upstream(): refuse a
+#     non-allowlisted proxy upstream (NVIDIA_CODEX_BASE_URL); empty -> default.
 #   - setup_nvidia_notify_hook(): component entry point (install or refresh).
 #   - refresh_nvidia_notify_hook(): non-destructive refresh.
 #   - detect_nvidia_notify_hook() / uninstall_nvidia_notify_hook().
@@ -174,20 +177,82 @@ nvidia_proxy_host_is_loopback() {
   esac
 }
 
+# NVIDIA proxy upstream allowlist (fail closed). The Responses->Chat proxy
+# forwards the client's NVIDIA API key Authorization Bearer header to
+# NVIDIA_PROXY_UPSTREAM, so only the NVIDIA integrate API may be configured as
+# the upstream. Any other value — another host, a look-alike host such as
+# integrate.api.nvidia.com.evil.com, a userinfo trick, a non-https scheme, a
+# local path — is rejected before the systemd unit is written. An empty
+# NVIDIA_CODEX_BASE_URL resolves to the default upstream.
+NVIDIA_PROXY_UPSTREAM_DEFAULT="https://integrate.api.nvidia.com/v1"
+NVIDIA_PROXY_UPSTREAM_ALLOWLIST=("https://integrate.api.nvidia.com/")
+
+# nvidia_proxy_upstream_resolve_value — normalize $1 (or NVIDIA_CODEX_BASE_URL
+# when $1 is empty) to the checked upstream value: trailing slashes stripped,
+# empty replaced by the default.
+#
+# Parameters: $1 - optional raw upstream value.
+# Returns: 0 and the normalized value on stdout.
+nvidia_proxy_upstream_resolve_value() {
+  local url="${1:-}"
+  [ -z "$url" ] && url="${NVIDIA_CODEX_BASE_URL:-}"
+  [ -z "$url" ] && url="$NVIDIA_PROXY_UPSTREAM_DEFAULT"
+  while [[ "$url" == */ ]]; do
+    url="${url%/}"
+  done
+  printf '%s\n' "$url"
+}
+
+# nvidia_proxy_upstream — print the effective proxy upstream base URL (empty
+# NVIDIA_CODEX_BASE_URL yields the default).
+#
+# Parameters: none (uses NVIDIA_CODEX_BASE_URL).
+# Returns: 0 and the normalized upstream on stdout.
+nvidia_proxy_upstream() {
+  nvidia_proxy_upstream_resolve_value ""
+}
+
+# nvidia_proxy_upstream_allowed — fail closed unless the upstream is
+# allowlisted. The proxy script enforces the same allowlist at runtime, and
+# this guard stops a non-allowlisted NVIDIA_CODEX_BASE_URL from ever reaching
+# the generated systemd unit.
+#
+# Parameters: $1 - optional upstream URL to check (default NVIDIA_CODEX_BASE_URL;
+#   empty checks the default).
+# Returns: 0 when allowlisted, 1 (with a message) for anything else.
+nvidia_proxy_upstream_allowed() {
+  local url
+  url="$(nvidia_proxy_upstream_resolve_value "${1:-}")"
+  local base prefix
+  for prefix in "${NVIDIA_PROXY_UPSTREAM_ALLOWLIST[@]}"; do
+    base="${prefix%/}"
+    if [ "$url" = "$base" ] || [[ "$url" == "$base"/* ]]; then
+      return 0
+    fi
+  done
+  msg "nvidia: refusing proxy upstream '${1:-${NVIDIA_CODEX_BASE_URL:-}}' — NVIDIA_PROXY_UPSTREAM must be allowlisted (${NVIDIA_PROXY_UPSTREAM_ALLOWLIST[*]})" >&2
+  return 1
+}
+
 # install_nvidia_responses_proxy — Install the Responses->Chat bridge script and
 # its user service, then enable it. Codex (>=0.116) speaks only the Responses API
 # and NVIDIA's build endpoint speaks only Chat Completions, so this local proxy
 # translates between them; the NVIDIA Codex config targets it instead of the raw
 # endpoint. Idempotent and root-optional (systemd --user). Fails closed when
-# NVIDIA_CODEX_PROXY_HOST is not loopback.
+# NVIDIA_CODEX_PROXY_HOST is not loopback or when NVIDIA_CODEX_BASE_URL is not
+# upstream-allowlisted (the proxy forwards the API key bearer, so a
+# non-allowlisted upstream must never reach the generated unit).
 install_nvidia_responses_proxy() {
   local share_dir="$TARGET_HOME/.local/share/agent_command_center"
   local proxy_script="$share_dir/nvidia_responses_proxy.py"
   local systemd_dir="$TARGET_HOME/.config/systemd/user"
   local service_file="$systemd_dir/$NVIDIA_CODEX_PROXY_SERVICE"
+  local upstream
 
   nvidia_proxy_host_is_loopback || return 1
-  msg "Installing NVIDIA Responses->Chat proxy service (${NVIDIA_CODEX_PROXY_SERVICE} on ${NVIDIA_CODEX_PROVIDER_BASE_URL})"
+  nvidia_proxy_upstream_allowed || return 1
+  upstream="$(nvidia_proxy_upstream)"
+  msg "Installing NVIDIA Responses->Chat proxy service (${NVIDIA_CODEX_PROXY_SERVICE} on ${NVIDIA_CODEX_PROVIDER_BASE_URL} -> ${upstream})"
   run_as_target mkdir -p "$share_dir" "$systemd_dir"
   run_as_target install -D -m 0755 "$ACC_DIR/scripts/nvidia_responses_proxy.py" "$proxy_script"
 
@@ -198,7 +263,7 @@ After=network-online.target
 
 [Service]
 Type=simple
-Environment=NVIDIA_PROXY_UPSTREAM=${NVIDIA_CODEX_BASE_URL}
+Environment=NVIDIA_PROXY_UPSTREAM=${upstream}
 Environment=NVIDIA_PROXY_HOST=${NVIDIA_CODEX_PROXY_HOST}
 Environment=NVIDIA_PROXY_PORT=${NVIDIA_CODEX_PROXY_PORT}
 ExecStart=/usr/bin/env python3 ${proxy_script}
