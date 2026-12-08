@@ -50,6 +50,7 @@ install_acc_entrypoint() {
 #     - Shell helpers: ca/cx/cap/cca/cla, cr/ccr/clr, cra/ccra/clra, cac/ccc/clac, qa/qr/qra/qac, fr, acc
 #     - Environment file with exports and shell functions
 #     - .bashrc sourcing hook
+#     - systemd linger for the target user (default on; ACC_ENABLE_LINGER=off skips it)
 install_global_instruction_tool() {
   local prompts_dir="${PROGRAMMING_PROMPTS_DIR:-$TARGET_HOME/projects/programming_prompts}"
   local builder="$prompts_dir/scripts/global_instructions.py"
@@ -59,6 +60,32 @@ install_global_instruction_tool() {
   fi
   run_as_target install -D -m 0644 "$builder" "$TARGET_HOME/.local/bin/global_instructions.py"
   run_as_target install -D -m 0755 "$builder" "$TARGET_HOME/.local/bin/acc-build-instructions"
+}
+
+# enable_target_user_linger — enable systemd linger for the target user so the
+#   agent services keep running after logout. ACC_ENABLE_LINGER controls the
+#   step: unset or "on" keeps the default behavior, "off" skips the call with a
+#   log line. Any other value (including an empty one) is rejected fail-closed:
+#   linger is NOT enabled and the caller receives a failure instead of a silent
+#   guess.
+# Parameters: $1 - user name to enable linger for.
+# Returns: 0 when linger was enabled or intentionally skipped, 1 on an invalid ACC_ENABLE_LINGER value.
+enable_target_user_linger() {
+  local user="$1"
+  local setting="${ACC_ENABLE_LINGER-on}"
+  setting="${setting,,}"
+  case "$setting" in
+    on)
+      loginctl enable-linger "$user" || true
+      ;;
+    off)
+      msg "ACC_ENABLE_LINGER=off: skipping loginctl enable-linger for $user"
+      ;;
+    *)
+      printf 'ACC_ENABLE_LINGER must be "on" or "off" (got "%s"); not enabling linger for %s\n' "$ACC_ENABLE_LINGER" "$user" >&2
+      return 1
+      ;;
+  esac
 }
 
 # Parameters: none. Returns: successful runtime configuration, or failure.
@@ -644,7 +671,8 @@ EOF
   else
     enable_systemd_service "$AGENT_COMMAND_CENTER_SERVICE_NAME"
   fi
-  loginctl enable-linger "$TARGET_USER" || true
+  # Optional linger step; invalid ACC_ENABLE_LINGER values fail the install.
+  enable_target_user_linger "$TARGET_USER" || return 1
   ACC_TRACKER_RUNTIME_CONFIGURED_THIS_RUN=1
   printf 'None\n'
 }
