@@ -520,8 +520,28 @@ def test_active_help_lists_accounts_models_and_effort_guide(monkeypatch, capsys)
                         lambda: [{"kind": "vibe"}, {"kind": "antigravity"}])
     assert tracker.main(["help", "active"]) == 0
     output = capsys.readouterr().out
-    for expected in ("ca1/cx1", "ca2/cx2", "ca3/cx3", "-53f", "-neon", "-hydrogen"):
+    for expected in ("ca1/cx1", "ca2/cx2", "ca3/cx3", "-53f", "-neon", "-hydo", "-carb", "-opus", "-sonnet", "-orchn", "-orcha"):
         assert expected in output
     assert "Grok —" not in output
     assert output.index("REASONING EFFORT") > output.index("-neon")
+    print(None)
+
+
+@pytest.mark.parametrize(("flag", "model"), [
+    ("neonh", "gemini-4-neon-high"), ("hydoxh", "gemini-4-hydrogen-xhigh"),
+    ("carbl", "gemini-4-carbon-low"), ("opusm", "claude-opus-5-5-medium"),
+    ("sonnetl", "claude-sonnet-5-5-low"), ("orchn", "gemini-pro-orchestrator-neon"),
+    ("orcha", "gemini-pro-orchestrator-argon"),
+])
+def test_antigravity_short_flags_launch_native_model(monkeypatch, flag, model):
+    """Route compact model flags through the public Antigravity launcher.
+
+    Parameters: monkeypatch - runtime stub fixture; flag - short selector; model - native slug.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch} flag={flag} model={model}")
+    calls = []
+    monkeypatch.setattr(tracker, "launch_agent", lambda kind, prompt, **options: calls.append((kind, options)) or 0)
+    assert tracker.main(["aa", flag]) == 0
+    assert calls == [("antigravity", {"model": model, "reasoning_effort": None, "interactive": True})]
     print(None)
