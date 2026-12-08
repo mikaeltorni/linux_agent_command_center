@@ -244,7 +244,7 @@ STATE_DIR = Path(os.environ.get("CODEX_AGENT_TRACKER_STATE_DIR", Path.home() / "
 LOG_DIR = Path(
     os.environ.get(
         "AGENT_COMMAND_CENTER_LOG_DIR",
-        Path.home() / "projects" / "agent_command_center" / ".log",
+        Path.home() / "projects" / "linux_agent_command_center" / ".log",
     )
 )
 STATE_FILE = STATE_DIR / "state.json"
