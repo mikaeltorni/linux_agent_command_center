@@ -937,7 +937,9 @@ Use `--` if a literal prompt must start with an option-looking word.
   wait for its reset before switching. Active sessions with quota continue
   on their current account. A console without a saved destination shows the
   automatic CX fallback when priority is set and another verified account is
-  available. A saved per-console destination takes precedence in the badge.
+  available. A saved alternate destination takes precedence in the badge.
+  A one-time destination that already matches the console's current account
+  leaves automatic priority routing available.
   The same top-left badge shows the CLI identity on other wrapped consoles,
   including Mistral Vibe (`va`, `VB1`). When quota is exhausted, the badge
   changes color and also shows the reset countdown where the poller supplies one.
