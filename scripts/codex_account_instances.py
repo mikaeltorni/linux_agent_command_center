@@ -750,9 +750,70 @@ def configure_codex_priority(instance_id: int | Literal["clear"] | None) -> int:
     return result
 
 
+def _clear_instance_session_bindings(instance_id: int, home: Path) -> int:
+    """Drop one removed instance's bindings from wrapped session rows.
+
+    Session rows keep their history but lose the ``CODEX_HOME`` /
+    ``ACC_CODEX_INSTANCE`` launch-env pair and any failover target pointing
+    at the removed account, so a later resume falls back to the then-selected
+    instance instead of the deleted home.
+
+    Parameters: instance_id - removed instance id; home - its account home path.
+    Returns: the number of session rows updated.
+    """
+    print(f"instance_id={instance_id} home={home}", file=sys.stderr)
+    from tracker_sessions import locked_registry
+
+    old_home = str(home)
+    tag = f"CX{instance_id}"
+    updated = 0
+    with locked_registry(_state_dir()) as data:
+        sessions = data.get("sessions")
+        if isinstance(sessions, dict):
+            for entry in sessions.values():
+                if not isinstance(entry, dict):
+                    continue
+                env = entry.get("launch_env")
+                env = env if isinstance(env, dict) else {}
+                bound = (
+                    str(env.get(INSTANCE_ENV) or "") == str(instance_id)
+                    or str(env.get("CODEX_HOME") or "") == old_home
+                )
+                failover = str(entry.get("codex_failover_target") or "") == str(instance_id)
+                cli_tag = str(entry.get("cli_failover_target") or "") == tag
+                if not (bound or failover or cli_tag):
+                    continue
+                if bound:
+                    entry["launch_env"] = {
+                        key: value
+                        for key, value in env.items()
+                        if key not in ("CODEX_HOME", INSTANCE_ENV)
+                    }
+                if failover:
+                    entry.pop("codex_failover_target", None)
+                if cli_tag:
+                    entry.pop("cli_failover_target", None)
+                updated += 1
+    logger.info("cleared Codex instance bindings id=%s sessions=%s", instance_id, updated)
+    print(updated, file=sys.stderr)
+    return updated
+
+
+def _clear_instance_login_files(instance_id: int) -> None:
+    """Unlink a removed instance's login lock and opening marker files.
+
+    Parameters: instance_id - removed instance id.
+    Returns: None.
+    """
+    print(f"instance_id={instance_id}", file=sys.stderr)
+    for suffix in (".lock", ".opening"):
+        (_login_lock_dir() / f"instance-{instance_id}{suffix}").unlink(missing_ok=True)
+    print(None, file=sys.stderr)
+
+
 @log_call(logger)
 def remove_instance(instance_id: int, *, keep_home: bool = False) -> dict[str, Any]:
-    """Remove an extra Codex instance and optionally its home.
+    """Remove an extra Codex instance completely: registry row, home, selection, priority, session bindings, and login files.
 
     Parameters: instance_id - registered account id; keep_home - preserve its account directory.
     Returns: the removed public registry row.
@@ -774,12 +835,14 @@ def remove_instance(instance_id: int, *, keep_home: bool = False) -> dict[str, A
     if int(registry.get("selected") or PRIMARY_ID) == instance_id:
         registry["selected"] = PRIMARY_ID
         logger.info("selected Codex instance fell back to %s after remove id=%s", PRIMARY_ID, instance_id)
+    home = Path(str(match.get("home") or _account_home(instance_id)))
     priority_path = _state_dir() / PRIORITY_NAME
     with _exclusive_lock(priority_path.with_suffix(".lock"), blocking=True):
         if preferred_codex_instance(priority_path.parent) == instance_id:
             _write_codex_priority(priority_path, 0)
         save_registry(registry)
-    home = Path(str(match.get("home") or _account_home(instance_id)))
+        _clear_instance_session_bindings(instance_id, home)
+    _clear_instance_login_files(instance_id)
     if not keep_home and home.exists():
         shutil.rmtree(home)
         logger.info("removed Codex instance home id=%s path=%s", instance_id, home)
