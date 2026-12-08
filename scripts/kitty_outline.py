@@ -585,8 +585,9 @@ def build_frame_label_line(note_id: str, timer: Any | None) -> str:
     """Build one LABEL line for the shared top-left terminal banner.
 
     The payload may be a static ``CXn`` identity (deadline 0), a rate-limit
-    countdown, or their composed text. Only the static prefix and absolute
-    reset moment cross the pipe; the helper ticks countdowns locally.
+    countdown, or their composed text. The helper uses the absolute reset
+    moment to tick the countdown locally. Optional fields carry the preferred
+    CX flag and automatic fallback tag.
 
     Parameters: note_id - stable outline identity; timer - banner-like object
         containing prefix, deadline and RGB, or None to clear.
@@ -600,6 +601,10 @@ def build_frame_label_line(note_id: str, timer: Any | None) -> str:
         r, g, b = timer.rgb
         prefix = base64.b64encode(str(timer.prefix).encode("utf-8")).decode("ascii")
         result = f"LABEL {outline_id} {r} {g} {b} {int(timer.deadline)} {prefix}"
+        preferred = bool(getattr(timer, "preferred", False))
+        fallback = getattr(timer, "fallback", "")
+        if preferred or fallback:
+            result += f" {int(preferred)} {fallback or '-'}"
     print(result)
     return result
 

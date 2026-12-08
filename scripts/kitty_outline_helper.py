@@ -14,7 +14,7 @@ resize the Kitty OS window.
 Protocol (one UTF-8 command per line on stdin)::
 
     UPSERT <note_id> <x11_window_id> <r> <g> <b> <opacity> <thickness> [completion_iso]
-    LABEL <note_id> <r> <g> <b> <deadline_epoch> <base64 prefix>
+    LABEL <note_id> <r> <g> <b> <deadline_epoch> <base64 prefix> [preferred fallback]
     LABEL <note_id> -
     CLICKABLE <note_id> 0|1
     AGE <note_id> <r> <g> <b> <since_epoch>
@@ -227,6 +227,7 @@ CLI_FAILOVER_BG_RGB = {
 # session's forever-cycling mode is on (right-click on the banner).
 CODEX_FAILOVER_FOREVER_RGB = (0x9B, 0x59, 0xF0)
 FAILOVER_OUTLINE_THICKNESS = 2
+CX_PRIORITY_UNDERLINE_RGB = (0x38, 0xD6, 0xC6)
 UNPUSHED_COUNT_RGB = (94, 234, 174)
 BEHIND_COUNT_RGB = (255, 184, 92)
 REVIEW_BACKGROUND_RGB = (141, 27, 38)
@@ -825,11 +826,15 @@ class BannerSpec:
         prefix: Static text before the countdown (``reset``).
         deadline: Reset moment in epoch seconds.
         rgb: Text color (taskbar-bar gradient for the remaining budget).
+        preferred: Whether to paint the CX account's priority underline.
+        fallback: Default CX destination when the console has no explicit target.
     """
 
     prefix: str
     deadline: int
     rgb: tuple[int, int, int]
+    preferred: bool = False
+    fallback: str = ""
 
     def text(self, now: float | None = None) -> str:
         """Render the banner and its live countdown.
@@ -838,7 +843,23 @@ class BannerSpec:
         Returns: the banner text.
         """
         print(f"self={self} now={now}")
-        result = timer_text(self.prefix, self.deadline, now)
+        result = timer_text(self.display_prefix, self.deadline, now)
+        print(result)
+        return result
+
+    @cached_property
+    def display_prefix(self) -> str:
+        """Show the automatic destination when there is no explicit target.
+
+        Parameters: self - banner spec carrying its saved and automatic destinations.
+        Returns: the identity and status prefix used for rendering.
+        """
+        print(f"self={self}")
+        result = self.prefix
+        account = parse_cli_banner(self.prefix) if self.fallback else None
+        if account is not None and not account[1]:
+            identity, _, forever, status = account
+            result = cli_banner_identity(identity, self.fallback, forever) + status
         print(result)
         return result
 
@@ -851,7 +872,7 @@ class BannerSpec:
             CX retargeting, or charcoal when no transfer is set.
         """
         print(f"self={self}")
-        account = parse_cli_banner(self.prefix)
+        account = parse_cli_banner(self.display_prefix)
         background = BANNER_BG_RGB
         if account is not None:
             instance, target, _, _ = account
@@ -2449,6 +2470,10 @@ class TerminalBannerHost:
                     CODEX_FAILOVER_FOREVER_RGB,
                     FAILOVER_OUTLINE_THICKNESS,
                 )
+            if isinstance(self.spec, BannerSpec) and self.spec.preferred:
+                self.display.paint_progress(
+                    self.win, ((0, box_height - 2, box_width, 2, CX_PRIORITY_UNDERLINE_RGB),),
+                )
         self._last_text = text
         self._last_box = box
         self._last_parent = parent
@@ -3767,6 +3792,7 @@ class OutlineHelperApp:
         ``LABEL <note_id> -`` clears the banner; otherwise the line carries
         ``<r> <g> <b> <deadline_epoch> <base64 prefix>`` and the helper renders
         the prefix plus a locally-recomputed countdown to that deadline.
+        The optional pair carries the CX priority flag and automatic destination.
 
         Parameters: self - outline helper; parts - whitespace-split LABEL command.
         Returns: None.
@@ -3775,7 +3801,7 @@ class OutlineHelperApp:
         note_id = parts[1]
         spec: BannerSpec | None = None
         if parts[2] != "-":
-            if len(parts) < 7:
+            if len(parts) not in (7, 9):
                 print(None)
                 return
             try:
@@ -3789,7 +3815,15 @@ class OutlineHelperApp:
             except (ValueError, binascii.Error):
                 print(None)
                 return
-            spec = BannerSpec(prefix=prefix.strip(), deadline=deadline, rgb=rgb)
+            preferred = False
+            fallback = ""
+            if len(parts) == 9:
+                if parts[7] not in ("0", "1") or not re.fullmatch(r"-|CX[1-9][0-9]*", parts[8]):
+                    print(None)
+                    return
+                preferred = parts[7] == "1"
+                fallback = "" if parts[8] == "-" else parts[8]
+            spec = BannerSpec(prefix.strip(), deadline, rgb, preferred=preferred, fallback=fallback)
         if spec is None:
             self._banners.pop(note_id, None)
         else:

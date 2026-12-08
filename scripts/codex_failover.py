@@ -25,7 +25,7 @@ from typing import Any, Callable, Mapping, TypeVar
 from codex_account_instances import preferred_codex_instance, selected_instance_id
 from rate_limit_timer import (
     KIND_IDENTITY_TAGS, KIND_TO_CLI, available_cli_instances, instance_entry,
-    credit_blocked, read_status, select_window, target_cli_tag, timer_for_kind,
+    credit_blocked, cx_priority_fallback, read_status, select_window, target_cli_tag, timer_for_kind,
 )
 
 CLICKS_FILENAME = "outline_clicks.jsonl"
@@ -1005,9 +1005,7 @@ def auto_failover_once(
         forever = session_failover_forever(row)
         destination = _scheduled_destination(current, target_cli_tag(target), forever, list(candidates), blocked)
         if preferred and current.startswith("CX") and not target:
-            destination = preferred if preferred not in blocked else next(
-                (tag for tag in candidates if tag.startswith("CX") and tag not in blocked), ""
-            )
+            destination = cx_priority_fallback(current, preferred, candidates, blocked)
         destination = _cx_priority_destination(
             current, destination, preferred, candidates, blocked, document, moment, registry_root
         )

@@ -101,7 +101,7 @@ from stale_pane_monitor import (
     list_live_acc_tmux_names,
     stale_pane_message,
 )
-from codex_account_instances import selected_instance_id
+from codex_account_instances import preferred_codex_instance, selected_instance_id
 import codex_failover
 from acc_daily_runtime import RuntimeLedger
 from worktree_activity import newest_change_epochs
@@ -1859,7 +1859,8 @@ def apply_outlines_from_entries(
             registry_rows or []
         )
         banners = terminal_banners_for_entries(
-            rows, status=quota, failover_targets=failover_targets, failover_forever=failover_forever
+            rows, status=quota, failover_targets=failover_targets, failover_forever=failover_forever,
+            preferred_codex=preferred_codex_instance(),
         )
     except Exception as exc:  # pragma: no cover - defensive boundary
         logger.warning("terminal banners unavailable: %s", exc)
