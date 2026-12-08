@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 import subprocess
 import sys
+import tempfile
 import time
 from uuid import UUID, uuid4
 
@@ -35,14 +36,63 @@ def parse_status(payload):
     return conversation, row
 
 
-def publish_status(root, conversation, row, token, tracker):
+def configure_hooks(path):
+    """Add ACC's named lifecycle hooks while retaining unrelated hook groups.
+
+    Parameters: path - Antigravity's global hook configuration.
+    Returns: None after the hook group is current.
+    """
+    print(f"path={path}", file=sys.stderr)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.with_name("acc-hooks.lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        config = json.loads(path.read_text()) if path.exists() else {}
+        entry = {"command": '"$HOME/.local/bin/antigravity_status.py" --hook', "type": "command"}
+        desired = {"PreInvocation": [entry], "Stop": [entry]}
+        if config.get("acc-antigravity-lifecycle") != desired:
+            config["acc-antigravity-lifecycle"] = desired
+            with tempfile.NamedTemporaryFile(mode="w", dir=path.parent, delete=False) as output:
+                staged = Path(output.name)
+                try:
+                    json.dump(config, output, indent=2)
+                    output.write("\n")
+                    output.close()
+                    staged.replace(path)
+                finally:
+                    staged.unlink(missing_ok=True)
+    print(None, file=sys.stderr)
+
+
+def parse_hook(payload):
+    """Convert native invocation and stop events into timeline samples.
+
+    Parameters: payload - decoded hook JSON.
+    Returns: conversation and sample, or None for irrelevant events.
+    """
+    print(f"event={payload.get('hookEventName')}", file=sys.stderr)
+    event = payload.get("hookEventName")
+    if event == "PreInvocation":
+        state = "working"
+    elif event == "Stop":
+        state = "error" if payload.get("error") or payload.get("terminationReason") == "USER_CANCELED" else "idle"
+    else:
+        print(None, file=sys.stderr)
+        return None
+    result = parse_status({"conversation_id": payload.get("conversationId"), "cwd": payload.get("cwd"),
+                           "agent_state": state})
+    print(result, file=sys.stderr)
+    return result
+
+
+def publish_status(root, conversation, row, token, tracker, *, hook=False, hooks_enabled=False):
     """Record changed samples and forward turn transitions for this ACC launch.
 
     Parameters: root - tracker state root; conversation - native UUID; row - parsed sample;
-        token - ACC launch token; tracker - tracker executable.
+        token - ACC launch token; tracker - tracker executable; hook - native lifecycle event;
+        hooks_enabled - whether hooks own lifecycle transitions.
     Returns: None after processing the sample.
     """
-    print(f"root={root} conversation={conversation} row={row} token={token} tracker={tracker}", file=sys.stderr)
+    print(f"root={root} conversation={conversation} row={row} token={token} tracker={tracker} hook={hook} hooks_enabled={hooks_enabled}", file=sys.stderr)
     directory = root / "antigravity"
     directory.mkdir(mode=0o700, parents=True, exist_ok=True)
     path = directory / f"{conversation}.jsonl"
@@ -55,15 +105,26 @@ def publish_status(root, conversation, row, token, tracker):
         tail = stream.readlines()
         previous = json.loads(tail[-1]) if tail else {}
         same_launch = previous.get("launch") == token
+        if row["total"] is None:
+            row["total"] = previous.get("total")
+        if hooks_enabled and not hook:
+            old_state = previous.get("state") if same_launch else None
+            if row["state"] == "reviewing" and previous.get("turn") and same_launch:
+                pass
+            elif old_state == "reviewing" and row["state"] in ACTIVE:
+                pass
+            else:
+                row["state"] = old_state
         if same_launch and all(previous.get(key) == row[key] for key in ("state", "total", "cwd")):
             print(None, file=sys.stderr)
             return
         turn = previous.get("turn", "") if same_launch else ""
         event = []
-        if row["state"] in OPEN and not turn:
+        owns_turn = hook or not hooks_enabled
+        if owns_turn and row["state"] in OPEN and not turn:
             turn = uuid4().hex
             event = ["turn-start"]
-        elif row["state"] in {"idle", "error"} and turn:
+        elif owns_turn and row["state"] in {"idle", "error"} and turn:
             event = ["turn-complete", "--status", str(int(row["state"] == "error"))]
         row["turn"] = "" if event and event[0] == "turn-complete" else turn
         stream.write((json.dumps(row, separators=(",", ":")) + "\n").encode())
@@ -77,25 +138,36 @@ def publish_status(root, conversation, row, token, tracker):
     print(None, file=sys.stderr)
 
 
-def main():
+def main(arguments):
     """Read one status payload from Antigravity's session-local status command.
 
-    Parameters: none.
-    Returns: zero so the built-in status line remains available.
+    Parameters: arguments - status, hook, or configuration flags.
+    Returns: process status.
     """
-    print("parameters=none", file=sys.stderr)
+    print(f"arguments={arguments}", file=sys.stderr)
+    home = Path.home()
+    if arguments == ["--configure-hooks"]:
+        configure_hooks(home / ".gemini/config/hooks.json")
+        print(0, file=sys.stderr)
+        return 0
+    hook = arguments == ["--hook"]
+    hook_token = os.environ.get("ACC_ANTIGRAVITY_RUN_ID")
+    token = hook_token if hook else hook_token or os.environ.get("CODEX_AGENT_RUN_ID")
     try:
-        parsed = parse_status(json.load(sys.stdin))
-        token = os.environ.get("CODEX_AGENT_RUN_ID")
-        if parsed and token:
-            home = Path.home()
-            state = Path(os.environ.get("CODEX_AGENT_TRACKER_STATE_DIR", home / ".local/state/codex-agent-tracker"))
-            publish_status(state, *parsed, token, home / ".local/bin/codex-agent-tracker")
+        if token:
+            payload = json.load(sys.stdin)
+            parsed = parse_hook(payload) if hook else parse_status(payload)
+            if parsed:
+                state = Path(os.environ.get("CODEX_AGENT_TRACKER_STATE_DIR", home / ".local/state/codex-agent-tracker"))
+                publish_status(state, *parsed, token, home / ".local/bin/codex-agent-tracker",
+                               hook=hook, hooks_enabled=bool(hook_token))
     except (OSError, ValueError, subprocess.SubprocessError) as error:
         print(type(error).__name__, file=sys.stderr)
+    if hook:
+        print("{}")
     print(0, file=sys.stderr)
     return 0
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    raise SystemExit(main(sys.argv[1:]))

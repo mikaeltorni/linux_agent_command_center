@@ -489,6 +489,9 @@ if [[ "${AGENT_COMMAND_CENTER_SESSION_RUN:-0}" != 1 && "${AGENT_COMMAND_CENTER_R
   exec "$HOME/.local/bin/agent-command-center" raw-launch --kind antigravity -- "$0" "$@"
 fi
 settings='{"statusLine":{"type":"command","command":"~/.local/bin/antigravity_status.py","stack_with_default":true,"enabled":true}}'
+if [[ -n "${CODEX_AGENT_RUN_ID:-}" ]] && "$HOME/.local/bin/antigravity_status.py" --configure-hooks; then
+  export ACC_ANTIGRAVITY_RUN_ID="$CODEX_AGENT_RUN_ID"
+fi
 exec "$binary" --settings "$settings" "$@"
 ANTIGRAVITY_WRAPPER
   run_as_target chmod +x "$bin_dir/antigravity-acc"
