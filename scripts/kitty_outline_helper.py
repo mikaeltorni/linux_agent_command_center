@@ -437,6 +437,21 @@ _X11.XChangeProperty.argtypes = [
     ctypes.c_void_p,
     ctypes.c_int,
 ]
+_X11.XGetWindowProperty.argtypes = [
+    DisplayPtr,
+    Window,
+    Atom,
+    ctypes.c_long,
+    ctypes.c_long,
+    ctypes.c_int,
+    Atom,
+    ctypes.POINTER(Atom),
+    ctypes.POINTER(ctypes.c_int),
+    ctypes.POINTER(ctypes.c_ulong),
+    ctypes.POINTER(ctypes.c_ulong),
+    ctypes.POINTER(ctypes.c_void_p),
+]
+_X11.XGetWindowProperty.restype = ctypes.c_int
 _X11.XGetInputFocus.argtypes = [
     DisplayPtr,
     ctypes.POINTER(Window),
@@ -1199,6 +1214,7 @@ class X11Display:
         self.atom_net_wm_state = _X11.XInternAtom(
             self.dpy, b"_NET_WM_STATE", False
         )
+        self.atom_hidden = _X11.XInternAtom(self.dpy, b"_NET_WM_STATE_HIDDEN", False)
         self.atom_skip_taskbar = _X11.XInternAtom(
             self.dpy, b"_NET_WM_STATE_SKIP_TASKBAR", False
         )
@@ -1429,6 +1445,38 @@ class X11Display:
         if not status:
             return None
         return int(parent_ret.value)
+
+    def window_is_hidden(self, win: int) -> bool:
+        """Read the window manager's EWMH hidden state on the existing connection.
+
+        Parameters: self - open X11 display; win - terminal's client window ID.
+        Returns: True when the window manager marks the terminal hidden.
+        """
+        print(f"self={object.__repr__(self)} win={win}")
+        property_type = Atom()
+        property_format = ctypes.c_int()
+        count = ctypes.c_ulong()
+        remaining = ctypes.c_ulong()
+        value = ctypes.c_void_p()
+        # Request the full atom list, measured in 32-bit units by Xlib.
+        status = _X11.XGetWindowProperty(
+            self.dpy, win, self.atom_net_wm_state, 0, 0x1FFFFFFF, False, self.atom_atom,
+            ctypes.byref(property_type), ctypes.byref(property_format),
+            ctypes.byref(count), ctypes.byref(remaining), ctypes.byref(value),
+        )
+        try:
+            hidden = False
+            if (
+                status == 0 and value
+                and property_type.value == self.atom_atom and property_format.value == 32
+            ):
+                atoms = ctypes.cast(value, ctypes.POINTER(Atom))
+                hidden = self.atom_hidden in atoms[:count.value]
+        finally:
+            if value:
+                _X11.XFree(value)
+        print(hidden)
+        return hidden
 
     def window_exists(self, win: int) -> bool:
         """Return whether ``win`` still exists on this X11 connection.
@@ -4013,12 +4061,11 @@ class OutlineHelperApp:
         host: OutlineFrameHost,
         sample: tuple[int | None, tuple[int, int, int, int] | None] | None = None,
     ) -> bool:
-        """Place this terminal's frame only on its current workspace.
+        """Place overlays only for a visible terminal on the current workspace.
 
-        Override-redirect strips bypass the WM, so without this check they
-        stay visible on every virtual desktop (and look like they "leaked" to
-        another workspace/monitor session). The focused terminal keeps its
-        status labels while its colored edges yield to the selector.
+        Mutter can keep an iconic X11 client and its frame mapped for previews.
+        Respect the client window's hidden state separately from its geometry.
+        The focused terminal retains labels while its colored edges yield to the selector.
 
         Parameters: self - the outline helper; host - the frame to place;
             sample - optional pre-read desktop and frame geometry.
@@ -4034,7 +4081,11 @@ class OutlineHelperApp:
         if current_desktop is None:
             current_desktop = read_current_desktop()
             self._current_desktop_cache = current_desktop
-        if not outline_visible_on_workspace(window_desktop, current_desktop):
+        on_workspace = outline_visible_on_workspace(window_desktop, current_desktop)
+        hidden = on_workspace and self.display.window_is_hidden(host.spec.x11_id)
+        if not on_workspace or hidden:
+            if hidden and self.summary_editor.host is host:
+                self.summary_editor.finish()
             host.hide()
             print(False)
             return False
