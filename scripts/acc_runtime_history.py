@@ -17,7 +17,7 @@ _START = {"task_started", "turn_started"}
 _END = {"task_complete", "turn_complete", "turn_aborted"}
 _CODEX_EVENTS = _START | _END
 _CACHE_FILENAME = "daily_agent_runtime_history.sqlite3"
-_CACHE_SCHEMA_BY_KIND = {"codex": 2, "api": 2, "qwen": 2, "openrouter": 2, "nvidia": 2, "claude": 2, "opencode": 2}
+_CACHE_SCHEMA_BY_KIND = {"codex": 2, "api": 2, "qwen": 2, "openrouter": 2, "nvidia": 2, "claude": 2, "opencode": 2, "vibe": 2}
 
 
 def timed_records(
@@ -405,14 +405,48 @@ def vibe_waits(journals: Iterable[Path]) -> dict[str, list[tuple[float, float]]]
     return waits
 
 
+def vibe_session_dir_is_subagent(session_dir: Path) -> bool:
+    """Return whether one Vibe session directory belongs to a subagent.
+
+    Vibe stores subagent conversations in their own ``child-<id>`` directories
+    next to root sessions; their turns are already covered by the parent turn
+    that waited on them, so scanning them as agent sessions double-counts time.
+
+    Parameters: session_dir - directory under ``logs/session`` holding generations.
+    Returns: True when the directory name marks a subagent child session.
+    """
+    print(f"session_dir={session_dir}")
+    result = session_dir.name.startswith("child-")
+    print(result)
+    return result
+
+
+def vibe_projection_is_subagent(data: dict) -> bool:
+    """Return whether a saved Vibe projection belongs to a subagent session.
+
+    Parameters: data - decoded projection-state document.
+    Returns: True when the snapshot session names a parent session.
+    """
+    print(f"data={object.__repr__(data)}")
+    snapshot = data.get("snapshot") if isinstance(data, dict) else None
+    session = snapshot.get("session") if isinstance(snapshot, dict) else None
+    result = isinstance(session, dict) and bool(session.get("parentSessionId"))
+    print(result)
+    return result
+
+
 def vibe_spans(path: Path, journals: tuple[Path, ...]) -> list[Span]:
     """Read Vibe's retained turn outcomes and dated input waits.
 
     Parameters: path - saved session projection; journals - associated journals.
-    Returns: time ranges from completed or interrupted turns.
+    Returns: time ranges from completed or interrupted turns, empty for a
+        subagent session whose parent turn already covers this time.
     """
     print(f"path={path} journals={journals}")
     data = json.loads(path.read_bytes())
+    if vibe_projection_is_subagent(data):
+        print([])
+        return []
     outcomes = (data.get("session_api") or {}).get("turn_outcomes") or {}
     waits = vibe_waits(journals) if journals and outcomes else {}
     result = []
@@ -548,6 +582,8 @@ def history_sources(home: Path) -> Iterator[tuple[str, Path, tuple[Path, ...]]]:
         yield "grok", path, ()
     for path in (home / ".vibe/logs/session").rglob("projection-state.json"):
         if path.parent.parent.name == "generations":
+            if vibe_session_dir_is_subagent(path.parents[2]):
+                continue
             journals = tuple(sorted((path.parents[2] / "journal").glob("*.jsonl")))
             yield "vibe", path, journals
     opencode = home / ".local/share/opencode/opencode.db"
