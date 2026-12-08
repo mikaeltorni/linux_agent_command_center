@@ -3204,7 +3204,8 @@ shows “No song playing” without the icon. At the
 bottom, a pinned twelve-week activity grid uses ACC’s shared daily commit, star and
 token snapshot, the same source used by Linux Keyboard Workflows Notes. Weeks run
 newest first. Each header shows total tokens and active agent time for that
-week through the latest elapsed day. The muted violet time meter on the left and
+week through the latest elapsed day, with a smaller centered `day.month`
+date (no year) for the week's Monday directly below it. The muted violet time meter on the left and
 the teal token meter on the right are equally wide. Each fills from the
 bottom relative to the busiest visible week for its metric. A time total that
 includes estimated days starts with `~`. Token
