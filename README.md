@@ -2444,7 +2444,9 @@ at login, skipped restores report a nonzero exit status without opening an
 error dialog. Each ACC attach reports its window IDs after mapping and placement.
 Once the concurrent attaches finish and placement is confirmed, Notes applies
 the Super+T grid in one background request across the restored windows'
-workspaces and monitors.
+workspaces and monitors. An X11 terminal for a session hidden in the ACC taskbar
+starts minimized in Kitty and stays out of that grid. Open its workspace
+recovery menu in the taskbar and Ctrl-click its tile to show the terminal again.
 ACC's separate `sessions restore` bulk-history opt-in is off by default.
 When enabled, the login restore service waits for the harness refresh to
 finish. The refresh preserves the saved opt-in and atomically replaces
