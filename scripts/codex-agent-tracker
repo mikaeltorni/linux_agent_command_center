@@ -8053,21 +8053,66 @@ def _is_idle_codex_editor(pid: int, executable: str, editor_command: bool, paren
     return result
 
 
-def _is_idle_tracked_codex(agent, wrapper_pid: int, account_home: str, feature: str) -> bool:
-    """Verify a completed Codex turn against its live wrapper and account.
+def _completed_open_codex_rollout(pid: int, account_home: str, registered_at: datetime) -> bool:
+    """Verify a finished turn in the rollout the native process is writing.
+
+    Parameters: pid - live native Codex process; account_home - canonical account home;
+        registered_at - time this process's tracker wrapper registered.
+    Returns: True when the sole writable account rollout has a finished turn from this launch.
+    """
+    print(f"pid={pid} account_home={account_home} registered_at={registered_at}", file=sys.stderr)
+    from session_worktree import read_provider_rollout_turn
+
+    proc = Path(f"/proc/{pid}")
+    rollouts = set()
+    result = False
+    try:
+        root = (Path(account_home) / "sessions").resolve()
+        for descriptor in (proc / "fd").iterdir():
+            try:
+                path = descriptor.readlink()
+                if not (path.is_relative_to(root) and path.name.startswith("rollout-") and path.suffix == ".jsonl"):
+                    continue
+                fdinfo = (proc / "fdinfo" / descriptor.name).read_text(encoding="utf-8")
+            except FileNotFoundError:
+                continue
+            flags = next((line.partition(":")[2] for line in fdinfo.splitlines() if line.startswith("flags:")), "0")
+            access_mode = int(flags, 8) & os.O_ACCMODE
+            if access_mode in (os.O_WRONLY, os.O_RDWR):
+                rollouts.add(path)
+        if len(rollouts) == 1:
+            path = next(iter(rollouts))
+            turn = read_provider_rollout_turn(path, path.stem[-36:])
+            if turn is not None:
+                _, started_at, _, ended_ns = turn
+                result = ended_ns > 0 and registered_at.timestamp() <= started_at <= ended_ns / 1_000_000_000
+    except (OSError, ValueError):
+        pass
+    print(result, file=sys.stderr)
+    return result
+
+
+def _is_idle_tracked_codex(agent, wrapper_pid: int, account_home: str, feature: str, native_pid: int) -> bool:
+    """Verify a finished Codex turn against its live wrapper and account.
 
     Parameters: agent - tracker record retrieved by the child's run token; wrapper_pid - live wrapper process ID;
-        account_home - canonical home of the Codex process; feature - feature key from the process environment.
-    Returns: True when the exact tracked run has finished and is awaiting input.
+        account_home - canonical home of the Codex process; feature - feature key from the process environment;
+        native_pid - native Codex child process ID.
+    Returns: True when tracker or current native rollout evidence confirms the exact run finished.
     """
-    print(f"agent={object.__repr__(agent)} wrapper_pid={wrapper_pid} account_home={account_home} feature={feature}", file=sys.stderr)
-    result = bool(
+    print(f"agent={object.__repr__(agent)} wrapper_pid={wrapper_pid} account_home={account_home} feature={feature} native_pid={native_pid}", file=sys.stderr)
+    result = False
+    if (
         isinstance(agent, dict) and agent.get("kind") == "codex" and agent.get("pid") == wrapper_pid
         and agent.get("codex_home") and Path(agent["codex_home"]).expanduser().resolve() == Path(account_home)
-        and (agent.get("feature_key") or "") == feature
-        and agent.get("active_turn") is False and agent.get("active_completed_at")
+        and (agent.get("feature_key") or "") == feature and agent.get("active_turn") is False
         and not agent.get("active_turn_id") and not agent.get("session_completion_pending_hook")
-    )
+    ):
+        result = bool(agent.get("active_completed_at"))
+        if not result:
+            registered_at = parse_time(agent.get("started_at"))
+            if registered_at is not None and registered_at.tzinfo is not None:
+                result = _completed_open_codex_rollout(native_pid, account_home, registered_at)
     print(result, file=sys.stderr)
     return result
 
@@ -8117,7 +8162,7 @@ def _codex_account_has_live_instance(account: dict) -> bool:
         feature = env.get("CODEX_AGENT_FEATURE_KEY") or ""
         # The native child inherits the run token exported by its wrapper.
         # The live wrapper itself appears separately in /proc without that token.
-        if parent_pid in processes and _is_idle_tracked_codex(agent, parent_pid, account_home, feature):
+        if parent_pid in processes and _is_idle_tracked_codex(agent, parent_pid, account_home, feature, pid):
             idle_wrappers.add(parent_pid)
             if feature:
                 idle_features.add(feature)

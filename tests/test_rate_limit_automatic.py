@@ -1,5 +1,6 @@
 """Public checks for automatic idle Codex quota-window starts."""
 
+import json
 from pathlib import Path
 
 import pytest
@@ -654,4 +655,94 @@ def test_worker_launches_on_first_verified_fast_rollover(
         tracker.main(["_auto-rate-limit-worker"])
     assert stopped.value.code == 0
     assert polls == []
+    print(None)
+
+
+@pytest.mark.parametrize("evidence", ["complete", "new-turn", "read-only", "missing", "historical", "tracked-active"])
+def test_worker_recovers_native_completion_without_tracker_receipt(monkeypatch, tmp_path, evidence):
+    """Start CX1's sliding windows only with proof that its open pane has finished.
+
+    Parameters: monkeypatch - pytest isolation; tmp_path - isolated account and state;
+        evidence - kind of native and tracker evidence supplied to the worker.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch} tmp_path={tmp_path} evidence={evidence}")
+    tracker, polls, probes = prepare_tracker(monkeypatch, tmp_path)
+    home = tmp_path / "account"
+    rollout_id = "00000000-0000-0000-0000-000000000001"
+    rollout = home / "sessions" / f"rollout-{rollout_id}.jsonl"
+    rollout.parent.mkdir(parents=True)
+    records = [
+        {"type": "session_meta", "payload": {"id": rollout_id}},
+        {"type": "event_msg", "timestamp": "2026-12-08T10:18:34Z",
+         "payload": {"type": "task_started", "turn_id": "first"}},
+        {"type": "event_msg", "timestamp": "2026-12-08T10:22:24Z",
+         "payload": {"type": "task_complete", "turn_id": "first"}},
+    ]
+    if evidence == "new-turn":
+        records.append({"type": "event_msg", "timestamp": "2026-12-08T10:49:00Z",
+                        "payload": {"type": "task_started", "turn_id": "next"}})
+    rollout.write_text("".join(json.dumps(record) + "\n" for record in records), encoding="utf-8")
+    descriptors = tmp_path / "descriptors"
+    descriptors.mkdir()
+    if evidence != "missing":
+        (descriptors / "40").symlink_to(rollout)
+    fdinfo = tmp_path / "fdinfo"
+    fdinfo.write_text("flags:\t02102000\n" if evidence == "read-only" else "flags:\t02102002\n", encoding="utf-8")
+    original_iterdir, original_read_text = Path.iterdir, Path.read_text
+    monkeypatch.setattr(Path, "iterdir", lambda path: original_iterdir(
+        descriptors if path == Path("/proc/11/fd") else path
+    ))
+    monkeypatch.setattr(Path, "read_text", lambda path, *args, **kwargs: original_read_text(
+        fdinfo if path == Path("/proc/11/fdinfo/40") else path, *args, **kwargs
+    ))
+    env = {"CODEX_HOME": str(home), "ACC_CODEX_INSTANCE": "1", "CODEX_AGENT_FEATURE_KEY": "fixture"}
+    monkeypatch.setattr(tracker, "list_instances", lambda: [{"id": 1, "home": str(home)}])
+    monkeypatch.setattr(tracker, "list_sessions", lambda: [
+        {"kind": "codex", "tmux_name": "acc-codex-fixture", "launch_env": env},
+    ])
+    monkeypatch.setattr(tracker, "tmux_has_session", lambda name: name == "acc-codex-fixture")
+    monkeypatch.setattr(tracker, "_status_poller_panes", lambda: set())
+    monkeypatch.setattr(tracker, "all_processes", lambda: {
+        10: {"pid": 10, "ppid": 9, "cmdline": ["bash", "/home/test/.local/bin/codex"]},
+        11: {"pid": 11, "ppid": 10, "cmdline": ["/opt/codex-native"]},
+    })
+    monkeypatch.setattr(tracker, "read_environ", lambda pid: (
+        {**env, "CODEX_AGENT_RUN_ID": "codex-fixture"} if pid == 11 else env
+    ))
+    agent = {"kind": "codex", "pid": 10, "codex_home": str(home), "feature_key": "fixture",
+             "active_turn": evidence == "tracked-active", "active_turn_id": "",
+             "started_at": "2026-12-08T10:30:00Z" if evidence == "historical" else "2026-12-08T10:16:06Z"}
+    monkeypatch.setattr(tracker, "load_state", lambda: {"agents": {"codex-fixture": agent}})
+    start = 1_796_726_200
+    tick = [start]
+    row = {"id": 1, "timer_home": str(home), "timer_observed_at": start, "timer_windows": [
+        {"label": "5h", "used_percent": 0, "resets_at": start + 18_004},
+        {"label": "week", "used_percent": 0, "resets_at": start + 604_804},
+    ]}
+    monkeypatch.setattr(tracker, "read_rate_limit_status", lambda: {"clis": {"codex": {"instances": [row]}}})
+    monkeypatch.setattr(tracker.time, "time", lambda: tick[0])
+
+    def advance(seconds):
+        """Publish the next independent sample when the worker sleeps.
+
+        Parameters: seconds - clock step requested by the worker.
+        Returns: None.
+        """
+        print(f"seconds={seconds}")
+        if tick[0] > start:
+            raise SystemExit(0)
+        assert not probes
+        tick[0] += 60
+        row["timer_observed_at"] = tick[0]
+        for window in row["timer_windows"]:
+            window["resets_at"] += 60
+        print(None)
+
+    monkeypatch.setattr(tracker.time, "sleep", advance)
+    with pytest.raises(SystemExit) as stopped:
+        tracker.main(["_auto-rate-limit-worker"])
+    assert stopped.value.code == 0
+    assert probes == ([(1, str(tracker.STATE_DIR / "auto-rate-limit-work"))] if evidence == "complete" else [])
+    assert not polls
     print(None)

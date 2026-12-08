@@ -107,18 +107,26 @@ def latest_provider_rollout_turn(session_id: str, codex_home: str) -> tuple[str,
         (zero while open), or None without a unique rollout.
     """
     print(f"session_id={session_id} codex_home={codex_home}", file=sys.stderr)
+    paths = _session_files(session_id, codex_home) if re.fullmatch(
+        r"[a-fA-F0-9]{8}(?:-[a-fA-F0-9]{4}){3}-[a-fA-F0-9]{12}", session_id
+    ) else []
+    result = read_provider_rollout_turn(paths[0], session_id) if len(paths) == 1 else None
+    print(result, file=sys.stderr)
+    return result
+
+
+def read_provider_rollout_turn(path: Path, session_id: str) -> tuple[str, float, str, int] | None:
+    """Read the latest native turn from a specific rollout with matching metadata.
+
+    Parameters: path - exact native rollout path; session_id - expected conversation ID.
+    Returns: turn ID, start epoch, final event and end epoch in nanoseconds, or None.
+    """
+    print(f"path={path} session_id={session_id}", file=sys.stderr)
     from agent_workflow_status import parse_native_workflow_event
 
     result = None
-    if not re.fullmatch(r"[a-fA-F0-9]{8}(?:-[a-fA-F0-9]{4}){3}-[a-fA-F0-9]{12}", session_id):
-        print(result, file=sys.stderr)
-        return result
-    paths = _session_files(session_id, codex_home)
-    if len(paths) != 1:
-        print(result, file=sys.stderr)
-        return result
     try:
-        with paths[0].open(encoding="utf-8") as stream:
+        with path.open(encoding="utf-8") as stream:
             meta = json.loads(stream.readline())
             if meta.get("type") != "session_meta" or (meta.get("payload") or {}).get("id") != session_id:
                 print(result, file=sys.stderr)
