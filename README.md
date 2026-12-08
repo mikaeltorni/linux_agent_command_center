@@ -922,7 +922,8 @@ Use `--` if a literal prompt must start with an option-looking word.
   The label changes color when the account is rate limited; Codex itself shows
   its reset timer inside the terminal.
 - **CX routing priority.** Ctrl-click a `CX` taskbar tile to prefer it.
-  The teal underline marks the preferred account. Ctrl-click it again to clear
+  The teal underline marks the preferred account in the taskbar and in every
+  open console using that account. Ctrl-click the taskbar tile again to clear
   the preference. Shift-click is also supported. From a shell, `acc ca instance priority` prints the preferred
   account id (or `0`), `acc ca instance priority 2` prefers CX2, and
   `acc ca instance priority clear` clears the setting. The same forms work
@@ -934,7 +935,9 @@ Use `--` if a literal prompt must start with an option-looking word.
   another verified CX account. If both accounts are exhausted and the
   preferred account will refill within five minutes of the other, ACC can
   wait for its reset before switching. Active sessions with quota continue
-  on their current account.
+  on their current account. A console without a saved destination shows the
+  automatic CX fallback when priority is set and another verified account is
+  available. A saved per-console destination takes precedence in the badge.
   The same top-left badge shows the CLI identity on other wrapped consoles,
   including Mistral Vibe (`va`, `VB1`). When quota is exhausted, the badge
   changes color and also shows the reset countdown where the poller supplies one.
