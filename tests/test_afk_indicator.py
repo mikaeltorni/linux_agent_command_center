@@ -2030,6 +2030,56 @@ def test_afk_daily_activity_shows_red_redstar_beside_star(monkeypatch):
             assert single.args[1] == row_top + 14.5
     print(None)
 
+def test_afk_week_headers_show_smaller_centered_day_month_date(monkeypatch):
+    """Draw each week's date as day.month without a year, smaller and centered below the weekly header.
+
+    Parameters: monkeypatch - isolated desktop probes.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch}")
+    import importlib.util
+    import re
+    from datetime import date, timedelta
+    from unittest.mock import MagicMock
+    spec = importlib.util.spec_from_file_location("afk_week_date", SCRIPT)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    canvas = MagicMock()
+    canvas.winfo_width.return_value = 1600
+    canvas.winfo_height.return_value = 900
+    today = date.today()
+    day = today.isoformat()
+    activity = {"daily": {
+        "commits": {day: 3}, "stars": {day: 1}, "tokens": {day: 12000},
+        "runtime": {day: {"seconds": 63, "label": "1:03", "color": "#78ff67"}},
+    }}
+    monkeypatch.setattr(module, "measure_card_text", lambda _canvas, text, size, _bold: len(text) * size)
+    top, width, scale = 600, 3000, 1.0
+    module.draw_daily_activity(canvas, activity, top, width, scale)
+    calls = canvas.create_text.call_args_list
+    date_calls = [call for call in calls if call.kwargs.get("tags") == "activity-week-date"]
+    assert len(date_calls) == 12
+    header_y = top + 32 * scale
+    start_y = header_y + 20 * scale
+    cell_width = (width - 2 * 48 * scale - 46 * scale) / 12
+    sunday = today - timedelta(days=(today.weekday() + 1) % 7)
+    header_fonts = {call.args[0]: call.kwargs["font"][1] for call in calls
+                    if re.fullmatch(r"W\d{2}  .+", str(call.kwargs.get("text", "")))}
+    assert len(header_fonts) == 12
+    for week, call in enumerate(date_calls):
+        monday = sunday - timedelta(weeks=week) + timedelta(days=1)
+        expected = f"{monday.day}.{monday.month}"
+        text = str(call.kwargs["text"])
+        assert text == expected
+        assert re.fullmatch(r"\d{1,2}\.\d{1,2}", text), text
+        assert not re.search(r"\d{4}", text), text
+        x = 48 * scale + 46 * scale + week * cell_width
+        assert call.args[0] == x + cell_width / 2
+        assert call.kwargs["anchor"] == "center"
+        assert header_y < call.args[1] < start_y
+        assert call.kwargs["font"][1] < header_fonts[call.args[0]]
+    print(None)
+
 def test_afk_heading_shows_playing_spotify_track(monkeypatch, tmp_path):
     """Show the playing Spotify song with a musical note in the heading.
 

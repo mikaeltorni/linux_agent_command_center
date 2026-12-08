@@ -940,7 +940,7 @@ def format_activity_tokens(count):
 
 
 def draw_daily_activity(canvas, activity, top, width, scale):
-    """Draw centered daily metrics and a separate star group in each activity cell.
+    """Draw a smaller centered day.month date under each weekly header, plus centered daily metrics and a star group per cell.
 
     Parameters: canvas - Tk drawing surface; activity - published activity document; top - vertical position; width - canvas width; scale - display scale.
     Returns: the bottom edge of the grid.
@@ -987,7 +987,8 @@ def draw_daily_activity(canvas, activity, top, width, scale):
         weekly_tokens.append(token_total)
         weekly_seconds.append(seconds_total)
         x = margin + 46 * scale + week * cell_width
-        label = f"W{(start + timedelta(days=1)).isocalendar().week:02d}  {format_activity_tokens(token_total) if token_total else '0K'}"
+        week_monday = start + timedelta(days=1)
+        label = f"W{week_monday.isocalendar().week:02d}  {format_activity_tokens(token_total) if token_total else '0K'}"
         font_size = max(1, int(9 * scale))
         if runtime:
             elapsed = runtime_cell(seconds_total, estimated=estimated)["label"] if seconds_total else "0s"
@@ -995,6 +996,10 @@ def draw_daily_activity(canvas, activity, top, width, scale):
             while font_size > 1 and measure_card_text(canvas, label, font_size, True) > cell_width - 3 * scale:
                 font_size -= 1
         canvas.create_text(x + cell_width / 2, header_y, text=label, fill="#91b2bf", font=("Sans", font_size, "bold"))
+        # Day.month only (no year) in the empty band between the header and the SUN row.
+        date_label = f"{week_monday.day}.{week_monday.month}"
+        canvas.create_text(x + cell_width / 2, header_y + 12 * scale, anchor="center", text=date_label,
+                           fill="#5f7f93", font=("Sans", max(1, int(7 * scale)), "bold"), tags="activity-week-date")
     token_peak = max(weekly_tokens) or 1
     seconds_peak = max(weekly_seconds) or 1
     meter_width = cell_width * .28 - 3 * scale
