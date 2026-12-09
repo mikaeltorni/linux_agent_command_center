@@ -1052,26 +1052,27 @@ def _declared_review_worktrees(plan: Path, revision: tuple[int, int, int]) -> tu
 
 
 def _review_worktrees_for(registry_row: dict[str, Any]) -> tuple[str, ...]:
-    """Read edit declarations belonging exclusively to the registered session.
+    """Find the latest editing turn belonging to the registered session.
 
     Parameters: registry_row - saved ACC session metadata.
-    Returns: distinct existing linked Git worktrees explicitly recorded after edits.
+    Returns: exact linked Git worktrees recorded for that turn, if still available.
     """
     print(f"registry_id={registry_row.get('id')}")
     plan = assigned_workflow_path(registry_row)
-    roots = set()
     if plan is not None:
-        for source in (*plan.parent.glob(f"{plan.stem}.*.previous.md"), plan):
+        archives = sorted(plan.parent.glob(f"{plan.stem}.*.previous.md"), reverse=True)
+        for source in (plan, *archives):
             try:
                 stat = source.stat()
             except OSError:
                 continue
-            for path in _declared_review_worktrees(source, (stat.st_ino, stat.st_mtime_ns, stat.st_size)):
-                if linked_worktree_root(path) == path:
-                    roots.add(path)
-    result = tuple(sorted(roots))
-    print(result)
-    return result
+            paths = _declared_review_worktrees(source, (stat.st_ino, stat.st_mtime_ns, stat.st_size))
+            if paths:
+                result = tuple(sorted({path for path in paths if linked_worktree_root(path) == path}))
+                print(result)
+                return result
+    print(())
+    return ()
 
 
 @log_call(logger)
