@@ -860,3 +860,32 @@ def test_antigravity_workflow_and_skills_use_native_paths(tmp_path: Path):
     for name in ("workflow", "commenting"):
         assert (config / "skills" / name / "SKILL.md").is_file()
     print(None)
+
+
+def test_workflow_native_instructions_record_actual_worktree_edits(tmp_path):
+    """Apply and remove the attribution contract with workflow selection.
+
+    Parameters: tmp_path - isolated harness homes and policy catalog.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path}")
+    prompts = tmp_path / "prompts"
+    _write_dynamic_v2_sources(prompts, ("commenting", "workflow"))
+    home = tmp_path / "home"
+    options = dict(
+        home=home, settings_path=home / "settings.json",
+        selectors=["ca", "cca", "va", "aa"],
+        environ={"PROGRAMMING_PROMPTS_DIR": str(prompts)},
+    )
+    pp.apply_action("enable", version="v2", skill_selectors=["workflow", "commenting"], **options)
+    paths = (".codex/AGENTS.md", ".claude/CLAUDE.md", ".vibe/AGENTS.md", ".gemini/config/AGENTS.md")
+    for path in paths:
+        text = (home / path).read_text()
+        assert "## Policy: session-review-edits" in text
+        assert "## Edited worktrees" in text and "after you first edit project files" in text
+        assert "each repository" in text
+    pp.apply_action("rebuild", **options)
+    assert all((home / path).read_text().count("## Policy: session-review-edits") == 1 for path in paths)
+    pp.apply_action("disable", version="v2", skill_selectors=["workflow"], **options)
+    assert all("## Policy: session-review-edits" not in (home / path).read_text() for path in paths)
+    print(None)
