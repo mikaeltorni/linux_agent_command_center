@@ -110,7 +110,7 @@ EOF
 
   run_as_target tee "$restore_service" >/dev/null <<EOF
 [Unit]
-Description=ACC session registry check after login (restore only when RESTORE_ON_BOOT=1)
+Description=Restore ACC sessions selected for graphical login
 After=graphical-session.target ${harness_refresh_service}
 
 [Service]

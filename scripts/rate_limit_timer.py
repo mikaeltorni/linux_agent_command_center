@@ -241,6 +241,53 @@ def read_status(path: Path | None = None) -> dict[str, Any]:
     return parsed
 
 
+CODEX_WEEKLY_FLOOR_ENV = "ACC_CODEX_WEEKLY_FLOOR_PERCENT"
+CODEX_WEEKLY_FLOOR_INSTANCES_ENV = "ACC_CODEX_WEEKLY_FLOOR_INSTANCES"
+CODEX_WEEKLY_FLOOR_KEY = "codex_weekly_floor_percent"
+
+
+def require_weekly_floor(percent: float) -> float:
+    """Validate a converted weekly remaining percentage.
+
+    Parameters: percent - floor requested by the operator.
+    Returns: the accepted floor, where zero disables the policy.
+    """
+    print(f"percent={percent}", file=sys.stderr)
+    if not 0 <= percent <= 100:
+        raise ValueError("Weekly floor must be between 0 and 100 percent.")
+    print(percent, file=sys.stderr)
+    return percent
+
+
+def codex_weekly_floor(state_dir: Path | None = None) -> tuple[float, frozenset[int]]:
+    """Read the effective threshold and participating Codex account IDs.
+
+    Parameters: state_dir - optional explicit tracker state directory.
+    Returns: the configured floor and participating IDs; zero means disabled.
+    """
+    print(f"state_dir={state_dir}", file=sys.stderr)
+    root = state_dir or Path(
+        os.environ.get("CODEX_AGENT_TRACKER_STATE_DIR")
+        or os.environ.get("AGENT_COMMAND_CENTER_STATE_DIR")
+        or Path.home() / ".local/state/codex-agent-tracker"
+    )
+    try:
+        settings = json.loads((root / "settings.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        settings = {}
+    saved = settings.get(CODEX_WEEKLY_FLOOR_KEY, 0) if isinstance(settings, dict) else 0
+    try:
+        percent = require_weekly_floor(float(os.environ.get(CODEX_WEEKLY_FLOOR_ENV, saved)))
+    except (TypeError, ValueError):
+        percent = 0.0
+    selector = os.environ.get(CODEX_WEEKLY_FLOOR_INSTANCES_ENV, "2,3")
+    instances = frozenset(int(part) for part in selector.split(",")
+                          if re.fullmatch(r"[1-9]", part.strip()))
+    result = percent, instances
+    print(result, file=sys.stderr)
+    return result
+
+
 def reset_passed(window: Mapping[str, Any], now: float) -> bool:
     """Return True when a window's reset moment is in the past.
 
@@ -506,18 +553,80 @@ def remaining_usage_windows(
     return result
 
 
+def codex_weekly_quota(
+    status: Mapping[str, Any], now: float
+) -> dict[int, tuple[float, float | None]]:
+    """Read each exact Codex account's weekly balance and reset from the poller.
+
+    Parameters: status - current poller snapshot; now - reference epoch.
+    Returns: account IDs mapped to remaining percentage and optional reset epoch.
+    """
+    print(f"status={object.__repr__(status)} now={now}", file=sys.stderr)
+    clis = status.get("clis")
+    codex = clis.get("codex") if isinstance(clis, Mapping) else {}
+    if not isinstance(codex, Mapping) or codex.get("enabled") is False:
+        print({}, file=sys.stderr)
+        return {}
+    accounts = codex.get("instances") or [codex]
+    result = {}
+    for account in accounts:
+        if not isinstance(account, Mapping) or account.get("authenticated") is False:
+            continue
+        instance = _instance_id(account if account is not codex else {"id": codex.get("selected", 1)})
+        if not instance:
+            continue
+        for window in account.get("windows") or ():
+            if not isinstance(window, Mapping) or str(window.get("label")).strip().lower() not in {
+                "week", "weekly", "7d", "7-day",
+            }:
+                continue
+            used = window.get("used_percent")
+            if type(used) not in (int, float) or not math.isfinite(used) or not 0 <= used <= 100:
+                continue
+            raw_reset = window.get("resets_at")
+            reset = float(raw_reset) if type(raw_reset) in (float, int) and math.isfinite(raw_reset) else None
+            result[instance] = (100.0 if reset is not None and reset <= now else 100.0 - used, reset)
+            break
+    print(result, file=sys.stderr)
+    return result
+
+
+def codex_weekly_restrictions(
+    status: Mapping[str, Any] | None = None,
+    *,
+    now: float | None = None,
+    state_dir: Path | None = None,
+) -> dict[int, float | None]:
+    """Classify near-exhausted Codex instances until their weekly quota resets.
+
+    Parameters: status - optional poller document; now - optional epoch; state_dir - optional ACC state root.
+    Returns: blocked account IDs and their reset epochs, or None for unknown deadlines.
+    """
+    print(f"status={object.__repr__(status)} now={now} state_dir={state_dir}", file=sys.stderr)
+    floor, instances = codex_weekly_floor(state_dir)
+    result = {}
+    if floor and instances:
+        moment = time.time() if now is None else now
+        readings = codex_weekly_quota(read_status() if status is None else status, moment)
+        result = {instance: reset for instance, (left, reset) in readings.items()
+                  if instance in instances and left <= floor and (reset is None or reset > moment)}
+    print(result, file=sys.stderr)
+    return result
+
+
 def available_cli_instances(
     status: Mapping[str, Any] | None = None,
 ) -> dict[str, tuple[str, int]]:
     """Read verified login availability for CLIs with ACC console launchers.
 
     Parameters: status - optional poller snapshot, read locally when omitted.
-    Returns: ordered badge tags mapped to their runtime kind and account id.
+    Returns: ordered eligible badge tags mapped to their runtime kind and account id.
     """
     print(f"status={object.__repr__(status)}")
     document = read_status() if status is None else status
     clis = document.get("clis")
     available: dict[str, tuple[str, int]] = {}
+    restricted = codex_weekly_restrictions(document)
     if isinstance(clis, Mapping):
         for kind, cli in KIND_TO_CLI.items():
             snapshot = clis.get(cli)
@@ -536,6 +645,8 @@ def available_cli_instances(
                     kind != "codex" or snapshot.get("authenticated") is True
                 ) else []
             for account_id in eligible:
+                if kind == "codex" and account_id in restricted:
+                    continue
                 available[f"{KIND_IDENTITY_TAGS[kind]}{account_id}"] = (kind, account_id)
     print(available)
     return available
@@ -830,6 +941,7 @@ def terminal_banners_for_entries(
         if document
         else {}
     )
+    restricted = {f"CX{instance}" for instance in codex_weekly_restrictions(document, now=now)}
     preferred = target_cli_tag(preferred_codex)
     available = available_cli_instances(document) if preferred else {}
     banners: dict[str, TerminalBanner] = {}
@@ -843,12 +955,15 @@ def terminal_banners_for_entries(
             continue
         timer = timers.get(outline_id)
         instance_tag = _instance_tag(entry)
+        if instance_tag in restricted:
+            instance_tag = ""
         is_preferred = bool(preferred and instance_tag == preferred)
         fallback = cx_priority_fallback(instance_tag, preferred, available)
         if instance_tag:
+            target = (failover_targets or {}).get(outline_id, 0)
             instance_tag = cli_banner_identity(
                 instance_tag,
-                (failover_targets or {}).get(outline_id, 0),
+                0 if target_cli_tag(target) in restricted else target,
                 bool((failover_forever or {}).get(outline_id)),
             )
         if timer is None and not instance_tag:

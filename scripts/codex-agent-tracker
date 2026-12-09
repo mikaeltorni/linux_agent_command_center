@@ -109,7 +109,8 @@ from session_prompt_history import (
 from stale_pane_monitor import capture_pane_tail, native_interruption_times, resolve_agent_workspace_number, update_stopped_agents_from_panes
 from active_harnesses import read_current_harness_status
 from rate_limit_timer import (
-    available_cli_instances, read_status as read_rate_limit_status,
+    CODEX_WEEKLY_FLOOR_KEY, available_cli_instances, codex_weekly_floor, codex_weekly_restrictions,
+    read_status as read_rate_limit_status, require_weekly_floor,
     remaining_usage_windows, timer_for_kind,
 )
 from agent_workflow_status import (restart_registered_workflow, finish_registered_workflow,
@@ -171,7 +172,7 @@ from tracker_sessions import (
     resolve_summary_label,
     reload_session,
     restore_all_sessions,
-    restore_on_boot_enabled,
+    boot_restore_kinds,
     session_run_active,
     session_window_title,
     select_codex_transfer_destination,
@@ -191,6 +192,7 @@ from codex_account_instances import (
     INSTANCE_ENV as ACC_CODEX_INSTANCE_ENV,
     CodexInstanceError,
     list_instances,
+    require_selectable_codex_instance,
     resolve_instance,
     resolve_selected_instance,
     run_instance_command,
@@ -1388,6 +1390,8 @@ def _exec_agent_command_impl(
     if kind in {"claude", "cline", "grok", "opencode", "vibe", "antigravity"}:
         token = f"{kind}-{os.getpid()}-{time.time_ns()}"
         merged_env["CODEX_AGENT_RUN_ID"] = token
+        if kind == "antigravity" and not env.get("ACC_ANTIGRAVITY_SESSION_ID"):
+            merged_env.pop("ACC_ANTIGRAVITY_SESSION_ID", None)
         if kind == "grok":
             # The generated wrapper consumes this before invoking native Grok,
             # distinguishing ACC's child from a nested agent with inherited env.
@@ -1426,6 +1430,10 @@ def _exec_agent_command_impl(
         except OSError as exc:
             append_log(f"tracked child launch failed kind={kind} command={command[0]} error={exc}")
         finally:
+            if kind == "antigravity":
+                from antigravity_status import launch_status_path
+
+                launch_status_path(STATE_DIR, token).unlink(missing_ok=True)
             cmd_finish(argparse.Namespace(token=token, status=status, quiet=True))
         raise SystemExit(status)
     os.execvpe(command[0], command, merged_env)
@@ -1890,14 +1898,16 @@ def _transfer_agent_options() -> list[tuple[str, str]]:
 def _transfer_codex_instance_options(*, logged_in_only: bool = False) -> list[tuple[str, int, bool]]:
     """Return non-secret registered CX rows for a transfer picker.
 
-    The batch picker can require a logged-in destination while the individual
-    picker preserves its existing full account list.
+    Parameters: logged_in_only - whether to limit choices to authenticated accounts.
+    Returns: eligible account labels, instance IDs and selected flags.
     """
+    print(f"logged_in_only={logged_in_only}", file=sys.stderr)
     rows: list[tuple[str, int, bool]] = []
+    restricted = codex_weekly_restrictions()
     for instance in list_instances():
-        if logged_in_only and not instance.get("logged_in"):
-            continue
         instance_id = int(instance["id"])
+        if instance_id in restricted or (logged_in_only and not instance.get("logged_in")):
+            continue
         label = str(instance.get("label") or "primary").strip()
         login = "logged in" if instance.get("logged_in") else "not logged in"
         rows.append(
@@ -1907,6 +1917,7 @@ def _transfer_codex_instance_options(*, logged_in_only: bool = False) -> list[tu
                 bool(instance.get("selected")),
             )
         )
+    print(rows, file=sys.stderr)
     return rows
 
 
@@ -2227,6 +2238,7 @@ def cmd_transfer_stopped(args) -> int:
         return 0
     try:
         resolve_instance(destination)
+        require_selectable_codex_instance(destination)
     except CodexInstanceError as exc:
         print(f"Batch transfer refused: {exc}", file=sys.stderr)
         append_log(f"batch transfer invalid destination: {exc}")
@@ -2399,15 +2411,23 @@ def cmd_sessions_record_model(args) -> int:
 
 
 def cmd_sessions_restore(_args) -> int:
-    """Recreate missing tmux panes for every recorded agent session."""
-    if not restore_on_boot_enabled():
-        print("Session restore on boot is disabled (AGENT_COMMAND_CENTER_SESSIONS_RESTORE_ON_BOOT=0).")
-        return 0
-    restored = restore_all_sessions(
-        runtime_id_resolver=resolve_runtime_session_id_for_restore,
-        runtime_id_validator=runtime_session_id_exists,
-    )
-    print(f"Restored {restored} agent session(s).")
+    """Recreate missing tmux panes selected by the login restore setting.
+
+    Parameters: _args - parsed sessions restore command namespace.
+    Returns: zero after restoring selected sessions or reporting that restore is disabled.
+    """
+    print(f"_args={_args}", file=sys.stderr)
+    kinds = boot_restore_kinds()
+    if kinds == frozenset():
+        print("Session restore on boot is disabled (AGENT_COMMAND_CENTER_SESSIONS_RESTORE_ON_BOOT).")
+    else:
+        restored = restore_all_sessions(
+            runtime_id_resolver=resolve_runtime_session_id_for_restore,
+            runtime_id_validator=runtime_session_id_exists,
+            kinds=kinds,
+        )
+        print(f"Restored {restored} agent session(s).")
+    print(0, file=sys.stderr)
     return 0
 
 
@@ -2619,6 +2639,7 @@ def cmd_transfer(args) -> int:
             return 2
         try:
             resolve_instance(requested_instance)
+            require_selectable_codex_instance(requested_instance)
         except CodexInstanceError as exc:
             print(f"transfer refused: {exc}", file=sys.stderr)
             append_log(f"transfer refused invalid codex instance: {exc}")
@@ -3105,21 +3126,26 @@ def _normalize_codex_instance_argv(
 def apply_codex_instance_arg(args) -> None:
     """Pin ``ACC_CODEX_INSTANCE`` from a ``ca2``-style parsed command.
 
-    Args:
-        args: Namespace produced by :func:`parse_args`.
+    Parameters: args - namespace produced by the shared command parser.
+    Returns: None.
     """
+    print(f"args={args}", file=sys.stderr)
     instance_id = getattr(args, "codex_account_instance", None)
     if not instance_id:
+        print(None, file=sys.stderr)
         return
     selected = resolve_instance(int(instance_id))
     persist = bool(getattr(args, "persist_codex_account_instance", False))
     if persist:
         select_instance(int(instance_id))
+    else:
+        require_selectable_codex_instance(int(instance_id))
     os.environ[ACC_CODEX_INSTANCE_ENV] = str(instance_id)
     append_log(
         f"applied {ACC_CODEX_INSTANCE_ENV}={instance_id} "
         f"persist={persist} home={selected['home']}"
     )
+    print(None, file=sys.stderr)
 
 
 def _normalize_goal_argv(argv: list[str]) -> list[str]:
@@ -4248,6 +4274,12 @@ def runtime_session_id_exists(entry: dict, session_id: str) -> bool:
         print(False, file=sys.stderr)
         return False
     kind = str(entry.get("kind") or "")
+    if kind == "antigravity":
+        from antigravity_status import saved_conversation_exists
+
+        result = saved_conversation_exists(Path.home(), runtime_id)
+        print(result, file=sys.stderr)
+        return result
     bound_opencode_id = kind == "opencode" and runtime_id == entry.get("opencode_hook_session_id")
     options = {}
     explicit_claude_id = ""
@@ -8059,6 +8091,7 @@ def _start_registered_codex_probes(project_path: str) -> bool:
     rows = list_instances()
     status = read_rate_limit_status()
     now = time.time()
+    restricted = codex_weekly_restrictions(status, now=now)
     required = ("5h", "week")
     results = []
     pending = []
@@ -8072,6 +8105,8 @@ def _start_registered_codex_probes(project_path: str) -> bool:
         if instance_id <= 0:
             append_log(f"rate-limit probe skipped invalid instance={instance_id}")
             results.append("failed")
+            continue
+        if instance_id in restricted:
             continue
         sample = _codex_probe_sample(status, row, now)
         states = {label: sample.get(label, ("unknown",))[0] for label in required}
@@ -8356,12 +8391,13 @@ def _automatic_codex_probes(project_path: str, previous: dict | None = None) -> 
             return False
         status = read_rate_limit_status()
         now = time.time()
+        restricted = codex_weekly_restrictions(status, now=now)
         for row in list_instances():
             try:
                 ident = int(row.get("id"))
             except (ValueError, TypeError, AttributeError):
                 continue
-            if ident <= 0:
+            if ident <= 0 or ident in restricted:
                 continue
             key = str(ident)
             record = cache.setdefault(key, {})
@@ -10297,6 +10333,43 @@ def cmd_afk_time(args) -> int:
     return 0
 
 
+def configure_cx_weekly_floor(percent: float | None, clear: bool) -> float:
+    """Apply a persistent weekly floor setting or report the effective threshold.
+
+    Parameters: percent - converted percentage, or None for a query; clear - remove the saved floor.
+    Returns: the effective remaining percentage, where zero means off.
+    """
+    print(f"percent={percent} clear={clear}", file=sys.stderr)
+    if percent is not None or clear:
+        settings = load_settings()
+        if clear:
+            settings.pop(CODEX_WEEKLY_FLOOR_KEY, None)
+        else:
+            settings[CODEX_WEEKLY_FLOOR_KEY] = require_weekly_floor(percent)
+        save_settings(settings)
+    floor, _ = codex_weekly_floor(STATE_DIR)
+    print(floor, file=sys.stderr)
+    return floor
+
+
+def cmd_cx_weekly_floor(args) -> int:
+    """Query, set or clear the account quota floor using parsed arguments.
+
+    Parameters: args - parsed percentage and clear flag.
+    Returns: zero on success or two for an invalid floor.
+    """
+    print(f"args={args}", file=sys.stderr)
+    try:
+        floor = configure_cx_weekly_floor(args.percent, args.clear)
+    except ValueError as exc:
+        print(str(exc), file=sys.stderr)
+        print(2, file=sys.stderr)
+        return 2
+    print(f"Codex weekly floor: {f'{floor:g}% remaining' if floor else 'off'}")
+    print(0, file=sys.stderr)
+    return 0
+
+
 def cmd_goal_default(args) -> int:
     """Read or update the persistent auto-``/goal`` setting.
 
@@ -11104,6 +11177,13 @@ def _build_parser():
     afk_group.add_argument("seconds", nargs="?", type=int, help="positive idle time in seconds")
     afk_group.add_argument("--clear", action="store_true", help="restore the 300-second default, or remove the selected muted override")
 
+    weekly_floor = EnvironmentCommands(sub).add(
+        "cx-weekly-floor", "read or set the Codex weekly remaining quota floor", cmd_cx_weekly_floor,
+    )
+    floor_group = weekly_floor.add_mutually_exclusive_group()
+    floor_group.add_argument("percent", nargs="?", type=float, help="remaining percentage from 0 to 100; 0 disables the floor")
+    floor_group.add_argument("--clear", action="store_true", help="remove the saved floor (off by default)")
+
     goal_default = EnvironmentCommands(sub).add("goal-default", "read or set automatic goal prefixing", cmd_goal_default, aliases=("gd",))
     goal_default.add_argument(
         "action",
@@ -11268,7 +11348,7 @@ def _build_parser():
     sessions_record_model.set_defaults(func=cmd_sessions_record_model)
     sessions_sub.add_parser(
         "restore",
-        help="recreate missing tmux panes when AGENT_COMMAND_CENTER_SESSIONS_RESTORE_ON_BOOT=1",
+        help="recreate missing tmux panes for all or selected harnesses configured for login",
     ).set_defaults(func=cmd_sessions_restore)
     sessions_sub.add_parser(
         "prune-greeting",

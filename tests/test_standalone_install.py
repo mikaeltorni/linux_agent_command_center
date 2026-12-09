@@ -56,15 +56,21 @@ def test_window_focus_renderer_is_a_linked_install_dependency():
 
 
 def _python_modules_installed_by_tracker_config(source: str) -> set[str]:
-    """Return Python module names copied beside the installed tracker."""
+    """Return Python module names copied beside the installed tracker.
+
+    Parameters: source - tracker installer text.
+    Returns: imported or executable Python module names installed for the tracker.
+    """
+    print(f"source={source}")
     copied = set(
         re.findall(
-            r'install -D -m 0644 "\$scripts_source/([^"]+)\.py" "\$bin_dir/[^"]+\.py"',
+            r'install -D -m (?:0644|0755) "\$scripts_source/([^"]+)\.py" "\$bin_dir/[^"]+\.py"',
             source,
         )
     )
     if 'install -D -m 0755 "$scripts_source/codex-agent-tracker"' in source:
         copied.add("codex-agent-tracker")
+    print(copied)
     return copied
 
 

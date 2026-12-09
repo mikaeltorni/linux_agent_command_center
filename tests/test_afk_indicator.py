@@ -596,8 +596,10 @@ def test_afk_shows_observed_rate_for_each_running_codex_account(monkeypatch, tmp
     }
     for account, rate in expected.items():
         account_label = next(call for call in calls if call.kwargs.get("text") == account)
-        row_text = [call.kwargs["text"] for call in calls
-                    if call.args[1] == account_label.args[1] + 21 * (1800 / 1600)]
+        row_text = [str(call.kwargs.get("text", "")) for call in calls
+                    if call.args[1] == account_label.args[1]
+                    and call.kwargs.get("text") != account
+                    and not str(call.kwargs.get("text", "")).startswith("5h ")]
         if rate is None:
             assert not row_text, (account, row_text)
         else:
@@ -610,6 +612,61 @@ def test_afk_shows_observed_rate_for_each_running_codex_account(monkeypatch, tmp
     texts = [str(call.kwargs.get("text", "")) for call in canvas.create_text.call_args_list]
     assert "Observed rate · 0%/h" not in texts
     assert any(text.startswith("Projected limit") for text in texts)
+    print(None)
+
+
+def test_afk_estimated_rate_time_shares_each_instance_row(monkeypatch, tmp_path):
+    """Draw each account's projected rate time on the same row as its quota windows.
+
+    Parameters: monkeypatch - isolated desktop probes; tmp_path - isolated tracker state.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch} tmp_path={tmp_path}")
+    import importlib.util
+    from datetime import datetime
+    from unittest.mock import MagicMock
+    spec = importlib.util.spec_from_file_location("afk_same_row_rate", SCRIPT)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    canvas = MagicMock()
+    canvas.winfo_width.return_value = 1800
+    canvas.winfo_height.return_value = 1200
+    monkeypatch.setattr(module, "tk", MagicMock(Tk=MagicMock(), Canvas=MagicMock(return_value=canvas)))
+    monkeypatch.setattr(module, "primary_geometry", lambda: "2000x1333+0+0")
+    monkeypatch.setattr(module, "idle_milliseconds", lambda: 400000)
+    monkeypatch.setattr(module, "spotify_playback_title", lambda: None)
+    monkeypatch.setattr(module, "activity_socket", lambda: None)
+    monkeypatch.setattr(module, "start_desktop_media_monitor", lambda: None)
+    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
+    (tmp_path / "agent_status_snapshot.json").write_text(json.dumps({"entries": [{"phase": "RUNNING", "kind": "codex"}]}))
+    now = 1795600987
+    monkeypatch.setattr(module.time, "time", lambda: now)
+    five_hour = {"label": "5h", "used_percent": 40, "resets_at": now + 10800,
+                 "exhaustion_state": "active", "exhaustion_at": now + 3600, "exhaustion_valid_until": now + 30}
+    weekly = {"label": "week", "used_percent": 60, "resets_at": now + 86400}
+    status = {"clis": {"codex": {"instances": [
+        {"id": index, "windows": [dict(five_hour), dict(weekly)]} for index in (1, 2, 3)
+    ]}}}
+    path = tmp_path / "agentic-cli-status/status.json"
+    path.parent.mkdir()
+    path.write_text(json.dumps(status))
+    module.watch()
+    calls = canvas.create_text.call_args_list
+    scale = 1800 / 1600
+    labels = [next(call for call in calls if call.kwargs.get("text") == f"CX{index}") for index in (1, 2, 3)]
+    for index, label in enumerate(labels, 1):
+        row_calls = [call for call in calls if call.args[1] == label.args[1]]
+        summaries = [call for call in row_calls if str(call.kwargs.get("text", "")).startswith("5h ")]
+        rates = [call for call in row_calls if str(call.kwargs.get("text", "")).startswith("Projected limit")]
+        assert len(summaries) == 1 and len(rates) == 1, (index, [call.kwargs.get("text") for call in row_calls])
+        assert rates[0].args[0] > summaries[0].args[0], (index, rates[0].args, summaries[0].args)
+        assert datetime.fromtimestamp(now + 3600).strftime("%H:%M") in rates[0].kwargs["text"], rates[0]
+        assert not any(call.args[1] == label.args[1] + 21 * scale for call in calls), index
+    assert abs(labels[1].args[1] - labels[0].args[1] - 26 * scale) < 1e-9, labels
+    assert abs(labels[2].args[1] - labels[1].args[1] - 26 * scale) < 1e-9, labels
+    panel = next(call for call in canvas.create_rectangle.call_args_list if call.kwargs.get("fill") == "#101f2d")
+    assert abs(panel.args[3] - (134 + 26 * 3) * scale) < 1e-9, panel
     print(None)
 
 
@@ -2492,7 +2549,7 @@ def test_afk_header_reclaims_space_below_clock(monkeypatch):
     footer = next(call for call in canvas.create_text.call_args_list if call.kwargs.get("text") == "STARS GAINED  /  STARS LOST  /  COMMITS  /  TOKENS")
     assert separator.args[1] == 80
     assert panel.args[1] == 97
-    assert workspace.args[1] == 227
+    assert workspace.args[1] == 200
     assert footer.args[1] == 670
     print(None)
 
@@ -3274,7 +3331,7 @@ def test_afk_cards_use_available_vertical_space(monkeypatch):
     spec.loader.exec_module(module)
     monkeypatch.setattr(module, "provider_icon", lambda *args: None)
     monkeypatch.setattr(module, "TclError", RuntimeError)
-    for height, expected_rows in ((1200, 2), (900, 1)):
+    for height, expected_rows in ((1200, 3), (900, 1)):
         canvas = MagicMock()
         canvas.winfo_width.return_value = 2048
         canvas.winfo_height.return_value = height

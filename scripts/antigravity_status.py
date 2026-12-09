@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """Bridge native Antigravity status updates to ACC turn and usage tracking."""
 
+from datetime import datetime, timezone
 import fcntl
+from hashlib import sha256
 import json
 import os
 from pathlib import Path
@@ -13,6 +15,26 @@ from uuid import UUID, uuid4
 
 ACTIVE = {"working", "tool_use"}
 OPEN = ACTIVE | {"reviewing"}
+
+
+
+def saved_conversation_exists(home, conversation):
+    """Check that an exact native conversation can be selected on this machine.
+
+    Parameters: home - Antigravity user's home directory; conversation - native conversation UUID.
+    Returns: whether the provider's corresponding conversation database exists.
+    """
+    print(f"home={home} conversation={conversation}", file=sys.stderr)
+    try:
+        canonical = str(UUID(conversation))
+    except (ValueError, TypeError, AttributeError):
+        print(False, file=sys.stderr)
+        return False
+    result = conversation == canonical and (
+        home / ".gemini" / "antigravity-cli" / "conversations" / f"{canonical}.db"
+    ).is_file()
+    print(result, file=sys.stderr)
+    return result
 
 
 def parse_status(payload):
@@ -84,6 +106,37 @@ def parse_hook(payload):
     return result
 
 
+def launch_status_path(root, token):
+    """Locate the native status sample for one tracker launch.
+
+    Parameters: root - tracker state directory; token - exact tracker launch token.
+    Returns: the launch-specific sample path alongside the native journals.
+    """
+    print(f"root={root} token={token}", file=sys.stderr)
+    path = root / "antigravity" / f"{sha256(token.encode()).hexdigest()}.launch"
+    print(path, file=sys.stderr)
+    return path
+
+
+def read_launch_status(root, token):
+    """Read the latest native sample for a specific running instance.
+
+    Parameters: root - tracker state directory; token - exact tracker launch token.
+    Returns: a status object, or an empty dict when no valid sample is available.
+    """
+    print(f"root={root} token={token}", file=sys.stderr)
+    result = {}
+    if token:
+        try:
+            row = json.loads(launch_status_path(root, token).read_text())
+            if isinstance(row, dict) and isinstance(row.get("state"), str):
+                result = row
+        except (OSError, ValueError):
+            pass
+    print(result, file=sys.stderr)
+    return result
+
+
 def publish_status(root, conversation, row, token, tracker, *, hook=False, hooks_enabled=False):
     """Record changed samples and forward turn transitions for this ACC launch.
 
@@ -127,6 +180,23 @@ def publish_status(root, conversation, row, token, tracker, *, hook=False, hooks
         elif owns_turn and row["state"] in {"idle", "error"} and turn:
             event = ["turn-complete", "--status", str(int(row["state"] == "error"))]
         row["turn"] = "" if event and event[0] == "turn-complete" else turn
+        row["started_at"] = (
+            (previous.get("started_at") if same_launch and previous.get("turn") == turn else None)
+            or row["at"]
+        ) if row["turn"] else None
+        sample_path = launch_status_path(root, token)
+        with tempfile.NamedTemporaryFile(mode="w", dir=directory, delete=False) as output:
+            staged = Path(output.name)
+            try:
+                started = (
+                    datetime.fromtimestamp(row["started_at"], timezone.utc).isoformat()
+                    if row["started_at"] is not None else ""
+                )
+                json.dump({"conversation": conversation, "state": row["state"], "started_at": started}, output)
+                output.close()
+                staged.replace(sample_path)
+            finally:
+                staged.unlink(missing_ok=True)
         stream.write((json.dumps(row, separators=(",", ":")) + "\n").encode())
         stream.flush()
     if event:
@@ -135,6 +205,26 @@ def publish_status(root, conversation, row, token, tracker, *, hook=False, hooks
             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
             timeout=3, check=False,
         )
+    print(None, file=sys.stderr)
+
+
+
+def bind_launch_conversation(root, session_id, conversation, token):
+    """Bind the first native conversation reported by an ACC-wrapped launch.
+
+    Parameters: root - tracker state directory; session_id - exact ACC bookmark ID;
+        conversation - parsed native UUID; token - exact launch token.
+    Returns: None after recording the identity if the bookmark is eligible.
+    """
+    print(f"root={root} session_id={session_id} conversation={conversation} token={token}", file=sys.stderr)
+    if session_id:
+        previous = read_launch_status(root, token)
+        if previous.get("conversation") != conversation:
+            from tracker_sessions import get_session, update_runtime_session_id
+
+            entry = get_session(session_id, root=root)
+            if entry and entry.get("kind") == "antigravity" and not entry.get("runtime_session_id"):
+                update_runtime_session_id(session_id, conversation, root=root, require_unclaimed=True)
     print(None, file=sys.stderr)
 
 
@@ -159,6 +249,7 @@ def main(arguments):
             parsed = parse_hook(payload) if hook else parse_status(payload)
             if parsed:
                 state = Path(os.environ.get("CODEX_AGENT_TRACKER_STATE_DIR", home / ".local/state/codex-agent-tracker"))
+                bind_launch_conversation(state, os.environ.get("ACC_ANTIGRAVITY_SESSION_ID"), parsed[0], token)
                 publish_status(state, *parsed, token, home / ".local/bin/codex-agent-tracker",
                                hook=hook, hooks_enabled=bool(hook_token))
     except (OSError, ValueError, subprocess.SubprocessError) as error:

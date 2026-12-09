@@ -1261,3 +1261,51 @@ def test_priority_routes_at_nearby_quota_resets(state, preferred, offset, target
     result = codex_failover.auto_failover_once(sessions.list_sessions(root=state), now=1000, **options)
     assert [attempt["to_instance"] for attempt in result] == expected
     print(None)
+
+
+def test_weekly_floor_reroutes_live_cx_to_most_remaining_quota(state, monkeypatch):
+    """Native CX failover uses the fullest runnable weekly account at the floor.
+
+    Parameters: state - isolated tracker root; monkeypatch - policy and poller fixtures.
+    Returns: None.
+    """
+    print(f"state={state} monkeypatch={monkeypatch}")
+    from codex_account_instances import create_instance, select_instance, configure_codex_priority
+
+    now = time.time()
+    for _ in range(3):
+        create_instance(open_login=False)
+    select_instance(3)
+    configure_codex_priority(1)
+    monkeypatch.setenv("ACC_CODEX_WEEKLY_FLOOR_PERCENT", "5")
+    source = _codex_row(state, instance="3", tmux_name="acc-floor-live")
+    closed = _codex_row(state, instance="3", tmux_name="acc-floor-closed")
+    healthy = _codex_row(state, instance="1", tmux_name="acc-floor-healthy")
+    codex_failover.set_session_failover_target(source["id"], 1, root=state)
+    quota = {"clis": {"codex": {"enabled": True, "instances": [
+        {"id": account, "authenticated": True, "available": True, "windows": [
+            {"label": "week", "used_percent": weekly, "resets_at": now + 86400},
+            {"label": "5h", "used_percent": short, "resets_at": now + 3600},
+        ]}
+        for account, weekly, short in [(1, 30, 0), (2, 20, 0), (3, 95, 10), (4, 5, 100)]
+    ]}}}
+    monkeypatch.setattr(codex_failover, "read_status", MagicMock(return_value=quota))
+    retarget = MagicMock(return_value=0)
+    rows = sessions.list_sessions(root=state)
+    live = {source["tmux_name"], healthy["tmux_name"]}
+    results = codex_failover.auto_failover_once(
+        rows, quota=quota, now=now, root=state, tmux_has_session=live.__contains__,
+        retarget_fn=retarget,
+    )
+    assert results == [{"session_id": source["id"], "from_instance": 3, "to_instance": 2, "status": 0}]
+    retarget.assert_called_once_with(source["id"], 2)
+    assert codex_failover.preferred_cx_launch() == 2
+
+    quota["clis"]["codex"]["instances"][2]["windows"][0]["resets_at"] = now
+    retarget.reset_mock()
+    assert codex_failover.auto_failover_once(
+        [source, closed, healthy], quota=quota, now=now, tmux_has_session=live.__contains__,
+        retarget_fn=retarget,
+    ) == []
+    retarget.assert_not_called()
+    print(None)

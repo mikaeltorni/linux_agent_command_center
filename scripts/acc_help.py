@@ -228,6 +228,7 @@ MANAGEMENT_COMMANDS: dict[str, str] = {
     "queue": "inspect the Local/Qwen launch queue (list, cancel, retry, clear-done)",
     "sg": "search tracked repos for a supergoal target",
     "goal-default": "read or set whether prompts get the default /goal prefix",
+    "cx-weekly-floor": "read or set the Codex weekly remaining quota floor",
     "afk-time": "read or set the AFK display standby delay in seconds, with an optional muted override",
     "at": "read or set the base or muted AFK display standby delay in seconds (alias of afk-time)",
     "sp": "read or set announcement speed (alias of speed)",
@@ -279,6 +280,7 @@ INACTIVE_WRAPPERS: dict[str, str] = {
 
 # Examples complement parser-derived operands and nested options.
 MANAGEMENT_EXAMPLES: dict[str, tuple[str, ...]] = {
+    "cx-weekly-floor": ("acc cx-weekly-floor", "acc cx-weekly-floor 5", "acc cx-weekly-floor --clear"),
     "at": (
         "acc at 10800                   set a three-hour base idle delay",
         "acc at --muted 300             set a five-minute idle delay when system audio is muted",
@@ -334,6 +336,8 @@ MANAGEMENT_EXAMPLES: dict[str, tuple[str, ...]] = {
 
 # Cross-cutting environment variables read by the dispatcher and its wrappers.
 GLOBAL_ENVIRONMENT: dict[str, str] = {
+    "ACC_CODEX_WEEKLY_FLOOR_PERCENT": "override the saved weekly remaining percentage floor (0–100; 0 disables it, default off)",
+    "ACC_CODEX_WEEKLY_FLOOR_INSTANCES": "comma-separated Codex account IDs covered by the weekly floor (default 2,3)",
     "ACC_AFK_SCREENSAVER_SECONDS": "idle delay for the automatic AFK status dashboard (default 10 seconds)",
     "ACC_AFK_STATUS_HOTKEY": "override the AFK status shortcut at installation (for example <Super>y)",
     "ACC_GROK_WRAPPER_RUN_ID": "internal guard preventing a tracked Grok wrapper from re-entering the same run",
@@ -361,7 +365,7 @@ GLOBAL_ENVIRONMENT: dict[str, str] = {
     "AGENT_COMMAND_CENTER_QWEN_PARALLELISM": "how many Local/Qwen runs the queue worker may run at once",
     "AGENT_COMMAND_CENTER_QWEN_HANDOFF_DELAY": "seconds to wait before handing a queued Local run to the runtime (defaults to 0)",
     "PHRASE_AUTOMATION_STARTUP_RESTORE": "internal Notes login attach mode; skipped restores return a failure status without a session error dialog; successful attaches report placed X11 window IDs for the startup grid",
-    "AGENT_COMMAND_CENTER_SESSIONS_RESTORE_ON_BOOT": "1 recreates wrapped panes at login; 0 keeps registry rows inactive",
+    "AGENT_COMMAND_CENTER_SESSIONS_RESTORE_ON_BOOT": "1 restores all eligible panes at login; 0 disables bulk restore; a comma-separated harness list (such as antigravity) restores only those harnesses",
     "CLAUDE_CLARIFY_VOICE": "shared Claude and Vibe clarification voice (default af_jessica). For Vibe, set it in the ACC tracker environment",
     "CLAUDE_CONFIG_DIR": "native Claude Code configuration and transcript directory, saved for tracked session recovery (default ~/.claude)",
     "CLAUDE_CODE_OAUTH_TOKEN_FILE": "private file containing an optional long-lived token for ACC Claude launches (default ~/.config/claude-code/oauth-token)",

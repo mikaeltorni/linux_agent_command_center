@@ -25,6 +25,7 @@ from agent_activity_age import format_run_timer
 from agent_run_start import parse_iso_instant, run_phase_is_active
 from agent_model_catalog import display_model
 from agent_task_estimation import task_time_dimensions
+from rate_limit_timer import codex_weekly_restrictions
 from session_prompt_history import compact_context_images, vibe_session_effort, vibe_session_model
 
 
@@ -458,10 +459,13 @@ def codex_limit_lines(status, instance_count, active_instances):
     count = max(instance_count if isinstance(instance_count, int) and not isinstance(instance_count, bool) else 1, len(accounts))
     result = []
     now = time.time()
+    restricted = codex_weekly_restrictions(status, now=now)
     for account in accounts:
         if not isinstance(account, dict):
             continue
         instance = account.get("id", codex.get("selected", 1) if account is codex else None)
+        if instance in restricted:
+            continue
         active = str(instance) in active_instances
         pieces = []
         windows = account.get("windows") or []
@@ -1544,6 +1548,7 @@ def draw_dashboard(canvas, snapshot, viewport=None):
         and run_phase_is_active(row.get("phase"))
         and row.get("codex_instance")
     }
+    restricted_codex_tags = {str(instance) for instance in codex_weekly_restrictions(codex_status)}
     limit_lines = codex_limit_lines(codex_status, instance_count, active_instances)
     vibe_active = any(
         str(row.get("kind") or "").lower() == "vibe" and run_phase_is_active(row.get("phase"))
@@ -1557,8 +1562,9 @@ def draw_dashboard(canvas, snapshot, viewport=None):
     other_limit_lines = [line for line in other_limit_lines if line is not None]
     limit_lines.extend(other_limit_lines)
     rate_top = 97 * scale
+    row_stride = 26
     limit_rows = sum(max(1, (len(windows) + 1) // 2) for _, _, windows in limit_lines)
-    rate_bottom = (135 + 50 * limit_rows) * scale
+    rate_bottom = (134 + row_stride * limit_rows) * scale
     canvas.create_rectangle(48 * scale, rate_top, width - 48 * scale, rate_bottom, fill="#101f2d", outline="#294455", width=2)
     canvas.create_rectangle(48 * scale, rate_top, 53 * scale, rate_bottom, fill="#5ee5af", outline="")
     canvas.create_text(68 * scale, (107) * scale, anchor="nw", text="AGENT USAGE  /  CODEX OBSERVED RATE" if other_limit_lines else "CODEX USAGE  /  OBSERVED RATE", fill="#7d9aab", font=("Sans", int(10 * scale), "bold"))
@@ -1566,16 +1572,24 @@ def draw_dashboard(canvas, snapshot, viewport=None):
     detail_start = 200 * scale
     detail_width = max(1, (width - 48 * scale - detail_start - 16 * scale) / 2)
     for account, account_color, windows in limit_lines:
-        y = (132 + 50 * limit_row) * scale
+        y = (128 + row_stride * limit_row) * scale
         canvas.create_text(68 * scale, y, anchor="nw", text=account, fill=account_color, font=("Sans", int(11 * scale), "bold"))
         for index, (summary, detail, line_color) in enumerate(windows):
             x = detail_start + (index % 2) * (detail_width + 16 * scale)
-            window_y = y + (index // 2) * 50 * scale
-            canvas.create_text(x, window_y, anchor="nw", text=fit_card_text(canvas, summary, detail_width, int(11 * scale), True), fill="#c0e1d6", font=("Sans", int(11 * scale), "bold"), width=detail_width)
-            if detail is not None:
-                canvas.create_text(x, window_y + 21 * scale, anchor="nw", text=fit_card_text(canvas, detail, detail_width, int(10 * scale)), fill=line_color, font=("Sans", int(10 * scale)), width=detail_width)
+            window_y = y + (index // 2) * row_stride * scale
+            summary_size = int(11 * scale)
+            detail_size = int(10 * scale)
+            rate_gap = 8 * scale
+            fitted_detail = fit_card_text(canvas, detail, detail_width, detail_size) if detail is not None else None
+            rate_reserve = measure_card_text(canvas, fitted_detail, detail_size) + rate_gap if fitted_detail else 0
+            fitted_summary = fit_card_text(canvas, summary, max(1, detail_width - rate_reserve), summary_size, True)
+            canvas.create_text(x, window_y, anchor="nw", text=fitted_summary, fill="#c0e1d6", font=("Sans", summary_size, "bold"), width=detail_width)
+            if fitted_detail is not None:
+                rate_x = x + measure_card_text(canvas, fitted_summary, summary_size, True) + rate_gap
+                rate_room = max(1, x + detail_width - rate_x)
+                canvas.create_text(rate_x, window_y, anchor="nw", text=fit_card_text(canvas, fitted_detail, rate_room, detail_size), fill=line_color, font=("Sans", detail_size), width=rate_room)
         limit_row += max(1, (len(windows) + 1) // 2)
-    gap, margin, top = int(20 * scale), int(48 * scale), int((165 + 50 * limit_rows) * scale)
+    gap, margin, top = int(20 * scale), int(48 * scale), int((162 + row_stride * limit_rows) * scale)
     card_height = int(155 * scale)
     cards = sorted(
         ((workspace_number(row), row, wait) for row, wait in rows),
@@ -1706,7 +1720,9 @@ def draw_dashboard(canvas, snapshot, viewport=None):
             phase_label = clip_card_text(phase_label, max(8, int(detail_width / (7 * scale))))
             progress_label = phase_label + (" · " + count_label if separator else "")
         canvas.create_text(x + 20 * scale, y + 65 * scale, anchor="nw", text=fit_card_text(canvas, project, left_width, int(11 * scale)), fill="#d5e2f0", font=("Sans", int(11 * scale)), width=left_width)
-        tag = codex_instance_tag(row.get("codex_instance"), instance_count) if kind == "CODEX" else None
+        account_id = row.get("codex_instance")
+        tag = (codex_instance_tag(account_id, instance_count)
+               if kind == "CODEX" and str(account_id) not in restricted_codex_tags else None)
         if tag:
             canvas.create_text(x + 20 * scale, y + 90 * scale, anchor="nw", text=tag[0], fill=tag[1], font=("Sans", int(11 * scale), "bold"), width=40 * scale)
             model_x, model_width = x + 60 * scale, max(1, left_width - 40 * scale)

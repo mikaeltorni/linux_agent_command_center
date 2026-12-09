@@ -50,6 +50,7 @@ from agent_activity_age import (
 )
 from agent_note_tags import note_tags_for_entries
 from agent_task_estimation import TaskTimeHistory, attach_task_estimates, task_time_dimensions
+from antigravity_status import ACTIVE as ANTIGRAVITY_WORKING, read_launch_status
 from tracker_sessions import save_observed_reasoning_efforts
 from agent_workflow_status import assigned_workflow_path
 from agent_phase_resolve import (
@@ -90,6 +91,7 @@ from kitty_outline import (
     outline_notes_from_status_entries,
 )
 from rate_limit_timer import (
+    codex_weekly_restrictions,
     is_rate_limit_error,
     read_status as read_rate_limit_status,
     terminal_banners_for_entries,
@@ -1158,6 +1160,7 @@ def build_agent_status_entries(
     work_history: WorkHistory | None = None,
     tmux_session_starts: Callable[[], dict[str, datetime]] | None = None,
     rate_limit_status: dict[str, Any] | None = None,
+    state_dir: Path | None = None,
 ) -> list[AgentStatusEntry]:
     """Derive lifecycle status for live ACC agent terminals.
 
@@ -1177,10 +1180,11 @@ def build_agent_status_entries(
             instant, called once per tick; defaults to the tmux probe.
         rate_limit_status: Poller document for account-specific blocks. None
             leaves one-shot direct builders independent of the live poller.
+        state_dir - tracker state directory for native lifecycle samples.
 
     Returns: Live and tracked linked status rows, with proven finishes retained in pane activity.
     """
-    print(f"state={object.__repr__(state)} registry_rows={object.__repr__(registry_rows)} now={now} capture_pane={capture_pane} tmux_has_session={tmux_has_session} attention_pulse_at={attention_pulse_at} activity_state={object.__repr__(activity_state)} idle_done_threshold_seconds={idle_done_threshold_seconds} inactive_done_seconds={inactive_done_seconds} work_history={work_history} tmux_session_starts={tmux_session_starts} rate_limit_status={object.__repr__(rate_limit_status)}")
+    print(f"state={object.__repr__(state)} registry_rows={object.__repr__(registry_rows)} now={now} capture_pane={capture_pane} tmux_has_session={tmux_has_session} attention_pulse_at={attention_pulse_at} activity_state={object.__repr__(activity_state)} idle_done_threshold_seconds={idle_done_threshold_seconds} inactive_done_seconds={inactive_done_seconds} work_history={work_history} tmux_session_starts={tmux_session_starts} rate_limit_status={object.__repr__(rate_limit_status)} state_dir={state_dir}")
     reference = now or datetime.now(timezone.utc)
     if reference.tzinfo is None:
         reference = reference.replace(tzinfo=timezone.utc)
@@ -1273,6 +1277,17 @@ def build_agent_status_entries(
         )
         last_activity = observed_activity or reference
         active_turn = bool(agent.get("active_turn")) if isinstance(agent, dict) else False
+        native_state = None
+        if kind == "antigravity" and agent:
+            sample = read_launch_status(state_dir or default_state_dir(), str(agent.get("token") or ""))
+            native_state = sample.get("state")
+            if native_state in ANTIGRAVITY_WORKING or native_state == "reviewing":
+                active_turn = True
+                started = _parse_iso(sample.get("started_at"))
+                if started:
+                    agent = {**agent, "active_started_at": started.isoformat()}
+            elif native_state in {"idle", "error"}:
+                active_turn = False
         pulse_at = pulses.get(note_id) if note_id else None
         decision = resolve_lifecycle_decision(
             alive=True,
@@ -1342,6 +1357,11 @@ def build_agent_status_entries(
                 decision = LifecycleDecision(PHASE_DRAFT, "completed-hook-with-draft")
             elif kind == "vibe" and hook_just_ended:
                 decision = LifecycleDecision(PHASE_DONE, "completed-hook")
+        if decision.phase not in {PHASE_INTERRUPTED, PHASE_STOPPED}:
+            if native_state in ANTIGRAVITY_WORKING:
+                decision = LifecycleDecision(PHASE_RUNNING, "antigravity-native-turn")
+            elif native_state in {"idle", "error"} and decision.phase == PHASE_RUNNING:
+                decision = LifecycleDecision(PHASE_DONE, "antigravity-native-end")
         limit_timer = (
             timer_for_kind(
                 kind,
@@ -1365,8 +1385,10 @@ def build_agent_status_entries(
             task_seen=bool(hook_start or hook_end or previous_pane.get("ready_run_seen")
                            or confirmed_completion or previous_pane.get("display_run_started_at")),
         )
-        awaiting_answer = pane_awaits_answer(
-            kind, pane_text, bool(previous_pane.get("awaiting_user_answer")),
+        awaiting_answer = (
+            native_state == "reviewing"
+            if native_state in ANTIGRAVITY_WORKING | {"reviewing", "idle", "error"}
+            else pane_awaits_answer(kind, pane_text, bool(previous_pane.get("awaiting_user_answer")))
         )
         pane_store[tmux_name]["awaiting_user_answer"] = awaiting_answer
         native_input_wait = (kind == "opencode" and active_turn
@@ -2522,6 +2544,7 @@ def publish_agent_status_tick(
         activity_state=activity_state,
         work_history=history,
         rate_limit_status=quota,
+        state_dir=base,
     )
     if persist_effort:
         previous_efforts = {
@@ -2575,6 +2598,10 @@ def publish_agent_status_tick(
         logger.warning("CLI auto failover failed: %s", exc)
     log_phase_transitions(entries)
     snapshot = build_status_snapshot(entries, now=reference)
+    snapshot["codex_weekly_restricted"] = {
+        str(instance): reset for instance, reset in
+        codex_weekly_restrictions(quota, now=reference.timestamp(), state_dir=base).items()
+    }
     attach_session_skills(snapshot, registry_rows, state_dir=base)
     try:
         attach_task_estimates(snapshot, registry_rows, state_dir=base, now=reference)

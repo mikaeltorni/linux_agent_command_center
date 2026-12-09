@@ -932,7 +932,7 @@ Use `--` if a literal prompt must start with an option-looking word.
   `cloud`) become tracked terminal sessions, so an installer that lists
   plugins for every Codex home no longer opens a window per call.
   `acc ca instance list`
-  shows every account; `acc ca instance remove N` drops extras completely (id 1 is the
+  shows accounts available for selection; `acc ca instance remove N` drops extras completely (id 1 is the
   existing `~/.codex` and cannot be removed): the registry row, the
   `~/.codex-account-N` home (unless `--keep-home`), the selection and CX
   priority when they pointed at N, the login console files, and every session
@@ -956,6 +956,23 @@ Use `--` if a literal prompt must start with an option-looking word.
   leaves the default alone), which is what a one-off command or a
   `codex`-calling script wants when you do not want to switch accounts
   globally.
+  To protect the last of the weekly quota, run `acc cx-weekly-floor 5`.
+  The floor is off by default. When CX2 or CX3 has 5% or less remaining,
+  ACC rejects explicit launches and switches to that account, skips it when
+  cycling destinations, and hides it in the account picker and AFK quota panel.
+  The usage bar keeps the account visible with a red line through it.
+  At the weekly reset, the account becomes selectable again. A live pane on a
+  restricted account, or a fresh bare `cx` whose default account is restricted,
+  is routed to the runnable Codex account with the most measured weekly quota.
+  Live switches retain the original pane, conversation, and goal.
+
+  Run `acc cx-weekly-floor` to see the effective setting, or
+  `acc cx-weekly-floor --clear` to remove it. `acc cx-weekly-floor 0` saves
+  a disabled floor. `ACC_CODEX_WEEKLY_FLOOR_PERCENT` overrides the saved value
+  with a number from 0 to 100. `ACC_CODEX_WEEKLY_FLOOR_INSTANCES` is a
+  comma-separated list of account IDs and defaults to `2,3`. Set environment
+  overrides in the ACC tracker env file for desktop-wide use.
+
   New account homes inherit primary Codex configuration, instructions,
   and lifecycle hooks, but never credentials or session history.
   To switch a running pane, use `acc ca instance retarget N --tmux acc-…`
@@ -2543,6 +2560,14 @@ finish. The refresh preserves the saved opt-in and atomically replaces
 stay executable during refresh. In Progress recovery does
 not require bulk restore.
 
+Set `AGENT_COMMAND_CENTER_SESSIONS_RESTORE_ON_BOOT=antigravity` in
+`~/.config/codex-agent-tracker/env` to restore Antigravity panes at login.
+The setting accepts a comma-separated list of harness IDs, `1` for all
+eligible harnesses, or `0` to disable bulk restore. Antigravity records
+the native conversation ID from its session callbacks. Login restore and
+`acc sessions attach SESSION_ID` can reopen the exact saved conversation.
+Login skips missing or conflicting conversation IDs.
+
 Both login paths start recreated Codex panes on the account underlined in
 the taskbar. Ctrl-click a CX tile or run `acc ca instance priority N` to choose
 that account. ACC preserves each exact conversation and its native goal when
@@ -3238,6 +3263,9 @@ monitors. On GNOME X11, ACC briefly checks the display layout after wake. If the
 same monitors are connected and the primary is still inactive, ACC temporarily
 restores the pre-standby layout, including refresh rates and screen positions.
 ACC also provides a dashboard with published agent statuses as color-coded cards.
+Antigravity sessions appear in the working agents view while the native CLI
+reports an active turn. A pending Antigravity tool approval appears in
+**Awaiting answers**.
 Each card has a workspace badge in its top-right corner, such as `W4` or `W5`,
 using the bottom taskbar's colors. Unassigned sessions show a gray `W?` and
 sort last.
@@ -3361,11 +3389,12 @@ Incomplete histories can leave unrecorded work or waits. Days without
 recorded durations or token counts have no duration label.
 
 Directly below the heading, the Codex usage section shows each account on one
-row, with its 5h and weekly
+single-line row, with its 5h and weekly
 windows side by side. Each available window shows its local reset time and a
 live hours:minutes:seconds countdown; an elapsed reset is labeled “reset due”.
-An account with any running Codex session gets a rate detail under its
-allowance, including when the session is waiting on a background terminal.
+An account with any running Codex session also gets its estimated rate time on
+the same row, right after the window's allowance, including when the session is
+waiting on a background terminal.
 Rising usage shows a projected limit. Two fresh readings with equal usage
 show `Observed rate · 0%/h`. The display says `estimating` while it needs
 a fresh measurement and `unavailable` when the account reading is stale.
@@ -3381,7 +3410,7 @@ plan label alone does not identify whether flexible pricing applies.
 When the sibling taskbar poller has a current Mistral Vibe reading, the AFK
 display also shows a `Mistral Vibe` row styled like the Codex account rows:
 the monthly window's remaining percentage, a live countdown and the local
-reset time on one line, with a rate detail underneath. While a Vibe session
+reset time on one line, with the rate detail on the same line. While a Vibe session
 is running, the poller estimates when the monthly allowance will run out and
 the detail shows the projected limit (red when it falls before reset) or the
 observed rate, the same as the Codex windows. Sign in with `va`, then run
