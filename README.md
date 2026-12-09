@@ -393,6 +393,9 @@ commands. Antigravity can still ask for approval for risky operations. To use
 the same default when running the native CLI directly, set
 `"agentMode": "auto"` in `~/.gemini/antigravity-cli/settings.json`.
 
+Antigravity announcements use Kokoro `af_alloy` by default. Change its
+`antigravity` entry in `~/.config/agent-tts/voices.json` to choose another voice.
+
 ```bash
 aa
 ag "Review the current changes"
