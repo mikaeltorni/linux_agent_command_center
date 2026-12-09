@@ -2249,8 +2249,9 @@ session recorded editing. A session can have worktrees in several repositories.
 With the managed workflow enabled, the agent adds an `## Edited worktrees`
 section to its assigned workflow file after its first project edit and records
 each edited checkout's absolute Git root as a Markdown bullet. Paths can be plain
-text or enclosed in backticks. ACC retains that evidence across turns and
-publishes it as `review_worktrees`. Launching from a checkout or reading files
+text or enclosed in backticks. ACC publishes the latest editing turn’s declared
+paths as `review_worktrees`. A read-only follow-up retains that turn’s scope.
+Launching from a checkout or reading files
 there leaves the list empty. Older sessions without recorded edits, and changes
 made directly in a shared primary checkout, have no automatic session review.
 The outgoing badge excludes unpublished history inherited when the task branch
