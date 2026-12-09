@@ -1735,10 +1735,26 @@ def save_instruction_snapshot(
             if _effective_skill_status(home, settings, {}, harness, skill):
                 source = _skill_source_path(skill, root)
                 instructions.append(builder.Instruction(key, _source_body(source), str(source.resolve())))
+    review_key = "session-review-edits"
+    owned_keys.append(review_key)
+    workflow_enabled = any(item.key in {"workflow", "v2:workflow"} for item in instructions)
+    if workflow_enabled:
+        instructions.append(builder.Instruction(
+            review_key,
+            "In the assigned `ACC_WORKFLOW_FILE`, add a separate `## Edited worktrees` section "
+            "after you first edit project files in a linked Git worktree. Under it, write one "
+            "Markdown bullet per edited checkout, as shown on the next line.\n"
+            "- `/absolute/worktree/root`\n\n"
+            "Use the physical Git top-level path of the checkout you actually changed. "
+            "Record each repository you edit separately and keep the entries when updating the plan. "
+            "Include newly created source or documentation. A launch directory, plan entry, "
+            "read, test, or a worktree used by another agent does not establish an edit. "
+            "Keep this section empty or absent for read-only work.",
+        ))
     if harness.name in {"va", "aa"}:
         startup_key = {"va": "vibe-workflow-startup", "aa": "antigravity-workflow-startup"}[harness.name]
         owned_keys.append(startup_key)
-        if any(item.key in {"workflow", "v2:workflow"} for item in instructions):
+        if workflow_enabled:
             instructions.insert(0, builder.Instruction(
                 startup_key,
                 "Start the selected workflow on the first task turn. "
