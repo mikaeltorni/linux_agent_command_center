@@ -2452,6 +2452,11 @@ When multiple live consoles share a title, use the session ID. Add `--json` to
 any of these forms for the title, chronological prompts, and discussion turns
 instead of the popup.
 
+Codex objectives recorded as user goal updates appear as `/goal` prompts in
+chronological order. When Codex omits the launch objective from its transcript,
+ACC can still show the original prompt saved in the session registry. Hold
+Super over the session's bottom-bar tile to preview the first and latest prompts.
+
 The popup takes at most three quarters (75%) of the screen: it uses 75% of the
 focused window’s width and height and is centered over it, leaving about 12.5%
 on each edge, and when no active window is available it uses 75% of the primary
