@@ -26,6 +26,7 @@ import json
 import math
 import os
 import re
+from functools import lru_cache
 import shutil
 import sqlite3
 import subprocess
@@ -105,13 +106,12 @@ from codex_account_instances import preferred_codex_instance, selected_instance_
 import codex_failover
 from acc_daily_runtime import RuntimeLedger
 from worktree_activity import newest_change_epochs
-from worktree_behind import WorktreeBehindCache, compute_unpushed_commits, compute_unpushed_count
+from worktree_behind import WorktreeBehindCache, compute_unpushed_commits
 from session_prompt_history import CODEX_TRANSCRIPT_KINDS, vibe_goal_for_session, vibe_session_effort
 from session_skills import attach_session_skills
-from session_worktree import latest_worktree_for_kind, linked_worktrees_for_kind
+from session_worktree import latest_worktree_for_kind, linked_worktree_root
 
 _worktree_behind_cache = WorktreeBehindCache()
-_worktree_unpushed_cache = WorktreeBehindCache(ttl_seconds=5, compute_count=compute_unpushed_count)
 _review_commits_cache = WorktreeBehindCache(ttl_seconds=5, compute_count=compute_unpushed_commits)
 _SESSION_WORKTREE_KINDS = frozenset(
     {"api", "claude", "codex", "grok", "nvidia", "openrouter", "qwen", "vibe"}
@@ -944,8 +944,7 @@ class AgentStatusEntry:
                 if self.queued_reset_at is not None else ""
             ),
         }
-        if self.review_worktrees:
-            payload["review_worktrees"] = list(self.review_worktrees)
+        payload["review_worktrees"] = list(self.review_worktrees)
         if self.paused_elapsed_seconds is not None:
             payload["paused_elapsed_seconds"] = self.paused_elapsed_seconds
         if self.reasoning_effort:
@@ -1027,26 +1026,50 @@ def _worktree_path_for(
         return project_path
 
 
-def _review_worktrees_for(registry_row: dict[str, Any], agent: dict[str, Any] | None) -> tuple[str, ...]:
-    """Collect the tracked Git worktrees of one runtime session for review.
+@lru_cache(maxsize=1024)
+def _declared_review_worktrees(plan: Path, revision: tuple[int, int, int]) -> tuple[str, ...]:
+    """Parse only the dedicated edited worktree section of an ACC plan.
 
-    Parameters: registry_row - saved ACC session metadata; agent - current tracker row.
-    Returns: tracked paths, or an empty tuple when the active checkout is the only evidence.
+    Parameters: plan - exact session plan or archive; revision - identity for cached reads.
+    Returns: declared absolute checkout paths in the document.
     """
-    print(f"registry_id={registry_row.get('id')} agent={object.__repr__(agent)}")
-    live = agent or {}
-    path = _project_path_for(registry_row, live)
-    runtime_id = registry_row.get("runtime_session_id") or live.get("runtime_session_id")
-    kind = str(registry_row.get("kind") or live.get("kind") or "").lower()
-    env = registry_row.get("launch_env") or live.get("launch_env") or {}
-    roots = ()
-    if path and runtime_id and kind in _SESSION_WORKTREE_KINDS:
-        try:
-            roots = tuple(linked_worktrees_for_kind(kind, str(runtime_id), path, env.get("CODEX_HOME") or ""))
-        except (OSError, ValueError, AttributeError) as error:
-            logger.debug("Cannot resolve review worktrees for %s: %s", runtime_id, error)
-    print(roots)
-    return roots
+    print(f"plan={plan} revision={revision}")
+    result = []
+    reading = False
+    try:
+        for line in plan.read_text(encoding="utf-8").splitlines():
+            if line.startswith("#"):
+                reading = line.strip() == "## Edited worktrees"
+            elif reading and (match := re.fullmatch(r"- `(/[^`]+)`", line.strip())):
+                result.append(match[1])
+    except (OSError, UnicodeError):
+        pass
+    paths = tuple(result)
+    print(paths)
+    return paths
+
+
+def _review_worktrees_for(registry_row: dict[str, Any]) -> tuple[str, ...]:
+    """Read edit declarations belonging exclusively to the registered session.
+
+    Parameters: registry_row - saved ACC session metadata.
+    Returns: distinct existing linked Git worktrees explicitly recorded after edits.
+    """
+    print(f"registry_id={registry_row.get('id')}")
+    plan = assigned_workflow_path(registry_row)
+    roots = set()
+    if plan is not None:
+        for source in (*plan.parent.glob(f"{plan.stem}.*.previous.md"), plan):
+            try:
+                stat = source.stat()
+            except OSError:
+                continue
+            for path in _declared_review_worktrees(source, (stat.st_ino, stat.st_mtime_ns, stat.st_size)):
+                if linked_worktree_root(path) == path:
+                    roots.add(path)
+    result = tuple(sorted(roots))
+    print(result)
+    return result
 
 
 @log_call(logger)
@@ -1070,9 +1093,6 @@ def annotate_worktree_changes(
     ]
     epochs = newest_change_epochs(worktree_paths)
     _worktree_behind_cache.prime(worktree_paths)
-    _worktree_unpushed_cache.prime(
-        path for path, row in zip(worktree_paths, rows) if not row.get("review_worktrees")
-    )
     _review_commits_cache.prime(path for row in rows for path in row.get("review_worktrees", ()))
     for row in rows:
         worktree_path = str(
@@ -1085,7 +1105,7 @@ def annotate_worktree_changes(
             ready = [value for value in commits if isinstance(value, frozenset)]
             row["worktree_unpushed"] = len(frozenset().union(*ready)) if ready else None
         else:
-            row["worktree_unpushed"] = _worktree_unpushed_cache.peek(worktree_path)
+            row["worktree_unpushed"] = 0
         epoch = epochs.get(worktree_path, 0)
         if epoch > 0:
             row["last_change_at"] = datetime.fromtimestamp(
@@ -1555,7 +1575,7 @@ def build_agent_status_entries(
                 codex_instance=codex_instance,
                 project_path=_project_path_for(reg, agent),
                 worktree_path=_worktree_path_for(reg, agent),
-                review_worktrees=_review_worktrees_for(reg, agent),
+                review_worktrees=_review_worktrees_for(reg),
                 run_started_at=display_started_at,
                 paused_elapsed_seconds=paused_elapsed,
                 task_started_at=task_started_at,
@@ -1604,7 +1624,6 @@ def build_agent_status_entries(
                 codex_instance=_codex_instance_from_agent(agent),
                 project_path=_project_path_for({}, agent),
                 worktree_path=_worktree_path_for({}, agent),
-                review_worktrees=_review_worktrees_for({}, agent),
             )
         )
         seen_keys.add(token)
