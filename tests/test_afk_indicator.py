@@ -464,6 +464,7 @@ def test_watcher_draws_workspace_badges_on_agent_cards(monkeypatch, tmp_path):
     monkeypatch.setattr(module, "primary_geometry", lambda: "1920x1080+0+0")
     monkeypatch.setattr(module, "idle_milliseconds", lambda: 400000)
     monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
     sessions = [
         ("Build feature", 4, "W4", "#8997fb"),
         ("Review changes", 5, "W5", "#9792fb"),
@@ -3327,6 +3328,70 @@ def test_afk_dashboard_shows_vibe_monthly_line_like_codex(monkeypatch):
         texts = {call.kwargs.get("text") for call in canvas.create_text.call_args_list}
         assert expected <= texts, (vibe, texts)
         assert ("Mistral Vibe" in texts) == bool(expected), (vibe, texts)
+    print(None)
+
+
+@pytest.mark.parametrize("overrides, visible", [
+    ({}, True),
+    ({"stale": True}, False),
+    ({"available": False}, False),
+    ({"error": "quota request failed"}, False),
+    ({"windows": [None, {"used_percent": "invalid"}]}, False),
+    ({"windows": {"label": "5h"}}, False),
+])
+def test_afk_dashboard_shows_antigravity_quota_windows(monkeypatch, overrides, visible):
+    """Render current Antigravity quotas and keep its active card independent of quota availability.
+
+    Parameters: monkeypatch - isolated fonts and clock; overrides - status fields for this case; visible - whether the quota row should be present.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch} overrides={overrides} visible={visible}")
+    import importlib.util
+    from datetime import datetime
+    from types import SimpleNamespace
+    from unittest.mock import MagicMock
+
+    spec = importlib.util.spec_from_file_location("afk_antigravity_usage", SCRIPT)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    now = 1794996464
+    monkeypatch.setattr(module.time, "time", lambda: now)
+    monkeypatch.setattr(module.tkfont, "Font", lambda **kwargs: SimpleNamespace(measure=lambda text: len(text) * 7))
+    monkeypatch.setattr(module, "provider_icon", lambda *args: None)
+    canvas = MagicMock()
+    hourly_reset = now + 3600
+    weekly_reset = now + 4 * 86400
+    hourly_label = datetime.fromtimestamp(hourly_reset).astimezone().strftime("%H:%M")
+    weekly_label = datetime.fromtimestamp(weekly_reset).astimezone().strftime("%a %H:%M")
+    antigravity = {
+        "available": True,
+        "windows": [
+            {"label": "5h", "used_percent": 20, "resets_at": hourly_reset},
+            {"label": "week", "used_percent": 40, "resets_at": weekly_reset},
+            {"label": "Claude/GPT 5h", "used_percent": 100, "resets_at": hourly_reset},
+            {"label": "Claude/GPT week", "used_percent": 50},
+            None,
+        ],
+        **overrides,
+    }
+    module.draw_dashboard(canvas, {
+        "entries": [{"kind": "antigravity", "phase": "RUNNING", "workspace": 1, "title": "Antigravity session"}],
+        "codex_status": {"clis": {"antigravity": antigravity}},
+    }, (1920, 1080))
+    positions = {call.kwargs["text"]: call.args[:2] for call in canvas.create_text.call_args_list}
+    assert "Antigravity session" in positions
+    assert ("Antigravity" in positions) is visible, positions
+    if visible:
+        assert "AGENT USAGE  /  CODEX OBSERVED RATE" in positions
+        gemini_short = f"Gemini 5h 80% left · 1h0m · reset {hourly_label}"
+        gemini_week = f"Gemini week 60% left · 4d0h · reset {weekly_label}"
+        claude_short = f"Claude/GPT 5h 0% left · 1h0m · reset {hourly_label}"
+        claude_week = "Claude/GPT week 50% left · reset unavailable"
+        assert {gemini_short, gemini_week, claude_short, claude_week} <= positions.keys(), positions
+        assert positions[gemini_short][0] == positions[claude_short][0]
+        assert positions[gemini_week][0] == positions[claude_week][0]
+        assert positions[gemini_short][1] == positions[gemini_week][1] < positions[claude_short][1]
+        assert positions[claude_short][1] == positions[claude_week][1] < positions["Antigravity session"][1]
     print(None)
 
 
