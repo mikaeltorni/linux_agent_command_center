@@ -12,9 +12,11 @@ import base64
 import importlib.util
 import json
 import os
+import sqlite3
 import subprocess
+import sys
 import threading
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from importlib.machinery import SourceFileLoader
 from pathlib import Path
 
@@ -1582,6 +1584,75 @@ def test_move_via_instance_command(isolated_home, capsys):
     assert [row["id"] for row in list_instances()] == [1, 2, 3]
     assert run_instance_command(["move", "4", "2"]) == 2
     assert run_instance_command(["move", "2"]) == 2
+    print(None)
+
+
+def test_instance_move_keeps_native_rollouts_resumable(isolated_home):
+    """Keep live and archived Codex conversations indexed at their moved files.
+
+    Parameters: isolated_home - temporary home and ACC registry.
+    Returns: None.
+    """
+    print(f"isolated_home={isolated_home}")
+    for _ in range(3):
+        create_instance(open_login=False)
+    home4 = Path(resolve_instance(4)["home"])
+    home3 = Path(remove_instance(3)["home"])
+    live = Path("sessions/2026/12/07/rollout-live.jsonl")
+    archived = Path("archived_sessions/rollout-archived.jsonl")
+    foreign = isolated_home / ".codex-account-40" / live
+    for path in (home4 / live, home4 / archived, foreign):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(f"{path.name}\n")
+    with closing(sqlite3.connect(home4 / "state_5.sqlite")) as db, db:
+        db.execute("PRAGMA journal_mode=WAL")
+        db.execute("CREATE TABLE threads (id TEXT PRIMARY KEY, rollout_path TEXT NOT NULL, archived INTEGER)")
+        db.executemany("INSERT INTO threads VALUES (?, ?, ?)", [
+            ("live", str(home4 / live), 0),
+            ("archived", str(home4 / archived), 1),
+            ("foreign", str(foreign), 0),
+        ])
+
+    result = subprocess.run(
+        [sys.executable, str(SCRIPTS / "codex-agent-tracker"), "ca", "instance", "move", "4", "3"],
+        capture_output=True, text=True, timeout=30,
+    )
+    assert result.returncode == 0, result.stderr[-3000:]
+    assert not home4.exists()
+    with closing(sqlite3.connect((home3 / "state_5.sqlite").as_uri() + "?mode=ro", uri=True)) as db:
+        indexed = db.execute("SELECT id, rollout_path, archived FROM threads ORDER BY id").fetchall()
+    assert indexed == [
+        ("archived", str(home3 / archived), 1),
+        ("foreign", str(foreign), 0),
+        ("live", str(home3 / live), 0),
+    ]
+    assert all(Path(path).read_text() == f"{Path(path).name}\n" for _, path, _ in indexed)
+    print(None)
+
+
+def test_instance_move_preserves_account_on_native_index_error(isolated_home):
+    """Reject a move when the native index cannot be read.
+
+    Parameters: isolated_home - temporary home and ACC registry.
+    Returns: None.
+    """
+    print(f"isolated_home={isolated_home}")
+    home2 = Path(create_instance(open_login=False)["home"])
+    select_instance(2)
+    configure_codex_priority(2)
+    damaged = b"invalid SQLite database"
+    (home2 / "state_5.sqlite").write_bytes(damaged)
+
+    result = subprocess.run(
+        [sys.executable, str(SCRIPTS / "codex-agent-tracker"), "ca", "instance", "move", "2", "3"],
+        capture_output=True, text=True, timeout=30,
+    )
+    assert result.returncode == 2, result.stdout[-3000:]
+    assert "Codex thread index" in result.stderr
+    assert (home2 / "state_5.sqlite").read_bytes() == damaged
+    assert not (isolated_home / ".codex-account-3").exists()
+    assert [row["id"] for row in list_instances()] == [1, 2]
+    assert selected_instance_id() == preferred_codex_instance() == 2
     print(None)
 
 
