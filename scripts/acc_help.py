@@ -361,7 +361,7 @@ GLOBAL_ENVIRONMENT: dict[str, str] = {
     "AGENT_COMMAND_CENTER_QWEN_PARALLELISM": "how many Local/Qwen runs the queue worker may run at once",
     "AGENT_COMMAND_CENTER_QWEN_HANDOFF_DELAY": "seconds to wait before handing a queued Local run to the runtime (defaults to 0)",
     "PHRASE_AUTOMATION_STARTUP_RESTORE": "internal Notes login attach mode; skipped restores return a failure status without a session error dialog; successful attaches report placed X11 window IDs for the startup grid",
-    "AGENT_COMMAND_CENTER_SESSIONS_RESTORE_ON_BOOT": "1 recreates wrapped panes at login; 0 keeps registry rows inactive",
+    "AGENT_COMMAND_CENTER_SESSIONS_RESTORE_ON_BOOT": "1 restores all eligible panes at login; 0 disables bulk restore; a comma-separated harness list (such as antigravity) restores only those harnesses",
     "CLAUDE_CLARIFY_VOICE": "shared Claude and Vibe clarification voice (default af_jessica). For Vibe, set it in the ACC tracker environment",
     "CLAUDE_CONFIG_DIR": "native Claude Code configuration and transcript directory, saved for tracked session recovery (default ~/.claude)",
     "CLAUDE_CODE_OAUTH_TOKEN_FILE": "private file containing an optional long-lived token for ACC Claude launches (default ~/.config/claude-code/oauth-token)",

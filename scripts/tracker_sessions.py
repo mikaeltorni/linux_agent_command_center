@@ -756,6 +756,46 @@ def cline_storage_options(command: list[str]) -> tuple[list[str], dict[str, str]
     return result
 
 
+
+def antigravity_restore_options(command: list[str]) -> tuple[list[str], str]:
+    """Parse saved Antigravity flags for interactive conversation restore.
+
+    Parameters: command - saved launcher arguments including the executable.
+    Returns: interactive launch options and the explicit conversation ID, if present.
+    """
+    print(f"command={object.__repr__(command)}", file=sys.stderr)
+    selectors = {"--conversation", "--resume", "-r"}
+    startup_prompts = {"--prompt-interactive", "-i", "--prompt", "--print", "-p"}
+    print_options = {"--input-format", "--output-format", "--json-schema", "--print-timeout"}
+    valued_options = selectors | startup_prompts | print_options | {
+        "--add-dir", "--agent", "--effort", "--log-file", "--mode", "--model",
+        "--project", "--settings", "-m",
+    }
+    prefix = command[:1]
+    selected = ""
+    index = 1
+    while index < len(command):
+        argument = command[index]
+        if argument == "--" or not argument.startswith("-"):
+            break
+        flag, equals, value = argument.partition("=")
+        options = [argument]
+        if flag in valued_options and not equals and index + 1 < len(command):
+            index += 1
+            value = command[index]
+            options.append(value)
+        if flag in selectors:
+            selected = value
+        elif flag not in startup_prompts | print_options | {
+            "--continue", "-c", "--new-project", "--disable-slash-commands",
+        }:
+            prefix.extend(options)
+        index += 1
+    result = (prefix, selected)
+    print(result, file=sys.stderr)
+    return result
+
+
 def claude_resume_options(command: list[str]) -> tuple[list[str], str]:
     """Extract an exact Claude resume UUID and remove its selector from saved argv.
 
@@ -972,6 +1012,8 @@ def build_restore_command(
         selected_id = cline_options.get("--id", "")
     elif kind == "claude":
         launch_command, selected_id = claude_resume_options(launch_command)
+    elif kind == "antigravity":
+        launch_command, selected_id = antigravity_restore_options(launch_command)
     observed_model = str(entry.get("observed_model") or "").strip()
     if observed_model and kind != "vibe":
         model_id = _canonical_observed_model(kind, observed_model)
@@ -984,10 +1026,12 @@ def build_restore_command(
             )
         launch_command = _command_with_model(kind, launch_command, model_id)
     runtime_id = str(runtime_session_id or selected_id).strip()
-    prefix = (
-        _vibe_restore_prefix(launch_command, exact_resume=bool(runtime_id))
-        if kind == "vibe" and launch_command else launch_command_prefix(launch_command)
-    )
+    if kind == "antigravity":
+        prefix = launch_command
+    elif kind == "vibe" and launch_command:
+        prefix = _vibe_restore_prefix(launch_command, exact_resume=bool(runtime_id))
+    else:
+        prefix = launch_command_prefix(launch_command)
     if kind in CODEX_STYLE_RESUME_KINDS:
         # Initial attachments already belong to the saved conversation.
         prefix = _strip_flag_values(prefix, frozenset({"--image", "-i"}))
@@ -1032,6 +1076,11 @@ def build_restore_command(
             command.extend(["--resume", runtime_id])
         else:
             command.append("--resume")
+    elif kind == "antigravity":
+        if runtime_id:
+            command.extend(["--conversation", runtime_id])
+        else:
+            command.append("--continue")
     elif kind == "vibe":
         command.append("--resume")
         if runtime_id:
@@ -1058,6 +1107,8 @@ def build_restore_command(
         else:
             if kind == "grok" or (kind == "opencode" and command[1:2] != ["run"]):
                 command.append("--prompt")
+            elif kind == "antigravity":
+                command.append("--prompt-interactive")
             command.append(continuation_prompt)
     print(command, file=sys.stderr)
     return command
@@ -1935,7 +1986,8 @@ def update_runtime_session_id(
     Parameters: acc_session_id - registry row ID; runtime_session_id - native
         conversation ID; root - optional ACC state root; require_unclaimed -
         reject IDs already owned by another same-kind bookmark in this project.
-    Returns: the updated registry row, or None when the update is rejected.
+    Returns: the updated registry row, or None when the update is rejected. An Antigravity
+        bookmark keeps its first bound conversation.
     """
     print(f"acc_session_id={acc_session_id} runtime_session_id={runtime_session_id} root={root} "
           f"require_unclaimed={require_unclaimed}", file=sys.stderr)
@@ -1949,6 +2001,9 @@ def update_runtime_session_id(
             print(None, file=sys.stderr)
             return None
         if entry.get("kind") == "opencode" and entry.get("opencode_hook_session_id") not in (None, runtime_id):
+            print(None, file=sys.stderr)
+            return None
+        if entry.get("kind") == "antigravity" and entry.get("runtime_session_id") not in (None, "", runtime_id):
             print(None, file=sys.stderr)
             return None
         # Read the current claims while the same lock holds off other writers.
@@ -3563,7 +3618,7 @@ def restore_session(
     override_id = str(runtime_session_id or "").strip()
     runtime_id = override_id
     validated_stored_id = False
-    if kind in {"cline", "claude"} and not override_id:
+    if not override_id and (kind in {"cline", "claude"} or kind == "antigravity" and not stored_id):
         explicit_id = _explicit_resume_id(kind, list(entry.get("launch_command") or []))
         if explicit_id:
             validated_stored_id = runtime_id_validator is not None and runtime_id_validator(entry, explicit_id)
@@ -3573,7 +3628,9 @@ def restore_session(
                 return False
             runtime_id = explicit_id
             if runtime_id != stored_id:
-                entry = update_runtime_session_id(session_id, runtime_id, root=root)
+                entry = update_runtime_session_id(
+                    session_id, runtime_id, root=root, require_unclaimed=kind == "antigravity",
+                )
                 if entry is None:
                     print(False, file=sys.stderr)
                     return False
@@ -3632,6 +3689,9 @@ def restore_session(
             print(False, file=sys.stderr)
             return False
     restore_path, restore_env = session_restore_context(entry, runtime_id)
+    if kind == "antigravity":
+        restore_env["CODEX_AGENT_TRACKER_STATE_DIR"] = str(root or state_dir())
+        restore_env["ACC_ANTIGRAVITY_SESSION_ID"] = session_id if runtime_id else ""
     if kind == "vibe":
         vibe_home = vibe_home_at_project(
             restore_env.get("VIBE_HOME") or restore_env.get("CODEX_HOME") or "", restore_path,
@@ -3804,17 +3864,21 @@ def restore_all_sessions(
     *,
     runtime_id_resolver: Callable[[dict[str, Any]], str] | None = None,
     runtime_id_validator: Callable[[dict[str, Any], str], bool] | None = None,
+    kinds: frozenset[str] | None = None,
 ) -> int:
     """Recreate missing tmux panes and continue eligible pre-boot turns.
 
     Parameters: root - optional state directory; runtime_id_resolver - native
-        conversation lookup; runtime_id_validator - exact native session check.
+        conversation lookup; runtime_id_validator - exact native session check;
+        kinds - selected harnesses, or None for every kind.
     Returns: count of available sessions restored from the registry.
     """
     print(f"root={root} runtime_id_resolver={runtime_id_resolver} "
-          f"runtime_id_validator={runtime_id_validator}", file=sys.stderr)
+          f"runtime_id_validator={runtime_id_validator} kinds={kinds}", file=sys.stderr)
     restored = 0
     for entry in list_sessions(root=root):
+        if kinds is not None and entry.get("kind") not in kinds:
+            continue
         session_id = str(entry.get("id") or "")
         if not session_id or session_status(entry) == "live":
             continue
@@ -3864,7 +3928,7 @@ def claimed_runtime_session_ids(
 
 
 def _explicit_resume_id(kind: str, command: list[str]) -> str:
-    """Read the exact conversation selected by a Cline or Claude launch.
+    """Read the exact conversation selected by a Cline, Claude or Antigravity launch.
 
     Parameters: kind - provider; command - saved native argv.
     Returns: explicit conversation ID or an empty string.
@@ -3873,6 +3937,8 @@ def _explicit_resume_id(kind: str, command: list[str]) -> str:
     if kind == "cline":
         _, options = cline_storage_options(command)
         result = options.get("--id", "")
+    elif kind == "antigravity":
+        _, result = antigravity_restore_options(command)
     else:
         _, result = claude_resume_options(command)
     print(result, file=sys.stderr)
@@ -3992,14 +4058,31 @@ def spawn_detached_runtime_session_id_capture(
         logger.warning("detached runtime id capture spawn failed: %s", exc)
 
 
-def restore_on_boot_enabled() -> bool:
-    """Return whether login should auto-recreate missing agent tmux sessions.
+def boot_restore_kinds() -> frozenset[str] | None:
+    """Parse the login selection from the existing ACC restore setting.
 
-    Defaults to disabled so registry rows survive reboot as inactive bookmarks
-    until the user picks one from ``sessions browse`` / Super+S.
+    Parameters: none
+    Returns: None for every harness, selected kinds for a provider list, or an empty set when disabled.
     """
+    print("parameters=none", file=sys.stderr)
     raw = os.environ.get("AGENT_COMMAND_CENTER_SESSIONS_RESTORE_ON_BOOT", "0").strip().lower()
-    return raw in TRUTHY
+    kinds = frozenset(part.strip() for part in raw.split(","))
+    result = None if raw in TRUTHY else kinds if kinds <= SESSION_KINDS else frozenset()
+    print(result, file=sys.stderr)
+    return result
+
+
+def restore_on_boot_enabled() -> bool:
+    """Report whether the login selection includes any harness.
+
+    Parameters: none
+    Returns: True when one or more harnesses are enabled.
+    """
+    print("parameters=none", file=sys.stderr)
+    kinds = boot_restore_kinds()
+    result = kinds is None or bool(kinds)
+    print(result, file=sys.stderr)
+    return result
 
 
 @log_call(logger)
@@ -4871,6 +4954,7 @@ def wrap_launch_in_tmux(
     env = dict(env)
     if kind == "antigravity":
         env["CODEX_AGENT_TRACKER_STATE_DIR"] = str(root or state_dir())
+        env["ACC_ANTIGRAVITY_SESSION_ID"] = session_id
     if kind == "vibe":
         env["ACC_VIBE_SESSION_ID"] = session_id
     elif kind == "opencode":
@@ -4909,7 +4993,7 @@ def wrap_launch_in_tmux(
         f"bash -lc {shlex.quote(build_persistent_shell_command(inner))}"
     )
     rc = create_tmux_agent_session(tmux_name, project_path, inner)
-    if rc == 0 and not runtime_session_id:
+    if rc == 0 and not runtime_session_id and kind != "antigravity":
         spawn_detached_runtime_session_id_capture(
             tracker_executable=tracker_executable,
             kind=kind,

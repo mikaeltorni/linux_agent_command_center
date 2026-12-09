@@ -171,7 +171,7 @@ from tracker_sessions import (
     resolve_summary_label,
     reload_session,
     restore_all_sessions,
-    restore_on_boot_enabled,
+    boot_restore_kinds,
     session_run_active,
     session_window_title,
     select_codex_transfer_destination,
@@ -1388,6 +1388,8 @@ def _exec_agent_command_impl(
     if kind in {"claude", "cline", "grok", "opencode", "vibe", "antigravity"}:
         token = f"{kind}-{os.getpid()}-{time.time_ns()}"
         merged_env["CODEX_AGENT_RUN_ID"] = token
+        if kind == "antigravity" and not env.get("ACC_ANTIGRAVITY_SESSION_ID"):
+            merged_env.pop("ACC_ANTIGRAVITY_SESSION_ID", None)
         if kind == "grok":
             # The generated wrapper consumes this before invoking native Grok,
             # distinguishing ACC's child from a nested agent with inherited env.
@@ -2403,15 +2405,23 @@ def cmd_sessions_record_model(args) -> int:
 
 
 def cmd_sessions_restore(_args) -> int:
-    """Recreate missing tmux panes for every recorded agent session."""
-    if not restore_on_boot_enabled():
-        print("Session restore on boot is disabled (AGENT_COMMAND_CENTER_SESSIONS_RESTORE_ON_BOOT=0).")
-        return 0
-    restored = restore_all_sessions(
-        runtime_id_resolver=resolve_runtime_session_id_for_restore,
-        runtime_id_validator=runtime_session_id_exists,
-    )
-    print(f"Restored {restored} agent session(s).")
+    """Recreate missing tmux panes selected by the login restore setting.
+
+    Parameters: _args - parsed sessions restore command namespace.
+    Returns: zero after restoring selected sessions or reporting that restore is disabled.
+    """
+    print(f"_args={_args}", file=sys.stderr)
+    kinds = boot_restore_kinds()
+    if kinds == frozenset():
+        print("Session restore on boot is disabled (AGENT_COMMAND_CENTER_SESSIONS_RESTORE_ON_BOOT).")
+    else:
+        restored = restore_all_sessions(
+            runtime_id_resolver=resolve_runtime_session_id_for_restore,
+            runtime_id_validator=runtime_session_id_exists,
+            kinds=kinds,
+        )
+        print(f"Restored {restored} agent session(s).")
+    print(0, file=sys.stderr)
     return 0
 
 
@@ -4252,6 +4262,12 @@ def runtime_session_id_exists(entry: dict, session_id: str) -> bool:
         print(False, file=sys.stderr)
         return False
     kind = str(entry.get("kind") or "")
+    if kind == "antigravity":
+        from antigravity_status import saved_conversation_exists
+
+        result = saved_conversation_exists(Path.home(), runtime_id)
+        print(result, file=sys.stderr)
+        return result
     bound_opencode_id = kind == "opencode" and runtime_id == entry.get("opencode_hook_session_id")
     options = {}
     explicit_claude_id = ""
@@ -11272,7 +11288,7 @@ def _build_parser():
     sessions_record_model.set_defaults(func=cmd_sessions_record_model)
     sessions_sub.add_parser(
         "restore",
-        help="recreate missing tmux panes when AGENT_COMMAND_CENTER_SESSIONS_RESTORE_ON_BOOT=1",
+        help="recreate missing tmux panes for all or selected harnesses configured for login",
     ).set_defaults(func=cmd_sessions_restore)
     sessions_sub.add_parser(
         "prune-greeting",
