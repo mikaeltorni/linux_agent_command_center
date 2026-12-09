@@ -2543,6 +2543,14 @@ finish. The refresh preserves the saved opt-in and atomically replaces
 stay executable during refresh. In Progress recovery does
 not require bulk restore.
 
+Set `AGENT_COMMAND_CENTER_SESSIONS_RESTORE_ON_BOOT=antigravity` in
+`~/.config/codex-agent-tracker/env` to restore Antigravity panes at login.
+The setting accepts a comma-separated list of harness IDs, `1` for all
+eligible harnesses, or `0` to disable bulk restore. Antigravity records
+the native conversation ID from its session callbacks. Login restore and
+`acc sessions attach SESSION_ID` can reopen the exact saved conversation.
+Login skips missing or conflicting conversation IDs.
+
 Both login paths start recreated Codex panes on the account underlined in
 the taskbar. Ctrl-click a CX tile or run `acc ca instance priority N` to choose
 that account. ACC preserves each exact conversation and its native goal when
@@ -3238,6 +3246,9 @@ monitors. On GNOME X11, ACC briefly checks the display layout after wake. If the
 same monitors are connected and the primary is still inactive, ACC temporarily
 restores the pre-standby layout, including refresh rates and screen positions.
 ACC also provides a dashboard with published agent statuses as color-coded cards.
+Antigravity sessions appear in the working agents view while the native CLI
+reports an active turn. A pending Antigravity tool approval appears in
+**Awaiting answers**.
 Each card has a workspace badge in its top-right corner, such as `W4` or `W5`,
 using the bottom taskbar's colors. Unassigned sessions show a gray `W?` and
 sort last.
