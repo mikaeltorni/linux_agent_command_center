@@ -1255,8 +1255,9 @@ def draw_dashboard(canvas, snapshot, viewport=None):
     other_limit_lines = [line for line in other_limit_lines if line is not None]
     limit_lines.extend(other_limit_lines)
     rate_top = 97 * scale
+    row_stride = 26
     limit_rows = sum(max(1, (len(windows) + 1) // 2) for _, _, windows in limit_lines)
-    rate_bottom = (135 + 50 * limit_rows) * scale
+    rate_bottom = (134 + row_stride * limit_rows) * scale
     canvas.create_rectangle(48 * scale, rate_top, width - 48 * scale, rate_bottom, fill="#101f2d", outline="#294455", width=2)
     canvas.create_rectangle(48 * scale, rate_top, 53 * scale, rate_bottom, fill="#5ee5af", outline="")
     canvas.create_text(68 * scale, (107) * scale, anchor="nw", text="AGENT USAGE  /  CODEX OBSERVED RATE" if other_limit_lines else "CODEX USAGE  /  OBSERVED RATE", fill="#7d9aab", font=("Sans", int(10 * scale), "bold"))
@@ -1264,16 +1265,24 @@ def draw_dashboard(canvas, snapshot, viewport=None):
     detail_start = 200 * scale
     detail_width = max(1, (width - 48 * scale - detail_start - 16 * scale) / 2)
     for account, account_color, windows in limit_lines:
-        y = (132 + 50 * limit_row) * scale
+        y = (128 + row_stride * limit_row) * scale
         canvas.create_text(68 * scale, y, anchor="nw", text=account, fill=account_color, font=("Sans", int(11 * scale), "bold"))
         for index, (summary, detail, line_color) in enumerate(windows):
             x = detail_start + (index % 2) * (detail_width + 16 * scale)
-            window_y = y + (index // 2) * 50 * scale
-            canvas.create_text(x, window_y, anchor="nw", text=fit_card_text(canvas, summary, detail_width, int(11 * scale), True), fill="#c0e1d6", font=("Sans", int(11 * scale), "bold"), width=detail_width)
-            if detail is not None:
-                canvas.create_text(x, window_y + 21 * scale, anchor="nw", text=fit_card_text(canvas, detail, detail_width, int(10 * scale)), fill=line_color, font=("Sans", int(10 * scale)), width=detail_width)
+            window_y = y + (index // 2) * row_stride * scale
+            summary_size = int(11 * scale)
+            detail_size = int(10 * scale)
+            rate_gap = 8 * scale
+            fitted_detail = fit_card_text(canvas, detail, detail_width, detail_size) if detail is not None else None
+            rate_reserve = measure_card_text(canvas, fitted_detail, detail_size) + rate_gap if fitted_detail else 0
+            fitted_summary = fit_card_text(canvas, summary, max(1, detail_width - rate_reserve), summary_size, True)
+            canvas.create_text(x, window_y, anchor="nw", text=fitted_summary, fill="#c0e1d6", font=("Sans", summary_size, "bold"), width=detail_width)
+            if fitted_detail is not None:
+                rate_x = x + measure_card_text(canvas, fitted_summary, summary_size, True) + rate_gap
+                rate_room = max(1, x + detail_width - rate_x)
+                canvas.create_text(rate_x, window_y, anchor="nw", text=fit_card_text(canvas, fitted_detail, rate_room, detail_size), fill=line_color, font=("Sans", detail_size), width=rate_room)
         limit_row += max(1, (len(windows) + 1) // 2)
-    gap, margin, top = int(20 * scale), int(48 * scale), int((165 + 50 * limit_rows) * scale)
+    gap, margin, top = int(20 * scale), int(48 * scale), int((162 + row_stride * limit_rows) * scale)
     card_height = int(155 * scale)
     cards = sorted(
         ((workspace_number(row), row, wait) for row, wait in rows),

@@ -3361,11 +3361,12 @@ Incomplete histories can leave unrecorded work or waits. Days without
 recorded durations or token counts have no duration label.
 
 Directly below the heading, the Codex usage section shows each account on one
-row, with its 5h and weekly
+single-line row, with its 5h and weekly
 windows side by side. Each available window shows its local reset time and a
 live hours:minutes:seconds countdown; an elapsed reset is labeled “reset due”.
-An account with any running Codex session gets a rate detail under its
-allowance, including when the session is waiting on a background terminal.
+An account with any running Codex session also gets its estimated rate time on
+the same row, right after the window's allowance, including when the session is
+waiting on a background terminal.
 Rising usage shows a projected limit. Two fresh readings with equal usage
 show `Observed rate · 0%/h`. The display says `estimating` while it needs
 a fresh measurement and `unavailable` when the account reading is stale.
@@ -3381,7 +3382,7 @@ plan label alone does not identify whether flexible pricing applies.
 When the sibling taskbar poller has a current Mistral Vibe reading, the AFK
 display also shows a `Mistral Vibe` row styled like the Codex account rows:
 the monthly window's remaining percentage, a live countdown and the local
-reset time on one line, with a rate detail underneath. While a Vibe session
+reset time on one line, with the rate detail on the same line. While a Vibe session
 is running, the poller estimates when the monthly allowance will run out and
 the detail shows the projected limit (red when it falls before reset) or the
 observed rate, the same as the Codex windows. Sign in with `va`, then run
