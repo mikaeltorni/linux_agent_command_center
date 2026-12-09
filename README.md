@@ -3494,7 +3494,12 @@ The `acc-afk-status` command runs `acc-afk-indicator --show`, which opens
 the dashboard without waiting for desktop idle. The first frame uses the
 display's dimensions for readable text, with the window centered on the
 primary monitor when available. Click outside the window to dismiss it or
-click an agent card to focus that agent's terminal. The default
+click an agent card to focus that agent's terminal. Hovering a day cell in
+the bottom activity grid instantly opens a semi-transparent (50% opacity)
+popup above the cell with that day's details: per-repository star and unstar
+actors (`★ owner/repo +user`, `✖ owner/repo -user`), the day's totals, and a
+per-harness breakdown of runtime, tokens and commits (commit counts are
+attributed by each harness's runtime share and marked with `~`). The default
 binding is the letter key physically closest to the left Super key that no
 existing `<Super>` combo uses (`<Super>f` on a typical setup, scanned live
 from `gsettings` at install time; `<Super>d` is reserved for the system

@@ -4550,3 +4550,245 @@ def test_afk_shows_vibe_reasoning_effort_from_session_journal(monkeypatch, tmp_p
     assert high.kwargs["fill"] == "#ffc64f"
     assert any("Mistral Large 4" in str(call.kwargs.get("text", "")) for call in calls)
     print(None)
+
+
+def _load_indicator_with_stubbed_tk(name):
+    """Load acc_afk_indicator, stubbing tkinter only when the real module is unavailable.
+
+    Parameters: name - module name for importlib.
+    Returns: the loaded module.
+    """
+    print(f"name={name}")
+    import importlib.util
+    import types
+    try:
+        import tkinter  # noqa: F401
+    except ModuleNotFoundError:
+        if "tkinter" not in sys.modules:
+            tk_stub = types.ModuleType("tkinter")
+            tk_stub.Canvas = type("Canvas", (), {})
+            tk_stub.Tk = type("Tk", (), {})
+            tk_stub.Toplevel = type("Toplevel", (), {})
+            tk_stub.TclError = type("TclError", (Exception,), {})
+            font_stub = types.ModuleType("tkinter.font")
+            font_stub.Font = type("Font", (), {})
+            tk_stub.font = font_stub
+            sys.modules["tkinter"] = tk_stub
+            sys.modules["tkinter.font"] = font_stub
+    spec = importlib.util.spec_from_file_location(name, SCRIPT)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    print(module)
+    return module
+
+
+def test_draw_daily_activity_records_hoverable_day_cells(monkeypatch):
+    """Record one hit box per past or current day cell for the hover popup.
+
+    Parameters: monkeypatch - isolated desktop probes.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch}")
+    from datetime import date, timedelta
+    from unittest.mock import MagicMock
+    module = _load_indicator_with_stubbed_tk("afk_day_cells")
+    canvas = MagicMock()
+    today = date.today()
+    day = today.isoformat()
+    future = (today + timedelta(days=1)).isoformat()
+    monkeypatch.setattr(module, "measure_card_text", lambda _canvas, text, size, _bold: len(str(text)) * size)
+    module.draw_daily_activity(canvas, {"daily": {"commits": {day: 3}, "tokens": {day: 1000}, "stars": {day: 1}, "minus_stars": {future: 9}}}, 600, 800, 1.0)
+    cells = canvas._afk_day_cells
+    keys = [box[4] for box in cells]
+    assert day in keys and future not in keys
+    assert all(box[4] <= day for box in cells)
+    assert len(cells) == len({box[4] for box in cells}) <= 84
+    weekday = (today.weekday() + 1) % 7
+    cell_width = (800 - 2 * 48 - 46) / 12
+    today_box = next(box for box in cells if box[4] == day)
+    assert today_box[0] == 48 + 46
+    assert today_box[1] == 600 + 32 + 20 + weekday * 22
+    assert today_box[2] == today_box[0] + cell_width - 3
+    assert today_box[3] == today_box[1] + 22 - 3
+    print(None)
+
+
+def test_day_cell_at_hit_tests_cell_boxes():
+    """Return the hovered day cell box, or None outside every cell.
+
+    Parameters: none.
+    Returns: None.
+    """
+    print("parameters=none")
+    module = _load_indicator_with_stubbed_tk("afk_day_cell_at")
+    cells = [(10, 20, 50, 40, "2026-01-01"), (60, 20, 100, 40, "2026-01-02")]
+    assert module.day_cell_at(cells, 30, 30)[4] == "2026-01-01"
+    assert module.day_cell_at(cells, 100, 40)[4] == "2026-01-02"
+    assert module.day_cell_at(cells, 55, 30) is None
+    assert module.day_cell_at(cells, 5, 5) is None
+    assert module.day_cell_at(None, 0, 0) is None
+    print(None)
+
+
+def test_harness_day_breakdown_splits_commits_by_runtime_share():
+    """Attribute a day's commits to harnesses by runtime share with largest remainder.
+
+    Parameters: none.
+    Returns: None.
+    """
+    print("parameters=none")
+    module = _load_indicator_with_stubbed_tk("afk_harness_breakdown")
+    day = "2026-12-08"
+    activity = {"daily": {
+        "commits": {day: 5},
+        "tokens": {day: 3000},
+        "runtime_by_harness": {day: {
+            "codex": {"seconds": 300, "label": "5:00", "color": "#ffbe85", "estimated": False},
+            "vibe": {"seconds": 100, "label": "1:40", "color": "#ffd9a0", "estimated": True},
+        }},
+        "tokens_by_harness": {"codex": {day: 2000}, "vibe": {day: 1000}},
+    }}
+    rows = module.harness_day_breakdown(activity, day)
+    assert [row["kind"] for row in rows] == ["codex", "vibe"]
+    assert rows[0]["seconds"] == 300 and rows[0]["label"] == "5:00" and rows[0]["tokens"] == 2000
+    assert rows[0]["estimated"] is False and rows[1]["estimated"] is True
+    # 5 commits over a 300:100 runtime split give 4:1 by largest remainder.
+    assert rows[0]["commits"] == 4 and rows[1]["commits"] == 1
+    assert rows[0]["commits_estimated"] is True
+    # Without any runtime the token share carries the attribution instead.
+    token_only = {"daily": {"commits": {day: 2}, "tokens_by_harness": {"codex": {day: 3000}, "vibe": {day: 1000}}}}
+    token_rows = module.harness_day_breakdown(token_only, day)
+    assert token_rows[0]["commits"] == 2 and token_rows[1]["commits"] == 0
+    # With neither runtime nor tokens, commits stay unattributed.
+    empty = module.harness_day_breakdown({"daily": {"commits": {day: 2}}}, day)
+    assert empty == []
+    print(None)
+
+
+def test_star_day_details_names_actors_per_repo():
+    """List who starred and unstarred each repository on the hovered day.
+
+    Parameters: none.
+    Returns: None.
+    """
+    print("parameters=none")
+    module = _load_indicator_with_stubbed_tk("afk_star_details")
+    activity = {"projects": {
+        "/home/x/other": {"slug": "", "star_actors": {"2026-12-08": {"added": [], "removed": ["d"]}}},
+        "/home/x/proj": {"slug": "owner/proj", "star_actors": {"2026-12-08": {"added": ["b", "a"], "removed": ["c"]}}},
+        "/home/x/quiet": {"slug": "owner/quiet", "star_actors": {"2026-12-08": {"added": [], "removed": []}}},
+    }}
+    rows = module.star_day_details(activity, "2026-12-08")
+    assert rows == [
+        {"repo": "other", "added": [], "removed": ["d"]},
+        {"repo": "owner/proj", "added": ["a", "b"], "removed": ["c"]},
+    ]
+    assert module.star_day_details(activity, "2026-12-09") == []
+    print(None)
+
+
+def test_day_detail_lines_compose_popup_content():
+    """Compose the popup header, totals, star actors and per-harness rows for one day.
+
+    Parameters: none.
+    Returns: None.
+    """
+    print("parameters=none")
+    from datetime import date
+    module = _load_indicator_with_stubbed_tk("afk_day_lines")
+    day = "2026-12-08"
+    activity = {
+        "daily": {
+            "commits": {day: 5}, "tokens": {day: 3000},
+            "runtime": {day: {"seconds": 400, "label": "6:40", "color": "#ffce8f", "estimated": False}},
+            "runtime_by_harness": {day: {"codex": {"seconds": 300, "label": "5:00", "color": "#ffbe85", "estimated": False}}},
+            "tokens_by_harness": {"codex": {day: 2000}},
+        },
+        "projects": {"/home/x/proj": {"slug": "owner/proj", "star_actors": {day: {"added": ["a", "b"], "removed": ["c"]}}}},
+    }
+    lines = module.day_detail_lines(activity, day)
+    texts = [text for text, _color, _bold in lines]
+    assert texts[0] == date(2026, 12, 8).strftime("%a %Y-%m-%d")
+    assert texts[1] == "commits 5  ·  tokens 3K  ·  time 6:40"
+    assert "★ owner/proj  +a, +b" in texts
+    assert "✖ owner/proj  -c" in texts
+    header = next(text for text in texts if "HARNESS" in text)
+    assert header is not None
+    row = next(text for text in texts if text.startswith("CODEX"))
+    assert "5:00" in row and "2K" in row and "~5" in row
+    colors = {text: color for text, color, _bold in lines}
+    assert colors["★ owner/proj  +a, +b"] == "#f6cf53"
+    assert colors["✖ owner/proj  -c"] == "#ff6b6b"
+    empty = module.day_detail_lines({}, "2026-12-08")
+    assert empty[-1][0] == "no activity recorded"
+    print(None)
+
+
+def test_day_motion_handler_shows_instant_half_opacity_popup(monkeypatch):
+    """Show a 50%-opacity popup instantly on cell hover and hide it off the cells.
+
+    Parameters: monkeypatch - isolated desktop probes.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch}")
+    from datetime import date
+    from unittest.mock import MagicMock
+    module = _load_indicator_with_stubbed_tk("afk_day_popup")
+    canvas = MagicMock()
+    window = MagicMock()
+    popup = MagicMock()
+    popup.winfo_reqwidth.return_value = 260
+    popup.winfo_reqheight.return_value = 120
+    tk_mock = MagicMock()
+    tk_mock.Toplevel.return_value = popup
+    monkeypatch.setattr(module, "tk", tk_mock)
+    monkeypatch.setattr(module, "measure_card_text", lambda _canvas, text, size, _bold: len(str(text)) * size)
+    canvas.winfo_screenwidth.return_value = 1920
+    canvas.winfo_screenheight.return_value = 1080
+    canvas.winfo_rootx.return_value = 0
+    canvas.winfo_rooty.return_value = 0
+    day = date.today().isoformat()
+    cell = (94.0, 700.0, 150.0, 719.0, day)
+    canvas._afk_day_cells = [cell]
+    canvas._afk_activity = {"daily": {"commits": {day: 2}}}
+    handler = module.make_day_motion_handler(window, canvas)
+    event = MagicMock()
+    event.x, event.y = 100.0, 710.0
+    handler(event)
+    tk_mock.Toplevel.assert_called_once_with(window)
+    popup.overrideredirect.assert_called_once_with(True)
+    popup.attributes.assert_any_call("-topmost", True)
+    popup.attributes.assert_any_call("-alpha", 0.5)
+    assert module.DAY_POPUP_ALPHA == 0.5
+    assert canvas._afk_day_popup is popup
+    assert canvas._afk_popup_day == day
+    # Above the cell, horizontally clamped to the screen: 122-130 -> 4, 700-120-8.
+    assert popup.geometry.call_args.args[0] == "260x120+4+572"
+    handler(event)
+    assert tk_mock.Toplevel.call_count == 1
+    event.x, event.y = 500.0, 710.0
+    handler(event)
+    popup.destroy.assert_called_once()
+    assert canvas._afk_day_popup is None
+    assert canvas._afk_popup_day is None
+    print(None)
+
+
+def test_reanchor_day_popup_hides_when_cell_disappears():
+    """Hide an open popup after a redraw that no longer contains its day cell.
+
+    Parameters: none.
+    Returns: None.
+    """
+    print("parameters=none")
+    from unittest.mock import MagicMock
+    module = _load_indicator_with_stubbed_tk("afk_reanchor")
+    canvas = MagicMock()
+    popup = MagicMock()
+    canvas._afk_day_popup = popup
+    canvas._afk_popup_day = "2026-12-08"
+    canvas._afk_day_cells = []
+    assert module.reanchor_day_popup(MagicMock(), canvas) is None
+    popup.destroy.assert_called_once()
+    assert canvas._afk_day_popup is None
+    print(None)
