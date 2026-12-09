@@ -421,6 +421,29 @@ def show_weekly_forecast(account):
     return result
 
 
+def quota_window_summary(window, label, now):
+    """Format the allowance and reset fields shared by provider quota rows.
+
+    Parameters: window - published usage window; label - display label; now - current epoch seconds.
+    Returns: the summary and remaining percentage, with None for unavailable values.
+    """
+    print(f"window={window} label={label} now={now}")
+    used = finite_number(window.get("used_percent"))
+    reset_epoch = window.get("resets_at")
+    reset = reset_timestamp(reset_epoch, now)
+    remaining_percent = max(0, min(100, round(100 - used))) if used is not None else None
+    summary = None
+    if used is not None or reset is not None:
+        remaining = f"{remaining_percent}% left" if remaining_percent is not None else "usage unavailable"
+        countdown = reset_countdown(reset_epoch, now)
+        countdown_label = f"  ·  {countdown}" if countdown else ""
+        reset_label = f"reset {reset}" if reset else "reset unavailable"
+        summary = f"{label} {remaining}{countdown_label}  ·  {reset_label}"
+    result = (summary, remaining_percent)
+    print(result)
+    return result
+
+
 def codex_limit_lines(status, instance_count, active_instances):
     """Summarize each Codex account window with its quota and rate detail.
 
@@ -445,21 +468,14 @@ def codex_limit_lines(status, instance_count, active_instances):
         for window in windows:
             if not isinstance(window, dict):
                 continue
-            used = finite_number(window.get("used_percent"))
-            reset = reset_timestamp(window.get("resets_at"), now)
-            if used is not None or reset is not None:
-                label = str(window.get("label") or "limit")
+            label = str(window.get("label") or "limit")
+            summary, remaining_percent = quota_window_summary(window, label, now)
+            if summary is not None:
                 is_weekly = label.strip().casefold() in {"week", "weekly", "7d", "7-day"}
-                remaining_percent = max(0, min(100, round(100 - used))) if used is not None else None
                 if remaining_percent == 0 or (is_weekly and not show_weekly_forecast(account)):
                     rate_detail, color = None, "#b6c8d8"
                 else:
                     rate_detail, color = quota_rate_text(window, now, bool(account.get("stale")), active)
-                remaining = f"{remaining_percent}% left" if remaining_percent is not None else "usage unavailable"
-                countdown = reset_countdown(window.get("resets_at"), now)
-                countdown_label = f"  ·  {countdown}" if countdown else ""
-                reset_label = f"reset {reset}" if reset else "reset unavailable"
-                summary = f"{label} {remaining}{countdown_label}  ·  {reset_label}"
                 pieces.append((summary, rate_detail, color))
         if pieces:
             tag = codex_instance_tag(account.get("id"), count)
@@ -471,6 +487,24 @@ def codex_limit_lines(status, instance_count, active_instances):
     return result
 
 
+def current_quota_windows(status, provider):
+    """Read usable windows from a provider with a current account reading.
+
+    Parameters: status - taskbar status document; provider - provider key in the published snapshot.
+    Returns: a list of published window objects from a current reading.
+    """
+    print(f"status={status} provider={provider}")
+    clis = status.get("clis") if isinstance(status, dict) else None
+    account = clis.get(provider) if isinstance(clis, dict) else None
+    result = []
+    if isinstance(account, dict) and account.get("available") is True and not account.get("stale") and not account.get("error"):
+        windows = account.get("windows")
+        if isinstance(windows, list):
+            result = [window for window in windows if isinstance(window, dict)]
+    print(result)
+    return result
+
+
 def vibe_limit_line(status, now, active=False):
     """Summarize the Vibe monthly window like a Codex account row, with rate detail.
 
@@ -478,30 +512,36 @@ def vibe_limit_line(status, now, active=False):
     Returns: the Vibe row when a current reading exists, otherwise None.
     """
     print(f"status={status} now={now} active={active}")
-    clis = status.get("clis")
-    vibe = clis.get("vibe") if isinstance(clis, dict) else None
     result = None
-    if isinstance(vibe, dict) and vibe.get("available") is True and not vibe.get("stale") and not vibe.get("error"):
-        windows = vibe.get("windows")
-        for window in windows if isinstance(windows, list) else ():
-            if not isinstance(window, dict):
-                continue
-            used = finite_number(window.get("used_percent"))
-            reset = reset_timestamp(window.get("resets_at"), now)
-            if used is not None or reset is not None:
-                label = str(window.get("label") or "month")
-                remaining_percent = max(0, min(100, round(100 - used))) if used is not None else None
-                if remaining_percent == 0:
-                    rate_detail, color = None, "#b6c8d8"
-                else:
-                    rate_detail, color = quota_rate_text(window, now, bool(vibe.get("stale")), active)
-                remaining = f"{remaining_percent}% left" if remaining_percent is not None else "usage unavailable"
-                countdown = reset_countdown(window.get("resets_at"), now)
-                countdown_label = f"  ·  {countdown}" if countdown else ""
-                reset_label = f"reset {reset}" if reset else "reset unavailable"
-                summary = f"{label} {remaining}{countdown_label}  ·  {reset_label}"
-                result = ("Mistral Vibe", "#ffb46d", [(summary, rate_detail, color)])
-                break
+    for window in current_quota_windows(status, "vibe"):
+        label = str(window.get("label") or "month")
+        summary, remaining_percent = quota_window_summary(window, label, now)
+        if summary is not None:
+            if remaining_percent == 0:
+                rate_detail, color = None, "#b6c8d8"
+            else:
+                rate_detail, color = quota_rate_text(window, now, False, active)
+            result = ("Mistral Vibe", "#ffb46d", [(summary, rate_detail, color)])
+            break
+    print(result)
+    return result
+
+
+def antigravity_limit_line(status, now):
+    """Summarize Antigravity quotas for Gemini and Claude/GPT in one provider row.
+
+    Parameters: status - taskbar status document; now - current epoch seconds.
+    Returns: the Antigravity row when at least one current window can be displayed, otherwise None.
+    """
+    print(f"status={status} now={now}")
+    labels = {"5h": "Gemini 5h", "week": "Gemini week"}
+    pieces = []
+    for window in current_quota_windows(status, "antigravity"):
+        label = str(window.get("label") or "limit")
+        summary, _ = quota_window_summary(window, labels.get(label, label), now)
+        if summary is not None:
+            pieces.append((summary, None, "#b6c8d8"))
+    result = ("Antigravity", "#8ab4f8", pieces) if pieces else None
     print(result)
     return result
 
@@ -1207,15 +1247,19 @@ def draw_dashboard(canvas, snapshot, viewport=None):
         str(row.get("kind") or "").lower() == "vibe" and run_phase_is_active(row.get("phase"))
         for row, _ in rows
     )
-    vibe_line = vibe_limit_line(codex_status, time.time(), vibe_active) if isinstance(codex_status, dict) else None
-    if vibe_line:
-        limit_lines.append(vibe_line)
+    quota_now = time.time()
+    other_limit_lines = [
+        vibe_limit_line(codex_status, quota_now, vibe_active),
+        antigravity_limit_line(codex_status, quota_now),
+    ]
+    other_limit_lines = [line for line in other_limit_lines if line is not None]
+    limit_lines.extend(other_limit_lines)
     rate_top = 97 * scale
     limit_rows = sum(max(1, (len(windows) + 1) // 2) for _, _, windows in limit_lines)
     rate_bottom = (135 + 50 * limit_rows) * scale
     canvas.create_rectangle(48 * scale, rate_top, width - 48 * scale, rate_bottom, fill="#101f2d", outline="#294455", width=2)
     canvas.create_rectangle(48 * scale, rate_top, 53 * scale, rate_bottom, fill="#5ee5af", outline="")
-    canvas.create_text(68 * scale, (107) * scale, anchor="nw", text="AGENT USAGE  /  CODEX OBSERVED RATE" if vibe_line else "CODEX USAGE  /  OBSERVED RATE", fill="#7d9aab", font=("Sans", int(10 * scale), "bold"))
+    canvas.create_text(68 * scale, (107) * scale, anchor="nw", text="AGENT USAGE  /  CODEX OBSERVED RATE" if other_limit_lines else "CODEX USAGE  /  OBSERVED RATE", fill="#7d9aab", font=("Sans", int(10 * scale), "bold"))
     limit_row = 0
     detail_start = 200 * scale
     detail_width = max(1, (width - 48 * scale - detail_start - 16 * scale) / 2)
