@@ -1426,6 +1426,10 @@ def _exec_agent_command_impl(
         except OSError as exc:
             append_log(f"tracked child launch failed kind={kind} command={command[0]} error={exc}")
         finally:
+            if kind == "antigravity":
+                from antigravity_status import launch_status_path
+
+                launch_status_path(STATE_DIR, token).unlink(missing_ok=True)
             cmd_finish(argparse.Namespace(token=token, status=status, quiet=True))
         raise SystemExit(status)
     os.execvpe(command[0], command, merged_env)

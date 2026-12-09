@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """Bridge native Antigravity status updates to ACC turn and usage tracking."""
 
+from datetime import datetime, timezone
 import fcntl
+from hashlib import sha256
 import json
 import os
 from pathlib import Path
@@ -84,6 +86,37 @@ def parse_hook(payload):
     return result
 
 
+def launch_status_path(root, token):
+    """Locate the native status sample for one tracker launch.
+
+    Parameters: root - tracker state directory; token - exact tracker launch token.
+    Returns: the launch-specific sample path alongside the native journals.
+    """
+    print(f"root={root} token={token}", file=sys.stderr)
+    path = root / "antigravity" / f"{sha256(token.encode()).hexdigest()}.launch"
+    print(path, file=sys.stderr)
+    return path
+
+
+def read_launch_status(root, token):
+    """Read the latest native sample for a specific running instance.
+
+    Parameters: root - tracker state directory; token - exact tracker launch token.
+    Returns: a status object, or an empty dict when no valid sample is available.
+    """
+    print(f"root={root} token={token}", file=sys.stderr)
+    result = {}
+    if token:
+        try:
+            row = json.loads(launch_status_path(root, token).read_text())
+            if isinstance(row, dict) and isinstance(row.get("state"), str):
+                result = row
+        except (OSError, ValueError):
+            pass
+    print(result, file=sys.stderr)
+    return result
+
+
 def publish_status(root, conversation, row, token, tracker, *, hook=False, hooks_enabled=False):
     """Record changed samples and forward turn transitions for this ACC launch.
 
@@ -127,6 +160,23 @@ def publish_status(root, conversation, row, token, tracker, *, hook=False, hooks
         elif owns_turn and row["state"] in {"idle", "error"} and turn:
             event = ["turn-complete", "--status", str(int(row["state"] == "error"))]
         row["turn"] = "" if event and event[0] == "turn-complete" else turn
+        row["started_at"] = (
+            (previous.get("started_at") if same_launch and previous.get("turn") == turn else None)
+            or row["at"]
+        ) if row["turn"] else None
+        sample_path = launch_status_path(root, token)
+        with tempfile.NamedTemporaryFile(mode="w", dir=directory, delete=False) as output:
+            staged = Path(output.name)
+            try:
+                started = (
+                    datetime.fromtimestamp(row["started_at"], timezone.utc).isoformat()
+                    if row["started_at"] is not None else ""
+                )
+                json.dump({"state": row["state"], "started_at": started}, output)
+                output.close()
+                staged.replace(sample_path)
+            finally:
+                staged.unlink(missing_ok=True)
         stream.write((json.dumps(row, separators=(",", ":")) + "\n").encode())
         stream.flush()
     if event:
