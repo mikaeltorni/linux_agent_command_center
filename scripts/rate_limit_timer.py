@@ -241,6 +241,53 @@ def read_status(path: Path | None = None) -> dict[str, Any]:
     return parsed
 
 
+CODEX_WEEKLY_FLOOR_ENV = "ACC_CODEX_WEEKLY_FLOOR_PERCENT"
+CODEX_WEEKLY_FLOOR_INSTANCES_ENV = "ACC_CODEX_WEEKLY_FLOOR_INSTANCES"
+CODEX_WEEKLY_FLOOR_KEY = "codex_weekly_floor_percent"
+
+
+def require_weekly_floor(percent: float) -> float:
+    """Validate a converted weekly remaining percentage.
+
+    Parameters: percent - floor requested by the operator.
+    Returns: the accepted floor, where zero disables the policy.
+    """
+    print(f"percent={percent}", file=sys.stderr)
+    if not 0 <= percent <= 100:
+        raise ValueError("Weekly floor must be between 0 and 100 percent.")
+    print(percent, file=sys.stderr)
+    return percent
+
+
+def codex_weekly_floor(state_dir: Path | None = None) -> tuple[float, frozenset[int]]:
+    """Read the effective threshold and participating Codex account IDs.
+
+    Parameters: state_dir - optional explicit tracker state directory.
+    Returns: the configured floor and participating IDs; zero means disabled.
+    """
+    print(f"state_dir={state_dir}", file=sys.stderr)
+    root = state_dir or Path(
+        os.environ.get("CODEX_AGENT_TRACKER_STATE_DIR")
+        or os.environ.get("AGENT_COMMAND_CENTER_STATE_DIR")
+        or Path.home() / ".local/state/codex-agent-tracker"
+    )
+    try:
+        settings = json.loads((root / "settings.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        settings = {}
+    saved = settings.get(CODEX_WEEKLY_FLOOR_KEY, 0) if isinstance(settings, dict) else 0
+    try:
+        percent = require_weekly_floor(float(os.environ.get(CODEX_WEEKLY_FLOOR_ENV, saved)))
+    except (TypeError, ValueError):
+        percent = 0.0
+    selector = os.environ.get(CODEX_WEEKLY_FLOOR_INSTANCES_ENV, "2,3")
+    instances = frozenset(int(part) for part in selector.split(",")
+                          if re.fullmatch(r"[1-9]", part.strip()))
+    result = percent, instances
+    print(result, file=sys.stderr)
+    return result
+
+
 def reset_passed(window: Mapping[str, Any], now: float) -> bool:
     """Return True when a window's reset moment is in the past.
 
