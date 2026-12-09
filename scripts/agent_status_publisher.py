@@ -1033,7 +1033,7 @@ def _declared_review_worktrees(plan: Path, revision: tuple[int, int, int]) -> tu
     """Parse only the dedicated edited worktree section of an ACC plan.
 
     Parameters: plan - exact session plan or archive; revision - identity for cached reads.
-    Returns: declared absolute checkout paths in the document.
+    Returns: absolute checkout paths from plain or backticked bullets.
     """
     print(f"plan={plan} revision={revision}")
     result = []
@@ -1042,8 +1042,8 @@ def _declared_review_worktrees(plan: Path, revision: tuple[int, int, int]) -> tu
         for line in plan.read_text(encoding="utf-8").splitlines():
             if line.startswith("#"):
                 reading = line.strip() == "## Edited worktrees"
-            elif reading and (match := re.fullmatch(r"- `(/[^`]+)`", line.strip())):
-                result.append(match[1])
+            elif reading and (match := re.fullmatch(r"- (?:`(/[^`]+)`|(/[^`]+))", line.strip())):
+                result.append(match[1] or match[2])
     except (OSError, UnicodeError):
         pass
     paths = tuple(result)
