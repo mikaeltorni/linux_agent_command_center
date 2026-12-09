@@ -3496,6 +3496,8 @@ def agent_metadata_env(
         opencode_voice = os.environ.get("OPENCODE_TTS_VOICE", "af_heart")
         env["OPENCODE_TTS_VOICE"] = opencode_voice
         env["CODEX__TTS_VOICE"] = opencode_voice
+    elif kind == "antigravity":
+        env["CODEX__TTS_VOICE"] = voice_for_kind(kind, {"CODEX__TTS_VOICE": "af_alloy"})
     else:
         env["CODEX__TTS_VOICE"] = os.environ.get("QWEN_CODEX_TTS_VOICE", "af_heart")
     print({key: "<redacted>" if any(word in key.upper() for word in ("TOKEN", "SECRET", "PASSWORD", "CREDENTIAL", "AUTH")) else value for key, value in env.items()}, file=sys.stderr)
