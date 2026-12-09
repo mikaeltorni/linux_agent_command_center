@@ -3390,6 +3390,12 @@ from the ACC checkout and restart the poller with
 `systemctl --user restart agentic-cli-status.service`. The AFK display uses
 the same status file as the taskbar. No browser cookie is required.
 
+When the taskbar poller publishes current Antigravity usage, `acc-afk-status`
+and the automatic AFK dashboard show an `Antigravity` row. It displays the
+five-hour and weekly windows for both Gemini and Claude/GPT, each with its
+remaining percentage, countdown and local reset time. Usage appears even
+with no Antigravity session running.
+
 Forecasts show the projected limit time and its hours-and-minutes difference
 from reset. Red means the projection is before reset. Green means the current
 rate would exhaust the allowance at or after reset. A large local clock
