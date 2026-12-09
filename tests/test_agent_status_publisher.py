@@ -4742,3 +4742,64 @@ def test_terminal_ahead_count_unions_session_worktree_commits(monkeypatch):
     ])
     assert rows[0]["worktree_unpushed"] == 3
     print(None)
+
+
+def test_unedited_session_has_no_review_badge_count(monkeypatch):
+    """Keep launch checkout counts out of a session with no recorded edits.
+
+    Parameters: monkeypatch - isolation for Git lookups.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch}")
+    from unittest.mock import Mock
+
+    checkout = "/tmp/review-launch"
+    cache = Mock()
+    cache.peek.return_value = 97
+    monkeypatch.setattr(publisher, "_worktree_unpushed_cache", cache, raising=False)
+    monkeypatch.setattr(publisher, "newest_change_epochs", lambda _: {})
+    row = publisher.AgentStatusEntry(
+        key="untouched", phase="DONE", last_activity_at=datetime.now(timezone.utc),
+        project_path=checkout, worktree_path=checkout, kind="antigravity",
+    ).as_dict()
+    reviewed, = publisher.annotate_worktree_changes([row])
+    assert reviewed["worktree_unpushed"] == 0
+    assert reviewed["review_worktrees"] == []
+    print(None)
+
+
+def test_review_targets_follow_only_this_sessions_edited_worktrees(tmp_path, monkeypatch):
+    """Keep declarations from several repos across turns without borrowing a sibling plan.
+
+    Parameters: tmp_path - isolated checkout and workflow state; monkeypatch - environment isolation.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path} monkeypatch={monkeypatch}")
+    import subprocess
+
+    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path / "state"))
+    roots = []
+    for name in ("first", "second", "other"):
+        repo, linked = tmp_path / name, tmp_path / f"{name} task"
+        subprocess.run(["git", "init", "-q", str(repo)], check=True)
+        subprocess.run(
+            ["git", "-C", str(repo), "-c", "user.name=Test", "-c", "user.email=test@example.com",
+             "commit", "-qm", "base", "--allow-empty"], check=True,
+        )
+        subprocess.run(["git", "-C", str(repo), "worktree", "add", "-qb", "task", str(linked)], check=True)
+        roots.append(linked)
+    plan = tmp_path / "state" / "workflow" / "tracked.md"
+    plan.parent.mkdir(parents=True)
+    plan.write_text(f"# Workflow\n\n## Edited worktrees\n- `{roots[1]}`\n\n## Notes\n- `{roots[2]}`\n")
+    plan.with_name("tracked.123.previous.md").write_text(f"## Edited worktrees\n- `{roots[0]}`\n")
+    plan.with_name("other.md").write_text(f"## Edited worktrees\n- `{roots[2]}`\n")
+    launch = {
+        "id": "tracked", "kind": "antigravity", "tmux_name": "acc-antigravity-tracked",
+        "project_path": str(tmp_path / "first"), "launch_env": {"ACC_WORKFLOW_FILE": str(plan)},
+    }
+    entry, = publisher.build_agent_status_entries(
+        {"agents": {}}, [launch], tmux_has_session=lambda _: True,
+        capture_pane=lambda _: "", tmux_session_starts=lambda: {},
+    )
+    assert entry.as_dict()["review_worktrees"] == [str(roots[0]), str(roots[1])]
+    print(None)
