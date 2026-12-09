@@ -932,7 +932,7 @@ Use `--` if a literal prompt must start with an option-looking word.
   `cloud`) become tracked terminal sessions, so an installer that lists
   plugins for every Codex home no longer opens a window per call.
   `acc ca instance list`
-  shows every account; `acc ca instance remove N` drops extras completely (id 1 is the
+  shows accounts available for selection; `acc ca instance remove N` drops extras completely (id 1 is the
   existing `~/.codex` and cannot be removed): the registry row, the
   `~/.codex-account-N` home (unless `--keep-home`), the selection and CX
   priority when they pointed at N, the login console files, and every session
@@ -956,6 +956,23 @@ Use `--` if a literal prompt must start with an option-looking word.
   leaves the default alone), which is what a one-off command or a
   `codex`-calling script wants when you do not want to switch accounts
   globally.
+  To protect the last of the weekly quota, run `acc cx-weekly-floor 5`.
+  The floor is off by default. When CX2 or CX3 has 5% or less remaining,
+  ACC rejects explicit launches and switches to that account, skips it when
+  cycling destinations, and hides it in the account picker and AFK quota panel.
+  The usage bar keeps the account visible with a red line through it.
+  At the weekly reset, the account becomes selectable again. A live pane on a
+  restricted account, or a fresh bare `cx` whose default account is restricted,
+  is routed to the runnable Codex account with the most measured weekly quota.
+  Live switches retain the original pane, conversation, and goal.
+
+  Run `acc cx-weekly-floor` to see the effective setting, or
+  `acc cx-weekly-floor --clear` to remove it. `acc cx-weekly-floor 0` saves
+  a disabled floor. `ACC_CODEX_WEEKLY_FLOOR_PERCENT` overrides the saved value
+  with a number from 0 to 100. `ACC_CODEX_WEEKLY_FLOOR_INSTANCES` is a
+  comma-separated list of account IDs and defaults to `2,3`. Set environment
+  overrides in the ACC tracker env file for desktop-wide use.
+
   New account homes inherit primary Codex configuration, instructions,
   and lifecycle hooks, but never credentials or session history.
   To switch a running pane, use `acc ca instance retarget N --tmux acc-…`
