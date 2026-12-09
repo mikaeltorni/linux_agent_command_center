@@ -4769,7 +4769,7 @@ def test_unedited_session_has_no_review_badge_count(monkeypatch):
 
 
 def test_review_targets_follow_only_this_sessions_edited_worktrees(tmp_path, monkeypatch):
-    """Keep declarations from several repos across turns without borrowing a sibling plan.
+    """Select the latest editing turn and retain its multiple declared repositories.
 
     Parameters: tmp_path - isolated checkout and workflow state; monkeypatch - environment isolation.
     Returns: None.
@@ -4791,16 +4791,23 @@ def test_review_targets_follow_only_this_sessions_edited_worktrees(tmp_path, mon
     plan = tmp_path / "state" / "workflow" / "tracked.md"
     plan.parent.mkdir(parents=True)
     plan.write_text(
-        f"# Workflow\n\n## Edited worktrees\n- {roots[1]}\n"
+        f"# Workflow\n\n## Edited worktrees\n- `{roots[0]}`\n- {roots[1]}\n"
         f"- {tmp_path / 'other'}\n- {roots[2]}/subdir\n- {roots[2]}`\n"
         f"\n## Notes\n- {roots[2]}\n"
     )
-    plan.with_name("tracked.123.previous.md").write_text(f"## Edited worktrees\n- `{roots[0]}`\n")
+    plan.with_name("tracked.123.previous.md").write_text(f"## Edited worktrees\n- `{roots[2]}`\n")
     plan.with_name("other.md").write_text(f"## Edited worktrees\n- `{roots[2]}`\n")
     launch = {
         "id": "tracked", "kind": "antigravity", "tmux_name": "acc-antigravity-tracked",
         "project_path": str(tmp_path / "first"), "launch_env": {"ACC_WORKFLOW_FILE": str(plan)},
     }
+    entry, = publisher.build_agent_status_entries(
+        {"agents": {}}, [launch], tmux_has_session=lambda _: True,
+        capture_pane=lambda _: "", tmux_session_starts=lambda: {},
+    )
+    assert entry.as_dict()["review_worktrees"] == [str(roots[0]), str(roots[1])]
+    plan.rename(plan.with_name("tracked.124.previous.md"))
+    plan.write_text("# Workflow\n\nRead-only follow-up.\n")
     entry, = publisher.build_agent_status_entries(
         {"agents": {}}, [launch], tmux_has_session=lambda _: True,
         capture_pane=lambda _: "", tmux_session_starts=lambda: {},
