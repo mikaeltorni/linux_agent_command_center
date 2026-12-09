@@ -25,7 +25,7 @@ from typing import Any, Callable, Mapping, TypeVar
 from codex_account_instances import preferred_codex_instance, selected_instance_id
 from rate_limit_timer import (
     KIND_IDENTITY_TAGS, KIND_TO_CLI, available_cli_instances, instance_entry,
-    codex_weekly_restrictions, credit_blocked, cx_priority_fallback, read_status, select_window,
+    codex_weekly_quota, codex_weekly_restrictions, credit_blocked, cx_priority_fallback, read_status, select_window,
     target_cli_tag, timer_for_kind,
 )
 
@@ -730,6 +730,28 @@ def _cx_reset_at(
     return result
 
 
+def _highest_weekly_cx(
+    candidates: Mapping[str, tuple[str, int]],
+    blocked: set[str],
+    quota: Mapping[str, Any],
+    now: float,
+) -> str:
+    """Choose the runnable Codex account with the most measured weekly quota left.
+
+    Parameters: candidates - verified destination accounts; blocked - ineligible badge tags;
+        quota - poller snapshot; now - reference epoch.
+    Returns: the fullest account's badge tag, or empty when no measured account can run.
+    """
+    print(f"candidates={candidates} blocked={blocked} quota={object.__repr__(quota)} now={now}", file=sys.stderr)
+    weekly = codex_weekly_quota(quota, now)
+    ranked = [(weekly[instance][0], -instance, tag)
+              for tag, (kind, instance) in candidates.items()
+              if kind == "codex" and tag not in blocked and instance in weekly]
+    result = max(ranked, default=(0.0, 0, ""))[2]
+    print(result, file=sys.stderr)
+    return result
+
+
 def preferred_cx_launch() -> int:
     """Choose a launch-only override for a bare CX command.
 
@@ -738,17 +760,26 @@ def preferred_cx_launch() -> int:
     """
     print("parameters=none", file=sys.stderr)
     preferred = preferred_codex_instance()
-    if not preferred:
+    quota = read_status()
+    now = time.time()
+    restricted = codex_weekly_restrictions(quota, now=now)
+    if not preferred and not restricted:
         print(0, file=sys.stderr)
         return 0
-    quota = read_status()
     candidates = available_cli_instances(quota)
     current = selected_instance_id()
     current_tag = f"CX{current}"
+    if current in restricted:
+        blocked = {tag for tag, (kind, instance) in candidates.items()
+                   if kind == "codex" and instance_blocked(instance, quota, now=now)}
+        blocked.update(f"CX{instance}" for instance in restricted)
+        destination = _highest_weekly_cx(candidates, blocked, quota, now)
+        result = candidates[destination][1] if destination else 0
+        print(result, file=sys.stderr)
+        return result
     priority_tag = f"CX{preferred}"
     result = 0
     if priority_tag in candidates:
-        now = time.time()
         resets = {
             tag: _cx_reset_at(tag, candidates, quota, now)
             for tag in candidates if tag.startswith("CX")
@@ -955,7 +986,7 @@ def auto_failover_once(
     tmux_has_session: Callable[[str], bool] | None = None,
     retarget_fn: Callable[[str, int], int] | None = None,
 ) -> list[dict[str, Any]]:
-    """Run scheduled and priority failover for quota-blocked, live consoles.
+    """Run weekly-floor, scheduled and priority failover for live consoles.
 
     A one-time target that matches the current account leaves priority
     fallback available.
@@ -979,12 +1010,15 @@ def auto_failover_once(
     moment = time.time() if now is None else now
     registry_root = state_root(root)
     preference_root = registry_root if root is not None else None
+    restricted = {f"CX{instance}" for instance in
+                  codex_weekly_restrictions(document, now=moment, state_dir=registry_root)}
     preferred = target_cli_tag(preferred_codex_instance(preference_root))
-    preferred = preferred if preferred in candidates else ""
+    preferred = preferred if preferred in candidates and preferred not in restricted else ""
     performed: list[dict[str, Any]] = []
     pending = [
         row for row in registry_rows if isinstance(row, Mapping)
-        and (session_failover_target(row) or (preferred and row.get("kind") == "codex"))
+        and (session_failover_target(row) or (preferred and row.get("kind") == "codex")
+             or (restricted and current_cli_tag(row) in restricted))
         and TRANSFERRED_SOURCE_SESSION_TAG not in (row.get("session_tags") or ())
     ]
     for key, failed_at in list(_failed_transfers.items()):
@@ -998,13 +1032,14 @@ def auto_failover_once(
         if instance_blocked(instance, document, now=moment, kind=kind)
     }
     _observe_cx_resets(preferred, candidates, blocked, document, moment, registry_root)
+    floor_destination = _highest_weekly_cx(candidates, blocked | restricted, document, moment) if restricted else ""
     for row in pending:
         session_id = str(row.get("id") or "")
         tmux_name = str(row.get("tmux_name") or "")
         current = current_cli_tag(row)
         if not session_id or not tmux_name or not current:
             continue
-        if current not in blocked:
+        if current not in blocked and current not in restricted:
             if current in candidates:
                 continue
             kind = str(row["kind"])
@@ -1014,12 +1049,15 @@ def auto_failover_once(
         target = session_failover_target(row)
         target_tag = target_cli_tag(target)
         forever = session_failover_forever(row)
-        destination = _scheduled_destination(current, target_tag, forever, list(candidates), blocked)
-        if preferred and (not target_tag or (target_tag == current and not forever)):
-            destination = cx_priority_fallback(current, preferred, candidates, blocked)
-        destination = _cx_priority_destination(
-            current, destination, preferred, candidates, blocked, document, moment, registry_root
-        )
+        if current in restricted:
+            destination = floor_destination
+        else:
+            destination = _scheduled_destination(current, target_tag, forever, list(candidates), blocked | restricted)
+            if preferred and (not target_tag or (target_tag == current and not forever)):
+                destination = cx_priority_fallback(current, preferred, candidates, blocked | restricted)
+            destination = _cx_priority_destination(
+                current, destination, preferred, candidates, blocked | restricted, document, moment, registry_root
+            )
         if not destination or not probe(tmux_name):
             continue
         retry_key = (registry_root, session_id, current, destination)
@@ -1040,7 +1078,8 @@ def auto_failover_once(
         if status != 0:
             _failed_transfers[retry_key] = moment
         elif forever and target:
-            _apply_rotation(row, destination, list(candidates), native=native, root=registry_root)
+            choices = [tag for tag in candidates if tag not in restricted]
+            _apply_rotation(row, destination, choices, native=native, root=registry_root)
         performed.append({
             "session_id": session_id,
             "from_instance": int(current[2:]) if native else current,
