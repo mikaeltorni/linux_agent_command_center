@@ -970,8 +970,9 @@ Use `--` if a literal prompt must start with an option-looking word.
   `acc cx-weekly-floor --clear` to remove it. `acc cx-weekly-floor 0` saves
   a disabled floor. `ACC_CODEX_WEEKLY_FLOOR_PERCENT` overrides the saved value
   with a number from 0 to 100. `ACC_CODEX_WEEKLY_FLOOR_INSTANCES` is a
-  comma-separated list of account IDs and defaults to `2,3`. Set environment
-  overrides in the ACC tracker env file for desktop-wide use.
+  comma-separated list of account IDs and defaults to `2,3`. Environment
+  overrides apply to the ACC process that receives them. Use the saved command
+  setting for a persistent floor shared by desktop processes.
 
   New account homes inherit primary Codex configuration, instructions,
   and lifecycle hooks, but never credentials or session history.
