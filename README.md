@@ -388,10 +388,12 @@ Install the `antigravity_cli` component from
 then run `bash install.sh --select agent_tracker` in this checkout. On first
 launch, follow Antigravity's Google sign-in and workspace trust prompts.
 
-ACC launches Antigravity in Auto mode for workspace edits and routine shell
-commands. Antigravity can still ask for approval for risky operations. To use
-the same default when running the native CLI directly, set
-`"agentMode": "auto"` in `~/.gemini/antigravity-cli/settings.json`.
+ACC starts `aa` and `ag` with Accept Edits and Always Proceed, including
+access to files outside the workspace. Commands can run with your account's
+permissions when the terminal sandbox is unavailable. Explicit permission
+rules still apply. The matching native CLI settings in
+`~/.gemini/antigravity-cli/settings.json` are `agentMode: accept-edits`,
+`toolPermission: always-proceed`, and `allowNonWorkspaceAccess: true`.
 
 Antigravity announcements use Kokoro `af_alloy` by default. Change its
 `antigravity` entry in `~/.config/agent-tts/voices.json` to choose another voice.
