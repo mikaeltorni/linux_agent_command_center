@@ -3499,6 +3499,64 @@ def test_afk_dashboard_vibe_line_shows_rate_estimation(monkeypatch):
     print(None)
 
 
+def test_afk_antigravity_row_shows_estimated_rate_time_on_same_row(monkeypatch):
+    """Show the projected limit and observed rate for Antigravity windows on the provider row.
+
+    Parameters: monkeypatch - isolated canvas fonts and fixed clock.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch}")
+    import importlib.util
+    from datetime import datetime
+    from types import SimpleNamespace
+    from unittest.mock import MagicMock
+
+    spec = importlib.util.spec_from_file_location("afk_antigravity_forecast", SCRIPT)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    now = 1794996464
+    monkeypatch.setattr(module.time, "time", lambda: now)
+    monkeypatch.setattr(module, "provider_icon", lambda *args: None)
+    monkeypatch.setattr(module.tkfont, "Font", lambda **kwargs: SimpleNamespace(measure=lambda text: len(text) * 7))
+    canvas = MagicMock()
+    canvas.winfo_width.return_value = 1920
+    canvas.winfo_height.return_value = 1080
+    reset = now + 10800
+    projected = {"label": "5h", "used_percent": 40, "resets_at": reset,
+                 "exhaustion_at": now + 3600, "exhaustion_valid_until": now + 30, "exhaustion_state": "active"}
+    exhausted = {"label": "Claude/GPT 5h", "used_percent": 100, "resets_at": reset}
+    running = {"entries": [{"kind": "antigravity", "phase": "RUNNING", "workspace": 1, "title": "Antigravity session"}]}
+    when = datetime.fromtimestamp(now + 3600).astimezone().strftime("%a %H:%M")
+
+    canvas.reset_mock()
+    module.draw_dashboard(canvas, {**running, "codex_status": {"clis": {"antigravity": {"available": True, "windows": [projected, exhausted]}}}})
+    calls = canvas.create_text.call_args_list
+    row_label = next(call for call in calls if call.kwargs.get("text") == "Antigravity")
+    summary = next(call for call in calls if str(call.kwargs.get("text", "")).startswith("Gemini 5h "))
+    projections = [call for call in calls if str(call.kwargs.get("text", "")).startswith("Projected limit")]
+    assert len(projections) == 1, [call.kwargs.get("text") for call in calls]
+    rate = projections[0]
+    assert when in rate.kwargs["text"] and "1h0m" in rate.kwargs["text"] and "before reset" in rate.kwargs["text"], rate
+    assert rate.args[1] == row_label.args[1] == summary.args[1], (rate.args, row_label.args, summary.args)
+    assert rate.args[0] > summary.args[0], (rate.args, summary.args)
+
+    canvas.reset_mock()
+    plain = {"available": True, "windows": [{"label": "5h", "used_percent": 40, "resets_at": reset}]}
+    module.draw_dashboard(canvas, {**running, "codex_status": {"clis": {"antigravity": plain}}})
+    calls = canvas.create_text.call_args_list
+    row_label = next(call for call in calls if call.kwargs.get("text") == "Antigravity")
+    rates = [call for call in calls if str(call.kwargs.get("text", "")).startswith("Observed rate")]
+    assert len(rates) == 1 and rates[0].kwargs["text"] == "Observed rate · estimating", rates
+    assert rates[0].args[1] == row_label.args[1], (rates[0].args, row_label.args)
+    assert not any(str(call.kwargs.get("text", "")).startswith("Projected limit") for call in calls), calls
+
+    canvas.reset_mock()
+    module.draw_dashboard(canvas, {"codex_status": {"clis": {"antigravity": plain}}})
+    texts = {call.kwargs.get("text") for call in canvas.create_text.call_args_list}
+    assert "Antigravity" in texts and "Observed rate · estimating" not in texts and not any(str(text).startswith("Projected limit") for text in texts), texts
+    print(None)
+
+
 def test_workspace_sorted_cards_share_rows(monkeypatch):
     """Lay out workspace-sorted agent cards without breaking at workspace boundaries.
 
