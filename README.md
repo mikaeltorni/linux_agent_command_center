@@ -3424,7 +3424,10 @@ When the taskbar poller publishes current Antigravity usage, `acc-afk-status`
 and the automatic AFK dashboard show an `Antigravity` row. It displays the
 five-hour and weekly windows for both Gemini and Claude/GPT, each with its
 remaining percentage, countdown and local reset time. Usage appears even
-with no Antigravity session running.
+with no Antigravity session running. While an Antigravity session runs, each
+window with remaining allowance also shows its estimated rate time on the
+same row — the poller's projected limit or `Observed rate · estimating`, the
+same as the Codex and Vibe rows.
 
 Forecasts show the projected limit time and its hours-and-minutes difference
 from reset. Red means the projection is before reset. Green means the current
