@@ -531,20 +531,24 @@ def vibe_limit_line(status, now, active=False):
     return result
 
 
-def antigravity_limit_line(status, now):
-    """Summarize Antigravity quotas for Gemini and Claude/GPT in one provider row.
+def antigravity_limit_line(status, now, active=False):
+    """Summarize Antigravity quotas for Gemini and Claude/GPT in one provider row, with rate detail.
 
-    Parameters: status - taskbar status document; now - current epoch seconds.
+    Parameters: status - taskbar status document; now - current epoch seconds; active - whether an Antigravity session is currently running.
     Returns: the Antigravity row when at least one current window can be displayed, otherwise None.
     """
-    print(f"status={status} now={now}")
+    print(f"status={status} now={now} active={active}")
     labels = {"5h": "Gemini 5h", "week": "Gemini week"}
     pieces = []
     for window in current_quota_windows(status, "antigravity"):
         label = str(window.get("label") or "limit")
-        summary, _ = quota_window_summary(window, labels.get(label, label), now)
+        summary, remaining_percent = quota_window_summary(window, labels.get(label, label), now)
         if summary is not None:
-            pieces.append((summary, None, "#b6c8d8"))
+            if remaining_percent == 0:
+                rate_detail, color = None, "#b6c8d8"
+            else:
+                rate_detail, color = quota_rate_text(window, now, False, active)
+            pieces.append((summary, rate_detail, color))
     result = ("Antigravity", "#8ab4f8", pieces) if pieces else None
     print(result)
     return result
@@ -1554,10 +1558,14 @@ def draw_dashboard(canvas, snapshot, viewport=None):
         str(row.get("kind") or "").lower() == "vibe" and run_phase_is_active(row.get("phase"))
         for row, _ in rows
     )
+    antigravity_active = any(
+        str(row.get("kind") or "").lower() == "antigravity" and run_phase_is_active(row.get("phase"))
+        for row, _ in rows
+    )
     quota_now = time.time()
     other_limit_lines = [
         vibe_limit_line(codex_status, quota_now, vibe_active),
-        antigravity_limit_line(codex_status, quota_now),
+        antigravity_limit_line(codex_status, quota_now, antigravity_active),
     ]
     other_limit_lines = [line for line in other_limit_lines if line is not None]
     limit_lines.extend(other_limit_lines)
