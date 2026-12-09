@@ -109,7 +109,7 @@ from session_prompt_history import (
 from stale_pane_monitor import capture_pane_tail, native_interruption_times, resolve_agent_workspace_number, update_stopped_agents_from_panes
 from active_harnesses import read_current_harness_status
 from rate_limit_timer import (
-    CODEX_WEEKLY_FLOOR_KEY, available_cli_instances, codex_weekly_floor,
+    CODEX_WEEKLY_FLOOR_KEY, available_cli_instances, codex_weekly_floor, codex_weekly_restrictions,
     read_status as read_rate_limit_status, require_weekly_floor,
     remaining_usage_windows, timer_for_kind,
 )
@@ -192,6 +192,7 @@ from codex_account_instances import (
     INSTANCE_ENV as ACC_CODEX_INSTANCE_ENV,
     CodexInstanceError,
     list_instances,
+    require_selectable_codex_instance,
     resolve_instance,
     resolve_selected_instance,
     run_instance_command,
@@ -1895,14 +1896,16 @@ def _transfer_agent_options() -> list[tuple[str, str]]:
 def _transfer_codex_instance_options(*, logged_in_only: bool = False) -> list[tuple[str, int, bool]]:
     """Return non-secret registered CX rows for a transfer picker.
 
-    The batch picker can require a logged-in destination while the individual
-    picker preserves its existing full account list.
+    Parameters: logged_in_only - whether to limit choices to authenticated accounts.
+    Returns: eligible account labels, instance IDs and selected flags.
     """
+    print(f"logged_in_only={logged_in_only}", file=sys.stderr)
     rows: list[tuple[str, int, bool]] = []
+    restricted = codex_weekly_restrictions()
     for instance in list_instances():
-        if logged_in_only and not instance.get("logged_in"):
-            continue
         instance_id = int(instance["id"])
+        if instance_id in restricted or (logged_in_only and not instance.get("logged_in")):
+            continue
         label = str(instance.get("label") or "primary").strip()
         login = "logged in" if instance.get("logged_in") else "not logged in"
         rows.append(
@@ -1912,6 +1915,7 @@ def _transfer_codex_instance_options(*, logged_in_only: bool = False) -> list[tu
                 bool(instance.get("selected")),
             )
         )
+    print(rows, file=sys.stderr)
     return rows
 
 
@@ -2232,6 +2236,7 @@ def cmd_transfer_stopped(args) -> int:
         return 0
     try:
         resolve_instance(destination)
+        require_selectable_codex_instance(destination)
     except CodexInstanceError as exc:
         print(f"Batch transfer refused: {exc}", file=sys.stderr)
         append_log(f"batch transfer invalid destination: {exc}")
@@ -2624,6 +2629,7 @@ def cmd_transfer(args) -> int:
             return 2
         try:
             resolve_instance(requested_instance)
+            require_selectable_codex_instance(requested_instance)
         except CodexInstanceError as exc:
             print(f"transfer refused: {exc}", file=sys.stderr)
             append_log(f"transfer refused invalid codex instance: {exc}")
@@ -3110,21 +3116,26 @@ def _normalize_codex_instance_argv(
 def apply_codex_instance_arg(args) -> None:
     """Pin ``ACC_CODEX_INSTANCE`` from a ``ca2``-style parsed command.
 
-    Args:
-        args: Namespace produced by :func:`parse_args`.
+    Parameters: args - namespace produced by the shared command parser.
+    Returns: None.
     """
+    print(f"args={args}", file=sys.stderr)
     instance_id = getattr(args, "codex_account_instance", None)
     if not instance_id:
+        print(None, file=sys.stderr)
         return
     selected = resolve_instance(int(instance_id))
     persist = bool(getattr(args, "persist_codex_account_instance", False))
     if persist:
         select_instance(int(instance_id))
+    else:
+        require_selectable_codex_instance(int(instance_id))
     os.environ[ACC_CODEX_INSTANCE_ENV] = str(instance_id)
     append_log(
         f"applied {ACC_CODEX_INSTANCE_ENV}={instance_id} "
         f"persist={persist} home={selected['home']}"
     )
+    print(None, file=sys.stderr)
 
 
 def _normalize_goal_argv(argv: list[str]) -> list[str]:
@@ -8064,6 +8075,7 @@ def _start_registered_codex_probes(project_path: str) -> bool:
     rows = list_instances()
     status = read_rate_limit_status()
     now = time.time()
+    restricted = codex_weekly_restrictions(status, now=now)
     required = ("5h", "week")
     results = []
     pending = []
@@ -8077,6 +8089,8 @@ def _start_registered_codex_probes(project_path: str) -> bool:
         if instance_id <= 0:
             append_log(f"rate-limit probe skipped invalid instance={instance_id}")
             results.append("failed")
+            continue
+        if instance_id in restricted:
             continue
         sample = _codex_probe_sample(status, row, now)
         states = {label: sample.get(label, ("unknown",))[0] for label in required}
@@ -8361,12 +8375,13 @@ def _automatic_codex_probes(project_path: str, previous: dict | None = None) -> 
             return False
         status = read_rate_limit_status()
         now = time.time()
+        restricted = codex_weekly_restrictions(status, now=now)
         for row in list_instances():
             try:
                 ident = int(row.get("id"))
             except (ValueError, TypeError, AttributeError):
                 continue
-            if ident <= 0:
+            if ident <= 0 or ident in restricted:
                 continue
             key = str(ident)
             record = cache.setdefault(key, {})

@@ -91,6 +91,7 @@ from kitty_outline import (
     outline_notes_from_status_entries,
 )
 from rate_limit_timer import (
+    codex_weekly_restrictions,
     is_rate_limit_error,
     read_status as read_rate_limit_status,
     terminal_banners_for_entries,
@@ -2597,6 +2598,10 @@ def publish_agent_status_tick(
         logger.warning("CLI auto failover failed: %s", exc)
     log_phase_transitions(entries)
     snapshot = build_status_snapshot(entries, now=reference)
+    snapshot["codex_weekly_restricted"] = {
+        str(instance): reset for instance, reset in
+        codex_weekly_restrictions(quota, now=reference.timestamp(), state_dir=base).items()
+    }
     attach_session_skills(snapshot, registry_rows, state_dir=base)
     try:
         attach_task_estimates(snapshot, registry_rows, state_dir=base, now=reference)

@@ -746,6 +746,8 @@ def configure_codex_priority(instance_id: int | Literal["clear"] | None) -> int:
         return result
     try:
         with _exclusive_lock(path.with_suffix(".lock"), blocking=True):
+            if instance_id != "clear":
+                require_selectable_codex_instance(instance_id)
             result = 0 if instance_id == "clear" else resolve_instance(instance_id)["id"]
             _write_codex_priority(path, result)
     except OSError as exc:
@@ -1151,6 +1153,22 @@ def resolve_instance(instance_id: int) -> dict[str, Any]:
     return selected
 
 
+def require_selectable_codex_instance(instance_id: int) -> None:
+    """Reject a Codex account under the configured weekly quota restriction.
+
+    Parameters: instance_id - registered account selected for launch or switch.
+    Returns: None.
+    """
+    print(f"instance_id={instance_id}", file=sys.stderr)
+    from rate_limit_timer import codex_weekly_restrictions
+
+    if instance_id in codex_weekly_restrictions(state_dir=_state_dir()):
+        raise CodexInstanceError(
+            f"CX{instance_id} is unavailable until its weekly quota resets."
+        )
+    print(None, file=sys.stderr)
+
+
 @log_call(logger)
 def select_instance(instance_id: int) -> dict[str, Any]:
     """Persist ``instance_id`` as the account later plain ``ca`` launches use.
@@ -1159,20 +1177,17 @@ def select_instance(instance_id: int) -> dict[str, Any]:
     mutator. Resume/commit launch overrides, environment overrides, and
     session retargeting use :func:`resolve_instance` instead.
 
-    Args:
-        instance_id: Numeric id from :func:`list_instances`.
-
-    Returns:
-        The public registry row that is now selected.
-
-    Raises:
-        CodexInstanceError: When the id is unknown.
+    Parameters: instance_id - registered account ID to persist.
+    Returns: the newly selected account registry row.
     """
+    print(f"instance_id={instance_id}", file=sys.stderr)
     selected = resolve_instance(instance_id)
+    require_selectable_codex_instance(instance_id)
     registry = load_registry()
     registry["selected"] = instance_id
     save_registry(registry)
     logger.info("selected Codex instance id=%s home=%s", instance_id, selected.get("home"))
+    print(selected, file=sys.stderr)
     return selected
 
 
@@ -1184,12 +1199,10 @@ def resolve_selected_instance() -> dict[str, Any]:
     persisted registry selection is used so a following ``ca`` keeps the last
     ``caN`` account.
 
-    Returns:
-        The public registry row for the selected instance.
-
-    Raises:
-        CodexInstanceError: When the env var is not a known id.
+    Parameters: none.
+    Returns: the eligible selected account registry row.
     """
+    print("parameters=none", file=sys.stderr)
     raw = (os.environ.get(INSTANCE_ENV) or "").strip()
     if raw:
         try:
@@ -1200,7 +1213,10 @@ def resolve_selected_instance() -> dict[str, Any]:
             ) from exc
     else:
         instance_id = selected_instance_id()
-    return resolve_instance(instance_id)
+    result = resolve_instance(instance_id)
+    require_selectable_codex_instance(instance_id)
+    print(result, file=sys.stderr)
+    return result
 
 
 def selected_codex_home() -> str:
@@ -1380,7 +1396,10 @@ def run_instance_command(
             print(0, file=sys.stderr)
             return 0
         if args.action == "list":
-            rows = list_instances()
+            from rate_limit_timer import codex_weekly_restrictions
+
+            restricted = codex_weekly_restrictions(state_dir=_state_dir())
+            rows = [row for row in list_instances() if row["id"] not in restricted]
             if args.json:
                 print(json.dumps({"instances": rows}, indent=2))
             else:
@@ -1430,6 +1449,7 @@ def run_instance_command(
                 raise CodexInstanceError(
                     f"instance id must be an integer, not {args.instance_id!r}"
                 ) from exc
+            require_selectable_codex_instance(instance_id)
             session_id = str(args.session or "").strip()
             tmux_name = str(args.tmux or "").strip()
             if tmux_name or session_id:
