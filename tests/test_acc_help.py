@@ -557,5 +557,5 @@ def test_antigravity_short_flags_launch_native_model(monkeypatch, flag, model):
     calls = []
     monkeypatch.setattr(tracker, "launch_agent", lambda kind, prompt, **options: calls.append((kind, options)) or 0)
     assert tracker.main(["aa", flag]) == 0
-    assert calls == [("antigravity", {"model": model, "reasoning_effort": None, "interactive": True})]
+    assert calls == [("antigravity", {"model": model, "reasoning_effort": None, "interactive": True, "image_paths": []})]
     print(None)

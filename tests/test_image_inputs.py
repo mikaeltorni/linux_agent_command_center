@@ -321,3 +321,26 @@ def test_opencode_builder_adds_tool_readable_image_context(tmp_path):
 
     assert "--prompt" in command
     assert image in command[-1]
+
+
+@pytest.mark.parametrize(("launcher", "clipboard"), [("aa", True), ("ag", False)])
+def test_antigravity_launcher_passes_image_inputs(monkeypatch, tmp_path, launcher, clipboard):
+    """Send an image from ACC's clipboard or file option to the launcher.
+
+    Parameters: monkeypatch - runtime stub fixture; tmp_path - isolated files;
+        launcher - ACC shortcut; clipboard - whether to use clipboard capture.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch} tmp_path={tmp_path} launcher={launcher} clipboard={clipboard}")
+    tracker = load_tracker()
+    image = tmp_path / "test image.png"
+    image.touch()
+    calls = []
+    monkeypatch.setattr(tracker, "capture_clipboard_image", lambda: str(image))
+    monkeypatch.setattr(tracker, "set_launch_prompt_title", lambda *args: None)
+    monkeypatch.setattr(tracker, "launch_agent", lambda kind, prompt, **options: calls.append((kind, prompt, options)) or 0)
+    option = ["-i"] if clipboard else ["--image", str(image)]
+    assert tracker.main([launcher, *option, "Inspect this image"]) == 0
+    kind, prompt, options = calls[0]
+    assert (kind, prompt, options["image_paths"]) == ("antigravity", "Inspect this image", [str(image)])
+    print(None)
