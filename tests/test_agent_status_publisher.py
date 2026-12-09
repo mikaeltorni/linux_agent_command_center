@@ -4790,7 +4790,11 @@ def test_review_targets_follow_only_this_sessions_edited_worktrees(tmp_path, mon
         roots.append(linked)
     plan = tmp_path / "state" / "workflow" / "tracked.md"
     plan.parent.mkdir(parents=True)
-    plan.write_text(f"# Workflow\n\n## Edited worktrees\n- `{roots[1]}`\n\n## Notes\n- `{roots[2]}`\n")
+    plan.write_text(
+        f"# Workflow\n\n## Edited worktrees\n- {roots[1]}\n"
+        f"- {tmp_path / 'other'}\n- {roots[2]}/subdir\n- {roots[2]}`\n"
+        f"\n## Notes\n- {roots[2]}\n"
+    )
     plan.with_name("tracked.123.previous.md").write_text(f"## Edited worktrees\n- `{roots[0]}`\n")
     plan.with_name("other.md").write_text(f"## Edited worktrees\n- `{roots[2]}`\n")
     launch = {
