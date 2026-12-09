@@ -396,6 +396,11 @@ the same default when running the native CLI directly, set
 Antigravity announcements use Kokoro `af_alloy` by default. Change its
 `antigravity` entry in `~/.config/agent-tts/voices.json` to choose another voice.
 
+Use `aa -i "Describe this screenshot"` to read a PNG or JPEG from the desktop
+clipboard, or `ag --image screenshot.png "Describe this screenshot"` to use a
+local file. Repeat `--image FILE` for several images. ACC passes the paths
+to Antigravity's image reader, which uses the selected model's capabilities.
+
 ```bash
 aa
 ag "Review the current changes"
