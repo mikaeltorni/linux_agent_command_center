@@ -388,6 +388,11 @@ Install the `antigravity_cli` component from
 then run `bash install.sh --select agent_tracker` in this checkout. On first
 launch, follow Antigravity's Google sign-in and workspace trust prompts.
 
+ACC launches Antigravity in Auto mode for workspace edits and routine shell
+commands. Antigravity can still ask for approval for risky operations. To use
+the same default when running the native CLI directly, set
+`"agentMode": "auto"` in `~/.gemini/antigravity-cli/settings.json`.
+
 ```bash
 aa
 ag "Review the current changes"
