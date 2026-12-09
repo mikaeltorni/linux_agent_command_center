@@ -1071,20 +1071,18 @@ Use `--` if a literal prompt must start with an option-looking word.
   account's file-based `auth.json`, so accounts using only a keyring are skipped
   until file-based login is available. Codex terminals retain the account label
   and rate-limit styling without a separate reset countdown.
-- Outlined agent terminals automatically show positive Git counts before the
-  top-right clock, for example `↑2 ↓3 · 5m ago`. Mint `↑2` counts commits
-  reachable from the agent's checked-out branch that are absent from all
-  locally known remote branches. Amber `↓3` counts commits the checkout is
-  missing from the main checkout's branch. Zero and unavailable counts are
-  hidden. With no remote-tracking branches, all commits on the checked-out
-  branch count as local. A detached HEAD has no `↑` count.
-- ACC resolves the linked checkout from agent activity and publishes it as
-  `worktree_path` alongside `worktree_unpushed` and `worktree_behind`
-  (integers or `null`). The installed `worktree_behind.py` module provides
-  `compute_unpushed_count(path)` and `compute_behind_count(path)`. Both use
-  local Git. `WorktreeBehindCache` refreshes them in the background with a
-  60-second cache lifetime and provides `prime(paths)`, `peek(path)`, and
-  `put(path, count)`. Launch normally with `ca`, `cx`, or another ACC harness.
+- Outlined agent terminals show positive Git counts before the top-right
+  clock, for example `↑2 ↓3 · 5m ago`. Mint `↑2` counts unpublished commits from
+  the session's recorded edited worktrees. Amber `↓3` counts commits the
+  current checkout is missing from the main checkout's branch. Zero and
+  unavailable counts are hidden.
+- The snapshot publishes the current checkout as `worktree_path`, the session's
+  edited checkouts as `review_worktrees`, and the two counts as
+  `worktree_unpushed` and `worktree_behind` (integers or `null`). The installed
+  `worktree_behind.py` module provides `compute_unpushed_commits(path)` for session
+  review and `compute_behind_count(path)` for the checkout's lag. Both use local
+  Git, and the tracker refreshes them in the background. Launch normally with
+  `ca`, `cx`, or another ACC harness.
 - Every outlined agent terminal also shows a grey `5m ago` label at the
   **top-right** of its titlebar, in the same style the notes app uses for its
   row ages. It measures when the session's **worktree files last changed** —
