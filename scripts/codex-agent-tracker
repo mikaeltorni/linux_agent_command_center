@@ -8521,7 +8521,7 @@ def antigravity_selection(model, effort):
 def cmd_launch_antigravity(args) -> int:
     """Open Antigravity's interactive terminal through ACC.
 
-    Parameters: args - parsed prompt and optional native model and effort selectors.
+    Parameters: args - parsed prompt, image paths, and optional native model and effort selectors.
     Returns: native launcher status.
     """
     print(f"args={args}", file=sys.stderr)
@@ -8535,7 +8535,7 @@ def cmd_launch_antigravity(args) -> int:
     if prompt:
         set_launch_prompt_title("antigravity", prompt, resolve_project_root())
     result = launch_agent("antigravity", prompt, model=model,
-                          reasoning_effort=effort, interactive=True)
+                          reasoning_effort=effort, interactive=True, image_paths=args.images)
     print(result, file=sys.stderr)
     return result
 
@@ -11448,6 +11448,7 @@ def _build_parser():
         if effort.name in HARNESS_SELECTORS["antigravity"].efforts:
             parser_aa.add_argument(f"-{effort.suffix}", f"--{effort.name}",
                                    dest="reasoning_effort", action="store_const", const=effort.name)
+    _add_image_flags(parser_aa)
     parser_aa.add_argument("prompt", nargs=argparse.REMAINDER)
     parser_aa.set_defaults(func=cmd_launch_antigravity)
 
