@@ -1610,18 +1610,23 @@ def test_titlebar_paints_checkout_counts_left_of_the_clock(monkeypatch):
     from worktree_behind import WorktreeBehindCache
 
     behind = WorktreeBehindCache(thread_factory=lambda _target: None)
-    unpushed = WorktreeBehindCache(thread_factory=lambda _target: None)
+    outgoing = WorktreeBehindCache(thread_factory=lambda _target: None)
     behind.put("/repo/worktree", 3)
-    unpushed.put("/repo/worktree", 2)
-    unpushed.put("/repo/main", 8)
+    outgoing.put("/repo/worktree", frozenset({"commit-one", "commit-two"}))
+    outgoing.put("/repo/main", frozenset({"unrelated"}))
     monkeypatch.setattr(publisher, "_worktree_behind_cache", behind)
-    monkeypatch.setattr(publisher, "_worktree_unpushed_cache", unpushed, raising=False)
+    monkeypatch.setattr(publisher, "_review_commits_cache", outgoing)
     monkeypatch.setattr(publisher, "newest_change_epochs", lambda _paths: {})
-    rows = publisher.annotate_worktree_changes([{
+    entry = {
         "tmux_name": "n1", "project_path": "/repo/main", "worktree_path": "/repo/worktree",
         "last_activity_at": "2023-11-14T22:13:20+00:00",
-    }])
-    driver_age = activity_ages_for_entries(rows)["n1"]
+    }
+    rows = publisher.annotate_worktree_changes([
+        dict(entry, review_worktrees=["/repo/worktree"]),
+        dict(entry, tmux_name="idle", review_worktrees=[]),
+    ])
+    ages = activity_ages_for_entries(rows)
+    driver_age = ages["n1"]
     app = object.__new__(OutlineHelperApp)
     app.frames = {}
     app._ages = {}
@@ -1634,8 +1639,8 @@ def test_titlebar_paints_checkout_counts_left_of_the_clock(monkeypatch):
     running = replace(driver_age, running=True, behind=0, estimate_label="~5m left")
     app._handle_age(build_frame_age_line("n1", running).split())
     assert app._ages["n1"].text(now) == "↑2 · 2:05 · ~5m left"
-    app._handle_age(build_frame_age_line("n1", replace(driver_age, unpushed=0)).split())
-    assert app._ages["n1"].text(now) == "↓3 · 2m ago"
+    app._handle_age(build_frame_age_line("idle", ages["idle"]).split())
+    assert app._ages["idle"].text(now) == "↓3 · 2m ago"
 
     xft, x11 = MagicMock(), MagicMock()
     monkeypatch.setattr(helper, "_XFT", xft)
