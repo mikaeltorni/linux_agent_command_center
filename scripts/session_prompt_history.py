@@ -155,6 +155,31 @@ _CODEX_CONTEXT = re.compile(
     r"(?:<environment_context>.*?</environment_context>\s*)?",
     re.DOTALL,
 )
+_CODEX_USER_GOAL = re.compile(
+    r'<codex_internal_context source="user_goal">\n'
+    r'User set the goal: (?P<objective>[^\n]+)\n'
+    r'(?:User set goal status: [^\n]+\n)?'
+    r'</codex_internal_context>'
+)
+
+
+def _codex_goal_prompt(text: str) -> str:
+    """Decode a native, provenance-checked Codex goal objective for display.
+
+    Parameters: text - extracted user.goal record text.
+    Returns: the authored objective as a /goal prompt, or empty for a non-objective update.
+    """
+    print(f"text_length={len(text)}", file=sys.stderr)
+    prompt = ""
+    if match := _CODEX_USER_GOAL.fullmatch(text):
+        try:
+            objective = json.loads(match["objective"])
+        except json.JSONDecodeError:
+            objective = None
+        if isinstance(objective, str) and objective.strip():
+            prompt = f"/goal {objective.strip()}"
+    print(f"prompt_length={len(prompt)}", file=sys.stderr)
+    return prompt
 
 
 def _is_codex_internal_content(text: str) -> bool:
@@ -495,36 +520,11 @@ def prompts_for_session(entry: dict[str, Any]) -> list[str]:
     elif valid_runtime_id and kind == "opencode":
         prompts = _opencode_prompts(runtime_id, env)
     elif kind in CODEX_TRANSCRIPT_KINDS:
-        event_prompts: list[str] = []
-        response_prompts: list[str] = []
-        typed_user_prompts: list[str] = []
-        for record in _records(_transcript_files(entry)):
-            if text := _user_prompt(record, kind):
-                if not _is_codex_internal_content(text):
-                    event_prompts.append(text)
-            payload = record.get("payload")
-            if (
-                record.get("type") == "response_item"
-                and isinstance(payload, dict)
-                and payload.get("type") == "message"
-                and payload.get("role") == "user"
-            ):
-                if text := _codex_user_text(payload.get("content")):
-                    if _is_codex_internal_content(text):
-                        continue
-                    metadata = payload.get("internal_chat_message_metadata_passthrough")
-                    kinds = metadata.get("content_item_kinds") if isinstance(metadata, dict) else None
-                    if isinstance(kinds, list):
-                        # Codex marks injected AGENTS, skills and environment
-                        # records as user-role messages. Only the user.* kinds
-                        # represent prompts actually submitted by the person.
-                        if any(isinstance(item, str) and item.startswith("user.") for item in kinds):
-                            typed_user_prompts.append(text)
-                    else:
-                        response_prompts.append(text)
-        # Native Codex emits both forms for the same turn. Local/Qwen can emit
-        # only response_item user messages, so use those when events are absent.
-        prompts = typed_user_prompts or event_prompts or response_prompts
+        prompts = [
+            turn["text"]
+            for turn in _codex_history_turns(_records(_transcript_files(entry)),
+                                             include_metadata=False, include_agent=False)
+        ]
     elif kind == "grok":
         prompts = []
         chunk_index: object = None
@@ -944,14 +944,100 @@ def vibe_goal_for_session(entry: dict[str, Any]) -> str:
     return result
 
 
+def _codex_history_turns(
+    records: Iterable[dict[str, Any]], *, include_metadata: bool, include_agent: bool,
+) -> list[dict[str, str]]:
+    """Select user and assistant history from the Codex transcript in record order.
+
+    Parameters: records - parsed rollout records; include_metadata - attach turn
+        timestamps, model and effort; include_agent - include assistant replies.
+    Returns: ordered history turns before launch-prompt fallback and display cleaning.
+    """
+    print(f"records={records} include_metadata={include_metadata} include_agent={include_agent}",
+          file=sys.stderr)
+    turns: list[dict[str, str]] = []
+    typed_users: list[tuple[int, str, str, str, str]] = []
+    event_users: list[tuple[int, str, str, str, str]] = []
+    plain_users: list[tuple[int, str, str, str, str]] = []
+    goals: list[tuple[int, str, str, str, str]] = []
+    agents: list[tuple[int, str, str, str, str, str]] = []
+    current_model = ""
+    current_effort = ""
+    for index, record in enumerate(records):
+        payload = record.get("payload")
+        if record.get("type") == "turn_context":
+            if include_metadata and isinstance(payload, dict):
+                if "model" in payload:
+                    current_model = _metadata_text(payload.get("model"))
+                if "effort" in payload:
+                    current_effort = _metadata_text(payload.get("effort"))
+            continue
+        if not isinstance(payload, dict):
+            continue
+        stamp = _timestamp_text(record.get("timestamp")) if include_metadata else ""
+        if record.get("type") == "event_msg" and payload.get("type") == "user_message":
+            if text := _text_content(payload.get("message")):
+                if not _is_codex_internal_content(text):
+                    event_users.append((index, text, stamp, current_model, current_effort))
+        if record.get("type") != "response_item" or payload.get("type") != "message":
+            continue
+        role = payload.get("role")
+        if role == "assistant" and include_agent:
+            if text := _text_content(payload.get("content")):
+                agents.append((
+                    index, text, str(payload.get("phase") or ""), stamp,
+                    current_model, current_effort,
+                ))
+        if role != "user":
+            continue
+        text = _codex_user_text(payload.get("content"))
+        metadata = payload.get("internal_chat_message_metadata_passthrough")
+        kinds = metadata.get("content_item_kinds") if isinstance(metadata, dict) else None
+        if kinds == ["user.goal"]:
+            if prompt := _codex_goal_prompt(text):
+                goals.append((index, prompt, stamp, current_model, current_effort))
+        elif text and not _is_codex_internal_content(text):
+            if isinstance(kinds, list):
+                if any(isinstance(item, str) and item.startswith("user.")
+                       and item not in {"user.goal", "user.goal.omitted"} for item in kinds):
+                    typed_users.append((index, text, stamp, current_model, current_effort))
+            else:
+                plain_users.append((index, text, stamp, current_model, current_effort))
+    # Goal edits have their own provenance and coexist with legacy input
+    # events. Ordinary Codex input can appear in both event and response form.
+    users = (typed_users or event_users or plain_users) + goals
+    ordered = [
+        (index, "user", text, "", stamp, model, effort)
+        for index, text, stamp, model, effort in users
+    ]
+    ordered.extend(
+        (index, "agent", text, phase, stamp, model, effort)
+        for index, text, phase, stamp, model, effort in agents
+    )
+    for _, role, text, phase, stamp, model, effort in sorted(ordered):
+        turn = {"role": role, "text": text}
+        if include_metadata:
+            if phase:
+                turn["phase"] = phase
+            if stamp:
+                turn["at"] = stamp
+            if model:
+                turn["model"] = model
+            if effort:
+                turn["effort"] = effort
+        turns.append(turn)
+    print(f"turns={len(turns)}", file=sys.stderr)
+    return turns
+
+
 def conversation_for_session(
     entry: dict[str, Any], *, include_metadata: bool = False,
 ) -> list[dict[str, str]]:
     """Return ordered, human-readable user and agent turns for one runtime id.
 
     Prompt extraction remains the compatibility path for providers without a
-    transcript. Tool calls, tool results, and injected Codex context — including
-    untyped ``<codex_internal_context>`` records — are read but omitted.
+    transcript. Codex goal objectives with explicit user provenance are shown as
+    /goal prompts. Tool calls, tool results, and injected context are omitted.
     Parameters: entry - exact registered session; include_metadata - retain per-turn
         timestamps, phases, model ids and reasoning effort when recorded.
     Returns: conversation turns with generated user-turn context removed.
@@ -961,71 +1047,7 @@ def conversation_for_session(
     records = list(_records(_transcript_files(entry))) if kind not in {"cline", "opencode", "vibe"} else []
     turns: list[dict[str, str]] = []
     if kind in CODEX_TRANSCRIPT_KINDS:
-        typed_users: list[tuple[int, str, str, str, str]] = []
-        event_users: list[tuple[int, str, str, str, str]] = []
-        plain_users: list[tuple[int, str, str, str, str]] = []
-        agents: list[tuple[int, str, str, str, str, str]] = []
-        current_model = ""
-        current_effort = ""
-        for index, record in enumerate(records):
-            payload = record.get("payload")
-            if record.get("type") == "turn_context":
-                if isinstance(payload, dict):
-                    if "model" in payload:
-                        current_model = _metadata_text(payload.get("model"))
-                    if "effort" in payload:
-                        current_effort = _metadata_text(payload.get("effort"))
-                continue
-            if not isinstance(payload, dict):
-                continue
-            stamp = _timestamp_text(record.get("timestamp")) if include_metadata else ""
-            if record.get("type") == "event_msg" and payload.get("type") == "user_message":
-                if text := _text_content(payload.get("message")):
-                    if not _is_codex_internal_content(text):
-                        event_users.append((index, text, stamp, current_model, current_effort))
-            if record.get("type") != "response_item" or payload.get("type") != "message":
-                continue
-            role = payload.get("role")
-            read_text = _codex_user_text if role == "user" else _text_content
-            text = read_text(payload.get("content"))
-            if not text:
-                continue
-            if role == "user" and _is_codex_internal_content(text):
-                continue
-            if role == "assistant":
-                agents.append((
-                    index, text, str(payload.get("phase") or ""), stamp,
-                    current_model, current_effort,
-                ))
-            elif role == "user":
-                metadata = payload.get("internal_chat_message_metadata_passthrough")
-                kinds = metadata.get("content_item_kinds") if isinstance(metadata, dict) else None
-                if isinstance(kinds, list):
-                    if any(isinstance(item, str) and item.startswith("user.") for item in kinds):
-                        typed_users.append((index, text, stamp, current_model, current_effort))
-                else:
-                    plain_users.append((index, text, stamp, current_model, current_effort))
-        users = typed_users or event_users or plain_users
-        ordered = [
-            (index, "user", text, "", stamp, model, effort)
-            for index, text, stamp, model, effort in users
-        ]
-        ordered.extend(
-            (index, "agent", text, phase, stamp, model, effort)
-            for index, text, phase, stamp, model, effort in agents
-        )
-        for _, role, text, phase, stamp, model, effort in sorted(ordered):
-            turn = {"role": role, "text": text}
-            if include_metadata:
-                if phase:
-                    turn["phase"] = phase
-                if stamp:
-                    turn["at"] = stamp
-                if model:
-                    turn["model"] = model
-                if effort:
-                    turn["effort"] = effort
-            turns.append(turn)
+        turns = _codex_history_turns(records, include_metadata=include_metadata, include_agent=True)
     elif kind == "claude":
         seen_assistant_ids: set[str] = set()
         for record in records:

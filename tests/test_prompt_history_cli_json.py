@@ -273,3 +273,75 @@ def test_codex_history_omits_native_image_wrappers(tmp_path, kind, typed):
     assert data["prompts"] == [first, latest]
     assert [turn["text"] for turn in data["turns"] if turn["role"] == "user"] == [first, latest]
     print(None)
+
+
+@pytest.mark.parametrize("initial_omitted", [True, False])
+def test_codex_history_recovers_user_goal_updates(tmp_path, initial_omitted):
+    """Show explicit goal objectives alongside ordinary prompts in both history surfaces.
+
+    Parameters: tmp_path - isolated tracker state; initial_omitted - Codex omitted the launch objective.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path} initial_omitted={initial_omitted}")
+    first = "Start the repair"
+    latest = 'Check the "warning" again.\n  Keep this line break.'
+    opened = '<codex_internal_context source="user_goal">\n'
+    closed = "\n</codex_internal_context>"
+    first_kind = "user.goal.omitted" if initial_omitted else "user.goal"
+    first_line = ("[objective omitted; exceeds the evidence limit]."
+                  if initial_omitted else json.dumps(first))
+    records = []
+    for kind, body in [
+        (first_kind, f'User set the goal: {first_line}\nUser set goal status: "active".'),
+        ("goal.internal_context", f"User set the goal: {json.dumps('injected')}"),
+        ("user.goal", "User cleared the goal."),
+        ("user.goal", 'User set goal status: "active".'),
+        (None, f"User set the goal: {json.dumps('untyped wrapper')}"),
+        ("user.goal", 'User set the goal: "invalid'),
+        ("user.goal", f"User set the goal: {json.dumps(latest)}"),
+    ]:
+        payload = {"type": "message", "role": "user", "content": [
+            {"type": "input_text", "text": opened + body + closed},
+        ]}
+        if kind is not None:
+            payload["internal_chat_message_metadata_passthrough"] = {"content_item_kinds": [kind]}
+        records.append({"type": "response_item", "payload": payload})
+    records[1:1] = [
+        {"type": "response_item", "payload": {
+            "type": "message", "role": "assistant", "phase": "final_answer",
+            "content": [{"type": "output_text", "text": "First answer"}],
+        }},
+        {"type": "event_msg", "payload": {"type": "user_message", "message": "Ordinary follow-up"}},
+        {"type": "response_item", "payload": {
+            "type": "message", "role": "assistant", "phase": "final_answer",
+            "content": [{"type": "output_text", "text": "Second answer"}],
+        }},
+    ]
+    state = tmp_path / "state"
+    registry = state / "sessions/registry.json"
+    registry.parent.mkdir(parents=True)
+    home = tmp_path / "codex-account-3"
+    transcript = home / "sessions/rollout-goal-thread.jsonl"
+    transcript.parent.mkdir(parents=True)
+    transcript.write_text("".join(json.dumps(record) + "\n" for record in records))
+    entry = {
+        "id": "test", "kind": "codex", "runtime_session_id": "goal-thread",
+        "launch_env": {"CODEX_HOME": str(home)}, "copy_prompt": f"/goal {first}",
+    }
+    registry.write_text(json.dumps({"sessions": {"test": entry}}))
+    executable = Path(__file__).resolve().parents[1] / "scripts/codex-agent-tracker"
+    response = subprocess.run(
+        [sys.executable, str(executable), "prompt-history", "--session-id", "test", "--json"],
+        env={**os.environ, "CODEX_AGENT_TRACKER_STATE_DIR": str(state)},
+        capture_output=True, text=True, check=True,
+    )
+    data = json.loads(response.stdout)
+    assert data["prompts"] == [f"/goal {first}", "Ordinary follow-up", f"/goal {latest}"]
+    assert [(turn["role"], turn["text"]) for turn in data["turns"] if turn["role"] != "work"] == [
+        ("user", f"/goal {first}"),
+        ("agent", "First answer"),
+        ("user", "Ordinary follow-up"),
+        ("agent", "Second answer"),
+        ("user", f"/goal {latest}"),
+    ]
+    print(None)
