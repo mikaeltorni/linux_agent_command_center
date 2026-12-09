@@ -730,13 +730,13 @@ def _cx_reset_at(
     return result
 
 
-def _highest_weekly_cx(
+def _weekly_floor_destination(
     candidates: Mapping[str, tuple[str, int]],
     blocked: set[str],
     quota: Mapping[str, Any],
     now: float,
 ) -> str:
-    """Choose the runnable Codex account with the most measured weekly quota left.
+    """Choose the runnable CX1 or CX3 account with the most weekly quota left.
 
     Parameters: candidates - verified destination accounts; blocked - ineligible badge tags;
         quota - poller snapshot; now - reference epoch.
@@ -746,7 +746,7 @@ def _highest_weekly_cx(
     weekly = codex_weekly_quota(quota, now)
     ranked = [(weekly[instance][0], -instance, tag)
               for tag, (kind, instance) in candidates.items()
-              if kind == "codex" and tag not in blocked and instance in weekly]
+              if kind == "codex" and instance in {1, 3} and tag not in blocked and instance in weekly]
     result = max(ranked, default=(0.0, 0, ""))[2]
     print(result, file=sys.stderr)
     return result
@@ -773,7 +773,7 @@ def preferred_cx_launch() -> int:
         blocked = {tag for tag, (kind, instance) in candidates.items()
                    if kind == "codex" and instance_blocked(instance, quota, now=now)}
         blocked.update(f"CX{instance}" for instance in restricted)
-        destination = _highest_weekly_cx(candidates, blocked, quota, now)
+        destination = _weekly_floor_destination(candidates, blocked, quota, now)
         result = candidates[destination][1] if destination else 0
         print(result, file=sys.stderr)
         return result
@@ -1032,7 +1032,10 @@ def auto_failover_once(
         if instance_blocked(instance, document, now=moment, kind=kind)
     }
     _observe_cx_resets(preferred, candidates, blocked, document, moment, registry_root)
-    floor_destination = _highest_weekly_cx(candidates, blocked | restricted, document, moment) if restricted else ""
+    floor_destination = (
+        _weekly_floor_destination(candidates, blocked | restricted, document, moment)
+        if restricted else ""
+    )
     for row in pending:
         session_id = str(row.get("id") or "")
         tmux_name = str(row.get("tmux_name") or "")

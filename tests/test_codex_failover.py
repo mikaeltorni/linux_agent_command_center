@@ -1263,49 +1263,69 @@ def test_priority_routes_at_nearby_quota_resets(state, preferred, offset, target
     print(None)
 
 
-def test_weekly_floor_reroutes_live_cx_to_most_remaining_quota(state, monkeypatch):
-    """Native CX failover uses the fullest runnable weekly account at the floor.
+@pytest.mark.parametrize("source_account,weekly_used,short_used,expected", [
+    (2, {1: 54, 2: 95, 3: 47}, {}, 3),
+    (2, {1: 40, 2: 96, 3: 60}, {}, 1),
+    (2, {1: 96, 2: 95, 3: 95}, {}, 1),
+    (2, {1: 54, 2: 95, 3: 47}, {3: 100}, 1),
+    (2, {1: 54, 2: 95, 3: 95}, {1: 100}, 0),
+    (3, {1: 54, 2: 10, 3: 95}, {}, 1),
+    (1, {1: 95, 2: 10, 3: 20}, {}, 0),
+])
+def test_weekly_floor_routes_to_cx1_or_cx3(
+    state, monkeypatch, source_account, weekly_used, short_used, expected,
+):
+    """Route restricted live and default CX sessions to an eligible CX1 or CX3.
 
-    Parameters: state - isolated tracker root; monkeypatch - policy and poller fixtures.
+    Parameters: state - isolated tracker root; monkeypatch - policy and poller patches;
+        source_account - current and default account ID; weekly_used - weekly percentages used by account;
+        short_used - five-hour percentages used by account; expected - eligible destination or zero.
     Returns: None.
     """
-    print(f"state={state} monkeypatch={monkeypatch}")
-    from codex_account_instances import create_instance, select_instance, configure_codex_priority
+    print(f"state={state} monkeypatch={monkeypatch} source_account={source_account} "
+          f"weekly_used={weekly_used} short_used={short_used} expected={expected}")
+    from codex_account_instances import create_instance, select_instance, selected_instance_id
 
     now = time.time()
     for _ in range(3):
         create_instance(open_login=False)
-    select_instance(3)
-    configure_codex_priority(1)
+    select_instance(source_account)
     monkeypatch.setenv("ACC_CODEX_WEEKLY_FLOOR_PERCENT", "5")
-    source = _codex_row(state, instance="3", tmux_name="acc-floor-live")
-    closed = _codex_row(state, instance="3", tmux_name="acc-floor-closed")
-    healthy = _codex_row(state, instance="1", tmux_name="acc-floor-healthy")
-    codex_failover.set_session_failover_target(source["id"], 1, root=state)
+    source = _codex_row(state, instance=source_account, tmux_name="acc-floor-live")
+    second = _codex_row(state, instance=source_account, tmux_name="acc-floor-other")
+    _codex_row(state, instance=source_account, tmux_name="acc-floor-closed")
+    codex_failover.set_session_failover_target(source["id"], 4, root=state)
     quota = {"clis": {"codex": {"enabled": True, "instances": [
         {"id": account, "authenticated": True, "available": True, "windows": [
             {"label": "week", "used_percent": weekly, "resets_at": now + 86400},
-            {"label": "5h", "used_percent": short, "resets_at": now + 3600},
+            {"label": "5h", "used_percent": short_used.get(account, 0), "resets_at": now + 3600},
         ]}
-        for account, weekly, short in [(1, 30, 0), (2, 20, 0), (3, 95, 10), (4, 5, 100)]
+        for account, weekly in {**weekly_used, 4: 5}.items()
     ]}}}
     monkeypatch.setattr(codex_failover, "read_status", MagicMock(return_value=quota))
     retarget = MagicMock(return_value=0)
     rows = sessions.list_sessions(root=state)
-    live = {source["tmux_name"], healthy["tmux_name"]}
+    live = {source["tmux_name"], second["tmux_name"]}
     results = codex_failover.auto_failover_once(
         rows, quota=quota, now=now, root=state, tmux_has_session=live.__contains__,
         retarget_fn=retarget,
     )
-    assert results == [{"session_id": source["id"], "from_instance": 3, "to_instance": 2, "status": 0}]
-    retarget.assert_called_once_with(source["id"], 2)
-    assert codex_failover.preferred_cx_launch() == 2
+    assert {attempt["session_id"]: (attempt["from_instance"], attempt["to_instance"], attempt["status"])
+            for attempt in results} == (
+        {row["id"]: (source_account, expected, 0) for row in (source, second)} if expected else {}
+    )
+    assert sorted(call.args for call in retarget.call_args_list) == (
+        sorted((row["id"], expected) for row in (source, second)) if expected else []
+    )
+    assert codex_failover.preferred_cx_launch() == expected
+    assert selected_instance_id() == source_account
 
-    quota["clis"]["codex"]["instances"][2]["windows"][0]["resets_at"] = now
+    quota["clis"]["codex"]["instances"][source_account - 1]["windows"][0]["resets_at"] = now
     retarget.reset_mock()
     assert codex_failover.auto_failover_once(
-        [source, closed, healthy], quota=quota, now=now, tmux_has_session=live.__contains__,
-        retarget_fn=retarget,
+        rows, quota=quota, now=now, root=state,
+        tmux_has_session=live.__contains__, retarget_fn=retarget,
     ) == []
     retarget.assert_not_called()
+    assert codex_failover.preferred_cx_launch() == 0
     print(None)
