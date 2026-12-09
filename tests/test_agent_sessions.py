@@ -4784,3 +4784,101 @@ def test_concurrent_startup_attaches_claim_inferred_conversations_once(
         pane_name, _, argv = call.args
         assert argv[-2:] == ["resume", saved[pane_name.removeprefix("acc-qwen-")]]
     print(None)
+
+
+@pytest.mark.parametrize("selection, expected_restore", [
+    ("bound", True),
+    ("explicit", True),
+    ("missing", False),
+    ("malformed", False),
+    ("claimed", False),
+])
+def test_cmd_sessions_restore_antigravity_exact_conversation(monkeypatch, tmp_path, capsys, selection, expected_restore):
+    """Use the login entrypoint to open only an exact, existing Antigravity conversation.
+
+    Parameters: monkeypatch - isolated provider and tmux environment; tmp_path - temporary registry and native home; capsys - command output capture; selection - saved registry variant; expected_restore - whether the selected pane may open.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch} tmp_path={tmp_path} capsys={capsys} selection={selection} expected_restore={expected_restore}")
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("AGENT_COMMAND_CENTER_SESSIONS_RESTORE_ON_BOOT", "1")
+    tracker = load_tracker_module()
+    conversation = "12345678-1111-2222-3333-444444444444"
+    directory = tmp_path / ".gemini/antigravity-cli/conversations"
+    directory.mkdir(parents=True)
+    (directory / f"{conversation}.db").touch()
+    stored_id = {
+        "explicit": "",
+        "missing": "12345678-1111-2222-3333-555555555555",
+        "malformed": "../other",
+    }.get(selection, conversation)
+    command = ["antigravity-acc", "--model", "gemini", "--effort=high"]
+    command += ["--resume=" + conversation] if selection == "explicit" else ["-i", "original prompt"]
+    tracker_sessions.record_session(
+        kind="antigravity", project_path=str(tmp_path), project_name="repo", summary="Antigravity work",
+        tmux_name="acc-antigravity-restore", session_id="restore", runtime_session_id=stored_id,
+        launch_command=command, tracker_executable="agent-command-center", root=tmp_path,
+    )
+    if selection == "claimed":
+        tracker_sessions.record_session(
+            kind="antigravity", project_path=str(tmp_path), project_name="repo", summary="Existing session",
+            tmux_name="acc-antigravity-live", session_id="live", runtime_session_id=conversation,
+            launch_command=["antigravity-acc"], tracker_executable="agent-command-center", root=tmp_path,
+        )
+    calls = []
+    monkeypatch.setattr(tracker_sessions, "tmux_has_session", lambda name: name == "acc-antigravity-live")
+    monkeypatch.setattr(tracker_sessions, "create_tmux_agent_session",
+                        lambda name, path, argv: calls.append((name, path, argv)) or 0)
+    monkeypatch.setattr(tracker_sessions, "apply_session_window_title", lambda *_args: None)
+
+    assert tracker.cmd_sessions_restore(tracker.parse_args(["sessions", "restore"])) == 0
+    assert f"Restored {int(expected_restore)} agent session(s)." in capsys.readouterr().out
+    if expected_restore:
+        name, cwd, inner = calls[0]
+        assert name == "acc-antigravity-restore" and cwd == str(tmp_path)
+        env_index = inner.index("--env-json") + 1
+        assert json.loads(inner[env_index])["ACC_ANTIGRAVITY_SESSION_ID"] == "restore"
+        assert inner[env_index + 1:] == [
+            "antigravity-acc", "--model", "gemini", "--effort=high", "--conversation", conversation,
+        ]
+        stored = tracker_sessions.get_session("restore", root=tmp_path)
+        assert stored["runtime_session_id"] == conversation
+    else:
+        assert calls == []
+        assert tracker_sessions.get_session("restore", root=tmp_path)["runtime_session_id"] == stored_id
+    print(None)
+
+
+def test_cmd_sessions_restore_selects_antigravity_without_reopening_other_history(monkeypatch, tmp_path, capsys):
+    """Apply the Antigravity login selection before attempting any historical pane restore.
+
+    Parameters: monkeypatch - isolated boot configuration and pane observation; tmp_path - temporary session registry; capsys - command output capture.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch} tmp_path={tmp_path} capsys={capsys}")
+    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    tracker = load_tracker_module()
+    for kind in ("codex", "antigravity", "vibe"):
+        tracker_sessions.record_session(
+            kind=kind, project_path=str(tmp_path), project_name="repo", summary=kind,
+            tmux_name=f"acc-{kind}-fixture", session_id=kind, root=tmp_path,
+        )
+    monkeypatch.setattr(tracker_sessions, "tmux_has_session", lambda _: False)
+    restored = []
+    monkeypatch.setattr(tracker_sessions, "restore_session",
+                        lambda session_id, **kwargs: restored.append(session_id) or True)
+    for setting, expected in (
+        ("antigravity", {"antigravity"}),
+        ("Antigravity, vibe", {"antigravity", "vibe"}),
+        ("1", {"antigravity", "codex", "vibe"}),
+        ("0", set()),
+        ("antigravity,unknown", set()),
+    ):
+        restored.clear()
+        monkeypatch.setenv("AGENT_COMMAND_CENTER_SESSIONS_RESTORE_ON_BOOT", setting)
+        assert tracker.cmd_sessions_restore(tracker.parse_args(["sessions", "restore"])) == 0
+        assert set(restored) == expected, (setting, restored)
+        output = capsys.readouterr().out
+        assert (f"Restored {len(expected)} agent session(s)." in output if expected else "disabled" in output)
+    print(None)

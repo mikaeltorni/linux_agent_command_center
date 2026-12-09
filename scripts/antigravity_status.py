@@ -17,6 +17,26 @@ ACTIVE = {"working", "tool_use"}
 OPEN = ACTIVE | {"reviewing"}
 
 
+
+def saved_conversation_exists(home, conversation):
+    """Check that an exact native conversation can be selected on this machine.
+
+    Parameters: home - Antigravity user's home directory; conversation - native conversation UUID.
+    Returns: whether the provider's corresponding conversation database exists.
+    """
+    print(f"home={home} conversation={conversation}", file=sys.stderr)
+    try:
+        canonical = str(UUID(conversation))
+    except (ValueError, TypeError, AttributeError):
+        print(False, file=sys.stderr)
+        return False
+    result = conversation == canonical and (
+        home / ".gemini" / "antigravity-cli" / "conversations" / f"{canonical}.db"
+    ).is_file()
+    print(result, file=sys.stderr)
+    return result
+
+
 def parse_status(payload):
     """Select the telemetry fields ACC consumes from native status JSON.
 
@@ -172,7 +192,7 @@ def publish_status(root, conversation, row, token, tracker, *, hook=False, hooks
                     datetime.fromtimestamp(row["started_at"], timezone.utc).isoformat()
                     if row["started_at"] is not None else ""
                 )
-                json.dump({"state": row["state"], "started_at": started}, output)
+                json.dump({"conversation": conversation, "state": row["state"], "started_at": started}, output)
                 output.close()
                 staged.replace(sample_path)
             finally:
@@ -185,6 +205,26 @@ def publish_status(root, conversation, row, token, tracker, *, hook=False, hooks
             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
             timeout=3, check=False,
         )
+    print(None, file=sys.stderr)
+
+
+
+def bind_launch_conversation(root, session_id, conversation, token):
+    """Bind the first native conversation reported by an ACC-wrapped launch.
+
+    Parameters: root - tracker state directory; session_id - exact ACC bookmark ID;
+        conversation - parsed native UUID; token - exact launch token.
+    Returns: None after recording the identity if the bookmark is eligible.
+    """
+    print(f"root={root} session_id={session_id} conversation={conversation} token={token}", file=sys.stderr)
+    if session_id:
+        previous = read_launch_status(root, token)
+        if previous.get("conversation") != conversation:
+            from tracker_sessions import get_session, update_runtime_session_id
+
+            entry = get_session(session_id, root=root)
+            if entry and entry.get("kind") == "antigravity" and not entry.get("runtime_session_id"):
+                update_runtime_session_id(session_id, conversation, root=root, require_unclaimed=True)
     print(None, file=sys.stderr)
 
 
@@ -209,6 +249,7 @@ def main(arguments):
             parsed = parse_hook(payload) if hook else parse_status(payload)
             if parsed:
                 state = Path(os.environ.get("CODEX_AGENT_TRACKER_STATE_DIR", home / ".local/state/codex-agent-tracker"))
+                bind_launch_conversation(state, os.environ.get("ACC_ANTIGRAVITY_SESSION_ID"), parsed[0], token)
                 publish_status(state, *parsed, token, home / ".local/bin/codex-agent-tracker",
                                hook=hook, hooks_enabled=bool(hook_token))
     except (OSError, ValueError, subprocess.SubprocessError) as error:

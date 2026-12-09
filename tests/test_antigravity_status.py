@@ -171,3 +171,37 @@ def test_native_antigravity_lifecycle_reaches_working_and_question_cards(tmp_pat
         if phase == "ATTN":
             assert row["phase_reason"] == "awaiting-user-answer"
     print(None)
+
+
+def test_native_antigravity_callback_binds_exact_acc_bookmark(tmp_path, monkeypatch):
+    """Bind the native conversation to the wrapped launch with the same ACC identity.
+
+    Parameters: tmp_path - isolated tracker root and home; monkeypatch - environment patches for the native callback.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path} monkeypatch={monkeypatch}")
+    import subprocess
+    from uuid import uuid4
+
+    from tracker_sessions import get_session, record_session
+
+    root = tmp_path / "tracker"
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(root))
+    monkeypatch.setenv("ACC_ANTIGRAVITY_SESSION_ID", "own")
+    monkeypatch.setenv("ACC_ANTIGRAVITY_RUN_ID", "antigravity-test")
+    for session in ("own", "other"):
+        record_session(
+            kind="antigravity", project_path=str(tmp_path), project_name="fixture", summary=session,
+            tmux_name=f"acc-antigravity-{session}", session_id=session, root=root,
+        )
+    saved_id = str(uuid4())
+    bridge = Path(__file__).resolve().parents[1] / "scripts/antigravity_status.py"
+    for conversation in (saved_id, str(uuid4())):
+        payload = {"hookEventName": "PreInvocation", "conversationId": conversation, "cwd": str(tmp_path)}
+        result = subprocess.run([sys.executable, str(bridge), "--hook"], input=json.dumps(payload),
+                                text=True, capture_output=True, check=True)
+        assert json.loads(result.stdout) == {}
+        assert get_session("own", root=root)["runtime_session_id"] == saved_id
+        assert get_session("other", root=root)["runtime_session_id"] == ""
+    print(None)
