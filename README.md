@@ -961,9 +961,12 @@ Use `--` if a literal prompt must start with an option-looking word.
   ACC rejects explicit launches and switches to that account, skips it when
   cycling destinations, and hides it in the account picker and AFK quota panel.
   The usage bar keeps the account visible with a red line through it.
-  At the weekly reset, the account becomes selectable again. A live pane on a
-  restricted account, or a fresh bare `cx` whose default account is restricted,
-  is routed to the runnable Codex account with the most measured weekly quota.
+  At the weekly reset, the account becomes selectable again. CX1 is exempt
+  from the weekly floor by default.
+  Each live pane on a restricted account, and any fresh bare `cx` whose
+  default account is restricted, is routed to whichever eligible account
+  (CX1 or CX3) has more measured weekly quota left. If neither can run,
+  existing panes stay in place until an eligible destination is available.
   Live switches retain the original pane, conversation, and goal.
 
   Run `acc cx-weekly-floor` to see the effective setting, or
