@@ -56,6 +56,20 @@ def test_codex_help_documents_native_goal_preservation() -> None:
 
 
 
+def test_codex_help_documents_conversation_preservation_on_move() -> None:
+    """Describe the move command and its conversation guarantee in ACC help.
+
+    Parameters: none.
+    Returns: None.
+    """
+    print("parameters=none")
+    for topic in (None, "ca"):
+        text = _reference(topic)
+        assert "move FROM TO" in text
+        assert "keeping indexed conversations resumable" in text
+    print(None)
+
+
 def test_codex_help_documents_cx_priority():
     """Expose the three priority command forms and the reset tolerance.
 

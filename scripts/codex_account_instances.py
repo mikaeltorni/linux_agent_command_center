@@ -50,10 +50,11 @@ import fcntl
 import json
 import os
 import shutil
+import sqlite3
 import subprocess
 import sys
 import time
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Iterator, Literal
@@ -71,6 +72,8 @@ REGISTRY_NAME = "codex-instances.json"
 PRIORITY_NAME = "codex-priority"
 REGISTRY_VERSION = 1
 ACCOUNT_HOME_PREFIX = ".codex-account-"
+# Codex's per-home SQLite store indexes threads by absolute rollout path.
+CODEX_STATE_DB = "state_5.sqlite"
 PRIMARY_ID = 1
 # Files copied into a fresh home so the new login inherits model/config,
 # lifecycle hooks, and instructions without inheriting credentials or history.
@@ -991,31 +994,21 @@ def _rename_instance_login_files(from_id: int, to_id: int) -> None:
     print(None, file=sys.stderr)
 
 
-@log_call(logger)
-def move_instance(from_id: int, to_id: int) -> dict[str, Any]:
-    """Renumber a Codex account instance onto a free id, moving its home and every reference.
+def _require_instance_move(
+    registry: dict[str, Any], from_id: int, to_id: int,
+) -> tuple[dict[str, Any], Path, Path]:
+    """Validate a Codex account move against the current registry and homes.
 
-    Updates the registry row (id and standard home path), renames the
-    ``~/.codex-account-FROM`` directory, rewrites the persisted selection and
-    CX priority when they pointed at the old id, rebinds wrapped session rows,
-    and renames the login lock/marker files. Running panes keep their
-    environment until the session is resumed or retargeted.
-
-    Parameters: from_id - registered instance id to renumber; to_id - free target id (not 1).
-    Returns: the public registry row under its new id.
-
-    Raises:
-        CodexInstanceError: When either id is the primary, the source is
-            unknown, the target is occupied, or the destination home exists.
+    Parameters: registry - current account registry; from_id - source id; to_id - target id.
+    Returns: the source registry row and the original and destination homes.
     """
-    print(f"from_id={from_id} to_id={to_id}", file=sys.stderr)
+    print(f"registry={registry} from_id={from_id} to_id={to_id}", file=sys.stderr)
     if from_id == PRIMARY_ID:
         raise CodexInstanceError("cannot move the primary Codex instance (id 1)")
     if to_id == PRIMARY_ID:
         raise CodexInstanceError("cannot move onto the primary Codex instance (id 1)")
     if to_id < PRIMARY_ID + 1:
         raise CodexInstanceError(f"target instance id must be >= {PRIMARY_ID + 1}, not {to_id}")
-    registry = load_registry()
     rows = {int(row.get("id") or 0): row for row in registry["instances"]}
     match = rows.get(from_id)
     if match is None:
@@ -1027,22 +1020,79 @@ def move_instance(from_id: int, to_id: int) -> dict[str, Any]:
         raise CodexInstanceError(f"instance {to_id} already exists")
     old_home = Path(str(match.get("home") or _account_home(from_id)))
     new_home = _account_home(to_id) if old_home == _account_home(from_id) else old_home
-    if new_home != old_home and new_home.exists():
+    if new_home != old_home and (new_home.exists() or new_home.is_symlink()):
         raise CodexInstanceError(f"destination home already exists: {new_home}")
+    result = match, old_home, new_home
+    print(result, file=sys.stderr)
+    return result
+
+
+def _relocate_codex_rollout_index(old_home: Path, new_home: Path) -> None:
+    """Rebase absolute rollout paths after the account directory has moved.
+
+    Parameters: old_home - former account home; new_home - current account home.
+    Returns: None.
+    """
+    print(f"old_home={old_home} new_home={new_home}", file=sys.stderr)
+    database = new_home / CODEX_STATE_DB
+    if database.exists():
+        with closing(sqlite3.connect(database.as_uri() + "?mode=rw", uri=True)) as db, db:
+            has_threads = db.execute(
+                "SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'threads'"
+            ).fetchone()
+            if has_threads:
+                db.execute(
+                    """
+                    UPDATE threads
+                    SET rollout_path = ? || substr(rollout_path, length(?) + 1)
+                    WHERE instr(rollout_path, ?) = 1 OR instr(rollout_path, ?) = 1
+                    """,
+                    (str(new_home), str(old_home),
+                     f"{old_home}/sessions/", f"{old_home}/archived_sessions/"),
+                )
+    print(None, file=sys.stderr)
+
+
+@log_call(logger)
+def move_instance(from_id: int, to_id: int) -> dict[str, Any]:
+    """Renumber an account, preserving its local Codex conversations and ACC bindings.
+
+    Running panes keep their environment until the session is resumed or retargeted.
+
+    Parameters: from_id - registered instance id to renumber; to_id - free target id (not 1).
+    Returns: the public registry row under its new id.
+    """
+    print(f"from_id={from_id} to_id={to_id}", file=sys.stderr)
     priority_path = _state_dir() / PRIORITY_NAME
     with _exclusive_lock(priority_path.with_suffix(".lock"), blocking=True):
+        registry = load_registry()
+        match, old_home, new_home = _require_instance_move(registry, from_id, to_id)
+        if new_home != old_home and old_home.exists():
+            try:
+                new_home.parent.mkdir(parents=True, exist_ok=True)
+                old_home.rename(new_home)
+            except OSError as exc:
+                raise CodexInstanceError(f"could not move Codex home to {new_home}: {exc}") from exc
+            try:
+                _relocate_codex_rollout_index(old_home, new_home)
+            except (OSError, sqlite3.Error) as exc:
+                try:
+                    new_home.rename(old_home)
+                except OSError as rollback_error:
+                    raise CodexInstanceError(
+                        f"could not update the Codex thread index: {exc}; "
+                        f"could not return {new_home} to {old_home}: {rollback_error}"
+                    ) from rollback_error
+                raise CodexInstanceError(f"could not update the Codex thread index: {exc}") from exc
+            logger.info("moved Codex instance home from=%s to=%s", old_home, new_home)
         if int(registry.get("selected") or PRIMARY_ID) == from_id:
             registry["selected"] = to_id
             logger.info("selected Codex instance moved from=%s to=%s", from_id, to_id)
-        if preferred_codex_instance(priority_path.parent) == from_id:
-            _write_codex_priority(priority_path, to_id)
         match["id"] = to_id
         match["home"] = str(new_home)
         save_registry(registry)
-        if new_home != old_home and old_home.exists():
-            new_home.parent.mkdir(parents=True, exist_ok=True)
-            old_home.rename(new_home)
-            logger.info("moved Codex instance home from=%s to=%s", old_home, new_home)
+        if preferred_codex_instance(priority_path.parent) == from_id:
+            _write_codex_priority(priority_path, to_id)
         _rewrite_instance_session_bindings(from_id, to_id, old_home, new_home)
         _rewrite_state_agent_bindings(from_id, old_home, to_id, new_home)
         _rename_instance_login_files(from_id, to_id)
@@ -1238,7 +1288,7 @@ def _instance_parser() -> argparse.ArgumentParser:
     )
     move = sub.add_parser(
         "move",
-        help="renumber instance FROM onto free id TO, moving its home and session references",
+        help="renumber instance FROM onto free id TO, preserving conversations in the moved home",
     )
     move.add_argument("from_id", metavar="FROM", type=_instance_id_operand, help="existing instance id")
     move.add_argument("to_id", metavar="TO", type=_instance_id_operand, help="free target instance id (not 1)")
