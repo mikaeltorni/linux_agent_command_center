@@ -404,3 +404,35 @@ def test_daily_snapshot_skips_vibe_subagent_sessions(tmp_path):
     assert spans[0][1] == pytest.approx(start.timestamp(), abs=0.01)
     assert spans[0][2] == pytest.approx(finish.timestamp(), abs=0.01)
     print(None)
+
+
+def test_harness_runtime_cells_split_measured_and_estimated_per_kind(tmp_path):
+    """Expose per-harness day cells with measured and token-estimated kinds separate.
+
+    Parameters: tmp_path - isolated tracker state.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path}")
+    from acc_daily_runtime import daily_harness_runtime_cells, daily_runtime_cells
+
+    day = (date.today() - timedelta(days=1)).isoformat()
+    at = datetime.fromisoformat(day + "T12:00:00").timestamp()
+    (tmp_path / "daily_agent_runtime.json").write_text(json.dumps({
+        "first_observed_at": at, "coverage": [[at, at + 10]],
+        "daily": {day: {"codex": 10.0}},
+    }))
+    tokens_by_harness = {"codex": {day: 400000}, "vibe": {day: 800000}}
+    home = tmp_path / "home"
+    cells = daily_harness_runtime_cells(tmp_path, tokens_by_harness=tokens_by_harness, history_home=home)
+    assert set(cells) == {day}
+    assert set(cells[day]) == {"codex", "vibe"}
+    assert cells[day]["codex"]["seconds"] == 10
+    assert cells[day]["codex"]["label"] == "10s"
+    assert cells[day]["codex"]["estimated"] is False
+    # vibe has tokens but no measured time: 800000 tokens at the default 2000/s.
+    assert cells[day]["vibe"]["seconds"] == 400
+    assert cells[day]["vibe"]["estimated"] is True
+    aggregate = daily_runtime_cells(tmp_path, tokens_by_harness=tokens_by_harness, history_home=home)
+    assert aggregate[day]["seconds"] == 410
+    assert aggregate[day]["estimated"] is True
+    print(None)

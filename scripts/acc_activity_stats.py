@@ -11,7 +11,14 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 import vibe_admin_usage
-from acc_daily_runtime import daily_runtime_cells, github_slug, git_output, write_activity_json
+from acc_daily_runtime import (
+    _token_day_counts,
+    daily_harness_runtime_cells,
+    daily_runtime_cells,
+    github_slug,
+    git_output,
+    write_activity_json,
+)
 from acc_github_activity import GITHUB_ACTIVITY_FILENAME, merge_activity_entries, read_activity_document
 
 
@@ -213,7 +220,7 @@ def publish_activity_snapshot(
             all_commits[day] = all_commits.get(day, 0) + count
         if repo in project_paths:
             slugs[str(repo)] = github_slug(repo, runner) if repo.is_dir() and (repo / ".git").exists() else ""
-            by_project[str(repo)] = {"commits": counts, "stars": {}, "minus_stars": {}, "star_actors": {}, "tokens": {}}
+            by_project[str(repo)] = {"commits": counts, "stars": {}, "minus_stars": {}, "star_actors": {}, "tokens": {}, "slug": slugs[str(repo)]}
     # ACC's own poller is the source of GitHub activity; the legacy notes log is
     # unioned in so removals that happened before the poller's first baseline
     # (which the GitHub API cannot report retroactively) stay visible.
@@ -253,6 +260,23 @@ def publish_activity_snapshot(
     )
     if runtime:
         daily["runtime"] = runtime
+    harness_runtime = daily_harness_runtime_cells(
+        destination.parent, tokens=clean_tokens,
+        tokens_by_harness=token_data.get("daily_by_harness"), history_home=history_home,
+    )
+    if harness_runtime:
+        daily["runtime_by_harness"] = harness_runtime
+    raw_harness_tokens = token_data.get("daily_by_harness")
+    clean_harness_tokens = {
+        kind: counts
+        for kind, counts in (
+            (kind, _token_day_counts(days))
+            for kind, days in (raw_harness_tokens.items() if isinstance(raw_harness_tokens, dict) else ())
+        )
+        if counts
+    }
+    if clean_harness_tokens:
+        daily["tokens_by_harness"] = clean_harness_tokens
     result = {"updated_at": datetime.now(timezone.utc).isoformat(), "daily": daily, "projects": by_project, "aliases": aliases}
     write_activity_json(destination, result)
     print(result)

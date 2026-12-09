@@ -181,3 +181,50 @@ def test_commit_counts_ignore_unrelated_authors_and_missing_identity(tmp_path):
     assert commit_day_counts(tmp_path, runner=run) == {"2026-09-24": 1}
     assert commit_day_counts(tmp_path / "missing", runner=run) == {}
     print(None)
+
+
+def test_publishes_harness_runtime_tokens_and_repo_slug_for_hover_details(tmp_path):
+    """Include per-harness runtime/tokens and each project's GitHub slug in the shared snapshot.
+
+    Parameters: tmp_path - isolated repositories, configuration and state.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path}")
+    from datetime import date, datetime, timedelta
+
+    project = tmp_path / "project"
+    (project / ".git").mkdir(parents=True)
+    day = (date.today() - timedelta(days=1)).isoformat()
+    at = datetime.fromisoformat(day + "T12:00:00").timestamp()
+    registry = tmp_path / "projects.json"
+    registry.write_text(json.dumps({"projects": [{"path": str(project)}]}))
+    (tmp_path / "daily_agent_runtime.json").write_text(json.dumps({
+        "first_observed_at": at, "coverage": [[at, at + 10]],
+        "daily": {day: {"codex": 10.0}},
+    }))
+    tokens = tmp_path / "daily_token_usage.json"
+    tokens.write_text(json.dumps({"daily": {day: 300}, "daily_by_harness": {"codex": {day: 300}, "vibe": {day: "bad"}}}))
+    output = tmp_path / "activity.json"
+    def runner(args, **kwargs):
+        """Return deterministic Git metadata for the isolated fixture.
+
+        Parameters: args - Git command arguments; kwargs - subprocess options.
+        Returns: a completed fake Git command.
+        """
+        print(f"args={args} kwargs={kwargs}")
+        if args[1:3] == ["config", "--get"]:
+            value = "person@example.com\n"
+        elif args[1:3] == ["remote", "get-url"]:
+            value = "https://github.com/owner/project.git\n"
+        else:
+            value = f"{day}\tperson@example.com\tperson@example.com\n"
+        result = subprocess.CompletedProcess(args, 0, stdout=value, stderr="")
+        print(result)
+        return result
+    result = publish_activity_snapshot(registry, tmp_path / "notes.conf", tokens, output, runner=runner, history_home=tmp_path / "home")
+    assert result["projects"][str(project)]["slug"] == "owner/project"
+    assert result["daily"]["tokens_by_harness"] == {"codex": {day: 300}}
+    assert result["daily"]["runtime_by_harness"][day]["codex"]["seconds"] == 10
+    assert result["daily"]["runtime_by_harness"][day]["codex"]["estimated"] is False
+    assert json.loads(output.read_text()) == result
+    print(None)
