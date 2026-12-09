@@ -930,10 +930,13 @@ Use `--` if a literal prompt must start with an option-looking word.
   `~/.codex-account-N` home (unless `--keep-home`), the selection and CX
   priority when they pointed at N, the login console files, and every session
   binding referencing N are all cleared. `acc ca instance move FROM TO`
-  renumbers an account onto a free id — after `remove 3`, `move 4 3` makes the
-  former CX4 the new CX3: the registry row, the renamed `~/.codex-account-4`
-  home, the selection/priority, the session launch environment and failover
-  targets, and the login files all follow. Launch with `ca2 "prompt"` (or
+  renumbers an extra account onto a free ID. For example, when ID 3 is free,
+  `acc ca instance move 4 3` renames the CX4 home to `~/.codex-account-3`.
+  The account selection, priority, session launch settings, failover targets,
+  and login files follow the move. ACC also updates Codex's thread index so
+  existing conversations and archived rollouts can still be opened. If that
+  update fails, ACC reports the error before publishing the new account
+  number. Launch with `ca2 "prompt"` (or
   `cx2`, `cr2` / `cac2`). A numbered fresh launch (`ca1`…`ca9` or `cx1`…`cx9`) changes the
   default reused by later plain `ca` / `cr` / `cac` and by `cx` when priority routing keeps that account. Numbered resume/commit
   commands override their own launch only. `ca1` is the original account.
