@@ -11,7 +11,7 @@ cat > "$binary" <<'STUB'
 #!/usr/bin/env bash
 set -e
 test "$1" = --settings
-jq -e '.agentMode == "auto" and .statusLine.enabled' <<< "$2"
+jq -e '.agentMode == "accept-edits" and .toolPermission == "always-proceed" and .allowNonWorkspaceAccess == true and .statusLine.enabled' <<< "$2"
 shift 2
 test "$1" = -i && test "$2" = 'check startup'
 STUB
