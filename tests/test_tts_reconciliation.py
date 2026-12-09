@@ -99,3 +99,19 @@ msg() { printf 'parameters=%s\\n' "$*" >&2; printf '0\\n' >&2; }
     result = subprocess.run(['bash', '-c', script], env=env, capture_output=True, text=True)
     assert result.returncode == 7, result.stderr
     print(None)
+
+
+def test_antigravity_has_its_own_voice(monkeypatch, tmp_path):
+    """Check that Antigravity launch metadata uses its own voice.
+
+    Parameters: monkeypatch - environment fixture; tmp_path - isolated home.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch} tmp_path={tmp_path}")
+    from test_codex_account_instances import load_tracker
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.delenv("ATTS_VOICE", raising=False)
+    monkeypatch.delenv("ATTS_ANTIGRAVITY_VOICE", raising=False)
+    tracker = load_tracker()
+    assert tracker.agent_metadata_env("antigravity", "/repo", "Repo", 1)["CODEX__TTS_VOICE"] == "af_alloy"
+    print(None)
