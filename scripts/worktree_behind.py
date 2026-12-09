@@ -154,20 +154,30 @@ def compute_unpushed_commits(
     *,
     runner: Callable[..., subprocess.CompletedProcess[str]] = subprocess.run,
 ) -> frozenset[str] | None:
-    """Collect outgoing commit hashes for deduplicating across session branches.
+    """Collect unpublished commits made on the checked-out task branch.
 
     Parameters: path - resolved checkout path; runner - Git subprocess runner.
-    Returns: the local-only commit hashes, or None without a readable branch.
+    Returns: the outgoing first-parent non-merge commits since branch creation,
+        or None when the branch or its starting point cannot be established.
     """
     print(f"path={path}, runner={runner}", file=sys.stderr)
     branch = _run_git(runner, path, ["symbolic-ref", "-q", "HEAD"], timeout=_GIT_TIMEOUT_SECONDS).strip()
     result = None
     if branch:
-        hashes = _run_git(
-            runner, path, ["rev-list", branch, "--not", "--remotes"],
+        history = _run_git(
+            runner, path, ["reflog", "show", "--format=%H%x09%gs", branch],
             timeout=_GIT_TIMEOUT_SECONDS,
-        )
-        result = frozenset(hashes.splitlines())
+        ).splitlines()
+        if history:
+            start, _, action = history[-1].partition("\t")
+            if action.startswith("branch: Created from "):
+                hashes = _run_git(
+                    runner, path,
+                    ["rev-list", "--first-parent", "--no-merges", "--ancestry-path",
+                     f"{start}..{branch}", "--not", "--remotes"],
+                    timeout=_GIT_TIMEOUT_SECONDS,
+                )
+                result = frozenset(hashes.splitlines())
     print(result, file=sys.stderr)
     return result
 

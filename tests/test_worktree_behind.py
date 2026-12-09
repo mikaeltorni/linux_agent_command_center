@@ -11,7 +11,7 @@ from __future__ import annotations
 import subprocess
 from pathlib import Path
 
-from worktree_behind import WorktreeBehindCache, compute_behind_count
+from worktree_behind import WorktreeBehindCache, compute_behind_count, compute_unpushed_commits
 
 
 
@@ -282,4 +282,31 @@ def test_unpushed_count_follows_checkout_and_remote_tracking_refs(tmp_path):
     assert compute_unpushed_count(wt) is None
     assert compute_unpushed_count(None) is None
     assert compute_unpushed_count(tmp_path) is None
+    print(None)
+
+
+def test_review_commits_exclude_inherited_and_synced_primary_history(tmp_path):
+    """Count the linked branch's own outgoing commits through local delivery.
+
+    Parameters: tmp_path - isolated directory for a local Git repository.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path}")
+    repo = _init_repo(tmp_path)
+    _git(repo, "update-ref", "refs/remotes/origin/main", "HEAD")
+    primary = _git(repo, "branch", "--show-current")
+    _commit(repo, "inherited")
+    wt = _add_worktree(repo, "review")
+    assert compute_unpushed_commits(str(wt)) == frozenset()
+
+    _commit(wt, "review-change")
+    change = _git(wt, "rev-parse", "HEAD")
+    _commit(repo, "synced")
+    _git(wt, "merge", "--no-edit", primary)
+    assert compute_unpushed_commits(str(wt)) == frozenset({change})
+
+    _git(repo, "merge", "--no-ff", "--no-edit", "feat/review")
+    assert compute_unpushed_commits(str(wt)) == frozenset({change})
+    _git(repo, "update-ref", "refs/remotes/origin/main", "HEAD")
+    assert compute_unpushed_commits(str(wt)) == frozenset()
     print(None)
