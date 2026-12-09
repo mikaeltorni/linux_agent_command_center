@@ -4776,6 +4776,7 @@ def test_review_targets_follow_only_this_sessions_edited_worktrees(tmp_path, mon
     """
     print(f"tmp_path={tmp_path} monkeypatch={monkeypatch}")
     import subprocess
+    import tracker_sessions
 
     monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path / "state"))
     roots = []
@@ -4806,6 +4807,10 @@ def test_review_targets_follow_only_this_sessions_edited_worktrees(tmp_path, mon
         capture_pane=lambda _: "", tmux_session_starts=lambda: {},
     )
     assert entry.as_dict()["review_worktrees"] == [str(roots[0]), str(roots[1])]
+    assert entry.as_dict()["worktree_path"] == str(roots[0])
+    monkeypatch.setattr(tracker_sessions, "tmux_has_session", lambda _: False)
+    title = tracker_sessions.session_window_title(dict(launch, summary="Color bug"))
+    assert title == "Color bug - first task ·2"
     plan.rename(plan.with_name("tracked.124.previous.md"))
     plan.write_text("# Workflow\n\nRead-only follow-up.\n")
     entry, = publisher.build_agent_status_entries(

@@ -16,10 +16,12 @@ import re
 import sys
 from collections import Counter
 from datetime import datetime
+from functools import lru_cache
 from pathlib import Path
 from typing import Any, Iterable
 
 from acc_logging_utils import get_logger, log_call
+from agent_workflow_status import assigned_workflow_path
 
 logger = get_logger(__name__)
 
@@ -1337,3 +1339,50 @@ def latest_worktree_for_kind(
     if cached:
         return cached
     return str(fallback)
+
+
+@lru_cache(maxsize=1024)
+def _declared_review_worktrees(plan: Path, revision: tuple[int, int, int]) -> tuple[str, ...]:
+    """Parse only the dedicated edited worktree section of an ACC plan.
+
+    Parameters: plan - exact session plan or archive; revision - identity for cached reads.
+    Returns: absolute checkout paths from plain or backticked bullets.
+    """
+    print(f"plan={plan} revision={revision}", file=sys.stderr)
+    result = []
+    reading = False
+    try:
+        for line in plan.read_text(encoding="utf-8").splitlines():
+            if line.startswith("#"):
+                reading = line.strip() == "## Edited worktrees"
+            elif reading and (match := re.fullmatch(r"- (?:`(/[^`]+)`|(/[^`]+))", line.strip())):
+                result.append(match[1] or match[2])
+    except (OSError, UnicodeError):
+        pass
+    paths = tuple(result)
+    print(paths, file=sys.stderr)
+    return paths
+
+
+def workflow_review_worktrees(registry_row: dict[str, Any]) -> tuple[str, ...]:
+    """Find the latest editing turn belonging to the registered session.
+
+    Parameters: registry_row - saved ACC session metadata.
+    Returns: exact linked Git worktrees recorded for that turn, if still available.
+    """
+    print(f"registry_id={registry_row.get('id')}", file=sys.stderr)
+    plan = assigned_workflow_path(registry_row)
+    if plan is not None:
+        archives = sorted(plan.parent.glob(f"{plan.stem}.*.previous.md"), reverse=True)
+        for source in (plan, *archives):
+            try:
+                stat = source.stat()
+            except OSError:
+                continue
+            paths = _declared_review_worktrees(source, (stat.st_ino, stat.st_mtime_ns, stat.st_size))
+            if paths:
+                result = tuple(sorted({path for path in paths if linked_worktree_root(path) == path}))
+                print(result, file=sys.stderr)
+                return result
+    print((), file=sys.stderr)
+    return ()

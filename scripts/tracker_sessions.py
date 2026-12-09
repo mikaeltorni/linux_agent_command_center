@@ -54,6 +54,7 @@ from session_worktree import (
     latest_worktree_for_kind,
     linked_worktrees_for_kind,
     linked_worktree_root,
+    workflow_review_worktrees,
     vibe_projection_checkpoint,
     with_worktree_count_mark,
 )
@@ -2433,33 +2434,18 @@ def format_display_row(entry: dict[str, Any]) -> str:
 
 
 def session_window_title(entry: dict[str, Any], *, max_length: int = 255) -> str:
-    """Build the restored terminal title using the fresh-launch Kitty format.
+    """Build the terminal title from the current editing turn when available.
 
-    The registry keeps the generated description in ``summary`` and the
-    launch repository in ``project_path``. Reusing the shared
-    :func:`build_window_title` formatter restores the worktree segment as well
-    as the description; this keeps an Enter/reopen (session-picker) title
-    consistent with the first launch: ``AI description - worktree``. Sessions
-    with two or more linked worktrees append `` ·N`` beside that worktree
-    identity.
-
-    Codex-style sessions may have moved into a linked worktree after launch,
-    so the worktree label is resolved from the session transcript exactly like
-    session restore does, falling back to the recorded launch repository.
-
-    Args:
-        entry: Persisted Agent Command Center session row.
-        max_length: Maximum terminal-title length after shared formatting.
-
-    Returns:
-        A sanitized Kitty/tmux title containing the session description and
-        current worktree context.
+    Parameters: entry - saved ACC session row; max_length - maximum terminal title length.
+    Returns: the terminal title with description and linked checkout context.
     """
+    print(f"entry={object.__repr__(entry)} max_length={max_length}", file=sys.stderr)
     summary = " ".join(str(entry.get("summary") or "(no summary)").split())
     project_path = str(entry.get("project_path") or "").strip()
     if not project_path:
         project_path = str(entry.get("project_name") or "").strip()
-    worktree_path = _session_worktree_path(entry)
+    declared = workflow_review_worktrees(entry)
+    worktree_path = declared[0] if declared else _session_worktree_path(entry)
     title = build_window_title(
         summary,
         project_path,
@@ -2467,7 +2453,9 @@ def session_window_title(entry: dict[str, Any], *, max_length: int = 255) -> str
     )
     runtime_id = str(entry.get("runtime_session_id") or "").strip()
     kind = str(entry.get("kind") or "").strip()
-    if runtime_id and kind in CODEX_STYLE_RESUME_KINDS | TRANSCRIPT_WORKTREE_KINDS:
+    if declared:
+        title = with_worktree_count_mark(title, len(declared))
+    elif runtime_id and kind in CODEX_STYLE_RESUME_KINDS | TRANSCRIPT_WORKTREE_KINDS:
         launch_env = dict(entry.get("launch_env") or {})
         roots = set(
             linked_worktrees_for_kind(
@@ -2478,7 +2466,9 @@ def session_window_title(entry: dict[str, Any], *, max_length: int = 255) -> str
         if active_root:
             roots.add(active_root)
         title = with_worktree_count_mark(title, len(roots))
-    return _sanitize_window_title(title, max_length=max_length)
+    result = _sanitize_window_title(title, max_length=max_length)
+    print(result, file=sys.stderr)
+    return result
 
 
 def _session_worktree_path(entry: dict[str, Any]) -> str:

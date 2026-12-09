@@ -26,7 +26,6 @@ import json
 import math
 import os
 import re
-from functools import lru_cache
 import shutil
 import sqlite3
 import subprocess
@@ -111,7 +110,7 @@ from worktree_activity import newest_change_epochs
 from worktree_behind import WorktreeBehindCache, compute_unpushed_commits
 from session_prompt_history import CODEX_TRANSCRIPT_KINDS, vibe_goal_for_session, vibe_session_effort
 from session_skills import attach_session_skills
-from session_worktree import latest_worktree_for_kind, linked_worktree_root
+from session_worktree import latest_worktree_for_kind, workflow_review_worktrees
 
 _worktree_behind_cache = WorktreeBehindCache()
 _review_commits_cache = WorktreeBehindCache(ttl_seconds=5, compute_count=compute_unpushed_commits)
@@ -1028,53 +1027,6 @@ def _worktree_path_for(
         return project_path
 
 
-@lru_cache(maxsize=1024)
-def _declared_review_worktrees(plan: Path, revision: tuple[int, int, int]) -> tuple[str, ...]:
-    """Parse only the dedicated edited worktree section of an ACC plan.
-
-    Parameters: plan - exact session plan or archive; revision - identity for cached reads.
-    Returns: absolute checkout paths from plain or backticked bullets.
-    """
-    print(f"plan={plan} revision={revision}")
-    result = []
-    reading = False
-    try:
-        for line in plan.read_text(encoding="utf-8").splitlines():
-            if line.startswith("#"):
-                reading = line.strip() == "## Edited worktrees"
-            elif reading and (match := re.fullmatch(r"- (?:`(/[^`]+)`|(/[^`]+))", line.strip())):
-                result.append(match[1] or match[2])
-    except (OSError, UnicodeError):
-        pass
-    paths = tuple(result)
-    print(paths)
-    return paths
-
-
-def _review_worktrees_for(registry_row: dict[str, Any]) -> tuple[str, ...]:
-    """Find the latest editing turn belonging to the registered session.
-
-    Parameters: registry_row - saved ACC session metadata.
-    Returns: exact linked Git worktrees recorded for that turn, if still available.
-    """
-    print(f"registry_id={registry_row.get('id')}")
-    plan = assigned_workflow_path(registry_row)
-    if plan is not None:
-        archives = sorted(plan.parent.glob(f"{plan.stem}.*.previous.md"), reverse=True)
-        for source in (plan, *archives):
-            try:
-                stat = source.stat()
-            except OSError:
-                continue
-            paths = _declared_review_worktrees(source, (stat.st_ino, stat.st_mtime_ns, stat.st_size))
-            if paths:
-                result = tuple(sorted({path for path in paths if linked_worktree_root(path) == path}))
-                print(result)
-                return result
-    print(())
-    return ()
-
-
 @log_call(logger)
 def annotate_worktree_changes(
     rows: list[dict[str, Any]],
@@ -1582,6 +1534,7 @@ def build_agent_status_entries(
         if not live_effort and kind == "vibe":
             live_effort = vibe_session_effort(reg)
         _, launch_effort = task_time_dimensions(reg)
+        review_worktrees = workflow_review_worktrees(reg)
         entries.append(
             AgentStatusEntry(
                 key=key,
@@ -1597,8 +1550,8 @@ def build_agent_status_entries(
                 phase_reason=decision.reason,
                 codex_instance=codex_instance,
                 project_path=_project_path_for(reg, agent),
-                worktree_path=_worktree_path_for(reg, agent),
-                review_worktrees=_review_worktrees_for(reg),
+                worktree_path=review_worktrees[0] if review_worktrees else _worktree_path_for(reg, agent),
+                review_worktrees=review_worktrees,
                 run_started_at=display_started_at,
                 paused_elapsed_seconds=paused_elapsed,
                 task_started_at=task_started_at,
