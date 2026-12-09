@@ -25,7 +25,8 @@ from typing import Any, Callable, Mapping, TypeVar
 from codex_account_instances import preferred_codex_instance, selected_instance_id
 from rate_limit_timer import (
     KIND_IDENTITY_TAGS, KIND_TO_CLI, available_cli_instances, instance_entry,
-    credit_blocked, cx_priority_fallback, read_status, select_window, target_cli_tag, timer_for_kind,
+    codex_weekly_restrictions, credit_blocked, cx_priority_fallback, read_status, select_window,
+    target_cli_tag, timer_for_kind,
 )
 
 CLICKS_FILENAME = "outline_clicks.jsonl"
@@ -448,13 +449,14 @@ def cycle_session_failover(
     print(f"session_id={session_id} instance_ids={instance_ids} root={root}")
     from tracker_sessions import locked_registry
 
+    restricted = codex_weekly_restrictions(state_dir=root)
     choices = list(available_cli_instances()) if instance_ids is None else [
-        f"CX{value}" for value in sorted(set(instance_ids))
+        f"CX{value}" for value in sorted(set(instance_ids)) if value not in restricted
     ]
     with locked_registry(root) as data:
         row = data["sessions"].get(session_id.strip())
         current = current_cli_tag(row) if isinstance(row, dict) else ""
-        if not current:
+        if not current or any(current == f"CX{instance}" for instance in restricted):
             print(0)
             return 0
         alternatives = [tag for tag in choices if tag != current]
@@ -498,6 +500,10 @@ def _update_outline_failover(
     from tracker_sessions import locked_registry
 
     displayed = target_cli_tag(displayed_instance)
+    restricted = codex_weekly_restrictions()
+    if any(displayed == f"CX{instance}" for instance in restricted):
+        print(None)
+        return None
     choices = [tag for tag in available_cli_instances() if tag != displayed]
     with locked_registry(state_root()) as data:
         row = _row_for_outline_id(data, outline_id)
@@ -648,16 +654,17 @@ def clickable_outline_ids(
     print(f"registry_rows={object.__repr__(registry_rows)} instance_ids={instance_ids} status={object.__repr__(status)}")
     from tracker_sessions import TRANSFERRED_SOURCE_SESSION_TAG
 
+    restricted = {f"CX{instance}" for instance in codex_weekly_restrictions(status)}
     choices = set(available_cli_instances(status)) if instance_ids is None else {
         f"CX{instance_id}" for instance_id in instance_ids
-    }
+    } - restricted
     result: set[str] = set()
     for row in registry_rows:
         if (not isinstance(row, Mapping) or not row.get("tmux_name")
                 or TRANSFERRED_SOURCE_SESSION_TAG in (row.get("session_tags") or ())):
             continue
         current = current_cli_tag(row)
-        if not current or (instance_ids is not None and not current.startswith("CX")):
+        if not current or current in restricted or (instance_ids is not None and not current.startswith("CX")):
             continue
         can_clear = instance_ids is None and (
             session_failover_target(row) or session_failover_forever(row)

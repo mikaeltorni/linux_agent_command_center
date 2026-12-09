@@ -25,6 +25,7 @@ from agent_activity_age import format_run_timer
 from agent_run_start import parse_iso_instant, run_phase_is_active
 from agent_model_catalog import display_model
 from agent_task_estimation import task_time_dimensions
+from rate_limit_timer import codex_weekly_restrictions
 from session_prompt_history import compact_context_images, vibe_session_effort, vibe_session_model
 
 
@@ -458,10 +459,13 @@ def codex_limit_lines(status, instance_count, active_instances):
     count = max(instance_count if isinstance(instance_count, int) and not isinstance(instance_count, bool) else 1, len(accounts))
     result = []
     now = time.time()
+    restricted = codex_weekly_restrictions(status, now=now)
     for account in accounts:
         if not isinstance(account, dict):
             continue
         instance = account.get("id", codex.get("selected", 1) if account is codex else None)
+        if instance in restricted:
+            continue
         active = str(instance) in active_instances
         pieces = []
         windows = account.get("windows") or []
@@ -1242,6 +1246,7 @@ def draw_dashboard(canvas, snapshot, viewport=None):
         and run_phase_is_active(row.get("phase"))
         and row.get("codex_instance")
     }
+    restricted_codex_tags = {str(instance) for instance in codex_weekly_restrictions(codex_status)}
     limit_lines = codex_limit_lines(codex_status, instance_count, active_instances)
     vibe_active = any(
         str(row.get("kind") or "").lower() == "vibe" and run_phase_is_active(row.get("phase"))
@@ -1413,7 +1418,9 @@ def draw_dashboard(canvas, snapshot, viewport=None):
             phase_label = clip_card_text(phase_label, max(8, int(detail_width / (7 * scale))))
             progress_label = phase_label + (" · " + count_label if separator else "")
         canvas.create_text(x + 20 * scale, y + 65 * scale, anchor="nw", text=fit_card_text(canvas, project, left_width, int(11 * scale)), fill="#d5e2f0", font=("Sans", int(11 * scale)), width=left_width)
-        tag = codex_instance_tag(row.get("codex_instance"), instance_count) if kind == "CODEX" else None
+        account_id = row.get("codex_instance")
+        tag = (codex_instance_tag(account_id, instance_count)
+               if kind == "CODEX" and str(account_id) not in restricted_codex_tags else None)
         if tag:
             canvas.create_text(x + 20 * scale, y + 90 * scale, anchor="nw", text=tag[0], fill=tag[1], font=("Sans", int(11 * scale), "bold"), width=40 * scale)
             model_x, model_width = x + 60 * scale, max(1, left_width - 40 * scale)
