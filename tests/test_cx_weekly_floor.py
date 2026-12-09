@@ -54,16 +54,22 @@ def test_weekly_floor_help(topic):
     print(None)
 
 
-@pytest.mark.parametrize("used, reset_delta, blocked", [(95, 3600, True), (95, -1, False), (94.9, 3600, False)])
-def test_weekly_floor_switching_and_visibility(tmp_path, monkeypatch, capsys, used, reset_delta, blocked):
+@pytest.mark.parametrize("account", [2, 3])
+@pytest.mark.parametrize("used, reset_delta, blocked", [
+    (95, 3600, True), (96, 3600, True), (95, -1, False), (94.9, 3600, False),
+])
+def test_weekly_floor_switching_and_visibility(
+    tmp_path, monkeypatch, capsys, account, used, reset_delta, blocked,
+):
     """Apply the same weekly reset boundary to launches, switchers and AFK quota rows.
 
     Parameters: tmp_path - isolated tracker state; monkeypatch - env and launch patches;
-        capsys - captured command output; used - weekly percentage used;
+        capsys - captured command output; account - protected account to check;
+        used - weekly percentage used;
         reset_delta - seconds until reset; blocked - expected weekly restriction.
     Returns: None.
     """
-    print(f"tmp_path={tmp_path} monkeypatch={monkeypatch} capsys={capsys} used={used} reset_delta={reset_delta} blocked={blocked}")
+    print(f"tmp_path={tmp_path} monkeypatch={monkeypatch} capsys={capsys} account={account} used={used} reset_delta={reset_delta} blocked={blocked}")
     import json
     import time
     from unittest.mock import Mock
@@ -84,16 +90,18 @@ def test_weekly_floor_switching_and_visibility(tmp_path, monkeypatch, capsys, us
     monkeypatch.setattr(tracker, "append_log", Mock())
     accounts.create_instance(open_login=False)
     accounts.create_instance(open_login=False)
+    readings = {1: (97, 3600), 2: (10, 3600), 3: (10, 3600)}
+    readings[account] = (used, reset_delta)
     status = {"clis": {"codex": {"enabled": True, "instances": [
-        {"id": account, "authenticated": True, "available": True, "windows": [{
+        {"id": instance, "authenticated": True, "available": True, "windows": [{
             "label": "week", "used_percent": percent, "resets_at": time.time() + reset,
         }]}
-        for account, percent, reset in [(1, 97, 3600), (2, used, reset_delta), (3, 10, 3600)]
+        for instance, (percent, reset) in readings.items()
     ]}}}
     path = status_file_path()
     path.parent.mkdir()
     path.write_text(json.dumps(status))
-    expected = [1, 3] if blocked else [1, 2, 3]
+    expected = [instance for instance in (1, 2, 3) if not blocked or instance != account]
     capsys.readouterr()
     assert accounts.run_instance_command(["list", "--json"]) == 0
     assert [row["id"] for row in json.loads(capsys.readouterr().out)["instances"]] == expected
@@ -107,11 +115,17 @@ def test_weekly_floor_switching_and_visibility(tmp_path, monkeypatch, capsys, us
         tmux_name="acc-weekly-floor-test", launch_env={accounts.INSTANCE_ENV: "1"},
         runtime_session_id="thread-weekly-floor", root=tmp_path,
     )
-    assert cycle_session_failover(row["id"], root=tmp_path) == (3 if blocked else 2)
-    for command in (["ca", "instance", "retarget", "2", "--session", row["id"], "--no-reload"],
-                    ["cat2"], ["cx2", "hello world"]):
+    assert cycle_session_failover(row["id"], root=tmp_path) == expected[1]
+    for command in (
+        ["ca", "instance", "retarget", str(account), "--session", row["id"], "--no-reload"],
+        [f"cat{account}"],
+        [f"cx{account}", "hello world"],
+    ):
         assert tracker.main(command) == (2 if blocked else 0), command
-    assert get_session(row["id"], root=tmp_path)["launch_env"][accounts.INSTANCE_ENV] == ("1" if blocked else "2")
-    assert accounts.selected_instance_id() == (1 if blocked else 2)
+    selected = 1 if blocked else account
+    assert get_session(row["id"], root=tmp_path)["launch_env"][accounts.INSTANCE_ENV] == str(selected)
+    assert accounts.selected_instance_id() == selected
     assert tracker.launch_agent.call_count == (0 if blocked else 1)
+    assert tracker.main(["cx1", "use the primary account"]) == 0
+    assert tracker.launch_agent.call_count == (1 if blocked else 2)
     print(None)
