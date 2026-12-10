@@ -491,17 +491,29 @@ def codex_limit_lines(status, instance_count, active_instances):
     return result
 
 
-def current_quota_windows(status, provider):
-    """Read usable windows from a provider with a current account reading.
+def quota_provider_status(status, provider):
+    """Read one provider's account status from the poller snapshot.
 
     Parameters: status - taskbar status document; provider - provider key in the published snapshot.
-    Returns: a list of published window objects from a current reading.
+    Returns: the provider's account object or an empty dict.
     """
     print(f"status={status} provider={provider}")
     clis = status.get("clis") if isinstance(status, dict) else None
     account = clis.get(provider) if isinstance(clis, dict) else None
+    result = account if isinstance(account, dict) else {}
+    print(result)
+    return result
+
+
+def current_quota_windows(account):
+    """Read usable windows from a provider with a current account reading.
+
+    Parameters: account - decoded status for one quota provider.
+    Returns: a list of published window objects from a current reading.
+    """
+    print(f"account={account}")
     result = []
-    if isinstance(account, dict) and account.get("available") is True and not account.get("stale") and not account.get("error"):
+    if account.get("enabled") is not False and account.get("available") is True and not account.get("stale") and not account.get("error"):
         windows = account.get("windows")
         if isinstance(windows, list):
             result = [window for window in windows if isinstance(window, dict)]
@@ -517,7 +529,7 @@ def vibe_limit_line(status, now, active=False):
     """
     print(f"status={status} now={now} active={active}")
     result = None
-    for window in current_quota_windows(status, "vibe"):
+    for window in current_quota_windows(quota_provider_status(status, "vibe")):
         label = str(window.get("label") or "month")
         summary, remaining_percent = quota_window_summary(window, label, now)
         if summary is not None:
@@ -535,12 +547,13 @@ def antigravity_limit_line(status, now, active=False):
     """Summarize Antigravity quotas for Gemini and Claude/GPT in one provider row, with rate detail.
 
     Parameters: status - taskbar status document; now - current epoch seconds; active - whether an Antigravity session is currently running.
-    Returns: the Antigravity row when at least one current window can be displayed, otherwise None.
+    Returns: the Antigravity quota or refresh status row, or None when the provider is disabled or unknown.
     """
     print(f"status={status} now={now} active={active}")
     labels = {"5h": "Gemini 5h", "week": "Gemini week"}
+    account = quota_provider_status(status, "antigravity")
     pieces = []
-    for window in current_quota_windows(status, "antigravity"):
+    for window in current_quota_windows(account):
         label = str(window.get("label") or "limit")
         summary, remaining_percent = quota_window_summary(window, labels.get(label, label), now)
         if summary is not None:
@@ -549,6 +562,9 @@ def antigravity_limit_line(status, now, active=False):
             else:
                 rate_detail, color = quota_rate_text(window, now, False, active)
             pieces.append((summary, rate_detail, color))
+    if not pieces and account.get("enabled") is True:
+        message = "Quota unavailable · retrying" if account.get("error") else "Waiting for quota refresh"
+        pieces.append((message, None, "#b6c8d8"))
     result = ("Antigravity", "#8ab4f8", pieces) if pieces else None
     print(result)
     return result

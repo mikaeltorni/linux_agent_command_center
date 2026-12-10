@@ -3388,21 +3388,25 @@ def test_afk_dashboard_shows_vibe_monthly_line_like_codex(monkeypatch):
     print(None)
 
 
-@pytest.mark.parametrize("overrides, visible", [
-    ({}, True),
-    ({"stale": True}, False),
-    ({"available": False}, False),
-    ({"error": "quota request failed"}, False),
-    ({"windows": [None, {"used_percent": "invalid"}]}, False),
-    ({"windows": {"label": "5h"}}, False),
+@pytest.mark.parametrize("overrides, visible, status_message", [
+    ({"enabled": True}, True, None),
+    ({"stale": True}, False, None),
+    ({"available": False}, False, None),
+    ({"error": "quota request failed"}, False, None),
+    ({"windows": [None, {"used_percent": "invalid"}]}, False, None),
+    ({"windows": {"label": "5h"}}, False, None),
+    ({"enabled": False}, False, None),
+    ({"enabled": True, "stale": True}, True, "Waiting for quota refresh"),
+    ({"enabled": True, "available": False, "windows": []}, True, "Waiting for quota refresh"),
+    ({"enabled": True, "error": "Antigravity quota unavailable"}, True, "Quota unavailable · retrying"),
 ])
-def test_afk_dashboard_shows_antigravity_quota_windows(monkeypatch, overrides, visible):
-    """Render current Antigravity quotas and keep its active card independent of quota availability.
+def test_afk_dashboard_shows_antigravity_quota_windows(monkeypatch, overrides, visible, status_message):
+    """Render Antigravity's quotas or startup status while keeping its active card independent.
 
-    Parameters: monkeypatch - isolated fonts and clock; overrides - status fields for this case; visible - whether the quota row should be present.
+    Parameters: monkeypatch - isolated fonts and clock; overrides - status fields for this case; visible - whether the quota row should be present; status_message - expected replacement for unavailable numbers.
     Returns: None.
     """
-    print(f"monkeypatch={monkeypatch} overrides={overrides} visible={visible}")
+    print(f"monkeypatch={monkeypatch} overrides={overrides} visible={visible} status_message={status_message}")
     import importlib.util
     from datetime import datetime
     from types import SimpleNamespace
@@ -3440,6 +3444,10 @@ def test_afk_dashboard_shows_antigravity_quota_windows(monkeypatch, overrides, v
     assert ("Antigravity" in positions) is visible, positions
     if visible:
         assert "AGENT USAGE  /  CODEX OBSERVED RATE" in positions
+    if status_message:
+        assert status_message in positions, positions
+        assert not any("% left" in label for label in positions)
+    elif visible:
         gemini_short = f"Gemini 5h 80% left · 1h0m · reset {hourly_label}"
         gemini_week = f"Gemini week 60% left · 4d0h · reset {weekly_label}"
         claude_short = f"Claude/GPT 5h 0% left · 1h0m · reset {hourly_label}"
