@@ -4001,13 +4001,23 @@ def persist_runtime_session_id_for_entry(
     validator: Callable[[dict[str, Any], str], bool] | None = None,
     root: Path | None = None,
 ) -> dict[str, Any] | None:
-    """Persist a runtime session id when it is new and optionally validated on disk."""
+    """Persist a new native conversation ID after optional on-disk validation.
+
+    Parameters: entry - saved launch; candidate_id - proposed conversation ID;
+        validator - optional on-disk check; root - optional ACC state directory.
+    Returns: the updated session or None if the capture was rejected.
+    """
+    print(f"entry={object.__repr__(entry)} candidate_id={candidate_id} validator={validator} root={root}", file=sys.stderr)
     runtime_id = str(candidate_id or "").strip()
     if not should_accept_runtime_session_id(entry, runtime_id, root=root):
+        print(None, file=sys.stderr)
         return None
     if validator and not validator(entry, runtime_id):
+        print(None, file=sys.stderr)
         return None
-    return update_runtime_session_id(str(entry.get("id") or ""), runtime_id, root=root)
+    result = update_runtime_session_id(str(entry.get("id") or ""), runtime_id, root=root)
+    print(object.__repr__(result) if result is not None else None, file=sys.stderr)
+    return result
 
 
 def spawn_detached_runtime_session_id_capture(
