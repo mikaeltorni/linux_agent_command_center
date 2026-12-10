@@ -74,7 +74,11 @@ registered Codex account's session directory and binds each conversation by
 its runtime session id, account home, and launcher feature key. Once that
 identity is known, `task_started` immediately marks the turn RUNNING and starts
 its timer; it does not wait for `turn_context` or the first response. Delayed
-turn context preserves this same start time. Commentary,
+turn context preserves this same start time. For a fresh wrapped launch, ACC
+can bind the conversation during that first scan when the selected account,
+launch time and opening prompt or native goal identify exactly one launch.
+The elapsed timer and workflow then start from the native event even if the
+background session-ID capture is still pending. Commentary,
 tool output, quiet periods, and queued drafts keep a confirmed turn RUNNING
 with the same timer. Tracker recovery restores the native turn's original
 start without replaying old prompts or announcements; reopening a historical
