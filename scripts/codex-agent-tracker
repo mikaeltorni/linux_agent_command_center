@@ -6459,7 +6459,7 @@ def background_idle_codex_probes():
 
 
 ANTIGRAVITY_QUOTA_PROBES = (
-    ("gemini-4-carbon-low", {"5h": 18_000, "week": 604_800}),
+    ("gemini-4-hydrogen-low", {"5h": 18_000, "week": 604_800}),
     ("claude-sonnet-5-5-low", {"Claude/GPT 5h": 18_000, "Claude/GPT week": 604_800}),
 )
 
@@ -6495,7 +6495,7 @@ def _antigravity_idle_windows(entry, labels, now):
 def _spawn_antigravity_probe(model):
     """Start one native quota-window request in a private, tool-free profile.
 
-    Parameters: model - native Carbon Low or Sonnet Low slug.
+    Parameters: model - native Hydrogen Low or Sonnet Low slug.
     Returns: whether the child process was started.
     """
     print(f"model={model}", file=sys.stderr)

@@ -1083,7 +1083,7 @@ Use `--` if a literal prompt must start with an option-looking word.
   deferred, and attempts are limited to once per account per ten minutes.
   `acc s --automatic` performs one check using the existing status snapshot.
   The background worker also checks Antigravity's two quota pools. It runs
-  Carbon Low (`carbl`) for Gemini quota and Sonnet 5.5 Low (`sonnetl`) for
+  Hydrogen Low (`hydol`) for Gemini quota and Sonnet 5.5 Low (`sonnetl`) for
   Claude/GPT quota when a verified window needs starting. Each activation
   uses the signed-in desktop keyring and a temporary home and workspace.
   The probe agent has an empty instruction body and no tools or skills.
