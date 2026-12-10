@@ -1047,7 +1047,7 @@ Use `--` if a literal prompt must start with an option-looking word.
   or the receiver launch fails, the source remains available.
   `instance` as the first `ca` word is reserved;
   quote a prompt that must start with that word.
-- `acc s` refreshes configured rate-limit harnesses through
+- For an on-demand check, `acc s` refreshes configured rate-limit harnesses through
   `agentic-cli-status --once --no-tmux-refresh`, then checks each registered ChatGPT Codex account
   independently. This reads local data and account metadata without waiting for
   the background console's slash-command captures. It starts a quiet, low-effort probe when either its 5h or weekly
@@ -1080,10 +1080,13 @@ Use `--` if a literal prompt must start with an option-looking word.
   `acc s --automatic` performs one check using the existing status snapshot.
   The background worker also checks Antigravity's two quota pools. It runs
   Carbon Low (`carbl`) for Gemini quota and Sonnet 5.5 Low (`sonnetl`) for
-  Claude/GPT quota when a verified window needs starting. These short headless
-  requests run without opening ACC terminals. Attempts are limited to one per
-  pool per ten minutes and deferred while a tracked Antigravity launch has
-  active or unverified work.
+  Claude/GPT quota when a verified window needs starting. Each activation
+  uses the signed-in desktop keyring and a temporary home and workspace.
+  The probe agent has an empty instruction body and no tools or skills.
+  It sends only a short one-turn request plus Antigravity's built-in context.
+  Regular quota polling reads `agy usage --json` without a model turn.
+  Attempts are limited to one per pool per ten minutes and deferred while
+  a tracked Antigravity launch has active or unverified work.
 
   Each probe uses low reasoning, a short prompt and private Codex home with a
   minimal instruction, no project or global `AGENTS.md`, and no skill catalog.
