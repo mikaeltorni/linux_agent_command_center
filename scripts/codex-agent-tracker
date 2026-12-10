@@ -4522,6 +4522,36 @@ def initialize_session_watch(state: dict) -> None:
     append_log(f"session watch initialized files={len(offsets)}")
 
 
+def bind_native_turn_to_launch(state: dict, path: Path, runtime_id: str) -> bool:
+    """Claim the first Codex rollout for its live launch during the start scan.
+
+    Parameters: state - tracker state with registered launch feature keys;
+        path - native rollout; runtime_id - parsed exact conversation ID.
+    Returns: whether the registry now owns the rollout for the matched launch.
+    """
+    print(f"state={object.__repr__(state)} path={path} runtime_id={runtime_id}", file=sys.stderr)
+    kind = session_kind(path)
+    feature_keys = {agent.get("feature_key") for agent in tracked_agents(state) if agent.get("kind") == kind}
+    matches = []
+    for row in list_sessions():
+        env = row.get("launch_env") or {}
+        home = env.get("CODEX_HOME")
+        command = row.get("launch_command") or []
+        prompt = row.get("copy_prompt")
+        if (row.get("kind") != kind or row.get("runtime_session_id") or not home
+                or not env.get("CODEX_AGENT_FEATURE_KEY") or env["CODEX_AGENT_FEATURE_KEY"] not in feature_keys
+                or not prompt or not command or not command[-1].startswith(prompt)
+                or not path.is_relative_to(Path(home).expanduser() / "sessions")):
+            continue
+        # Reuse the launcher validation, including the account, creation time,
+        # predecessor exclusion and unique opening prompt or native goal.
+        if lookup_runtime_session_id(kind, str(row.get("project_path") or ""), env, entry=row) == runtime_id:
+            matches.append(row)
+    result = len(matches) == 1 and bool(persist_runtime_session_id_for_entry(matches[0], runtime_id))
+    print(result, file=sys.stderr)
+    return result
+
+
 def best_agent_for_session(state: dict, path: Path, cwd: str | None) -> dict:
     """Match native conversations by thread and selected account, never cwd.
 
@@ -5305,6 +5335,10 @@ def process_session_line(state: dict, path: Path, line: str) -> bool:
         context["workflow_continuation"] = native_workflow_continuation(payload) and not new_goal
         context['workflow_mode'] = 'continue' if context['workflow_continuation'] else 'task'
         agent = best_agent_for_session(state, path, context.get("cwd"))
+        native_id = re.search(r"([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})\.jsonl$", path.name)
+        if (not agent.get("token") and native_id and context.get("session_id") == native_id.group(1)
+                and bind_native_turn_to_launch(state, path, native_id.group(1))):
+            agent = best_agent_for_session(state, path, context.get("cwd"))
         started = parse_time(context["task_started_at"])
         if agent.get("token") and started is not None:
             restart_agent_workflow(agent, started.timestamp(),
@@ -5315,10 +5349,7 @@ def process_session_line(state: dict, path: Path, line: str) -> bool:
         # while the first response waits. Registry identity already proves
         # ownership without cwd; start its clock before pane heuristics can
         # mistake the previous turn's footer for the new turn's completion.
-        native_session = context.get("session_id") or re.search(
-            r"([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})\.jsonl$", path.name
-        )
-        if native_session and best_agent_for_session(state, path, context.get("cwd")).get("token"):
+        if (context.get("session_id") or native_id) and agent.get("token"):
             context["pending_task_started"] = False
             announce_prompt_started(state, path, context)
             print(True)
