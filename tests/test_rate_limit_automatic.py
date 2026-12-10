@@ -772,11 +772,11 @@ def test_automatic_s_starts_idle_antigravity_pools_once(monkeypatch, tmp_path):
                         lambda model: calls.append(model), raising=False)
     for _ in range(2):
         assert tracker.main(["s", "--automatic"]) == 0
-    assert calls == ["gemini-4-carbon-low", "claude-sonnet-5-5-low"]
+    assert calls == ["gemini-4-hydrogen-low", "claude-sonnet-5-5-low"]
     print(None)
 
 
-@pytest.mark.parametrize(("active", "expected"), [(True, []), (False, ["gemini-4-carbon-low"])])
+@pytest.mark.parametrize(("active", "expected"), [(True, []), (False, ["gemini-4-hydrogen-low"])])
 def test_antigravity_quota_checks_open_idle_session(monkeypatch, tmp_path, active, expected):
     """Distinguish a working Antigravity terminal from a registered idle terminal.
 
@@ -851,7 +851,7 @@ def test_automatic_antigravity_probe_uses_empty_private_agent(monkeypatch, tmp_p
         frontmatter, body = definition.read_text().split("---", 2)[1:]
         assert "tools: []" in frontmatter and "skills: []" in frontmatter and not body.strip()
         assert argv[argv.index(str(binary)) + 1:] == [
-            "--agent", "quota-probe", "--model", "gemini-4-carbon-low", "--sandbox",
+            "--agent", "quota-probe", "--model", "gemini-4-hydrogen-low", "--sandbox",
             "--disable-slash-commands", "--print-timeout", "45s", "--output-format", "json", "-p", "Say OK.",
         ]
         result = popen(argv, **kwargs)
