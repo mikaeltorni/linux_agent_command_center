@@ -6461,28 +6461,56 @@ def _antigravity_idle_windows(entry, labels, now):
     return windows
 
 
-def _spawn_antigravity_probe(model, directory):
-    """Start a bounded native request without opening an ACC session.
+def _spawn_antigravity_probe(model):
+    """Start one native quota-window request in a private, tool-free profile.
 
-    Parameters: model - native Carbon Low or Sonnet Low slug; directory - empty probe workspace.
+    Parameters: model - native Carbon Low or Sonnet Low slug.
     Returns: whether the child process was started.
     """
-    print(f"model={model} directory={directory}", file=sys.stderr)
+    print(f"model={model}", file=sys.stderr)
     binary = Path.home() / ".local/share/linux_codex_claude_code_setup/antigravity/agy"
     result = False
     if os.access(binary, os.X_OK):
-        env = dict(os.environ, AGY_CLI_DISABLE_AUTO_UPDATE="true")
-        for key in ("ACC_WORKFLOW_FILE", "ACC_ANTIGRAVITY_RUN_ID", "CODEX_AGENT_RUN_ID"):
-            env.pop(key, None)
+        private_home = None
         try:
+            private_home = Path(tempfile.mkdtemp(prefix="acc-antigravity-probe-", dir="/tmp"))
+            agent_dir = private_home / ".gemini/config/agents/quota-probe"
+            agent_dir.mkdir(parents=True)
+            (agent_dir / "agent.md").write_text(
+                "---\nname: quota-probe\ndescription: Quota probe\nmainAgent: true\nsubagent: false\n"
+                "tools: []\nskills: []\n---\n",
+                encoding="utf-8",
+            )
+            # Preserve the desktop keyring connection while excluding user
+            # settings, workspace instructions, and alternate API credentials.
+            runtime_dir = os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}"
+            env = {
+                "HOME": str(private_home),
+                "PATH": os.defpath,
+                "XDG_RUNTIME_DIR": runtime_dir,
+                "DBUS_SESSION_BUS_ADDRESS": os.environ.get("DBUS_SESSION_BUS_ADDRESS") or f"unix:path={runtime_dir}/bus",
+                "XDG_CONFIG_HOME": str(private_home / ".config"),
+                "XDG_DATA_HOME": str(private_home / ".local/share"),
+                "XDG_STATE_HOME": str(private_home / ".local/state"),
+                "XDG_CACHE_HOME": str(private_home / ".cache"),
+                "AGY_CLI_DISABLE_AUTO_UPDATE": "true",
+            }
+            env.update({key: os.environ[key] for key in ("DISPLAY", "WAYLAND_DISPLAY", "LANG", "USER")
+                        if key in os.environ})
             subprocess.Popen(
-                ["timeout", "60", str(binary), "--model", model, "--mode", "plan", "--sandbox",
-                 "--print-timeout", "45s", "-p", "Reply with only OK. Do not use any tools."],
-                cwd=directory, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                ["/bin/sh", "-c", """probe_home=$1; shift
+trap 'rm -rf -- "$probe_home"' EXIT
+timeout --kill-after=5s 60 "$@"
+""", "acc-antigravity-probe", str(private_home),
+                 str(binary), "--agent", "quota-probe", "--model", model, "--sandbox",
+                 "--disable-slash-commands", "--print-timeout", "45s", "--output-format", "json", "-p", "Say OK."],
+                cwd=private_home, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL, start_new_session=True,
             )
             result = True
         except OSError as exc:
+            if private_home is not None:
+                shutil.rmtree(private_home, ignore_errors=True)
             append_log(f"Antigravity quota probe failed to start: {exc}")
     print(result, file=sys.stderr)
     return result
@@ -6529,8 +6557,6 @@ def _automatic_antigravity_probes():
         print(True, file=sys.stderr)
         return True
     STATE_DIR.mkdir(parents=True, exist_ok=True)
-    directory = STATE_DIR / "auto-rate-limit-work"
-    directory.mkdir(mode=0o700, exist_ok=True)
     path = STATE_DIR / "antigravity-rate-limit-attempts.json"
     with path.with_suffix(".lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
@@ -6550,7 +6576,7 @@ def _automatic_antigravity_probes():
             stage = path.with_suffix(".tmp")
             stage.write_text(json.dumps(attempts), encoding="utf-8")
             os.replace(stage, path)
-            _spawn_antigravity_probe(model, directory)
+            _spawn_antigravity_probe(model)
     print(True, file=sys.stderr)
     return True
 
