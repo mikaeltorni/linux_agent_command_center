@@ -769,7 +769,7 @@ def test_automatic_s_starts_idle_antigravity_pools_once(monkeypatch, tmp_path):
     monkeypatch.setattr(tracker, "read_rate_limit_status", lambda: status)
     monkeypatch.setattr(tracker, "live_wrapped_sessions", lambda **kwargs: [], raising=False)
     monkeypatch.setattr(tracker, "_spawn_antigravity_probe",
-                        lambda model, directory: calls.append(model), raising=False)
+                        lambda model: calls.append(model), raising=False)
     for _ in range(2):
         assert tracker.main(["s", "--automatic"]) == 0
     assert calls == ["gemini-4-carbon-low", "claude-sonnet-5-5-low"]
@@ -800,7 +800,69 @@ def test_antigravity_quota_checks_open_idle_session(monkeypatch, tmp_path, activ
         "kind": "antigravity", "feature_key": "test", "active_turn": active,
         "started_at": "2020-01-01T00:00:00+00:00",
     }}})
-    monkeypatch.setattr(tracker, "_spawn_antigravity_probe", lambda model, directory: calls.append(model))
+    monkeypatch.setattr(tracker, "_spawn_antigravity_probe", lambda model: calls.append(model))
     assert tracker.main(["s", "--automatic"]) == 0
     assert calls == expected
+    print(None)
+
+
+def test_automatic_antigravity_probe_uses_empty_private_agent(monkeypatch, tmp_path):
+    """Run the automatic entrypoint with local instructions and process overrides present.
+
+    Parameters: monkeypatch - isolated environment; tmp_path - simulated user home and executable.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch} tmp_path={tmp_path}")
+    tracker, _, _ = prepare_tracker(monkeypatch, tmp_path)
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "custom-settings"))
+    monkeypatch.setenv("ACC_WORKFLOW_FILE", str(tmp_path / "workflow.md"))
+    monkeypatch.setenv("GEMINI_API_KEY", "fake-alternate-login")
+    (tmp_path / "AGENTS.md").write_text("Private interactive instructions.")
+    binary = tmp_path / ".local/share/linux_codex_claude_code_setup/antigravity/agy"
+    binary.parent.mkdir(parents=True)
+    binary.write_text('#!/bin/sh\n[ "$PWD" = "$HOME" ] && [ -z "$GEMINI_API_KEY" ]\n')
+    binary.chmod(0o700)
+    now = tracker.time.time()
+    status = {"clis": {"antigravity": {
+        "available": True, "enabled": True, "source": "antigravity_usage", "observed_at": now,
+        "windows": [{"label": "5h", "used_percent": 0, "resets_at": now - 1}],
+    }}}
+    monkeypatch.setattr(tracker, "read_rate_limit_status", lambda: status)
+    monkeypatch.setattr(tracker, "live_wrapped_sessions", lambda: [])
+    commands = []
+    popen = tracker.subprocess.Popen
+
+    def observe(argv, **kwargs):
+        """Check the probe profile and let its real cleanup wrapper run.
+
+        Parameters: argv - child arguments; kwargs - child environment and process options.
+        Returns: the process used by the probe.
+        """
+        print(f"argv={argv} kwargs={kwargs}")
+        env = kwargs["env"]
+        home = Path(env["HOME"])
+        assert home != tmp_path and kwargs["cwd"] == home
+        assert not (home / "AGENTS.md").exists()
+        for name in ("XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME", "XDG_STATE_HOME"):
+            assert Path(env[name]).is_relative_to(home)
+        assert not {"ACC_WORKFLOW_FILE", "GEMINI_API_KEY", "CODEX_AGENT_RUN_ID"} & env.keys()
+        definition = home / ".gemini/config/agents/quota-probe/agent.md"
+        frontmatter, body = definition.read_text().split("---", 2)[1:]
+        assert "tools: []" in frontmatter and "skills: []" in frontmatter and not body.strip()
+        assert argv[argv.index(str(binary)) + 1:] == [
+            "--agent", "quota-probe", "--model", "gemini-4-carbon-low", "--sandbox",
+            "--disable-slash-commands", "--print-timeout", "45s", "--output-format", "json", "-p", "Say OK.",
+        ]
+        result = popen(argv, **kwargs)
+        commands.append((home, result))
+        print(result)
+        return result
+
+    monkeypatch.setattr(tracker.subprocess, "Popen", observe)
+    assert tracker.main(["s", "--automatic"]) == 0
+    assert len(commands) == 1
+    home, child = commands[0]
+    assert child.wait(timeout=10) == 0
+    assert not home.exists()
     print(None)
