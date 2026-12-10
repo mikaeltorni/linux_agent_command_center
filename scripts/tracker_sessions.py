@@ -1981,17 +1981,19 @@ def update_runtime_session_id(
     root: Path | None = None,
     *,
     require_unclaimed: bool = False,
+    preserve_existing: bool = False,
 ) -> dict[str, Any] | None:
     """Persist the upstream agent runtime session ID for one registry row.
 
     Parameters: acc_session_id - registry row ID; runtime_session_id - native
         conversation ID; root - optional ACC state root; require_unclaimed -
-        reject IDs already owned by another same-kind bookmark in this project.
+        reject IDs already owned by another same-kind bookmark in this project;
+        preserve_existing - reject a different ID if already bound.
     Returns: the updated registry row, or None when the update is rejected. An Antigravity
         bookmark keeps its first bound conversation.
     """
     print(f"acc_session_id={acc_session_id} runtime_session_id={runtime_session_id} root={root} "
-          f"require_unclaimed={require_unclaimed}", file=sys.stderr)
+          f"require_unclaimed={require_unclaimed} preserve_existing={preserve_existing}", file=sys.stderr)
     runtime_id = str(runtime_session_id or "").strip()
     if not runtime_id:
         print(None, file=sys.stderr)
@@ -2004,7 +2006,7 @@ def update_runtime_session_id(
         if entry.get("kind") == "opencode" and entry.get("opencode_hook_session_id") not in (None, runtime_id):
             print(None, file=sys.stderr)
             return None
-        if entry.get("kind") == "antigravity" and entry.get("runtime_session_id") not in (None, "", runtime_id):
+        if (preserve_existing or entry.get("kind") == "antigravity") and entry.get("runtime_session_id") not in (None, "", runtime_id):
             print(None, file=sys.stderr)
             return None
         # Read the current claims while the same lock holds off other writers.
@@ -4001,13 +4003,25 @@ def persist_runtime_session_id_for_entry(
     validator: Callable[[dict[str, Any], str], bool] | None = None,
     root: Path | None = None,
 ) -> dict[str, Any] | None:
-    """Persist a runtime session id when it is new and optionally validated on disk."""
+    """Claim a native conversation ID without replacing a concurrent binding.
+
+    Parameters: entry - saved launch; candidate_id - proposed conversation ID;
+        validator - optional on-disk check; root - optional ACC state directory.
+    Returns: the updated session or None if the capture was rejected.
+    """
+    print(f"entry={object.__repr__(entry)} candidate_id={candidate_id} validator={validator} root={root}", file=sys.stderr)
     runtime_id = str(candidate_id or "").strip()
     if not should_accept_runtime_session_id(entry, runtime_id, root=root):
+        print(None, file=sys.stderr)
         return None
     if validator and not validator(entry, runtime_id):
+        print(None, file=sys.stderr)
         return None
-    return update_runtime_session_id(str(entry.get("id") or ""), runtime_id, root=root)
+    result = update_runtime_session_id(
+        str(entry.get("id") or ""), runtime_id, root=root, require_unclaimed=True, preserve_existing=True,
+    )
+    print(object.__repr__(result) if result is not None else None, file=sys.stderr)
+    return result
 
 
 def spawn_detached_runtime_session_id_capture(
