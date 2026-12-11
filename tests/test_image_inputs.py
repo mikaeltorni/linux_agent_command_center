@@ -324,23 +324,30 @@ def test_opencode_builder_adds_tool_readable_image_context(tmp_path):
 
 
 @pytest.mark.parametrize(("launcher", "clipboard"), [("aa", True), ("ag", False)])
-def test_antigravity_launcher_passes_image_inputs(monkeypatch, tmp_path, launcher, clipboard):
+@pytest.mark.parametrize(("goal_flags", "expected"), [
+    ([], "/goal Inspect this image"), (["-ng"], "Inspect this image"),
+])
+def test_antigravity_launcher_passes_image_inputs(monkeypatch, tmp_path, launcher, clipboard, goal_flags, expected):
     """Send an image from ACC's clipboard or file option to the launcher.
 
+    Prompt launches auto-prefix ``/goal`` unless ``-ng`` suppresses it.
+
     Parameters: monkeypatch - runtime stub fixture; tmp_path - isolated files;
-        launcher - ACC shortcut; clipboard - whether to use clipboard capture.
+        launcher - ACC shortcut; clipboard - whether to use clipboard capture;
+        goal_flags - extra goal toggle flags; expected - expected launched prompt.
     Returns: None.
     """
-    print(f"monkeypatch={monkeypatch} tmp_path={tmp_path} launcher={launcher} clipboard={clipboard}")
+    print(f"monkeypatch={monkeypatch} tmp_path={tmp_path} launcher={launcher} clipboard={clipboard} goal_flags={goal_flags} expected={expected}")
     tracker = load_tracker()
     image = tmp_path / "test image.png"
     image.touch()
     calls = []
+    monkeypatch.setattr(tracker, "goal_default_enabled", lambda: True)
     monkeypatch.setattr(tracker, "capture_clipboard_image", lambda: str(image))
     monkeypatch.setattr(tracker, "set_launch_prompt_title", lambda *args: None)
     monkeypatch.setattr(tracker, "launch_agent", lambda kind, prompt, **options: calls.append((kind, prompt, options)) or 0)
     option = ["-i"] if clipboard else ["--image", str(image)]
-    assert tracker.main([launcher, *option, "Inspect this image"]) == 0
+    assert tracker.main([launcher, *option, *goal_flags, "Inspect this image"]) == 0
     kind, prompt, options = calls[0]
-    assert (kind, prompt, options["image_paths"]) == ("antigravity", "Inspect this image", [str(image)])
+    assert (kind, prompt, options["image_paths"]) == ("antigravity", expected, [str(image)])
     print(None)

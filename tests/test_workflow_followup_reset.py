@@ -510,11 +510,13 @@ def test_concurrent_prompt_checkpoints_keep_the_latest_submission(session):
         results = list(pool.map(lambda timestamp: record_workflow_request(plan, timestamp), submissions))
     assert any(results)
     assert read_workflow_request_time(plan) == int((clock["epoch"] + 9) * 1_000_000_000)
-    assert agent_workflow_payload(row)["label"] == "Investigate · Awaiting plan"
+    # The saved plan stays visible even when the newest checkpoint is newer than it.
+    assert agent_workflow_payload(row)["label"] == "Complete"
+    assert agent_workflow_payload(row)["available"] is True
     assert plan.read_text() == original
     assert record_workflow_request(plan, clock["epoch"] + 1) is False
     assert read_workflow_request_time(plan) == int((clock["epoch"] + 9) * 1_000_000_000)
-    assert agent_workflow_payload(row)["available"] is False
+    assert agent_workflow_payload(row)["available"] is True
     write_plan(plan, "in_progress", clock["epoch"] + 10)
     assert agent_workflow_payload(row)["available"] is True
     print(None)
@@ -553,4 +555,44 @@ def test_prompt_updates_existing_taskbar_payload_before_any_poll(session, monkey
     visible = json.loads((destination / model.PAYLOAD_FILENAME).read_text())["providers"][0]["agents"][0]
     assert visible["phase"] == "RUNNING"
     assert visible["workflow"]["label"] == "3.2 Write code · 1 out of 3"
+    print(None)
+
+
+def test_promptless_hook_turn_retains_saved_plan(session):
+    """An automatic promptless turn keeps the saved plan instead of awaiting.
+
+    Regression: Antigravity-style lifecycle hooks carry no prompt text, and
+    wiping the plan at every such turn left the console stuck on
+    ``Investigate · Awaiting plan`` while work continued.
+
+    Parameters: session - isolated registered lifecycle and private plan.
+    Returns: None.
+    """
+    print(f"session={session}")
+    tracker, state, row, plan, second, clock = session
+    write_plan(plan, "in_progress", clock["epoch"] - 10)
+    state["agents"]["owned"]["active_turn"] = False
+    state["agents"]["owned"]["active_turn_id"] = ""
+    assert submit_prompt(tracker, "old", "Initial task") == 0
+    assert plan.read_text() == ""
+    clock["epoch"] += 2
+    write_plan(plan, "in_progress", clock["epoch"] - 1)
+    assert agent_workflow_payload(row)["available"] is True
+    original = plan.read_text()
+    archives_before = list(plan.parent.glob("first.*.previous.md"))
+    state["agents"]["owned"]["active_turn"] = True
+    state["agents"]["owned"]["active_turn_id"] = "old"
+    clock["epoch"] += 2
+    args = tracker.parse_args(["turn-start", "--token", "owned", "--turn-id", "auto-1"])
+    assert args.func(args) == 0
+    assert plan.read_text() == original
+    assert list(plan.parent.glob("first.*.previous.md")) == archives_before
+    payload = agent_workflow_payload(row)
+    assert payload["available"] is True
+    assert "3.2 Write code" in payload["label"]
+    # A real user prompt still starts a fresh plan.
+    clock["epoch"] += 2
+    assert submit_prompt(tracker, "new", "Start the next task") == 0
+    assert plan.read_text() == ""
+    assert agent_workflow_payload(row)["label"] == "Investigate · Awaiting plan"
     print(None)

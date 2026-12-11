@@ -115,7 +115,8 @@ from rate_limit_timer import (
 )
 from agent_workflow_status import (restart_registered_workflow, finish_registered_workflow,
     native_workflow_continuation, workflow_prompt_mode, parse_native_workflow_prompt,
-    parse_native_goal_creation, update_workflow_recovery, workflow_request_source)
+    parse_native_goal_creation, update_workflow_recovery, workflow_request_source,
+    read_workflow_request)
 from acc_activity_stats import background_activity_publisher
 from acc_github_activity import background_github_activity_monitor
 from agent_status_publisher import (
@@ -5202,7 +5203,7 @@ def refresh_agent_window_title(state: dict, path: Path, context: dict) -> None:
 
 def restart_agent_workflow(agent: dict, submitted_at: float, prompt: str = "", deduplicate: bool = False,
                            continuation: bool = False, turn_id: str = '', new_plan: bool = False,
-                           steering: bool = False, mode: str = '') -> bool:
+                           steering: bool = False, mode: str = '', retain_plan: bool = False) -> bool:
     """Invalidate stale progress for the registered session owning a prompt.
 
     Parameters: agent - tracked launcher identity; submitted_at - actual submission epoch;
@@ -5210,10 +5211,11 @@ def restart_agent_workflow(agent: dict, submitted_at: float, prompt: str = "", d
         continuation - preserve plan freshness for an automatic goal turn; turn_id - native identity;
         new_plan - whether a new user turn owns a fresh Markdown file;
         steering - whether the accepted text applies to active work;
-        mode - an already classified native prompt mode.
+        mode - an already classified native prompt mode;
+        retain_plan - keep the saved plan for a promptless lifecycle turn.
     Returns: True when this session's prompt checkpoint advanced, otherwise False.
     """
-    print(f"agent={agent} submitted_at={submitted_at} prompt={prompt} deduplicate={deduplicate} continuation={continuation} turn_id={turn_id} new_plan={new_plan} steering={steering} mode={mode}")
+    print(f"agent={agent} submitted_at={submitted_at} prompt={prompt} deduplicate={deduplicate} continuation={continuation} turn_id={turn_id} new_plan={new_plan} steering={steering} mode={mode} retain_plan={retain_plan}")
     signature = hashlib.sha256(prompt.encode()).hexdigest()
     if deduplicate and agent.get("workflow_prompt_signature") == signature:
         print(False)
@@ -5228,7 +5230,8 @@ def restart_agent_workflow(agent: dict, submitted_at: float, prompt: str = "", d
             continue
         activity = mode or (workflow_prompt_mode(prompt) if prompt else '')
         result = restart_registered_workflow(row, submitted_at, STATE_DIR, continuation, activity,
-                                             turn_id, new_plan=new_plan, steering=steering, prompt=prompt)
+                                             turn_id, new_plan=new_plan, steering=steering, prompt=prompt,
+                                             retain_plan=retain_plan)
         if result and prompt:
             agent["workflow_prompt_signature"] = signature
         print(result)
@@ -8614,21 +8617,27 @@ def antigravity_selection(model, effort):
 def cmd_launch_antigravity(args) -> int:
     """Open Antigravity's interactive terminal through ACC.
 
-    Parameters: args - parsed prompt, image paths, and optional native model and effort selectors.
+    Prompt launches run as goals: with auto-``/goal`` on by default the prompt
+    is prefixed with ``/goal`` (like ``ca``/``ga``), unless it already starts
+    with ``/goal`` or ``-ng`` suppresses it for this run.
+
+    Parameters: args - parsed prompt, image paths, goal toggle, and optional native model and effort selectors.
     Returns: native launcher status.
     """
     print(f"args={args}", file=sys.stderr)
-    prompt = " ".join(args.prompt).strip()
+    raw_prompt = " ".join(args.prompt).strip()
+    prompt = prefix_goal(raw_prompt) if raw_prompt and should_prefix_goal(args) else raw_prompt
     try:
         model, effort = antigravity_selection(args.model, args.reasoning_effort)
     except ValueError as error:
         print(f"aa: {error}", file=sys.stderr)
         print(2, file=sys.stderr)
         return 2
-    if prompt:
-        set_launch_prompt_title("antigravity", prompt, resolve_project_root())
+    if raw_prompt:
+        set_launch_prompt_title("antigravity", raw_prompt, resolve_project_root())
     result = launch_agent("antigravity", prompt, model=model,
-                          reasoning_effort=effort, interactive=True, image_paths=args.images)
+                          reasoning_effort=effort, interactive=True, image_paths=args.images,
+                          no_skills=getattr(args, "no_skills", False))
     print(result, file=sys.stderr)
     return result
 
@@ -9980,6 +9989,9 @@ def cmd_queue_worker(_args) -> int:
 def reset_prompt_workflow(agent: dict, turn_id: str, prompt: str, submitted_at: str) -> bool:
     """Publish an accepted prompt without requiring the lifecycle write lock.
 
+    Promptless hook turns (automatic continuations) retain the saved plan
+    instead of reserving a fresh one, so the display keeps measured progress.
+
     Parameters: agent - snapshot or locked agent record; turn_id - native turn id;
         prompt - submitted text; submitted_at - hook receipt timestamp.
     Returns: True when this accepted prompt advances its UI checkpoint.
@@ -9992,8 +10004,20 @@ def reset_prompt_workflow(agent: dict, turn_id: str, prompt: str, submitted_at: 
         print(False)
         return False
     boot_continuation = agent.get("kind") != "codex" and prompt == BOOT_CONTINUATION_PROMPT
+    # A promptless lifecycle hook (e.g. Antigravity's PreInvocation) is an
+    # automatic turn, not a new user request: once a plan exists, keep it so
+    # the console never drops back to "Investigate · Awaiting plan" mid-work.
+    retain_plan = False
+    if not prompt and not duplicate and not boot_continuation:
+        for row in list_sessions():
+            env = row.get("launch_env") or {}
+            if isinstance(env, dict) and env.get("CODEX_AGENT_FEATURE_KEY") == agent.get("feature_key"):
+                source = workflow_request_source(row)
+                retain_plan = source is not None and bool(read_workflow_request(source))
+                break
     result = restart_agent_workflow(agent, timestamp.timestamp(), prompt, deduplicate=duplicate, turn_id=turn_id,
-                                    new_plan=not duplicate and not boot_continuation, steering=duplicate)
+                                    new_plan=not duplicate and not boot_continuation, steering=duplicate,
+                                    retain_plan=retain_plan)
     print(result)
     return result
 
@@ -11586,6 +11610,7 @@ def _build_parser():
             parser_aa.add_argument(f"-{effort.suffix}", f"--{effort.name}",
                                    dest="reasoning_effort", action="store_const", const=effort.name)
     _add_image_flags(parser_aa)
+    _add_goal_flags(parser_aa)
     parser_aa.add_argument("prompt", nargs=argparse.REMAINDER)
     parser_aa.set_defaults(func=cmd_launch_antigravity)
 

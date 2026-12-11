@@ -256,3 +256,44 @@ def test_plan_without_started_microsteps_stays_in_plan(tmp_path):
     assert progress.stage == 'Plan'
     assert progress.label == '2 Plan'
     print(None)
+
+
+def test_saved_plan_wins_over_newer_request_checkpoint(tmp_path):
+    """A plan with saved tasks is shown even when the request checkpoint is newer.
+
+    Regression: the awaiting label must not hide a saved plan just because the
+    request file is newer than the plan's mtime (mid-work turn boundaries).
+
+    Parameters: tmp_path - isolated workflow project.
+    Returns: None.
+    """
+    import os
+    import time
+    from agent_workflow_status import record_workflow_request
+    print(f'tmp_path={tmp_path}')
+    p = plan(tmp_path)
+    submitted = time.time() + 60
+    assert record_workflow_request(p, submitted)
+    os.utime(p, (submitted - 10, submitted - 10))
+    progress = read_workflow_progress(p)
+    assert progress.tasks
+    assert progress.stage == 'Write code'
+    assert progress.label == 'Write code 2 out of 4'
+    print(None)
+
+
+def test_empty_plan_with_request_checkpoint_still_awaits(tmp_path):
+    """Without saved tasks the display still waits for the agent's plan.
+
+    Parameters: tmp_path - isolated workflow project.
+    Returns: None.
+    """
+    import time
+    from agent_workflow_status import record_workflow_request
+    print(f'tmp_path={tmp_path}')
+    p = plan(tmp_path, '')
+    assert record_workflow_request(p, time.time() + 60)
+    progress = read_workflow_progress(p)
+    assert progress.awaiting_update is True
+    assert progress.label == 'Investigate · Awaiting plan'
+    print(None)

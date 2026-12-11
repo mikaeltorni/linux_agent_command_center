@@ -598,9 +598,12 @@ def _render_command(name: str, role: str, subparser: argparse.ArgumentParser) ->
         action for action in subparser._actions if not action.option_strings
     ]
     if positional:
-        lines.extend(
-            _wrap("prompt:", ["PROMPT... (multi-word; joined and forwarded verbatim)"])
+        note = (
+            "joined; /goal-prefixed by default (-ng opts out)"
+            if subparser.get_default("goal") is not None
+            else "joined and forwarded verbatim"
         )
+        lines.extend(_wrap("prompt:", [f"PROMPT... (multi-word; {note})"]))
 
     options, efforts = _flag_rows(subparser)
     lines.extend(_render_rows("options:", options))

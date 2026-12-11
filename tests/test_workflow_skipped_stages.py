@@ -215,7 +215,8 @@ def test_restart_recovers_end_when_start_is_outside_rollout_tail(session, tmp_pa
     observer.refresh(state, [row])
     observer.poll()
     assert model.agent_workflow_payload(row)['label'] == 'Complete'
-    assert 'Skipped (not reported)' in model.agent_workflow_payload(row)['skipped_text']
+    # The saved plan was already complete, so nothing is reported as skipped.
+    assert 'skipped_text' not in model.agent_workflow_payload(row)
     print(None)
 
 
