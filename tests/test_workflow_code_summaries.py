@@ -345,12 +345,16 @@ def test_frame_refresh_isolates_missing_invalid_and_second_plan(tmp_path, monkey
     other = cycle_plan(tmp_path, name='other')
     host.set_workflow_project(str(other))
     assert generate.call_count == 4
-    # Follow-up request hides old descriptions immediately.
+    # A follow-up request keeps the saved plan visible (no stuck awaiting label)
+    # and still refuses new LLM generations for the superseded plan.
     from agent_workflow_status import record_workflow_request
     import time
     assert record_workflow_request(other, time.time() + 10)
     host._refresh_workflow()
-    assert host.workflow.update_spec.call_args.args[0].text() == 'Investigate · Awaiting plan'
+    refreshed = host.workflow.update_spec.call_args.args[0].text()
+    assert refreshed != 'Investigate · Awaiting plan'
+    assert refreshed.splitlines()[0].startswith('3.2 Write code')
+    assert 'Parser support' not in refreshed
     assert generate.call_count == 4
     print(None)
 

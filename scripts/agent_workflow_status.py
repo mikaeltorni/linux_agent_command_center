@@ -168,7 +168,8 @@ class WorkflowProgress:
         Returns: active, pending, completed or interrupted phase label.
         """
         print(f'self={object.__repr__(self)}')
-        result = self.ended or (INVESTIGATE_PHASE if self.awaiting_update else workflow_stage(self.tasks))
+        result = self.ended or (INVESTIGATE_PHASE if self.awaiting_update and not self.tasks
+                                else workflow_stage(self.tasks))
         print(result)
         return result
 
@@ -228,7 +229,7 @@ class WorkflowProgress:
         if self.ended:
             print(self.ended)
             return self.ended
-        if self.awaiting_update:
+        if self.awaiting_update and not self.tasks:
             result = AWAITING_WORKFLOW_LABEL
             print(result)
             return result
@@ -433,7 +434,8 @@ def append_workflow_followup(plan: Path, prompt: str, requested_at_ns: int, last
 
 def record_workflow_request(source: str | Path, submitted_at: float, continuation: bool = False,
                             mode: str = '', turn_id: str = '', recovered_plan_ns: int | None = None, *,
-                            new_plan: bool = False, steering: bool = False, prompt: str = '') -> bool:
+                            new_plan: bool = False, steering: bool = False, prompt: str = '',
+                            retain_plan: bool = False) -> bool:
     """Record turn time and reserve a new plan for a new user turn.
 
     Parameters: source - private workflow path; submitted_at - actual submission epoch;
@@ -442,10 +444,11 @@ def record_workflow_request(source: str | Path, submitted_at: float, continuatio
         recovered_plan_ns - historical task boundary for a legacy checkpoint recovered from its rollout;
         new_plan - whether a live user-turn start owns a new Markdown file;
         steering - whether a user prompt applies to a turn already in progress;
-        prompt - real user input to record in an existing plan during steering.
+        prompt - real user input to record in an existing plan during steering;
+        retain_plan - launcher flag for a promptless lifecycle turn that must keep the saved plan.
     Returns: True when a newer checkpoint was written, otherwise False.
     """
-    print(f'source={source} submitted_at={submitted_at} continuation={continuation} mode={mode} turn_id={turn_id} recovered_plan_ns={recovered_plan_ns} new_plan={new_plan} steering={steering} prompt={prompt}')
+    print(f'source={source} submitted_at={submitted_at} continuation={continuation} mode={mode} turn_id={turn_id} recovered_plan_ns={recovered_plan_ns} new_plan={new_plan} steering={steering} prompt={prompt} retain_plan={retain_plan}')
     plan = _plan_path(source)
     requested_at_ns = int(submitted_at * 1_000_000_000)
     if not plan.is_absolute():
@@ -483,10 +486,15 @@ def record_workflow_request(source: str | Path, submitted_at: float, continuatio
             if migration:
                 retained = recovered_plan_ns
             plan_requested = retained if current_mode in {'continue', 'question'} else requested_at_ns
-            if new_plan and not same_turn:
+            # A promptless lifecycle hook flagged by the launcher (automatic
+            # turn, not a new user request) continues the retained plan instead
+            # of archiving it, so a working session never drops back to
+            # "awaiting plan".
+            promptless_continuation = retain_plan and not prompt and bool(previous)
+            if new_plan and not same_turn and not promptless_continuation:
                 open_workflow_plan(plan, requested_at_ns, previous.get('steering_receipt_ns', 0))
                 plan_requested = requested_at_ns
-            elif steering or same_turn:
+            elif steering or same_turn or promptless_continuation:
                 plan_requested = recovered_plan_ns if migration else previous.get('plan_requested_at_ns', 0)
             receipt = 0
             if steering:
@@ -814,7 +822,7 @@ def workflow_request_source(row: dict) -> Path | None:
 def restart_registered_workflow(row: dict, submitted_at: float, state_dir: Path,
                                 continuation: bool = False, mode: str = '', turn_id: str = '',
                                 recovered_plan_ns: int | None = None, *, new_plan: bool = False,
-                                steering: bool = False, prompt: str = '') -> bool:
+                                steering: bool = False, prompt: str = '', retain_plan: bool = False) -> bool:
     """Advance a UI checkpoint and directly refresh the owning taskbar row.
 
     Parameters: row - registered session; submitted_at - actual start epoch;
@@ -823,14 +831,15 @@ def restart_registered_workflow(row: dict, submitted_at: float, state_dir: Path,
         recovered_plan_ns - actual historical task boundary for legacy recovery;
         new_plan - whether the accepted user turn owns a fresh plan file;
         steering - whether a user prompt applies to a turn already in progress;
-        prompt - accepted user text to record for active work.
+        prompt - accepted user text to record for active work;
+        retain_plan - launcher flag for a promptless lifecycle turn that must keep the saved plan.
     Returns: whether the session's checkpoint advanced.
     """
-    print(f'row={object.__repr__(row)} submitted_at={submitted_at} state_dir={state_dir} continuation={continuation} mode={mode} turn_id={turn_id} recovered_plan_ns={recovered_plan_ns} new_plan={new_plan} steering={steering} prompt={prompt}')
+    print(f'row={object.__repr__(row)} submitted_at={submitted_at} state_dir={state_dir} continuation={continuation} mode={mode} turn_id={turn_id} recovered_plan_ns={recovered_plan_ns} new_plan={new_plan} steering={steering} prompt={prompt} retain_plan={retain_plan}')
     source = workflow_request_source(row)
     result = source is not None and record_workflow_request(
         source, submitted_at, continuation, mode, turn_id, recovered_plan_ns,
-        new_plan=new_plan, steering=steering, prompt=prompt)
+        new_plan=new_plan, steering=steering, prompt=prompt, retain_plan=retain_plan)
     if result:
         try:
             from acc_model_status_bar import publish_workflow_request
@@ -1339,16 +1348,20 @@ def _completed_workflow_progress(progress: WorkflowProgress, requested: int, com
 def _read_current_workflow_plan(plan: Path, requested_at_ns: int) -> WorkflowProgress:
     """Read the current objective's plan independently of backend turn boundaries.
 
+    A saved plan with parseable task rows is always shown as measured progress,
+    even when the request checkpoint is newer than the last save: hiding it
+    behind the awaiting label is what made a working session look stuck on
+    ``Investigate``. The awaiting flag is only reported without tasks (empty,
+    missing, oversized or unparseable plan); with tasks it still marks the plan
+    as superseded for non-display consumers such as code summaries.
+
     Parameters: plan - absolute plan path; requested_at_ns - latest user-request plan checkpoint.
     Returns: parsed objective plan or explicit awaiting-plan progress.
     """
     print(f'plan={plan} requested_at_ns={requested_at_ns}')
     try:
         metadata = plan.stat()
-        if requested_at_ns and metadata.st_mtime_ns <= requested_at_ns:
-            result = WorkflowProgress(awaiting_update=True)
-            print(result)
-            return result
+        stale = bool(requested_at_ns and metadata.st_mtime_ns <= requested_at_ns)
         if metadata.st_size > PLAN_SIZE_LIMIT:
             result = WorkflowProgress(awaiting_update=bool(requested_at_ns))
             print(result)
@@ -1359,7 +1372,10 @@ def _read_current_workflow_plan(plan: Path, requested_at_ns: int) -> WorkflowPro
         print(result)
         return result
     result = _parse_workflow_content(content)
-    if requested_at_ns and not result.tasks:
+    if result.tasks:
+        if stale:
+            result = replace(result, awaiting_update=True)
+    elif requested_at_ns:
         result = WorkflowProgress(awaiting_update=True)
     print(result)
     return result
