@@ -2447,6 +2447,56 @@ def test_goal_default_on_prefixes_without_flag(monkeypatch):
     assert tracker.should_prefix_goal(args, False) is True
 
 
+@pytest.mark.parametrize(("goal_flags", "expected_prompt"), (
+    ([], "/goal fix the bug"), (["-ng"], "fix the bug"), (["-g"], "/goal fix the bug"),
+))
+def test_antigravity_launches_default_to_goal(monkeypatch, goal_flags, expected_prompt):
+    """aa/ag always run the prompt as a goal unless -ng opts out for one run.
+
+    Parameters: monkeypatch - stub fixture; goal_flags - extra goal toggles;
+        expected_prompt - prompt the native launcher must receive.
+    Returns: None.
+    """
+    tracker = load_tracker_module()
+    launched = {}
+    monkeypatch.setattr(tracker, "goal_default_enabled", lambda: True)
+    monkeypatch.setattr(tracker, "resolve_project_root", lambda: "/repo")
+    monkeypatch.setattr(tracker, "set_launch_prompt_title", lambda *args: None)
+    monkeypatch.setattr(
+        tracker, "launch_agent",
+        lambda kind, prompt, **kwargs: launched.update(
+            {"kind": kind, "prompt": prompt, "kwargs": kwargs}) or 0,
+    )
+    for command in ("aa", "ag"):
+        args = tracker.parse_args([command, *goal_flags, "fix", "the", "bug"])
+        assert tracker.cmd_launch_antigravity(args) == 0
+        assert launched["kind"] == "antigravity"
+        assert launched["prompt"] == expected_prompt
+    print(None)
+
+
+def test_antigravity_goal_never_double_prefixed_and_bare_stays_empty(monkeypatch):
+    """An explicit /goal prompt is kept as-is and a bare aa sends no prompt.
+
+    Parameters: monkeypatch - stub fixture.
+    Returns: None.
+    """
+    tracker = load_tracker_module()
+    launched = {}
+    monkeypatch.setattr(tracker, "goal_default_enabled", lambda: True)
+    monkeypatch.setattr(tracker, "resolve_project_root", lambda: "/repo")
+    monkeypatch.setattr(tracker, "set_launch_prompt_title", lambda *args: None)
+    monkeypatch.setattr(
+        tracker, "launch_agent",
+        lambda kind, prompt, **kwargs: launched.update({"prompt": prompt}) or 0,
+    )
+    assert tracker.cmd_launch_antigravity(tracker.parse_args(["aa", "/goal already a goal"])) == 0
+    assert launched["prompt"] == "/goal already a goal"
+    assert tracker.cmd_launch_antigravity(tracker.parse_args(["aa"])) == 0
+    assert launched["prompt"] == ""
+    print(None)
+
+
 def test_no_goal_flag_suppresses_default(monkeypatch):
     """The -ng flag turns auto-/goal off for a single invocation."""
     tracker = load_tracker_module()

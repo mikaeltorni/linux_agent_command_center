@@ -101,7 +101,7 @@ def test_wrapped_harness_starts_during_title_lookup(tmp_path, harness, executabl
         "AGENT_COMMAND_CENTER_USE_EXTERNAL_KITTY_DESCRIPTION": "1",
         "PROGRAMMING_PROMPTS_DIR": str(tmp_path / "skills"),
     }
-    goal_flags = () if harness in {"cla", "aa", "ag"} else ("-ng",)
+    goal_flags = () if harness == "cla" else ("-ng",)
     argv = [str(ENTRYPOINT), harness, *flags, *goal_flags, PROMPT]
     try:
         # Keep a server alive with the isolated environment and empty tmux config.

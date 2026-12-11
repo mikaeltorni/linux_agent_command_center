@@ -8614,21 +8614,27 @@ def antigravity_selection(model, effort):
 def cmd_launch_antigravity(args) -> int:
     """Open Antigravity's interactive terminal through ACC.
 
-    Parameters: args - parsed prompt, image paths, and optional native model and effort selectors.
+    Prompt launches run as goals: with auto-``/goal`` on by default the prompt
+    is prefixed with ``/goal`` (like ``ca``/``ga``), unless it already starts
+    with ``/goal`` or ``-ng`` suppresses it for this run.
+
+    Parameters: args - parsed prompt, image paths, goal toggle, and optional native model and effort selectors.
     Returns: native launcher status.
     """
     print(f"args={args}", file=sys.stderr)
-    prompt = " ".join(args.prompt).strip()
+    raw_prompt = " ".join(args.prompt).strip()
+    prompt = prefix_goal(raw_prompt) if raw_prompt and should_prefix_goal(args) else raw_prompt
     try:
         model, effort = antigravity_selection(args.model, args.reasoning_effort)
     except ValueError as error:
         print(f"aa: {error}", file=sys.stderr)
         print(2, file=sys.stderr)
         return 2
-    if prompt:
-        set_launch_prompt_title("antigravity", prompt, resolve_project_root())
+    if raw_prompt:
+        set_launch_prompt_title("antigravity", raw_prompt, resolve_project_root())
     result = launch_agent("antigravity", prompt, model=model,
-                          reasoning_effort=effort, interactive=True, image_paths=args.images)
+                          reasoning_effort=effort, interactive=True, image_paths=args.images,
+                          no_skills=getattr(args, "no_skills", False))
     print(result, file=sys.stderr)
     return result
 
@@ -11586,6 +11592,7 @@ def _build_parser():
             parser_aa.add_argument(f"-{effort.suffix}", f"--{effort.name}",
                                    dest="reasoning_effort", action="store_const", const=effort.name)
     _add_image_flags(parser_aa)
+    _add_goal_flags(parser_aa)
     parser_aa.add_argument("prompt", nargs=argparse.REMAINDER)
     parser_aa.set_defaults(func=cmd_launch_antigravity)
 
