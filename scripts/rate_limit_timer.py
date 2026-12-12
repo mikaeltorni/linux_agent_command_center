@@ -616,6 +616,22 @@ def codex_weekly_restrictions(
     return result
 
 
+def codex_quota_account_id(entry: Mapping[str, Any], account: Mapping[str, Any]) -> int:
+    """Identify the account described by a scoped or legacy Codex quota reading.
+
+    Parameters: entry - complete Codex quota record; account - scoped quota record.
+    Returns: the reading's account id, or 0 for an unrecognized account.
+    """
+    print(f"entry={object.__repr__(entry)} account={object.__repr__(account)}")
+    if entry.get("instances"):
+        result = _instance_id(account) if account is not entry else 0
+    else:
+        selected = entry.get("selected")
+        result = _instance_id(account) or (selected if type(selected) is int else 1)
+    print(result)
+    return result
+
+
 def available_cli_instances(
     status: Mapping[str, Any] | None = None,
 ) -> dict[str, tuple[str, int]]:
@@ -643,7 +659,8 @@ def available_cli_instances(
                     and type(account.get("id")) is int and account["id"] > 0
                 })
             else:
-                eligible = [1] if usable_cli_account(snapshot) and (
+                account_id = codex_quota_account_id(snapshot, snapshot) if kind == "codex" else 1
+                eligible = [account_id] if account_id > 0 and usable_cli_account(snapshot) and (
                     kind != "codex" or snapshot.get("authenticated") is True
                 ) else []
             for account_id in eligible:
@@ -944,7 +961,8 @@ def terminal_banners_for_entries(
     Codex reset countdowns are omitted while limit colors and credit notices
     remain visible. Other blocked harnesses retain their countdowns. A
     session with a failover target shows it on the identity tag (``CX1→VB1``);
-    a session with forever-cycling failover adds the ``∞`` marker
+    a reached one-time Codex target can show its priority fallback, and a
+    session with forever-cycling failover adds the ``∞`` marker
     (``CX1→2∞``), which the outline helper paints as a purple square outline.
 
     Parameters: entries - published status rows keyed by note_id or tmux_name;
@@ -984,13 +1002,15 @@ def terminal_banners_for_entries(
         if instance_tag in restricted:
             instance_tag = ""
         is_preferred = bool(preferred and instance_tag == preferred)
-        fallback = cx_priority_fallback(instance_tag, preferred, available)
+        fallback = ""
         if instance_tag:
             target = (failover_targets or {}).get(outline_id, 0)
+            target_tag = target_cli_tag(target)
+            forever = bool((failover_forever or {}).get(outline_id))
+            if target_tag == instance_tag and not forever:
+                fallback = cx_priority_fallback(instance_tag, preferred, available)
             instance_tag = cli_banner_identity(
-                instance_tag,
-                0 if target_cli_tag(target) in restricted else target,
-                bool((failover_forever or {}).get(outline_id)),
+                instance_tag, 0 if target_tag in restricted else target, forever,
             )
         if timer is None and not instance_tag:
             continue

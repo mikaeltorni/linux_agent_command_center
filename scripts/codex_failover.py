@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import json
 import os
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -25,7 +26,7 @@ from typing import Any, Callable, Mapping, TypeVar
 from codex_account_instances import preferred_codex_instance, selected_instance_id
 from rate_limit_timer import (
     KIND_IDENTITY_TAGS, KIND_TO_CLI, available_cli_instances, instance_entry,
-    codex_weekly_quota, codex_weekly_restrictions, credit_blocked, cx_priority_fallback, read_status, select_window,
+    codex_quota_account_id, codex_weekly_quota, codex_weekly_restrictions, credit_blocked, cx_priority_fallback, read_status, select_window,
     target_cli_tag, timer_for_kind,
 )
 
@@ -281,29 +282,34 @@ def set_session_failover_target(
 
 
 def current_instance_of_row(row: Mapping[str, Any]) -> int:
-    """Return the Codex instance a registry row is actually running on.
+    """Resolve the Codex account recorded for a launch.
 
     Parameters: row - one ACC session registry entry.
-    Returns: the ``ACC_CODEX_INSTANCE`` launch pin, else the persisted
-        selection; 0 for non-Codex rows or unresolvable selections.
+    Returns: the pinned account or account matching a legacy launch home,
+        or 0 when there is no recorded binding.
     """
-    print(f"row={row}")
+    print(f"row={object.__repr__(row)}")
     if str(row.get("kind") or "").strip().lower() != "codex":
         print(0)
         return 0
     launch_env = row.get("launch_env") or {}
-    if isinstance(launch_env, dict):
-        explicit = str(launch_env.get("ACC_CODEX_INSTANCE") or "").strip()
-        if explicit.isdigit():
-            result = int(explicit)
-            print(result)
-            return result
-    try:
-        from codex_account_instances import selected_instance_id
+    if not isinstance(launch_env, Mapping):
+        print(0)
+        return 0
+    explicit = str(launch_env.get("ACC_CODEX_INSTANCE") or "").strip()
+    if explicit.isascii() and explicit.isdecimal():
+        result = int(explicit)
+        print(result)
+        return result
+    home = str(launch_env.get("CODEX_HOME") or "").strip()
+    result = 0
+    if home:
+        from codex_account_instances import load_registry
 
-        result = int(selected_instance_id())
-    except (OSError, TypeError, ValueError):
-        result = 0
+        result = next(
+            (int(account["id"]) for account in load_registry()["instances"] if account.get("home") == home),
+            0,
+        )
     print(result)
     return result
 
@@ -636,7 +642,7 @@ def failover_targets_by_outline_id(
     """Map console badges to their selected or inherited destination.
 
     Parameters: registry_rows - current session registry rows; status - optional poller snapshot.
-    Returns: outline ids mapped to targets, excluding off and self targets.
+    Returns: outline ids mapped to enabled targets, including a reached destination.
     """
     print(f"registry_rows={object.__repr__(registry_rows)} status={object.__repr__(status)}")
     document = read_status() if status is None else status
@@ -649,7 +655,7 @@ def failover_targets_by_outline_id(
         target = _scheduled_target_after_handoff(
             current, session_failover_target(row), session_failover_forever(row), document, eligible,
         )
-        if target and current and target_cli_tag(target) != current:
+        if target and current:
             outline_id = outline_id_for_row(row)
             if outline_id:
                 result[outline_id] = target
@@ -732,7 +738,7 @@ def instance_blocked(
     blocked = False
     if isinstance(cli, Mapping) and cli.get("enabled") is not False:
         scoped = instance_entry(cli, instance)
-        exact = kind != "codex" or not cli.get("instances") or scoped.get("id") == instance
+        exact = kind != "codex" or codex_quota_account_id(cli, scoped) == instance
         if exact and not scoped.get("stale") and scoped.get("authenticated") is not False:
             timer = timer_for_kind(kind, instance=instance, status=document, now=now, model=model)
             blocked = timer is not None and timer.exhausted
@@ -1021,6 +1027,53 @@ def _advance_handoff_target(
     print(None)
 
 
+def _live_failover_source(tmux_name: str, current: str) -> bool:
+    """Verify the exact source pane and its live Codex account before handoff.
+
+    Parameters: tmux_name - registered tmux session name; current - expected source CLI tag.
+    Returns: whether the pane is live and, for Codex, runs on the expected account.
+    """
+    print(f"tmux_name={tmux_name} current={current}")
+    from tracker_sessions import _environ_from_pid
+
+    try:
+        pane = subprocess.run(
+            ["tmux", "display-message", "-p", "-t", f"={tmux_name}:",
+             "#{session_name} #{pane_dead} #{pane_pid}"],
+            capture_output=True, text=True, timeout=1, check=False,
+        )
+    except (OSError, TimeoutExpired):
+        print(False)
+        return False
+    fields = pane.stdout.split()
+    if pane.returncode or len(fields) != 3 or fields[:2] != [tmux_name, "0"]:
+        print(False)
+        return False
+    if not current.startswith("CX"):
+        print(True)
+        return True
+    # A registry-only retarget can leave an older account running in the pane.
+    # Check the native process binding, which is inherited from the real launch.
+    pids = [fields[2]]
+    while pids:
+        pid = pids.pop()
+        proc = Path("/proc") / pid
+        try:
+            executable = (proc / "exe").readlink().name
+            if executable in {"codex", "codex-native"} or executable.startswith("codex-"):
+                env = _environ_from_pid(int(pid))
+                instance = current_instance_of_row({"kind": "codex", "launch_env": env})
+                if instance:
+                    result = f"CX{instance}" == current
+                    print(result)
+                    return result
+            pids.extend((proc / "task" / pid / "children").read_text().split())
+        except OSError:
+            continue
+    print(False)
+    return False
+
+
 def auto_failover_once(
     registry_rows: list[Mapping[str, Any]],
     *,
@@ -1030,7 +1083,7 @@ def auto_failover_once(
     tmux_has_session: Callable[[str], bool] | None = None,
     retarget_fn: Callable[[str, int], int] | None = None,
 ) -> list[dict[str, Any]]:
-    """Run weekly-floor, scheduled and priority failover for live consoles.
+    """Run failover for live consoles with a saved auto-transfer destination.
 
     A reached one-time target follows the new account's taskbar schedule
     when available, with priority fallback when there is no such schedule.
@@ -1045,9 +1098,8 @@ def auto_failover_once(
         f"registry_rows={object.__repr__(registry_rows)} quota={object.__repr__(quota)} now={now} "
         f"root={root} tmux_has_session={tmux_has_session} retarget_fn={retarget_fn}"
     )
-    from tracker_sessions import TRANSFERRED_SOURCE_SESSION_TAG, get_session, tmux_has_session as default_probe
+    from tracker_sessions import TRANSFERRED_SOURCE_SESSION_TAG, get_session
 
-    probe = tmux_has_session or default_probe
     retarget = retarget_fn or _default_retarget
     document = read_status() if quota is None else quota
     candidates = available_cli_instances(document)
@@ -1062,8 +1114,7 @@ def auto_failover_once(
     performed: list[dict[str, Any]] = []
     pending = [
         row for row in registry_rows if isinstance(row, Mapping)
-        and (session_failover_target(row) or (preferred and row.get("kind") == "codex")
-             or (restricted and current_cli_tag(row) in restricted))
+        and session_failover_target(row)
         and TRANSFERRED_SOURCE_SESSION_TAG not in (row.get("session_tags") or ())
     ]
     for key, failed_at in list(_failed_transfers.items()):
@@ -1112,19 +1163,24 @@ def auto_failover_once(
                 current, target_cli_tag(scheduled), forever, list(candidates), blocked | restricted,
             )
             if not inherited:
-                if preferred and (not target_tag or (target_tag == current and not forever)):
+                if preferred and target_tag == current and not forever:
                     destination = cx_priority_fallback(current, preferred, candidates, blocked | restricted)
                 destination = _cx_priority_destination(
                     current, destination, preferred, candidates, blocked | restricted, document, moment, registry_root
                 )
-        if not destination or not probe(tmux_name):
+        if not destination:
             continue
         retry_key = (registry_root, session_id, current, destination)
         if retry_key in _failed_transfers:
             continue
+        live = (tmux_has_session(tmux_name) if tmux_has_session is not None
+                else _live_failover_source(tmux_name, current))
+        if not live:
+            continue
         if root is not None:
             latest = get_session(session_id, root=registry_root)
-            if (not latest or current_cli_tag(latest) != current
+            if (not latest or latest.get("tmux_name") != tmux_name
+                    or current_cli_tag(latest) != current
                     or session_failover_target(latest) != target
                     or session_failover_forever(latest) != forever
                     or TRANSFERRED_SOURCE_SESSION_TAG in (latest.get("session_tags") or ())):
