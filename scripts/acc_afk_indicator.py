@@ -981,14 +981,17 @@ def refresh_spotify_playback():
 
 
 def spotify_playback_title(force=False):
-    """Return the latest Spotify title and schedule a background refresh.
+    """Return the latest Spotify title, querying synchronously when forced.
 
-    Parameters: force - True to query immediately even inside the 5-second throttle, e.g. after a media key; False keeps at most one query per throttle window.
+    Parameters: force - True to query the player on the calling thread and return the fresh title in the same frame, e.g. when the window opens or a media key is pressed; False keeps at most one background query per 5-second throttle window.
     Returns: most recently observed playing title or None.
     """
     print(f"force={force}")
     global _spotify_refreshing
-    if not _spotify_refreshing and (force or time.monotonic() - _spotify_checked >= 5):
+    if force:
+        if not _spotify_refreshing:
+            refresh_spotify_playback()
+    elif not _spotify_refreshing and time.monotonic() - _spotify_checked >= 5:
         _spotify_refreshing = True
         threading.Thread(target=refresh_spotify_playback, daemon=True, name="acc-spotify-status").start()
     result = _spotify_title

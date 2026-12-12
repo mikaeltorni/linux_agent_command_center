@@ -2554,7 +2554,7 @@ def test_spotify_artist_metadata_handles_escaping_and_absence(monkeypatch):
 
 
 def test_spotify_playback_title_throttles_unless_forced(monkeypatch):
-    """Query at most once per throttle window unless the caller forces an immediate refresh.
+    """Query at most once per throttle window in the background; forced calls query synchronously.
 
     Parameters: monkeypatch - isolated module state and thread spawning.
     Returns: None.
@@ -2565,6 +2565,7 @@ def test_spotify_playback_title_throttles_unless_forced(monkeypatch):
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     started = []
+    queries = []
 
     class FakeThread:
         """Run the refresh target synchronously when constructed."""
@@ -2584,15 +2585,81 @@ def test_spotify_playback_title_throttles_unless_forced(monkeypatch):
             """
             print(f"self={self}")
             print(None)
+
+    def fake_query():
+        """Record the query and return a fixed title.
+
+        Parameters: none.
+        Returns: the fixed song title.
+        """
+        print("parameters=none")
+        queries.append("q")
+        result = "Song A"
+        print(result)
+        return result
     monkeypatch.setattr(module.threading, "Thread", FakeThread)
-    monkeypatch.setattr(module, "query_spotify_playback", lambda: "Song A")
-    module._spotify_title = None
+    monkeypatch.setattr(module, "query_spotify_playback", fake_query)
+    module._spotify_title = "Old Song"
     module._spotify_checked = module.time.monotonic()
     module._spotify_refreshing = False
-    assert module.spotify_playback_title() is None
-    assert started == []
+    assert module.spotify_playback_title() == "Old Song"
+    assert queries == [] and started == []
     assert module.spotify_playback_title(force=True) == "Song A"
+    assert queries == ["q"] and started == []
+    module._spotify_checked = 0.0
+    module._spotify_refreshing = False
+    module.spotify_playback_title()
     assert started == ["acc-spotify-status"]
+    print(None)
+
+
+def test_manual_show_first_frame_has_current_song(monkeypatch, tmp_path):
+    """Show the current song on the very first frame of a manually opened window.
+
+    Parameters: monkeypatch - isolated desktop probes; tmp_path - isolated tracker state.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch} tmp_path={tmp_path}")
+    import importlib.util
+    from unittest.mock import MagicMock
+    spec = importlib.util.spec_from_file_location("afk_manual_first_frame", SCRIPT)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    window = MagicMock()
+    monkeypatch.setattr(module, "tk", MagicMock(Tk=MagicMock(return_value=window), Canvas=MagicMock()))
+    monkeypatch.setattr(module, "primary_geometry", lambda: "1920x1080+0+0")
+    titles = []
+
+    def draw(canvas, snapshot, viewport=None):
+        """Record the song shown in each drawn frame.
+
+        Parameters: canvas - drawing surface; snapshot - dashboard document; viewport - target pixel size.
+        Returns: None.
+        """
+        print(f"canvas={canvas} snapshot={snapshot} viewport={viewport}")
+        titles.append(snapshot.get("spotify_title"))
+        print(None)
+    monkeypatch.setattr(module, "draw_dashboard", draw)
+    monkeypatch.setattr(module, "query_spotify_playback", lambda: "Artist - Song")
+    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
+    (tmp_path / "agent_status_snapshot.json").write_text(json.dumps({"entries": [{"phase": "RUNNING"}]}))
+    callbacks = []
+    window.after.side_effect = lambda delay, callback: callbacks.append(callback)
+
+    def run_frames():
+        """Draw two more frames after the opening one.
+
+        Parameters: none.
+        Returns: None.
+        """
+        print("parameters=none")
+        callbacks.pop(0)()
+        callbacks.pop(0)()
+        print(None)
+    window.mainloop.side_effect = run_frames
+    module.watch(manual=True)
+    assert titles == ["Artist - Song"] * 3, titles
     print(None)
 
 
