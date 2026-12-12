@@ -1159,7 +1159,16 @@ Use `--` if a literal prompt must start with an option-looking word.
   review and `compute_behind_count(path)` for the checkout's lag. Both use local
   Git, and the tracker refreshes them in the background. Launch normally with
   `ca`, `cx`, or another ACC harness.
-- Every outlined agent terminal also shows a grey `5m ago` label at the
+- For new sessions, the title generator returns a task category in the same
+  request as the title. ACC keeps it with the original session even if another
+  task in the project has the same title. The panel logo and Kitty idle clock
+  share these colors via the status publisher's `category` and panel
+  `category_color` fields. Features are green, bug fixes red, docs blue,
+  questions cyan, configuration changes (including model choices) amber,
+  refactors violet, tests pink and other tasks silver. Older labels, explicit
+  `-t` titles and unavailable categories retain the neutral styling. Active,
+  goal and reset clocks keep their lifecycle colors.
+- Every outlined agent terminal also shows a `5m ago` label at the
   **top-right** of its titlebar, in the same style the notes app uses for its
   row ages. It measures when the session's **worktree files last changed** —
   the newest modification time among the files `git status` reports as dirty,
