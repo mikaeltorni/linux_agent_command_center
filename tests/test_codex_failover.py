@@ -1720,3 +1720,95 @@ def test_click_cycles_from_inherited_route_and_cancels_stale_switch(state, monke
     assert codex_failover.failover_targets_by_outline_id(sessions.list_sessions(root=state), status=quota) == {}
     assert codex_failover.cycle_outline_failover("cx-click", 2) == 1
     print(None)
+
+
+@pytest.mark.parametrize("case,receiver", [
+    ("scheduled", 2), ("inherited", 2), ("rotation", 3),
+    ("idle", None), ("off", None), ("equal", None), ("later", None),
+    ("weekly", None), ("short-pane", None), ("healthy-source", None),
+    ("cancelled", None), ("credits", None), ("opt-out", None), ("stale", None),
+    ("priority", 3), ("ready", 2), ("floor", 3), ("floor-target", None),
+])
+def test_tick_moves_only_pending_turn_to_earlier_reset(state, monkeypatch, case, receiver):
+    """Check blocked-account routing and the exact retry command on the first tick.
+
+    Parameters: state - isolated registry; monkeypatch - process boundary fixture;
+        case - route or quota condition; receiver - expected destination or no move.
+    Returns: None.
+    """
+    print(f"state={state} monkeypatch={monkeypatch} case={case} receiver={receiver}")
+    from agent_status_publisher import publish_agent_status_tick
+    from codex_account_instances import create_instance, run_instance_command
+
+    create_instance(open_login=False)
+    create_instance(open_login=False)
+    rollout = state / ".codex/sessions/rollout-original.jsonl"
+    rollout.parent.mkdir(parents=True, exist_ok=True)
+    rollout.write_text("{}\n")
+    row = sessions.record_session(
+        kind="codex", project_path=str(state), project_name="test", summary="queued",
+        tmux_name="acc-queued", launch_command=["codex"], runtime_session_id="original",
+        launch_env={"ACC_CODEX_INSTANCE": "1", "CODEX_HOME": str(state / ".codex")},
+        root=state,
+    )
+    if case == "floor":
+        monkeypatch.setenv("ACC_CODEX_WEEKLY_FLOOR_INSTANCES", "1,2,3")
+        assert codex_failover.set_session_failover_target(row["id"], 3, root=state)
+    elif case == "priority":
+        assert run_instance_command(["priority", "1"]) == 0
+        assert codex_failover.set_session_failover_target(row["id"], 1, root=state)
+    elif case == "opt-out":
+        assert codex_failover.set_session_failover_target(row["id"], 0, root=state)
+    elif case not in {"off", "inherited"}:
+        assert codex_failover.set_session_failover_target(row["id"], 2, root=state)
+    if case == "rotation":
+        assert codex_failover.set_session_failover_forever(row["id"], True, root=state)
+    accounts = [
+        {"id": ident, "available": True, "authenticated": True,
+         "windows": [{"label": "5h", "used_percent": 100, "resets_at": deadline}]}
+        for ident, deadline in ((1, 2000), (2, 1500), (3, 1200))
+    ]
+    if case in {"floor", "floor-target"}:
+        monkeypatch.setenv("ACC_CODEX_WEEKLY_FLOOR_PERCENT", "5")
+        for account in accounts:
+            used = 100 if account["id"] == (1 if case == "floor" else 2) else 20
+            account["windows"].append({"label": "week", "used_percent": used, "resets_at": 2000})
+    if case in {"inherited", "opt-out"}:
+        accounts[0]["failover_target"] = 2
+    if case == "credits":
+        accounts[1]["credits"] = {"blocked": True}
+    if case == "stale":
+        accounts[1]["stale"] = True
+    if case == "ready":
+        accounts[1]["windows"][0]["used_percent"] = 10
+    if case == "healthy-source":
+        accounts[0]["windows"][0]["used_percent"] = 10
+    if case in {"equal", "later"}:
+        accounts[1]["windows"][0]["resets_at"] = 2000 if case == "equal" else 2100
+    if case == "weekly":
+        accounts[1]["windows"].append({"label": "week", "used_percent": 100, "resets_at": 2500})
+    seconds = 300 if case == "short-pane" else 1000
+    pane = "" if case == "idle" else (
+        f"Personal usage limit reached (Auto-continue is enabled)\n◦ Resuming in {seconds}s • esc to interrupt"
+    )
+    capture = MagicMock(side_effect=[pane, "› "] if case == "cancelled" else None, return_value=pane)
+    monkeypatch.setattr(sessions, "tmux_has_session", lambda _: True)
+    runner = MagicMock(return_value=SimpleNamespace(returncode=0, stdout="", stderr=""))
+    monkeypatch.setattr(sessions.subprocess, "run", runner)
+    publish_agent_status_tick(
+        {"agents": {}}, sessions.list_sessions(root=state),
+        now=datetime.fromtimestamp(1000, timezone.utc), state_dir=state,
+        capture_pane=capture, tmux_has_session=lambda _: True, apply_outlines=False,
+        activity_state={}, rate_limit_status={"clis": {"codex": {"enabled": True, "instances": accounts}}},
+        harness_rates=[],
+    )
+    commands = [call.args[0] for call in runner.call_args_list if "respawn-pane" in call.args[0]]
+    saved = sessions.get_session(row["id"], root=state)
+    assert saved["launch_env"]["ACC_CODEX_INSTANCE"] == str(receiver or 1)
+    assert len(commands) == int(receiver is not None)
+    if receiver:
+        assert commands[0][4] == "=acc-queued:0.0"
+        assert "resume original" in commands[0][-1]
+        assert "auto_resume_on_usage_limit=true" in commands[0][-1]
+        assert "Continue the interrupted turn" in commands[0][-1]
+    print(None)
