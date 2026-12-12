@@ -310,3 +310,50 @@ def test_review_commits_exclude_inherited_and_synced_primary_history(tmp_path):
     _git(repo, "update-ref", "refs/remotes/origin/main", "HEAD")
     assert compute_unpushed_commits(str(wt)) == frozenset()
     print(None)
+
+
+def test_titlebar_counts_remaining_commits_after_partial_publication(tmp_path, monkeypatch):
+    """Keep the task's remaining commits visible when Git already published the earlier part.
+
+    Parameters: tmp_path - isolated Git checkout; monkeypatch - replacement for the publisher's caches.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path}, monkeypatch={monkeypatch}")
+    from datetime import datetime, timezone
+
+    import agent_status_publisher as publisher
+    from agent_activity_age import activity_ages_for_entries
+    from kitty_outline import build_frame_age_line
+
+    repo = _init_repo(tmp_path)
+    primary = _git(repo, "branch", "--show-current")
+    remote = f"refs/remotes/origin/{primary}"
+    wt = _add_worktree(repo, "partial")
+    _commit(wt, "published-first")
+    _git(repo, "merge", "--no-ff", "--no-edit", "feat/partial")
+    _git(repo, "update-ref", remote, "HEAD")
+    _commit(wt, "outgoing-one")
+    _commit(wt, "outgoing-two")
+    _commit(repo, "unrelated-primary")
+    _git(wt, "merge", "--no-edit", primary)
+    monkeypatch.setattr(publisher, "_worktree_behind_cache", _inline_cache())
+
+    for expected in (2, 0):
+        monkeypatch.setattr(
+            publisher, "_review_commits_cache", _inline_cache(compute_count=compute_unpushed_commits),
+        )
+        now = datetime.now(timezone.utc)
+        entry = publisher.AgentStatusEntry(
+            key="partial", phase="DONE", tmux_name="acc-partial", last_activity_at=now,
+            project_path=str(repo), worktree_path=str(wt), review_worktrees=(str(wt),),
+        )
+        row, = publisher.worktree_annotated_rows([entry], now=now)
+        banner = activity_ages_for_entries([row])["acc-partial"]
+        assert row["worktree_unpushed"] == expected
+        if expected:
+            assert banner.text(now.timestamp()).startswith("↑2 · ")
+            assert build_frame_age_line("acc-partial", banner).endswith(" ago 0 - 2")
+            _git(repo, "update-ref", remote, _git(wt, "rev-parse", "HEAD"))
+        else:
+            assert "↑" not in banner.text(now.timestamp())
+    print(None)
