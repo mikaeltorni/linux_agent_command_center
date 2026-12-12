@@ -1131,8 +1131,10 @@ Use `--` if a literal prompt must start with an option-looking word.
   and rate-limit styling without a separate reset countdown.
 - Outlined agent terminals show positive Git counts before the top-right
   clock, for example `↑2 ↓3 · 5m ago`. Mint `↑2` counts unpublished commits from
-  the session's recorded edited worktrees. Amber `↓3` counts commits the
-  current checkout is missing from the main checkout's branch. Zero and
+  the session's recorded edited worktrees. When an earlier part of a task has
+  already been published, the arrow still counts the remaining task commits.
+  Inherited history and merge commits are excluded. Amber `↓3` counts commits
+  the current checkout is missing from the main checkout's branch. Zero and
   unavailable counts are hidden.
 - The snapshot publishes the current checkout as `worktree_path`, the session's
   edited checkouts as `review_worktrees`, and the two counts as
