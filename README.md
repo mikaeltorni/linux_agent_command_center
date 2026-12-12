@@ -1054,13 +1054,12 @@ Use `--` if a literal prompt must start with an option-looking word.
   the other enabled, verified CLI logins from the taskbar status poller, then
   turns the schedule off. Alt+left-click is identical to a plain left-click
   and changes only the clicked console. In the GNOME quota indicator, hover
-  and left-click a CX, VB, AG, or other verified CLI tile to cycle the
-  destination for the ACC consoles on that account. The arrow shows the
-  saved choice. Alt+left-click cycles every eligible quota tile, and
-  right-click opens usage details. A CX1 console can schedule `CX1→VB1` or
-  `CX1→AG1`; VB1 and AG1 can schedule their own return to CX1. Claude Code,
-  Grok, OpenCode Go, and OpenRouter are selectable when the poller verifies
-  their accounts.
+  the account tile and use **left-click** to cycle other accounts on that
+  CLI, such as CX1 to CX2 or CX3. A singleton CLI such as Vibe or Antigravity
+  keeps its current schedule on plain click. **Alt+left-click** cycles other
+  CLI providers for the clicked tile, with a lightly tinted destination
+  identifier and the color Mistral mark for Vibe. Either cycle clears the
+  schedule after the last choice. **Right-click** opens usage details.
   The destination controls the badge background. Native Codex retargeting is
   dark teal, a transfer into Codex is blue, and a transfer into Vibe is amber.
   Off restores the charcoal background.
