@@ -1096,6 +1096,27 @@ def test_model_label_fallbacks(tmp_path):
     print(None)
 
 
+def test_afk_cards_display_gpt_6_3_astra():
+    """Resolve the new GPT-6.3 Astra model and pane labels on AFK cards.
+
+    Parameters: none.
+    Returns: None.
+    """
+    print("parameters=none")
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("afk_astra_cards", SCRIPT)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    assert module.display_model("codex", "gpt-6.3-astra") == "GPT-6.3 Astra"
+    assert module.display_model("codex", "astra") == "GPT-6.3 Astra"
+    assert module.display_model("codex", "GPT-6.3-Astra") == "GPT-6.3 Astra"
+    snapshot = {"entries": [{"tmux_name": "acc-one", "phase": "RUNNING", "kind": "codex"}]}
+    bar = {"providers": [{"agents": [{"tmux_name": "acc-one"}]}], "codex_instance_count": 1}
+    result = module.workspace_snapshot(snapshot, bar, {"acc-one": "gpt-6.3-astra"}, {})
+    assert result["entries"][0]["model"] == "GPT-6.3 Astra", result
+    print(None)
+
+
 def test_watcher_shows_elapsed_run_time_without_last_activity(monkeypatch, tmp_path):
     """Show running duration without the redundant last activity indicator.
 
