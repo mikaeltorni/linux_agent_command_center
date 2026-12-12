@@ -1,10 +1,10 @@
 # Agent Command Center — Linux coding-agent workspace
 
+This repository is part of [Mt_stack](https://github.com/mikaeltorni/mt_stack), a collection of independent Linux setup projects.
+
 [![Last commit](https://img.shields.io/github/last-commit/mikaeltorni/linux_agent_command_center)](https://github.com/mikaeltorni/linux_agent_command_center/commits/master)
 [![Commit activity](https://img.shields.io/github/commit-activity/m/mikaeltorni/linux_agent_command_center)](https://github.com/mikaeltorni/linux_agent_command_center/graphs/commit-activity)
 [![Issues](https://img.shields.io/github/issues/mikaeltorni/linux_agent_command_center)](https://github.com/mikaeltorni/linux_agent_command_center/issues)
-
-This repository is part of [Mt_stack](https://github.com/mikaeltorni/mt_stack), a collection of independent Linux setup projects.
 
 Codex token usage uses the [Linux Codex Token Counter Dependency](https://github.com/mikaeltorni/linux_codex_token_counter_dep)
 in the ACC tracker runtime. The installer reuses the installed collector.
@@ -2365,6 +2365,10 @@ Common environment overrides:
 | Variable | Default | Purpose |
 | --- | --- | --- |
 | `AGENT_COMMAND_CENTER_TMUX_SESSION` | `agent_command_center` | tmux session name |
+| `CODEX_AGENT_TRACKER_TMUX_SESSION` | — | tmux session used by the tracker service (separate from the ACC session) |
+| `CODEX_AGENT_TRACKER_STATE_DIR` | `~/.local/state/codex-agent-tracker` | tracker state root (workflow plans, scrollback, history DBs) |
+| `AGENT_COMMAND_CENTER_STATE_DIR` / `AGENT_COMMAND_CENTER_SERVICE_NAME` | `~/.local/state/agent-command-center` / tracker service unit | ACC service state and unit name |
+| `ACC_CLI_WINDOW_ENV_FILE` | tracker `env` file | per-window env file read for `ACC_CLI_WINDOW_*` markers |
 | `AGENT_COMMAND_CENTER_QWEN_PARALLELISM` | `1` | concurrent Local/Qwen turns |
 | `AGENT_COMMAND_CENTER_TTS_SPEED` | `1.5` | default Kokoro speech speed before `acc speed` persists a value |
 | `AGENT_COMMAND_CENTER_TTS_VOLUME_PERCENT` | `1000` | default Kokoro voice volume before `acc volume` persists a value |
@@ -3068,17 +3072,46 @@ or none, and **Enter** installs the selection. Components:
 
 | Component id | Description | Default |
 |---|---|---|
+| `codex_wrapper` | Tracking-aware Codex wrapper | on |
+| `grok_wrapper` | Tracking-aware Grok wrapper | on |
 | `lm_studio` | LM Studio local-agent serving (optional delegated install; the master installer exposes `linux_lmstudio_local_agents` directly) | off |
 | `qwen3_8_27b_model` | Local LM Studio Qwen3.8-27B model and catalog configurator | off |
 | `qwen_notify_hook` | Qwen notify hook refresh | on |
 | `openrouter_notify_hook` | OpenRouter Codex (`oa`/`openr`) CLI install/refresh | on |
+| `nvidia_notify_hook` | NVIDIA Codex (`na`/`nvi`) CLI install/refresh | on |
 | `claude_integration` | Claude Code ACC project-instruction hook | on |
 | `agent_tracker` | Codex agent tracker tmux service | on |
+| `kitty_command_help` | Kitty Ctrl+F1 ACC command reference (requires `agent_tracker`) | on |
+| `agent_sessions` | Agent tmux session list (Super+S; requires `agent_tracker`) | on |
+| `afk_indicator` | AFK agent status display (idle dashboard + Super+letter hotkey; requires `agent_tracker`) | on |
+| `rate_limit_startup` | Codex account boot rate-limit probes (`acc s`) | off |
 | `pxpipe_proxy` | pxpipe Claude proxy (significantly reduces Fable 5 usage) | off |
 | `kitty_titles` | Linked Kitty prompt-title summaries (OpenRouter, optional) | on |
 | `git_identity` | Git/Claude/Codex author identity & attribution | on |
 | `tts_announcements` | Linked TTS engine + hooks; right arrow configures voices | off |
 | `graphify` | graphify knowledge-graph CLI for Claude Code | on |
+
+The mandatory core (`ISC_CORE`) delegates base CLI installation to
+`linux_codex_claude_code_setup`.
+
+### ACC-owned gsettings bindings
+
+ACC registers GNOME custom keybindings under
+`/org/gnome/settings-daemon/plugins/media-keys/custom-keybindings/` (added to
+the `custom-keybindings` list) and adjusts two window-manager keys:
+
+| Slot path | Binding | Command |
+| --- | --- | --- |
+| `…/custom-keybindings/acc-agent-sessions/` | `<Super>s` | `acc-agent-sessions` (session list, the Super+S entry point) |
+| `…/custom-keybindings/acc-afk-status/` | `ACC_AFK_STATUS_HOTKEY` (e.g. `<Super>t`, friendly form accepted) | `acc-afk-status` (AFK status window) |
+
+`org.gnome.desktop.wm.keybindings panel-main-menu` is cleared while
+`kitty_command_help` runs (Kitty owns Ctrl+F1 for the ACC command reference) and
+restored on uninstall; `switch-group` is temporarily taken for the
+Super+Above_Tab (`Super+§`) next-unviewed-task accelerator and restored when
+the selection extension is disabled. Ctrl+Super+1–0 / Shift+Ctrl+Super+1–0
+focus ACC window badges 1–10 / 11–20 (disabling GNOME's own dock shortcuts for
+those chords).
 
 Per-skill registrations and enablement are stored in
 `~/.local/state/codex-agent-tracker/settings.json` (or below
