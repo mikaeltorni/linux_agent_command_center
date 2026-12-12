@@ -14,8 +14,9 @@ from acc_logging_utils import get_logger, log_call
 logger = get_logger(__name__)
 
 # Capacity/limit messages that mean the linked run is blocked, not merely idle.
+_MODEL_CAPACITY_PATTERN = re.compile(r"(?:the )?selected model is at capacity\b", re.IGNORECASE)
 _STOPPED_PANE_PATTERNS: tuple[re.Pattern[str], ...] = (
-    re.compile(r"selected model is at capacity", re.IGNORECASE),
+    _MODEL_CAPACITY_PATTERN,
     re.compile(r"stop and wait for limit to reset", re.IGNORECASE),
 )
 _INTERRUPTED_PANE_PATTERNS: tuple[re.Pattern[str], ...] = (
@@ -177,6 +178,23 @@ def interrupted_pane_message(pane_text: str) -> str | None:
 def stale_pane_message(pane_text: str) -> str | None:
     """Return the first matched stale-pane snippet, or ``None`` when the pane is clear."""
     return _first_matching_line(pane_text, _STOPPED_PANE_PATTERNS)
+
+
+def pane_model_at_capacity(pane_text: str) -> bool:
+    """Recognize the current model capacity banner above the composer.
+
+    Parameters: pane_text - captured terminal output.
+    Returns: whether the pane currently displays a model capacity banner.
+    """
+    print(f"pane_text={pane_text}")
+    candidate = _last_line_before_text_box(pane_text)
+    result = bool(
+        candidate
+        and _line_looks_like_status_ui(candidate)
+        and _MODEL_CAPACITY_PATTERN.match(candidate.lstrip("└■ "))
+    )
+    print(result)
+    return result
 
 
 def pane_run_phase(pane_text: str) -> tuple[str, str] | None:

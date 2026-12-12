@@ -3693,6 +3693,61 @@ def test_question_cards_pulse_above_running_and_scheduled_sessions(monkeypatch):
     print(None)
 
 
+@pytest.mark.parametrize(("notice", "capacity"), [
+    ("└ Selected model is at capacity. Please try a different model.", True),
+    ("└ Selected model is at capacity. Please try a different model.\n"
+     "• Working… (10s • esc to interrupt)", False),
+    ("■ API Error: 503 service unavailable", False),
+])
+def test_afk_shows_current_model_capacity_banner(monkeypatch, notice, capacity):
+    """Render a capacity warning for the current model block from the tracker.
+
+    Parameters: monkeypatch - isolated desktop probes; notice - visible pane output;
+        capacity - whether the dashboard should show a capacity warning.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch} notice={notice} capacity={capacity}")
+    from datetime import datetime, timezone
+    from unittest.mock import MagicMock
+
+    from agent_status_publisher import build_agent_status_entries, build_status_snapshot
+
+    module = _load_afk_module("afk_model_capacity")
+    monkeypatch.setattr(module, "provider_icon", lambda *args: None)
+    canvas = MagicMock()
+    now = datetime.now(timezone.utc)
+    name = "acc-codex-capacity"
+    pane = (
+        f"• Reconnecting... 2/5 (47m 17s • esc to interrupt)\n  {notice}\n\n"
+        "  ⚠ 5h limit: 24% left · resets at 7:06 PM · /status\n\n"
+        "› Ask Codex to do anything\n\n"
+        "  GPT-6.2-Sol high · Context 77% left · 128K used\n"
+        "  ← for agents · ? for shortcuts     Pursuing goal (47m) · ⚠ 5 warnings · f2 to view\n"
+    )
+    entries = build_agent_status_entries(
+        {"agents": {}},
+        [{"id": "test-session", "kind": "codex", "tmux_name": name}],
+        now=now,
+        capture_pane=lambda _: pane,
+        tmux_has_session=lambda _: True,
+        tmux_session_starts=dict,
+        activity_state={},
+    )
+    snapshot = build_status_snapshot(entries, now=now)
+    regions = module.draw_dashboard(canvas, snapshot, (1600, 900))
+    warnings = [
+        call for call in canvas.create_text.call_args_list
+        if call.kwargs.get("text") == "! Model at capacity"
+    ]
+    if capacity:
+        assert [row["tmux_name"] for *_, row in regions] == [name]
+        assert len(warnings) == 1
+        assert warnings[0].kwargs["fill"] == "#ff7185"
+    else:
+        assert not warnings
+    print(None)
+
+
 def test_afk_watcher_stays_visible_for_an_unanswered_question(monkeypatch, tmp_path):
     """Keep the idle dashboard up when the question is the only live activity.
 

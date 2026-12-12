@@ -102,6 +102,7 @@ from stale_pane_monitor import (
     list_acc_tmux_session_starts,
     list_live_acc_tmux_names,
     stale_pane_message,
+    pane_model_at_capacity,
 )
 from codex_account_instances import preferred_codex_instance, selected_instance_id
 import codex_failover
@@ -889,12 +890,13 @@ class AgentStatusEntry:
     reasoning_effort: str = ""
     live_reasoning_effort: str = ""
     paused_elapsed_seconds: int | None = None
+    model_at_capacity: bool = False
 
     def as_dict(self, *, now: datetime | None = None) -> dict[str, Any]:
-        """Serialize display and task clocks plus the current reasoning label.
+        """Serialize the display state, task clocks and current reasoning label.
 
         Parameters: self - status entry; now - reference UTC time for derived ages.
-        Returns: JSON-friendly status row with display and task clocks.
+        Returns: JSON-friendly status row with display state and task clocks.
         """
         print(f"self={object.__repr__(self)} now={now}")
         reference = now or datetime.now(timezone.utc)
@@ -948,6 +950,8 @@ class AgentStatusEntry:
         payload["review_worktrees"] = list(self.review_worktrees)
         if self.paused_elapsed_seconds is not None:
             payload["paused_elapsed_seconds"] = self.paused_elapsed_seconds
+        if self.model_at_capacity:
+            payload["model_at_capacity"] = True
         if self.reasoning_effort:
             payload["reasoning_effort"] = self.reasoning_effort
         if self.task_time_estimate is not None:
@@ -1135,7 +1139,7 @@ def build_agent_status_entries(
             leaves one-shot direct builders independent of the live poller.
         state_dir - tracker state directory for native lifecycle samples.
 
-    Returns: Live and tracked linked status rows, with proven finishes retained in pane activity.
+    Returns: Live and tracked linked status rows with current capacity blocks and retained finishes.
     """
     print(f"state={object.__repr__(state)} registry_rows={object.__repr__(registry_rows)} now={now} capture_pane={capture_pane} tmux_has_session={tmux_has_session} attention_pulse_at={attention_pulse_at} activity_state={object.__repr__(activity_state)} idle_done_threshold_seconds={idle_done_threshold_seconds} inactive_done_seconds={inactive_done_seconds} work_history={work_history} tmux_session_starts={tmux_session_starts} rate_limit_status={object.__repr__(rate_limit_status)} state_dir={state_dir}")
     reference = now or datetime.now(timezone.utc)
@@ -1564,6 +1568,9 @@ def build_agent_status_entries(
                     or vibe_goal_active
                 ),
                 queued_reset_at=reset_at,
+                model_at_capacity=(
+                    decision.phase in {"RATE", PHASE_STOPPED} and pane_model_at_capacity(pane_text)
+                ),
             )
         )
 
