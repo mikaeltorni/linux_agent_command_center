@@ -2113,6 +2113,10 @@ same announcement, for example, “All agents finished. Codex instance 2 rate
 limited. Reset in 2 minutes.” When other agents are still running, the limit
 keeps its own announcement.
 
+When a provider reports that the selected model is at capacity, ACC keeps
+the session pending and holds the “All agents finished” announcement until
+the capacity wait clears and no work remains.
+
 When the running count reaches zero without a known completion or rate-limit
 reason, ACC says “All agents finished.” A new tracked turn or an in-flight
 terminal indicator can arm the next announcement. A pending answer can hold
@@ -3327,9 +3331,10 @@ above the running sessions, with vertical space between the groups. Sessions
 with a future auto-continue deadline sit below running sessions and show a
 countdown such as `-4:12`. Sessions blocked by model capacity also appear below
 running sessions with a red `! Model at capacity` notice, even without a retry
-countdown. The dashboard opens after **10 seconds of desktop idle** when an
-agent is running, awaiting an answer, scheduled to resume, or blocked by
-model capacity. Monitor standby has its own delay.
+countdown. The elapsed clock holds at the time the session entered the wait
+and resumes when work continues. The dashboard opens after **10 seconds of
+desktop idle** when an agent is running, awaiting an answer, scheduled to resume,
+or blocked by model capacity. Monitor standby has its own delay.
 The dashboard stays hidden while ACC has the monitors in standby.
 Vibe sessions with a live activity spinner stay visible during quiet generation
 and long tool calls. Cards wrap into wider rows when space permits. Crowded
