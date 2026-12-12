@@ -718,9 +718,12 @@ has ended and the workflow still has open steps, the terminal strip shows
 inspect the session's phase and workflow state.
 
 Selecting workflow for Vibe adds a startup instruction to its global
-`AGENTS.md`. When ACC has assigned a plan path and the file is missing, a Vibe
-turn-start hook supplies that path before the first model call. Refresh Vibe's
-global instructions with `acc pp rebuild -va`. To load the refreshed prompt
+`AGENTS.md`. When the assigned plan is missing or empty, the turn-start hook
+supplies its path before the first model call. This includes follow-ups after
+an idle period. Vibe should record Investigate before starting project work.
+If ACC still cannot read task rows after 30 seconds, the next successful main
+agent tool call triggers one reminder for that revision of the active task.
+Refresh Vibe's global instructions with `acc pp rebuild -va`. To load the refreshed prompt
 in an existing conversation, use `acc sessions reload SESSION_ID`.
 When an assigned Vibe plan update is overdue, the next successful tool call in
 the main agent adds one reminder for that plan revision. The managed workflow
