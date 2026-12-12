@@ -4882,3 +4882,83 @@ def test_cmd_sessions_restore_selects_antigravity_without_reopening_other_histor
         output = capsys.readouterr().out
         assert (f"Restored {len(expected)} agent session(s)." in output if expected else "disabled" in output)
     print(None)
+
+
+@pytest.mark.parametrize("scenario, status, creates_pane, opens_window", [
+    ("cold", 0, True, True),
+    ("detached", 0, False, True),
+    ("attached", 0, False, False),
+    ("missing-row", 1, False, False),
+    ("wrong-kind", 1, False, False),
+    ("missing-native", 1, False, False),
+    ("claimed-native", 1, False, False),
+    ("invalid-selector", 1, False, False),
+    ("terminal-failed", 1, False, True),
+])
+def test_cmd_sessions_restore_reopens_only_pinned_antigravity_window(
+    monkeypatch, tmp_path, scenario, status, creates_pane, opens_window,
+):
+    """Exercise exact Antigravity login recovery through the configured restore command.
+
+    Parameters: monkeypatch - isolated native home and terminal fixtures; tmp_path - temporary registry;
+        scenario - saved state or failure; status - expected command exit;
+        creates_pane - whether the selected tmux pane is created; opens_window - whether a terminal is requested.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch} tmp_path={tmp_path} scenario={scenario} "
+          f"status={status} creates_pane={creates_pane} opens_window={opens_window}")
+    from unittest.mock import Mock
+
+    tracker = load_tracker_module()
+    root = tmp_path / "tracker"
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(root))
+    monkeypatch.delenv("PHRASE_AUTOMATION_STARTUP_RESTORE", raising=False)
+    bookmark = "ab" * 16
+    tmux_name = f"acc-antigravity-{bookmark[:12]}"
+    native_id = "12345678-1111-2222-3333-444444444444"
+    other_native_id = "22345678-1111-2222-3333-444444444444"
+    history = tmp_path / ".gemini/antigravity-cli/conversations"
+    history.mkdir(parents=True)
+    (history / f"{other_native_id}.db").touch()
+    if scenario != "missing-native":
+        (history / f"{native_id}.db").touch()
+    selector = "antigravity:" + (bookmark if scenario != "invalid-selector" else "not-an-id")
+    monkeypatch.setenv("AGENT_COMMAND_CENTER_SESSIONS_RESTORE_ON_BOOT", selector)
+
+    saved = [("cd" * 16, "antigravity", native_id if scenario == "claimed-native" else other_native_id)]
+    if scenario != "missing-row":
+        saved.append((bookmark, "vibe" if scenario == "wrong-kind" else "antigravity", native_id))
+    for session_id, kind, runtime_id in saved:
+        tracker_sessions.record_session(
+            kind=kind, project_path=str(tmp_path), project_name="repo", summary="Existing conversation",
+            tmux_name=f"acc-{kind}-{session_id[:12]}", session_id=session_id, runtime_session_id=runtime_id,
+            launch_command=["antigravity-acc", "-i", "original prompt"],
+            tracker_executable="agent-command-center", root=root,
+        )
+    live = {tmux_name} if scenario in {"detached", "attached", "terminal-failed"} else set()
+    monkeypatch.setattr(tracker_sessions, "tmux_has_session", live.__contains__)
+    create = Mock(side_effect=lambda name, *_: live.add(name) or 0)
+    spawn = Mock(return_value=1 if scenario == "terminal-failed" else 0)
+    monkeypatch.setattr(tracker_sessions, "create_tmux_agent_session", create)
+    monkeypatch.setattr(tracker_sessions, "_tmux_clients_for_session", Mock(
+        return_value=[(123, "/dev/pts/1")] if scenario == "attached" else [],
+    ))
+    monkeypatch.setattr(tracker_sessions, "spawn_terminal_with_command", spawn)
+    monkeypatch.setattr(tracker_sessions, "spawn_detached_title_reassert", Mock())
+    monkeypatch.setattr(tracker_sessions, "ensure_gui_session_env", Mock())
+
+    assert tracker.cmd_sessions_restore(tracker.parse_args(["sessions", "restore"])) == status
+    assert create.call_count == int(creates_pane)
+    assert spawn.call_count == int(opens_window)
+    if creates_pane:
+        pane_name, project_path, argv = create.call_args.args
+        assert pane_name == tmux_name and project_path == str(tmp_path)
+        assert argv[argv.index("--env-json") + 2:] == ["antigravity-acc", "--conversation", native_id]
+    if opens_window:
+        assert spawn.call_args.args[0].endswith(f"exec tmux attach -t {tmux_name}")
+        assert spawn.call_args.kwargs["kind"] == "antigravity"
+        assert spawn.call_args.kwargs["project_path"] == str(tmp_path)
+    for session_id, _, runtime_id in saved:
+        assert tracker_sessions.get_session(session_id, root=root)["runtime_session_id"] == runtime_id
+    print(None)

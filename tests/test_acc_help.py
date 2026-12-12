@@ -574,3 +574,18 @@ def test_codex_help_documents_persistent_mode() -> None:
         assert "Persistent mode with GPT-6.3 Astra" in reference, topic
     assert "-pers" not in _reference("oa")
     print(None)
+
+
+def test_sessions_help_documents_exact_antigravity_login_window():
+    """Expose the exact login selector and how to find the registry ID.
+
+    Parameters: none.
+    Returns: None.
+    """
+    print("parameters=none")
+    for topic in (None, "sessions", "env"):
+        reference = " ".join(_reference(topic).split())
+        assert "antigravity:SESSION_ID" in reference
+        assert "terminal window" in reference
+        assert "acc sessions list --plain" in reference
+    print(None)
