@@ -3447,9 +3447,12 @@ live hours:minutes:seconds countdown; an elapsed reset is labeled “reset due�
 An account with any running Codex session also gets its estimated rate time on
 the same row, right after the window's allowance, including when the session is
 waiting on a background terminal.
-Rising usage shows a projected limit. Two fresh readings with equal usage
-show `Observed rate · 0%/h`. The display says `estimating` while it needs
-a fresh measurement and `unavailable` when the account reading is stale.
+The projection shows the time to depletion at the observed rate. If the
+reported percentage pauses after an increase, the poller continues to measure
+the elapsed time and moves the projection later as the observed rate slows.
+Fresh readings with no measured consumption show `Observed rate · 0%/h · no
+depletion`. The display says `estimating` while it needs a fresh measurement
+and `unavailable` when the account reading is stale.
 Idle accounts still show their allowance and reset countdown. A window with
 0% remaining omits the rate detail. Weekly rate details appear for Pro
 accounts only: [OpenAI's
