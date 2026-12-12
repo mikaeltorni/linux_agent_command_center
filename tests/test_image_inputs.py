@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import importlib.util
+import json
 import sys
 from contextlib import contextmanager
 from importlib.machinery import SourceFileLoader
@@ -323,31 +324,47 @@ def test_opencode_builder_adds_tool_readable_image_context(tmp_path):
     assert image in command[-1]
 
 
-@pytest.mark.parametrize(("launcher", "clipboard"), [("aa", True), ("ag", False)])
-@pytest.mark.parametrize(("goal_flags", "expected"), [
-    ([], "/goal Inspect this image"), (["-ng"], "Inspect this image"),
+@pytest.mark.parametrize(("launcher", "options", "expected"), [
+    ("aa", ["-i"], "/goal Inspect this image"),
+    ("ag", ["--image-clipboard", "-ng"], "Inspect this image"),
+    ("ag", ["--image", "first", "--image", "second"], "/goal Inspect this image"),
+    ("aa", ["-i"], ""),
+    ("aa", [], "/goal Inspect this image"),
 ])
-def test_antigravity_launcher_passes_image_inputs(monkeypatch, tmp_path, launcher, clipboard, goal_flags, expected):
-    """Send an image from ACC's clipboard or file option to the launcher.
+def test_antigravity_launcher_passes_image_inputs(monkeypatch, tmp_path, launcher, options, expected):
+    """Carry attachments separately from the native startup prompt through aa/ag.
 
-    Prompt launches auto-prefix ``/goal`` unless ``-ng`` suppresses it.
-
-    Parameters: monkeypatch - runtime stub fixture; tmp_path - isolated files;
-        launcher - ACC shortcut; clipboard - whether to use clipboard capture;
-        goal_flags - extra goal toggle flags; expected - expected launched prompt.
+    Parameters: monkeypatch - runtime isolation; tmp_path - isolated image files;
+        launcher - ACC shortcut; options - launcher options; expected - initial prompt.
     Returns: None.
     """
-    print(f"monkeypatch={monkeypatch} tmp_path={tmp_path} launcher={launcher} clipboard={clipboard} goal_flags={goal_flags} expected={expected}")
+    print(f"monkeypatch={monkeypatch} tmp_path={tmp_path} launcher={launcher} options={options} expected={expected}")
     tracker = load_tracker()
-    image = tmp_path / "test image.png"
-    image.touch()
-    calls = []
+    images = [tmp_path / "test image.png", tmp_path / "test image.jpg"]
+    for image in images:
+        image.touch()
+    launches = []
     monkeypatch.setattr(tracker, "goal_default_enabled", lambda: True)
-    monkeypatch.setattr(tracker, "capture_clipboard_image", lambda: str(image))
+    monkeypatch.setattr(tracker, "capture_clipboard_image", lambda: str(images[0]))
     monkeypatch.setattr(tracker, "set_launch_prompt_title", lambda *args: None)
-    monkeypatch.setattr(tracker, "launch_agent", lambda kind, prompt, **options: calls.append((kind, prompt, options)) or 0)
-    option = ["-i"] if clipboard else ["--image", str(image)]
-    assert tracker.main([launcher, *option, *goal_flags, "Inspect this image"]) == 0
-    kind, prompt, options = calls[0]
-    assert (kind, prompt, options["image_paths"]) == ("antigravity", expected, [str(image)])
+    monkeypatch.setattr(tracker, "resolve_project_root", lambda *args: str(tmp_path))
+    monkeypatch.setattr(tracker, "attach_phrase_automation_linkage", lambda *args, **kwargs: None)
+    monkeypatch.setattr(tracker, "exec_agent_command",
+                        lambda kind, path, env, command: launches.append((kind, command)))
+    replacements = {"first": str(images[0]), "second": str(images[1])}
+    prompt = ["Inspect", "this", "image"] if expected else []
+    assert tracker.main([launcher, *[replacements.get(arg, arg) for arg in options], *prompt]) == 127
+    kind, argv = launches[0]
+    assert kind == "antigravity"
+    assert argv[-2:] == ["-i", expected]
+    if options:
+        assert argv[1].startswith("--acc-initial-images=")
+        count = 2 if "--image" in options else 1
+        assert json.loads(argv[1].split("=", 1)[1]) == [str(path) for path in images[:count]]
+        from tracker_sessions import antigravity_restore_options
+
+        prefix, _ = antigravity_restore_options(argv)
+        assert prefix == [argv[0], *argv[2:-2]]
+    else:
+        assert not any(arg.startswith("--acc-initial-images=") for arg in argv)
     print(None)

@@ -37,6 +37,7 @@ from programming_prompts import (
     codex_skill_config_override,
     skill_in_use,
 )
+from antigravity_images import INITIAL_IMAGES_OPTION, run_with_initial_images
 from codex_model_definitions import PERSISTENT_EFFORT, PERSISTENT_MODEL
 
 from agent_model_catalog import (
@@ -1429,8 +1430,11 @@ def _exec_agent_command_impl(
         cmd_start(start_args)
         status = 127
         try:
-            result = subprocess.run(command, env=merged_env, check=False)
-            status = result.returncode if result.returncode >= 0 else 128 - result.returncode
+            if kind == "antigravity" and len(command) > 1 and command[1].startswith(INITIAL_IMAGES_OPTION):
+                status = run_with_initial_images(command, merged_env)
+            else:
+                result = subprocess.run(command, env=merged_env, check=False)
+                status = result.returncode if result.returncode >= 0 else 128 - result.returncode
         except OSError as exc:
             append_log(f"tracked child launch failed kind={kind} command={command[0]} error={exc}")
         finally:
@@ -7662,7 +7666,7 @@ def launch_agent(
             command.append(prompt)
         else:
             command.extend(["--single", prompt])
-    elif kind == "antigravity" and prompt:
+    elif kind == "antigravity" and (prompt or image_paths):
         command.extend(["-i", prompt])
     elif kind == "cline" and interactive:
         # Open Cline's interactive TUI seeded with the prompt instead of its
@@ -10881,7 +10885,8 @@ def apply_image_inputs(
     Their image option accepts multiple values, so ``--`` ends that option
     before the launch path appends the positional prompt. Vibe receives
     ``@``-mentions of each absolute cache path so its image files become native
-    attachments. Other harnesses receive a plain prompt appendix directing
+    attachments. Antigravity receives a launch-only attachment argument consumed
+    by its interactive terminal bridge. Other harnesses receive a plain prompt appendix directing
     their built-in file/image reader to each absolute cache path.
 
     Parameters: kind - ACC runtime kind; command - command prefix before the prompt or resume subcommand; prompt - enriched agent prompt; image_paths - validated absolute image paths in user-selected order.
@@ -10897,6 +10902,11 @@ def apply_image_inputs(
             updated_command.extend(["--image", image_path])
         updated_command.append("--")
         append_log(f"image inputs attached kind={kind} count={len(image_paths)} mode=native")
+        print((updated_command, prompt), file=sys.stderr)
+        return updated_command, prompt
+    if kind == "antigravity":
+        updated_command.insert(1, INITIAL_IMAGES_OPTION + json.dumps(image_paths))
+        append_log(f"image inputs prepared kind={kind} count={len(image_paths)} mode=terminal")
         print((updated_command, prompt), file=sys.stderr)
         return updated_command, prompt
     if kind == "vibe":

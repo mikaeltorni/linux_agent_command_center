@@ -766,7 +766,10 @@ def antigravity_restore_options(command: list[str]) -> tuple[list[str], str]:
     """
     print(f"command={object.__repr__(command)}", file=sys.stderr)
     selectors = {"--conversation", "--resume", "-r"}
-    startup_prompts = {"--prompt-interactive", "-i", "--prompt", "--print", "-p"}
+    from antigravity_images import INITIAL_IMAGES_OPTION
+
+    startup_prompts = {"--prompt-interactive", "-i", "--prompt", "--print", "-p",
+                       INITIAL_IMAGES_OPTION.removesuffix("=")}
     print_options = {"--input-format", "--output-format", "--json-schema", "--print-timeout"}
     valued_options = selectors | startup_prompts | print_options | {
         "--add-dir", "--agent", "--effort", "--log-file", "--mode", "--model",
