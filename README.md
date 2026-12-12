@@ -1041,9 +1041,14 @@ Use `--` if a literal prompt must start with an option-looking word.
   Bare `cx` prefers the chosen, verified account when the reset times are within
   five minutes. It uses available quota when only one account is ready.
   An explicit `cxN` or `ACC_CODEX_INSTANCE` still pins a launch.
-  ACC can move a wrapped CX session when the account it runs on hits a
-  quota limit and the session has a saved auto-transfer destination. A
-  CX-to-CX switch resumes the same conversation. If both accounts are
+  A wrapped CX window with no saved destination follows its account’s
+  CX-to-CX taskbar schedule. For example, if the taskbar shows CX2 pointing
+  to CX1, the window badge shows `CX2→1`. When CX2 runs out of quota and
+  CX1 has quota, ACC resumes the same conversation in the same pane on CX1.
+  A destination you select on the window takes precedence. Cycling the
+  window badge to Off disables inheritance for that window. Switching to
+  another provider still requires a saved schedule.
+  If both accounts are
   exhausted and the preferred account will refill within five minutes of
   the other, ACC can wait for its reset before switching. The destination
   arrow identifies the console's auto-transfer route.
