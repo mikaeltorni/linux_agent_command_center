@@ -640,7 +640,7 @@ def _agent_row(
         observed_at - lifecycle snapshot time;
         worktree_for - optional pane cwd probe; workspaces - project workspace map;
         project_tags - project label map.
-    Returns: published taskbar row without modifying lifecycle state.
+    Returns: published taskbar row, including a capacity wait's elapsed time when known.
     """
     print(f"row={row} registry_entry={registry_entry} observed_at={observed_at} worktree_for={worktree_for} workspaces={workspaces} project_tags={project_tags}")
     kind = str(row.get("kind") or registry_entry.get("kind") or "").strip().lower()
@@ -713,6 +713,11 @@ def _agent_row(
         "goal_active": bool(row.get("goal_active")),
         "queued_reset_at": str(row.get("queued_reset_at") or "").strip(),
     }
+    if row.get("model_at_capacity") is True:
+        result["model_at_capacity"] = True
+        elapsed = row.get("paused_elapsed_seconds")
+        if type(elapsed) is int and elapsed >= 0:
+            result["paused_elapsed_seconds"] = elapsed
     effort_source = str(row.get("reasoning_effort") or "").strip()
     if not effort_source and kind == "vibe":
         from session_prompt_history import vibe_session_effort
@@ -743,7 +748,7 @@ def format_agent_phase_label(
     """Return the visible phase token for one model-status agent row.
 
     Parameters: agent - published model-status row; now - optional UTC clock.
-    Returns: Active task clock, unknown clock ``--:--``, or idle phase word.
+    Returns: Active or paused task clock, unknown clock ``--:--``, or idle phase word.
     """
     print(f"agent={agent} now={now}")
     phase = str(agent.get("phase") or "").strip().upper() or "?"
@@ -759,6 +764,11 @@ def format_agent_phase_label(
             result = f"{timer} · {label}" if label else timer
             print(result)
             return result
+    paused = agent.get("paused_elapsed_seconds")
+    if agent.get("model_at_capacity") is True and type(paused) is int and paused >= 0:
+        result = f"{phase} · {format_run_timer(paused)}"
+        print(result)
+        return result
     if phase not in RUNNING_PHASES:
         print(phase)
         return phase

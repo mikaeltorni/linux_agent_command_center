@@ -120,6 +120,64 @@ def test_native_stop_without_end_hook_announces(tmp_path, monkeypatch, ending):
     print(None)
 
 
+def test_model_capacity_wait_keeps_completion_pending_and_publishes_elapsed_time(tmp_path, monkeypatch):
+    """Keep the wait open and publish its fixed clock until work resumes.
+
+    Parameters: tmp_path - isolated tracker directory; monkeypatch - mocked speech.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path} monkeypatch={monkeypatch}")
+    import json
+    from unittest.mock import Mock
+
+    from acc_model_status_bar import format_agent_phase_label
+
+    announce = Mock()
+    monkeypatch.setattr(publisher, "announce_zero_running_agents", announce)
+    monkeypatch.setattr(publisher, "list_acc_tmux_session_starts", dict)
+    now = datetime.now(timezone.utc).replace(microsecond=0)
+    name = "acc-codex-capacity-wait"
+    agent = {"token": name, "kind": "codex", "feature_key": name,
+             "active_turn": True, "active_started_at": now.isoformat()}
+    state = {"agents": {name: agent}}
+    registry = [{"id": name, "kind": "codex", "tmux_name": name,
+                 "launch_env": {"CODEX_AGENT_FEATURE_KEY": name}}]
+    working = "• Working (10s • esc to interrupt)\n› \n"
+    capacity = ("• Reconnecting... 2/5 (20s • esc to interrupt)\n"
+                "  └ Selected model is at capacity. Please try a different model.\n"
+                "› \n")
+    activity = {}
+    for seconds, pane in ((10, working), (20, capacity), (120, None), (180, working)):
+        if pane is None:
+            activity = {}  # Simulate a restart followed by a missing pane sample.
+        snapshot = publisher.publish_agent_status_tick(
+            state, registry, now=now + timedelta(seconds=seconds),
+            capture_pane=lambda _: pane, tmux_has_session=lambda _: True,
+            state_dir=tmp_path, activity_state=activity, apply_outlines=False,
+            rate_limit_status={}, harness_rates=[],
+        )
+        if pane != working:
+            row = snapshot["by_tmux"][name]
+            payload = json.loads((tmp_path / "model_status_bar.json").read_text())
+            badge = next(agent for provider in payload["providers"] for agent in provider["agents"]
+                         if agent["tmux_name"] == name)
+            assert (announce.call_count, row.get("model_at_capacity"),
+                    row.get("paused_elapsed_seconds"), badge.get("model_at_capacity"),
+                    badge.get("paused_elapsed_seconds")) == (0, True, 20, True, 20)
+            assert format_agent_phase_label(badge) == "RATE · 0:20"
+            hook_view = publisher.hook_running_snapshot(state, state_dir=tmp_path)
+            assert hook_view["entries"][0]["model_at_capacity"] is True
+        announce.assert_not_called()
+    assert snapshot["by_tmux"][name]["run_started_at"] == (now + timedelta(seconds=160)).isoformat()
+    publisher.publish_agent_status_tick(
+        state, registry, now=now + timedelta(seconds=190), tmux_has_session=lambda _: False,
+        state_dir=tmp_path, activity_state=activity, apply_outlines=False,
+        rate_limit_status={}, harness_rates=[],
+    )
+    announce.assert_called_once_with(tmp_path)
+    print(None)
+
+
 def test_shared_claim_serializes_pollers_and_ignores_stale_snapshots(tmp_path):
     """Keep hook and publisher claims durable, ordered, and once per transition.
 

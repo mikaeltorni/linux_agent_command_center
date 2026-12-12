@@ -125,7 +125,7 @@ SNAPSHOT_FILENAME = "agent_status_snapshot.json"
 READINESS_FIELDS = (
     "ready_completed_at", "ready_run_seen", "ready_footer_last",
     "display_run_started_at", "awaiting_user_answer", "run_clock",
-    "rate_wait_active", "queued_reset_at",
+    "rate_wait_active", "queued_reset_at", "model_at_capacity",
 )
 AWAITING_USER_ANSWER = "awaiting-user-answer"
 _VIBE_INPUT_LINE = re.compile(
@@ -1527,13 +1527,22 @@ def build_agent_status_entries(
         vibe_goal_active = kind == "vibe" and bool(vibe_goal_for_session(reg))
         display_started_at = (goal_started_at if native_goal_active and task_started_at is not None
                               and goal_started_at is not None else task_started_at)
+        previous_clock = previous_pane.get("run_clock") or {}
+        native_started_at = _parse_iso((agent or {}).get("active_started_at"))
+        previous_turn = _parse_iso(previous_clock.get("native_started_at"))
+        model_at_capacity = decision.phase in {"RATE", PHASE_STOPPED} and (
+            pane_model_at_capacity(pane_text) if pane_text.strip() else (
+                previous_pane.get("model_at_capacity") is True
+                and (previous_turn is None or native_started_at is None or previous_turn == native_started_at)
+                and not hook_ended
+            )
+        )
         display_started_at, paused_elapsed, clock_state = resolve_paused_run_clock(
             display_started_at, now=reference, running=run_phase_is_active(decision.phase),
-            waiting=decision.phase in {PHASE_ATTN, "RATE"},
-            native_started_at=_parse_iso((agent or {}).get("active_started_at")),
-            previous=previous_pane.get("run_clock"),
+            waiting=decision.phase in {PHASE_ATTN, "RATE"} or model_at_capacity,
+            native_started_at=native_started_at, previous=previous_clock,
         )
-        pane_store[tmux_name]["run_clock"] = clock_state
+        pane_store[tmux_name].update(run_clock=clock_state, model_at_capacity=model_at_capacity)
         live_effort = codex_footer_reasoning_effort(pane_text) if kind in CODEX_TRANSCRIPT_KINDS else ""
         if not live_effort and kind == "vibe":
             live_effort = vibe_session_effort(reg)
@@ -1568,9 +1577,7 @@ def build_agent_status_entries(
                     or vibe_goal_active
                 ),
                 queued_reset_at=reset_at,
-                model_at_capacity=(
-                    decision.phase in {"RATE", PHASE_STOPPED} and pane_model_at_capacity(pane_text)
-                ),
+                model_at_capacity=model_at_capacity,
             )
         )
 
@@ -2096,7 +2103,7 @@ def completion_running_tokens(
 
     Parameters: entries - current lifecycle rows; was_running - whether a cycle is armed;
         previous_tokens - session identities from the last running observation.
-    Returns: active work identities and previously running turns held by a pending answer.
+    Returns: active work identities and turns held by model capacity or a pending answer.
     """
     print(f"entries={entries} was_running={was_running} previous_tokens={previous_tokens}")
     inferred_reasons = {REASON_RECENT_PANE_ACTIVITY, "empty-prompt-grace", "inactive-shell-grace"}
@@ -2109,7 +2116,9 @@ def completion_running_tokens(
         token = row.get("run_token") or row.get("key") or row.get("tmux_name") or ""
         phase = row.get("phase")
         reason = row.get("phase_reason")
-        if row.get("active_turn") and phase not in terminal_phases:
+        if row.get("model_at_capacity") is True:
+            running.add(token)
+        elif row.get("active_turn") and phase not in terminal_phases:
             # A hook-confirmed in-flight turn is direct evidence for every
             # harness, including Vibe: its pane can briefly show a completion
             # footer while the turn is still active, and its goal flag stays
@@ -2238,7 +2247,7 @@ def hook_running_snapshot(state: dict[str, Any], *, state_dir: Path | None = Non
         started = _parse_iso(agent.get("active_started_at"))
         ended = _parse_iso(agent.get("active_completed_at"))
         # A new prompt overrides an older blocked/idle snapshot. For the same
-        # turn, preserve the publisher's RATE/ATTN/INTERRUPTED presentation.
+        # turn, preserve the publisher's blocked presentation.
         newer_turn = started is not None and (observed_at is None or started > observed_at)
         newer_end = ended is not None and (observed_at is None or ended > observed_at)
         running = bool(agent.get("active_turn")) and (not row or newer_turn or row.get("phase") == PHASE_RUNNING)
@@ -2255,7 +2264,9 @@ def hook_running_snapshot(state: dict[str, Any], *, state_dir: Path | None = Non
             # A native Vibe replay can run before ACC observes its start.
             # The live spinner or question is evidence even on an idle hook record.
             rows.append(row)
-        elif not newer_turn and (row.get("phase") == "RATE" or (
+        elif row.get("model_at_capacity") is True and not newer_turn and not newer_end:
+            rows.append(row)
+        elif not newer_turn and ((row.get("phase") == "RATE" and row.get("model_at_capacity") is not True) or (
                 agent.get("active_turn") and row.get("phase_reason") == AWAITING_USER_ANSWER)):
             rows.append(row)
         elif not running and stopped_by_limit:
