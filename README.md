@@ -411,10 +411,15 @@ rules still apply. The matching native CLI settings in
 Antigravity announcements use Kokoro `af_alloy` by default. Change its
 `antigravity` entry in `~/.config/agent-tts/voices.json` to choose another voice.
 
-Use `aa -i "Describe this screenshot"` to read a PNG or JPEG from the desktop
-clipboard, or `ag --image screenshot.png "Describe this screenshot"` to use a
-local file. Repeat `--image FILE` for several images. ACC passes the paths
-to Antigravity's image reader, which uses the selected model's capabilities.
+Use `aa -i "Describe this screenshot"` to attach a PNG or JPEG from the desktop
+clipboard, or `ag --image screenshot.png "Describe this screenshot"` to attach a
+local image. Place image flags before the prompt. `--image-clipboard` is an alias
+for `-i`, and you can combine it with repeatable `--image FILE` options.
+
+ACC attaches the images in Antigravity's interactive terminal and waits for them
+to appear in the composer before submitting the prompt. With no prompt, the
+images stay in the composer for you to review and submit. Use a vision-capable
+model for image analysis.
 
 ```bash
 aa
@@ -1252,8 +1257,8 @@ Use `--` if a literal prompt must start with an option-looking word.
   on every normal application window, including ACC agent terminals. ACC also
   colors the focused in-progress terminal's own phase border teal to match;
   other terminal borders continue to show their phase or rate-limit colors.
-- Fresh `ca`, `oa`, `na`, `cca`, `cla`, `ga`, `qa`, `oca`, and `va` launches accept
-  repeatable `--image FILE` options and `-i`/`--image-clipboard` before the prompt.
+- Fresh `ca`, `oa`, `na`, `cca`, `cla`, `ga`, `qa`, `oca`, `va`, `aa`, and `ag`
+  launches accept repeatable `--image FILE` options and `-i`/`--image-clipboard` before the prompt.
   The clipboard option reads a PNG or JPEG image and saves it under
   `~/.local/state/codex-agent-tracker/clipboard-images/` with private file
   permissions, so queued launches keep the image after the clipboard changes.
@@ -1264,13 +1269,13 @@ Use `--` if a literal prompt must start with an option-looking word.
   `/goal inspect this screenshot [Image #1]`. Terminal-width wrapping still
   applies; image labels no longer form a separate block ahead of `/goal`.
   These saved images remain there until you remove them. Codex-derived runtimes
-  receive native image attachments; the other harnesses receive the validated
-  absolute paths with an instruction to inspect them through their built-in
-  image/file reader. Vibe launches receive the paths as `@` mentions, so image
-  files become native attachments when the selected model is vision-capable
-  (`-ml4`, `-53f`); ACC declares `supports_images` on the model overlay so the
-  active model accepts them. Missing paths or a clipboard without a PNG/JPEG
-  image fail before any agent starts.
+  accept native image arguments. Antigravity attaches them in its interactive
+  composer before sending the prompt. Vibe receives the paths as `@` mentions,
+  which become native attachments with a vision-capable model (`-ml4`, `-53f`);
+  ACC declares `supports_images` on the model overlay. The other harnesses receive
+  the validated absolute paths with instructions to use their image or file
+  reader. Missing paths or a clipboard without a PNG/JPEG image fail before any
+  agent starts.
 - `ca -<model>` and `cca -<model>` select an exact upstream model for that
   launch. Run `ca ls` or `cca ls` to print every supported flag and exact
   model ID. Bare `cca -opus`, `-sonnet`, and `-haiku` shorthands always target
