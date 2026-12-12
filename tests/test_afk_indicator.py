@@ -529,7 +529,7 @@ def test_afk_watcher_displays_codex_rate_status(monkeypatch, tmp_path):
 
 
 def test_afk_shows_observed_rate_for_each_running_codex_account(monkeypatch, tmp_path):
-    """Render the appropriate quota rate while any session on an account is running.
+    """Render projected depletion or the measured zero-rate outcome for running accounts.
 
     Parameters: monkeypatch - isolated desktop and clock; tmp_path - isolated tracker and poller state.
     Returns: None.
@@ -588,7 +588,7 @@ def test_afk_shows_observed_rate_for_each_running_codex_account(monkeypatch, tmp
     module.main()
     calls = canvas.create_text.call_args_list
     expected = {
-        "CX1": "Observed rate · 0%/h",
+        "CX1": "Observed rate · 0%/h · no depletion",
         "CX2": "Projected limit",
         "CX3": None,
         "CX4": "Observed rate · estimating",
@@ -604,13 +604,15 @@ def test_afk_shows_observed_rate_for_each_running_codex_account(monkeypatch, tmp
             assert not row_text, (account, row_text)
         else:
             assert any(text.startswith(rate) for text in row_text), (account, row_text)
+        if account == "CX2":
+            assert any("30:00" in text for text in row_text), (account, row_text)
 
     entries[0]["phase"] = "DONE"
     tracker.write_text(json.dumps({"entries": entries}))
     canvas.create_text.reset_mock()
     window.after.call_args.args[1]()
     texts = [str(call.kwargs.get("text", "")) for call in canvas.create_text.call_args_list]
-    assert "Observed rate · 0%/h" not in texts
+    assert all(not text.startswith("Observed rate · 0%/h") for text in texts)
     assert any(text.startswith("Projected limit") for text in texts)
     print(None)
 
@@ -1518,6 +1520,7 @@ def test_projected_limit_line_shows_countdown_timer_in_panel_format():
     Parameters: none.
     Returns: None.
     """
+    print("parameters=none")
     import importlib.util
     spec = importlib.util.spec_from_file_location("afk_projected_timer", SCRIPT)
     module = importlib.util.module_from_spec(spec)
@@ -1542,7 +1545,7 @@ def test_projected_limit_line_shows_countdown_timer_in_panel_format():
     text, color = module.quota_rate_text(window, now, False, True)
     assert "  ·  4h42m" in text and "reset" not in text, text
     text, color = module.quota_rate_text({"exhaustion_state": "flat", "exhaustion_valid_until": now + 30}, now, False, True)
-    assert text == "Observed rate · 0%/h", text
+    assert text == "Observed rate · 0%/h · no depletion", text
     print(None)
 
 

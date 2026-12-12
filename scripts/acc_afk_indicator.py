@@ -350,7 +350,7 @@ def reset_countdown(value, now):
 
 
 def quota_rate_text(window, now, stale, active):
-    """Format a projected limit with its countdown timer, or the current status of an active account's rate.
+    """Format the projected depletion countdown or the measured zero-rate outcome for a quota window.
 
     Parameters: window - published rate-limit window; now - current epoch seconds; stale - stale account flag; active - whether a session is running on this account.
     Returns: rate detail or None, with the display color; a projected limit also carries the panel-format countdown to its exhaustion time.
@@ -379,7 +379,7 @@ def quota_rate_text(window, now, stale, active):
         if stale:
             rate = "unavailable"
         elif state == "flat" and expires is not None and expires > now:
-            rate = "0%/h"
+            rate = "0%/h · no depletion"
         else:
             rate = "estimating"
         result = (f"Observed rate · {rate}", "#b6c8d8")
