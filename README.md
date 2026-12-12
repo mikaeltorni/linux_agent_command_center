@@ -6,6 +6,15 @@
 
 This repository is part of [Mt_stack](https://github.com/mikaeltorni/mt_stack), a collection of independent Linux setup projects.
 
+Codex token usage uses the [Linux Codex Token Counter Dependency](https://github.com/mikaeltorni/linux_codex_token_counter_dep)
+in the ACC tracker runtime. The installer reuses the installed collector.
+On a clean install it installs only the collector's `token_counter` component
+through the dependency's installer. A sibling checkout, a checkout in
+`~/projects`, or `CODEX_TOKEN_COUNTER_DIR` works offline. An authorized
+clone is available once the dependency repository is published. ACC discovers
+numbered Codex homes and retains their totals with other provider usage.
+For tests from a source checkout, put the dependency checkout on `PYTHONPATH`.
+
 Agent Command Center is a Linux coding-agent workspace for launching, tracking, and resuming tmux sessions across projects and providers.
 
 The Mt_stack workstation profile prepares [Linux CLI Setup](https://github.com/mikaeltorni/linux_codex_claude_code_setup)
