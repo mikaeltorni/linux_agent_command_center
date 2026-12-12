@@ -3403,7 +3403,7 @@ def test_default_model_for_kind_uses_pinned_codex_and_runtime_configs(monkeypatc
     monkeypatch.setenv("QWEN_CODEX_LMSTUDIO_MODEL", "qwen3-coder-30b")
     monkeypatch.setenv("CLAUDE_MODEL", "sonnet-5[1m]")
 
-    assert tracker.default_model_for_kind("codex") == "gpt-6.2-sol"
+    assert tracker.default_model_for_kind("codex") == "gpt-6.3-astra"
     assert tracker.default_model_for_kind("claude") == "sonnet-5[1m]"
     assert tracker.default_model_for_kind("qwen") == "qwen3-coder-30b"
     monkeypatch.delenv("CLAUDE_MODEL")
@@ -3489,7 +3489,7 @@ def test_agent_metadata_env_keeps_dotted_model_version(monkeypatch, tmp_path):
 
     env = tracker.agent_metadata_env("codex", "/repo", "Example Project", 1)
 
-    assert env["CODEX_AGENT_MODEL_NAME"] == "GPT 6.2 Sol"
+    assert env["CODEX_AGENT_MODEL_NAME"] == "GPT 6.3 Astra"
     print(None)
 
 

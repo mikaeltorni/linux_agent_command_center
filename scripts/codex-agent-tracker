@@ -3379,14 +3379,14 @@ def resolve_codex_default_model(
     model: str | None,
     env: dict[str, str],
 ) -> str | None:
-    """Resolve the no-flag Codex launch to its shared GPT-6.1 Terra default.
+    """Resolve the no-flag Codex launch to its shared GPT-6.3 Astra default.
 
     The selected account remains relevant to authentication and rate-limit
     reporting, but no longer changes model selection. Explicit model choices
     always take precedence over the shared default.
 
     Parameters: model - explicit model selection or None; env - launch environment whose selected account id is used for the default-selection record.
-    Returns: explicit model or GPT-6.1 Terra when no model was selected.
+    Returns: explicit model or GPT-6.3 Astra when no model was selected.
     """
     print(
         f"model={model} env[{ACC_CODEX_INSTANCE_ENV}]={env.get(ACC_CODEX_INSTANCE_ENV, '')}",

@@ -1111,7 +1111,7 @@ def test_raw_codex_default_launch_uses_luna_for_selected_account(
         tracker.CODEX_DEFAULT_MODEL,
         *prompt_args,
     ]
-    assert captured["env"]["CODEX_AGENT_MODEL_NAME"] == "GPT 6.2 Sol"
+    assert captured["env"]["CODEX_AGENT_MODEL_NAME"] == "GPT 6.3 Astra"
     assert captured["env"][tracker.ACC_CODEX_INSTANCE_ENV] == "3"
     print(None)
 
