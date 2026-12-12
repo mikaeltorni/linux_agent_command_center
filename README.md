@@ -765,7 +765,7 @@ in-progress window matches, the command prints `no instances detected that are
 in progress with these ids, or at all` and exits non-zero without waiting.
 
 ```bash
-ca "prompt for OpenAI Codex"  # auto-/goal; without selectors, defaults to GPT-6.2 Sol with medium reasoning
+ca "prompt for OpenAI Codex"  # auto-/goal; without selectors, defaults to GPT-6.3 Astra with medium reasoning
 ca -sol "run with GPT-6.2 Sol"
 ca -gpt-6.2-sol "run with GPT-6.2 Sol"
 ca -astra "run with GPT-6.3 Astra"

@@ -923,8 +923,8 @@ def test_bare_codex_launch_defers_model_to_account_rate_limit(
     print(None)
 
 
-def test_no_flag_ca1_argv_pins_sol_medium(isolated_home, monkeypatch):
-    """``ca1`` puts GPT-6.2 Sol and medium reasoning on the shipped Codex argv.
+def test_no_flag_ca1_argv_pins_astra_medium(isolated_home, monkeypatch):
+    """``ca1`` puts GPT-6.3 Astra and medium reasoning on the shipped Codex argv.
 
     Parameters: isolated_home - isolated account home; monkeypatch - pytest monkeypatch fixture.
     Returns: None.
@@ -957,7 +957,7 @@ def test_no_flag_ca1_argv_pins_sol_medium(isolated_home, monkeypatch):
 
     assert result == 127
     argv = list(commands[0])
-    assert argv[argv.index("-m") + 1] == "gpt-6.2-sol"
+    assert argv[argv.index("-m") + 1] == "gpt-6.3-astra"
     assert ("-c", 'model_reasoning_effort="medium"') in list(zip(argv, argv[1:]))
     assert os.environ[INSTANCE_ENV] == "1"
     print(None)
@@ -999,7 +999,7 @@ def test_ca1_forwards_explicit_high_on_argv(isolated_home, monkeypatch):
 
     assert result == 127
     argv = list(commands[0])
-    assert argv[argv.index("-m") + 1] == "gpt-6.2-sol"
+    assert argv[argv.index("-m") + 1] == "gpt-6.3-astra"
     assert ("-c", 'model_reasoning_effort="high"') in list(zip(argv, argv[1:]))
     assert 'model_reasoning_effort="medium"' not in argv
     print(None)
