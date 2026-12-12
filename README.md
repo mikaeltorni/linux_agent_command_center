@@ -989,9 +989,10 @@ Use `--` if a literal prompt must start with an option-looking word.
   The usage bar keeps the account visible with a red line through it.
   At the weekly reset, the account becomes selectable again. CX1 is exempt
   from the weekly floor by default.
-  Each live pane on a restricted account, and any fresh bare `cx` whose
-  default account is restricted, is routed to whichever eligible account
-  (CX1 or CX3) has more measured weekly quota left. If neither can run,
+  ACC routes opted-in live panes on a restricted account and fresh bare
+  `cx` launches whose default account is restricted to the eligible account
+  (CX1 or CX3) with more measured weekly quota left. A live pane needs a
+  saved auto-transfer destination to opt in. If neither account can run,
   existing panes stay in place until an eligible destination is available.
   Live switches retain the original pane, conversation, and goal.
 
@@ -1035,13 +1036,12 @@ Use `--` if a literal prompt must start with an option-looking word.
   Bare `cx` prefers the chosen, verified account when the reset times are within
   five minutes. It uses available quota when only one account is ready.
   An explicit `cxN` or `ACC_CODEX_INSTANCE` still pins a launch.
-  A quota-blocked wrapped CX session can resume the same conversation on
-  another verified CX account. If both accounts are exhausted and the
-  preferred account will refill within five minutes of the other, ACC can
-  wait for its reset before switching. Active sessions with quota continue
-  on their current account. A console without a saved destination shows the
-  automatic CX fallback when priority is set and another verified account is
-  available. A saved alternate destination takes precedence in the badge.
+  ACC can move a wrapped CX session when the account it runs on hits a
+  quota limit and the session has a saved auto-transfer destination. A
+  CX-to-CX switch resumes the same conversation. If both accounts are
+  exhausted and the preferred account will refill within five minutes of
+  the other, ACC can wait for its reset before switching. The destination
+  arrow identifies the console's auto-transfer route.
   Once a console reaches its one-time Codex destination, its badge and next
   autoswap follow the receiving account's taskbar schedule. For example, after
   CX1 switches to CX2, a CX2 tile scheduled for CX3 gives the console a
