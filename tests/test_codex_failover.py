@@ -265,6 +265,95 @@ def test_status_tick_fails_over_after_cx2_recovers_with_saved_cx1_self_target(st
     print(None)
 
 
+@pytest.mark.parametrize("check", ["badge", "autoswap"])
+def test_status_tick_uses_the_bar_schedule_after_a_native_handoff(state, monkeypatch, check):
+    """Keep the rendered badge and the next switch on the receiving account's schedule.
+
+    Parameters: state - isolated registry; monkeypatch - native retarget fixture;
+        check - which public surface to assert after the CX1 to CX2 handoff.
+    Returns: None.
+    """
+    print(f"state={state} monkeypatch={monkeypatch} check={check}")
+    from agent_status_publisher import publish_agent_status_tick
+    from codex_account_instances import run_instance_command
+
+    assert run_instance_command(["priority", "1"]) == 0
+    row = _codex_row(state, note_id="cx-handoff")
+    assert codex_failover.set_session_failover_target(row["id"], 2, root=state)
+    accounts = [
+        {
+            "id": account,
+            "failover_target": target,
+            "available": True,
+            "authenticated": True,
+            "windows": [{"label": "5h", "used_percent": used, "resets_at": deadline}],
+        }
+        for account, target, used, deadline in ((1, 2, 100, 2000), (2, 3, 10, 3000), (3, 1, 90, 8000))
+    ]
+    quota = {"clis": {"codex": {"enabled": True, "selected": 1, "instances": accounts}}}
+    def retarget_pane(session_id, target):
+        """Simulate the native retarget's persisted account pin.
+
+        Parameters: session_id - source registry id; target - receiving account.
+        Returns: successful exit status.
+        """
+        print(f"session_id={session_id} target={target}")
+        with sessions.locked_registry(state) as registry:
+            registry["sessions"][session_id]["launch_env"]["ACC_CODEX_INSTANCE"] = str(target)
+        print(0)
+        return 0
+
+    retarget = MagicMock(side_effect=retarget_pane)
+    monkeypatch.setattr(codex_failover, "_default_retarget", retarget)
+    syncer = MagicMock()
+    options = dict(
+        state_dir=state, capture_pane=lambda _: "› \n", tmux_has_session=lambda _: True,
+        outline_sync=syncer, activity_state={}, rate_limit_status=quota, harness_rates=[],
+    )
+    publish_agent_status_tick(
+        {"agents": {}}, sessions.list_sessions(root=state),
+        now=datetime.fromtimestamp(1000, timezone.utc), **options,
+    )
+    retarget.assert_called_once_with(row["id"], 2)
+
+    retarget.reset_mock()
+    if check == "badge":
+        publish_agent_status_tick(
+            {"agents": {}}, sessions.list_sessions(root=state),
+            now=datetime.fromtimestamp(1001, timezone.utc), **options,
+        )
+        banner = syncer.sync.call_args.kwargs["rate_limit_timers"]["cx-handoff"]
+        spec = BannerSpec(banner.prefix, banner.deadline, banner.rgb, fallback=banner.fallback)
+        assert spec.text(now=1001) == "CX2→3"
+        retarget.assert_not_called()
+    else:
+        # CX1 has recovered by the time CX2 hits its limit. CX3 is scheduled
+        # by the bar, so it remains the next destination even with CX1 ready.
+        accounts[0]["windows"][0].update(used_percent=0, resets_at=8100)
+        accounts[1]["windows"][0].update(used_percent=100, resets_at=7000)
+        accounts[2]["windows"][0]["used_percent"] = 100
+        publish_agent_status_tick(
+            {"agents": {}}, sessions.list_sessions(root=state),
+            now=datetime.fromtimestamp(2200, timezone.utc), **options,
+        )
+        retarget.assert_not_called()
+        accounts[2]["windows"][0]["used_percent"] = 90
+        publish_agent_status_tick(
+            {"agents": {}}, sessions.list_sessions(root=state),
+            now=datetime.fromtimestamp(2201, timezone.utc), **options,
+        )
+        retarget.assert_called_once_with(row["id"], 3)
+        publish_agent_status_tick(
+            {"agents": {}}, sessions.list_sessions(root=state),
+            now=datetime.fromtimestamp(2202, timezone.utc), **options,
+        )
+        banner = syncer.sync.call_args.kwargs["rate_limit_timers"]["cx-handoff"]
+        spec = BannerSpec(banner.prefix, banner.deadline, banner.rgb, fallback=banner.fallback)
+        assert spec.text(now=2202) == "CX3→1"
+        retarget.assert_called_once_with(row["id"], 3)
+    print(None)
+
+
 def test_instance_blocked_reads_the_accounts_own_poller_window():
     """Only the exhausted instance counts as blocked, not its sibling.
 
