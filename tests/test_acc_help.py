@@ -589,3 +589,18 @@ def test_sessions_help_documents_exact_antigravity_login_window():
         assert "terminal window" in reference
         assert "acc sessions list --plain" in reference
     print(None)
+
+
+def test_antigravity_help_documents_native_initial_images():
+    """Document Antigravity's clipboard and local-file attachment forms.
+
+    Parameters: none.
+    Returns: None.
+    """
+    print("parameters=none")
+    for topic in ("aa", "ag"):
+        help_text = " ".join(_reference(topic).split())
+        assert "aa -i PROMPT to attach the clipboard image" in help_text
+        assert "repeat --image FILE to attach local images" in help_text
+        assert "terminal must be interactive" in help_text
+    print(None)

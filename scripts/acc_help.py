@@ -92,7 +92,7 @@ class HarnessFamily:
 HARNESS_FAMILIES: tuple[HarnessFamily, ...] = (
     HarnessFamily(
         kind="antigravity", title="Google Antigravity", model_catalog="antigravity",
-        summary="Launch the managed Antigravity CLI with native permission review and ACC workflow tracking.",
+        summary="Launch the managed Antigravity CLI with native permission review and ACC workflow tracking. Use aa -i PROMPT to attach the clipboard image, or repeat --image FILE to attach local images. The terminal must be interactive.",
         commands=(HarnessCommand("aa", "launch Antigravity interactively"), HarnessCommand("ag", "alias for aa")),
     ),
     HarnessFamily(
