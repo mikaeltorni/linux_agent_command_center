@@ -3085,6 +3085,18 @@ selection to preview checkout and installer commands.
 Linux CLI Setup owns the native command installations. ACC installs the
 tracking-aware launchers and hands off authentication to the provider.
 
+### How do I cancel a run and keep the agent open?
+
+In an ACC tmux session started with `ca`, `cx`, or another tracked launcher,
+press **Ctrl+C** once to cancel the current run. ACC checks the live progress
+indicator and recent tracker status. If neither shows an active turn, ACC
+ignores Ctrl+C. It also ignores repeats in that pane for 1.5 seconds after
+forwarding an interrupt.
+
+To leave Codex intentionally, enter `/exit`. Other agents keep their own quit
+commands. Ctrl+C works normally in the shell after the agent exits and in
+ordinary terminals outside ACC.
+
 ### How do I find and reopen a tracked session?
 
 Use `acc sessions list` to see the saved sessions or `acc sessions browse` to
