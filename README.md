@@ -3324,10 +3324,12 @@ sort last.
 Cards follow workspace order within each group and can share a row across
 workspaces. Sessions that need a reply flash in an **Awaiting answers** group
 above the running sessions, with vertical space between the groups. Sessions
-with a future auto-continue deadline sit below running sessions. Their cards
-show an amber countdown such as `-4:12` in the elapsed-time position. The
-dashboard opens after **10 seconds of desktop idle** when an agent is running,
-awaiting an answer, or scheduled to resume. Monitor standby has its own delay.
+with a future auto-continue deadline sit below running sessions and show a
+countdown such as `-4:12`. Sessions blocked by model capacity also appear below
+running sessions with a red `! Model at capacity` notice, even without a retry
+countdown. The dashboard opens after **10 seconds of desktop idle** when an
+agent is running, awaiting an answer, scheduled to resume, or blocked by
+model capacity. Monitor standby has its own delay.
 The dashboard stays hidden while ACC has the monitors in standby.
 Vibe sessions with a live activity spinner stay visible during quiet generation
 and long tool calls. Cards wrap into wider rows when space permits. Crowded
