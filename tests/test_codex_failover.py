@@ -1659,3 +1659,64 @@ def test_provider_handoff_uses_weekly_quota_with_optional_five_hour_trigger(
         transfer.assert_not_called()
         assert sessions.get_session(source["id"], root=state)["cli_failover_target"] == "VB1"
     print(None)
+
+
+@pytest.mark.parametrize("used,receiver,off", [(84, 16, False), (100, 16, False), (100, 100, False), (100, 16, True)])
+def test_cx2_inherits_native_toolbar_route(state, monkeypatch, used, receiver, off):
+    """Apply CX2's toolbar route to a window unless locally disabled.
+    Parameters: state - isolated registry; monkeypatch - retarget patch; used - CX2 usage;
+        receiver - CX1 usage; off - explicit opt-out.
+    Returns: None.
+    """
+    print(f"state={state} monkeypatch={monkeypatch} used={used} receiver={receiver} off={off}")
+    from agent_status_publisher import publish_agent_status_tick
+
+    row = _codex_row(state, instance="2", note_id="cx-toolbar")
+    if off:
+        codex_failover.set_session_failover_target(row["id"], 0, root=state)
+    accounts = [
+        {"id": account, "failover_target": target, "available": True, "authenticated": True,
+         "windows": [{"label": "5h", "used_percent": percent, "resets_at": 3000}]}
+        for account, target, percent in ((1, 3, receiver), (2, 1, used), (3, 2, 100))
+    ]
+    quota = {"clis": {"codex": {"enabled": True, "selected": 1, "instances": accounts}}}
+    retarget = MagicMock(return_value=0)
+    monkeypatch.setattr(codex_failover, "_default_retarget", retarget)
+    syncer = MagicMock()
+    publish_agent_status_tick(
+        {"agents": {}}, sessions.list_sessions(root=state), now=datetime.fromtimestamp(1000, timezone.utc),
+        state_dir=state, capture_pane=lambda _: "› \n", tmux_has_session=lambda _: True,
+        outline_sync=syncer, activity_state={}, rate_limit_status=quota, harness_rates=[],
+    )
+    if used == 100 and receiver < 100 and not off:
+        retarget.assert_called_once_with(row["id"], 1)
+    else:
+        retarget.assert_not_called()
+    banner = syncer.sync.call_args.kwargs["rate_limit_timers"]["cx-toolbar"]
+    spec = BannerSpec(banner.prefix, banner.deadline, banner.rgb, fallback=banner.fallback)
+    assert spec.display_prefix == ("CX2" if off else "CX2→1")
+    print(None)
+
+
+def test_click_cycles_from_inherited_route_and_cancels_stale_switch(state, monkeypatch):
+    """Keep an explicit Off click effective even with a pending toolbar switch.
+    Parameters: state - isolated registry; monkeypatch - poller fixture.
+    Returns: None.
+    """
+    print(f"state={state} monkeypatch={monkeypatch}")
+    row = _codex_row(state, instance="2", note_id="cx-click")
+    quota = {"clis": {"codex": {"enabled": True, "instances": [
+        {"id": account, "authenticated": True, "available": True, "failover_target": 1,
+         "windows": [{"label": "5h", "used_percent": percent, "resets_at": time.time() + 3600}]}
+        for account, percent in ((1, 16), (2, 100))
+    ]}}}
+    monkeypatch.setattr(codex_failover, "read_status", lambda: quota)
+    assert codex_failover.cycle_outline_failover("cx-click", 2) == 0
+    retarget = MagicMock(return_value=0)
+    assert codex_failover.auto_failover_once(
+        [row], quota=quota, root=state, tmux_has_session=lambda _: True, retarget_fn=retarget,
+    ) == []
+    retarget.assert_not_called()
+    assert codex_failover.failover_targets_by_outline_id(sessions.list_sessions(root=state), status=quota) == {}
+    assert codex_failover.cycle_outline_failover("cx-click", 2) == 1
+    print(None)

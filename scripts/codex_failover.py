@@ -32,9 +32,10 @@ from rate_limit_timer import (
 
 CLICKS_FILENAME = "outline_clicks.jsonl"
 
-#: Registry row field holding the failover target instance id. Absent or 0
-#: means failover is off for that session.
+#: Registry row field holding the failover target instance id. An unset target
+#: follows the native account schedule unless the console explicitly opted out.
 FAILOVER_FIELD = "codex_failover_target"
+FAILOVER_OFF_FIELD = "codex_failover_off"
 CLI_FAILOVER_FIELD = "cli_failover_target"
 FAILOVER_ON_5H_FIELD = "cli_failover_on_5h"
 _FAILED_TRANSFER_RETRY_SECONDS = 60
@@ -161,7 +162,7 @@ def session_failover_target(row: Mapping[str, Any]) -> int | str:
     """Return the failover target instance id stored on one registry row.
 
     Parameters: row - one ACC session registry entry.
-    Returns: the target badge tag or legacy Codex id, or 0 when failover is off.
+    Returns: the target badge tag or legacy Codex id, or 0 when no target is stored.
     """
     print(f"row={object.__repr__(row)}")
     tag = row.get(CLI_FAILOVER_FIELD)
@@ -240,6 +241,7 @@ def _store_failover_target(row: dict[str, Any], target: int | str) -> None:
     Returns: None.
     """
     print(f"row={object.__repr__(row)} target={target}")
+    row.pop(FAILOVER_OFF_FIELD, None)
     row.pop(FAILOVER_FIELD, None)
     row.pop(CLI_FAILOVER_FIELD, None)
     row.pop(FAILOVER_ON_5H_FIELD, None)
@@ -247,6 +249,8 @@ def _store_failover_target(row: dict[str, Any], target: int | str) -> None:
         row[CLI_FAILOVER_FIELD] = target
     elif target:
         row[FAILOVER_FIELD] = target
+    elif row.get("kind") == "codex":
+        row[FAILOVER_OFF_FIELD] = True
     print(None)
 
 
@@ -512,14 +516,17 @@ def _update_outline_failover(
     if any(displayed == f"CX{instance}" for instance in restricted):
         print(None)
         return None
-    choices = [tag for tag in available_cli_instances() if tag != displayed]
+    document = read_status()
+    choices = [tag for tag in available_cli_instances(document) if tag != displayed]
     with locked_registry(state_root()) as data:
         row = _row_for_outline_id(data, outline_id)
         if row is None or not displayed or current_cli_tag(row) != displayed:
             print(None)
             return None
         forever = session_failover_forever(row)
-        previous = target_cli_tag(session_failover_target(row))
+        previous = target_cli_tag(_effective_target(
+            row, displayed, session_failover_target(row), forever, document, set(choices),
+        ))
         if not choices and not (forever or previous):
             print(None)
             return None
@@ -606,20 +613,24 @@ def process_outline_clicks(
     return changes
 
 
-def _scheduled_target_after_handoff(
-    current: str, target: int | str, forever: bool,
+def _effective_target(
+    row: Mapping[str, Any], current: str, target: int | str, forever: bool,
     status: Mapping[str, Any], eligible: set[str],
 ) -> int | str:
-    """Resolve a reached one-time Codex target against the taskbar schedule.
+    """Resolve native toolbar defaults and reached one-time Codex routes.
 
-    Parameters: current - console account tag; target - stored destination;
+    Parameters: row - registry entry; current - console account tag; target - stored destination;
         forever - repeat mode; status - taskbar poller snapshot;
         eligible - verified tags allowed as destinations.
-    Returns: the receiving account's scheduled alternative or the stored target.
+    Returns: the effective destination, or zero when unscheduled.
     """
-    print(f"current={current} target={target} forever={forever} status={object.__repr__(status)} eligible={eligible}")
+    print(f"row={object.__repr__(row)} current={current} target={target} forever={forever} status={object.__repr__(status)} eligible={eligible}")
     result = target
-    if current.startswith("CX") and not forever and target_cli_tag(target) == current:
+    unset = (
+        not target and not row.get(FAILOVER_OFF_FIELD)
+        and FAILOVER_FIELD not in row and CLI_FAILOVER_FIELD not in row
+    )
+    if current.startswith("CX") and not forever and (unset or target_cli_tag(target) == current):
         clis = status.get("clis")
         codex = clis.get("codex") if isinstance(clis, Mapping) else None
         if isinstance(codex, Mapping) and codex.get("enabled") is True:
@@ -630,7 +641,8 @@ def _scheduled_target_after_handoff(
                 raw = account.get("failover_target")
                 if isinstance(raw, (int, str)):
                     destination = target_cli_tag(raw)
-                    if destination in eligible and destination != current:
+                    # An unconfigured window may change accounts, never providers.
+                    if destination in eligible and destination != current and (target or destination.startswith("CX")):
                         result = raw
     print(result)
     return result
@@ -654,8 +666,8 @@ def failover_targets_by_outline_id(
         if not isinstance(row, Mapping):
             continue
         current = current_cli_tag(row)
-        target = _scheduled_target_after_handoff(
-            current, session_failover_target(row), session_failover_forever(row), document, eligible,
+        target = _effective_target(
+            row, current, session_failover_target(row), session_failover_forever(row), document, eligible,
         )
         if target and current:
             outline_id = outline_id_for_row(row)
@@ -1089,7 +1101,7 @@ def auto_failover_once(
     tmux_has_session: Callable[[str], bool] | None = None,
     retarget_fn: Callable[[str, int], int] | None = None,
 ) -> list[dict[str, Any]]:
-    """Run failover for live consoles with a saved auto-transfer destination.
+    """Run failover for live consoles with a saved or inherited destination.
 
     A reached one-time target follows the new account's taskbar schedule
     when available, with priority fallback when there is no such schedule.
@@ -1120,7 +1132,7 @@ def auto_failover_once(
     performed: list[dict[str, Any]] = []
     pending = [
         row for row in registry_rows if isinstance(row, Mapping)
-        and session_failover_target(row)
+        and (row.get("kind") == "codex" or session_failover_target(row))
         and TRANSFERRED_SOURCE_SESSION_TAG not in (row.get("session_tags") or ())
     ]
     for key, failed_at in list(_failed_transfers.items()):
@@ -1138,6 +1150,12 @@ def auto_failover_once(
         _weekly_floor_destination(candidates, blocked | restricted, document, moment)
         if restricted else ""
     )
+    if tmux_has_session is None:
+        # Skip closed bookmarks in bulk before checking the exact process binding.
+        from stale_pane_monitor import list_live_acc_tmux_names
+
+        live_names = set(list_live_acc_tmux_names(pending))
+        pending = [row for row in pending if row.get("tmux_name") in live_names]
     for row in pending:
         session_id = str(row.get("id") or "")
         tmux_name = str(row.get("tmux_name") or "")
@@ -1149,12 +1167,13 @@ def auto_failover_once(
         target = session_failover_target(row)
         target_tag = target_cli_tag(target)
         forever = session_failover_forever(row)
-        inherited = False
+        scheduled = _effective_target(row, current, target, forever, document, eligible)
+        if not scheduled:
+            continue
+        inherited = scheduled != target
         if current in restricted:
             destination = floor_destination
         else:
-            scheduled = _scheduled_target_after_handoff(current, target, forever, document, eligible)
-            inherited = scheduled != target
             destination = _scheduled_destination(
                 current, target_cli_tag(scheduled), forever, list(candidates), blocked | restricted,
             )
@@ -1196,6 +1215,7 @@ def auto_failover_once(
             latest = get_session(session_id, root=registry_root)
             if (not latest or latest.get("tmux_name") != tmux_name
                     or current_cli_tag(latest) != current
+                    or latest.get(FAILOVER_OFF_FIELD) != row.get(FAILOVER_OFF_FIELD)
                     or session_failover_target(latest) != target
                     or session_failover_forever(latest) != forever
                     or (latest.get(FAILOVER_ON_5H_FIELD) is True) != saved_allow_5h
