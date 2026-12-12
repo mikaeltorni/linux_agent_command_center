@@ -2564,6 +2564,15 @@ def publish_agent_status_tick(
             now=reference.timestamp(),
             root=base,
             tmux_has_session=tmux_has_session,
+            queued_resets={
+                entry.tmux_name: entry.queued_reset_at.timestamp()
+                for entry in entries
+                if entry.phase == "RATE" and entry.phase_reason == "auto-continue-reset"
+                and entry.queued_reset_at is not None
+            },
+            still_queued=lambda name: queued_reset_at(
+                (capture_pane or capture_pane_tail)(name) or "", now=reference
+            ) is not None,
         )
         for item in failovers:
             logger.info(

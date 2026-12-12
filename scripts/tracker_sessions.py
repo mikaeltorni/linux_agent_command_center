@@ -1130,6 +1130,9 @@ def build_restore_command(
         else:
             command.append("--continue")
     elif kind in CODEX_STYLE_RESUME_KINDS:
+        if kind == "codex" and runtime_id and continuation_prompt:
+            # The original quota wait lived in the process replaced by respawn-pane.
+            command.extend(["-c", "auto_resume_on_usage_limit=true"])
         if resume_path:
             command.extend(["--cd", resume_path])
         command.append("resume")
@@ -1139,7 +1142,7 @@ def build_restore_command(
         command.append("resume")
         if runtime_id:
             command.append(runtime_id)
-    if continuation_prompt and runtime_id and kind != "codex":
+    if continuation_prompt and runtime_id:
         if kind == "cline":
             if not any(arg in {"-i", "--tui"} for arg in command):
                 command.append("-i")
@@ -3604,6 +3607,22 @@ def _prepare_codex_startup_account(
     return result
 
 
+def _can_retry_queued_turn(
+    live: bool, replace_live: bool, kind: str, override_id: str, stored_id: str,
+) -> bool:
+    """Require a live Codex pane and its exact recorded thread for an automatic retry.
+
+    Parameters: live - pane exists; replace_live - respawn requested; kind - provider;
+        override_id - validated retarget thread; stored_id - current registry thread.
+    Returns: whether this restore can safely continue a pending turn.
+    """
+    print(f"live={live} replace_live={replace_live} kind={kind} override_id={override_id} "
+          f"stored_id={stored_id}", file=sys.stderr)
+    result = bool(live and replace_live and kind == "codex" and override_id and override_id == stored_id)
+    print(result, file=sys.stderr)
+    return result
+
+
 @log_call(logger)
 def restore_session(
     session_id: str,
@@ -3614,6 +3633,7 @@ def restore_session(
     runtime_id_validator: Callable[[dict[str, Any], str], bool] | None = None,
     replace_live: bool = False,
     boot_restore: bool = False,
+    retry_queued_turn: bool = False,
 ) -> bool:
     """Resume a conversation or confirm a manual retry of an unbound Vibe transfer.
 
@@ -3622,19 +3642,20 @@ def restore_session(
         lookup; runtime_id_validator - exact native session check;
         replace_live - whether to respawn a live pane;
         boot_restore - whether this request is a bulk login recovery. Login recovery
-            applies the saved CX priority when creating a native Codex pane.
+            applies the saved CX priority when creating a native Codex pane;
+        retry_queued_turn - re-arm the interrupted Codex wait after account retargeting.
     Returns: whether the requested session is available or was restored.
     """
     print(f"session_id={session_id} root={root} runtime_session_id={runtime_session_id} "
           f"runtime_id_resolver={runtime_id_resolver} runtime_id_validator={runtime_id_validator} "
-          f"replace_live={replace_live} boot_restore={boot_restore}", file=sys.stderr)
+          f"replace_live={replace_live} boot_restore={boot_restore} retry_queued_turn={retry_queued_turn}", file=sys.stderr)
     entry = get_session(session_id, root=root)
     if not entry:
         print(False)
         return False
     tmux_name = str(entry.get("tmux_name") or "")
     live = tmux_has_session(tmux_name)
-    if live and not replace_live:
+    if live and not replace_live and not retry_queued_turn:
         print(True)
         return True
     if not session_has_launch_metadata(entry):
@@ -3646,6 +3667,9 @@ def restore_session(
     login_recovery = automatic_restore and kind != "codex"
     stored_id = str(entry.get("runtime_session_id") or "").strip()
     override_id = str(runtime_session_id or "").strip()
+    if retry_queued_turn and not _can_retry_queued_turn(live, replace_live, kind, override_id, stored_id):
+        print(False, file=sys.stderr)
+        return False
     runtime_id = override_id
     validated_stored_id = False
     if not override_id and (kind in {"cline", "claude"} or kind == "antigravity" and not stored_id):
@@ -3785,7 +3809,9 @@ def restore_session(
             if str(entry.get("kind") or "") in CODEX_STYLE_RESUME_KINDS
             else ""
         ),
-        continuation_prompt=continuation,
+        continuation_prompt=(
+            "Continue the interrupted turn from where it stopped." if retry_queued_turn else continuation
+        ),
     )
     if not restore_command:
         logger.warning("session restore could not build resume command id=%s", session_id)

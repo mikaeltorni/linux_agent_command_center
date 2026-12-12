@@ -787,6 +787,22 @@ def _cx_reset_at(
     return result
 
 
+def _weekly_floor_candidates(
+    candidates: Mapping[str, tuple[str, int]], quota: Mapping[str, Any], now: float,
+) -> dict[str, float]:
+    """Collect measured weekly balances for permitted floor fallback accounts.
+
+    Parameters: candidates - verified logins; quota - poller snapshot; now - tick epoch.
+    Returns: fallback badges mapped to remaining weekly percentages.
+    """
+    print(f"candidates={candidates} quota={object.__repr__(quota)} now={now}", file=sys.stderr)
+    weekly = codex_weekly_quota(quota, now)
+    result = {tag: weekly[instance][0] for tag, (kind, instance) in candidates.items()
+              if kind == "codex" and instance in {1, 3} and instance in weekly}
+    print(result, file=sys.stderr)
+    return result
+
+
 def _weekly_floor_destination(
     candidates: Mapping[str, tuple[str, int]],
     blocked: set[str],
@@ -800,10 +816,8 @@ def _weekly_floor_destination(
     Returns: the fullest account's badge tag, or empty when no measured account can run.
     """
     print(f"candidates={candidates} blocked={blocked} quota={object.__repr__(quota)} now={now}", file=sys.stderr)
-    weekly = codex_weekly_quota(quota, now)
-    ranked = [(weekly[instance][0], -instance, tag)
-              for tag, (kind, instance) in candidates.items()
-              if kind == "codex" and instance in {1, 3} and tag not in blocked and instance in weekly]
+    balances = _weekly_floor_candidates(candidates, quota, now)
+    ranked = [(left, -candidates[tag][1], tag) for tag, left in balances.items() if tag not in blocked]
     result = max(ranked, default=(0.0, 0, ""))[2]
     print(result, file=sys.stderr)
     return result
@@ -921,16 +935,37 @@ def _observe_cx_resets(
     print(None, file=sys.stderr)
 
 
-def _default_retarget(session_id: str, target: int) -> int:
+def _reload_queued_turn(session_id: str) -> bool:
+    """Re-arm a pending quota retry on the exact thread validated by retarget.
+
+    Parameters: session_id - ACC registry id of the waiting console.
+    Returns: whether the attached pane resumed with an automatic retry.
+    """
+    print(f"session_id={session_id}")
+    from tracker_sessions import get_session, restore_session
+
+    runtime_id = (get_session(session_id) or {}).get("runtime_session_id")
+    result = bool(runtime_id) and restore_session(
+        session_id, runtime_session_id=runtime_id, replace_live=True, retry_queued_turn=True,
+    )
+    print(result)
+    return result
+
+
+def _default_retarget(session_id: str, target: int, *, queued: bool = False) -> int:
     """Run the existing manual ``ca instance retarget`` path for one session.
 
-    Parameters: session_id - ACC registry id; target - destination instance.
+    Parameters: session_id - ACC registry id; target - destination instance;
+        queued - whether to continue an interrupted rate-limit wait.
     Returns: the retarget command's exit status.
     """
-    print(f"session_id={session_id} target={target}")
+    print(f"session_id={session_id} target={target} queued={queued}")
     from codex_account_instances import run_instance_command
 
-    result = run_instance_command(["retarget", str(target), "--session", session_id])
+    result = run_instance_command(
+        ["retarget", str(target), "--session", session_id],
+        reload_session_fn=_reload_queued_turn if queued else None,
+    )
     print(result)
     return result
 
@@ -1092,6 +1127,33 @@ def _live_failover_source(tmux_name: str, current: str) -> bool:
     return False
 
 
+def _earlier_reset_destination(
+    current: str, scheduled: str, rotate: bool, candidates: Mapping[str, tuple[str, int]],
+    blocked: set[str], eligible: set[str], quota: Mapping[str, Any], now: float, queued_until: float,
+) -> str:
+    """Find a permitted Codex reset strictly before both source wait deadlines.
+
+    Parameters: current - source badge; scheduled - authorized target; rotate - allow other accounts;
+        candidates - verified logins; blocked - exhausted badges; eligible - unrestricted badges;
+        quota - poller snapshot; now - tick epoch; queued_until - pending pane deadline or zero.
+    Returns: earliest eligible badge or an empty string to keep waiting.
+    """
+    print(f"current={current} scheduled={scheduled} rotate={rotate} candidates={candidates} "
+          f"blocked={blocked} eligible={eligible} quota={object.__repr__(quota)} now={now} queued_until={queued_until}")
+    result = ""
+    if current.startswith("CX") and current in blocked:
+        best = min(queued_until, _cx_reset_at(current, candidates, quota, now))
+        for tag in candidates:
+            if (tag == current or tag not in eligible or tag not in blocked
+                    or not tag.startswith("CX") or (not rotate and tag != scheduled)):
+                continue
+            reset = _cx_reset_at(tag, candidates, quota, now)
+            if now < reset < best or (result and reset == best and tag == scheduled):
+                result, best = tag, reset
+    print(result)
+    return result
+
+
 def auto_failover_once(
     registry_rows: list[Mapping[str, Any]],
     *,
@@ -1100,6 +1162,8 @@ def auto_failover_once(
     root: Path | None = None,
     tmux_has_session: Callable[[str], bool] | None = None,
     retarget_fn: Callable[[str, int], int] | None = None,
+    queued_resets: Mapping[str, float] | None = None,
+    still_queued: Callable[[str], bool] | None = None,
 ) -> list[dict[str, Any]]:
     """Run failover for live consoles with a saved or inherited destination.
 
@@ -1109,16 +1173,17 @@ def auto_failover_once(
     Parameters: registry_rows - current session registry rows; quota - optional
         status document; now - reference epoch; root - optional state root;
         tmux_has_session - injectable liveness probe; retarget_fn - injectable
-        native CX retarget runner.
+        native CX retarget runner; queued_resets - confirmed pending deadlines by tmux name;
+        still_queued - optional fresh pane check before switching.
     Returns: attempted switch records with session id, source, destination and status.
     """
     print(
         f"registry_rows={object.__repr__(registry_rows)} quota={object.__repr__(quota)} now={now} "
-        f"root={root} tmux_has_session={tmux_has_session} retarget_fn={retarget_fn}"
+        f"root={root} tmux_has_session={tmux_has_session} retarget_fn={retarget_fn} "
+        f"queued_resets={queued_resets} still_queued={still_queued}"
     )
     from tracker_sessions import TRANSFERRED_SOURCE_SESSION_TAG, get_session
 
-    retarget = retarget_fn or _default_retarget
     document = read_status() if quota is None else quota
     candidates = available_cli_instances(document)
     moment = time.time() if now is None else now
@@ -1171,6 +1236,7 @@ def auto_failover_once(
         if not scheduled:
             continue
         inherited = scheduled != target
+        priority_fallback = bool(preferred and not inherited and target_tag == current and not forever)
         if current in restricted:
             destination = floor_destination
         else:
@@ -1178,11 +1244,27 @@ def auto_failover_once(
                 current, target_cli_tag(scheduled), forever, list(candidates), blocked | restricted,
             )
             if not inherited:
-                if preferred and target_tag == current and not forever:
+                if priority_fallback:
                     destination = cx_priority_fallback(current, preferred, candidates, blocked | restricted)
                 destination = _cx_priority_destination(
                     current, destination, preferred, candidates, blocked | restricted, document, moment, registry_root
                 )
+        queued_until = (queued_resets or {}).get(tmux_name, 0)
+        if not destination and queued_until > moment:
+            sources = candidates
+            exhausted = blocked
+            allowed = eligible
+            if current in restricted:
+                # The weekly floor removes even the source from the destination catalog.
+                if not instance_blocked(source_account, document, now=moment):
+                    continue
+                sources = {**candidates, current: (source_kind, source_account)}
+                exhausted = blocked | {current}
+                allowed = eligible.intersection(_weekly_floor_candidates(candidates, document, moment))
+            destination = _earlier_reset_destination(
+                current, target_cli_tag(scheduled), forever or priority_fallback,
+                sources, exhausted, allowed, document, moment, queued_until,
+            )
         if not destination:
             continue
         kind, instance = candidates[destination]
@@ -1221,9 +1303,18 @@ def auto_failover_once(
                     or (latest.get(FAILOVER_ON_5H_FIELD) is True) != saved_allow_5h
                     or TRANSFERRED_SOURCE_SESSION_TAG in (latest.get("session_tags") or ())):
                 continue
-        status = retarget(session_id, instance) if native else _transfer_to_cli(
-            session_id, kind, instance, registry_root,
-        )
+        if native:
+            queued = queued_until > moment
+            if queued and still_queued is not None and not still_queued(tmux_name):
+                continue
+            if retarget_fn:
+                status = retarget_fn(session_id, instance)
+            elif queued:
+                status = _default_retarget(session_id, instance, queued=True)
+            else:
+                status = _default_retarget(session_id, instance)
+        else:
+            status = _transfer_to_cli(session_id, kind, instance, registry_root)
         if status != 0:
             _failed_transfers[retry_key] = moment
         elif (forever and target) or (native and target_tag == current):
