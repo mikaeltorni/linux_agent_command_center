@@ -552,7 +552,11 @@ def codex_footer_reasoning_effort(pane_text: str) -> str:
         match = _CODEX_MODEL_STATUS_LINE_RE.fullmatch(line)
         if match:
             composer = _live_text_box_line_indices(lines)
-            if composer and any(not part.strip() for part in lines[composer[1] + 1 : index]):
+            gap = lines[composer[1] + 1 : index] if composer else []
+            # The status row counts as a live footer when only chrome (blank,
+            # rule or border lines) separates it from the composer; agent
+            # output in the gap means the matched line is not the footer.
+            if composer and gap and all(_is_trailing_status_chrome(part) for part in gap):
                 result = match["effort"].lower()
             break
         if not (_is_trailing_status_chrome(line) or _is_codex_post_composer_footer_line(line)):
