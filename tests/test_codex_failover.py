@@ -1331,25 +1331,31 @@ def test_weekly_floor_routes_to_cx1_or_cx3(
     print(None)
 
 
-@pytest.mark.parametrize(("source_kind", "destination_kind", "source_tag", "destination_tag", "harness"), [
-    ("codex", "antigravity", "CX1", "AG1", "aa"),
-    ("antigravity", "codex", "AG1", "CX1", "ca"),
-])
+@pytest.mark.parametrize(
+    ("source_kind", "destination_kind", "source_tag", "destination_tag", "harness", "ag_model", "ag_block"),
+    [
+        ("codex", "antigravity", "CX1", "AG1", "aa", "", ""),
+        ("antigravity", "codex", "AG1", "CX1", "ca", "Gemini 4 Neon", "5h"),
+        ("antigravity", "codex", "AG1", "CX1", "ca", "Claude Sonnet 5.5", "Claude/GPT 5h"),
+        ("antigravity", "codex", "AG1", "CX1", "ca", "Claude Sonnet 5.5", "5h"),
+    ],
+)
 def test_antigravity_quota_failover(state, monkeypatch, source_kind, destination_kind,
-                                    source_tag, destination_tag, harness):
+                                    source_tag, destination_tag, harness, ag_model, ag_block):
     """Run a saved tile schedule through the real automatic transfer dispatcher.
     Parameters: state - isolated registry; monkeypatch - subprocess stub fixture;
         source_kind, destination_kind - ACC runtimes; source_tag, destination_tag -
-        account identities; harness - expected receiver command.
+        account identities; harness - expected receiver command; ag_model - source AG model;
+        ag_block - exhausted AG quota window label, or empty for a healthy account.
     Returns: None.
     """
     print(f"state={state} monkeypatch={monkeypatch} source_kind={source_kind} "
           f"destination_kind={destination_kind} source_tag={source_tag} "
-          f"destination_tag={destination_tag} harness={harness}")
+          f"destination_tag={destination_tag} harness={harness} ag_model={ag_model} ag_block={ag_block}")
     source = sessions.record_session(
         kind=source_kind, project_path=str(state), project_name="test",
         summary="scheduled handoff", tmux_name="acc-quota-handoff",
-        launch_env={"ACC_CODEX_INSTANCE": "1"}, root=state,
+        launch_env={"ACC_CODEX_INSTANCE": "1", "CODEX_AGENT_MODEL_NAME": ag_model}, root=state,
     )
     with sessions.locked_registry(root=state) as rows:
         rows["sessions"][source["id"]]["cli_failover_target"] = destination_tag
@@ -1359,8 +1365,8 @@ def test_antigravity_quota_failover(state, monkeypatch, source_kind, destination
     quota = {"clis": {
         "codex": {"enabled": True, "instances": [codex]},
         "antigravity": {"enabled": True, "available": True, "windows": [
-            {"label": "5h", "used_percent": 100 if source_kind == "antigravity" else 10,
-             "resets_at": 2000},
+            {"label": label, "used_percent": 100 if ag_block == label else 10, "resets_at": 2000}
+            for label in ("5h", "Claude/GPT 5h")
         ]},
     }}
     transfer = MagicMock(return_value=SimpleNamespace(returncode=0))
@@ -1369,10 +1375,15 @@ def test_antigravity_quota_failover(state, monkeypatch, source_kind, destination
         sessions.list_sessions(root=state), quota=quota, now=1000, root=state,
         tmux_has_session=lambda _: True,
     )
-    assert result == [{"session_id": source["id"], "from_instance": source_tag,
-                       "to_instance": destination_tag, "status": 0}]
-    expected = ["transfer", "--source-session", source["id"], "--harness", harness]
-    if destination_kind == "codex":
-        expected.extend(["--codex-instance", "1"])
-    assert transfer.call_args.args[0][2:] == expected
+    if ag_model.startswith("Claude") and ag_block == "5h":
+        assert result == []
+        transfer.assert_not_called()
+        assert sessions.get_session(source["id"], root=state)["cli_failover_target"] == destination_tag
+    else:
+        assert result == [{"session_id": source["id"], "from_instance": source_tag,
+                           "to_instance": destination_tag, "status": 0}]
+        expected = ["transfer", "--source-session", source["id"], "--harness", harness]
+        if destination_kind == "codex":
+            expected.extend(["--codex-instance", "1"])
+        assert transfer.call_args.args[0][2:] == expected
     print(None)

@@ -681,14 +681,15 @@ def instance_blocked(
     *,
     now: float | None = None,
     kind: str = "codex",
+    model: str = "",
 ) -> bool:
     """Check the account's own poller row for an active quota or credit block.
 
     Parameters: instance - account id; status - optional poller snapshot;
-        now - reference epoch; kind - ACC runtime kind.
+        now - reference epoch; kind - ACC runtime kind; model - source model id or label.
     Returns: whether the account is confirmed to be blocked.
     """
-    print(f"instance={instance} status={object.__repr__(status)} now={now} kind={kind}")
+    print(f"instance={instance} status={object.__repr__(status)} now={now} kind={kind} model={model}")
     document = read_status() if status is None else status
     clis = document.get("clis")
     cli = clis.get(KIND_TO_CLI.get(kind)) if isinstance(clis, Mapping) else None
@@ -697,7 +698,7 @@ def instance_blocked(
         scoped = instance_entry(cli, instance)
         exact = kind != "codex" or not cli.get("instances") or scoped.get("id") == instance
         if exact and not scoped.get("stale") and scoped.get("authenticated") is not False:
-            timer = timer_for_kind(kind, instance=instance, status=document, now=now)
+            timer = timer_for_kind(kind, instance=instance, status=document, now=now, model=model)
             blocked = timer is not None and timer.exhausted
     print(blocked)
     return blocked
@@ -1042,12 +1043,18 @@ def auto_failover_once(
         current = current_cli_tag(row)
         if not session_id or not tmux_name or not current:
             continue
-        if current not in blocked and current not in restricted:
-            if current in candidates:
+        kind = str(row["kind"])
+        if current not in restricted and (current not in blocked or kind == "antigravity"):
+            if current in candidates and kind != "antigravity":
                 continue
-            kind = str(row["kind"])
             account = current_instance_of_row(row) if kind == "codex" else 1
-            if not instance_blocked(account, document, now=moment, kind=kind):
+            if kind == "antigravity":
+                env = row.get("launch_env") or {}
+                model = str(row.get("observed_model") or env.get("CODEX_AGENT_MODEL_NAME") or "")
+                exhausted = instance_blocked(account, document, now=moment, kind=kind, model=model)
+            else:
+                exhausted = instance_blocked(account, document, now=moment, kind=kind)
+            if not exhausted:
                 continue
         target = session_failover_target(row)
         target_tag = target_cli_tag(target)

@@ -731,6 +731,24 @@ def cli_banner_identity(identity: str, target: int | str, forever: bool) -> str:
     return result
 
 
+def _quota_windows_for_model(model: str, windows: Any) -> Any:
+    """Scope Antigravity quota to the source console's model pool.
+
+    Parameters: model - registry model name or id;
+        windows - provider quota windows from the poller.
+    Returns: the selected pool in the shared timer window format.
+    """
+    print(f"model={model} windows={object.__repr__(windows)}")
+    if model.strip().lower().startswith(("claude", "gpt")) and isinstance(windows, (list, tuple)):
+        windows = [
+            {**window, "label": window["label"].removeprefix("Claude/GPT ")}
+            for window in windows if isinstance(window, Mapping)
+            and str(window.get("label") or "").startswith("Claude/GPT ")
+        ]
+    print(windows)
+    return windows
+
+
 def timer_for_kind(
     kind: str,
     *,
@@ -738,15 +756,18 @@ def timer_for_kind(
     status: Mapping[str, Any] | None = None,
     now: float | None = None,
     include_healthy: bool = False,
+    model: str = "",
 ) -> RateLimitTimer | None:
     """Return a block timer or a requested healthy reset countdown.
 
-    Parameters: kind - ACC runtime kind; instance - launched Codex account id or None; status - optional poller snapshot; now - optional epoch time; include_healthy - include a future reset for an unblocked account.
+    Parameters: kind - ACC runtime kind; instance - launched Codex account id or None; status - optional poller snapshot; now - optional epoch time; include_healthy - include a future reset for an unblocked account;
+        model - optional source model id or label for provider-specific quota pools.
 
     Returns: the selected account's timer, or None when no usable timer exists.
     """
-    print(f"kind={kind} instance={instance} status={status} now={now} include_healthy={include_healthy}")
-    cli = KIND_TO_CLI.get((kind or "").strip().lower())
+    print(f"kind={kind} instance={instance} status={status} now={now} include_healthy={include_healthy} model={model}")
+    kind = (kind or "").strip().lower()
+    cli = KIND_TO_CLI.get(kind)
     if not cli:
         print(None)
         return None
@@ -758,7 +779,10 @@ def timer_for_kind(
     # Read this terminal's own login, not whichever account the bar selected.
     scoped = instance_entry(entry, instance)
     moment = time.time() if now is None else float(now)
-    chosen = select_window(scoped.get("windows"), moment)
+    windows = scoped.get("windows")
+    if kind == "antigravity" and model:
+        windows = _quota_windows_for_model(model, windows)
+    chosen = select_window(windows, moment)
     window: Mapping[str, Any] | None = None
     left = 0
     if chosen is not None:
