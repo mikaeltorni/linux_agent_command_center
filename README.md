@@ -1057,9 +1057,12 @@ Use `--` if a literal prompt must start with an option-looking word.
   the account tile and use **left-click** to cycle other accounts on that
   CLI, such as CX1 to CX2 or CX3. A singleton CLI such as Vibe or Antigravity
   keeps its current schedule on plain click. **Alt+left-click** cycles other
-  CLI providers for the clicked tile, with a lightly tinted destination
-  identifier and the color Mistral mark for Vibe. Either cycle clears the
-  schedule after the last choice. **Right-click** opens usage details.
+  CLI providers for the tile, with weekly quota exhaustion as the trigger.
+  **Super+Alt+left-click** cycles the same destinations and also allows 5h
+  exhaustion. The small red `5h` next to the source name marks that setting.
+  Both gestures clear the schedule after the last choice. **Right-click**
+  opens usage details. Cross-provider destinations use a light tint and
+  show the color Mistral mark for Vibe.
   The destination controls the badge background. Native Codex retargeting is
   dark teal, a transfer into Codex is blue, and a transfer into Vibe is amber.
   Off restores the charcoal background.
@@ -1069,16 +1072,16 @@ Use `--` if a literal prompt must start with an option-looking word.
   A one-time schedule waits for its selected destination to be usable.
   Choices are saved per session in `sessions/registry.json` in the tracker
   state directory and survive tracker restarts.
-  When the source hits its rate limit, Codex-to-Codex switching uses
-  `acc ca instance retarget N --session SESSION_ID` to resume the same
-  conversation in place. A provider change uses the existing
+  Codex-to-Codex switching still uses the source quota to retarget the
+  running conversation in place with `acc ca instance retarget N --session
+  SESSION_ID`. Automatic provider changes use the existing
   `acc transfer --source-session SESSION_ID --harness va` path to carry the
-  tmux transcript into a new console in the same worktree. Use `--harness aa`
-  or `--harness ag` for Antigravity, `--harness va` for Vibe, or
-  `--harness ca --codex-instance N` to choose a Codex account. Antigravity
-  sources use the quota pool for their recorded model when deciding when to
-  transfer. If context capture or the receiver launch fails, the source
-  remains available.
+  tmux transcript into a new console in the same worktree. A provider with
+  only monthly quota can still transfer immediately through **F6** or
+  `acc transfer`. Use `--harness aa` or `--harness ag` for Antigravity,
+  `--harness va` for Vibe, or `--harness ca --codex-instance N` to choose
+  a Codex account. Antigravity sources use their recorded model's quota pool.
+  If context capture or the receiver launch fails, the source remains available.
   `instance` as the first `ca` word is reserved;
   quote a prompt that must start with that word.
 - For an on-demand check, `acc s` refreshes configured rate-limit harnesses through
