@@ -270,9 +270,15 @@ def test_refresh_state_scrapes_once_per_day_and_merges_history(monkeypatch, tmp_
     calls = []
 
     def fetcher(workspace, days_back, now):
+        """Supply a successful usage sample.
+        Parameters: workspace - workspace id; days_back - history length; now - sample time.
+        Returns: daily usage response.
+        """
         print(f"workspace={workspace} days_back={days_back} now={now}")
         calls.append(now)
-        return {"ok": True, "daily": {YESTERDAY: 1000, TODAY: 500}}
+        result = {"ok": True, "daily": {YESTERDAY: 1000, TODAY: 500}}
+        print(result)
+        return result
 
     state = vibe.refresh_state(tmp_path, now=NOW, fetcher=fetcher)
     assert state["daily"] == {YESTERDAY: 1000, TODAY: 500}
@@ -284,9 +290,15 @@ def test_refresh_state_scrapes_once_per_day_and_merges_history(monkeypatch, tmp_
     # Next day: re-scrape, replace today's partial value, keep history.
     next_day = NOW + 86400
     def fetcher2(workspace, days_back, now):
+        """Supply a successful usage sample.
+        Parameters: workspace - workspace id; days_back - history length; now - sample time.
+        Returns: daily usage response.
+        """
         print(f"workspace={workspace} days_back={days_back} now={now}")
         calls.append(now)
-        return {"ok": True, "daily": {YESTERDAY: 1000, TODAY: 900}}
+        result = {"ok": True, "daily": {YESTERDAY: 1000, TODAY: 900}}
+        print(result)
+        return result
 
     later = vibe.refresh_state(tmp_path, now=next_day, fetcher=fetcher2)
     assert len(calls) == 2

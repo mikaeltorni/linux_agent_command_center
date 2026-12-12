@@ -31,9 +31,6 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Callable, Sequence
 
-from acc_logging_utils import get_logger
-
-logger = get_logger(__name__)
 
 STATE_FILENAME = "vibe_admin_usage.json"
 ADMIN_ORIGIN = "https://admin.mistral.ai"
@@ -280,7 +277,7 @@ def fetch_daily_tokens(
     Parameters: workspace - workspace id; days_back - local days of history; now - epoch seconds reference; runner - subprocess runner; chrome - browser binary override; profile_source - Chrome profile override; timeout - scrape timeout seconds.
     Returns: a classify_response result dict with ``ok``/``daily``/``error``/``login_required``.
     """
-    print(f"workspace={workspace} days_back={days_back} now={now} chrome={chrome} profile_source={profile_source} timeout={timeout}")
+    print(f"workspace={workspace} days_back={days_back} now={now} runner={runner} chrome={chrome} profile_source={profile_source} timeout={timeout}")
     if os.environ.get("PYTEST_CURRENT_TEST"):
         result = {"ok": False, "error": "scraping disabled under pytest", "login_required": False}
         print(result)
@@ -377,7 +374,7 @@ def load_state(state_dir: Path) -> dict[str, Any]:
     except FileNotFoundError:
         raw = {}
     except (OSError, ValueError) as error:
-        logger.warning("Cannot load Vibe admin usage state %s: %s", path, error)
+        print(f"Cannot load Vibe admin usage state {path}: {error}")
         raw = {}
     if not isinstance(raw, dict):
         raw = {}
@@ -412,7 +409,7 @@ def save_state(state_dir: Path, state: dict[str, Any]) -> None:
             if os.path.exists(name):
                 os.unlink(name)
     except OSError as error:
-        logger.warning("Cannot save Vibe admin usage state %s: %s", path, error)
+        print(f"Cannot save Vibe admin usage state {path}: {error}")
     print(None)
     return None
 
@@ -479,11 +476,7 @@ def refresh_state(
         state["error"] = str((result or {}).get("error") or "scrape failed") if isinstance(result, dict) else "scrape failed"
         state["login_required"] = bool(result.get("login_required")) if isinstance(result, dict) else False
         if state["login_required"]:
-            logger.warning(
-                "Vibe admin scrape needs a login: open %s/organization/workspaces/%s/usage once in Chrome",
-                ADMIN_ORIGIN,
-                workspace_id(),
-            )
+            print(f"Vibe admin scrape needs a login: open {ADMIN_ORIGIN}/organization/workspaces/{workspace_id()}/usage once in Chrome")
     save_state(state_dir, state)
     print(state)
     return state
