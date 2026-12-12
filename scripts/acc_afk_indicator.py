@@ -694,7 +694,7 @@ def awaiting_answer(row):
 
 
 def dashboard_entries(snapshot, now):
-    """Select running, scheduled and unanswered question sessions.
+    """Select running, scheduled, capacity-blocked and unanswered question sessions.
 
     Parameters: snapshot - decoded tracker status document; now - current time in UTC.
     Returns: list of session rows paired with remaining wait seconds or None.
@@ -705,7 +705,12 @@ def dashboard_entries(snapshot, now):
     for row in rows if isinstance(rows, list) else ():
         if isinstance(row, dict):
             wait_seconds = queued_seconds(row, now)
-            if wait_seconds is not None or awaiting_answer(row) or run_phase_is_active(row.get("phase")):
+            if (
+                wait_seconds is not None
+                or row.get("model_at_capacity") is True
+                or awaiting_answer(row)
+                or run_phase_is_active(row.get("phase"))
+            ):
                 result.append((row, wait_seconds))
     print(result)
     return result
@@ -1530,7 +1535,7 @@ def focus_agent_argv(row):
 
 
 def draw_dashboard(canvas, snapshot, viewport=None):
-    """Draw active cards above scheduled cards, ordered by workspace within each group.
+    """Draw active cards above waiting cards, ordered by workspace within each group.
 
     Parameters: canvas - Tk drawing surface; snapshot - published agent status document; viewport - target pixel dimensions when supplied by the window.
     Returns: list of (x0, y0, x1, y1, row) hit boxes for the drawn agent cards.
@@ -1619,13 +1624,17 @@ def draw_dashboard(canvas, snapshot, viewport=None):
         ((workspace_number(row), row, wait) for row, wait in rows),
         key=lambda card: (card[0] == 0, card[0]),
     )
-    questions, running, queued_cards = [], [], []
+    questions, running, waiting = [], [], []
     for card in cards:
         workspace, row, wait_seconds = card
-        section = questions if awaiting_answer(row) else queued_cards if wait_seconds is not None else running
-        section.append(card)
+        if awaiting_answer(row):
+            questions.append(card)
+        elif wait_seconds is not None or row.get("model_at_capacity") is True:
+            waiting.append(card)
+        else:
+            running.append(card)
     sections = [(label, group) for label, group in (
-        ("AWAITING ANSWERS", questions), ("RUNNING AGENTS" if questions else "", running), ("", queued_cards)
+        ("AWAITING ANSWERS", questions), ("RUNNING AGENTS" if questions else "", running), ("", waiting)
     ) if group]
     header_background = canvas.create_rectangle(0, 0, width, top, fill="#0a1421", outline="")
     canvas.tag_lower(header_background)
@@ -1673,6 +1682,7 @@ def draw_dashboard(canvas, snapshot, viewport=None):
     for ((workspace, row, wait_seconds), label, index, group_top) in layout:
         asking = label == "AWAITING ANSWERS"
         queued = wait_seconds is not None
+        model_at_capacity = row.get("model_at_capacity") is True
         scrolled = overflow and not (pin_questions and asking)
         shift = page_offset if scrolled else 0
         head_y = group_top - shift
@@ -1690,6 +1700,8 @@ def draw_dashboard(canvas, snapshot, viewport=None):
         badge_width = measure_card_text(canvas, badge, badge_size, True)
         phase = str(row.get("phase") or "UNKNOWN").upper()
         color = question_color if asking else "#f5c451" if queued else palette.get(phase, "#8ca3bb")
+        if model_at_capacity:
+            color = palette["ERROR"]
         kind = str(row.get("kind") or "agent").upper()
         title = str(row.get("title") or "").strip()
         if not title or title == str(row.get("tmux_name") or row.get("key") or ""):
@@ -1735,8 +1747,20 @@ def draw_dashboard(canvas, snapshot, viewport=None):
                            fill="#f2f7ff", font=("Sans", title_size, "bold"), width=title_width)
         canvas.create_text(x + card_width - 20 * scale, y + 12 * scale, anchor="ne",
                            text=badge, fill=badge_color, font=("Sans", badge_size, "bold"))
+        status_size = int(12 * scale)
+        status_width = card_width - 40 * scale
+        if model_at_capacity:
+            notice = "! Model at capacity"
+            if duration:
+                status_width -= measure_card_text(canvas, duration, status_size, True) + 10 * scale
+            canvas.create_text(x + 20 * scale, y + 39 * scale, anchor="nw",
+                               text=fit_card_text(canvas, notice, status_width, status_size, True),
+                               fill=color, font=("Sans", status_size, "bold"), width=status_width)
         if duration:
-            canvas.create_text(x + 20 * scale, y + 39 * scale, anchor="nw", text=fit_card_text(canvas, duration, card_width - 40 * scale, int(12 * scale), True), fill=color, font=("Sans", int(12 * scale), "bold"), width=card_width - 40 * scale)
+            timer_x = x + card_width - 20 * scale if model_at_capacity else x + 20 * scale
+            canvas.create_text(timer_x, y + 39 * scale, anchor="ne" if model_at_capacity else "nw",
+                               text=fit_card_text(canvas, duration, card_width - 40 * scale, status_size, True),
+                               fill=color, font=("Sans", status_size, "bold"), width=card_width - 40 * scale)
         left_width = card_width * 0.52 - 20 * scale
         detail_width = card_width * 0.43 - 20 * scale
         if card_width < 450 * scale:
