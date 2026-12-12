@@ -175,7 +175,8 @@ from tracker_sessions import (
     resolve_summary_label,
     reload_session,
     restore_all_sessions,
-    boot_restore_kinds,
+    boot_restore_selection,
+    restore_antigravity_window,
     session_run_active,
     session_window_title,
     select_codex_transfer_destination,
@@ -2414,13 +2415,24 @@ def cmd_sessions_record_model(args) -> int:
 
 
 def cmd_sessions_restore(_args) -> int:
-    """Recreate missing tmux panes selected by the login restore setting.
+    """Reopen the configured Antigravity terminal or restore selected tmux panes.
 
     Parameters: _args - parsed sessions restore command namespace.
-    Returns: zero after restoring selected sessions or reporting that restore is disabled.
+    Returns: zero for an available terminal or bulk restore, one if exact selection fails.
     """
     print(f"_args={_args}", file=sys.stderr)
-    kinds = boot_restore_kinds()
+    try:
+        kinds, session_id = boot_restore_selection()
+        if session_id:
+            if not restore_antigravity_window(session_id, runtime_id_validator=runtime_session_id_exists):
+                raise ValueError(f"Could not reopen the selected Antigravity terminal: {session_id}")
+            print("Restored the selected Antigravity terminal.")
+            print(0, file=sys.stderr)
+            return 0
+    except ValueError as exc:
+        print(str(exc), file=sys.stderr)
+        print(1, file=sys.stderr)
+        return 1
     if kinds == frozenset():
         print("Session restore on boot is disabled (AGENT_COMMAND_CENTER_SESSIONS_RESTORE_ON_BOOT).")
     else:
@@ -11460,7 +11472,7 @@ def _build_parser():
     sessions_record_model.set_defaults(func=cmd_sessions_record_model)
     sessions_sub.add_parser(
         "restore",
-        help="recreate missing tmux panes for all or selected harnesses configured for login",
+        help="restore configured tmux panes or reopen one exact Antigravity terminal window at login",
     ).set_defaults(func=cmd_sessions_restore)
     sessions_sub.add_parser(
         "prune-greeting",
