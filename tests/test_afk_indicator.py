@@ -65,6 +65,7 @@ def test_idle_window_appears_and_hides(monkeypatch, tmp_path, capsys):
     spec = importlib.util.spec_from_file_location("acc_afk_indicator", SCRIPT)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
+    monkeypatch.setattr(module, "spotify_playback_title", lambda *args, **kwargs: None)
     monkeypatch.setattr(module, "start_desktop_media_monitor", lambda: None)
     events = []
     (tmp_path / "settings.json").write_text(json.dumps({"afk_timeout_seconds": 10, "private_setting": "DO_NOT_EXPOSE"}))
@@ -425,6 +426,7 @@ def test_watcher_draws_detailed_agent_cards(monkeypatch, tmp_path):
     spec = importlib.util.spec_from_file_location("afk_card_ui", SCRIPT)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
+    monkeypatch.setattr(module, "spotify_playback_title", lambda *args, **kwargs: None)
     window = MagicMock()
     canvas = MagicMock()
     canvas.winfo_width.return_value = 1600
@@ -457,6 +459,7 @@ def test_watcher_draws_workspace_badges_on_agent_cards(monkeypatch, tmp_path):
     spec = importlib.util.spec_from_file_location("afk_workspaces", SCRIPT)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
+    monkeypatch.setattr(module, "spotify_playback_title", lambda *args, **kwargs: None)
     canvas = MagicMock()
     canvas.winfo_width.return_value = 1800
     canvas.winfo_height.return_value = 1100
@@ -508,6 +511,7 @@ def test_afk_watcher_displays_codex_rate_status(monkeypatch, tmp_path):
     spec = importlib.util.spec_from_file_location("afk_rate_status", SCRIPT)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
+    monkeypatch.setattr(module, "spotify_playback_title", lambda *args, **kwargs: None)
     canvas = MagicMock()
     canvas.winfo_width.return_value = 1800
     canvas.winfo_height.return_value = 1100
@@ -549,7 +553,7 @@ def test_afk_shows_observed_rate_for_each_running_codex_account(monkeypatch, tmp
     monkeypatch.setattr(module, "tk", MagicMock(Tk=MagicMock(return_value=window), Canvas=MagicMock(return_value=canvas)))
     monkeypatch.setattr(module, "primary_geometry", lambda: "2000x1333+0+0")
     monkeypatch.setattr(module, "idle_milliseconds", lambda: 400000)
-    monkeypatch.setattr(module, "spotify_playback_title", lambda: None)
+    monkeypatch.setattr(module, "spotify_playback_title", lambda *args, **kwargs: None)
     monkeypatch.setattr(module, "activity_socket", lambda: None)
     monkeypatch.setattr(module, "start_desktop_media_monitor", lambda: None)
     monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
@@ -636,7 +640,7 @@ def test_afk_estimated_rate_time_shares_each_instance_row(monkeypatch, tmp_path)
     monkeypatch.setattr(module, "tk", MagicMock(Tk=MagicMock(), Canvas=MagicMock(return_value=canvas)))
     monkeypatch.setattr(module, "primary_geometry", lambda: "2000x1333+0+0")
     monkeypatch.setattr(module, "idle_milliseconds", lambda: 400000)
-    monkeypatch.setattr(module, "spotify_playback_title", lambda: None)
+    monkeypatch.setattr(module, "spotify_playback_title", lambda *args, **kwargs: None)
     monkeypatch.setattr(module, "activity_socket", lambda: None)
     monkeypatch.setattr(module, "start_desktop_media_monitor", lambda: None)
     monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
@@ -684,6 +688,7 @@ def test_afk_forecasts_are_visible_without_hover(monkeypatch, tmp_path):
     spec = importlib.util.spec_from_file_location("afk_forecast", SCRIPT)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
+    monkeypatch.setattr(module, "spotify_playback_title", lambda *args, **kwargs: None)
     canvas = MagicMock()
     canvas.winfo_width.return_value = 1800
     canvas.winfo_height.return_value = 1100
@@ -724,6 +729,7 @@ def test_watcher_tracks_primary_monitor_changes(monkeypatch, tmp_path):
     spec = importlib.util.spec_from_file_location("afk_primary", SCRIPT)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
+    monkeypatch.setattr(module, "spotify_playback_title", lambda *args, **kwargs: None)
     window, canvas = MagicMock(), MagicMock()
     canvas.winfo_width.return_value = 1600
     canvas.winfo_height.return_value = 900
@@ -766,6 +772,7 @@ def test_workspace_cards_fit_the_primary_display(monkeypatch, tmp_path):
     spec = importlib.util.spec_from_file_location("afk_fit", SCRIPT)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
+    monkeypatch.setattr(module, "spotify_playback_title", lambda *args, **kwargs: None)
     canvas = MagicMock()
     canvas.winfo_width.return_value = 3456
     canvas.winfo_height.return_value = 1944
@@ -803,6 +810,7 @@ def test_afk_explains_missing_codex_limits(monkeypatch, tmp_path):
     spec = importlib.util.spec_from_file_location("afk_missing_limits", SCRIPT)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
+    monkeypatch.setattr(module, "spotify_playback_title", lambda *args, **kwargs: None)
     canvas = MagicMock()
     canvas.winfo_width.return_value = 1600
     canvas.winfo_height.return_value = 900
@@ -830,6 +838,7 @@ def test_watcher_shows_only_running_sessions(monkeypatch, tmp_path):
     spec = importlib.util.spec_from_file_location("afk_running_only", SCRIPT)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
+    monkeypatch.setattr(module, "spotify_playback_title", lambda *args, **kwargs: None)
     canvas = MagicMock()
     canvas.winfo_width.return_value = 1800
     canvas.winfo_height.return_value = 1100
@@ -868,6 +877,7 @@ def test_watcher_empty_state_when_all_sessions_finished(monkeypatch, tmp_path):
     spec = importlib.util.spec_from_file_location("afk_empty_running", SCRIPT)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
+    monkeypatch.setattr(module, "spotify_playback_title", lambda *args, **kwargs: None)
     canvas = MagicMock()
     canvas.winfo_width.return_value = 1600
     canvas.winfo_height.return_value = 900
@@ -896,6 +906,7 @@ def test_watcher_shows_workflow_progress_and_estimated_time(monkeypatch, tmp_pat
     spec = importlib.util.spec_from_file_location("afk_progress", SCRIPT)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
+    monkeypatch.setattr(module, "spotify_playback_title", lambda *args, **kwargs: None)
     canvas = MagicMock()
     canvas.winfo_width.return_value = 1800
     canvas.winfo_height.return_value = 1100
@@ -946,6 +957,7 @@ def test_afk_workflow_bar_matches_terminal_segments(monkeypatch, tmp_path):
     spec = importlib.util.spec_from_file_location("afk_segments", SCRIPT)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
+    monkeypatch.setattr(module, "spotify_playback_title", lambda *args, **kwargs: None)
     canvas = MagicMock()
     canvas.winfo_width.return_value = 1800
     canvas.winfo_height.return_value = 1100
@@ -978,6 +990,7 @@ def test_afk_shows_neutral_bar_while_plan_is_unavailable(monkeypatch, tmp_path):
     spec = importlib.util.spec_from_file_location("afk_awaiting_plan", SCRIPT)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
+    monkeypatch.setattr(module, "spotify_playback_title", lambda *args, **kwargs: None)
     canvas = MagicMock()
     canvas.winfo_width.return_value = 1800
     canvas.winfo_height.return_value = 1100
@@ -1005,6 +1018,7 @@ def test_afk_bar_distinguishes_phase_and_feature_boundaries(monkeypatch, tmp_pat
     spec = importlib.util.spec_from_file_location("afk_bar_spacing", SCRIPT)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
+    monkeypatch.setattr(module, "spotify_playback_title", lambda *args, **kwargs: None)
     canvas = MagicMock()
     canvas.winfo_width.return_value = 1600
     canvas.winfo_height.return_value = 900
@@ -1058,6 +1072,7 @@ def test_watcher_uses_actual_model_instead_of_spoken_name(monkeypatch, tmp_path)
     spec = importlib.util.spec_from_file_location("afk_model_labels", SCRIPT)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
+    monkeypatch.setattr(module, "spotify_playback_title", lambda *args, **kwargs: None)
     canvas = MagicMock()
     canvas.winfo_width.return_value = 1800
     canvas.winfo_height.return_value = 1100
@@ -1130,6 +1145,7 @@ def test_watcher_shows_elapsed_run_time_without_last_activity(monkeypatch, tmp_p
     spec = importlib.util.spec_from_file_location("afk_elapsed", SCRIPT)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
+    monkeypatch.setattr(module, "spotify_playback_title", lambda *args, **kwargs: None)
     canvas = MagicMock()
     canvas.winfo_width.return_value = 1800
     canvas.winfo_height.return_value = 1100
@@ -1180,6 +1196,7 @@ def test_visibility_follows_running_agents_while_idle(monkeypatch, tmp_path):
     spec = importlib.util.spec_from_file_location("afk_active_visibility", SCRIPT)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
+    monkeypatch.setattr(module, "spotify_playback_title", lambda *args, **kwargs: None)
     monkeypatch.setattr(module, "start_desktop_media_monitor", lambda: None)
     window, canvas = MagicMock(), MagicMock()
     canvas.winfo_width.return_value = 1600
@@ -1223,6 +1240,7 @@ def test_missing_or_invalid_status_keeps_window_hidden(monkeypatch, tmp_path):
     spec = importlib.util.spec_from_file_location("afk_missing_status", SCRIPT)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
+    monkeypatch.setattr(module, "spotify_playback_title", lambda *args, **kwargs: None)
     window = MagicMock()
     monkeypatch.setattr(module, "tk", MagicMock(Tk=MagicMock(return_value=window), Canvas=MagicMock()))
     monkeypatch.setattr(module, "primary_geometry", lambda: "1920x1080+0+0")
@@ -1251,6 +1269,7 @@ def test_grabbed_input_resets_idle_until_timeout(monkeypatch, tmp_path):
     spec = importlib.util.spec_from_file_location("afk_grabbed_input", SCRIPT)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
+    monkeypatch.setattr(module, "spotify_playback_title", lambda *args, **kwargs: None)
     window = MagicMock()
     monkeypatch.setattr(module, "tk", MagicMock(Tk=MagicMock(return_value=window), Canvas=MagicMock()))
     monkeypatch.setattr(module, "primary_geometry", lambda: "1920x1080+0+0")
@@ -1297,6 +1316,7 @@ def test_progress_fills_card_and_details_align_right(monkeypatch, tmp_path):
     spec = importlib.util.spec_from_file_location("afk_full_card", SCRIPT)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
+    monkeypatch.setattr(module, "spotify_playback_title", lambda *args, **kwargs: None)
     canvas = MagicMock()
     canvas.winfo_width.return_value = 1600
     canvas.winfo_height.return_value = 900
@@ -1331,6 +1351,7 @@ def test_session_cards_are_compact_and_preserve_details(monkeypatch, tmp_path):
     spec = importlib.util.spec_from_file_location("afk_compact_cards", SCRIPT)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
+    monkeypatch.setattr(module, "spotify_playback_title", lambda *args, **kwargs: None)
     canvas = MagicMock()
     canvas.winfo_width.return_value = 1600
     canvas.winfo_height.return_value = 900
@@ -1364,6 +1385,7 @@ def test_afk_card_shows_active_session_context(monkeypatch, tmp_path):
     spec = importlib.util.spec_from_file_location("afk_context", SCRIPT)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
+    monkeypatch.setattr(module, "spotify_playback_title", lambda *args, **kwargs: None)
     canvas = MagicMock()
     canvas.winfo_width.return_value = 1600
     canvas.winfo_height.return_value = 900
@@ -1395,6 +1417,7 @@ def test_running_cards_show_matching_provider_logos(monkeypatch, tmp_path):
     spec = importlib.util.spec_from_file_location("afk_logos", SCRIPT)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
+    monkeypatch.setattr(module, "spotify_playback_title", lambda *args, **kwargs: None)
     canvas = MagicMock()
     canvas.winfo_width.return_value = 1600
     canvas.winfo_height.return_value = 900
@@ -1445,6 +1468,7 @@ def test_long_card_text_stays_inside_its_column(monkeypatch, tmp_path):
     spec = importlib.util.spec_from_file_location("afk_text_bounds", SCRIPT)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
+    monkeypatch.setattr(module, "spotify_playback_title", lambda *args, **kwargs: None)
     canvas = MagicMock()
     canvas.winfo_width.return_value = 1600
     canvas.winfo_height.return_value = 900
@@ -1479,6 +1503,7 @@ def test_internal_session_id_is_not_visible_in_running_cards(monkeypatch, tmp_pa
     spec = importlib.util.spec_from_file_location("afk_no_internal_id", SCRIPT)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
+    monkeypatch.setattr(module, "spotify_playback_title", lambda *args, **kwargs: None)
     canvas = MagicMock()
     canvas.winfo_width.return_value = 1600
     canvas.winfo_height.return_value = 900
@@ -1508,6 +1533,7 @@ def test_limit_forecasts_show_local_time_color_and_reset_difference(monkeypatch,
     spec = importlib.util.spec_from_file_location("afk_forecast_compare", SCRIPT)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
+    monkeypatch.setattr(module, "spotify_playback_title", lambda *args, **kwargs: None)
     canvas = MagicMock()
     canvas.winfo_width.return_value = 1600
     canvas.winfo_height.return_value = 900
@@ -1582,6 +1608,7 @@ def test_afk_hides_unmeasured_and_expired_limit_projections(monkeypatch, tmp_pat
     spec = importlib.util.spec_from_file_location("afk_forecast_edges", SCRIPT)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
+    monkeypatch.setattr(module, "spotify_playback_title", lambda *args, **kwargs: None)
     canvas = MagicMock()
     canvas.winfo_width.return_value = 1600
     canvas.winfo_height.return_value = 900
@@ -1643,6 +1670,7 @@ def test_afk_shows_both_reset_times_and_missing_values(monkeypatch, tmp_path):
     spec = importlib.util.spec_from_file_location("afk_reset_times", SCRIPT)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
+    monkeypatch.setattr(module, "spotify_playback_title", lambda *args, **kwargs: None)
     canvas = MagicMock()
     canvas.winfo_width.return_value = 1600
     canvas.winfo_height.return_value = 900
@@ -1737,6 +1765,7 @@ def test_limit_windows_share_each_account_row(monkeypatch, tmp_path):
     spec = importlib.util.spec_from_file_location("afk_limit_rows", SCRIPT)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
+    monkeypatch.setattr(module, "spotify_playback_title", lambda *args, **kwargs: None)
     canvas = MagicMock()
     canvas.winfo_width.return_value = 1600
     canvas.winfo_height.return_value = 900
@@ -1777,6 +1806,7 @@ def test_dashboard_clock_is_large_right_aligned_and_updates(monkeypatch, tmp_pat
     spec = importlib.util.spec_from_file_location("afk_clock", SCRIPT)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
+    monkeypatch.setattr(module, "spotify_playback_title", lambda *args, **kwargs: None)
     moments = iter([datetime(2026, 11, 12, 10, 34, 56, tzinfo=timezone.utc), datetime(2026, 11, 12, 10, 34, 57, tzinfo=timezone.utc)])
     class Clock(datetime):
         """Provide controlled local clock ticks for the watcher."""
@@ -1834,6 +1864,7 @@ def test_multiple_codex_instances_use_bottom_bar_labels_and_colors(monkeypatch, 
     spec = importlib.util.spec_from_file_location("afk_codex_accounts", SCRIPT)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
+    monkeypatch.setattr(module, "spotify_playback_title", lambda *args, **kwargs: None)
     canvas = MagicMock()
     canvas.winfo_width.return_value = 1600
     canvas.winfo_height.return_value = 900
@@ -1870,6 +1901,7 @@ def test_pro_account_displays_weekly_forecast_without_five_hour_window(monkeypat
     spec = importlib.util.spec_from_file_location("afk_pro_weekly", SCRIPT)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
+    monkeypatch.setattr(module, "spotify_playback_title", lambda *args, **kwargs: None)
     canvas = MagicMock()
     canvas.winfo_width.return_value = 1600
     canvas.winfo_height.return_value = 900
@@ -1907,6 +1939,7 @@ def test_weekly_forecast_is_only_shown_for_pro_per_account(monkeypatch, tmp_path
     spec = importlib.util.spec_from_file_location("afk_plan_forecasts", SCRIPT)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
+    monkeypatch.setattr(module, "spotify_playback_title", lambda *args, **kwargs: None)
     canvas = MagicMock()
     canvas.winfo_width.return_value = 1600
     canvas.winfo_height.return_value = 1600
@@ -1950,6 +1983,7 @@ def test_provider_logo_is_centered_on_title_at_multiple_scales(monkeypatch, tmp_
     spec = importlib.util.spec_from_file_location("afk_logo_alignment", SCRIPT)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
+    monkeypatch.setattr(module, "spotify_playback_title", lambda *args, **kwargs: None)
     class Photo:
         """Track pixel dimensions through Tk image scaling."""
         def __init__(self, file):
@@ -2018,6 +2052,7 @@ def test_afk_shows_shared_daily_activity_at_bottom(monkeypatch, tmp_path):
     spec = importlib.util.spec_from_file_location("afk_daily_activity", SCRIPT)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
+    monkeypatch.setattr(module, "spotify_playback_title", lambda *args, **kwargs: None)
     canvas = MagicMock()
     canvas.winfo_width.return_value = 1600
     canvas.winfo_height.return_value = 900
@@ -2180,7 +2215,7 @@ def test_afk_heading_shows_playing_spotify_track(monkeypatch, tmp_path):
     monkeypatch.setattr(module, "tk", MagicMock(Tk=MagicMock(), Canvas=MagicMock(return_value=canvas)))
     monkeypatch.setattr(module, "primary_geometry", lambda: "1778x1000+0+0")
     monkeypatch.setattr(module, "idle_milliseconds", lambda: 400000)
-    monkeypatch.setattr(module, "spotify_playback_title", lambda: "Example Song", raising=False)
+    monkeypatch.setattr(module, "spotify_playback_title", lambda *args, **kwargs: "Example Song", raising=False)
     monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
     (tmp_path / "agent_status_snapshot.json").write_text(json.dumps({"entries": [{"phase": "RUNNING"}]}))
@@ -2236,7 +2271,7 @@ def test_afk_heading_shows_no_song_when_spotify_is_idle(monkeypatch, tmp_path):
     monkeypatch.setattr(module, "tk", MagicMock(Tk=MagicMock(), Canvas=MagicMock(return_value=canvas)))
     monkeypatch.setattr(module, "primary_geometry", lambda: "1920x1080+0+0")
     monkeypatch.setattr(module, "idle_milliseconds", lambda: 400000)
-    monkeypatch.setattr(module, "spotify_playback_title", lambda: None)
+    monkeypatch.setattr(module, "spotify_playback_title", lambda *args, **kwargs: None)
     monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
     (tmp_path / "agent_status_snapshot.json").write_text(json.dumps({"entries": [{"phase": "RUNNING"}]}))
@@ -2267,7 +2302,7 @@ def test_afk_shows_reasoning_effort_with_distinct_colors(monkeypatch, tmp_path):
     monkeypatch.setattr(module, "tk", MagicMock(Tk=MagicMock(), Canvas=MagicMock(return_value=canvas)))
     monkeypatch.setattr(module, "primary_geometry", lambda: "1920x1080+0+0")
     monkeypatch.setattr(module, "idle_milliseconds", lambda: 400000)
-    monkeypatch.setattr(module, "spotify_playback_title", lambda: None)
+    monkeypatch.setattr(module, "spotify_playback_title", lambda *args, **kwargs: None)
     monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
     (tmp_path / "agent_status_snapshot.json").write_text(json.dumps({"entries": [{"phase": "RUNNING", "tmux_name": "one", "kind": "codex"}, {"phase": "RUNNING", "tmux_name": "two", "kind": "codex", "reasoning_effort": "xhigh"}]}))
@@ -2305,7 +2340,7 @@ def test_afk_shows_queued_resume_but_not_ordinary_idle(monkeypatch, tmp_path):
     monkeypatch.setattr(module, "tk", MagicMock(Tk=MagicMock(return_value=window), Canvas=MagicMock(return_value=canvas)))
     monkeypatch.setattr(module, "primary_geometry", lambda: "1778x1000+0+0")
     monkeypatch.setattr(module, "idle_milliseconds", lambda: 400000)
-    monkeypatch.setattr(module, "spotify_playback_title", lambda: None)
+    monkeypatch.setattr(module, "spotify_playback_title", lambda *args, **kwargs: None)
     monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
     status = tmp_path / "agent_status_snapshot.json"
@@ -2449,7 +2484,7 @@ def test_afk_daily_and_weekly_token_totals_use_billions(monkeypatch, tmp_path):
     monkeypatch.setattr(module, "tk", MagicMock(Tk=MagicMock(), Canvas=MagicMock(return_value=canvas)))
     monkeypatch.setattr(module, "primary_geometry", lambda: "1920x1080+0+0")
     monkeypatch.setattr(module, "idle_milliseconds", lambda: 400000)
-    monkeypatch.setattr(module, "spotify_playback_title", lambda: None)
+    monkeypatch.setattr(module, "spotify_playback_title", lambda *args, **kwargs: None)
     monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
     (tmp_path / "agent_status_snapshot.json").write_text(json.dumps({"entries": [{"phase": "RUNNING"}]}))
@@ -2483,7 +2518,7 @@ def test_afk_shows_spotify_artists_and_title_from_mpris(monkeypatch, tmp_path):
     monkeypatch.setattr(module, "tk", MagicMock(Tk=MagicMock(), Canvas=MagicMock(return_value=canvas)))
     monkeypatch.setattr(module, "primary_geometry", lambda: "1920x1080+0+0")
     monkeypatch.setattr(module, "idle_milliseconds", lambda: 400000)
-    monkeypatch.setattr(module, "spotify_playback_title", module.query_spotify_playback)
+    monkeypatch.setattr(module, "spotify_playback_title", lambda *args, **kwargs: module.query_spotify_playback())
     monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
     (tmp_path / "agent_status_snapshot.json").write_text(json.dumps({"entries": [{"phase": "RUNNING"}]}))
@@ -2518,6 +2553,165 @@ def test_spotify_artist_metadata_handles_escaping_and_absence(monkeypatch):
     print(None)
 
 
+def test_spotify_playback_title_throttles_unless_forced(monkeypatch):
+    """Query at most once per throttle window unless the caller forces an immediate refresh.
+
+    Parameters: monkeypatch - isolated module state and thread spawning.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch}")
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("afk_spotify_throttle", SCRIPT)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    started = []
+
+    class FakeThread:
+        """Run the refresh target synchronously when constructed."""
+        def __init__(self, target, daemon, name):
+            """Record the thread and run its target immediately.
+            Parameters: self - fake thread; target - refresh callable; daemon - daemon flag; name - thread name.
+            Returns: None.
+            """
+            print(f"self={object.__repr__(self)} target={target} daemon={daemon} name={name}")
+            started.append(name)
+            target()
+            print(None)
+        def start(self):
+            """Pretend to start the already-run thread.
+            Parameters: self - fake thread.
+            Returns: None.
+            """
+            print(f"self={self}")
+            print(None)
+    monkeypatch.setattr(module.threading, "Thread", FakeThread)
+    monkeypatch.setattr(module, "query_spotify_playback", lambda: "Song A")
+    module._spotify_title = None
+    module._spotify_checked = module.time.monotonic()
+    module._spotify_refreshing = False
+    assert module.spotify_playback_title() is None
+    assert started == []
+    assert module.spotify_playback_title(force=True) == "Song A"
+    assert started == ["acc-spotify-status"]
+    print(None)
+
+
+def test_watch_polls_spotify_continuously_and_forces_on_media(monkeypatch, tmp_path):
+    """Parse the song on every background tick and immediately when a media key arrives.
+
+    Parameters: monkeypatch - isolated desktop and clock; tmp_path - private runtime and tracker state.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch} tmp_path={tmp_path}")
+    import importlib.util
+    import socket
+    from unittest.mock import MagicMock
+    spec = importlib.util.spec_from_file_location("afk_spotify_background", SCRIPT)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    window = MagicMock()
+    monkeypatch.setattr(module, "tk", MagicMock(Tk=MagicMock(return_value=window), Canvas=MagicMock()))
+    monkeypatch.setattr(module, "primary_geometry", lambda: "1920x1080+0+0")
+    monkeypatch.setattr(module, "draw_dashboard", lambda *args: None)
+    monkeypatch.setattr(module, "idle_milliseconds", lambda: 0)
+    monkeypatch.setattr(module, "start_desktop_media_monitor", lambda: None)
+    forces = []
+
+    def record_title(force=False):
+        """Record each background poll and its force flag.
+
+        Parameters: force - whether an immediate refresh was requested.
+        Returns: None.
+        """
+        print(f"force={force}")
+        forces.append(force)
+        print(None)
+        return None
+    monkeypatch.setattr(module, "spotify_playback_title", record_title)
+    monkeypatch.setenv("XDG_RUNTIME_DIR", str(tmp_path))
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
+    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    (tmp_path / "settings.json").write_text(json.dumps({"afk_timeout_seconds": 10}))
+    (tmp_path / "agent_status_snapshot.json").write_text(json.dumps({"entries": [{"phase": "RUNNING"}]}))
+    callbacks = []
+    window.after.side_effect = lambda delay, callback: callbacks.append(callback)
+
+    def run_ticks():
+        """Run three polls after the initial tick, delivering a media key before the middle one.
+
+        Parameters: none.
+        Returns: None.
+        """
+        print("parameters=none")
+        callbacks.pop(0)()
+        with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as sender:
+            sender.sendto(b"media", "\0acc-afk-" + __import__("hashlib").sha256(os.fsencode(tmp_path)).hexdigest())
+        callbacks.pop(0)()
+        callbacks.pop(0)()
+        print(None)
+    window.mainloop.side_effect = run_ticks
+    module.watch()
+    assert forces == [False, False, True, False], forces
+    assert window.deiconify.call_count == 0
+    print(None)
+
+
+def test_opening_afk_window_forces_spotify_refresh(monkeypatch, tmp_path):
+    """Force one immediate song query on the frame that opens the window.
+
+    Parameters: monkeypatch - isolated desktop and clock; tmp_path - private runtime and tracker state.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch} tmp_path={tmp_path}")
+    import importlib.util
+    from unittest.mock import MagicMock
+    spec = importlib.util.spec_from_file_location("afk_spotify_open", SCRIPT)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    window = MagicMock()
+    monkeypatch.setattr(module, "tk", MagicMock(Tk=MagicMock(return_value=window), Canvas=MagicMock()))
+    monkeypatch.setattr(module, "primary_geometry", lambda: "1920x1080+0+0")
+    monkeypatch.setattr(module, "draw_dashboard", lambda *args: None)
+    monkeypatch.setattr(module, "start_desktop_media_monitor", lambda: None)
+    idle = iter([30000, 30000])
+    monkeypatch.setattr(module, "idle_milliseconds", lambda: next(idle))
+    forces = []
+
+    def record_title(force=False):
+        """Record each poll and its force flag.
+
+        Parameters: force - whether an immediate refresh was requested.
+        Returns: None.
+        """
+        print(f"force={force}")
+        forces.append(force)
+        print(None)
+        return None
+    monkeypatch.setattr(module, "spotify_playback_title", record_title)
+    monkeypatch.setenv("XDG_RUNTIME_DIR", str(tmp_path))
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
+    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    (tmp_path / "settings.json").write_text(json.dumps({"afk_timeout_seconds": 10}))
+    (tmp_path / "agent_status_snapshot.json").write_text(json.dumps({"entries": [{"phase": "RUNNING"}]}))
+    callbacks = []
+    window.after.side_effect = lambda delay, callback: callbacks.append(callback)
+
+    def run_ticks():
+        """Run one more poll after the window opened.
+
+        Parameters: none.
+        Returns: None.
+        """
+        print("parameters=none")
+        callbacks.pop(0)()
+        print(None)
+    window.mainloop.side_effect = run_ticks
+    module.watch()
+    assert forces == [False, True, False, False], forces
+    assert window.deiconify.call_count == 1
+    print(None)
+
+
 def test_afk_context_uses_color_without_goal_or_prompt_prefix(monkeypatch, tmp_path):
     """Display goal and prompt text in their colors without artificial prefixes.
 
@@ -2536,7 +2730,7 @@ def test_afk_context_uses_color_without_goal_or_prompt_prefix(monkeypatch, tmp_p
     monkeypatch.setattr(module, "tk", MagicMock(Tk=MagicMock(), Canvas=MagicMock(return_value=canvas)))
     monkeypatch.setattr(module, "primary_geometry", lambda: "1920x1080+0+0")
     monkeypatch.setattr(module, "idle_milliseconds", lambda: 400000)
-    monkeypatch.setattr(module, "spotify_playback_title", lambda: None)
+    monkeypatch.setattr(module, "spotify_playback_title", lambda *args, **kwargs: None)
     monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
     rows = [{"phase": "RUNNING", "session_context": {"kind": "goal", "text": "Build the feature"}}, {"phase": "RUNNING", "session_context": {"kind": "prompt", "text": "Check the result"}}]
@@ -2726,7 +2920,7 @@ def test_afk_context_compacts_numbered_image_paths(monkeypatch, tmp_path):
     monkeypatch.setattr(module, "tk", MagicMock(Tk=MagicMock(), Canvas=MagicMock(return_value=canvas)))
     monkeypatch.setattr(module, "primary_geometry", lambda: "2400x1200+0+0")
     monkeypatch.setattr(module, "idle_milliseconds", lambda: 400000)
-    monkeypatch.setattr(module, "spotify_playback_title", lambda: None)
+    monkeypatch.setattr(module, "spotify_playback_title", lambda *args, **kwargs: None)
     monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
     status = tmp_path / "agent_status_snapshot.json"
@@ -2770,7 +2964,7 @@ def test_afk_reset_countdown_ticks_in_real_time(monkeypatch, tmp_path):
     monkeypatch.setattr(module, "tk", MagicMock(Tk=MagicMock(return_value=window), Canvas=MagicMock(return_value=canvas)))
     monkeypatch.setattr(module, "primary_geometry", lambda: "1920x1080+0+0")
     monkeypatch.setattr(module, "idle_milliseconds", lambda: 400000)
-    monkeypatch.setattr(module, "spotify_playback_title", lambda: None)
+    monkeypatch.setattr(module, "spotify_playback_title", lambda *args, **kwargs: None)
     monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
     now = 1794480000
@@ -2826,7 +3020,7 @@ def test_afk_hides_forecast_when_displayed_remaining_is_zero(monkeypatch, tmp_pa
     monkeypatch.setattr(module, "tk", MagicMock(Tk=MagicMock(), Canvas=MagicMock(return_value=canvas)))
     monkeypatch.setattr(module, "primary_geometry", lambda: "1920x1080+0+0")
     monkeypatch.setattr(module, "idle_milliseconds", lambda: 400000)
-    monkeypatch.setattr(module, "spotify_playback_title", lambda: None)
+    monkeypatch.setattr(module, "spotify_playback_title", lambda *args, **kwargs: None)
     monkeypatch.setattr(module.time, "time", lambda: 1794480000)
     monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
@@ -2879,6 +3073,7 @@ def test_media_activity_does_not_hide_visible_indicator(monkeypatch, tmp_path):
     spec = importlib.util.spec_from_file_location("afk_media_regression", SCRIPT)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
+    monkeypatch.setattr(module, "spotify_playback_title", lambda *args, **kwargs: None)
     window = MagicMock()
     monkeypatch.setattr(module, "tk", MagicMock(Tk=MagicMock(return_value=window), Canvas=MagicMock()))
     monkeypatch.setattr(module, "primary_geometry", lambda: "1920x1080+0+0")
@@ -2928,7 +3123,7 @@ def test_media_arriving_during_idle_query_keeps_window_visible(monkeypatch, tmp_
     monkeypatch.setattr(module, "tk", MagicMock(Tk=MagicMock(return_value=window), Canvas=MagicMock()))
     monkeypatch.setattr(module, "primary_geometry", lambda: "1920x1080+0+0")
     monkeypatch.setattr(module, "draw_dashboard", lambda *args: None)
-    monkeypatch.setattr(module, "spotify_playback_title", lambda: "")
+    monkeypatch.setattr(module, "spotify_playback_title", lambda *args, **kwargs: "")
     monkeypatch.setenv("XDG_RUNTIME_DIR", str(tmp_path))
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
     monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
@@ -2975,7 +3170,7 @@ def test_delayed_media_notification_does_not_flash_display(monkeypatch, tmp_path
     monkeypatch.setattr(module, "tk", MagicMock(Tk=MagicMock(return_value=window), Canvas=MagicMock()))
     monkeypatch.setattr(module, "primary_geometry", lambda: "1920x1080+0+0")
     monkeypatch.setattr(module, "draw_dashboard", lambda *args: None)
-    monkeypatch.setattr(module, "spotify_playback_title", lambda: "")
+    monkeypatch.setattr(module, "spotify_playback_title", lambda *args, **kwargs: "")
     monkeypatch.setenv("XDG_RUNTIME_DIR", str(tmp_path))
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
     monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
@@ -3021,7 +3216,7 @@ def test_mouse_wakes_after_media_that_did_not_reset_desktop(monkeypatch, tmp_pat
     monkeypatch.setattr(module, "tk", MagicMock(Tk=MagicMock(return_value=window), Canvas=MagicMock()))
     monkeypatch.setattr(module, "primary_geometry", lambda: "1920x1080+0+0")
     monkeypatch.setattr(module, "draw_dashboard", lambda *args: None)
-    monkeypatch.setattr(module, "spotify_playback_title", lambda: "")
+    monkeypatch.setattr(module, "spotify_playback_title", lambda *args, **kwargs: "")
     monkeypatch.setenv("XDG_RUNTIME_DIR", str(tmp_path))
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
     monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
@@ -3075,7 +3270,7 @@ def test_media_timestamp_matches_idle_reset_after_poll_delay(monkeypatch, tmp_pa
     monkeypatch.setattr(module, "tk", MagicMock(Tk=MagicMock(return_value=window), Canvas=MagicMock()))
     monkeypatch.setattr(module, "primary_geometry", lambda: "1920x1080+0+0")
     monkeypatch.setattr(module, "draw_dashboard", lambda *args: None)
-    monkeypatch.setattr(module, "spotify_playback_title", lambda: "")
+    monkeypatch.setattr(module, "spotify_playback_title", lambda *args, **kwargs: "")
     monkeypatch.setenv("XDG_RUNTIME_DIR", str(tmp_path))
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
     monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
@@ -3126,7 +3321,7 @@ def test_standalone_desktop_media_does_not_dismiss(monkeypatch, tmp_path):
     monkeypatch.setattr(module, "tk", MagicMock(Tk=MagicMock(return_value=window), Canvas=MagicMock()))
     monkeypatch.setattr(module, "primary_geometry", lambda: "1920x1080+0+0")
     monkeypatch.setattr(module, "draw_dashboard", lambda *args: None)
-    monkeypatch.setattr(module, "spotify_playback_title", lambda: "")
+    monkeypatch.setattr(module, "spotify_playback_title", lambda *args, **kwargs: "")
     monkeypatch.setenv("XDG_RUNTIME_DIR", str(tmp_path))
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
     monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
@@ -3310,7 +3505,7 @@ def test_stale_delayed_media_does_not_mask_mouse_wake(monkeypatch, tmp_path):
     monkeypatch.setattr(module, "tk", MagicMock(Tk=MagicMock(return_value=window), Canvas=MagicMock()))
     monkeypatch.setattr(module, "primary_geometry", lambda: "1920x1080+0+0")
     monkeypatch.setattr(module, "draw_dashboard", lambda *args: None)
-    monkeypatch.setattr(module, "spotify_playback_title", lambda: "")
+    monkeypatch.setattr(module, "spotify_playback_title", lambda *args, **kwargs: "")
     monkeypatch.setenv("XDG_RUNTIME_DIR", str(tmp_path))
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
     monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
@@ -3788,7 +3983,7 @@ def test_afk_watcher_stays_visible_for_an_unanswered_question(monkeypatch, tmp_p
     monkeypatch.setattr(module, "idle_milliseconds", lambda: 600000)
     monkeypatch.setattr(module, "start_desktop_media_monitor", lambda: None)
     monkeypatch.setattr(module, "activity_socket", lambda: None)
-    monkeypatch.setattr(module, "spotify_playback_title", lambda: None)
+    monkeypatch.setattr(module, "spotify_playback_title", lambda *args, **kwargs: None)
     monkeypatch.setattr(module, "draw_dashboard", draw)
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
     monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
@@ -4111,7 +4306,7 @@ def test_manual_show_opens_without_idle_until_clicked_away(monkeypatch, tmp_path
     monkeypatch.setattr(module, "idle_milliseconds", lambda: 0)
     monkeypatch.setattr(module, "activity_socket", lambda: None)
     monkeypatch.setattr(module, "start_desktop_media_monitor", lambda: None)
-    monkeypatch.setattr(module, "spotify_playback_title", lambda: None)
+    monkeypatch.setattr(module, "spotify_playback_title", lambda *args, **kwargs: None)
     monkeypatch.setattr(module, "draw_dashboard", lambda *args: [])
     monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
     (tmp_path / "settings.json").write_text(json.dumps({"afk_timeout_seconds": 300}))
@@ -4149,7 +4344,7 @@ def test_manual_show_maps_a_readable_first_frame(monkeypatch, tmp_path, have_pri
         {"tmux_name": "acc-one", "phase": "RUNNING", "kind": "codex", "title": "Readable agent"},
     ]}))
     monkeypatch.setattr(module, "primary_geometry", lambda: "1600x900+0+0" if have_primary else None)
-    monkeypatch.setattr(module, "spotify_playback_title", lambda: None)
+    monkeypatch.setattr(module, "spotify_playback_title", lambda *args, **kwargs: None)
     desktop_calls = []
     monkeypatch.setattr(module, "activity_socket", lambda: desktop_calls.append("activity"))
     monkeypatch.setattr(module, "start_desktop_media_monitor", lambda: desktop_calls.append("media"))
@@ -4211,7 +4406,7 @@ def test_manual_card_click_focuses_agent_like_taskbar(monkeypatch, tmp_path):
     monkeypatch.setattr(module, "idle_milliseconds", lambda: 0)
     monkeypatch.setattr(module, "activity_socket", lambda: None)
     monkeypatch.setattr(module, "start_desktop_media_monitor", lambda: None)
-    monkeypatch.setattr(module, "spotify_playback_title", lambda: None)
+    monkeypatch.setattr(module, "spotify_playback_title", lambda *args, **kwargs: None)
     monkeypatch.setattr(module, "draw_dashboard", lambda c, *_: setattr(c, "_afk_card_regions", regions) or regions)
     spawned = []
     monkeypatch.setattr(module.subprocess, "Popen", lambda argv, **kwargs: spawned.append(argv))
@@ -4248,7 +4443,7 @@ def test_watch_mode_still_hides_on_activity_and_keeps_cards_clickable(monkeypatc
     monkeypatch.setattr(module, "idle_milliseconds", lambda: next(idle))
     monkeypatch.setattr(module, "activity_socket", lambda: None)
     monkeypatch.setattr(module, "start_desktop_media_monitor", lambda: None)
-    monkeypatch.setattr(module, "spotify_playback_title", lambda: None)
+    monkeypatch.setattr(module, "spotify_playback_title", lambda *args, **kwargs: None)
     monkeypatch.setattr(module, "draw_dashboard", lambda c, *_: setattr(c, "_afk_card_regions", regions) or regions)
     spawned = []
     monkeypatch.setattr(module.subprocess, "Popen", lambda argv, **kwargs: spawned.append(argv))
@@ -4302,7 +4497,7 @@ def test_afk_screensaver_delay_is_independent_of_standby(monkeypatch, tmp_path, 
     monkeypatch.setattr(module, "activity_socket", lambda: None)
     monkeypatch.setattr(module, "start_desktop_media_monitor", lambda: None)
     monkeypatch.setattr(module, "primary_geometry", lambda: "1920x1080+0+0")
-    monkeypatch.setattr(module, "spotify_playback_title", lambda: None)
+    monkeypatch.setattr(module, "spotify_playback_title", lambda *args, **kwargs: None)
     monkeypatch.setattr(module, "draw_dashboard", lambda *args: [])
     monkeypatch.setattr(window, "after", lambda delay, callback: ticks.append(callback))
     (tmp_path / "settings.json").write_text(json.dumps({
@@ -4379,7 +4574,7 @@ def test_afk_display_standby(
     monkeypatch.setattr(module, "idle_milliseconds", lambda: idle)
     monkeypatch.setattr(module, "activity_socket", lambda: None)
     monkeypatch.setattr(module, "start_desktop_media_monitor", lambda: None)
-    monkeypatch.setattr(module, "spotify_playback_title", lambda: None)
+    monkeypatch.setattr(module, "spotify_playback_title", lambda *args, **kwargs: None)
     monkeypatch.setattr(module, "draw_dashboard", lambda *args: [])
     monkeypatch.setattr(window, "after", lambda delay, callback: ticks.append(callback))
     (tmp_path / "settings.json").write_text(json.dumps({"afk_timeout_seconds": 10}))
@@ -4433,6 +4628,7 @@ def test_afk_watch_uses_current_output_mute_delay(monkeypatch, tmp_path):
     from types import SimpleNamespace
 
     module = _load_afk_module("acc_afk_audio_policy")
+    monkeypatch.setattr(module, "spotify_playback_title", lambda *args, **kwargs: None)
     window = _ManualWindow()
     ticks, power = [], []
     idle, muted = 299999, True
@@ -4515,6 +4711,7 @@ def test_afk_wake_restores_reconnected_primary(monkeypatch, tmp_path, outcome):
     from types import SimpleNamespace
 
     module = _load_afk_module("acc_afk_wake")
+    monkeypatch.setattr(module, "spotify_playback_title", lambda *args, **kwargs: None)
     window = _ManualWindow()
     ticks, power, applied = [], [], []
     elapsed = 0
@@ -4670,7 +4867,7 @@ def test_afk_shows_vibe_reasoning_effort_from_session_journal(monkeypatch, tmp_p
     monkeypatch.setattr(module, "tk", MagicMock(Tk=MagicMock(), Canvas=MagicMock(return_value=canvas)))
     monkeypatch.setattr(module, "primary_geometry", lambda: "1920x1080+0+0")
     monkeypatch.setattr(module, "idle_milliseconds", lambda: 400000)
-    monkeypatch.setattr(module, "spotify_playback_title", lambda: None)
+    monkeypatch.setattr(module, "spotify_playback_title", lambda *args, **kwargs: None)
     monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
     (tmp_path / "agent_status_snapshot.json").write_text(json.dumps({"entries": [
