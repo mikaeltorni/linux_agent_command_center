@@ -5191,3 +5191,85 @@ def wrap_launch_in_tmux(
     result = attach_tmux_session(tmux_name, window_title=launch_title)
     print(result, file=sys.stderr)
     return result
+
+
+def install_interrupt_guard() -> None:
+    """Route physical Ctrl+C in wrapped panes through the turn check.
+    Parameters: none.
+    Returns: None.
+    """
+    print("parameters=none", file=sys.stderr)
+    # Root bindings are server-wide. Preserve any user binding outside ACC.
+    existing = subprocess.run(
+        ["tmux", "list-keys", "-T", "root", "C-c"],
+        capture_output=True, text=True, check=False,
+    ).stdout.strip()
+    if "tracker_sessions.py" not in existing:
+        fallback = existing.split(maxsplit=4)[4] if existing else "send-keys C-c"
+        wrapped = "#{&&:#{m:acc-*,#{session_name}},#{m:*session-exec --kind *,#{pane_start_command}}}"
+        helper = shlex.join([sys.executable, str(Path(__file__).resolve())])
+        check = f"{helper} #{{pane_id}} #{{pane_pid}} #{{q:session_name}} >/dev/null 2>&1"
+        subprocess.run(
+            ["tmux", "bind-key", "-n", "C-c", "if-shell", "-F", wrapped,
+             f"if-shell {shlex.quote(check)} 'send-keys C-c'", fallback],
+            check=False,
+        )
+    print(None, file=sys.stderr)
+
+
+def published_turn_active(session: str) -> bool:
+    """Check recent tracker evidence for a turn without a visible spinner.
+    Parameters: session - ACC tmux name.
+    Returns: whether the session has an active turn.
+    """
+    print(f"session={session}")
+    snapshot = state_dir() / "agent_status_snapshot.json"
+    active = False
+    try:
+        if time.time() - snapshot.stat().st_mtime < 5:
+            row = json.loads(snapshot.read_text())["by_tmux"][session]
+            active = row.get("phase") in {"RUNNING", "ATTN"} and (
+                row.get("active_turn") is True or row.get("run_active") is True
+            )
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        pass
+    print(active)
+    return active
+
+
+def interrupt_allowed(pane: str, pid: int, session: str) -> bool:
+    """Allow one interrupt during a live turn and normal input after agent exit.
+    Parameters: pane - tmux pane ID, pid - persistent shell PID, session - ACC tmux name.
+    Returns: whether tmux should deliver Ctrl+C.
+    """
+    print(f"pane={pane} pid={pid} session={session}")
+    from agent_phase_resolve import pane_turn_in_progress
+
+    # The persistent wrapper execs bash -l after the CLI exits. tmux retains
+    # pane_start_command across exec, so check the current argv as well.
+    argv = Path(f"/proc/{pid}/cmdline").read_bytes().split(b"\0")
+    if len(argv) < 3 or argv[1] != b"-lc" or b"session-exec --kind " not in argv[2]:
+        print(True)
+        return True
+    last = subprocess.check_output(
+        ["tmux", "show-options", "-pqv", "-t", pane, "@acc_interrupt_ns"], text=True
+    ).strip()
+    now = time.monotonic_ns()
+    # Spinners and the published turn can both lag the first interrupt.
+    if last.isdecimal() and now - int(last) < 1_500_000_000:
+        print(False)
+        return False
+    screen = subprocess.check_output(["tmux", "capture-pane", "-pJ", "-t", pane], text=True)
+    active = pane_turn_in_progress(screen) or published_turn_active(session)
+    if active:
+        subprocess.run(
+            ["tmux", "set-option", "-p", "-t", pane, "@acc_interrupt_ns", str(now)],
+            check=True,
+        )
+    print(active)
+    return active
+
+
+if __name__ == "__main__":
+    _, pane_id, pane_pid, session_name = sys.argv
+    sys.exit(0 if interrupt_allowed(pane_id, int(pane_pid), session_name) else 1)

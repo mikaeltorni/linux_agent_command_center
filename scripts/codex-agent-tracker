@@ -161,6 +161,7 @@ from tracker_sessions import (
     format_plain_row,
     get_session,
     get_session_by_tmux_name,
+    install_interrupt_guard,
     list_sessions,
     notify_message,
     persist_runtime_session_id_for_entry,
@@ -1747,6 +1748,8 @@ def cmd_session_exec(args) -> int:
         plan = workflow_request_source(entry) if entry else None
         if plan is not None and str(plan) == env.get("ACC_WORKFLOW_FILE"):
             update_workflow_recovery(plan, boot_continuation_ns=time.time_ns())
+    if os.environ.get("TMUX_PANE") and os.isatty(0):
+        install_interrupt_guard()
     _exec_agent_command_impl(args.kind, args.project, env, command)
     print(127, file=sys.stderr)
     return 127
