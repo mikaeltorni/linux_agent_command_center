@@ -168,6 +168,41 @@ def test_payload_groups_by_provider_and_counts_running():
     assert claude["agents"][0]["instance"] == "2"
 
 
+def test_agent_row_prefers_live_observed_model_over_launch_env():
+    """Publish the model observed in the pane, not the launch-time env label.
+
+    Parameters: none.
+    Returns: None.
+    """
+    print("parameters=none")
+    rows = [{"key": "1", "kind": "codex", "phase": "RUNNING", "tmux_name": "acc-codex-9", "active_turn": True}]
+    registry = [
+        {
+            "id": "s9",
+            "tmux_name": "acc-codex-9",
+            "kind": "codex",
+            "summary": "Fix live session error",
+            "project_name": "agent_command_center",
+            "observed_model": "gpt-6.3-astra",
+            "launch_env": {"CODEX_AGENT_MODEL_NAME": "GPT-6.2 Sol"},
+        },
+        {
+            "id": "s10",
+            "tmux_name": "acc-codex-10",
+            "kind": "codex",
+            "summary": "Launched with Sol",
+            "project_name": "agent_command_center",
+            "launch_env": {"CODEX_AGENT_MODEL_NAME": "GPT-6.2 Sol"},
+        },
+    ]
+    rows.append({"key": "2", "kind": "codex", "phase": "DONE", "tmux_name": "acc-codex-10"})
+    payload = build_model_status_payload(rows, registry, now=NOW)
+    agents = {agent["tmux_name"]: agent for provider in payload["providers"] for agent in provider["agents"]}
+    assert agents["acc-codex-9"]["model"] == "GPT-6.3 Astra", agents["acc-codex-9"]["model"]
+    assert agents["acc-codex-10"]["model"] == "GPT-6.2 Sol", agents["acc-codex-10"]["model"]
+    print(None)
+
+
 def test_agent_row_falls_back_to_project_name_and_registry_path():
     payload = build_model_status_payload(_status_rows(), _registry_rows(), now=NOW)
 
