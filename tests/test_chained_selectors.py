@@ -455,7 +455,7 @@ def test_retained_defaults_and_busy_queue(tracker, launch_spy, monkeypatch):
 @pytest.mark.parametrize("command", ["ca", "cx2", "cr", "cac", "oa", "na"])
 @pytest.mark.parametrize("selector,model,effort", [
     ("solxh", "gpt-6.2-sol", "xhigh"),
-    ("astramax", "gpt-6.2-astra", "max"),
+    ("astramax", "gpt-6.3-astra", "max"),
     ("61solxh", "gpt-6.1-sol", "xhigh"),
     ("6astrah", "gpt-6-astra", "high"),
 ])
@@ -474,7 +474,7 @@ def test_gpt62_and_legacy_composed_selectors(tracker, command, selector, model, 
 
 @pytest.mark.parametrize("selector,model,effort", [
     ("solultra", "gpt-6.2-sol", "ultra"),
-    ("astraxh", "gpt-6.2-astra", "xhigh"),
+    ("astraxh", "gpt-6.3-astra", "xhigh"),
     ("61solxh", "gpt-6.1-sol", "xhigh"),
     ("61terrahigh", "gpt-6.1-terra", "high"),
 ])
@@ -496,7 +496,9 @@ def test_versioned_models_reach_runtime(tracker, launch_spy, selector, model, ef
 
 @pytest.mark.parametrize("selector,model", [
     ("-sol", "gpt-6.2-sol"),
-    ("-astra", "gpt-6.2-astra"),
+    ("-astra", "gpt-6.3-astra"),
+    ("-gpt-6.3-astra", "gpt-6.3-astra"),
+    ("-62astra", "gpt-6.2-astra"),
     ("-61sol", "gpt-6.1-sol"),
     ("-6astra", "gpt-6-astra"),
 ])

@@ -37,6 +37,7 @@ def test_catalog_contains_current_exact_model_ids():
     catalog = load_module("agent_model_catalog_test", SCRIPTS / "agent_model_catalog.py")
 
     assert [spec.model for spec in catalog.MODEL_CATALOGS["codex"]] == [
+        "gpt-6.3-astra",
         "gpt-6.2-astra",
         "gpt-6.2-sol",
         "gpt-6-astra",
@@ -76,6 +77,7 @@ def test_codex_account_model_catalog_removes_pre_gpt6_selectors():
         "codex_agent_tracker_retired_codex_test", SCRIPTS / "codex-agent-tracker"
     )
     expected_codex_models = [
+        "gpt-6.3-astra",
         "gpt-6.2-astra",
         "gpt-6.2-sol",
         "gpt-6-astra",
@@ -177,6 +179,7 @@ def test_gpt_6_1_terra_short_aliases_select_the_exact_model():
     )
 
     assert [spec.model for spec in catalog.MODEL_CATALOGS["codex"]] == [
+        "gpt-6.3-astra",
         "gpt-6.2-astra",
         "gpt-6.2-sol",
         "gpt-6-astra",
@@ -215,7 +218,7 @@ def test_gpt6_astra_aliases_parse_to_exact_id():
     tracker = load_module("codex_agent_tracker_gpt6_astra", SCRIPTS / "codex-agent-tracker")
     catalog = load_module("agent_model_catalog_gpt6_luna", SCRIPTS / "agent_model_catalog.py")
 
-    assert tracker.parse_args(["ca", "-astra", "fix"]).model == "gpt-6.2-astra"
+    assert tracker.parse_args(["ca", "-astra", "fix"]).model == "gpt-6.3-astra"
     assert tracker.parse_args(["ca", "-6", "fix"]).model == "gpt-6-astra"
     assert tracker.parse_args(["ca", "-gpt-6", "fix"]).model == "gpt-6-astra"
     assert tracker.parse_args(["ca", "-gpt-6-astra", "fix"]).model == "gpt-6-astra"
@@ -232,9 +235,9 @@ def test_gpt6_astra_aliases_parse_to_exact_id():
         "max",
     )
     # Every Codex-flag front-end shares the catalog, and the prompt survives.
-    assert tracker.parse_args(["oa", "-astra", "fix"]).model == "gpt-6.2-astra"
+    assert tracker.parse_args(["oa", "-astra", "fix"]).model == "gpt-6.3-astra"
     assert tracker.parse_args(["na", "-6", "fix"]).model == "gpt-6-astra"
-    assert tracker.parse_args(["cac", "-astra"]).model == "gpt-6.2-astra"
+    assert tracker.parse_args(["cac", "-astra"]).model == "gpt-6.3-astra"
     assert tracker.parse_args(["ca", "-6", "fix", "the", "bug"]).prompt == [
         "fix",
         "the",
