@@ -514,3 +514,47 @@ def test_versioned_dash_selectors_reach_codex(tracker, launch_spy, selector, mod
     argv = launch_spy[0][0][1]
     assert argv[argv.index("-m") + 1] == model, selector
     print(None, file=sys.stderr)
+
+
+@pytest.mark.parametrize("command,selectors", [
+    ("ca", ["-pers"]),
+    ("cx1", ["-astra", "-pers"]),
+    ("cr", ["-pers"]),
+    ("cra", ["-pers"]),
+    ("cac", ["-pers"]),
+])
+def test_persistent_mode_reaches_codex(tracker, launch_spy, command, selectors):
+    """Send Persistent and its model through the normal Codex frontend.
+
+    Parameters: tracker - dispatcher; launch_spy - captured runtime calls;
+        command - Codex frontend; selectors - model and mode options.
+    Returns: None.
+    """
+    print(f"tracker={tracker} launch_spy={launch_spy} command={command} selectors={selectors}", file=sys.stderr)
+    args = tracker.parse_args([command, *selectors, "probe", "the", "mode"])
+    assert args.func(args) == 127
+    _kind, argv, _env = launch_spy[0][0]
+    assert argv[argv.index("-m") + 1] == "gpt-6.3-astra"
+    assert [token for token in argv if token.startswith("model_reasoning_effort=")] == [
+        'model_reasoning_effort="persistent"',
+    ]
+    assert any("probe the mode" in token for token in argv)
+    print(None, file=sys.stderr)
+
+
+def test_persistent_mode_rejects_conflicting_options(tracker, launch_spy, capsys):
+    """Reject alternate providers, fixed efforts and incompatible models.
+
+    Parameters: tracker - dispatcher; launch_spy - captured launches; capsys - captured output.
+    Returns: None.
+    """
+    print(f"tracker={tracker} launch_spy={launch_spy} capsys={capsys}", file=sys.stderr)
+    for argv in (["ca", "-pers", "-max", "probe"], ["oa", "-pers", "probe"]):
+        with pytest.raises(SystemExit) as error:
+            tracker.parse_args(argv)
+        assert error.value.code == 2, argv
+    args = tracker.parse_args(["ca", "-62astra", "-pers", "probe"])
+    assert args.func(args) == 2
+    assert "requires GPT-6.3 Astra" in capsys.readouterr().err
+    assert launch_spy[0] == []
+    print(None, file=sys.stderr)

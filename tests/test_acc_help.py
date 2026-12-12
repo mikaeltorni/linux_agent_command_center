@@ -559,3 +559,18 @@ def test_antigravity_short_flags_launch_native_model(monkeypatch, flag, model):
     assert tracker.main(["aa", flag]) == 0
     assert calls == [("antigravity", {"model": model, "reasoning_effort": None, "interactive": True, "image_paths": [], "no_skills": False})]
     print(None)
+
+
+def test_codex_help_documents_persistent_mode() -> None:
+    """Expose the Persistent selector and model in general and Codex help.
+
+    Parameters: none.
+    Returns: None.
+    """
+    print("parameters=none")
+    for topic in (None, "ca", "cx", "cr", "cra", "cac"):
+        reference = _reference(topic)
+        assert "-pers" in reference, topic
+        assert "Persistent mode with GPT-6.3 Astra" in reference, topic
+    assert "-pers" not in _reference("oa")
+    print(None)

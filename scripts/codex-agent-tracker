@@ -37,6 +37,8 @@ from programming_prompts import (
     codex_skill_config_override,
     skill_in_use,
 )
+from codex_model_definitions import PERSISTENT_EFFORT, PERSISTENT_MODEL
+
 from agent_model_catalog import (
     COMMIT_DEFAULT_MODELS,
     DEFAULT_MODELS,
@@ -3240,8 +3242,8 @@ def _normalize_model_argv(argv: list[str], parser=None) -> list[str]:
 def runtime_selector_args(kind: str, model: str | None, effort: str | None) -> list[str]:
     """Build provider-native selectors from the shared harness and model policies.
 
-    Parameters: kind - runtime key; model - selected upstream id; effort - requested tier.
-    Returns: native model and supported effort options.
+    Parameters: kind - runtime key; model - selected upstream id; effort - requested tier or Persistent mode.
+    Returns: native model and supported fixed effort or Persistent mode options.
     """
     print(f"kind={kind} model={model} effort={effort}", file=sys.stderr)
     profile = HARNESS_SELECTORS.get(kind)
@@ -7503,6 +7505,19 @@ def attach_phrase_automation_linkage(
     )
 
 
+def require_persistent_model(kind: str, model: str | None) -> str:
+    """Validate the model for Codex Persistent mode and supply it when omitted.
+
+    Parameters: kind - runtime key; model - explicit model identifier, if any.
+    Returns: the model identifier that supports Persistent mode.
+    """
+    print(f"kind={kind} model={model}", file=sys.stderr)
+    if kind != "codex" or (model and model != PERSISTENT_MODEL):
+        raise ValueError("-pers requires GPT-6.3 Astra on Codex")
+    print(PERSISTENT_MODEL, file=sys.stderr)
+    return PERSISTENT_MODEL
+
+
 def launch_agent(
     kind: str,
     prompt: str,
@@ -7519,12 +7534,19 @@ def launch_agent(
 ) -> int:
     """Launch an agent command in the current process.
 
-    Parameters: kind - runtime key; prompt - task prompt; resume - whether to continue a session; reasoning_effort - requested reasoning tier; completion_message - completion announcement; model - explicit model identifier; session_id - conversation identifier; interactive - whether to open the native TUI; resume_all - whether to browse all repositories; note_text - original note prompt; image_paths - validated attached images; no_skills - whether to skip instruction injection.
+    Parameters: kind - runtime key; prompt - task prompt; resume - whether to continue a session; reasoning_effort - requested reasoning tier or Persistent mode; completion_message - completion announcement; model - explicit model identifier; session_id - conversation identifier; interactive - whether to open the native TUI; resume_all - whether to browse all repositories; note_text - original note prompt; image_paths - validated attached images; no_skills - whether to skip instruction injection.
     Returns: runtime status code, including validation or cancellation results.
     """
     print(f"kind={kind} prompt={prompt} resume={resume} reasoning_effort={reasoning_effort} completion_message={completion_message} model={model} session_id={session_id} interactive={interactive} resume_all={resume_all} note_text={note_text} image_paths={image_paths} no_skills={no_skills}", file=sys.stderr)
     rate_limit_probe = kind == "codex" and os.environ.get(RATE_LIMIT_PROBE_ENV, "").strip().lower() in TRUTHY
     selected_model = model
+    if reasoning_effort == PERSISTENT_EFFORT:
+        try:
+            selected_model = require_persistent_model(kind, model)
+        except ValueError as exc:
+            print(f"acc: {exc}", file=sys.stderr)
+            print(2, file=sys.stderr)
+            return 2
     vibe_env = {}
     if kind == "vibe":
         try:
@@ -10940,13 +10962,14 @@ def _add_reasoning_effort_flags(
     default: str,
     include_max: bool = True,
     include_ultra: bool = True,
+    include_persistent: bool = False,
 ) -> None:
     """Register shared short and long reasoning-effort aliases.
 
-    Parameters: parser - command parser; default - default effort; include_max - whether max aliases are registered; include_ultra - whether ultra aliases are registered.
+    Parameters: parser - command parser; default - default effort; include_max - whether max aliases are registered; include_ultra - whether ultra aliases are registered; include_persistent - whether to register Codex Persistent mode.
     Returns: None.
     """
-    print(f"parser={parser} default={default} include_max={include_max} include_ultra={include_ultra}", file=sys.stderr)
+    print(f"parser={parser} default={default} include_max={include_max} include_ultra={include_ultra} include_persistent={include_persistent}", file=sys.stderr)
     group = parser.add_mutually_exclusive_group()
     for effort in effort_specs():
         if effort.name == "max" and not include_max:
@@ -10959,6 +10982,14 @@ def _add_reasoning_effort_flags(
             action="store_const",
             const=effort.name,
             help=f"use {effort.name} reasoning effort",
+        )
+    if include_persistent:
+        group.add_argument(
+            "-pers",
+            dest="reasoning_effort",
+            action="store_const",
+            const=PERSISTENT_EFFORT,
+            help="use Persistent mode with GPT-6.3 Astra",
         )
     parser.set_defaults(reasoning_effort=default)
     print(None, file=sys.stderr)
@@ -11596,6 +11627,7 @@ def _build_parser():
         default=DEFAULT_EFFORTS.get("codex", "medium"),
         include_max=True,
         include_ultra=True,
+        include_persistent=True,
     )
     parser_ca.add_argument("prompt", nargs=argparse.REMAINDER)
     parser_ca.set_defaults(func=cmd_launch_codex)
@@ -11781,6 +11813,7 @@ def _build_parser():
         default="low",
         include_max=True,
         include_ultra=True,
+        include_persistent=True,
     )
     parser_cr.add_argument("prompt", nargs=argparse.REMAINDER)
     parser_cr.set_defaults(func=cmd_resume_codex)
@@ -11803,7 +11836,7 @@ def _build_parser():
     _add_goal_flags(parser_cra)
     _add_note_flags(parser_cra)
     parser_cra.add_argument("-sg", "--supergoal", dest="supergoal_repo", default="")
-    _add_reasoning_effort_flags(parser_cra, default="low")
+    _add_reasoning_effort_flags(parser_cra, default="low", include_persistent=True)
     parser_cra.add_argument("prompt", nargs=argparse.REMAINDER)
     parser_cra.set_defaults(func=cmd_resume_codex, resume_all=True)
 
@@ -11851,8 +11884,8 @@ def _build_parser():
     _add_goal_flags(parser_commit_codex, commit=True)
     _add_note_flags(parser_commit_codex)
     parser_commit_codex.add_argument("-sg", "--supergoal", dest="supergoal_repo", default="")
-    parser_commit_codex.add_argument("--model", default=COMMIT_DEFAULT_MODELS["codex"])
-    _add_reasoning_effort_flags(parser_commit_codex, default="low")
+    parser_commit_codex.add_argument("--model")
+    _add_reasoning_effort_flags(parser_commit_codex, default="low", include_persistent=True)
     parser_commit_codex.add_argument("prompt", nargs=argparse.REMAINDER)
     parser_commit_codex.set_defaults(func=cmd_launch_codex, commit_mode=True)
 
@@ -12055,6 +12088,8 @@ def parse_args(argv=None):
     parsed_argv = _normalize_model_argv(parsed_argv, parser)
     parsed_argv = _normalize_goal_argv(parsed_argv)
     args = parser.parse_args(parsed_argv)
+    if args.command == "cac" and args.model is None and args.reasoning_effort != PERSISTENT_EFFORT:
+        args.model = COMMIT_DEFAULT_MODELS["codex"]
     if (
         hasattr(args, "prompt")
         and isinstance(args.prompt, list)
