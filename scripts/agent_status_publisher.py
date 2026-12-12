@@ -1848,7 +1848,7 @@ def apply_outlines_from_entries(
             workflow_projects[outline_id] = str(plan) if plan else entry.project_path
     try:
         failover_targets = codex_failover.failover_targets_by_outline_id(
-            registry_rows or []
+            registry_rows or [], status=quota,
         )
         failover_forever = codex_failover.failover_forever_by_outline_id(
             registry_rows or []

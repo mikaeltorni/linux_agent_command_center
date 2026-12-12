@@ -598,21 +598,57 @@ def process_outline_clicks(
     return changes
 
 
+def _scheduled_target_after_handoff(
+    current: str, target: int | str, forever: bool,
+    status: Mapping[str, Any], eligible: set[str],
+) -> int | str:
+    """Resolve a reached one-time Codex target against the taskbar schedule.
+
+    Parameters: current - console account tag; target - stored destination;
+        forever - repeat mode; status - taskbar poller snapshot;
+        eligible - verified tags allowed as destinations.
+    Returns: the receiving account's scheduled alternative or the stored target.
+    """
+    print(f"current={current} target={target} forever={forever} status={object.__repr__(status)} eligible={eligible}")
+    result = target
+    if current.startswith("CX") and not forever and target_cli_tag(target) == current:
+        clis = status.get("clis")
+        codex = clis.get("codex") if isinstance(clis, Mapping) else None
+        if isinstance(codex, Mapping) and codex.get("enabled") is True:
+            instance = int(current[2:])
+            account = instance_entry(codex, instance)
+            # A missing account must never inherit the selected account's route.
+            if account.get("id") == instance:
+                raw = account.get("failover_target")
+                if isinstance(raw, (int, str)):
+                    destination = target_cli_tag(raw)
+                    if destination in eligible and destination != current:
+                        result = raw
+    print(result)
+    return result
+
+
 def failover_targets_by_outline_id(
     registry_rows: list[Mapping[str, Any]],
+    *,
+    status: Mapping[str, Any] | None = None,
 ) -> dict[str, int | str]:
-    """Map console badges to any selected alternative account.
+    """Map console badges to their selected or inherited destination.
 
-    Parameters: registry_rows - current session registry rows.
+    Parameters: registry_rows - current session registry rows; status - optional poller snapshot.
     Returns: outline ids mapped to targets, excluding off and self targets.
     """
-    print(f"registry_rows={object.__repr__(registry_rows)}")
+    print(f"registry_rows={object.__repr__(registry_rows)} status={object.__repr__(status)}")
+    document = read_status() if status is None else status
+    eligible = set(available_cli_instances(document))
     result: dict[str, int | str] = {}
     for row in registry_rows:
         if not isinstance(row, Mapping):
             continue
-        target = session_failover_target(row)
         current = current_cli_tag(row)
+        target = _scheduled_target_after_handoff(
+            current, session_failover_target(row), session_failover_forever(row), document, eligible,
+        )
         if target and current and target_cli_tag(target) != current:
             outline_id = outline_id_for_row(row)
             if outline_id:
@@ -937,7 +973,7 @@ def _scheduled_destination(
     return result
 
 
-def _apply_rotation(
+def _advance_handoff_target(
     source: Mapping[str, Any],
     destination: str,
     choices: list[str],
@@ -945,7 +981,7 @@ def _apply_rotation(
     native: bool,
     root: Path,
 ) -> None:
-    """Continue recurring failover on the successfully switched session.
+    """Continue the session rotation or the receiving account's taskbar schedule.
 
     Parameters: source - pre-switch registry row; destination - receiver badge;
         choices - verified ordered badges; native - whether the pane was retargeted;
@@ -955,13 +991,20 @@ def _apply_rotation(
     print(f"source={object.__repr__(source)} destination={destination} choices={choices} native={native} root={root}")
     from tracker_sessions import ACC_TRANSFER_SOURCE_TMUX_ENV, locked_registry
 
-    next_tag = _next_choice(destination, choices, wrap=True) if len(choices) > 1 else ""
+    forever = session_failover_forever(source)
+    if forever:
+        next_tag = _next_choice(destination, choices, wrap=True) if len(choices) > 1 else ""
+    else:
+        # A self-target marks the one-time handoff as reached. Resolve future
+        # switches against the new account's current schedule.
+        next_tag = destination
     with locked_registry(root) as registry:
         rows = registry["sessions"]
         live_source = rows.get(source["id"])
         if live_source is not None and (
             session_failover_target(live_source) != session_failover_target(source)
-            or not session_failover_forever(live_source)
+            or session_failover_forever(live_source) != forever
+            or (not forever and current_cli_tag(live_source) != destination)
         ):
             print(None)
             return
@@ -973,7 +1016,7 @@ def _apply_rotation(
             default=None,
         )
         if receiver:
-            _store_failover_forever(receiver, True)
+            _store_failover_forever(receiver, forever)
             _store_cli_target(receiver, destination, next_tag or "")
     print(None)
 
@@ -989,8 +1032,8 @@ def auto_failover_once(
 ) -> list[dict[str, Any]]:
     """Run weekly-floor, scheduled and priority failover for live consoles.
 
-    A one-time target that matches the current account leaves priority
-    fallback available.
+    A reached one-time target follows the new account's taskbar schedule
+    when available, with priority fallback when there is no such schedule.
 
     Parameters: registry_rows - current session registry rows; quota - optional
         status document; now - reference epoch; root - optional state root;
@@ -1013,6 +1056,7 @@ def auto_failover_once(
     preference_root = registry_root if root is not None else None
     restricted = {f"CX{instance}" for instance in
                   codex_weekly_restrictions(document, now=moment, state_dir=registry_root)}
+    eligible = set(candidates) - restricted
     preferred = target_cli_tag(preferred_codex_instance(preference_root))
     preferred = preferred if preferred in candidates and preferred not in restricted else ""
     performed: list[dict[str, Any]] = []
@@ -1062,12 +1106,17 @@ def auto_failover_once(
         if current in restricted:
             destination = floor_destination
         else:
-            destination = _scheduled_destination(current, target_tag, forever, list(candidates), blocked | restricted)
-            if preferred and (not target_tag or (target_tag == current and not forever)):
-                destination = cx_priority_fallback(current, preferred, candidates, blocked | restricted)
-            destination = _cx_priority_destination(
-                current, destination, preferred, candidates, blocked | restricted, document, moment, registry_root
+            scheduled = _scheduled_target_after_handoff(current, target, forever, document, eligible)
+            inherited = scheduled != target
+            destination = _scheduled_destination(
+                current, target_cli_tag(scheduled), forever, list(candidates), blocked | restricted,
             )
+            if not inherited:
+                if preferred and (not target_tag or (target_tag == current and not forever)):
+                    destination = cx_priority_fallback(current, preferred, candidates, blocked | restricted)
+                destination = _cx_priority_destination(
+                    current, destination, preferred, candidates, blocked | restricted, document, moment, registry_root
+                )
         if not destination or not probe(tmux_name):
             continue
         retry_key = (registry_root, session_id, current, destination)
@@ -1087,9 +1136,9 @@ def auto_failover_once(
         )
         if status != 0:
             _failed_transfers[retry_key] = moment
-        elif forever and target:
+        elif (forever and target) or (native and target_tag == current):
             choices = [tag for tag in candidates if tag not in restricted]
-            _apply_rotation(row, destination, choices, native=native, root=registry_root)
+            _advance_handoff_target(row, destination, choices, native=native, root=registry_root)
         performed.append({
             "session_id": session_id,
             "from_instance": int(current[2:]) if native else current,
