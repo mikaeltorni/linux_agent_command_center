@@ -3275,6 +3275,19 @@ def runtime_selector_args(kind: str, model: str | None, effort: str | None) -> l
     return result
 
 
+def cmd_vibe_login(args) -> int:
+    """Open the dedicated Mistral login window and refresh Vibe usage.
+    Parameters: args - parsed zero-operand command.
+    Returns: login and refresh status.
+    """
+    print(f"args={args}", file=sys.stderr)
+    from vibe_admin_usage import login_and_refresh
+
+    result = login_and_refresh(STATE_DIR)
+    print(result, file=sys.stderr)
+    return result
+
+
 def cmd_help(args) -> int:
     """Print the full parameter/model reference for every ACC command.
 
@@ -11995,6 +12008,8 @@ def _build_parser():
             func=cmd_resume_codex if mode == "resume" else cmd_launch_codex,
             kind=runtime_kind, resume_all=mode == "resume", commit_mode=mode == "commit",
         )
+
+    sub.add_parser("vibe-login", help="sign in to Mistral for Vibe token usage").set_defaults(func=cmd_vibe_login)
 
     parser_help = sub.add_parser(
         "help", help="print the full parameter, model, and runtime reference"

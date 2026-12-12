@@ -1355,6 +1355,9 @@ preinstall_agent_command_center_runtime
     assert proc.returncode == 0, proc.stderr
     dispatcher = tmp_path / ".local/bin/agent-command-center"
     assert dispatcher.exists(), "dispatcher missing from the unconditional preinstall"
+    profile = tmp_path / ".local/share/agent-command-center/vibe-chrome"
+    assert profile.is_dir() and profile.stat().st_mode & 0o777 == 0o700
+    assert "acc vibe-login" in proc.stdout
     assert dispatcher.stat().st_mode & 0o111, "dispatcher must be executable"
     environment = {"HOME": str(tmp_path), "PATH": os.defpath}
     help_result = subprocess.run(

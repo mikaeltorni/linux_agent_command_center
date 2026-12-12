@@ -306,8 +306,7 @@ def background_activity_publisher():
         notes_config = Path(os.environ.get("PHRASE_AUTOMATION_NOTES_GIT_CONFIG", home / ".config/phrase-automation/notes-git.conf"))
         while not stop.is_set():
             try:
-                # Refresh the cached Vibe admin daily tokens (scrapes at most
-                # once per local day) so the token graph includes Vibe usage.
+                # The usage cache throttles headless refreshes across scans.
                 if vibe_admin_usage.scraping_enabled():
                     vibe_admin_usage.refresh_state(state)
             except Exception as error:

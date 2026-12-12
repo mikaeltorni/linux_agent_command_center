@@ -12,7 +12,7 @@ both views without double counting: live per-turn rates come from the local
 session journals (``~/.vibe/logs/session/**/journal/*.jsonl``, cumulative
 ``session.tokenUsage`` counters converted to timestamped deltas), while the
 Mistral admin usage console (``admin.mistral.ai`` … ``view=costs``) scraped
-once per local day by ``vibe_admin_usage`` feeds only the retained
+periodically by ``vibe_admin_usage`` feeds only the retained
 daily/total graph from its cached state.
 
 Codex-family homes map to harness ids (``.codex`` / ``.codex-account-N`` →
@@ -759,7 +759,7 @@ def _vibe_admin_increments(
 ) -> tuple[dict[str, Any], tuple[TokenIncrement, ...]]:
     """Read the cached Vibe admin daily tokens and convert them to increments.
 
-    The scrape itself runs once per local day from the activity publisher (see
+    The scrape itself runs periodically from the activity publisher (see
     ``acc_activity_stats``); this read-only path only loads the cached state so
     the fast token scan never blocks on the network. The noon-anchored daily
     totals feed only the retained daily/total graph — never the live rate

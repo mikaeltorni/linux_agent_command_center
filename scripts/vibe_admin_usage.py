@@ -1,23 +1,13 @@
 #!/usr/bin/env python3
-"""Scrape Vibe token usage from the Mistral admin console once per local day.
+"""Read Mistral workspace Vibe token totals using ACC's dedicated Chrome profile.
 
-The admin usage page (``https://admin.mistral.ai/organization/workspaces/<id>/usage?view=costs``)
-loads its numbers from a tRPC endpoint, ``usage.costTimeseries``. This module
-scrapes that endpoint with headless Chrome using a throwaway copy of the
-logged-in Chrome profile, so the workspace session cookie authenticates the
-request; the live browser profile is never opened. When the session is logged
-out the scrape is marked ``login_required`` — open the usage page once in
-Chrome to log in, then the daily refresh resumes on its own.
-
-Daily Vibe token totals (input + output + cached, ``usageType == "vibe"``) are
-cached in ``vibe_admin_usage.json`` under the ACC state directory and merged
-into ACC's published token documents by ``acc_token_usage.collect_usage``, so
-Vibe tokens count toward the workspace daily/total token graph. The scrape
-runs at most once per local day (plus a bounded retry backoff on failure).
+Run acc vibe-login to authenticate. Background scrapes reuse the same profile
+and merge partial days into vibe_admin_usage.json for acc_token_usage.
 """
 
 from __future__ import annotations
 
+import fcntl
 import html
 import json
 import os
@@ -27,13 +17,11 @@ import subprocess
 import tempfile
 import time
 import urllib.parse
+from contextlib import contextmanager, redirect_stdout
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Callable, Sequence
 
-from acc_logging_utils import get_logger
-
-logger = get_logger(__name__)
 
 STATE_FILENAME = "vibe_admin_usage.json"
 ADMIN_ORIGIN = "https://admin.mistral.ai"
@@ -43,10 +31,10 @@ VIBE_SOURCE_PREFIX = "vibe-admin://"
 VIBE_USAGE_TYPE = "vibe"
 TOKEN_BILLING_GROUPS = frozenset({"input", "output", "cached"})
 HISTORY_DAYS = 120
-RETRY_BACKOFF_SECONDS = 900.0
+REFRESH_INTERVAL_SECONDS = 900.0
 SCRAPE_TIMEOUT_SECONDS = 45.0
 CHROME_CANDIDATES = ("google-chrome", "google-chrome-stable", "chromium", "chromium-browser")
-CHROME_PROFILE = Path(".config/google-chrome")
+CHROME_PROFILE = Path(".local/share/agent-command-center/vibe-chrome")
 
 
 def workspace_id() -> str:
@@ -205,7 +193,10 @@ def classify_response(dom_text: object) -> dict[str, Any]:
             data = raw["result"].get("data")
             payload = data.get("json") if isinstance(data, dict) else None
             groups = payload.get("groups") if isinstance(payload, dict) else None
-            result = {"ok": True, "daily": sum_vibe_daily(groups)}
+            if isinstance(groups, list):
+                result = {"ok": True, "daily": sum_vibe_daily(groups)}
+            else:
+                result = {"ok": False, "error": "missing usage groups", "login_required": False}
         elif isinstance(raw, dict) and isinstance(raw.get("error"), dict):
             error_json = raw["error"].get("json")
             message = "api error"
@@ -235,24 +226,76 @@ def _chrome_binary() -> str | None:
     return result
 
 
-def prepare_profile_copy(destination: Path, source: Path | None = None) -> Path:
-    """Copy the logged-in Chrome profile bits into a throwaway user-data-dir.
-    Parameters: destination - target profile root to create; source - Chrome user-data-dir to copy from.
-    Returns: the destination profile root.
-    Raises: OSError when the source profile or its cookie store is missing.
+def require_browser(chrome: str | None, profile: Path, login: bool) -> str:
+    """Check that the requested browser and profile are available.
+    Parameters: chrome - executable override; profile - user data directory; login - allow first use.
+    Returns: browser executable.
     """
-    print(f"destination={destination} source={source}")
-    root = source or (Path.home() / CHROME_PROFILE)
-    local_state = root / "Local State"
-    cookies = root / "Default" / "Cookies"
-    if not local_state.is_file() or not cookies.is_file():
-        raise OSError(f"chrome profile missing under {root}")
-    destination.mkdir(parents=True, exist_ok=True)
-    shutil.copy2(local_state, destination / "Local State")
-    (destination / "Default").mkdir(exist_ok=True)
-    shutil.copy2(cookies, destination / "Default" / "Cookies")
-    print(destination)
-    return destination
+    print(f"chrome={chrome} profile={profile} login={login}")
+    binary = chrome or _chrome_binary()
+    if not binary:
+        raise OSError("Install Google Chrome or Chromium to read Vibe usage")
+    if not login and not (profile / "Default").is_dir():
+        raise FileNotFoundError("Run acc vibe-login to connect Mistral")
+    print(binary)
+    return binary
+
+
+@contextmanager
+def browser_session(chrome=None, profile_source=None, *, login=False):
+    """Reserve the dedicated profile for one interactive login or headless read.
+    Parameters: chrome - executable override; profile_source - profile override; login - interactive mode.
+    Returns: context yielding shared browser arguments.
+    """
+    print(f"chrome={chrome} profile_source={profile_source} login={login}")
+    profile = profile_source or Path.home() / CHROME_PROFILE
+    binary = require_browser(chrome, profile, login)
+    if login:
+        profile.mkdir(mode=0o700, parents=True, exist_ok=True)
+        profile.chmod(0o700)
+    with (profile / ".acc-lock").open("a") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError as error:
+            raise BlockingIOError("Vibe Chrome is busy. Retry after the login or refresh finishes.") from error
+        args = [binary, f"--user-data-dir={profile}", "--no-first-run",
+                "--no-default-browser-check", "--disable-background-mode"]
+        print(args)
+        yield args
+    print(None)
+
+
+def login_and_refresh(state_dir: Path) -> int:
+    """Wait for sign-in and verify the saved profile through the normal usage API.
+    Parameters: state_dir - ACC state directory.
+    Returns: zero after a successful refresh, one on failure.
+    """
+    print(f"state_dir={state_dir}")
+    result = 1
+    try:
+        if scraping_enabled():
+            with browser_session(login=True) as browser:
+                workspace = urllib.parse.quote(workspace_id(), safe="")
+                url = f"{ADMIN_ORIGIN}/organization/workspaces/{workspace}/usage?view=costs"
+                print("Sign in to Mistral, wait for workspace usage to load, then close the Vibe Chrome window.", flush=True)
+                subprocess.run([*browser, "--new-window", url], check=True)
+            # Keep verbose scraper diagnostics out of the sign-in instructions.
+            with open(os.devnull, "w") as sink, redirect_stdout(sink):
+                state = refresh_state(state_dir, force=True)
+            if state["login_required"]:
+                print("Sign-in was not confirmed. Run acc vibe-login again.")
+            if state["error"]:
+                print(f"Vibe refresh failed: {state['error']}")
+            else:
+                today = state["fetched_day"]
+                print(f"Vibe usage refreshed. Tokens reported today: {state['daily'].get(today, 0):,}")
+                result = 0
+        else:
+            print("Enable ACC_VIBE_ADMIN_USAGE and set a Mistral workspace before signing in.")
+    except (OSError, subprocess.SubprocessError) as error:
+        print(f"Vibe login failed: {error}")
+    print(result)
+    return result
 
 
 def pick_granularity(days_back: int) -> str:
@@ -280,7 +323,7 @@ def fetch_daily_tokens(
     Parameters: workspace - workspace id; days_back - local days of history; now - epoch seconds reference; runner - subprocess runner; chrome - browser binary override; profile_source - Chrome profile override; timeout - scrape timeout seconds.
     Returns: a classify_response result dict with ``ok``/``daily``/``error``/``login_required``.
     """
-    print(f"workspace={workspace} days_back={days_back} now={now} chrome={chrome} profile_source={profile_source} timeout={timeout}")
+    print(f"workspace={workspace} days_back={days_back} now={now} runner={runner} chrome={chrome} profile_source={profile_source} timeout={timeout}")
     if os.environ.get("PYTEST_CURRENT_TEST"):
         result = {"ok": False, "error": "scraping disabled under pytest", "login_required": False}
         print(result)
@@ -290,11 +333,6 @@ def fetch_daily_tokens(
     start_day = (datetime.fromisoformat(today) - timedelta(days=max(1, days_back))).date().isoformat()
     start_utc, _ = day_bounds_utc(start_day)
     _, end_utc = day_bounds_utc(today, days=2)
-    binary = chrome or _chrome_binary()
-    if binary is None:
-        result = {"ok": False, "error": "no chrome/chromium binary found", "login_required": False}
-        print(result)
-        return result
     # The API rejects some granularities for long ranges; buckets come back
     # hourly either way, so retry once with a coarser granularity on that error.
     granularities = [pick_granularity(days_back)]
@@ -302,20 +340,11 @@ def fetch_daily_tokens(
         granularities.append("week")
     result: dict[str, Any] = {"ok": False, "error": "not attempted", "login_required": False}
     try:
-        with tempfile.TemporaryDirectory(prefix="acc-vibe-admin-") as tmp:
-            user_data = prepare_profile_copy(Path(tmp) / "profile", profile_source)
+        with browser_session(chrome, profile_source) as browser:
             for granularity in granularities:
                 url = build_timeseries_url(workspace, start_utc, end_utc, granularity)
                 completed = runner(
-                    [
-                        binary,
-                        "--headless=new",
-                        "--disable-gpu",
-                        "--no-sandbox",
-                        f"--user-data-dir={user_data}",
-                        "--dump-dom",
-                        url,
-                    ],
+                    [*browser, "--headless=new", "--disable-gpu", "--dump-dom", url],
                     capture_output=True,
                     text=True,
                     timeout=timeout,
@@ -327,6 +356,10 @@ def fetch_daily_tokens(
                 result = classify_response(completed.stdout)
                 if result["ok"] or "granularity" not in str(result.get("error", "")).lower():
                     break
+    except BlockingIOError as error:
+        result = {"ok": False, "error": str(error), "busy": True}
+    except FileNotFoundError as error:
+        result = {"ok": False, "error": str(error), "login_required": True}
     except (OSError, subprocess.SubprocessError, ValueError) as error:
         result = {"ok": False, "error": f"scrape failed: {error}", "login_required": False}
     print(result)
@@ -377,7 +410,7 @@ def load_state(state_dir: Path) -> dict[str, Any]:
     except FileNotFoundError:
         raw = {}
     except (OSError, ValueError) as error:
-        logger.warning("Cannot load Vibe admin usage state %s: %s", path, error)
+        print(f"Cannot load Vibe admin usage state {path}: {error}")
         raw = {}
     if not isinstance(raw, dict):
         raw = {}
@@ -412,7 +445,8 @@ def save_state(state_dir: Path, state: dict[str, Any]) -> None:
             if os.path.exists(name):
                 os.unlink(name)
     except OSError as error:
-        logger.warning("Cannot save Vibe admin usage state %s: %s", path, error)
+        print(f"Cannot save Vibe admin usage state {path}: {error}")
+        raise
     print(None)
     return None
 
@@ -447,24 +481,25 @@ def refresh_state(
     fetcher: Callable[..., dict[str, Any]] | None = None,
     days_back: int = HISTORY_DAYS,
 ) -> dict[str, Any]:
-    """Refresh the cached daily Vibe tokens, scraping at most once per local day.
-    Parameters: state_dir - ACC tracker state directory; now - epoch seconds reference; force - bypass the per-day and backoff guards; fetcher - scrape callable override (defaults to fetch_daily_tokens); days_back - local days of history per scrape.
+    """Refresh the cached daily Vibe tokens, rechecking partial days every 15 minutes.
+    Parameters: state_dir - ACC tracker state directory; now - epoch seconds reference; force - bypass the refresh interval; fetcher - scrape callable override (defaults to fetch_daily_tokens); days_back - local days of history per scrape.
     Returns: the updated state dict.
     """
     print(f"state_dir={state_dir} now={now} force={force} fetcher={fetcher} days_back={days_back}")
     reference = time.time() if now is None else now
     today = _local_today(reference)
     state = load_state(state_dir)
-    fetched_day = state.get("fetched_day")
-    if not force and fetched_day is not None and fetched_day >= today:
-        print(state)
-        return state
     last_attempt = state.get("last_attempt_at")
-    if not force and last_attempt is not None and reference - last_attempt < RETRY_BACKOFF_SECONDS:
+    if not force and last_attempt is not None and 0 <= reference - last_attempt < REFRESH_INTERVAL_SECONDS:
         print(state)
         return state
     scrape = fetcher or fetch_daily_tokens
     result = scrape(workspace=workspace_id(), days_back=days_back, now=reference)
+    # A simultaneous sign-in owns the next cache write.
+    if isinstance(result, dict) and result.get("busy"):
+        pending = {**state, "error": result["error"]}
+        print(pending)
+        return pending
     state["last_attempt_at"] = reference
     if isinstance(result, dict) and result.get("ok"):
         merged = dict(state["daily"])
@@ -479,11 +514,7 @@ def refresh_state(
         state["error"] = str((result or {}).get("error") or "scrape failed") if isinstance(result, dict) else "scrape failed"
         state["login_required"] = bool(result.get("login_required")) if isinstance(result, dict) else False
         if state["login_required"]:
-            logger.warning(
-                "Vibe admin scrape needs a login: open %s/organization/workspaces/%s/usage once in Chrome",
-                ADMIN_ORIGIN,
-                workspace_id(),
-            )
+            print("Vibe needs a Mistral login. Run acc vibe-login.")
     save_state(state_dir, state)
     print(state)
     return state
@@ -498,8 +529,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     import argparse
 
     parser = argparse.ArgumentParser(description="Scrape Vibe tokens from the Mistral admin usage page")
-    parser.add_argument("--refresh", action="store_true", help="run the scrape now (once per day unless --force)")
-    parser.add_argument("--force", action="store_true", help="scrape even when today's state is cached")
+    parser.add_argument("--refresh", action="store_true", help="run the scrape now (every 15 minutes unless --force)")
+    parser.add_argument("--force", action="store_true", help="bypass the refresh interval")
     parser.add_argument("--state-dir", default=os.environ.get("CODEX_AGENT_TRACKER_STATE_DIR") or str(Path.home() / ".local/state/codex-agent-tracker"))
     parser.add_argument("--days-back", type=int, default=HISTORY_DAYS)
     args = parser.parse_args(argv)
