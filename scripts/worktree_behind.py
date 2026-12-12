@@ -171,13 +171,20 @@ def compute_unpushed_commits(
         if history:
             start, _, action = history[-1].partition("\t")
             if action.startswith("branch: Created from "):
-                hashes = _run_git(
-                    runner, path,
-                    ["rev-list", "--first-parent", "--no-merges", "--ancestry-path",
-                     f"{start}..{branch}", "--not", "--remotes"],
+                revision_range = f"{start}..{branch}"
+                task_commits = _run_git(
+                    runner, path, ["rev-list", "--first-parent", "--no-merges",
+                                   "--ancestry-path", revision_range],
                     timeout=_GIT_TIMEOUT_SECONDS,
-                )
-                result = frozenset(hashes.splitlines())
+                ).splitlines()
+                # Remote exclusions can prune published task ancestors before
+                # --ancestry-path reaches unpublished descendants.
+                unpublished = _run_git(
+                    runner, path, ["rev-list", "--first-parent", "--no-merges",
+                                   revision_range, "--not", "--remotes"],
+                    timeout=_GIT_TIMEOUT_SECONDS,
+                ).splitlines() if task_commits else ()
+                result = frozenset(task_commits).intersection(unpublished)
     print(result, file=sys.stderr)
     return result
 
