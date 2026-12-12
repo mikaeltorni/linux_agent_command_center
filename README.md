@@ -759,9 +759,14 @@ in progress with these ids, or at all` and exits non-zero without waiting.
 ca "prompt for OpenAI Codex"  # auto-/goal; without selectors, defaults to GPT-6.2 Sol with medium reasoning
 ca -sol "run with GPT-6.2 Sol"
 ca -gpt-6.2-sol "run with GPT-6.2 Sol"
+ca -astra "run with GPT-6.3 Astra"
+ca -gpt-6.3-astra "run with GPT-6.3 Astra"
+ca -62astra "run with GPT-6.2 Astra"
 ca -gpt-6.2-astra "run with GPT-6.2 Astra"
+ca -pers "work through the migration in Persistent mode"
+ca -astra -pers "work through the migration in Persistent mode"
 ca solxh "GPT-6.2 Sol with extra-high reasoning"
-ca astramax "GPT-6.2 Astra with max reasoning"
+ca astramax "GPT-6.3 Astra with max reasoning"
 ca 61solxh "legacy GPT-6.1 Sol with extra-high reasoning"
 ca -61sol "run with legacy GPT-6.1 Sol"
 ca -gpt-6.1-sol "run with legacy GPT-6.1 Sol (max reasoning)"
@@ -774,7 +779,6 @@ ca -terrah "run GPT-6.1 Terra with high reasoning"
 ca -terramax "run GPT-6.1 Terra with max reasoning"
 ca -gpt-6-luna "run with GPT-6 Luna (alternate model; max supported)"
 ca -luna "short alias for GPT-6 Luna"
-ca -astra "short alias for GPT-6.2 Astra"
 ca -6 "shortest alias for GPT-6 Astra"
 ca ls                      # list supported Codex models
 ca -m "prompt with medium reasoning"  # -l/-low/--low, -m/-medium/--medium, -h/-high/--high, or -xh/-xhigh/--xhigh; default: -m
@@ -856,10 +860,17 @@ model and effort selector syntax, including numbered `caN`, `cxN`, `crN`, and
 Local, Cline and OpenCode use configured-model aliases; add named models to
 their catalog to expose additional combined selectors automatically. ACC
 clamps effort to model support and omits it for nonreasoning models such as
-Grok Composer. GPT-6.2 Sol and Astra support ultra; legacy GPT-6.1 Sol stops at max. OpenCode retains its
+Grok Composer. GPT-6.2 Sol and GPT-6.2 Astra support ultra. GPT-6.3 Astra
+and legacy GPT-6.1 Sol support fixed effort up to max. OpenCode retains its
 native high/max variants. The runtime/provider must offer the selected model. Provider wrappers apply
 their default model through config, allowing an explicit model selection to
 override it without duplicating native `--model` arguments.
+
+Use `-pers` before the prompt with `ca`, `cx`, `cr`, `cra`, or `cac`,
+including their supported numbered account forms, to enable Codex Persistent
+mode. It selects GPT-6.3 Astra for that launch when the model is omitted.
+Use it on a Codex account with GPT-6.3 Astra access. Choose either `-pers`
+or a fixed reasoning flag for the launch.
 
 To add a Codex model, add its ID, label, aliases, and effort count to
 `scripts/codex_model_definitions.py`; other harnesses use `ModelSpec` entries
