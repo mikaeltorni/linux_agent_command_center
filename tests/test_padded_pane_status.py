@@ -169,3 +169,33 @@ def test_waiting_grok_publishes_running_count_and_clock(tmp_path, monkeypatch):
         else:
             assert entries[0].run_started_at is None
     print(None)
+
+
+def test_codex_footer_effort_reads_rule_separated_status_row():
+    """Read the live reasoning effort from a rule-separated Codex footer.
+
+    Parameters: none.
+    Returns: None.
+    """
+    print("parameters=none")
+    from agent_phase_resolve import codex_footer_reasoning_effort
+
+    rule_pane = (
+        "› Ask Codex to do anything\n"
+        + "─" * 80 + "\n"
+        + "  GPT-6.3-Astra low · Context 69% left · 168K used\n"
+        + "  ← for agents · ? for shortcuts"
+    )
+    assert codex_footer_reasoning_effort(rule_pane) == "low"
+    blank_pane = (
+        "› Ask Codex to do anything\n\n"
+        "  GPT-6.2 Sol xhigh · Context 40% left\n"
+    )
+    assert codex_footer_reasoning_effort(blank_pane) == "xhigh"
+    output_gap = (
+        "› Ask Codex to do anything\n"
+        "agent printed some plain output\n"
+        "  GPT-6.3-Astra low · Context 69% left\n"
+    )
+    assert codex_footer_reasoning_effort(output_gap) == ""
+    print(None)
