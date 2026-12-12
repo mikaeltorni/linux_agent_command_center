@@ -211,7 +211,7 @@ MANAGEMENT_COMMANDS: dict[str, str] = {
     "prompt-history": "show one ACC session's conversation in a desktop popup",
     "transfer": (
         "transfer a selected ACC session into a new agent while its source "
-        "tmux session stays available"
+        "tmux session stays available. Use --harness aa or ag for Antigravity, va for Vibe, or ca for Codex (the default)"
     ),
     "transfer-menu": (
         "pick a receiving agent, CX account, model, reasoning effort, and optional context"
@@ -306,6 +306,7 @@ MANAGEMENT_EXAMPLES: dict[str, tuple[str, ...]] = {
         "The tracker checks published Codex and Antigravity status every two seconds.",
     ),
     "sessions": ("acc sessions attach SESSION_ID", "acc sessions restore", 'acc sessions rename SESSION_ID "New summary"'),
+    "transfer": ("acc transfer --source-session SESSION_ID --harness aa", "acc transfer --source-session SESSION_ID --harness ca --codex-instance 2"),
     "transfer-window": ('acc transfer-window --title "AI - Project - Current task"', "acc transfer-window --session-id ID"),
     "copy-window": ("acc copy-window --session-id ID",),
     "dws": (
