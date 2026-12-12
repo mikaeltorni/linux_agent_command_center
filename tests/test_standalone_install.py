@@ -1339,6 +1339,9 @@ SCRIPT_DIR="{ROOT_DIR}"
 CODEX_AGENT_TRACKER_COMMAND="codex-agent-tracker"
 ISC_COMPONENT_LIB_DIR="{framework}"
 PROGRAMMING_PROMPTS_DIR="{tmp_path / 'unused-prompts'}"
+# Keep the token-counter component outside this staged runtime installation.
+# Parameters: none. Returns: zero.
+install_codex_token_counter_dependency() {{ printf 'parameters=none\\n0\\n'; }}
 # Run the fixture installer. Parameters: command arguments. Returns: command status.
 run_as_target() {{ printf 'parameters=%s\\n' "$*" >&2; local status=0; "$@" || status=$?; printf '%s\\n' "$status" >&2; return "$status"; }}
 {_extract_bash_function(tracker_lib, "install_acc_entrypoint")}
@@ -1387,6 +1390,9 @@ SCRIPT_DIR={str(ROOT_DIR)!r}
 CODEX_AGENT_TRACKER_COMMAND=codex-agent-tracker
 ISC_COMPONENT_LIB_DIR={str(framework)!r}
 PROGRAMMING_PROMPTS_DIR="$TARGET_HOME/unused-prompts"
+# Keep the token-counter component outside this staged runtime installation.
+# Parameters: none. Returns: zero.
+install_codex_token_counter_dependency() {{ printf 'parameters=none\\n0\\n'; }}
 run_as_target() {{ "$@"; }}
 msg() {{ :; }}
 apt_install() {{ printf '%s\\n' "$@" >> "$TARGET_HOME/packages"; }}
