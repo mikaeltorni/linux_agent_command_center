@@ -2616,13 +2616,24 @@ finish. The refresh preserves the saved opt-in and atomically replaces
 stay executable during refresh. In Progress recovery does
 not require bulk restore.
 
-Set `AGENT_COMMAND_CENTER_SESSIONS_RESTORE_ON_BOOT=antigravity` in
-`~/.config/codex-agent-tracker/env` to restore Antigravity panes at login.
-The setting accepts a comma-separated list of harness IDs, `1` for all
-eligible harnesses, or `0` to disable bulk restore. Antigravity records
-the native conversation ID from its session callbacks. Login restore and
-`acc sessions attach SESSION_ID` can reopen the exact saved conversation.
-Login skips missing or conflicting conversation IDs.
+To reopen one Antigravity conversation as a window on the bottom taskbar at
+graphical login, find its full ACC session ID with `acc sessions list --plain`.
+Set this line in `~/.config/codex-agent-tracker/env`:
+
+```sh
+export AGENT_COMMAND_CENTER_SESSIONS_RESTORE_ON_BOOT=antigravity:SESSION_ID
+```
+
+Replace `SESSION_ID` with the full ACC ID. ACC verifies the saved native
+conversation, recreates its tmux pane if needed, and opens an attached
+terminal if it is detached. You can apply the setting immediately with
+`systemctl --user restart acc-agent-sessions-restore.service`.
+
+For detached tmux recovery, use `antigravity` or a comma-separated harness
+list for selected harnesses, or `1` for all eligible harnesses. Use `0` to
+disable login restore. `acc sessions attach SESSION_ID` reopens a saved
+conversation on demand. Login recovery skips missing or conflicting native
+conversation IDs.
 
 Both login paths start recreated Codex panes on the account underlined in
 the taskbar. Ctrl-click a CX tile or run `acc ca instance priority N` to choose
