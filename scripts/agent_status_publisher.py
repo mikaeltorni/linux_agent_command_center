@@ -43,6 +43,7 @@ import kitty_outline as _kitty_outline_module
 from acc_cli_windows import remember_finished_cli_windows
 from acc_logging_utils import get_logger, log_call
 from agent_activity_age import (
+    TASK_COLORS,
     ActivityAgeBanner,
     activity_age_text,
     activity_ages_for_entries,
@@ -50,7 +51,7 @@ from agent_activity_age import (
 from agent_note_tags import note_tags_for_entries
 from agent_task_estimation import TaskTimeHistory, attach_task_estimates, task_time_dimensions
 from antigravity_status import ACTIVE as ANTIGRAVITY_WORKING, read_launch_status
-from tracker_sessions import save_observed_reasoning_efforts
+from tracker_sessions import read_task_category, save_observed_reasoning_efforts
 from agent_workflow_status import assigned_workflow_path
 from agent_phase_resolve import (
     PHASE_DONE,
@@ -891,6 +892,7 @@ class AgentStatusEntry:
     live_reasoning_effort: str = ""
     paused_elapsed_seconds: int | None = None
     model_at_capacity: bool = False
+    category: str = ""
 
     def as_dict(self, *, now: datetime | None = None) -> dict[str, Any]:
         """Serialize the display state, task clocks and current reasoning label.
@@ -958,6 +960,8 @@ class AgentStatusEntry:
             payload["task_time_estimate"] = self.task_time_estimate
         if self.codex_instance:
             payload["codex_instance"] = self.codex_instance
+        if self.category in TASK_COLORS:
+            payload["category"] = self.category
         if self.project_color is not None:
             payload["project_color"] = list(self.project_color)
         print(payload)
@@ -1551,6 +1555,9 @@ def build_agent_status_entries(
         entries.append(
             AgentStatusEntry(
                 key=key,
+                category=read_task_category(
+                    state_dir or default_state_dir(), str(reg.get("project_path") or ""), feature_key
+                ),
                 reasoning_effort=live_effort or str(reg.get("observed_reasoning_effort") or launch_effort),
                 live_reasoning_effort=live_effort,
                 phase=decision.phase,

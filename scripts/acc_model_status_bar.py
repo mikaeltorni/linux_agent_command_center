@@ -48,7 +48,7 @@ from acc_token_usage import (
     format_compact_tokens,
 )
 from agent_model_catalog import display_model
-from agent_activity_age import format_run_timer, task_estimate_label
+from agent_activity_age import TASK_COLORS, format_run_timer, task_estimate_label
 from agent_run_start import parse_iso_instant
 from agent_workflow_status import (AWAITING_WORKFLOW_LABEL, INVESTIGATE_PHASE, WorkflowProgress,
                                    read_workflow_progress, read_workflow_request_time, workflow_interaction)
@@ -731,6 +731,9 @@ def _agent_row(
         effort_source = vibe_session_effort(registry_entry)
     if effort_source:
         result["reasoning_effort"] = effort_source
+    category = str(row.get("category") or "")
+    if category in TASK_COLORS:
+        result.update(category=category, category_color=TASK_COLORS[category])
     result.update(_workflow_presentation(result, registry_entry, observed_at))
     if result["phase"] in RUNNING_PHASES:
         result.update(_session_context_presentation(registry_entry, bool(result["goal_active"])))
