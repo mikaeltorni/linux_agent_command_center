@@ -677,7 +677,13 @@ def _agent_row(
         run_active = bool(row.get("run_active"))
     else:
         run_active = phase in RUNNING_PHASES and bool(run_started_at)
-    model_source = str(env.get("CODEX_AGENT_MODEL_NAME") or "").strip()
+    # A model picked in the TUI after launch is recorded live as
+    # ``observed_model`` (and repaired into ``launch_command``), so it wins
+    # over the launch-time env snapshot; Vibe records no observed model.
+    model_source = (
+        str(registry_entry.get("observed_model") or "").strip()
+        or str(env.get("CODEX_AGENT_MODEL_NAME") or "").strip()
+    )
     if not model_source and kind == "vibe":
         from session_prompt_history import vibe_session_model
 
