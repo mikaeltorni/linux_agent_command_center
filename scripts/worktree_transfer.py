@@ -111,6 +111,8 @@ TRANSFER_TRANSCRIPT_SUBDIR = "tmp"
 TRANSFER_TRANSCRIPT_PREFIX = "transfer-transcript"
 
 HARNESS_TO_KIND = {
+    "aa": "antigravity",
+    "ag": "antigravity",
     "va": "vibe",
     "vx": "vibe",
     "ca": "codex",

@@ -1329,3 +1329,50 @@ def test_weekly_floor_routes_to_cx1_or_cx3(
     retarget.assert_not_called()
     assert codex_failover.preferred_cx_launch() == 0
     print(None)
+
+
+@pytest.mark.parametrize(("source_kind", "destination_kind", "source_tag", "destination_tag", "harness"), [
+    ("codex", "antigravity", "CX1", "AG1", "aa"),
+    ("antigravity", "codex", "AG1", "CX1", "ca"),
+])
+def test_antigravity_quota_failover(state, monkeypatch, source_kind, destination_kind,
+                                    source_tag, destination_tag, harness):
+    """Run a saved tile schedule through the real automatic transfer dispatcher.
+    Parameters: state - isolated registry; monkeypatch - subprocess stub fixture;
+        source_kind, destination_kind - ACC runtimes; source_tag, destination_tag -
+        account identities; harness - expected receiver command.
+    Returns: None.
+    """
+    print(f"state={state} monkeypatch={monkeypatch} source_kind={source_kind} "
+          f"destination_kind={destination_kind} source_tag={source_tag} "
+          f"destination_tag={destination_tag} harness={harness}")
+    source = sessions.record_session(
+        kind=source_kind, project_path=str(state), project_name="test",
+        summary="scheduled handoff", tmux_name="acc-quota-handoff",
+        launch_env={"ACC_CODEX_INSTANCE": "1"}, root=state,
+    )
+    with sessions.locked_registry(root=state) as rows:
+        rows["sessions"][source["id"]]["cli_failover_target"] = destination_tag
+    codex = {"id": 1, "authenticated": True, "available": True, "windows": [
+        {"label": "5h", "used_percent": 100 if source_kind == "codex" else 10, "resets_at": 2000},
+    ]}
+    quota = {"clis": {
+        "codex": {"enabled": True, "instances": [codex]},
+        "antigravity": {"enabled": True, "available": True, "windows": [
+            {"label": "5h", "used_percent": 100 if source_kind == "antigravity" else 10,
+             "resets_at": 2000},
+        ]},
+    }}
+    transfer = MagicMock(return_value=SimpleNamespace(returncode=0))
+    monkeypatch.setattr(codex_failover, "run_transfer_command", transfer)
+    result = codex_failover.auto_failover_once(
+        sessions.list_sessions(root=state), quota=quota, now=1000, root=state,
+        tmux_has_session=lambda _: True,
+    )
+    assert result == [{"session_id": source["id"], "from_instance": source_tag,
+                       "to_instance": destination_tag, "status": 0}]
+    expected = ["transfer", "--source-session", source["id"], "--harness", harness]
+    if destination_kind == "codex":
+        expected.extend(["--codex-instance", "1"])
+    assert transfer.call_args.args[0][2:] == expected
+    print(None)

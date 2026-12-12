@@ -11514,7 +11514,7 @@ def _build_parser():
     transfer.add_argument(
         "--harness",
         default="ca",
-        help="launcher executable (ca, cca, ga, oa, …); default ca",
+        help="receiver harness (ca, aa/ag, va, cca, ga, oa, …); default ca",
     )
     transfer.add_argument(
         "--codex-instance",

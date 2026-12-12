@@ -296,14 +296,22 @@ def test_harness_kind_mapping():
     assert harness_kind("oa") == "openrouter"
 
 
-def test_cli_parser_accepts_transfer_dry_run(tmp_path: Path):
-    """Drive the shipped codex-agent-tracker entry for transfer --dry-run."""
+@pytest.mark.parametrize("harness", ["ca", "aa", "ag"])
+def test_cli_parser_accepts_transfer_dry_run(tmp_path: Path, harness: str):
+    """Drive the shipped codex-agent-tracker entry for transfer --dry-run.
+
+    Parameters: tmp_path - isolated worktree; harness - receiver command.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path} harness={harness}")
     import os
     import sys
 
     scripts = Path(__file__).resolve().parents[1] / "scripts"
     tracker = scripts / "codex-agent-tracker"
-    env = {**os.environ, "PYTHONPATH": str(scripts)}
+    env = {**os.environ, "PYTHONPATH": str(scripts),
+           "CODEX_AGENT_TRACKER_STATE_DIR": str(tmp_path),
+           "AGENT_COMMAND_CENTER_STATE_DIR": str(tmp_path)}
     result = subprocess.run(
         [
             sys.executable,
@@ -314,7 +322,7 @@ def test_cli_parser_accepts_transfer_dry_run(tmp_path: Path):
             "--prompt",
             "keep going on the worktree",
             "--harness",
-            "ca",
+            harness,
             "--dry-run",
         ],
         capture_output=True,
@@ -327,6 +335,7 @@ def test_cli_parser_accepts_transfer_dry_run(tmp_path: Path):
     assert "keep going on the worktree" in result.stdout
     assert "existing git worktree" in result.stdout
     assert str(tmp_path.resolve()) in result.stdout
+    print(None)
 
 
 def test_cli_parser_accepts_source_session_without_explicit_worktree(

@@ -81,6 +81,7 @@ KIND_TO_CLI: dict[str, str] = {
     "grok": "grok",
     "opencode": "opencode_go",
     "openrouter": "openrouter",
+    "antigravity": "antigravity",
 }
 
 # Two-letter identity prefixes painted on the top-left banner. Codex uses the
@@ -88,6 +89,7 @@ KIND_TO_CLI: dict[str, str] = {
 # default to 1.
 KIND_IDENTITY_TAGS: dict[str, str] = {
     "api": "AP",
+    "antigravity": "AG",
     "claude": "CC",
     "cline": "CL",
     "codex": "CX",
