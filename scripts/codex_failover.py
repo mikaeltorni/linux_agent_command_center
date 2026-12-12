@@ -27,7 +27,7 @@ from codex_account_instances import preferred_codex_instance, selected_instance_
 from rate_limit_timer import (
     KIND_IDENTITY_TAGS, KIND_TO_CLI, available_cli_instances, instance_entry,
     codex_quota_account_id, codex_weekly_quota, codex_weekly_restrictions, credit_blocked, cx_priority_fallback, read_status, select_window,
-    target_cli_tag, timer_for_kind,
+    provider_handoff_quota_exhausted, target_cli_tag, timer_for_kind,
 )
 
 CLICKS_FILENAME = "outline_clicks.jsonl"
@@ -36,6 +36,7 @@ CLICKS_FILENAME = "outline_clicks.jsonl"
 #: means failover is off for that session.
 FAILOVER_FIELD = "codex_failover_target"
 CLI_FAILOVER_FIELD = "cli_failover_target"
+FAILOVER_ON_5H_FIELD = "cli_failover_on_5h"
 _FAILED_TRANSFER_RETRY_SECONDS = 60
 CX_PRIORITY_RESET_SECONDS = 300
 # Keep an observed reset pair across a poller refresh that replaces the earlier
@@ -241,6 +242,7 @@ def _store_failover_target(row: dict[str, Any], target: int | str) -> None:
     print(f"row={object.__repr__(row)} target={target}")
     row.pop(FAILOVER_FIELD, None)
     row.pop(CLI_FAILOVER_FIELD, None)
+    row.pop(FAILOVER_ON_5H_FIELD, None)
     if isinstance(target, str) and target:
         row[CLI_FAILOVER_FIELD] = target
     elif target:
@@ -998,6 +1000,7 @@ def _advance_handoff_target(
     from tracker_sessions import ACC_TRANSFER_SOURCE_TMUX_ENV, locked_registry
 
     forever = session_failover_forever(source)
+    allow_5h = source.get(FAILOVER_ON_5H_FIELD) is True
     if forever:
         next_tag = _next_choice(destination, choices, wrap=True) if len(choices) > 1 else ""
     else:
@@ -1010,6 +1013,7 @@ def _advance_handoff_target(
         if live_source is not None and (
             session_failover_target(live_source) != session_failover_target(source)
             or session_failover_forever(live_source) != forever
+            or (live_source.get(FAILOVER_ON_5H_FIELD) is True) != allow_5h
             or (not forever and current_cli_tag(live_source) != destination)
         ):
             print(None)
@@ -1024,6 +1028,8 @@ def _advance_handoff_target(
         if receiver:
             _store_failover_forever(receiver, forever)
             _store_cli_target(receiver, destination, next_tag or "")
+            if forever and allow_5h and next_tag:
+                receiver[FAILOVER_ON_5H_FIELD] = True
     print(None)
 
 
@@ -1138,22 +1144,12 @@ def auto_failover_once(
         current = current_cli_tag(row)
         if not session_id or not tmux_name or not current:
             continue
-        kind = str(row["kind"])
-        if current not in restricted and (current not in blocked or kind == "antigravity"):
-            if current in candidates and kind != "antigravity":
-                continue
-            account = current_instance_of_row(row) if kind == "codex" else 1
-            if kind == "antigravity":
-                env = row.get("launch_env") or {}
-                model = str(row.get("observed_model") or env.get("CODEX_AGENT_MODEL_NAME") or "")
-                exhausted = instance_blocked(account, document, now=moment, kind=kind, model=model)
-            else:
-                exhausted = instance_blocked(account, document, now=moment, kind=kind)
-            if not exhausted:
-                continue
+        source_kind = str(row["kind"])
+        source_account = int(current[2:])
         target = session_failover_target(row)
         target_tag = target_cli_tag(target)
         forever = session_failover_forever(row)
+        inherited = False
         if current in restricted:
             destination = floor_destination
         else:
@@ -1170,6 +1166,25 @@ def auto_failover_once(
                 )
         if not destination:
             continue
+        kind, instance = candidates[destination]
+        native = current.startswith("CX") and kind == "codex"
+        saved_allow_5h = row.get(FAILOVER_ON_5H_FIELD) is True
+        if native:
+            if current not in blocked and current not in restricted and (
+                current in candidates or not instance_blocked(source_account, document, now=moment)
+            ):
+                continue
+        else:
+            allow_5h = saved_allow_5h
+            if inherited:
+                account_quota = instance_entry(document["clis"]["codex"], source_account)
+                allow_5h = account_quota.get("failover_on_5h") is True
+            env = row.get("launch_env") or {}
+            model = str(row.get("observed_model") or env.get("CODEX_AGENT_MODEL_NAME") or "")
+            if not provider_handoff_quota_exhausted(
+                document, source_kind, source_account, model, moment, allow_5h,
+            ):
+                continue
         retry_key = (registry_root, session_id, current, destination)
         if retry_key in _failed_transfers:
             continue
@@ -1183,10 +1198,9 @@ def auto_failover_once(
                     or current_cli_tag(latest) != current
                     or session_failover_target(latest) != target
                     or session_failover_forever(latest) != forever
+                    or (latest.get(FAILOVER_ON_5H_FIELD) is True) != saved_allow_5h
                     or TRANSFERRED_SOURCE_SESSION_TAG in (latest.get("session_tags") or ())):
                 continue
-        kind, instance = candidates[destination]
-        native = current.startswith("CX") and kind == "codex"
         status = retarget(session_id, instance) if native else _transfer_to_cli(
             session_id, kind, instance, registry_root,
         )
