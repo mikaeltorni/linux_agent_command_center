@@ -3428,7 +3428,9 @@ an image-only prompt. The status-bar hover and workspace menu show session
 context for running sessions. At the top, the heading shows a music-note
 icon and the Spotify artist and track when its MPRIS player reports playback. If artist
 metadata is unavailable, it shows the track alone. When playback is idle it
-shows “No song playing” without the icon. At the
+shows “No song playing” without the icon. The watcher polls playback in the
+background every few seconds and re-queries immediately when a media key is
+pressed, so the window opens on the current song. At the
 bottom, a pinned twelve-week activity grid uses ACC’s shared daily commit, star and
 token snapshot, the same source used by Linux Keyboard Workflows Notes. Weeks run
 newest first. Each header shows total tokens and active agent time for that
