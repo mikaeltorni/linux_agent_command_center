@@ -980,15 +980,15 @@ def refresh_spotify_playback():
     print(None)
 
 
-def spotify_playback_title():
+def spotify_playback_title(force=False):
     """Return the latest Spotify title and schedule a background refresh.
 
-    Parameters: none.
+    Parameters: force - True to query immediately even inside the 5-second throttle, e.g. after a media key; False keeps at most one query per throttle window.
     Returns: most recently observed playing title or None.
     """
-    print("parameters=none")
+    print(f"force={force}")
     global _spotify_refreshing
-    if not _spotify_refreshing and time.monotonic() - _spotify_checked >= 5:
+    if not _spotify_refreshing and (force or time.monotonic() - _spotify_checked >= 5):
         _spotify_refreshing = True
         threading.Thread(target=refresh_spotify_playback, daemon=True, name="acc-spotify-status").start()
     result = _spotify_title
@@ -2190,7 +2190,7 @@ def watch(manual=False):
         snapshot = workspace_snapshot(status, read_snapshot(state / "model_status_bar.json"), models, efforts)
         snapshot["codex_status"] = read_snapshot(status_root / "agentic-cli-status/status.json")
         snapshot["daily_activity"] = read_snapshot(state / "daily_activity.json")
-        snapshot["spotify_title"] = spotify_playback_title()
+        snapshot["spotify_title"] = spotify_playback_title(force=not visible)
         draw_dashboard(canvas, snapshot, viewport)
         canvas._afk_activity = snapshot.get("daily_activity") or {}
         reanchor_day_popup(window, canvas)
@@ -2233,6 +2233,9 @@ def watch(manual=False):
         activity.update(captured_activity(receiver))
         if media_monitor is not None:
             activity.update(media_monitor.drain())
+        # Keep the song cache fresh in the background and re-query instantly
+        # when a media key was pressed, so the window opens on the current song.
+        spotify_playback_title(force=any(message.startswith(b"media") for message in activity))
         if b"activity" in activity:
             last_captured = time.monotonic()
             idle_offset = 0
