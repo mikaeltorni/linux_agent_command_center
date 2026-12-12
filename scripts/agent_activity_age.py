@@ -57,6 +57,13 @@ from typing import Any, Mapping
 # that exact value keeps the terminal token reading as the same metadata.
 ACTIVITY_AGE_RGB = (0x7D, 0x82, 0x8C)
 
+# Only these palette values can reach the desktop's CSS and AGE protocol.
+TASK_COLORS = {
+    "feature": "4ade80", "bugfix": "f87171", "docs": "60a5fa",
+    "query": "22d3ee", "config": "fbbf24", "refactor": "c084fc",
+    "test": "f472b6", "other": "cbd5e1",
+}
+
 # Yellow the notes app paints on a RUNNING badge
 # (``AGENT_PHASE_BADGE_COLORS["RUNNING"] = "e6c200"`` in
 # ``src/overlay/notes_display.py``). The running terminal wears the same value,
@@ -368,7 +375,7 @@ def activity_ages_for_entries(entries: Any) -> dict[str, ActivityAgeBanner]:
 
 
 def _entry_banner(entry: Mapping) -> tuple[ActivityAgeBanner | None, float]:
-    """Resolve one published row's timer or idle age.
+    """Resolve a lifecycle timer or a category-colored idle age.
 
     Parameters: entry - published row with activity timestamps and elapsed time.
     Returns: frame banner and ranking instant, or None and zero when unknown.
@@ -418,6 +425,8 @@ def _entry_banner(entry: Mapping) -> tuple[ActivityAgeBanner | None, float]:
     if since <= 0:
         print((None, 0.0))
         return None, 0.0
-    result = (ActivityAgeBanner(since=since), since)
+    color = TASK_COLORS.get(str(entry.get("category") or ""))
+    rgb = tuple(bytes.fromhex(color)) if color else ACTIVITY_AGE_RGB
+    result = (ActivityAgeBanner(since=since, rgb=rgb), since)
     print(result)
     return result

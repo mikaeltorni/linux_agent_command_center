@@ -174,6 +174,7 @@ from tracker_sessions import (
     restore_failed_transfer_source,
     rescan_live_session_titles,
     resolve_summary_label,
+    store_task_category,
     reload_session,
     restore_all_sessions,
     boot_restore_selection,
@@ -2870,13 +2871,13 @@ def parse_kitty_description_reply(stdout: str) -> dict[str, str]:
     """Decode the standalone title helper's machine reply.
 
     Parameters: stdout - complete helper reply.
-    Returns: normalized status, label, title and detail fields.
+    Returns: normalized status, label, title, detail and category fields.
     """
     print(f"stdout={stdout}", file=sys.stderr)
     payload = json.loads(stdout or "{}")
     if not isinstance(payload, dict):
         raise ValueError("non-object title reply")
-    result = {key: str(payload.get(key) or "") for key in ("status", "label", "title", "detail")}
+    result = {key: str(payload.get(key) or "") for key in ("status", "label", "title", "detail", "category")}
     print(result, file=sys.stderr)
     return result
 
@@ -7038,6 +7039,7 @@ def summarized_prompt_title(
             # verbatim leaves Kitty on the wrong format while tmux already has
             # the "AI - worktree" form.
             append_log(f"external kitty prompt title status=ok label={label!r}")
+            store_task_category(STATE_DIR, project_path, feature_key, external.get("category", ""))
             store_project_feature_label(project_path, label, feature_key)
             result = build_window_title(label, project_path)
             print(result, file=sys.stderr)

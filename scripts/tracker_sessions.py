@@ -197,6 +197,41 @@ def _feature_label_path(root: Path, project_path: str, feature_key: str = "") ->
     return root / "feature-label" / f"{key}.txt"
 
 
+def store_task_category(root: Path, project_path: str, feature_key: str, category: str) -> None:
+    """Save classification beside the session label without changing spoken text.
+    Parameters: root - state directory; project_path - launch checkout; feature_key - session identity; category - model classification.
+    Returns: None.
+    """
+    print(f"root={root} project_path={project_path} feature_key={feature_key} category={category}", file=sys.stderr)
+    if feature_key and category:
+        path = _feature_label_path(root, project_path, feature_key).with_suffix(".category")
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            temporary = path.with_suffix(f".{os.getpid()}.category.tmp")
+            temporary.write_text(category, encoding="utf-8")
+            temporary.replace(path)
+        except OSError as exc:
+            print(f"Category cache unavailable: {exc}", file=sys.stderr)
+    print(None, file=sys.stderr)
+
+
+def read_task_category(root: Path, project_path: str, feature_key: str) -> str:
+    """Read the session category without falling back to another task.
+    Parameters: root - state directory; project_path - launch checkout; feature_key - session identity.
+    Returns: cached category or an empty string.
+    """
+    print(f"root={root} project_path={project_path} feature_key={feature_key}", file=sys.stderr)
+    result = ""
+    if feature_key:
+        path = _feature_label_path(root, project_path, feature_key).with_suffix(".category")
+        try:
+            result = path.read_text(encoding="utf-8").strip()
+        except (OSError, UnicodeError):
+            pass
+    print(result, file=sys.stderr)
+    return result
+
+
 @log_call(logger)
 def read_feature_label(
     project_path: str,
