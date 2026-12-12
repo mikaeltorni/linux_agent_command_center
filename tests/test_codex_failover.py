@@ -427,7 +427,8 @@ def test_cx3_status_tick_requires_live_source_and_opt_in(state, monkeypatch, quo
         {"id": account, "authenticated": True, "available": True, "windows": [
             {"label": "5h", "used_percent": 100 if account == 3 and quota_case != "weekly-floor" else 10,
              "resets_at": reference + 3600},
-            {"label": "week", "used_percent": 95 if account == 3 and quota_case == "weekly-floor" else 10,
+            {"label": "week", "used_percent": ({"weekly-floor": 95, "single-account": 100}.get(quota_case, 10)
+                                                if account == 3 else 10),
              "resets_at": reference + 86400},
         ]} for account in (1, 2, 3)
     ]
@@ -1168,7 +1169,7 @@ def test_auto_failover_uses_existing_transfer_and_keeps_rotation(state, monkeypa
     quota = {"clis": {
         "codex": {"enabled": True, "instances": [
             {"id": 1, "authenticated": True, "available": True, "windows": [
-                {"label": "5h", "used_percent": 100, "resets_at": now + 600},
+                {"label": "week", "used_percent": 100, "resets_at": now + 600},
             ]},
             {"id": 2, "authenticated": True, "available": False},
             {"id": 3, "authenticated": True, "available": True, "windows": [
@@ -1176,7 +1177,7 @@ def test_auto_failover_uses_existing_transfer_and_keeps_rotation(state, monkeypa
             ]},
         ]},
         "vibe": {"enabled": True, "available": True, "windows": [
-            {"label": "month", "used_percent": 25, "resets_at": now + 1000},
+            {"label": "week", "used_percent": 25, "resets_at": now + 1000},
         ]},
     }}
     monkeypatch.setattr(codex_failover, "available_cli_instances",
@@ -1304,7 +1305,7 @@ def test_scheduled_handoff_captures_the_existing_tmux_context(state, monkeypatch
         now = 1000
         quota = {"clis": {
             "codex": {"enabled": True, "available": True, "authenticated": True,
-                      "windows": [{"label": "5h", "used_percent": 100, "resets_at": now + 600}]},
+                      "windows": [{"label": "week", "used_percent": 100, "resets_at": now + 600}]},
             "vibe": {"enabled": True, "available": True},
         }}
         monkeypatch.setattr(codex_failover, "available_cli_instances",
@@ -1575,6 +1576,7 @@ def test_antigravity_quota_failover(state, monkeypatch, source_kind, destination
     )
     with sessions.locked_registry(root=state) as rows:
         rows["sessions"][source["id"]]["cli_failover_target"] = destination_tag
+        rows["sessions"][source["id"]]["cli_failover_on_5h"] = True
     codex = {"id": 1, "authenticated": True, "available": True, "windows": [
         {"label": "5h", "used_percent": 100 if source_kind == "codex" else 10, "resets_at": 2000},
     ]}
@@ -1602,4 +1604,58 @@ def test_antigravity_quota_failover(state, monkeypatch, source_kind, destination
         if destination_kind == "codex":
             expected.extend(["--codex-instance", "1"])
         assert transfer.call_args.args[0][2:] == expected
+    print(None)
+
+
+@pytest.mark.parametrize(("window", "used", "resets", "allow_5h", "launch"), [
+    ("5h", 100, 2000, False, False),
+    ("5h", 100, 2000, True, True),
+    ("week", 100, 2000, False, True),
+    ("week", 100, 2000, True, True),
+    ("week", 99.9, 2000, True, False),
+    ("week", 100, 999, True, False),
+    ("month", 100, 2000, False, False),
+    ("month", 100, 2000, True, False),
+])
+def test_provider_handoff_uses_weekly_quota_with_optional_five_hour_trigger(
+    state, monkeypatch, window, used, resets, allow_5h, launch,
+):
+    """Check which exhausted source windows can invoke a scheduled provider transfer.
+    Parameters: state - isolated registry; monkeypatch - subprocess mock fixture;
+        window - quota label; used - consumption; resets - reset timestamp;
+        allow_5h - whether the schedule opts into 5h; launch - expected handoff.
+    Returns: None.
+    """
+    print(f"state={state} monkeypatch={monkeypatch} window={window} used={used} "
+          f"resets={resets} allow_5h={allow_5h} launch={launch}")
+    source = _codex_row(state)
+    with sessions.locked_registry(root=state) as registry:
+        row = registry["sessions"][source["id"]]
+        row["cli_failover_target"] = "VB1"
+        if allow_5h:
+            row["cli_failover_on_5h"] = True
+    quota = {"clis": {
+        "codex": {"enabled": True, "instances": [
+            {"id": 1, "available": True, "authenticated": True, "windows": [
+                {"label": window, "used_percent": used, "resets_at": resets},
+            ]},
+        ]},
+        "vibe": {"enabled": True, "available": True},
+    }}
+    transfer = MagicMock(return_value=SimpleNamespace(returncode=0))
+    monkeypatch.setattr(codex_failover, "run_transfer_command", transfer)
+    result = codex_failover.auto_failover_once(
+        sessions.list_sessions(root=state), quota=quota, now=1000, root=state,
+        tmux_has_session=lambda _: True,
+    )
+    if launch:
+        assert result == [{"session_id": source["id"], "from_instance": "CX1",
+                           "to_instance": "VB1", "status": 0}]
+        assert transfer.call_args.args[0][2:] == [
+            "transfer", "--source-session", source["id"], "--harness", "va",
+        ]
+    else:
+        assert result == []
+        transfer.assert_not_called()
+        assert sessions.get_session(source["id"], root=state)["cli_failover_target"] == "VB1"
     print(None)

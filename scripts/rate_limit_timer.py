@@ -766,6 +766,45 @@ def _quota_windows_for_model(model: str, windows: Any) -> Any:
     return windows
 
 
+def provider_handoff_quota_exhausted(
+    status: Mapping[str, Any], kind: str, account: int, model: str, now: float, allow_5h: bool,
+) -> bool:
+    """Check exact exhaustion of a verified source's configured handoff windows.
+
+    Parameters: status - poller snapshot; kind - source CLI; account - source instance number;
+        model - source model used to find the Antigravity quota pool; now - epoch time;
+        allow_5h - whether five-hour exhaustion can also trigger the handoff.
+    Returns: whether a qualifying quota window has been exhausted and has yet to reset.
+    """
+    print(f"status={object.__repr__(status)} kind={kind} account={account} model={model} "
+          f"now={now} allow_5h={allow_5h}")
+    clis = status.get("clis")
+    entry = clis.get(KIND_TO_CLI.get(kind)) if isinstance(clis, Mapping) else None
+    result = False
+    if isinstance(entry, Mapping) and entry.get("enabled") is True:
+        scoped = instance_entry(entry, account)
+        exact = kind != "codex" or codex_quota_account_id(entry, scoped) == account
+        if exact and usable_cli_account(scoped):
+            windows = scoped.get("windows") or ()
+            if kind == "antigravity":
+                windows = _quota_windows_for_model(model, windows)
+            labels = ("week", "weekly", "7d", "7-day")
+            if allow_5h:
+                labels += ("5h",)
+            result = isinstance(windows, (list, tuple)) and any(
+                isinstance(window, Mapping)
+                and window.get("label") in labels
+                and window.get("used_percent") == 100
+                and (window.get("resets_at") is None or (
+                    type(window["resets_at"]) in (int, float)
+                    and math.isfinite(window["resets_at"]) and window["resets_at"] > now
+                ))
+                for window in windows
+            )
+    print(result)
+    return result
+
+
 def timer_for_kind(
     kind: str,
     *,
