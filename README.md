@@ -1001,7 +1001,8 @@ Use `--` if a literal prompt must start with an option-looking word.
   `cx` launches whose default account is restricted to the eligible account
   (CX1 or CX3) with more measured weekly quota left. A live pane needs a
   saved auto-transfer destination to opt in. If neither account can run,
-  existing panes stay in place until an eligible destination is available.
+  existing panes stay in place unless a queued Codex turn qualifies for
+  an earlier reset on an eligible account, as described below.
   Live switches retain the original pane, conversation, and goal.
 
   Run `acc cx-weekly-floor` to see the effective setting, or
@@ -1081,8 +1082,21 @@ Use `--` if a literal prompt must start with an option-looking word.
   Off restores the charcoal background.
   **Right-click the badge** to toggle recurring failover. The `∞` marker and
   purple outline show that mode. It advances the destination after each
-  successful handoff and skips unavailable or quota-blocked destinations.
-  A one-time schedule waits for its selected destination to be usable.
+  successful handoff and prefers a login that can run immediately.
+  A one-time schedule follows the selected destination.
+
+  **Pending Codex turns can move before reset.** For example, if CX1 has
+  40 minutes left and its authorized CX2 has 10 minutes left, ACC switches
+  the pane on the first status check that confirms a pending auto-continue
+  countdown. It rechecks the countdown before switching. An idle window,
+  a cancelled wait, or an account-wide quota warning alone cannot trigger
+  this early move. Recurring schedules choose the earliest eligible Codex
+  reset when no destination is ready. The last blocking quota window must
+  clear before both the source account reset and the pane countdown.
+  ACC resumes the same conversation with “Continue the interrupted turn
+  from where it stopped.” and enables native auto-continue for that launch.
+  Codex handles the retry when the destination quota resets.
+
   Choices are saved per session in `sessions/registry.json` in the tracker
   state directory and survive tracker restarts.
   Codex-to-Codex switching still uses the source quota to retarget the
