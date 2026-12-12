@@ -209,7 +209,7 @@ IMAGE_CONTEXT_HEADER = (
 _WORKFLOW_SUFFIX = re.compile(
     r"(?:^|\n+)(?:Use the assigned workflow path|Write the workflow tables now at your assigned path)"
     r" `/[^`\n]+\.md`\. "
-    r"Start the selected workflow on the first task turn\. Selection is the invocation\. "
+    r"Start the selected workflow on (?:the first|every) task turn\. Selection is the invocation\. "
     r"[^\n]*`ACC_WORKFLOW_FILE` at startup\.[^\n]*resume its first unfinished action\."
     r"(?: During the turn, [^\n]*)?$"
 )
