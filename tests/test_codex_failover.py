@@ -214,10 +214,10 @@ def test_failover_map_and_clickable_ids(state):
 
     assert codex_failover.clickable_outline_ids(rows, instance_ids=[1, 2]) == {"note-1"}
     assert codex_failover.clickable_outline_ids(rows, instance_ids=[1]) == set()
-    # A target equal to the current instance is not a choice: no suffix.
+    # Preserve the reached destination for priority fallback without a self arrow.
     codex_failover.set_session_failover_target(row["id"], 1, root=state)
     fresh_rows = sessions.list_sessions(root=state)
-    assert codex_failover.failover_targets_by_outline_id(fresh_rows) == {}
+    assert codex_failover.failover_targets_by_outline_id(fresh_rows) == {"note-1": 1}
     assert other["kind"] == "grok"
     print(None)
 
@@ -385,6 +385,125 @@ def test_instance_blocked_reads_the_accounts_own_poller_window():
     }
     assert codex_failover.instance_blocked(1, status, now=now) is True
     assert codex_failover.instance_blocked(2, status, now=now) is False
+    print(None)
+
+
+@pytest.mark.parametrize("quota_case", ["rate-limit", "weekly-floor", "single-account"])
+def test_cx3_status_tick_requires_live_source_and_opt_in(state, monkeypatch, quota_case):
+    """Only live opted-in consoles on the affected account may switch.
+
+    Parameters: state - isolated tracker root; monkeypatch - external boundary patches;
+        quota_case - native exhaustion, weekly floor or legacy single-account reading.
+    Returns: None.
+    """
+    print(f"state={state} monkeypatch={monkeypatch} quota_case={quota_case}")
+    from agent_status_publisher import publish_agent_status_tick
+    from codex_account_instances import create_instance, run_instance_command, select_instance
+
+    for _ in range(2):
+        create_instance(open_login=False)
+    assert run_instance_command(["priority", "1"]) == 0
+    select_instance(3)
+    monkeypatch.setenv("ACC_CODEX_WEEKLY_FLOOR_PERCENT", "5" if quota_case == "weekly-floor" else "0")
+    opted_in = _codex_row(state, instance=3, tmux_name="acc-on")
+    opted_out = _codex_row(state, instance=3, tmux_name="acc-off")
+    healthy = _codex_row(state, instance=2, tmux_name="acc-healthy")
+    closed = _codex_row(state, instance=3, tmux_name="acc-closed")
+    unknown = _codex_row(state, instance="", tmux_name="acc-unknown")
+    legacy = _codex_row(state, instance="", tmux_name="acc-legacy")
+    rows = (opted_in, opted_out, healthy, closed, unknown, legacy)
+    with sessions.locked_registry(state) as registry:
+        stored = registry["sessions"]
+        stored[legacy["id"]]["launch_env"] = {"CODEX_HOME": str(state / ".codex-account-3")}
+        for row in rows:
+            if row != opted_out:
+                if quota_case == "single-account":
+                    stored[row["id"]]["cli_failover_target"] = "VB1"
+                else:
+                    stored[row["id"]]["codex_failover_target"] = 1
+    live = {row["tmux_name"] for row in rows if row != closed}
+    reference = time.time()
+    accounts = [
+        {"id": account, "authenticated": True, "available": True, "windows": [
+            {"label": "5h", "used_percent": 100 if account == 3 and quota_case != "weekly-floor" else 10,
+             "resets_at": reference + 3600},
+            {"label": "week", "used_percent": 95 if account == 3 and quota_case == "weekly-floor" else 10,
+             "resets_at": reference + 86400},
+        ]} for account in (1, 2, 3)
+    ]
+    codex = ({"enabled": True, "selected": 3, "instances": accounts}
+             if quota_case != "single-account" else {"enabled": True, "selected": 3, **accounts[2]})
+    vibe = {"enabled": True, "available": True, "authenticated": True}
+    transfer = MagicMock(return_value=0)
+    monkeypatch.setattr(codex_failover, "_transfer_to_cli", transfer)
+    retarget = MagicMock(return_value=0)
+    syncer = MagicMock()
+    monkeypatch.setattr(codex_failover, "_default_retarget", retarget)
+    before = sessions.list_sessions(root=state)
+    publish_agent_status_tick(
+        {"agents": {}}, before, now=datetime.fromtimestamp(reference, timezone.utc),
+        state_dir=state, capture_pane=lambda _: "› \n", tmux_has_session=live.__contains__,
+        outline_sync=syncer, activity_state={}, rate_limit_status={"clis": {"codex": codex, "vibe": vibe}}, harness_rates=[],
+    )
+    selected = sorted([opted_in["id"], legacy["id"]])
+    if quota_case == "single-account":
+        retarget.assert_not_called()
+        assert sorted(call.args for call in transfer.call_args_list) == [
+            (session_id, "vibe", 1, state) for session_id in selected
+        ]
+    else:
+        transfer.assert_not_called()
+        assert sorted(call.args for call in retarget.call_args_list) == [
+            (session_id, 1) for session_id in selected
+        ]
+    assert sessions.list_sessions(root=state) == before
+    if quota_case == "rate-limit":
+        banner = syncer.sync.call_args.kwargs["rate_limit_timers"]["acc-off"]
+        assert BannerSpec(banner.prefix, banner.deadline, banner.rgb, fallback=banner.fallback).display_prefix == "CX3"
+    print(None)
+
+
+def test_cx3_status_tick_checks_actual_tmux_account(state, monkeypatch):
+    """Check the account of the live process when the registry claims CX3.
+
+    Parameters: state - isolated registry and tmux socket; monkeypatch - environment and retarget patches.
+    Returns: None.
+    """
+    print(f"state={state} monkeypatch={monkeypatch}")
+    from shutil import copy2
+    from subprocess import run
+
+    from agent_status_publisher import publish_agent_status_tick
+
+    monkeypatch.delenv("TMUX", raising=False)
+    monkeypatch.setenv("TMUX_TMPDIR", str(state))
+    monkeypatch.setenv("ACC_CODEX_WEEKLY_FLOOR_PERCENT", "0")
+    native = copy2("/bin/sleep", state / "codex-native")
+    running = _codex_row(state, instance=3, tmux_name="acc-cx3-running")
+    mismatched = _codex_row(state, instance=3, tmux_name="acc-cx3-metadata-only")
+    similar_name = _codex_row(state, instance=3, tmux_name="acc-cx3")
+    for row in (running, mismatched, similar_name):
+        assert codex_failover.set_session_failover_target(row["id"], 1, root=state)
+    try:
+        for row, live_account in ((running, 3), (mismatched, 2)):
+            run(["tmux", "new-session", "-d", "-s", row["tmux_name"],
+                 "-e", f"ACC_CODEX_INSTANCE={live_account}", native, "30"], check=True, timeout=5)
+        reference = time.time()
+        quota = {"clis": {"codex": {"enabled": True, "instances": [
+            {"id": account, "authenticated": True, "available": True, "windows": [
+                {"label": "5h", "used_percent": used, "resets_at": reference + 3600},
+            ]} for account, used in ((1, 0), (2, 0), (3, 100))
+        ]}}}
+        retarget = MagicMock(return_value=0)
+        monkeypatch.setattr(codex_failover, "_default_retarget", retarget)
+        publish_agent_status_tick(
+            {"agents": {}}, sessions.list_sessions(root=state),
+            now=datetime.fromtimestamp(reference, timezone.utc), state_dir=state,
+            apply_outlines=False, activity_state={}, rate_limit_status=quota, harness_rates=[],
+        )
+        retarget.assert_called_once_with(running["id"], 1)
+    finally:
+        run(["tmux", "kill-server"], check=False, timeout=5)
     print(None)
 
 
@@ -1162,6 +1281,7 @@ def test_scheduled_handoff_captures_the_existing_tmux_context(state, monkeypatch
     """
     print(f"state={state} monkeypatch={monkeypatch}")
     from pathlib import Path
+    from shutil import copy2
     from subprocess import run
 
     monkeypatch.delenv("TMUX", raising=False)
@@ -1169,11 +1289,18 @@ def test_scheduled_handoff_captures_the_existing_tmux_context(state, monkeypatch
     source = _codex_row(state, note_id="cx")
     name = source["tmux_name"]
     sentinel = "Retain the task and this exact console context"
-    run(["tmux", "new-session", "-d", "-s", name, "-c", str(state),
-         f"printf '%s\\n' '{sentinel}'; tmux wait-for -S context-ready; exec sleep 30"],
-        check=True, timeout=5)
+    native = copy2("/bin/sleep", state / "codex-native")
+    run(["tmux", "new-session", "-d", "-s", name, "-c", str(state), "-e", "ACC_CODEX_INSTANCE=1",
+         f"printf '%s\\n' '{sentinel}'; exec '{native}' 30"], check=True, timeout=5)
     try:
-        run(["tmux", "wait-for", "context-ready"], check=True, timeout=5)
+        pane = run(["tmux", "display-message", "-p", "-t", name, "#{pane_pid}"],
+                   check=True, capture_output=True, text=True, timeout=5)
+        executable = Path("/proc") / pane.stdout.strip() / "exe"
+        for _ in range(50):
+            if executable.readlink().name == "codex-native":
+                break
+            time.sleep(0.01)
+        assert executable.readlink().name == "codex-native"
         now = 1000
         quota = {"clis": {
             "codex": {"enabled": True, "available": True, "authenticated": True,
@@ -1318,7 +1445,7 @@ def test_summary_controller_routes_alt_clicks_to_record_click(monkeypatch):
 
 
 @pytest.mark.parametrize("preferred, offset, target, expected", [
-    (1, 300, 2, []), (1, 301, 2, [2]), (2, 300, 2, [2]), (2, 300, 0, [2]),
+    (1, 300, 2, []), (1, 301, 2, [2]), (2, 300, 2, [2]), (2, 300, 0, []),
 ])
 def test_priority_routes_at_nearby_quota_resets(state, preferred, offset, target, expected):
     """Check that the preferred account wins nearby quota resets when available.
@@ -1364,7 +1491,7 @@ def test_priority_routes_at_nearby_quota_resets(state, preferred, offset, target
 def test_weekly_floor_routes_to_cx1_or_cx3(
     state, monkeypatch, source_account, weekly_used, short_used, expected,
 ):
-    """Route restricted live and default CX sessions to an eligible CX1 or CX3.
+    """Route opted-in restricted panes and default launches to a verified CX1 or CX3.
 
     Parameters: state - isolated tracker root; monkeypatch - policy and poller patches;
         source_account - current and default account ID; weekly_used - weekly percentages used by account;
@@ -1381,7 +1508,7 @@ def test_weekly_floor_routes_to_cx1_or_cx3(
     select_instance(source_account)
     monkeypatch.setenv("ACC_CODEX_WEEKLY_FLOOR_PERCENT", "5")
     source = _codex_row(state, instance=source_account, tmux_name="acc-floor-live")
-    second = _codex_row(state, instance=source_account, tmux_name="acc-floor-other")
+    opted_out = _codex_row(state, instance=source_account, tmux_name="acc-floor-other")
     _codex_row(state, instance=source_account, tmux_name="acc-floor-closed")
     codex_failover.set_session_failover_target(source["id"], 4, root=state)
     quota = {"clis": {"codex": {"enabled": True, "instances": [
@@ -1394,17 +1521,17 @@ def test_weekly_floor_routes_to_cx1_or_cx3(
     monkeypatch.setattr(codex_failover, "read_status", MagicMock(return_value=quota))
     retarget = MagicMock(return_value=0)
     rows = sessions.list_sessions(root=state)
-    live = {source["tmux_name"], second["tmux_name"]}
+    live = {source["tmux_name"], opted_out["tmux_name"]}
     results = codex_failover.auto_failover_once(
         rows, quota=quota, now=now, root=state, tmux_has_session=live.__contains__,
         retarget_fn=retarget,
     )
     assert {attempt["session_id"]: (attempt["from_instance"], attempt["to_instance"], attempt["status"])
             for attempt in results} == (
-        {row["id"]: (source_account, expected, 0) for row in (source, second)} if expected else {}
+        {source["id"]: (source_account, expected, 0)} if expected else {}
     )
     assert sorted(call.args for call in retarget.call_args_list) == (
-        sorted((row["id"], expected) for row in (source, second)) if expected else []
+        [(source["id"], expected)] if expected else []
     )
     assert codex_failover.preferred_cx_launch() == expected
     assert selected_instance_id() == source_account
