@@ -164,6 +164,8 @@ preinstall_agent_command_center_runtime() {
   install_codex_token_counter_dependency || return 1
   local bin_dir="$TARGET_HOME/.local/bin"
   run_as_target mkdir -p "$bin_dir"
+  # The running monitor can re-exec the tracker as soon as its file changes.
+  install_acc_entrypoint "$SCRIPT_DIR/scripts/antigravity_images.py" "$bin_dir/antigravity_images.py" 0644 || return 1
   install_acc_entrypoint "$SCRIPT_DIR/scripts/agent-command-center" "$bin_dir/agent-command-center" || return 1
   install_acc_entrypoint "$SCRIPT_DIR/scripts/codex-agent-tracker" "$bin_dir/$CODEX_AGENT_TRACKER_COMMAND" || return 1
   run_as_target install -D -m 0755 "$SCRIPT_DIR/scripts/claude-auth-token" "$bin_dir/claude-auth-token"
