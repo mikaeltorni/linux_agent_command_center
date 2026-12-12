@@ -1956,27 +1956,41 @@ from the local session journals: `acc_token_usage` scans
 `session.tokenUsage` counters into timestamped deltas — `outputTokens` deltas
 for the tok/s row, `totalTokens` deltas as processed usage, dated by the
 session's `updatedAt`. Those increments feed only the `harness_rates` rows,
-never the daily graph. The daily/total graph still comes from the Mistral
-admin console: `scripts/vibe_admin_usage.py` scrapes the workspace usage
-page's `usage.costTimeseries` API
-(`https://admin.mistral.ai/organization/workspaces/<id>/usage?view=costs`)
-with headless Chrome and a throwaway copy of the logged-in Chrome profile —
-the live browser profile is never opened. It sums the `vibe` usage rows
-(input + output + cached) per local calendar day, caches them in
-`$CODEX_AGENT_TRACKER_STATE_DIR/vibe_admin_usage.json`, and scrapes at most
-once per local day (the activity publisher drives the refresh; failures back
-off for 15 minutes). If the admin session is logged out the state records
-`login_required: true` — open the usage page once in Chrome to log in, then
-the daily refresh resumes on its own. `acc_token_usage` merges the cached days
-into `daily_token_usage.json` (`daily` / `by_project` under the `vibe-admin://`
-source, daily-only — the noon-anchored totals never enter the live rate
-windows) and reports a `vibe_admin` status block (`enabled`, `login_required`,
-`fetched_day`, `error`) in the payload, so Vibe tokens count toward the same
-daily/total token graph as the other harnesses. Set
-`ACC_VIBE_ADMIN_WORKSPACE_ID` to override the workspace id (default
-`6b685734-9baf-462e-b0d0-4136b5dc5c63`) and `ACC_VIBE_ADMIN_USAGE=0` to disable
-the scrape. Refresh manually with
-`python3 vibe_admin_usage.py --refresh [--force] [--state-dir DIR]`.
+never the daily graph. The daily graph uses Mistral workspace usage.
+
+**Set up Vibe token totals** after running `bash install.sh`. From a desktop
+terminal, run the following command as your normal user.
+
+```bash
+acc vibe-login
+```
+
+Sign in to Mistral in the new Chrome window. Wait until the workspace usage
+page loads, then close that window and leave your other windows open. ACC
+checks the saved login immediately and reports today's token count or an
+error. The graph picks up the cache on its next scan. Mistral can delay
+reporting usage or expire a session. Run `acc vibe-login` again if prompted.
+See `acc help vibe-login` for the terminal reference.
+
+The installer prepares `~/.local/share/agent-command-center/vibe-chrome`
+with owner-only permissions. Chrome (or Chromium) reuses this profile across
+restarts and reinstalls. ACC never reads cookies from your everyday browser.
+The tracker checks `usage.costTimeseries` headlessly about every 15 minutes
+and retains previously fetched days on failure. The browser window can stay
+closed. You need access to the configured Mistral admin workspace. Set
+`ACC_VIBE_ADMIN_WORKSPACE_ID` in both the terminal and tracker environment
+to override the default `6b685734-9baf-462e-b0d0-4136b5dc5c63`.
+Set `ACC_VIBE_ADMIN_USAGE=0` to disable collection.
+
+ACC caches input, output and cached Vibe tokens by local date in
+`$CODEX_AGENT_TRACKER_STATE_DIR/vibe_admin_usage.json`. The token collector
+merges the `vibe-admin://` source into `daily_token_usage.json` and publishes
+`daily_by_harness.vibe` and the `vibe_admin` status fields `enabled`,
+`login_required`, `fetched_day` and `error`.
+
+Use `python3 ~/.local/bin/vibe_admin_usage.py [--state-dir DIR]` to inspect
+the cache. Add `--refresh [--force] [--days-back N]` to fetch usage manually.
+The default history is 120 days. `--force` bypasses the 15-minute interval.
 
 Cursor token rates are not published. The sibling taskbar poller already
 scrapes Cursor spending-pool percents from `/api/usage-summary` and
