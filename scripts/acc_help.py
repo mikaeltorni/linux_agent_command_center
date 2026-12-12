@@ -202,6 +202,7 @@ HARNESS_FAMILIES: tuple[HarnessFamily, ...] = (
 MANAGEMENT_COMMANDS: dict[str, str] = {
     "help": "print this reference; pass a command or runtime to narrow it",
     "status": "print the tracked agent table",
+    "vibe-login": "open a dedicated persistent Chrome or Chromium profile for Mistral. Sign in, then close the window to refresh Vibe tokens. Run again if the login expires.",
     "projects": "list or register shared projects (add [path] --name NAME --label TAG --color R,G,B)",
     "ws": "read or assign the current registered repository workspace for future launches; --clear inherits the default",
     "dws": "read or set the fallback workspace for unassigned projects",
@@ -280,6 +281,7 @@ INACTIVE_WRAPPERS: dict[str, str] = {
 
 # Examples complement parser-derived operands and nested options.
 MANAGEMENT_EXAMPLES: dict[str, tuple[str, ...]] = {
+    "vibe-login": ("acc vibe-login",),
     "cx-weekly-floor": ("acc cx-weekly-floor", "acc cx-weekly-floor 5", "acc cx-weekly-floor --clear"),
     "at": (
         "acc at 10800                   set a three-hour base idle delay",
@@ -387,7 +389,7 @@ GLOBAL_ENVIRONMENT: dict[str, str] = {
     "VIBE_DISABLED_SKILLS": "Vibe skill denylist; ACC sets a wildcard for va -ns",
     "ACC_VIBE_SESSION_ID": "internal ACC registry id used by the Vibe session-start hook",
     "ACC_VIBE_ADMIN_WORKSPACE_ID": "Mistral admin workspace id whose usage page feeds Vibe tokens into the daily token totals (default 6b685734-9baf-462e-b0d0-4136b5dc5c63)",
-    "ACC_VIBE_ADMIN_USAGE": "set to 0 to disable the daily admin.mistral.ai Vibe token scrape (default enabled)",
+    "ACC_VIBE_ADMIN_USAGE": "set to 0 to disable the 15-minute admin.mistral.ai Vibe token refresh (default enabled)",
     "ACC_CODEX_INSTANCE": "ChatGPT Codex account instance id (ca1/ca2 pin this; 1 is ~/.codex; extra homes from acc ca instance create)",
     "ACC_PROJECT_SHORTCUTS_FILE": "JSON project-path shortcuts file (prefers ~/projects/linux_keyboard_workflows/default.json)",
     "ACC_PROJECT_SHORTCUT_PATH": "internal cache of the project path selected by the shortcut helper; do not set manually",

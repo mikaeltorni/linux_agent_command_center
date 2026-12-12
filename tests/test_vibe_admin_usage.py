@@ -135,6 +135,7 @@ def test_classify_response_handles_ok_error_and_login_page():
     assert login_html["ok"] is False and login_html["login_required"] is True
     empty = vibe.classify_response("")
     assert empty["ok"] is False and empty["login_required"] is False
+    assert not vibe.classify_response(_dom({"result": {"data": {}}}))["ok"]
     print(None)
     return None
 
@@ -260,10 +261,10 @@ def test_fetch_daily_tokens_disabled_under_pytest():
     return None
 
 
-def test_refresh_state_scrapes_once_per_day_and_merges_history(monkeypatch, tmp_path):
-    """Cache daily totals and re-scrape only on a new local day.
+def test_refresh_state_rechecks_partial_days_and_merges_history(monkeypatch, tmp_path):
+    """Cache partial totals briefly and refresh within the day.
     Parameters: monkeypatch - pytest fixture; tmp_path - pytest temp dir.
-    Returns: None; asserts fetched_day guard, merge, and persistence.
+    Returns: None; asserts refresh interval, merge, and persistence.
     """
     print(f"monkeypatch={monkeypatch} tmp_path={tmp_path}")
     monkeypatch.setenv("ACC_VIBE_ADMIN_WORKSPACE_ID", "ws-test")
@@ -284,8 +285,8 @@ def test_refresh_state_scrapes_once_per_day_and_merges_history(monkeypatch, tmp_
     assert state["daily"] == {YESTERDAY: 1000, TODAY: 500}
     assert state["fetched_day"] == TODAY
     assert state["error"] is None
-    # Same local day: no second scrape.
-    again = vibe.refresh_state(tmp_path, now=NOW + 3600, fetcher=fetcher)
+    # Avoid a second scrape inside the refresh interval.
+    again = vibe.refresh_state(tmp_path, now=NOW + 60, fetcher=fetcher)
     assert len(calls) == 1 and again["daily"] == {YESTERDAY: 1000, TODAY: 500}
     # Next day: re-scrape, replace today's partial value, keep history.
     next_day = NOW + 86400
@@ -300,8 +301,10 @@ def test_refresh_state_scrapes_once_per_day_and_merges_history(monkeypatch, tmp_
         print(result)
         return result
 
+    partial = vibe.refresh_state(tmp_path, now=NOW + 900, fetcher=fetcher2)
+    assert partial["daily"][TODAY] == 900
     later = vibe.refresh_state(tmp_path, now=next_day, fetcher=fetcher2)
-    assert len(calls) == 2
+    assert len(calls) == 3
     assert later["daily"][TODAY] == 900 and later["daily"][YESTERDAY] == 1000
     # Persisted to disk.
     on_disk = vibe.load_state(tmp_path)

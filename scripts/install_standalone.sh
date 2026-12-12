@@ -164,6 +164,9 @@ preinstall_agent_command_center_runtime() {
   install_codex_token_counter_dependency || return 1
   local bin_dir="$TARGET_HOME/.local/bin"
   run_as_target mkdir -p "$bin_dir"
+  local vibe_profile="$TARGET_HOME/.local/share/agent-command-center/vibe-chrome"
+  run_as_target install -d -m 0700 "$vibe_profile"
+  printf '%s\n' "For Vibe token totals, run acc vibe-login and sign in to Mistral in the dedicated Chrome window."
   # The running monitor can re-exec the tracker as soon as its file changes.
   install_acc_entrypoint "$SCRIPT_DIR/scripts/antigravity_images.py" "$bin_dir/antigravity_images.py" 0644 || return 1
   install_acc_entrypoint "$SCRIPT_DIR/scripts/agent-command-center" "$bin_dir/agent-command-center" || return 1
@@ -617,6 +620,10 @@ main() {
     # Keep the dispatcher available for wrappers even with the tracker off.
     # Its desktop menus use GTK bindings for the system Python.
     apt_install python3 python3-gi gir1.2-gtk-3.0
+    if ! command -v google-chrome >/dev/null && ! command -v google-chrome-stable >/dev/null &&
+       ! command -v chromium >/dev/null && ! command -v chromium-browser >/dev/null; then
+      apt_install chromium-browser
+    fi
     install_window_selection_indicator_dependency
     preinstall_agent_command_center_runtime
     # Preserve the environment opt-in for delegated noninteractive TTS setup.
