@@ -1757,9 +1757,12 @@ def save_instruction_snapshot(
         if workflow_enabled:
             instructions.insert(0, builder.Instruction(
                 startup_key,
-                "Start the selected workflow on the first task turn. "
+                "Start the selected workflow on every task turn. "
                 "Selection is the invocation. Read the launch directory and the assigned "
                 "`ACC_WORKFLOW_FILE` at startup. Follow the selected workflow's startup order. "
+                "If the file is empty, even on a follow-up, write and read back Tasks and "
+                "Microsteps with Investigate in_progress and Plan pending before project work. "
+                "Update them at each phase change. "
                 "During the turn, "
                 "when ACC reports an overdue workflow checkpoint, update and read back your "
                 "assigned plan before continuing. Record observed evidence for the action it "

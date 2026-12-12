@@ -13,7 +13,7 @@ import tempfile
 import time
 import tomllib
 
-from agent_workflow_status import read_workflow_progress, workflow_file_signature
+from agent_workflow_status import read_workflow_progress, read_workflow_request_time, workflow_file_signature
 from tracker_sessions import (
     BOOT_CONTINUATION_PROMPT,
     bind_vibe_runtime_session,
@@ -280,8 +280,11 @@ def capture(payload: dict) -> None:
                     print(None, file=sys.stderr)
                     return
                 command += ["turn-complete", "--token", token, "--turn-id", turn_id, "--status", "1"]
+            # Turn start reserves the plan before acquiring the shared state lock.
+            # Allow time to persist the active turn as well when the lock is busy.
             subprocess.run(command, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                           stderr=subprocess.DEVNULL, check=False, timeout=10)
+                           stderr=subprocess.DEVNULL, check=False,
+                           timeout=30 if event == "pre_agent" else 10)
         print(None, file=sys.stderr)
         return
     if event != "session_start":
@@ -328,6 +331,19 @@ def workflow_startup_context(payload: dict) -> str:
     except OSError:
         print("", file=sys.stderr)
         return ""
+    startup = selected_workflow_startup()
+    result = f"Use the assigned workflow path `{plan}`. {startup}" if startup else ""
+    print(result, file=sys.stderr)
+    return result
+
+
+def selected_workflow_startup() -> str:
+    """Read the managed startup instruction only when Vibe has workflow selected.
+
+    Parameters: none.
+    Returns: the selected startup text or an empty string.
+    """
+    print("parameters=none", file=sys.stderr)
     home = Path(os.environ.get("VIBE_HOME") or Path.home() / ".vibe").expanduser()
     try:
         instructions = (home / "AGENTS.md").read_text(encoding="utf-8")
@@ -337,8 +353,7 @@ def workflow_startup_context(payload: dict) -> str:
     marker = "programming-prompts:vibe-workflow-startup"
     _, _, block = instructions.partition(f"<!-- {marker}:start -->")
     body, end, _ = block.partition(f"<!-- {marker}:end -->")
-    startup = body.partition("\n\n")[2].strip()
-    result = f"Use the assigned workflow path `{plan}`. {startup}" if end and startup else ""
+    result = body.partition("\n\n")[2].strip() if end else ""
     print(result, file=sys.stderr)
     return result
 
@@ -369,7 +384,7 @@ def block_unmatched_recovery(payload: dict) -> bool:
 
 
 def workflow_checkpoint_context(event_name: str, tool_status: str, parent_session_id: str | None, plan: Path) -> str:
-    """Remind the main Vibe agent once per overdue request and plan revision.
+    """Remind the main Vibe agent once per missing or overdue plan revision.
 
     Parameters: event_name - native hook event type; tool_status - native tool outcome;
         parent_session_id - parent for child agents; plan - assigned workflow Markdown path.
@@ -384,7 +399,20 @@ def workflow_checkpoint_context(event_name: str, tool_status: str, parent_sessio
     result = ""
     with redirect_stdout(sys.stderr):
         signature = workflow_file_signature(plan)
-        if read_workflow_progress(plan).checkpoint_due:
+        progress = read_workflow_progress(plan)
+        reminder = ""
+        if progress.checkpoint_due:
+            reminder = f"ACC reports an overdue workflow checkpoint for `{plan}`."
+        elif (progress.awaiting_update and not progress.tasks
+              and progress.interaction_state == "active" and progress.interaction_mode == "task"):
+            requested = read_workflow_request_time(plan)
+            if requested and time.time_ns() - requested >= 30_000_000_000 and selected_workflow_startup():
+                reminder = (
+                    f"ACC still cannot read Tasks and Microsteps in `{plan}`. "
+                    "Before the next project action, write or repair those tables and read them back. "
+                    "Preserve existing evidence and mark the current action in_progress."
+                )
+        if reminder:
             revision = json.dumps(signature)
             try:
                 # Tool calls can finish concurrently. Keep the claim local to
@@ -396,7 +424,7 @@ def workflow_checkpoint_context(event_name: str, tool_status: str, parent_sessio
                         receipt.seek(0)
                         receipt.truncate()
                         receipt.write(revision)
-                        result = f"ACC reports an overdue workflow checkpoint for `{plan}`."
+                        result = reminder
             except OSError:
                 pass
     print(result, file=sys.stderr)
