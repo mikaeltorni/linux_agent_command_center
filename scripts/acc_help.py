@@ -424,6 +424,7 @@ FLAG_DOCS: dict[str, str] = {
     "-nn": "do not create a Phrase Automation note for this launch",
     "-sg": "run as a supergoal across repos; optional REPO argument",
     "--model": "exact upstream model id passed to the runtime",
+    "-pers": "enable Codex Persistent mode with GPT-6.3 Astra instead of a fixed reasoning tier",
     "-r": "recurse into sibling repositories",
     "--session-id": "resume one specific runtime session id",
     "--id": "registry id of the session to act on",
@@ -570,7 +571,7 @@ def _flag_rows(
         if not action.option_strings or _is_help_action(action):
             continue
         joined = "/".join(action.option_strings)
-        if action.dest in _EFFORT_DESTS:
+        if action.dest in _EFFORT_DESTS and action.option_strings[0] not in FLAG_DOCS:
             default = subparser.get_default(action.dest)
             const = getattr(action, "const", None)
             marker = " (default)" if const is not None and const == default else ""

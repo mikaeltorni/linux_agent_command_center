@@ -10,9 +10,9 @@ from dataclasses import dataclass
 from functools import cached_property
 
 try:
-    from codex_model_definitions import CODEX_ACCOUNT_MODEL_COUNT, CODEX_MODELS
+    from codex_model_definitions import CODEX_ACCOUNT_MODEL_COUNT, CODEX_MODELS, PERSISTENT_EFFORT, PERSISTENT_MODEL
 except ModuleNotFoundError:
-    from scripts.codex_model_definitions import CODEX_ACCOUNT_MODEL_COUNT, CODEX_MODELS
+    from scripts.codex_model_definitions import CODEX_ACCOUNT_MODEL_COUNT, CODEX_MODELS, PERSISTENT_EFFORT, PERSISTENT_MODEL
 
 COMMIT_DEFAULT_MODELS = {
     "codex": "gpt-6-astra",
@@ -220,12 +220,15 @@ def supported_efforts(kind: str, model: str) -> tuple[str, ...]:
 
 
 def resolve_effort(kind: str, model: str, effort: str) -> str:
-    """Clamp ``effort`` to the strongest tier ``model`` supports.
+    """Resolve a fixed tier or preserve the native Codex Persistent mode.
 
     Parameters: kind - runtime key; model - model id or alias; effort - requested tier.
-    Returns: supported effort, or an empty string when reasoning is disabled.
+    Returns: supported fixed tier or Persistent mode, or an empty string when reasoning is disabled.
     """
     print(f"kind={kind} model={model} effort={effort}", file=sys.stderr)
+    if kind == "codex" and model == PERSISTENT_MODEL and effort == PERSISTENT_EFFORT:
+        print(PERSISTENT_EFFORT, file=sys.stderr)
+        return PERSISTENT_EFFORT
     allowed = supported_efforts(kind, model)
     if not allowed or not effort:
         print("", file=sys.stderr)
