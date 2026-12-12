@@ -1041,11 +1041,14 @@ Use `--` if a literal prompt must start with an option-looking word.
   **Left-click the badge** to schedule automatic failover. Each click walks
   the other enabled, verified CLI logins from the taskbar status poller, then
   turns the schedule off. Alt+left-click is identical to a plain left-click
-  and changes only the clicked console; changing every instance at once is
-  the taskbar indicator's Alt+left-click. For example, with two Codex logins and Vibe active,
-  a CX1 console cycles through `CX1→2`, `CX1→VB1`, then `CX1`. A Vibe
-  console can schedule `VB1→CX1` or `VB1→CX2`. Claude Code, Grok, OpenCode
-  Go and OpenRouter are selectable when the poller verifies their accounts.
+  and changes only the clicked console. In the GNOME quota indicator, hover
+  and left-click a CX, VB, AG, or other verified CLI tile to cycle the
+  destination for the ACC consoles on that account. The arrow shows the
+  saved choice. Alt+left-click cycles every eligible quota tile, and
+  right-click opens usage details. A CX1 console can schedule `CX1→VB1` or
+  `CX1→AG1`; VB1 and AG1 can schedule their own return to CX1. Claude Code,
+  Grok, OpenCode Go, and OpenRouter are selectable when the poller verifies
+  their accounts.
   The destination controls the badge background. Native Codex retargeting is
   dark teal, a transfer into Codex is blue, and a transfer into Vibe is amber.
   Off restores the charcoal background.
@@ -1059,9 +1062,12 @@ Use `--` if a literal prompt must start with an option-looking word.
   `acc ca instance retarget N --session SESSION_ID` to resume the same
   conversation in place. A provider change uses the existing
   `acc transfer --source-session SESSION_ID --harness va` path to carry the
-  tmux transcript into a new console in the same worktree. A receiver on
-  Codex also gets the selected `--codex-instance N`. If context capture
-  or the receiver launch fails, the source remains available.
+  tmux transcript into a new console in the same worktree. Use `--harness aa`
+  or `--harness ag` for Antigravity, `--harness va` for Vibe, or
+  `--harness ca --codex-instance N` to choose a Codex account. Antigravity
+  sources use the quota pool for their recorded model when deciding when to
+  transfer. If context capture or the receiver launch fails, the source
+  remains available.
   `instance` as the first `ca` word is reserved;
   quote a prompt that must start with that word.
 - For an on-demand check, `acc s` refreshes configured rate-limit harnesses through
@@ -2421,8 +2427,9 @@ published by a registered session, or use `transfer-window --session-id ID`
 to select a registered session directly. The blue desktop overlay uses the same
 palette as the Codex account picker and lists available destinations
 from other harnesses using the current usage-poller snapshot. For example, a
-Codex window can offer Mistral Vibe, and a Vibe window can offer separate CX1
-and CX2 rows for the corresponding Codex logins.
+Codex window can offer Mistral Vibe and Google Antigravity. A Vibe or
+Antigravity window can offer separate CX1 and CX2 rows for the corresponding
+Codex logins. Use this menu when you want to open the receiver immediately.
 
 Use Up/Down to select a destination, Tab to enter optional instructions,
 Enter to open the receiver's console, or Esc to cancel. The destination uses
