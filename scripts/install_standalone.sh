@@ -127,6 +127,27 @@ acc_ensure_linked_repository() {
   ensure_linked_repository "$label" "$repo_dir" "$repo_url"
 }
 
+# Reuse the installed Codex collector or install only its required component.
+# Parameters: none; uses the target home and an optional checkout override.
+# Returns: zero when the collector is installed, otherwise failure.
+install_codex_token_counter_dependency() {
+  printf 'parameters=none\n' >&2
+  local installed="$TARGET_HOME/.local/bin/linux_codex_token_counter.py" checkout status=0
+  if [[ ! -x "$installed" ]]; then
+    checkout="$(acc_install_owner_path "${CODEX_TOKEN_COUNTER_DIR:-}" linux_codex_token_counter_dep install.sh)"
+    if { [[ -f "$checkout/install.sh" ]] || acc_ensure_linked_repository \
+      "Codex token counter" "$checkout" "https://github.com/mikaeltorni/linux_codex_token_counter_dep.git"; } &&
+      bash "$checkout/install.sh" --select token_counter && [[ -x "$installed" ]]; then
+      status=0
+    else
+      msg "ERROR: Codex token counter dependency could not be installed"
+      status=1
+    fi
+  fi
+  printf '%s\n' "$status" >&2
+  return "$status"
+}
+
 # Refresh installed tracker runtime modules before delegated installers run.
 # Codex/Claude plugin setup can invoke existing notify hooks, which call the
 # installed tracker. Updating these files first makes reinstalls safe even when
@@ -140,6 +161,7 @@ acc_ensure_linked_repository() {
 # Parameters: none. Returns: successful installation status.
 preinstall_agent_command_center_runtime() {
   printf 'parameters=none\n'
+  install_codex_token_counter_dependency || return 1
   local bin_dir="$TARGET_HOME/.local/bin"
   run_as_target mkdir -p "$bin_dir"
   install_acc_entrypoint "$SCRIPT_DIR/scripts/agent-command-center" "$bin_dir/agent-command-center" || return 1
