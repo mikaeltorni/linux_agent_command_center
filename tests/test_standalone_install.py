@@ -64,7 +64,8 @@ def _python_modules_installed_by_tracker_config(source: str) -> set[str]:
     print(f"source={source}")
     copied = set(
         re.findall(
-            r'install -D -m (?:0644|0755) "\$scripts_source/([^"]+)\.py" "\$bin_dir/[^"]+\.py"',
+            r'(?:install -D -m (?:0644|0755)|install_acc_entrypoint) '
+            r'"\$scripts_source/([^"]+)\.py" "\$bin_dir/[^"]+\.py"',
             source,
         )
     )
@@ -1829,4 +1830,51 @@ configure_afk_indicator
         )
         assert run.returncode == 0, (expected, run.stderr)
         assert record.read_text(encoding="utf-8").splitlines() == [f"PYTHON {expected}", "SHOW --show"]
+    print(None)
+
+
+def test_antigravity_module_precedes_dispatcher_publication(tmp_path):
+    """Keep ACC importable at the instant a reinstall publishes the tracker.
+
+    Parameters: tmp_path - isolated installation directory.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path}")
+    framework = _sibling_checkout("linux_installation_scripts_functions", "component_loader.sh")
+    assert framework is not None
+    installer = (ROOT_DIR / "scripts/install_standalone.sh").read_text()
+    tracker_lib = (ROOT_DIR / "lib/codex_agent_tracker.sh").read_text()
+    script = f"""
+set -euo pipefail
+TARGET_HOME={str(tmp_path)!r}
+SCRIPT_DIR={str(ROOT_DIR)!r}
+CODEX_AGENT_TRACKER_COMMAND=codex-agent-tracker
+ISC_COMPONENT_LIB_DIR={str(framework)!r}
+PROGRAMMING_PROMPTS_DIR="$TARGET_HOME/unused-prompts"
+# Omit the independent token installer. Parameters: none. Returns: zero.
+install_codex_token_counter_dependency() {{ printf 'parameters=none\\n0\\n'; }}
+# Import the image module as soon as the tracker is published.
+# Parameters: command and its arguments. Returns: command or import status.
+run_as_target() {{
+    printf 'parameters=%s\\n' "$*" >&2
+    local status=0
+    "$@" || status=$?
+    if [[ "$status" == 0 && "$1" == mv && "${{!#}}" == */codex-agent-tracker ]]; then
+        local bin_dir="$TARGET_HOME/.local/bin"
+        PYTHONPATH="$bin_dir" python3 -c 'from antigravity_images import run_with_initial_images' || status=$?
+    fi
+    printf '%s\\n' "$status" >&2
+    return "$status"
+}}
+{_extract_bash_function(tracker_lib, "install_acc_entrypoint")}
+{_extract_bash_function(installer, "preinstall_agent_command_center_runtime")}
+preinstall_agent_command_center_runtime
+"""
+    result = subprocess.run(
+        ["bash", "-c", script], capture_output=True, text=True,
+        env={"HOME": str(tmp_path), "PATH": os.defpath},
+    )
+    assert result.returncode == 0, result.stderr
+    module = tmp_path / ".local/bin/antigravity_images.py"
+    assert module.read_bytes() == (ROOT_DIR / "scripts/antigravity_images.py").read_bytes()
     print(None)

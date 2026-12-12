@@ -19,18 +19,18 @@ command -v acc_install_rate_limit_window_hotkeys >/dev/null 2>&1 \
 command -v acc_install_window_select_hotkeys >/dev/null 2>&1 \
   || source "$ACC_TRACKER_LIB_DIR/acc_window_select_hotkeys.sh"
 
-# Copy an ACC executable so a concurrent login sees a complete executable.
-# Parameters: $1 - source executable; $2 - absolute installed path.
-# Returns: 0 on replacement, or 1 when the previous executable is left in place.
+# Replace an ACC runtime file atomically for concurrent launches and reloads.
+# Parameters: $1 - source file; $2 - absolute installed path; $3 - optional file mode, default 0755.
+# Returns: 0 on replacement, or 1 when the previous file is left in place.
 install_acc_entrypoint() {
-  printf 'source=%s destination=%s\n' "$1" "$2" >&2
-  local source="$1" destination="$2" stage
+  printf 'source=%s destination=%s mode=%s\n' "$1" "$2" "${3:-0755}" >&2
+  local source="$1" destination="$2" mode="${3:-0755}" stage
   if ! run_as_target mkdir -p -- "${destination%/*}" ||
      ! stage="$(run_as_target mktemp -- "${destination%/*}/.acc-entrypoint.XXXXXXXX")"; then
     printf '1\n' >&2
     return 1
   fi
-  if ! run_as_target install -m 0755 -- "$source" "$stage" ||
+  if ! run_as_target install -m "$mode" -- "$source" "$stage" ||
      ! run_as_target mv -fT -- "$stage" "$destination"; then
     run_as_target rm -f -- "$stage" || true
     printf '1\n' >&2
@@ -160,6 +160,7 @@ configure_codex_agent_tracker() {
   if [ ! -d "$scripts_source" ]; then
     scripts_source="$SCRIPT_DIR/scripts"
   fi
+  install_acc_entrypoint "$scripts_source/antigravity_images.py" "$bin_dir/antigravity_images.py" 0644 || return 1
   install_acc_entrypoint "$scripts_source/codex-agent-tracker" "$tracker_script" || return 1
   run_as_target install -D -m 0755 "$scripts_source/claude-auth-token" "$claude_auth_token_script"
   run_as_target install -D -m 0755 "$ISC_COMPONENT_LIB_DIR/tmux_background_output.py" "$bin_dir/tmux-background-output"
@@ -188,7 +189,6 @@ configure_codex_agent_tracker() {
   run_as_target install -D -m 0644 "$scripts_source/session_worktree.py" "$bin_dir/session_worktree.py"
   run_as_target install -D -m 0644 "$scripts_source/tracker_sessions.py" "$bin_dir/tracker_sessions.py"
   run_as_target install -D -m 0755 "$scripts_source/antigravity_status.py" "$bin_dir/antigravity_status.py"
-  run_as_target install -D -m 0644 "$scripts_source/antigravity_images.py" "$bin_dir/antigravity_images.py"
   run_as_target install -D -m 0755 "$scripts_source/vibe_session_hook.py" "$bin_dir/acc-vibe-hook"
   run_as_target install -D -m 0644 "$scripts_source/acc-opencode-lifecycle.js" "$TARGET_HOME/.config/opencode/plugins/acc-opencode-lifecycle.js"
   run_as_target install -D -m 0644 "$scripts_source/session_prompt_history.py" "$bin_dir/session_prompt_history.py"
