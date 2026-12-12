@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Count reported CLI tokens and estimate per-harness tokens-per-second.
 
-Agent Command Center owns this walk. It reads the same local Codex, Claude,
+Agent Command Center aggregates usage across providers and delegates Codex
+rollout parsing to linux_codex_token_counter_dep. It reads local Claude,
 OpenCode, and Gemini history shapes Phrase Automation used to scan, plus Grok
 CLI ``inference_done`` records, but it
 does not import or call that project. Counters are reported values only —
@@ -216,88 +217,21 @@ def _records(path: Path) -> Iterable[dict]:
         logger.warning("Cannot read token history %s: %s", path, error)
 
 
-def _codex_generated_tokens(info: dict) -> int | None:
-    """Return generated tokens from Codex's last usage, including a reported zero.
-
-    Codex includes reasoning in ``output_tokens``. A zero output record is a
-    valid no-generation event and must not fall back to cumulative context.
-    """
-    last = info.get("last_token_usage")
-    if not isinstance(last, dict):
-        return None
-    output = last.get("output_tokens")
-    if isinstance(output, int) and not isinstance(output, bool) and output >= 0:
-        return output
-    reasoning = last.get("reasoning_output_tokens")
-    if isinstance(reasoning, int) and not isinstance(reasoning, bool) and reasoning >= 0:
-        return reasoning
-    return None
-
-
 def _codex_increments(path: Path, harness: str) -> tuple[TokenIncrement, ...]:
-    """Keep generated-token rates and processed-token daily deltas separately."""
-    increments: list[TokenIncrement] = []
-    previous_total = 0
-    previous_output: int | None = None
-    cwd = ""
-    source = str(path)
-    for event in _records(path):
-        payload = event.get("payload") or {}
-        if event.get("type") in {"session_meta", "turn_context"}:
-            cwd = payload.get("cwd") or cwd
-        if event.get("type") != "event_msg" or payload.get("type") != "token_count":
-            continue
-        info = payload.get("info") or {}
-        if not isinstance(info, dict):
-            continue
-        timestamp = parse_timestamp(event.get("timestamp"))
-        if timestamp is None:
-            continue
-        usage = info.get("total_token_usage") or {}
-        if not isinstance(usage, dict):
-            usage = {}
-        current_total = usage.get("total_tokens")
-        current_output = usage.get("output_tokens")
-        if isinstance(current_total, int) and not isinstance(current_total, bool) and current_total >= 0:
-            total_delta = current_total - previous_total if current_total >= previous_total else current_total
-            previous_total = current_total
-        else:
-            total_delta = None
-        if isinstance(current_output, int) and not isinstance(current_output, bool) and current_output >= 0:
-            output_delta = (
-                current_output - previous_output
-                if previous_output is not None and current_output >= previous_output
-                else current_output
-            )
-            previous_output = current_output
-        else:
-            output_delta = None
-        generated = _codex_generated_tokens(info)
-        if generated is not None:
-            amount = generated
-        elif output_delta is not None:
-            amount = output_delta
-        elif previous_output is None and total_delta is not None:
-            # Older rollouts expose only cumulative total_tokens.
-            amount = total_delta
-        else:
-            amount = 0
-        # Rates measure generation, while the daily graph measures all processed
-        # usage. Input-only events still belong in the daily total, and repeated
-        # cumulative reports must not count the same context again.
-        processed = total_delta if total_delta is not None else amount
-        if amount > 0 or processed > 0:
-            increments.append(
-                TokenIncrement(
-                    timestamp=timestamp,
-                    tokens=amount,
-                    harness=harness,
-                    project=project_key(cwd),
-                    source=source,
-                    processed_tokens=processed,
-                )
-            )
-    return tuple(increments)
+    """Adapt shared Codex deltas to the ACC provider and project model.
+
+    Parameters: path - Codex rollout file; harness - ACC provider kind.
+    Returns: increments for the ACC live-rate and retained-total pipeline.
+    """
+    print(f"path={path} harness={harness}")
+    from linux_codex_token_counter import read_rollout
+
+    result = tuple(
+        TokenIncrement(row.timestamp, row.generated, harness, project_key(row.cwd), str(path), row.processed)
+        for row in read_rollout(path)
+    )
+    print(result)
+    return result
 
 
 def format_compact_tokens(value: object) -> str:
