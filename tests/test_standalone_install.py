@@ -1881,3 +1881,34 @@ preinstall_agent_command_center_runtime
     module = tmp_path / ".local/bin/antigravity_images.py"
     assert module.read_bytes() == (ROOT_DIR / "scripts/antigravity_images.py").read_bytes()
     print(None)
+
+
+def test_tracker_upgrades_token_only_collector(tmp_path):
+    """Upgrade a token-only executable once and reuse the shared commit reader.
+    Parameters: tmp_path - isolated installation and checkout.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path}")
+    source = (ROOT_DIR / "scripts/install_standalone.sh").read_text()
+    script = source[source.index("acc_install_owner_path() {"):source.index("\nCODEX_CLAUDE_SETUP_DIR=")]
+    script += source[source.index("# Reuse the installed Codex collector"):source.index("# Refresh installed tracker runtime")]
+    script += "\ninstall_codex_token_counter_dependency\n"
+    target = tmp_path / ".local/bin/linux_codex_token_counter.py"
+    target.parent.mkdir(parents=True)
+    target.write_text("#!/usr/bin/env python3\n")
+    target.chmod(0o755)
+    owner = tmp_path / "owner"
+    owner.mkdir()
+    (owner / "install.sh").write_text(
+        'test "$*" = "--select token_counter" || exit 2\n'
+        'echo installed >> "$HOME/calls"\n'
+        'cp "$SOURCE" "$HOME/.local/bin/linux_codex_token_counter.py"\n'
+    )
+    import linux_codex_token_counter as collector
+    env = dict(os.environ, HOME=str(tmp_path), TARGET_HOME=str(tmp_path), SCRIPT_DIR=str(ROOT_DIR),
+               CODEX_TOKEN_COUNTER_DIR=str(owner), SOURCE=collector.__file__)
+    for _ in range(2):
+        subprocess.run(["bash", "-ec", script], env=env, check=True)
+        assert target.read_bytes() == Path(collector.__file__).read_bytes()
+        assert (tmp_path / "calls").read_text() == "installed\n"
+    print(None)

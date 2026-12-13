@@ -127,17 +127,30 @@ acc_ensure_linked_repository() {
   ensure_linked_repository "$label" "$repo_dir" "$repo_url"
 }
 
-# Reuse the installed Codex collector or install only its required component.
+# Reuse the installed Codex collector only when both queries are available.
+# Parameters: $1 - installed collector path.
+# Returns: zero if the executable provides both Python entrypoints.
+acc_counter_ready() {
+  printf 'installed=%s\n' "$1" >&2
+  local status=1
+  if [[ -x "$1" ]] && grep -q '^def commit_activity(' "$1" && grep -q '^def read_rollout(' "$1"; then
+    status=0
+  fi
+  printf '%s\n' "$status" >&2
+  return "$status"
+}
+
+# Install or upgrade only the shared activity collector.
 # Parameters: none; uses the target home and an optional checkout override.
 # Returns: zero when the collector is installed, otherwise failure.
 install_codex_token_counter_dependency() {
   printf 'parameters=none\n' >&2
   local installed="$TARGET_HOME/.local/bin/linux_codex_token_counter.py" checkout status=0
-  if [[ ! -x "$installed" ]]; then
+  if ! acc_counter_ready "$installed"; then
     checkout="$(acc_install_owner_path "${CODEX_TOKEN_COUNTER_DIR:-}" linux_codex_token_counter_dep install.sh)"
     if { [[ -f "$checkout/install.sh" ]] || acc_ensure_linked_repository \
       "Codex token counter" "$checkout" "https://github.com/mikaeltorni/linux_codex_token_counter_dep.git"; } &&
-      bash "$checkout/install.sh" --select token_counter && [[ -x "$installed" ]]; then
+      bash "$checkout/install.sh" --select token_counter && acc_counter_ready "$installed"; then
       status=0
     else
       msg "ERROR: Codex token counter dependency could not be installed"
