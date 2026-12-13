@@ -12,6 +12,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 BASH = "/bin/bash"
 HOTKEYS = ROOT / "lib" / "acc_hotkeys.sh"
+RATE_LIMIT = ROOT / "lib" / "acc_rate_limit_hotkeys.sh"
 WINDOW_SELECT = ROOT / "lib" / "acc_window_select_hotkeys.sh"
 
 # A stub gsettings storing the keybinding list and every per-slot write in a
@@ -129,7 +130,7 @@ def test_register_preserves_keybindings_owned_by_other_features(tmp_path):
     )
     _bash(
         "acc_hotkey_register \"$(acc_hotkey_key_path acc-rate-limit-show)\" "
-        "'ACC Restore' 'dead_acute' '/bin/true'",
+        "'ACC Restore' '<Super>dead_acute' '/bin/true'",
         tmp_path,
     )
     listed = _list_file(tmp_path)
@@ -233,12 +234,52 @@ def test_tracker_installs_the_nordic_hotkeys_through_the_shared_helper():
 
     source = (ROOT / "lib" / "acc_rate_limit_hotkeys.sh").read_text(encoding="utf-8")
     assert 'ACC_RATE_LIMIT_HIDE_BINDING="section"' in source
-    assert 'ACC_RATE_LIMIT_SHOW_BINDING="dead_acute"' in source
+    assert 'ACC_RATE_LIMIT_SHOW_BINDING="<Super>dead_acute"' in source
     assert "acc-rate-limit-windows hide" in source
     assert "acc-rate-limit-windows show" in source
     assert "acc_hotkey_register" in source
     # The wrapper must reach the installed module, not the repository copy.
     assert 'exec python3 "${HOME}/.local/bin/acc_rate_limit_windows.py" "$@"' in source
+    print(None)
+
+
+def test_rate_limit_restore_binding_uses_super_dead_acute_to_preserve_nordic_backtick(tmp_path):
+    """Verify rate-limit restore migrates off bare dead_acute to <Super>dead_acute and uninstalls cleanly.
+
+    Parameters: tmp_path - temporary directory fixture.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path!r}")
+    (tmp_path / "bin").mkdir(exist_ok=True)
+    _bash(
+        "acc_hotkey_register \"$(acc_hotkey_key_path acc-rate-limit-show)\" "
+        "'ACC Restore Rate-Limited Windows' 'dead_acute' '/old/acc-rate-limit-windows show'\n"
+        f'acc_install_rate_limit_window_hotkeys "{tmp_path}/bin"',
+        tmp_path,
+        extra_lib=RATE_LIMIT,
+    )
+    hide_slot = "/org/gnome/settings-daemon/plugins/media-keys/custom-keybindings/acc-rate-limit-hide/"
+    show_slot = "/org/gnome/settings-daemon/plugins/media-keys/custom-keybindings/acc-rate-limit-show/"
+    listed = _list_file(tmp_path)
+    assert listed.count(show_slot) == 1
+    assert hide_slot in listed
+    assert _slot_file(tmp_path, show_slot, "binding").read_text(encoding="utf-8") == "<Super>dead_acute"
+    assert _slot_file(tmp_path, hide_slot, "binding").read_text(encoding="utf-8") == "section"
+    assert _slot_file(tmp_path, show_slot, "command").read_text(encoding="utf-8") == (
+        f"{tmp_path}/bin/acc-rate-limit-windows show"
+    )
+    wrapper = tmp_path / "bin/acc-rate-limit-windows"
+    assert wrapper.stat().st_mode & 0o111
+
+    _bash(
+        f'acc_uninstall_rate_limit_window_hotkeys "{tmp_path}/bin"',
+        tmp_path,
+        extra_lib=RATE_LIMIT,
+    )
+    listed_after = _list_file(tmp_path)
+    assert show_slot not in listed_after
+    assert hide_slot not in listed_after
+    assert not wrapper.exists()
     print(None)
 
 
