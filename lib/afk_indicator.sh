@@ -66,11 +66,24 @@ configure_afk_indicator() {
   run_as_target install -D -m 0644 "$SCRIPT_DIR/scripts/acc_afk_hotkey.py" \
     "$bin_dir/acc_afk_hotkey.py" || { printf '1\n' >&2; return 1; }
 
-  # acc-afk-status — hotkey entry point that opens the AFK status window and
-  # keeps it until the user clicks outside of it.
+  # Toggle the watcher’s prepared frame, with standalone fallback.
   run_as_target tee "$bin_dir/acc-afk-status" >/dev/null <<'EOF'
 #!/usr/bin/env bash
 set -euo pipefail
+
+# Send one request without importing Tk or probing virtual environments.
+if python3 -S - <<'PYTHON' 2>/dev/null
+import hashlib, os, socket
+runtime = os.environ.get("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}")
+identity = f"{runtime}\0{os.path.expanduser('~')}\0{os.environ.get('DISPLAY', ':0')}"
+address = "\0acc-afk-toggle-" + hashlib.sha256(os.fsencode(identity)).hexdigest()
+with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as client:
+    client.setblocking(False)
+    client.sendto(b"toggle", address)
+PYTHON
+then
+  exit 0
+fi
 
 # Ensure the GUI environment (PATH, DISPLAY, D-Bus) for the status window.
 export PATH="${HOME}/.local/bin:/usr/local/bin:/usr/bin:/bin:${PATH:-}"
@@ -145,6 +158,8 @@ PartOf=graphical-session.target
 
 [Service]
 Type=simple
+StandardOutput=null
+StandardError=journal
 Environment="HOME=$TARGET_HOME"
 Environment="PATH=$bin_dir:/usr/local/bin:/usr/bin:/bin"
 ExecStart=$python_path $bin_dir/acc-afk-indicator --watch
