@@ -647,6 +647,29 @@ acc help ws           # current repository: query, assign, clear, and registrati
 acc help projects     # list/add usage, path default, name/label/color options, and examples
 ```
 
+Top-level `acc` subcommands (full operand lists via `acc help <command>`):
+
+| Command | Purpose |
+| --- | --- |
+| `sessions browse` / `sessions list` / `sessions attach` / `sessions rename` | List, browse, attach to, or rename wrapped agent tmux sessions. |
+| `sessions worktrees` / `sessions reload` / `sessions prune` / `sessions prune-greeting` | Linked-worktree listing, session reload, and session pruning. |
+| `w` | Window-id readiness probe (exit 0 when the given CLI window ids are done). |
+| `projects` | List/add registered project usage with name/label/color options. |
+| `ws` / `dws` | Current-repository workspace assignment / default-workspace query and override. |
+| `transfer` / `transfer-menu` / `transfer-window` / `transfer-stopped` / `copy-window` / `close-transfer-source` | Session and window transfer workflows between agents. |
+| `prompt-history` | Popup with this ACC session's conversation history. |
+| `status` / `monitor` / `watch-sessions-once` | Tracker status, continuous monitoring, one-shot session watch. |
+| `model-status` / `record-model` | Model status readout; persist an observed model for a pane. |
+| `voice` / `announce` / `clarify` / `title` / `silent` / `speed` / `volume` | TTS announcements, prompt summarization/title, mute and playback controls. |
+| `pp` / `configure` (alias `config`) | Programming-prompts enable/disable/report and the prompt-version menu. |
+| `request-shutdown` (`rs`) / `cancel-shutdown` / `reset` | Idle-agent shutdown request/cancel and tracker reset. |
+| `queue` / `queue-worker` / `retry` / `cancel` / `clear-done` / `latest-session-id` / `set-child-pid` / `turn-start` / `turn-input` / `turn-complete` | Queue and turn lifecycle (mostly internal hooks). |
+| `lmstudio-log` / `lmstudio-status` | LM Studio log/status inspection. |
+| `sg` | Repository supergoal web search. |
+| `help` | Complete parameter reference. |
+
+The launcher wrappers (`ca`/`cx`, `aa`/`ag`, `va`/`vx`, `oa`, `na`/`nr`, `cca`, `cla`, `ga`/`gr`/`gra`/`cra`, `cr`/`ccr`/`ccra`/`clr`/`clra`, `qa`/`qr`/`qra`/`qac`, `cac`/`ccc`/`clac`, `gac`, `oca`/`ocr`/`ocac`, numbered `…1`–`…9` variants) are `add_help=False` agent launchers; each starts its tracked CLI in the ACC tmux session.
+
 In Kitty, press **Ctrl+F1** (either Ctrl key) to open the compact reference in
 a borderless, translucent overlay styled like Linux Keyboard Workflows, but running
 independently. Use the arrow keys or Page Up/Down to scroll; press Escape or
