@@ -2506,9 +2506,17 @@ Codex window can offer Mistral Vibe and Google Antigravity. A Vibe or
 Antigravity window can offer separate CX1 and CX2 rows for the corresponding
 Codex logins. Use this menu when you want to open the receiver immediately.
 
-Use Up/Down to select a destination, Tab to enter optional instructions,
-Enter to open the receiver's console, or Esc to cancel. The destination uses
-its configured model and reasoning defaults. Each measured usage window shows
+Use **Up/Down** to select a destination. Choose a model and reasoning effort
+from the dropdowns or press **Alt+M** to cycle models and **Alt+E** to cycle
+effort levels. Both shortcuts work inside the menu. Switching CX accounts
+keeps your choices. Changing models keeps a compatible effort or selects the
+new model's default. Models without adjustable reasoning show **Not applicable**.
+
+For example, select CX2, choose GPT-6.1 Sol and Max, then press **Enter** to
+open the receiver's console. Use **Tab** to reach the optional instructions
+field or **Esc** to cancel. These choices apply only to this transfer.
+
+Each measured usage window shows
 the percentage remaining on a red-to-green scale, with red at 0%, yellow at
 50%, and green at 100%. The menu accepts one activation at a time. After a
 transfer, close the receiver console before transferring again from the same
