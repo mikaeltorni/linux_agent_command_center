@@ -1026,7 +1026,7 @@ def format_activity_tokens(count):
 
 
 def draw_daily_activity(canvas, activity, top, width, scale):
-    """Draw a smaller centered day.month date under each weekly header, plus centered daily metrics and a star group per cell.
+    """Show the rolling commit count above the dated weekly activity grid.
 
     Parameters: canvas - Tk drawing surface; activity - published activity document; top - vertical position; width - canvas width; scale - display scale.
     Returns: the bottom edge of the grid.
@@ -1040,6 +1040,10 @@ def draw_daily_activity(canvas, activity, top, width, scale):
     tokens = daily.get("tokens", {}) if isinstance(daily.get("tokens"), dict) else {}
     runtime = daily.get("runtime") if isinstance(daily.get("runtime"), dict) else {}
     margin = 48 * scale
+    rolling = activity.get("commits_24h") if isinstance(activity, dict) else None
+    if type(rolling) is int and rolling >= 0:
+        canvas.create_text(margin, top, anchor="nw", text=f"{rolling} COMMITS (24H)",
+                           fill="#e0f4ef", font=("Sans", int(10 * scale), "bold"))
     heading = "STARS GAINED  /  STARS LOST  /  COMMITS  /  TOKENS"
     if runtime:
         heading += "  /  AGENT TIME"

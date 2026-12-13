@@ -3,9 +3,9 @@ from __future__ import annotations
 
 import json
 import os
-import re
 import subprocess
 import threading
+import time
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
@@ -16,7 +16,6 @@ from acc_daily_runtime import (
     daily_harness_runtime_cells,
     daily_runtime_cells,
     github_slug,
-    git_output,
     write_activity_json,
 )
 from acc_github_activity import GITHUB_ACTIVITY_FILENAME, merge_activity_entries, read_activity_document
@@ -24,30 +23,43 @@ from acc_github_activity import GITHUB_ACTIVITY_FILENAME, merge_activity_entries
 
 ACTIVITY_FILENAME = "daily_activity.json"
 
-# git_output and github_slug are shared with the GitHub activity poller via
-# acc_daily_runtime (imported above) to avoid a circular import.
-
 
 def commit_day_counts(repo, runner=subprocess.run, days=84):
-    """Count the configured user's commits by local Git committer date.
-
+    """Read one checkout's daily activity through the shared local commit reader.
     Parameters: repo - checkout path; runner - subprocess runner; days - history window.
     Returns: date-to-count mapping for commits attributed to the local identity.
     """
     print(f"repo={repo} runner={runner} days={days}")
+    from linux_codex_token_counter import commit_activity
+
     result = {}
     try:
         path = Path(repo).expanduser().resolve(strict=False) if repo else None
     except (OSError, RuntimeError, TypeError, ValueError):
         path = None
-    if path is not None and path.is_dir() and (path / ".git").exists():
-        identity = git_output(path, ["config", "--get", "user.email"], runner).casefold()
-        if identity and "@" in identity and not any(char.isspace() for char in identity):
-            output = git_output(path, ["log", f"--since={max(int(days), 1)}.days", "--date=short", "--format=%cd%x09%ae%x09%ce"], runner)
-            for line in output.splitlines():
-                fields = line.split("\t")
-                if len(fields) == 3 and re.fullmatch(r"\d{4}-\d{2}-\d{2}", fields[0]) and identity in (fields[1].casefold(), fields[2].casefold()):
-                    result[fields[0]] = result.get(fields[0], 0) + 1
+    if path is not None:
+        result, _, _ = commit_activity([path], time.time(), max(int(days), 1) * 86400, runner)
+    print(result)
+    return result
+
+
+def local_commit_roots(home, registered, excluded):
+    """Add local checkouts without registering new projects or polling their remotes.
+    Parameters: home - history home; registered - visible project roots; excluded - hidden and sync roots.
+    Returns: distinct checkout paths for both local commit displays.
+    """
+    print(f"home={home} registered={registered} excluded={excluded}")
+    roots = set(registered)
+    for marker in (home / "projects").glob("*/.git"):
+        if marker.parent.name.startswith("."):
+            continue
+        try:
+            path = marker.parent.resolve()
+        except (OSError, RuntimeError):
+            continue
+        if path not in excluded:
+            roots.add(path)
+    result = sorted(roots)
     print(result)
     return result
 
@@ -153,10 +165,10 @@ def star_actor_days(entries, repositories):
 def publish_activity_snapshot(
     registry_path, notes_config_path, token_path, output_path, runner=subprocess.run, *, history_home=None,
 ):
-    """Publish shared daily commit, star, token and runtime activity without changing notes.
+    """Publish rolling local commits and daily activity without changing notes.
 
-    Parameters: registry_path - ACC project metadata; notes_config_path - optional notes Git configuration; token_path - ACC token snapshot; output_path - destination; runner - subprocess runner; history_home - optional isolated native log root.
-    Returns: the atomically published workspace and per-project activity snapshot.
+    Parameters: registry_path - ACC project metadata; notes_config_path - optional notes Git configuration; token_path - ACC token snapshot; output_path - destination; runner - subprocess runner; history_home - optional isolated home for logs and local projects.
+    Returns: the activity snapshot with commit roots, rolling count, calendar and visible projects.
     """
     print(f"registry_path={registry_path} notes_config_path={notes_config_path} token_path={token_path} output_path={output_path} runner={runner} history_home={history_home}")
     try:
@@ -193,34 +205,32 @@ def publish_activity_snapshot(
         known = {row.get("id") for row in projects if isinstance(row, dict) and row.get("id")}
         removed = set(registry.get("removed_projects", [])) if isinstance(registry.get("removed_projects"), list) else set()
         projects.extend(row for row in legacy if isinstance(row, dict) and row.get("id") and row["id"] not in known and row["id"] not in removed)
+    excluded = {notes_repo}
     project_paths = []
     aliases = {}
     for row in projects:
-        if isinstance(row, dict) and not row.get("hidden") and isinstance(row.get("path"), str) and row["path"].strip():
+        if isinstance(row, dict) and isinstance(row.get("path"), str) and row["path"].strip():
             try:
                 raw_path = os.path.abspath(os.path.expanduser(row["path"]))
                 path = Path(raw_path).resolve(strict=False)
             except (OSError, RuntimeError, ValueError):
                 continue
+            if row.get("hidden"):
+                excluded.add(path)
+                continue
             aliases[raw_path] = str(path)
             if path not in project_paths:
                 project_paths.append(path)
-    paths = list(project_paths)
-    if notes_repo and notes_repo not in paths:
-        paths.append(notes_repo)
+    from linux_codex_token_counter import commit_activity
+
+    paths = local_commit_roots(Path(history_home or Path.home()), project_paths, excluded)
+    observed = int(time.time())
+    all_commits, by_path, rolling = commit_activity(paths, observed, 84 * 86400, runner)
     by_project = {}
-    all_commits = {}
-    all_stars = {}
-    all_minus_stars = {}
-    all_star_actors = {}
     slugs = {}
-    for repo in paths:
-        counts = commit_day_counts(repo, runner=runner)
-        for day, count in counts.items():
-            all_commits[day] = all_commits.get(day, 0) + count
-        if repo in project_paths:
-            slugs[str(repo)] = github_slug(repo, runner) if repo.is_dir() and (repo / ".git").exists() else ""
-            by_project[str(repo)] = {"commits": counts, "stars": {}, "minus_stars": {}, "star_actors": {}, "tokens": {}, "slug": slugs[str(repo)]}
+    for repo in project_paths:
+        slugs[str(repo)] = github_slug(repo, runner) if repo.is_dir() and (repo / ".git").exists() else ""
+        by_project[str(repo)] = {"commits": by_path[repo], "stars": {}, "minus_stars": {}, "star_actors": {}, "tokens": {}, "slug": slugs[str(repo)]}
     # ACC's own poller is the source of GitHub activity; the legacy notes log is
     # unioned in so removals that happened before the poller's first baseline
     # (which the GitHub API cannot report retroactively) stay visible.
@@ -277,7 +287,11 @@ def publish_activity_snapshot(
     }
     if clean_harness_tokens:
         daily["tokens_by_harness"] = clean_harness_tokens
-    result = {"updated_at": datetime.now(timezone.utc).isoformat(), "daily": daily, "projects": by_project, "aliases": aliases}
+    result = {
+        "updated_at": datetime.fromtimestamp(observed, timezone.utc).isoformat(),
+        "daily": daily, "projects": by_project, "aliases": aliases,
+        "commit_roots": [str(path) for path in paths], "commits_24h": rolling,
+    }
     write_activity_json(destination, result)
     print(result)
     return result

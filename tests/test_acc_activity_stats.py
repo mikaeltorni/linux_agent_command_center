@@ -1,13 +1,15 @@
 """Public checks for ACC's shared daily activity snapshot."""
 import json
 import subprocess
+from datetime import datetime
+from types import SimpleNamespace
 from pathlib import Path
 
 from acc_activity_stats import publish_activity_snapshot
 
 
 def test_publishes_workspace_and_project_activity_without_touching_notes(tmp_path, monkeypatch):
-    """Aggregate visible project and notes commits, stars and token totals.
+    """Aggregate visible project commits, stars and tokens without adding notes syncs.
 
     Parameters: tmp_path - isolated repositories, configuration and state; monkeypatch - isolated environment.
     Returns: None.
@@ -20,6 +22,8 @@ def test_publishes_workspace_and_project_activity_without_touching_notes(tmp_pat
     for path in (project, hidden, notes):
         (path / ".git").mkdir(parents=True)
     day = "2026-09-24"
+    stamp = int(datetime.fromisoformat(day + "T12:00:00").timestamp())
+    monkeypatch.setattr("acc_activity_stats.time", SimpleNamespace(time=lambda: stamp))
     document = {"github_activity": [
         {"kind": "starred", "repository": "owner/project", "username": "a", "occurred_at": "2026-09-24T12:00:00+00:00", "detected_at": "2026-09-24T12:00:00+00:00"},
         {"kind": "unstarred", "repository": "owner/project", "username": "b", "occurred_at": "2026-09-24T12:30:00+00:00", "detected_at": "2026-09-24T12:30:00+00:00"},
@@ -50,12 +54,12 @@ def test_publishes_workspace_and_project_activity_without_touching_notes(tmp_pat
             value = "https://github.com/owner/project.git\n" if cwd == str(project) else ""
         else:
             count = 2 if cwd == str(project) else 1 if cwd == str(notes) else 9
-            value = f"{day}\tperson@example.com\tperson@example.com\n" * count
+            value = "".join(f"{i}\t{stamp}\tperson@example.com\tperson@example.com\n" for i in range(count))
         result = subprocess.CompletedProcess(args, 0, stdout=value, stderr="")
         print(result)
         return result
-    result = publish_activity_snapshot(registry, config, tokens, output, runner=runner)
-    assert result["daily"]["commits"] == {day: 3}
+    result = publish_activity_snapshot(registry, config, tokens, output, runner=runner, history_home=tmp_path)
+    assert result["daily"]["commits"] == {day: 2}
     assert result["daily"]["stars"] == {day: 2}
     assert result["daily"]["minus_stars"] == {day: 1}
     assert result["daily"]["star_actors"] == {day: {"added": ["a", "c"], "removed": ["b"]}}
@@ -118,7 +122,7 @@ def test_acc_state_file_is_the_activity_source_and_same_user_cancels(tmp_path, m
         result = subprocess.CompletedProcess(args, 0, stdout=value, stderr="")
         print(result)
         return result
-    result = publish_activity_snapshot(registry, config, tokens, output, runner=runner)
+    result = publish_activity_snapshot(registry, config, tokens, output, runner=runner, history_home=tmp_path)
     # same-user star+unstar cancels; adder and remover differ, so both show;
     # the legacy notes entry unions in even though ACC's own file is non-empty.
     assert result["daily"]["stars"] == {day: 2}
@@ -165,7 +169,9 @@ def test_commit_counts_ignore_unrelated_authors_and_missing_identity(tmp_path):
     Returns: None.
     """
     print(f"tmp_path={tmp_path}")
+    import time
     from acc_activity_stats import commit_day_counts
+    stamp = int(time.time())
     (tmp_path / ".git").mkdir()
     def run(args, **kwargs):
         """Return configured identity and mixed-author commit rows.
@@ -174,11 +180,11 @@ def test_commit_counts_ignore_unrelated_authors_and_missing_identity(tmp_path):
         Returns: completed synthetic Git command.
         """
         print(f"args={args} kwargs={kwargs}")
-        value = "Me@Example.com\n" if args[1] == "config" else "2026-09-24\tme@example.com\tother@example.com\n2026-09-24\tother@example.com\tother@example.com\n"
+        value = "Me@Example.com\n" if args[1] == "config" else f"a\t{stamp}\tme@example.com\tother@example.com\nb\t{stamp}\tother@example.com\tother@example.com\n"
         result = subprocess.CompletedProcess(args, 0, stdout=value, stderr="")
         print(result)
         return result
-    assert commit_day_counts(tmp_path, runner=run) == {"2026-09-24": 1}
+    assert commit_day_counts(tmp_path, runner=run) == {datetime.fromtimestamp(stamp).date().isoformat(): 1}
     assert commit_day_counts(tmp_path / "missing", runner=run) == {}
     print(None)
 
@@ -217,7 +223,7 @@ def test_publishes_harness_runtime_tokens_and_repo_slug_for_hover_details(tmp_pa
         elif args[1:3] == ["remote", "get-url"]:
             value = "https://github.com/owner/project.git\n"
         else:
-            value = f"{day}\tperson@example.com\tperson@example.com\n"
+            value = f"abc\t{int(at)}\tperson@example.com\tperson@example.com\n"
         result = subprocess.CompletedProcess(args, 0, stdout=value, stderr="")
         print(result)
         return result
@@ -227,4 +233,48 @@ def test_publishes_harness_runtime_tokens_and_repo_slug_for_hover_details(tmp_pa
     assert result["daily"]["runtime_by_harness"][day]["codex"]["seconds"] == 10
     assert result["daily"]["runtime_by_harness"][day]["codex"]["estimated"] is False
     assert json.loads(output.read_text()) == result
+    print(None)
+
+
+def test_afk_and_discord_local_commits(tmp_path, monkeypatch):
+    """Match rolling local commits across both consumers without importing notes syncs.
+    Parameters: tmp_path - isolated home and repositories; monkeypatch - environment overrides.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path} monkeypatch={monkeypatch}")
+    import os
+    import sys
+    import time
+    from datetime import date
+    import linux_codex_token_counter as collector
+
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.delenv("PHRASE_AUTOMATION_NOTES_FILE", raising=False)
+    projects = tmp_path / "projects"
+    registered = tmp_path / "outside"
+    local, hidden, notes = (projects / name for name in ("local", "hidden", "notes"))
+    now = int(time.time())
+    for repo in [registered, local, hidden, notes]:
+        subprocess.run(["git", "init", "-q", "-b", "main", repo], check=True)
+        git = ["git", "-C", repo]
+        subprocess.run(git + ["config", "user.email", "me@example.org"], check=True)
+        for age in [90000, 60]:
+            if age == 60:
+                subprocess.run(git + ["checkout", "-qb", "topic"], check=True)
+            env = dict(os.environ, GIT_AUTHOR_NAME="Fixture", GIT_COMMITTER_NAME="Fixture",
+                       GIT_AUTHOR_EMAIL="me@example.org", GIT_COMMITTER_EMAIL="me@example.org",
+                       GIT_COMMITTER_DATE=f"@{now-age} +0000")
+            subprocess.run(git + ["commit", "--allow-empty", "-qm", repo.name], check=True, env=env)
+        subprocess.run(git + ["checkout", "-q", "main"], check=True)
+    registry = tmp_path / "projects.json"
+    registry.write_text(json.dumps({"projects": [{"path": str(registered)}, {"path": str(hidden), "hidden": True}]}))
+    config = tmp_path / "notes.conf"
+    config.write_text(f"mode=git\nrepo_dir={notes}\nrepo_slug=owner/notes\n")
+    output = tmp_path / "daily_activity.json"
+    result = publish_activity_snapshot(registry, config, tmp_path / "tokens", output, history_home=tmp_path)
+    assert set(result["projects"]) == {str(registered)}
+    assert result["daily"]["commits"] == {date.fromtimestamp(now-age).isoformat(): 2 for age in [90000, 60]}
+    assert result["commits_24h"] == 2
+    query = [sys.executable, collector.__file__, "--commit-activity", output, "--now", str(now)]
+    assert json.loads(subprocess.check_output(query)) == {"commits": 2}
     print(None)

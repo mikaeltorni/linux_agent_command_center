@@ -2063,7 +2063,7 @@ def test_afk_shows_shared_daily_activity_at_bottom(monkeypatch, tmp_path):
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
     (tmp_path / "agent_status_snapshot.json").write_text(json.dumps({"entries": [{"phase": "RUNNING", "title": "Sample session"}]}))
     day = date.today().isoformat()
-    (tmp_path / "daily_activity.json").write_text(json.dumps({"daily": {"commits": {day: 7}, "stars": {day: 2}, "tokens": {day: 12000}}}))
+    (tmp_path / "daily_activity.json").write_text(json.dumps({"commits_24h": 9, "daily": {"commits": {day: 7}, "stars": {day: 2}, "tokens": {day: 12000}}}))
     module.watch()
     calls = canvas.create_text.call_args_list
     heading = next(call for call in calls if call.kwargs.get("text") == "STARS GAINED  /  STARS LOST  /  COMMITS  /  TOKENS")
@@ -2073,6 +2073,7 @@ def test_afk_shows_shared_daily_activity_at_bottom(monkeypatch, tmp_path):
     assert "DAILY ACTIVITY" not in texts, texts
     assert "STARS GAINED  /  STARS LOST  /  COMMITS  /  TOKENS" in texts, texts
     assert "★2" in texts and "7  12K" in texts, texts
+    assert "9 COMMITS (24H)" in texts, texts
     assert any(text.startswith("W") and "12K" in text for text in texts), texts
     assert any(call.kwargs.get("tags") == "activity-token-meter" for call in canvas.create_rectangle.call_args_list)
     print(None)
