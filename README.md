@@ -6,8 +6,9 @@ This repository is part of [Mt_stack](https://github.com/mikaeltorni/mt_stack), 
 [![Commit activity](https://img.shields.io/github/commit-activity/m/mikaeltorni/linux_agent_command_center)](https://github.com/mikaeltorni/linux_agent_command_center/graphs/commit-activity)
 [![Issues](https://img.shields.io/github/issues/mikaeltorni/linux_agent_command_center)](https://github.com/mikaeltorni/linux_agent_command_center/issues)
 
-Codex token usage uses the [Linux Codex Token Counter Dependency](https://github.com/mikaeltorni/linux_codex_token_counter_dep)
-in the ACC tracker runtime. The installer reuses the installed collector.
+ACC reads Codex usage and local commits through the [Linux Codex Token Counter Dependency](https://github.com/mikaeltorni/linux_codex_token_counter_dep)
+in the tracker runtime. The installer reuses collectors that provide both queries
+and upgrades older token-only installations.
 On a clean install it installs only the collector's `token_counter` component
 through the dependency's installer. A sibling checkout, a checkout in
 `~/projects`, or `CODEX_TOKEN_COUNTER_DIR` works offline. An authorized
@@ -3524,8 +3525,19 @@ totals of one billion or more use two decimal places (for example, `1.50B`);
 million totals below 100 million use one decimal (for example, `99.9M`),
 while totals from 100 million to below one billion use whole millions (for
 example, `999M`).
-Daily cells show stars, commits, tokens, and active agent time. ACC refreshes
-the shared snapshot in the background while the tracker monitor runs.
+Daily cells show stars, commits, tokens, and active agent time by local date.
+The **COMMITS (24H)** heading shows the rolling total for comparison with
+Discord. It can include work from the previous date. The tracker refreshes
+`daily_activity.json` in the background every five minutes.
+
+Both displays use the shared collector and the same `commit_roots` list.
+It includes visible ACC projects and local Git checkouts directly under
+`~/projects`, excluding hidden projects and the separate notes sync checkout
+unless explicitly registered. Discovery for commit counts does not register
+projects or enable GitHub polling. The collector reads all local branches
+and HEAD, including unpushed work, and counts each hash once by committer
+time when the author or committer matches the configured Git email. It
+does not fetch or count remote-only history.
 
 ACC itself is the source of GitHub star activity: the tracker monitor polls
 every registered project's origin stargazers through `gh` and records each
