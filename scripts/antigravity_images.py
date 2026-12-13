@@ -14,6 +14,8 @@ import tty
 from pathlib import Path
 
 INITIAL_IMAGES_OPTION = "--acc-initial-images="
+# Antigravity colors the footer and attachment count on capable terminals.
+TERMINAL_STYLE = re.compile(rb"\x1b\[[0-9;:]*m")
 COMPOSER_HINT = re.compile(rb"(?:^|[\r\n])\? for shortcuts\b")
 MEDIA_COUNT = re.compile(rb"\b(\d+) media attached\b")
 PASTE_START = b"\x1b[200~"
@@ -69,8 +71,9 @@ def _relay(master: int, terminal: int, files: list[bytes], prompt: bytes) -> Non
                     to_terminal.flush()
                     if pending:
                         screen = (screen + data)[-65536:]
-                        count = MEDIA_COUNT.findall(screen)
-                        composer_ready = sent == 0 and COMPOSER_HINT.search(screen)
+                        visible = TERMINAL_STYLE.sub(b"", screen)
+                        count = MEDIA_COUNT.findall(visible)
+                        composer_ready = sent == 0 and COMPOSER_HINT.search(visible)
                         image_attached = sent > 0 and count and int(count[-1]) == sent
                         if composer_ready or image_attached:
                             if sent < len(files):
