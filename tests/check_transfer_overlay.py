@@ -6,10 +6,8 @@ from pathlib import Path
 import cairo
 import gi
 
-gi.require_version("Gdk", "3.0")
-gi.require_version("Gtk", "3.0")
 gi.require_foreign("cairo")
-from gi.repository import Gdk, GLib, Gtk
+from gi.repository import GLib
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 from tracker_sessions import pick_focused_transfer_destination
@@ -22,6 +20,8 @@ def inspect_overlay(errors, image_path, cancel):
     Returns: False to remove the GLib callback.
     """
     print(f"errors={errors} image_path={image_path} cancel={cancel}")
+    # Let the picker choose the GTK and GDK versions before inspecting the dialog.
+    from gi.repository import Gdk, Gtk
     dialog, = [w for w in Gtk.Window.list_toplevels() if isinstance(w, Gtk.Dialog)]
     try:
         width, height = dialog.get_size()
@@ -72,7 +72,6 @@ def inspect_overlay(errors, image_path, cancel):
 
 
 if __name__ == "__main__":
-    assert Gtk.init_check()[0], "Start a dedicated GTK test display first."
     errors = []
     rows = [
         ("CX1 — primary — logged in", "ca", 1, [("5h", 95), ("weekly", 57)]),
