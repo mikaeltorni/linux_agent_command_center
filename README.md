@@ -430,7 +430,8 @@ acc pp status --aa --skill v2:workflow --check
 acc status
 ```
 
-`aa` and `ag` accept an optional initial prompt. Like the other harnesses,
+`aa` and `ag` default to Gemini 4 Neon (Medium) with or without an initial
+prompt. Use `--model MODEL` to override it. Like the other harnesses,
 prompt launches run with the default `/goal` prefix so they start as goals
 (`-ng` suppresses it for one run, `-g` forces it on). `aa neonh` and `ag -h`
 select Gemini 4 Neon High. Use `--help` for launcher help.
