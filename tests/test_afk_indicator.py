@@ -5203,6 +5203,19 @@ def test_reanchor_day_popup_hides_when_cell_disappears():
     print(None)
 
 
+def _status_launcher():
+    """Extract the exact launcher body written by the installer.
+
+    Parameters: none.
+    Returns: the hotkey Bash script.
+    """
+    print("parameters=none")
+    installer = (SCRIPT.parents[1] / "lib/afk_indicator.sh").read_text()
+    launcher = installer.split('tee "$bin_dir/acc-afk-status"')[1].split("\n", 1)[1].split("\nEOF")[0]
+    print(launcher)
+    return launcher
+
+
 def test_status_hotkey_reuses_preloaded_watcher(monkeypatch, tmp_path):
     """Toggle the prepared frame through the installed launcher and dismiss on focus loss.
 
@@ -5235,8 +5248,7 @@ def test_status_hotkey_reuses_preloaded_watcher(monkeypatch, tmp_path):
     monkeypatch.setenv("XDG_RUNTIME_DIR", str(tmp_path))
     state = tmp_path / "agent_status_snapshot.json"
     state.write_text('{"entries":[{"tmux_name":"acc-one","phase":"RUNNING"}]}')
-    installer = (SCRIPT.parents[1] / "lib/afk_indicator.sh").read_text()
-    launcher = installer.split('tee "$bin_dir/acc-afk-status"')[1].split("\n", 1)[1].split("\nEOF")[0]
+    launcher = _status_launcher()
 
     def exercise():
         """Send hotkey requests between timer ticks and check mapping without redraws.
@@ -5273,7 +5285,7 @@ def test_status_hotkey_reuses_preloaded_watcher(monkeypatch, tmp_path):
         assert window.events[-1] == "hide" and not window.destroyed
         subprocess.run(["bash", "-c", launcher], check=True, timeout=3)
         callback(source, mask)
-        assert window.events[-1] == "focus_force"
+        assert window.events[-2:] == ["focus_force", ("overrideredirect", True)]
         canvas._afk_card_regions = [(0, 0, 20, 20, {"note_id": "note-42"})]
         with patch.object(module.subprocess, "Popen") as spawn:
             canvas.handlers["<Button-1>"](SimpleNamespace(x=10, y=10))
@@ -5284,4 +5296,70 @@ def test_status_hotkey_reuses_preloaded_watcher(monkeypatch, tmp_path):
     window.mainloop = exercise
     monkeypatch.setattr(sys, "argv", [str(SCRIPT), "--watch"])
     module.main()
+    print(None)
+
+
+def test_hotkey_takes_and_releases_real_x11_focus(monkeypatch, tmp_path):
+    """Verify click-away dismissal on an isolated X server with another focused window.
+
+    Parameters: monkeypatch - desktop and tracker isolation, tmp_path - private runtime.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch} tmp_path={tmp_path}")
+    import shutil
+    import time
+    import tkinter as tk
+
+    if not shutil.which("Xvfb") or not shutil.which("xdotool"):
+        pytest.skip("Xvfb and xdotool are required for isolated focus changes")
+    module = _load_afk_module("afk_real_focus")
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("XDG_RUNTIME_DIR", str(tmp_path))
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
+    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    monkeypatch.setattr(module, "idle_milliseconds", lambda: 0)
+    monkeypatch.setattr(module, "start_desktop_media_monitor", lambda: None)
+    monkeypatch.setattr(module, "spotify_playback_title", lambda **kw: None)
+    launcher = _status_launcher()
+    with subprocess.Popen(["Xvfb", "-displayfd", "1", "-nolisten", "tcp"], stdout=subprocess.PIPE) as server:
+        try:
+            display = server.stdout.readline().decode().strip()
+            assert display.isdigit()
+            monkeypatch.setenv("DISPLAY", ":" + display)
+            root = tk.Tk()
+            root.withdraw()
+            other = tk.Tk()
+            other.update()
+            focus = ["xdotool", "windowfocus", str(other.winfo_id())]
+            subprocess.run(focus, check=True)
+            root.update()
+            monkeypatch.setattr(module.tk, "Tk", lambda: root)
+
+            def exercise():
+                """Open the resident dashboard then move X focus away.
+
+                Parameters: none.
+                Returns: None.
+                """
+                print("parameters=none")
+                subprocess.run(["bash", "-c", launcher], check=True, timeout=3)
+                root.update()
+                assert root.winfo_viewable()
+                subprocess.run(focus, check=True)
+                deadline = time.monotonic() + 0.5
+                while root.winfo_viewable() and time.monotonic() < deadline:
+                    root.update()
+                    time.sleep(0.005)
+                assert not root.winfo_viewable()
+                assert root.winfo_exists()
+                print(None)
+
+            root.mainloop = exercise
+            try:
+                module.watch()
+            finally:
+                other.destroy()
+                root.destroy()
+        finally:
+            server.terminate()
     print(None)
