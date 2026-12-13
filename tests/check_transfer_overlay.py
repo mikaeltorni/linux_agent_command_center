@@ -22,16 +22,16 @@ def inspect_overlay(errors, image_path, cancel):
     Returns: False to remove the GLib callback.
     """
     print(f"errors={errors} image_path={image_path} cancel={cancel}")
-    dialog, = Gtk.Window.list_toplevels()
+    dialog, = [w for w in Gtk.Window.list_toplevels() if isinstance(w, Gtk.Dialog)]
     try:
         width, height = dialog.get_size()
         surface = cairo.ImageSurface(cairo.FORMAT_ARGB32, width, height)
         dialog.draw(cairo.Context(surface))
         surface.write_to_png(str(image_path))
         pixels = memoryview(surface.get_data()).cast("I")
-        # Cairo stores premultiplied components for the translucent palette.
+        # The panel should mask text behind it even on a composited display.
         blue_pixels = sum(
-            (pixel & 255) > 145
+            pixel >> 24 == 255 and (pixel & 255) > 145
             and 50 < ((pixel >> 16) & 255) < 85
             and 70 < ((pixel >> 8) & 255) < 110
             for pixel in pixels
@@ -39,9 +39,28 @@ def inspect_overlay(errors, image_path, cancel):
         assert (dialog.get_decorated(), blue_pixels > width * height / 2) == (False, True), blue_pixels
         view = dialog.get_focus()
         assert isinstance(view, Gtk.TreeView)
+        fields = dialog.get_content_area().get_children()[2]
+        model, effort = fields.get_child_at(0, 1), fields.get_child_at(1, 1)
+        assert model.get_active_id() == "astra"
+        assert effort.get_active_id() == "medium"
+        for key in (Gdk.KEY_m, Gdk.KEY_e):
+            event = Gdk.Event.new(Gdk.EventType.KEY_PRESS)
+            event.window = dialog.get_window()
+            event.keyval = key
+            event.state = Gdk.ModifierType.MOD1_MASK
+            assert dialog.emit("key-press-event", event)
+        assert (model.get_active_id(), effort.get_active_id()) == ("sol", "high")
+        view.set_cursor(1)
+        assert (model.get_active_id(), effort.get_active_id()) == ("sol", "high")
         if cancel:
+            model.set_active_id("astra")
+            assert effort.get_active_id() == "medium"
+            view.set_cursor(2)
+            assert model.get_active_id() == "orchestrator"
+            assert not effort.get_sensitive() and not effort.get_active_id()
             assert Gtk.bindings_activate(dialog, Gdk.KEY_Escape, 0)
         else:
+            dialog.get_content_area().get_children()[3].set_text("Continue here")
             path = Gtk.TreePath.new_from_indices([1])
             view.set_cursor(path)
             view.row_activated(path, view.get_column(0))
@@ -55,10 +74,24 @@ def inspect_overlay(errors, image_path, cancel):
 if __name__ == "__main__":
     assert Gtk.init_check()[0], "Start a dedicated GTK test display first."
     errors = []
-    rows = [("CX1", "ca", 1, [("5h", 0)]), ("CX2", "ca", 2, [("5h", 100)])]
-    for cancel, expected in ((False, ("ca", 2, "")), (True, None)):
+    rows = [
+        ("CX1 — primary — logged in", "ca", 1, [("5h", 95), ("weekly", 57)]),
+        ("CX2 — main — logged in", "ca", 2, [("5h", 0), ("weekly", 100)]),
+        ("Google Antigravity", "aa", None, [("5h", 99), ("weekly", 52)]),
+    ]
+    options = {
+        "ca": [("GPT-6.3 Astra — default", "astra", True), ("GPT-6.1 Sol", "sol", False)],
+        "aa": [("Orchestrator", "orchestrator", True)],
+    }
+    for cancel, expected in ((False, ("ca", 2, "Continue here", "sol", "high")), (True, None)):
         GLib.timeout_add(200, inspect_overlay, errors, Path(sys.argv[1]), cancel)
-        result = pick_focused_transfer_destination("Transfer example", rows)
+        result = pick_focused_transfer_destination(
+            "Transfer Super T window sort modifier", rows, options,
+            lambda harness, model: {
+                "astra": [("Low", "low", False), ("Medium", "medium", True)],
+                "sol": [("Medium", "medium", True), ("High", "high", False)],
+            }.get(model, []),
+        )
         if errors:
             raise errors[0]
         assert result == expected, (result, expected)

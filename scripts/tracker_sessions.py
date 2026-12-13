@@ -4502,14 +4502,23 @@ _FOCUSED_TRANSFER_OVERLAY_CSS = b"""
     box-shadow: none;
 }
 #acc-transfer-overlay .transfer-panel {
-    background-color: rgba(74, 95, 173, 0.92);
+    background-color: #455ba2;
     color: #f5f5f5;
     border: 1px solid rgba(255, 255, 255, 0.18);
     border-radius: 8px;
-    padding: 8px 12px;
-    font: 13pt monospace;
+    padding: 14px 16px;
+    font: 12pt monospace;
+}
+#acc-transfer-overlay .transfer-field {
+    color: #e2e8ff;
+    font: bold 10pt sans-serif;
+}
+#acc-transfer-overlay button.default {
+    background: #d7ecff;
+    color: #18275d;
 }
 #acc-transfer-overlay .transfer-title {
+    font-size: 14pt;
     font-weight: bold;
 }
 #acc-transfer-overlay treeview.view {
@@ -4546,13 +4555,17 @@ _FOCUSED_TRANSFER_OVERLAY_CSS = b"""
 
 def pick_focused_transfer_destination(
     title: str, destinations: Sequence[tuple[str, str, int | None, list[tuple[str, int]]]],
-) -> tuple[str, int | None, str] | None:
+    models_by_harness: Mapping[str, Sequence[tuple[str, str, bool]]],
+    efforts_for_selection: Callable[[str, str | None], Sequence[tuple[str, str, bool]]],
+) -> tuple[str, int | None, str, str | None, str | None] | None:
     """Choose one transfer destination in a centered blue desktop overlay.
 
     Parameters: title - menu title; destinations - label, harness, optional CX account and quota windows per row.
-    Returns: selected harness, optional CX account and instructions, or None when closed.
+        models_by_harness - receiver catalogs; efforts_for_selection - supported tiers for a model.
+    Returns: harness, optional CX account, instructions, model and effort, or None when closed.
     """
-    print(f"title={title} destinations={destinations}", file=sys.stderr)
+    print(f"title={title} destinations={destinations} "
+          f"models_by_harness={models_by_harness} efforts_for_selection={efforts_for_selection}", file=sys.stderr)
     if not destinations:
         notify_message("No transfer destinations available.")
         print(None, file=sys.stderr)
@@ -4562,7 +4575,7 @@ def pick_focused_transfer_destination(
         import gi
 
         gi.require_version("Gtk", "3.0")
-        from gi.repository import Gtk
+        from gi.repository import Gdk, Gtk, Pango
     except (ImportError, ValueError):
         notify_message("The transfer menu requires GTK 3.", error=True)
         print(None, file=sys.stderr)
@@ -4579,7 +4592,7 @@ def pick_focused_transfer_destination(
     dialog.set_keep_above(True)
     dialog.set_skip_taskbar_hint(True)
     dialog.set_skip_pager_hint(True)
-    dialog.set_default_size(520, -1)
+    dialog.set_default_size(600, -1)
     screen = dialog.get_screen()
     visual = screen.get_rgba_visual()
     if visual is not None:
@@ -4593,9 +4606,93 @@ def pick_focused_transfer_destination(
         rows.append([label, focused_transfer_quota_markup(limits)])
     view = Gtk.TreeView(model=rows)
     view.set_headers_visible(False)
-    view.append_column(Gtk.TreeViewColumn("Destination", Gtk.CellRendererText(), text=0))
+    name = Gtk.CellRendererText(ellipsize=Pango.EllipsizeMode.END, ypad=6)
+    column = Gtk.TreeViewColumn("Destination", name, text=0)
+    column.set_expand(True)
+    view.append_column(column)
+    view.set_enable_search(False)
     view.append_column(Gtk.TreeViewColumn("Remaining", Gtk.CellRendererText(), markup=1))
     view.connect("row-activated", lambda *_args: dialog.response(Gtk.ResponseType.OK))
+    fields = Gtk.Grid(column_spacing=12, row_spacing=5)
+    models = Gtk.ComboBoxText(hexpand=True)
+    efforts = Gtk.ComboBoxText()
+    for pos, (combo, caption) in enumerate(((models, "Model   Alt+M"), (efforts, "Reasoning effort   Alt+E"))):
+        label = Gtk.Label(label=caption, xalign=0)
+        label.get_style_context().add_class("transfer-field")
+        label.set_mnemonic_widget(combo)
+        fields.attach(label, pos, 0, 1, 1)
+        fields.attach(combo, pos, 1, 1, 1)
+    models.get_cells()[0].set_property("ellipsize", Pango.EllipsizeMode.END)
+    models.get_cells()[0].set_property("max-width-chars", 35)
+    harness = None
+
+    def populate(combo, options, fallback, preferred=None):
+        """Install valid catalog choices and select a compatible default.
+        Parameters: combo - selector; options - labeled IDs and defaults; fallback - empty label; preferred - prior ID.
+        Returns: None.
+        """
+        print(f"combo={combo} options={options} fallback={fallback} preferred={preferred}", file=sys.stderr)
+        combo.remove_all()
+        selected = 0
+        for index, (label, value, default) in enumerate(options):
+            if combo is models and not label.startswith("Configured — "):
+                label = label.partition(" — ")[0]
+            combo.append(value, label)
+            if default:
+                selected = index
+        if not options:
+            combo.append_text(fallback)
+        combo.set_sensitive(len(options) > 1)
+        if not preferred or not combo.set_active_id(preferred):
+            combo.set_active(selected)
+        print(None, file=sys.stderr)
+
+    def update_efforts(combo):
+        """Reconcile reasoning with the current model.
+        Parameters: combo - model selector.
+        Returns: None.
+        """
+        print(f"combo={combo}", file=sys.stderr)
+        if combo.get_active() >= 0:
+            tiers = efforts_for_selection(harness, combo.get_active_id() or None)
+            if tiers and not any(default for _, _, default in tiers):
+                tiers = [("Default", "", True), *tiers]
+            populate(efforts, tiers, "Not applicable", efforts.get_active_id())
+        print(None, file=sys.stderr)
+
+    def update_receiver(selection):
+        """Refresh selectors only when the receiving harness changes.
+        Parameters: selection - destination tree selection.
+        Returns: None.
+        """
+        print(f"selection={selection}", file=sys.stderr)
+        nonlocal harness
+        store, row = selection.get_selected()
+        if row is not None:
+            receiver = destinations[store.get_path(row).get_indices()[0]][1]
+            if receiver != harness:
+                harness = receiver
+                efforts.remove_all()
+                populate(models, models_by_harness.get(harness, ()), "Provider default")
+        print(None, file=sys.stderr)
+
+    def cycle_selector(window, event):
+        """Cycle one selector on a menu-local Alt shortcut.
+        Parameters: window - transfer dialog; event - GTK key press.
+        Returns: whether the shortcut consumed the event.
+        """
+        print(f"window={window} event={event}", file=sys.stderr)
+        combo = {Gdk.KEY_m: models, Gdk.KEY_e: efforts}.get(event.keyval)
+        modifiers = event.state & Gtk.accelerator_get_default_mod_mask()
+        handled = combo is not None and modifiers == Gdk.ModifierType.MOD1_MASK
+        if handled and combo.get_sensitive():
+            combo.set_active((combo.get_active() + 1) % len(combo.get_model()))
+        print(handled, file=sys.stderr)
+        return handled
+
+    models.connect("changed", update_efforts)
+    view.get_selection().connect("changed", update_receiver)
+    dialog.connect("key-press-event", cycle_selector)
     view.set_cursor(0)
     scroll = Gtk.ScrolledWindow()
     scroll.set_propagate_natural_height(True)
@@ -4606,14 +4703,12 @@ def pick_focused_transfer_destination(
     content = dialog.get_content_area()
     content.get_style_context().add_class("transfer-panel")
     content.set_spacing(8)
-    heading = Gtk.Label(label=title, xalign=0, wrap=True)
+    heading = Gtk.Label(label=title, xalign=0, ellipsize=Pango.EllipsizeMode.END)
+    heading.set_tooltip_text(title)
     heading.get_style_context().add_class("transfer-title")
-    content.pack_start(heading, False, False, 0)
-    content.pack_start(scroll, True, True, 0)
-    content.pack_start(instructions, False, False, 0)
-    content.reorder_child(heading, 0)
-    content.reorder_child(scroll, 1)
-    content.reorder_child(instructions, 2)
+    for index, widget in enumerate((heading, scroll, fields, instructions)):
+        content.pack_start(widget, widget is scroll, True, 0)
+        content.reorder_child(widget, index)
 
     destination = None
     style = Gtk.CssProvider()
@@ -4627,7 +4722,8 @@ def pick_focused_transfer_destination(
             if row is not None:
                 index = model.get_path(row).get_indices()[0]
                 _label, harness, account, _limits = destinations[index]
-                destination = harness, account, instructions.get_text()
+                destination = (harness, account, instructions.get_text(),
+                               models.get_active_id() or None, efforts.get_active_id() or None)
     finally:
         dialog.destroy()
         Gtk.StyleContext.remove_provider_for_screen(screen, style)
