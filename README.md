@@ -3677,8 +3677,17 @@ Apply the dashboard override with
 `systemctl --user restart acc-afk-indicator.service`.
 
 The same component installs a custom hotkey for on-demand agent status.
-The `acc-afk-status` command runs `acc-afk-indicator --show`, which opens
-the dashboard without waiting for desktop idle. The first frame uses the
+Press **Super+F** (or your configured shortcut) to open the dashboard.
+Press it again to hide it. The shortcut runs `acc-afk-status`.
+While the display is awake, `acc-afk-indicator.service` keeps a dashboard
+ready and refreshes its data about once a second, even when hidden.
+Opening or closing it reuses the same window.
+
+If the watcher is unavailable, `acc-afk-status` falls back to
+`acc-afk-indicator --show`. This opens a standalone window that loads
+on demand and stays open until you click away or select an agent.
+
+The first frame uses the
 display's dimensions for readable text, with the window centered on the
 primary monitor when available. Click outside the window to dismiss it or
 click an agent card to focus that agent's terminal. Hovering a day cell in
@@ -3698,7 +3707,8 @@ tracker settings and reused by later installs:
 ```bash
 ACC_AFK_STATUS_HOTKEY='<Super>t' bash install.sh --select afk_indicator
 bash install.sh --select afk_indicator   # scans and binds the closest free letter
-acc-afk-status                           # open the status window manually now
+acc-afk-status                           # toggle the prepared dashboard
+acc-afk-indicator --show                 # open a standalone window
 ```
 
 The `at` executable is an ACC shortcut and can shadow the system job-scheduling
