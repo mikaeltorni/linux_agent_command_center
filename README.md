@@ -2077,6 +2077,7 @@ The remaining desktop assignments are:
 | Super+L, O, P, Space, Tab / Shift+Super+S | Lock, rotation lock, displays, input language, overview/application switching / screenshot |
 | Super+less / Super+keypad 1, 3, 5, 7, 9 | Open and sort Kitty / quarter tiling and maximize |
 | Super+key above Tab (Super+§ on Nordic layouts) | Next finished, unviewed task |
+| Super+key left of Backspace (`<Super>dead_acute` on Nordic layouts) | Restore rate-limited agent terminals (`acc-rate-limit-windows show`); uses `<Super>` so `Shift+<AE12>` (`dead_grave`) backticks and triple backticks stay ungrabbed when NumLock or CapsLock is active |
 
 The cycle uses actual workspace placement from the published window index,
 which can differ from a taskbar project's configured workspace. It selects
