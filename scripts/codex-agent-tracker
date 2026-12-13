@@ -1988,7 +1988,12 @@ def _transfer_effort_options(
     harness: str,
     model: str | None,
 ) -> list[tuple[str, str, bool]]:
-    """Return valid reasoning rows for one transfer provider/model pair."""
+    """Return valid reasoning rows for one transfer provider/model pair.
+
+    Parameters: harness - receiver command; model - selected model ID or provider default.
+    Returns: supported labels, effort IDs and default markers.
+    """
+    print(f"harness={harness} model={model}", file=sys.stderr)
     runtime_kind = HARNESS_TO_KIND.get(harness, "")
     catalog_kind = MODEL_FLAG_COMMAND_KINDS.get(harness, runtime_kind)
     catalog_efforts = supported_efforts(catalog_kind, model or "")
@@ -2000,10 +2005,12 @@ def _transfer_effort_options(
     else:
         efforts = catalog_efforts
     selected = _TRANSFER_DEFAULT_EFFORTS.get(harness, "")
-    return [
+    rows = [
         (effort.title(), effort, effort == selected)
         for effort in efforts
     ]
+    print(rows, file=sys.stderr)
+    return rows
 
 
 def _launch_transfer_selection(
@@ -2014,8 +2021,15 @@ def _launch_transfer_selection(
     model: str | None,
     effort: str | None,
 ) -> int:
-    """Route receiver/account/model/effort selection through transfer."""
-    return cmd_transfer(
+    """Route receiver/account/model/effort selection through transfer.
+
+    Parameters: session_id - source ID; harness - receiver; prompt - instructions;
+        codex_instance - optional account; model - model ID; effort - reasoning tier.
+    Returns: transfer status.
+    """
+    print(f"session_id={session_id} harness={harness} prompt={prompt} "
+          f"codex_instance={codex_instance} model={model} effort={effort}", file=sys.stderr)
+    status = cmd_transfer(
         argparse.Namespace(
             worktree="",
             prompt=prompt,
@@ -2032,6 +2046,8 @@ def _launch_transfer_selection(
             dry_run=False,
         )
     )
+    print(status, file=sys.stderr)
+    return status
 
 
 def _transfer_session_with_menu(session_id: str) -> int:
