@@ -310,6 +310,10 @@ ANTIGRAVITY_MODELS = (
 
 MODEL_CATALOGS: dict[str, tuple[ModelSpec, ...]] = {
     "antigravity": ANTIGRAVITY_MODELS,
+    "vibe": tuple(
+        ModelSpec(flag.lstrip("-"), alias, label, efforts=levels)
+        for flag, label, alias, _provider, levels, _vision in VIBE_MODELS
+    ),
     "qwen": (ModelSpec("local", "", "Configured Local model", aliases=("qwen",), model_env="QWEN_CODEX_LMSTUDIO_MODEL"),),
     "cline": (ModelSpec("cline", "", "Configured Cline model", model_env="CLINE_MODEL"),),
     "opencode": (ModelSpec("opencode", "", "Configured OpenCode model", model_env="OPENCODE_MODEL"),),

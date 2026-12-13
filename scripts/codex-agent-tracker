@@ -1942,12 +1942,14 @@ def _transfer_model_options() -> dict[str, list[tuple[str, str, bool]]]:
     print("parameters=none", file=sys.stderr)
     options: dict[str, list[tuple[str, str, bool]]] = {}
     for _label, harness in _transfer_agent_options():
-        catalog_kind = MODEL_FLAG_COMMAND_KINDS.get(harness, "")
+        runtime_kind = HARNESS_TO_KIND[harness]
+        catalog_kind = MODEL_FLAG_COMMAND_KINDS.get(harness, runtime_kind)
         specs = model_specs(catalog_kind)
         if not specs:
             continue
-        runtime_kind = HARNESS_TO_KIND[harness]
         configured = default_model_for_kind(runtime_kind)
+        if runtime_kind == "antigravity" and not configured:
+            configured, _ = antigravity_selection(None, None)
         selected_model = (
             resolve_model_flag(catalog_kind, configured) or configured
         )
@@ -1974,6 +1976,7 @@ def _transfer_model_options() -> dict[str, list[tuple[str, str, bool]]]:
 
 
 _TRANSFER_DEFAULT_EFFORTS = {
+    "aa": "medium",
     "ca": DEFAULT_EFFORTS.get("codex", "medium"),
     "qa": "low",
     "oa": "high",
@@ -1988,7 +1991,12 @@ def _transfer_effort_options(
     harness: str,
     model: str | None,
 ) -> list[tuple[str, str, bool]]:
-    """Return valid reasoning rows for one transfer provider/model pair."""
+    """Return valid reasoning rows for one transfer provider/model pair.
+
+    Parameters: harness - receiver command; model - selected model ID or provider default.
+    Returns: supported labels, effort IDs and default markers.
+    """
+    print(f"harness={harness} model={model}", file=sys.stderr)
     runtime_kind = HARNESS_TO_KIND.get(harness, "")
     catalog_kind = MODEL_FLAG_COMMAND_KINDS.get(harness, runtime_kind)
     catalog_efforts = supported_efforts(catalog_kind, model or "")
@@ -2000,10 +2008,12 @@ def _transfer_effort_options(
     else:
         efforts = catalog_efforts
     selected = _TRANSFER_DEFAULT_EFFORTS.get(harness, "")
-    return [
+    rows = [
         (effort.title(), effort, effort == selected)
         for effort in efforts
     ]
+    print(rows, file=sys.stderr)
+    return rows
 
 
 def _launch_transfer_selection(
@@ -2014,8 +2024,17 @@ def _launch_transfer_selection(
     model: str | None,
     effort: str | None,
 ) -> int:
-    """Route receiver/account/model/effort selection through transfer."""
-    return cmd_transfer(
+    """Route receiver/account/model/effort selection through transfer.
+
+    Parameters: session_id - source ID; harness - receiver; prompt - instructions;
+        codex_instance - optional account; model - model ID; effort - reasoning tier.
+    Returns: transfer status.
+    """
+    print(f"session_id={session_id} harness={harness} prompt={prompt} "
+          f"codex_instance={codex_instance} model={model} effort={effort}", file=sys.stderr)
+    if HARNESS_TO_KIND.get(harness) == "antigravity":
+        model, effort = antigravity_selection(model, effort)
+    status = cmd_transfer(
         argparse.Namespace(
             worktree="",
             prompt=prompt,
@@ -2032,6 +2051,8 @@ def _launch_transfer_selection(
             dry_run=False,
         )
     )
+    print(status, file=sys.stderr)
+    return status
 
 
 def _transfer_session_with_menu(session_id: str) -> int:
@@ -2102,15 +2123,17 @@ def _show_focused_transfer(source: dict) -> int:
         summary = str(source.get("summary") or session_id or "session").strip()
         append_log(f"focused transfer menu source={session_id}")
         destinations = _focused_transfer_destinations(str(source.get("kind") or ""))
-        choice = pick_focused_transfer_destination(f"Transfer {summary}", destinations)
+        choice = pick_focused_transfer_destination(
+            f"Transfer {summary}", destinations, _transfer_model_options(), _transfer_effort_options,
+        )
         if choice is None:
             print(0, file=sys.stderr)
             return 0
-        harness, instance, prompt = choice
+        harness, instance, prompt, model, effort = choice
         # A caller's Kitty window is the source, not a disposable menu terminal.
         original_window = os.environ.pop("KITTY_WINDOW_ID", None)
         try:
-            status = _launch_transfer_selection(session_id, harness, prompt, instance, None, None)
+            status = _launch_transfer_selection(session_id, harness, prompt, instance, model, effort)
         finally:
             if original_window is not None:
                 os.environ["KITTY_WINDOW_ID"] = original_window

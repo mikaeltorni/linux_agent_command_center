@@ -853,10 +853,12 @@ def test_transfer_model_options_use_shared_provider_catalogs(monkeypatch):
     options = tracker._transfer_model_options()
 
     assert (
-        "GPT-6.2 Astra — flagship; ultra reasoning",
+        "GPT-6.2 Astra — previous flagship; ultra reasoning",
         "gpt-6.2-astra",
         True,
     ) in options["ca"]
+    assert ("Gemini 4 Neon", "gemini-4-neon-medium", True) in options["aa"]
+    assert ("GLM-5.3", "glm-5-3", False) in options["va"]
     assert options["oa"][0] == (
         "Configured — stealth/ox-alpha",
         "stealth/ox-alpha",
@@ -891,6 +893,8 @@ def test_transfer_effort_options_follow_provider_and_model_limits():
 
     gpt6 = tracker._transfer_effort_options("ca", "gpt-6-astra")
 
+    assert [row[1] for row in tracker._transfer_effort_options("va", "glm-5-3")] == ["low", "high", "max"]
+    assert tracker._transfer_effort_options("va", "") == []
     assert gpt6[0] == ("Low", "low", False)
     assert [value for _label, value, selected in gpt6 if selected] == ["medium"]
     assert [value for _label, value, _selected in gpt6][-2:] == ["max", "ultra"]
@@ -976,13 +980,15 @@ def test_transfer_window_uses_desktop_picker_before_launch(
     ])
     events = []
 
-    def pick(title, destinations):
+    selection = ("gpt-6.1-sol", "max") if target == "ca" else (None, None)
+
+    def pick(title, destinations, models, efforts):
         """Check the offered cross-harness rows and simulate a selection.
 
-        Parameters: title - menu title; destinations - displayed choices.
-        Returns: the selected harness, account and instructions, or None.
+        Parameters: title - menu title; destinations - displayed choices; models - catalog; efforts - tier lookup.
+        Returns: the selected harness, account, instructions, model and effort, or None.
         """
-        print(f"title={title} destinations={destinations}")
+        print(f"title={title} destinations={destinations} models={models} efforts={efforts}")
         assert title == "Transfer Provider migration"
         expected = {
             "codex": [("va", None)], "vibe": [("ca", 1), ("ca", 2)],
@@ -993,7 +999,12 @@ def test_transfer_window_uses_desktop_picker_before_launch(
         elif target:
             assert [row[3] for row in destinations] == [[("5h", 0), ("weekly", 100)], [("5h", 100)]]
         events.append("menu")
-        result = (target, account, "Continue here") if confirm and target else None
+        if target == "ca":
+            assert "gpt-6.1-sol" in [row[1] for row in models[target]]
+            assert [row[1] for row in efforts(target, "gpt-6.1-sol")] == [
+                "low", "medium", "high", "xhigh", "max",
+            ]
+        result = (target, account, "Continue here", *selection) if confirm and target else None
         print(result)
         return result
 
@@ -1026,7 +1037,7 @@ def test_transfer_window_uses_desktop_picker_before_launch(
 
     assert result == 0
     assert events == (
-        ["menu", ("source-id", target, "Continue here", account, None, None)]
+        ["menu", ("source-id", target, "Continue here", account, *selection)]
         if confirm and target else ["menu"]
     )
     print(None)
@@ -1074,13 +1085,13 @@ def test_transfer_window_ignores_duplicate_until_closed(monkeypatch, tmp_path):
     args = tracker.parse_args(["transfer-window", "--title", "Source window"])
     launches = []
 
-    def pick(title, destinations):
+    def pick(title, destinations, models, efforts):
         """Simulate a still-open transfer and press its hotkey again.
 
-        Parameters: title - menu title; destinations - displayed choices.
+        Parameters: title - menu title; destinations - displayed choices; models - catalog; efforts - tier lookup.
         Returns: None to close the menu.
         """
-        print(f"title={title} destinations={destinations}")
+        print(f"title={title} destinations={destinations} models={models} efforts={efforts}")
         launches.append(title)
         if len(launches) == 1:
             assert tracker.cmd_transfer_window(args) == 0
@@ -1150,7 +1161,7 @@ def test_transfer_window_reopens_after_receiver_console_detaches(monkeypatch, tm
     monkeypatch.setattr(tracker_sessions, "_tmux_client_sessions", lambda: clients)
     menu_titles = []
     monkeypatch.setattr(tracker, "pick_focused_transfer_destination",
-                        lambda title, destinations: menu_titles.append(title))
+                        lambda title, destinations, *_: menu_titles.append(title))
     source = tracker.parse_args(["transfer-window", "--title", "source"])
     other = tracker.parse_args(["transfer-window", "--title", "other"])
     assert tracker.cmd_transfer_window(source) == 0
@@ -1308,4 +1319,26 @@ def test_desktop_window_action_resolves_only_the_supplied_session(monkeypatch, c
     assert missing.func(missing) == 2
     assert picked.call_count + copied.call_count == 1
     resolve_title.assert_not_called()
+    print(None)
+
+
+def test_desktop_antigravity_tier(monkeypatch, tmp_path):
+    """Send the selected native tier through the desktop command.
+    Parameters: monkeypatch - isolated receiver; tmp_path - lock directory.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch} tmp_path={tmp_path}")
+    import runpy
+    module = runpy.run_path(str(Path(__file__).resolve().parents[1] / "scripts/codex-agent-tracker"))
+    command = module["cmd_transfer_window"]
+    launches = []
+    monkeypatch.setitem(command.__globals__, "STATE_DIR", tmp_path)
+    monkeypatch.setitem(command.__globals__, "get_session", lambda sid: {"id": sid, "kind": "vibe"})
+    monkeypatch.setitem(command.__globals__, "_focused_transfer_destinations",
+                        lambda kind: [("Google Antigravity", "aa", None, [])])
+    monkeypatch.setitem(command.__globals__, "pick_focused_transfer_destination",
+                        lambda *_: ("aa", None, "", "gemini-4-neon-medium", "high"))
+    monkeypatch.setitem(command.__globals__, "cmd_transfer", lambda args: launches.append(args) or 0)
+    assert command(module["parse_args"](["transfer-window", "--session-id", "demo"])) == 0
+    assert [(args.model, args.effort) for args in launches] == [("gemini-4-neon-high", "")]
     print(None)
