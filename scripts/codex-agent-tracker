@@ -8647,15 +8647,13 @@ def vibe_goal_text(prompt: str) -> str:
 
 
 def antigravity_selection(model, effort):
-    """Select the native tiered model slug when ACC knows the model family.
+    """Select the native model tier, defaulting to Neon Medium.
 
     Parameters: model - parsed identifier or alias; effort - requested effort.
     Returns: native model slug and any remaining native effort option.
     """
     print(f"model={model} effort={effort}", file=sys.stderr)
-    model = resolve_model_flag("antigravity", model) or model if model else (
-        "gemini-4-neon-medium" if effort else None
-    )
+    model = resolve_model_flag("antigravity", model or "neon") or model
     for spec in model_specs("antigravity"):
         base = spec.model.removesuffix("-medium")
         variants = tuple(f"{base}-{tier}" for tier in spec.efforts)
