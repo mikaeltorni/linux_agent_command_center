@@ -3,6 +3,8 @@
 import argparse
 import ast
 import threading
+from concurrent.futures import ThreadPoolExecutor
+from functools import lru_cache
 import hashlib
 import shutil
 import socket
@@ -742,6 +744,18 @@ class SmoothTextRenderer:
         self.cairo.cairo_surface_write_to_png_stream.argtypes = [ptr, self.callback_type, ptr]
         print(None)
 
+    @lru_cache(maxsize=1024)
+    def measure(self, text, size, bold):
+        """Reuse label widths across dashboard refreshes.
+
+        Parameters: self - renderer, text - label, size - point size, bold - font weight flag.
+        Returns: width in pixels.
+        """
+        print(f"self={self} text={text} size={size} bold={bold}")
+        result = self.render(text, size, bold, "#ffffff", pixels=False)[0]
+        print(result)
+        return result
+
     def render(self, text, size, bold, color, pixels=True):
         """Measure or paint a UTF-8 text label using Pango.
 
@@ -845,7 +859,7 @@ def fit_card_text(canvas, value, width, size, bold=False):
         cache = canvas.__dict__.setdefault("_afk_fonts", {})
         key = (size, bold)
         if renderer is not None:
-            measure = lambda value: renderer.render(value, size, bold, "#ffffff", pixels=False)[0]
+            measure = lambda value: renderer.measure(value, size, bold)
         else:
             if key not in cache:
                 cache[key] = tkfont.Font(root=canvas, family="Sans", size=size, weight="bold" if bold else "normal")
@@ -877,7 +891,7 @@ def measure_card_text(canvas, value, size, bold=False):
         cache = canvas.__dict__.setdefault("_afk_fonts", {})
         key = (size, bold)
         if renderer is not None:
-            measured = renderer.render(value, size, bold, "#ffffff", pixels=False)[0]
+            measured = renderer.measure(value, size, bold)
         else:
             if key not in cache:
                 cache[key] = tkfont.Font(root=canvas, family="Sans", size=size, weight="bold" if bold else "normal")
@@ -1817,15 +1831,18 @@ def draw_dashboard(canvas, snapshot, viewport=None):
     return regions
 
 
-def activity_socket():
-    """Open the local, per-session captured-input receiver when available.
+def activity_socket(channel="acc-afk-"):
+    """Open a local, per-session authenticated datagram receiver.
 
-    Parameters: none.
+    Parameters: channel - abstract socket name prefix for activity or toggles.
     Returns: a nonblocking socket, or None when unavailable.
     """
-    print("parameters=none")
+    print(f"channel={channel}")
     runtime = os.environ.get("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}")
-    address = "\0acc-afk-" + hashlib.sha256(os.fsencode(runtime)).hexdigest()
+    identity = runtime
+    if channel == "acc-afk-toggle-":
+        identity = f"{runtime}\0{Path.home()}\0{os.environ.get('DISPLAY', ':0')}"
+    address = "\0" + channel + hashlib.sha256(os.fsencode(identity)).hexdigest()
     receiver = None
     try:
         receiver = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM | socket.SOCK_NONBLOCK)
@@ -1839,16 +1856,16 @@ def activity_socket():
     return receiver
 
 
-def captured_activity(receiver):
+def captured_activity(receiver, toggle=False):
     """Consume pending activity signals from the current user.
 
-    Parameters: receiver - optional local datagram socket.
+    Parameters: receiver - optional local datagram socket, toggle - read one hotkey request instead of a batch of input events.
     Returns: the set of authenticated activity kinds received.
     """
-    print(f"receiver={receiver}")
+    print(f"receiver={receiver} toggle={toggle}")
     result = set()
     if receiver is not None:
-        for _ in range(256):
+        for _ in range(1 if toggle else 256):
             try:
                 data, credentials, _, _ = receiver.recvmsg(32, socket.CMSG_SPACE(struct.calcsize("3i")))
             except (BlockingIOError, OSError):
@@ -1856,7 +1873,10 @@ def captured_activity(receiver):
             for level, kind, value in credentials:
                 if level == socket.SOL_SOCKET and kind == socket.SCM_CREDENTIALS and len(value) >= struct.calcsize("3i"):
                     _, uid, _ = struct.unpack("3i", value[:struct.calcsize("3i")])
-                    if uid == os.getuid() and (data in (b"activity", b"media") or data.startswith(b"media:")):
+                    accepted = data == b"toggle" if toggle else (
+                        data in (b"activity", b"media") or data.startswith(b"media:")
+                    )
+                    if uid == os.getuid() and accepted:
                         result.add(data)
     print(result)
     return result
@@ -2100,7 +2120,7 @@ def watch(manual=False):
     """Show the agent status dashboard and manage X11 monitor standby on separate timers.
 
     Parameters: manual - True to open immediately and keep the window until the user clicks outside it.
-    Returns: None when the window closes.
+    Returns: None when the standalone window closes or the watcher stops.
     """
     print(f"manual={manual}")
     manage_power = not manual and os.environ.get("XDG_SESSION_TYPE") == "x11"
@@ -2125,17 +2145,27 @@ def watch(manual=False):
     status_path = state / "agent_status_snapshot.json"
     status_root = Path(os.environ.get("XDG_STATE_HOME", Path.home() / ".local/state"))
 
+    requested = manual
+    hotkey = None
+
     def close_window():
-        """Close the status window, e.g. after a click outside its box.
+        """Dismiss a requested frame, keeping the watcher and its canvas alive.
 
         Parameters: none.
         Returns: None.
         """
         print("parameters=none")
-        nonlocal closed
-        if not closed:
-            closed = True
-            window.destroy()
+        nonlocal closed, visible, requested, last_captured
+        if requested and not closed:
+            requested = False
+            visible = False
+            hide_day_popup(canvas)
+            if manual:
+                closed = True
+                window.destroy()
+            else:
+                window.withdraw()
+                last_captured = time.monotonic()
         print(None)
 
     def on_card_click(event):
@@ -2150,14 +2180,15 @@ def watch(manual=False):
         argv = focus_agent_argv(row) if row is not None else None
         if argv is not None:
             subprocess.Popen(argv, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-            if manual:
-                close_window()
+            close_window()
         print(None)
 
     canvas.bind("<Button-1>", on_card_click)
     canvas.bind("<Motion>", make_day_motion_handler(window, canvas))
     canvas.bind("<Leave>", lambda _event: hide_day_popup(canvas))
-    if manual:
+    if not manual and isinstance(canvas, TkCanvas) and hasattr(window, "createfilehandler"):
+        hotkey = activity_socket("acc-afk-toggle-")
+    if manual or hotkey is not None:
         window.bind("<FocusOut>", lambda _event: close_window())
     receiver = None if manual else activity_socket()
     media_monitor = None if manual else start_desktop_media_monitor()
@@ -2167,22 +2198,14 @@ def watch(manual=False):
     media_pending = None
     pending_reset = None
 
-    def refresh_dashboard(status):
-        """Draw a complete frame at the target monitor size and show the window.
+    def load_dashboard(status):
+        """Read monitor and dashboard sources without accessing Tk.
 
         Parameters: status - published agent status document.
-        Returns: None.
+        Returns: monitor geometry and joined dashboard snapshot.
         """
         print(f"status={status}")
-        nonlocal geometry, visible
         monitor = primary_geometry()
-        if monitor is None and isinstance(canvas, TkCanvas):
-            monitor = f"{window.winfo_screenwidth()}x{window.winfo_screenheight()}+0+0"
-        desired_geometry, viewport = inset_geometry(monitor)
-        if desired_geometry and desired_geometry != geometry:
-            window.geometry(desired_geometry)
-            geometry = desired_geometry
-
         entries = status.get("entries")
         tmux_names = {
             str(row["tmux_name"])
@@ -2193,18 +2216,82 @@ def watch(manual=False):
         snapshot = workspace_snapshot(status, read_snapshot(state / "model_status_bar.json"), models, efforts)
         snapshot["codex_status"] = read_snapshot(status_root / "agentic-cli-status/status.json")
         snapshot["daily_activity"] = read_snapshot(state / "daily_activity.json")
-        snapshot["spotify_title"] = spotify_playback_title(force=not visible)
+        snapshot["spotify_title"] = spotify_playback_title(force=not visible and hotkey is None)
+        result = monitor, snapshot
+        print(result)
+        return result
+
+    def prepare_dashboard(monitor, snapshot):
+        """Draw a complete frame at the target monitor size without mapping it.
+
+        Parameters: monitor - primary display geometry, snapshot - joined dashboard data.
+        Returns: None.
+        """
+        print(f"monitor={monitor} snapshot={snapshot}")
+        nonlocal geometry
+        if monitor is None and isinstance(canvas, TkCanvas):
+            monitor = f"{window.winfo_screenwidth()}x{window.winfo_screenheight()}+0+0"
+        desired_geometry, viewport = inset_geometry(monitor)
+        if desired_geometry and desired_geometry != geometry:
+            window.geometry(desired_geometry)
+            geometry = desired_geometry
+
         draw_dashboard(canvas, snapshot, viewport)
         canvas._afk_activity = snapshot.get("daily_activity") or {}
         reanchor_day_popup(window, canvas)
+        print(None)
+
+    def finish_refresh():
+        """Paint completed background reads on the Tk thread without blocking input.
+
+        Parameters: none.
+        Returns: None.
+        """
+        print("parameters=none")
+        nonlocal pending_frame
+        if pending_frame.done():
+            frame, pending_frame = pending_frame, None
+            prepare_dashboard(*frame.result())
+        else:
+            window.after(16, finish_refresh)
+        print(None)
+
+    def show_dashboard():
+        """Map the prepared canvas and focus it for an explicit request.
+
+        Parameters: none.
+        Returns: None.
+        """
+        print("parameters=none")
+        nonlocal visible
         if not visible:
             window.deiconify()
             window.update_idletasks()
-            window.attributes("-alpha", 0.95 if manual else 0.8)
-            if manual:
+            window.attributes("-alpha", 0.95 if requested else 0.8)
+            if requested:
                 window.focus_force()
         window.lift()
         visible = True
+        print(None)
+
+    def toggle_dashboard(source, mask):
+        """Handle each authenticated hotkey immediately on the Tk event loop.
+
+        Parameters: source - readable socket, mask - Tk readiness flags.
+        Returns: None.
+        """
+        print(f"source={source} mask={mask}")
+        nonlocal requested, last_captured
+        if captured_activity(source, toggle=True):
+            if requested:
+                close_window()
+            else:
+                last_captured = time.monotonic()
+                requested = True
+                if visible:
+                    window.attributes("-alpha", 0.95)
+                    window.focus_force()
+                show_dashboard()
         print(None)
 
     def refresh_manual():
@@ -2215,7 +2302,8 @@ def watch(manual=False):
         """
         print("parameters=none")
         if not closed:
-            refresh_dashboard(read_snapshot(status_path))
+            prepare_dashboard(*load_dashboard(read_snapshot(status_path)))
+            show_dashboard()
             window.after(1000, refresh_manual)
         print(None)
 
@@ -2226,6 +2314,7 @@ def watch(manual=False):
         Returns: None.
         """
         print("parameters=none")
+        nonlocal pending_frame
         nonlocal visible, last_captured, previous_idle, idle_offset, media_pending, pending_reset
         nonlocal power_saved, standby_layout, wake_deadline, restore_serial, attempted_serial
         if closed:
@@ -2311,9 +2400,17 @@ def watch(manual=False):
                     else:
                         restore_serial = None
         show_status = idle_seconds >= screensaver_seconds and not power_saved
-        status = read_snapshot(status_path) if show_status else {}
-        if show_status and dashboard_entries(status, datetime.now(timezone.utc)):
-            refresh_dashboard(status)
+        status = read_snapshot(status_path) if show_status or hotkey is not None else {}
+        automatic = show_status and dashboard_entries(status, datetime.now(timezone.utc))
+        if loader is not None:
+            if pending_frame is None and not power_saved:
+                pending_frame = loader.submit(load_dashboard, status)
+                window.after(16, finish_refresh)
+        elif automatic or hotkey is not None:
+            # Prime the canvas once before accepting hotkeys.
+            prepare_dashboard(*load_dashboard(status))
+        if requested or automatic:
+            show_dashboard()
         elif visible:
             window.withdraw()
             visible = False
@@ -2321,16 +2418,25 @@ def watch(manual=False):
             window.after(1000, tick)
         print(None)
 
+    pending_frame = loader = None
     try:
         if manual:
             refresh_manual()
         else:
             screensaver_seconds = read_screensaver_delay()
             tick()
+            if hotkey is not None:
+                loader = ThreadPoolExecutor(max_workers=1)
+                window.createfilehandler(hotkey, tk.READABLE, toggle_dashboard)
         window.mainloop()
     finally:
         if power_saved:
             set_x11_display_power(awake=True)
+        if hotkey is not None:
+            if loader is not None:
+                loader.shutdown(wait=False)
+            window.deletefilehandler(hotkey)
+            hotkey.close()
         if receiver is not None:
             receiver.close()
         if media_monitor is not None:

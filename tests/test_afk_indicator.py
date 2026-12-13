@@ -5201,3 +5201,87 @@ def test_reanchor_day_popup_hides_when_cell_disappears():
     popup.destroy.assert_called_once()
     assert canvas._afk_day_popup is None
     print(None)
+
+
+def test_status_hotkey_reuses_preloaded_watcher(monkeypatch, tmp_path):
+    """Toggle the prepared frame through the installed launcher and dismiss on focus loss.
+
+    Parameters: monkeypatch - isolated desktop adapters, tmp_path - private runtime and state.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch} tmp_path={tmp_path}")
+    import socket
+    import time
+    from types import SimpleNamespace
+    from unittest.mock import patch
+
+    module = _load_afk_module("afk_resident")
+    window, canvas = _ManualWindow(), _ManualCanvas()
+    monkeypatch.setattr(module, "TkCanvas", _ManualCanvas)
+    monkeypatch.setattr(module, "enable_smooth_text", lambda canvas: None)
+    frames, handlers, timers = [], [], []
+    window.createfilehandler = lambda *args: handlers.append(args)
+    window.deletefilehandler = lambda *args: None
+    window.after = lambda delay, callback: timers.append((delay, callback))
+    monkeypatch.setattr(module.tk, "Tk", lambda: window)
+    monkeypatch.setattr(module.tk, "Canvas", lambda *a, **k: canvas)
+    monkeypatch.setattr(module, "primary_geometry", lambda: "1920x1080+0+0")
+    monkeypatch.setattr(module, "idle_milliseconds", lambda: 0)
+    monkeypatch.setattr(module, "start_desktop_media_monitor", lambda: None)
+    monkeypatch.setattr(module, "spotify_playback_title", lambda **kw: "Song")
+    monkeypatch.setattr(module, "draw_dashboard", lambda _, snapshot, size: frames.append(snapshot))
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("XDG_RUNTIME_DIR", str(tmp_path))
+    state = tmp_path / "agent_status_snapshot.json"
+    state.write_text('{"entries":[{"tmux_name":"acc-one","phase":"RUNNING"}]}')
+    installer = (SCRIPT.parents[1] / "lib/afk_indicator.sh").read_text()
+    launcher = installer.split('tee "$bin_dir/acc-afk-status"')[1].split("\n", 1)[1].split("\nEOF")[0]
+
+    def exercise():
+        """Send hotkey requests between timer ticks and check mapping without redraws.
+
+        Parameters: none.
+        Returns: None.
+        """
+        print("parameters=none")
+        assert "show" not in window.events
+        assert frames and frames[-1]["entries"][0]["tmux_name"] == "acc-one"
+        assert frames[-1]["spotify_title"] == "Song"
+        (source, mask, callback), = handlers
+        with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as client:
+            client.sendto(b"toggle-extra", source.getsockname())
+            callback(source, mask)
+        assert "show" not in window.events
+        for expected in ("show", "hide", "show"):
+            before = len(window.events)
+            subprocess.run(["bash", "-c", launcher], check=True, timeout=3)
+            callback(source, mask)
+            assert expected in window.events[before:]
+            assert len(frames) == 1
+        assert window.focused and ("-alpha", 0.95) in window.events
+        state.write_text('{"entries":[]}')
+        timers.pop(0)[1]()
+        deadline = time.monotonic() + 2
+        while len(frames) == 1 and time.monotonic() < deadline:
+            delay, refresh = min(timers)
+            timers.remove((delay, refresh))
+            time.sleep(delay / 1000)
+            refresh()
+        assert frames[-1]["entries"] == [] and window.events.count("hide") == 2
+        window.handlers["<FocusOut>"](None)
+        assert window.events[-1] == "hide" and not window.destroyed
+        subprocess.run(["bash", "-c", launcher], check=True, timeout=3)
+        callback(source, mask)
+        assert window.events[-1] == "focus_force"
+        canvas._afk_card_regions = [(0, 0, 20, 20, {"note_id": "note-42"})]
+        with patch.object(module.subprocess, "Popen") as spawn:
+            canvas.handlers["<Button-1>"](SimpleNamespace(x=10, y=10))
+            assert spawn.call_args.args[0][1:] == ["--note-id", "note-42"]
+        assert window.events[-1] == "hide" and not window.destroyed
+        print(None)
+
+    window.mainloop = exercise
+    monkeypatch.setattr(sys, "argv", [str(SCRIPT), "--watch"])
+    module.main()
+    print(None)
