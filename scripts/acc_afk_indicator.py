@@ -2256,6 +2256,22 @@ def watch(manual=False):
             window.after(16, finish_refresh)
         print(None)
 
+    def focus_dashboard():
+        """Give the mapped dashboard X11 focus so click-away produces FocusOut.
+
+        Parameters: none.
+        Returns: None.
+        """
+        print("parameters=none")
+        # Tk 9 skips the X focus request for override-redirect windows.
+        # Keep the window unmanaged during mapping and restore that flag immediately.
+        window.overrideredirect(False)
+        try:
+            window.focus_force()
+        finally:
+            window.overrideredirect(True)
+        print(None)
+
     def show_dashboard():
         """Map the prepared canvas and focus it for an explicit request.
 
@@ -2269,7 +2285,7 @@ def watch(manual=False):
             window.update_idletasks()
             window.attributes("-alpha", 0.95 if requested else 0.8)
             if requested:
-                window.focus_force()
+                focus_dashboard()
         window.lift()
         visible = True
         print(None)
@@ -2290,7 +2306,7 @@ def watch(manual=False):
                 requested = True
                 if visible:
                     window.attributes("-alpha", 0.95)
-                    window.focus_force()
+                    focus_dashboard()
                 show_dashboard()
         print(None)
 
