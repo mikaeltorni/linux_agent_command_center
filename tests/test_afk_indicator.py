@@ -5228,6 +5228,7 @@ def test_status_hotkey_reuses_preloaded_watcher(monkeypatch, tmp_path):
     from types import SimpleNamespace
     from unittest.mock import patch
 
+    monkeypatch.setenv("ACC_AFK_SCREENSAVER_SECONDS", "10")
     module = _load_afk_module("afk_resident")
     window, canvas = _ManualWindow(), _ManualCanvas()
     monkeypatch.setattr(module, "TkCanvas", _ManualCanvas)
@@ -5291,6 +5292,17 @@ def test_status_hotkey_reuses_preloaded_watcher(monkeypatch, tmp_path):
             canvas.handlers["<Button-1>"](SimpleNamespace(x=10, y=10))
             assert spawn.call_args.args[0][1:] == ["--note-id", "note-42"]
         assert window.events[-1] == "hide" and not window.destroyed
+
+        # A dashboard already mapped by the idle timer must also toggle off.
+        state.write_text('{"entries":[{"tmux_name":"acc-one","phase":"RUNNING"}]}')
+        monkeypatch.setattr(module, "idle_milliseconds", lambda: 60000)
+        now = time.monotonic()
+        monkeypatch.setattr(module, "time", SimpleNamespace(monotonic=lambda: now + 60))
+        timers.pop(0)[1]()
+        assert window.events[-1] == ("-alpha", 0.8)
+        subprocess.run(["bash", "-c", launcher], check=True, timeout=3)
+        callback(source, mask)
+        assert window.events[-1] == "hide"
         print(None)
 
     window.mainloop = exercise
@@ -5306,6 +5318,7 @@ def test_hotkey_takes_and_releases_real_x11_focus(monkeypatch, tmp_path):
     Returns: None.
     """
     print(f"monkeypatch={monkeypatch} tmp_path={tmp_path}")
+    import ctypes
     import shutil
     import time
     import tkinter as tk
@@ -5345,6 +5358,31 @@ def test_hotkey_takes_and_releases_real_x11_focus(monkeypatch, tmp_path):
                 subprocess.run(["bash", "-c", launcher], check=True, timeout=3)
                 root.update()
                 assert root.winfo_viewable()
+                for during_grab in (True, False):
+                    # Simulate the desktop's shortcut grab on our private X server.
+                    x11 = ctypes.CDLL("libX11.so.6")
+                    x11.XOpenDisplay.restype = ctypes.c_void_p
+                    connection = ctypes.c_void_p(x11.XOpenDisplay(None))
+                    assert connection
+                    try:
+                        assert x11.XGrabKeyboard(connection, other.winfo_id(), False, 1, 1, 0) == 0
+                        root.update()
+                        assert root.winfo_viewable(), "temporary shortcut grab hid the dashboard"
+                        if during_grab:
+                            subprocess.run(["bash", "-c", launcher], check=True, timeout=3)
+                            root.update()
+                        x11.XUngrabKeyboard(connection, 0)
+                        x11.XSync(connection, False)
+                        root.update()
+                    finally:
+                        x11.XCloseDisplay(connection)
+                    if not during_grab:
+                        subprocess.run(["bash", "-c", launcher], check=True, timeout=3)
+                        root.update()
+                    assert not root.winfo_viewable(), "shortcut reopened the dashboard"
+                    subprocess.run(["bash", "-c", launcher], check=True, timeout=3)
+                    root.update()
+                    assert root.winfo_viewable()
                 subprocess.run(focus, check=True)
                 deadline = time.monotonic() + 0.5
                 while root.winfo_viewable() and time.monotonic() < deadline:

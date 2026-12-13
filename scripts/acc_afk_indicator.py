@@ -2116,6 +2116,29 @@ def set_x11_display_power(awake):
     return result
 
 
+def dashboard_has_focus(window):
+    """Distinguish a temporary shortcut grab from a genuine X11 focus change.
+
+    Parameters: window - Tk dashboard root receiving FocusOut.
+    Returns: True if X11 still focuses a window owned by this Tk application.
+    """
+    print(f"window={window}")
+    result = False
+    if hasattr(window, "winfo_pathname"):
+        try:
+            # Tk reports NotifyNormal even for a keyboard grab. X11 keeps the
+            # original focus, usually on Tk's wrapper rather than winfo_id().
+            focused = subprocess.check_output(
+                ["xdotool", "getwindowfocus", "-f"], stderr=subprocess.DEVNULL, timeout=0.1,
+            )
+            window.winfo_pathname(int(focused))
+            result = True
+        except (OSError, ValueError, subprocess.SubprocessError, TclError):
+            pass
+    print(result)
+    return result
+
+
 def watch(manual=False):
     """Show the agent status dashboard and manage X11 monitor standby on separate timers.
 
@@ -2149,14 +2172,14 @@ def watch(manual=False):
     hotkey = None
 
     def close_window():
-        """Dismiss a requested frame, keeping the watcher and its canvas alive.
+        """Dismiss the visible frame, keeping the watcher and its canvas alive.
 
         Parameters: none.
         Returns: None.
         """
         print("parameters=none")
         nonlocal closed, visible, requested, last_captured
-        if requested and not closed:
+        if visible and not closed:
             requested = False
             visible = False
             hide_day_popup(canvas)
@@ -2189,7 +2212,9 @@ def watch(manual=False):
     if not manual and isinstance(canvas, TkCanvas) and hasattr(window, "createfilehandler"):
         hotkey = activity_socket("acc-afk-toggle-")
     if manual or hotkey is not None:
-        window.bind("<FocusOut>", lambda _event: close_window())
+        window.bind("<FocusOut>", lambda _event: (
+            close_window() if requested and not dashboard_has_focus(window) else None
+        ))
     receiver = None if manual else activity_socket()
     media_monitor = None if manual else start_desktop_media_monitor()
     last_captured = None
@@ -2299,14 +2324,11 @@ def watch(manual=False):
         print(f"source={source} mask={mask}")
         nonlocal requested, last_captured
         if captured_activity(source, toggle=True):
-            if requested:
+            if visible:
                 close_window()
             else:
                 last_captured = time.monotonic()
                 requested = True
-                if visible:
-                    window.attributes("-alpha", 0.95)
-                    focus_dashboard()
                 show_dashboard()
         print(None)
 
