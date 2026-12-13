@@ -604,3 +604,22 @@ def test_antigravity_help_documents_native_initial_images():
         assert "repeat --image FILE to attach local images" in help_text
         assert "terminal must be interactive" in help_text
     print(None)
+
+
+@pytest.mark.parametrize("command", ["aa", "ag"])
+def test_antigravity_default(monkeypatch, command):
+    """Check default launches and help for each alias.
+
+    Parameters: monkeypatch - isolate launch effects; command - ACC alias.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch} command={command}")
+    calls = []
+    monkeypatch.setattr(tracker, "set_launch_prompt_title", lambda *args: None)
+    monkeypatch.setattr(tracker, "launch_agent", lambda kind, prompt, **options: calls.append(options["model"]) or 0)
+    for args in ([], ["test123"]):
+        assert tracker.main([command, *args]) == 0
+    assert calls == ["gemini-4-neon-medium"] * 2
+    for topic in (None, command):
+        assert "Gemini 4 Neon (Medium)" in _reference(topic)
+    print(None)

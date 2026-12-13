@@ -33,7 +33,7 @@ LOW = ("-c", 'model_reasoning_effort="low"')
     ("ag", "antigravity-acc", ("-h",), ("--model", "gemini-4-neon-high")),
     ("aa", "antigravity-acc", ("--model", "dummy-agy", "--effort", "low"),
      ("--model", "dummy-agy", "--effort", "low", "-i", PROMPT)),
-    ("ag", "antigravity-acc", (), ("-i", PROMPT)),
+    ("ag", "antigravity-acc", (), ("--model", "gemini-4-neon-medium", "-i", PROMPT)),
 ])
 def test_wrapped_harness_starts_during_title_lookup(tmp_path, harness, executable, flags, selectors):
     """Start the dummy pane before its slow title lookup finishes.
