@@ -1115,6 +1115,21 @@ Use `--` if a literal prompt must start with an option-looking word.
   successful handoff and prefers a login that can run immediately.
   A one-time schedule follows the selected destination.
 
+  **Ctrl+Shift+left-click a CX quota tile** to toggle early switching for
+  its registered consoles. Use plain left-click first to choose the arrow.
+  Without a CX arrow the toggle picks the first eligible alternative.
+  A red `5h` marks the trigger. Toggle again to keep the arrow and return
+  to normal exhaustion rules. Cycling the arrow also clears the trigger.
+
+  Below 5% remaining in an active five-hour window, ACC interrupts the
+  source by reloading the same conversation in its tmux pane on the
+  destination. Exactly 5% does not trigger an early switch. A running
+  command may need to be restarted. After the first switch the next
+  low-quota destination is always CX1. For example, CX3 → CX2 → CX1
+  stops there even if CX1 has another arrow. ACC skips an unavailable
+  or already low intermediate account and waits if no destination is
+  usable. This leaves the default login unchanged.
+
   **Pending Codex turns can move before reset.** For example, if CX1 has
   40 minutes left and its authorized CX2 has 10 minutes left, ACC switches
   the pane on the first status check that confirms a pending auto-continue
