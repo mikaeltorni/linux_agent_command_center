@@ -1812,3 +1812,30 @@ def test_tick_moves_only_pending_turn_to_earlier_reset(state, monkeypatch, case,
         assert "auto_resume_on_usage_limit=true" in commands[0][-1]
         assert "Continue the interrupted turn" in commands[0][-1]
     print(None)
+
+
+def test_native_low_route(state):
+    """Check exact five-hour boundary and schedule scoping.
+    Parameters: state - isolated registry.
+    Returns: None.
+    """
+    print(f"state={state}")
+    row = _codex_row(state, note_id="early")
+    row.update(codex_failover_target=2, cli_failover_on_5h=True)
+    windows = [{"label": "5h", "used_percent": 95, "resets_at": 2000}]
+    accounts = [dict(id=i, available=True, authenticated=True,
+                     windows=windows if i == 1 else [dict(windows[0], used_percent=10)])
+                for i in (1, 2, 3)]
+    quota = {"clis": {"codex": {"enabled": True, "instances": accounts}}}
+    tick = lambda: codex_failover.auto_failover_once(
+        [row], quota=quota, now=1000, tmux_has_session=lambda name: True,
+        retarget_fn=lambda sid, target: 0)
+    assert tick() == []
+    windows[0]["used_percent"] = 95.1
+    assert tick() == [dict(session_id=row["id"], from_instance=1, to_instance=2, status=0)]
+    row["cli_failover_on_5h"] = False
+    assert tick() == []
+    row["cli_failover_on_5h"] = True
+    windows[0]["resets_at"] = 999
+    assert tick() == []
+    print(None)

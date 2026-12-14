@@ -731,6 +731,23 @@ def clickable_outline_ids(
     return result
 
 
+def low_five_hour(account: Mapping[str, Any], now: float) -> bool:
+    """Check a verified account for an active five-hour window below 5%.
+    Parameters: account - exact poller snapshot; now - epoch seconds.
+    Returns: whether the remaining quota is below the threshold.
+    """
+    print(f"account={account} now={now}")
+    result = any(
+        isinstance(window, Mapping) and window.get("label") in ("5h", "rolling")
+        and type(window.get("used_percent")) in (float, int)
+        and 95 < window["used_percent"] <= 100
+        and type(window.get("resets_at")) in (float, int) and window["resets_at"] > now
+        for window in account.get("windows") or ()
+    )
+    print(result)
+    return result
+
+
 def instance_blocked(
     instance: int,
     status: Mapping[str, Any] | None,
@@ -1271,14 +1288,20 @@ def auto_failover_once(
         native = current.startswith("CX") and kind == "codex"
         saved_allow_5h = row.get(FAILOVER_ON_5H_FIELD) is True
         if native:
-            if current not in blocked and current not in restricted and (
+            account = instance_entry(document.get("clis", {}).get("codex", {}), source_account)
+            early = (
+                current in candidates and account.get("id") == source_account
+                and (account.get("failover_on_5h") is True if inherited else saved_allow_5h)
+                and low_five_hour(account, moment)
+            )
+            if not early and current not in blocked and current not in restricted and (
                 current in candidates or not instance_blocked(source_account, document, now=moment)
             ):
                 continue
         else:
             allow_5h = saved_allow_5h
             if inherited:
-                account_quota = instance_entry(document["clis"]["codex"], source_account)
+                account_quota = instance_entry(document.get("clis", {}).get("codex", {}), source_account)
                 allow_5h = account_quota.get("failover_on_5h") is True
             env = row.get("launch_env") or {}
             model = str(row.get("observed_model") or env.get("CODEX_AGENT_MODEL_NAME") or "")
