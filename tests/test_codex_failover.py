@@ -1839,3 +1839,39 @@ def test_native_low_route(state):
     windows[0]["resets_at"] = 999
     assert tick() == []
     print(None)
+
+
+def test_low_route_stops_at_one(state):
+    """Follow a cycle through repeated tracker ticks.
+    Parameters: state - isolated registry.
+    Returns: None.
+    """
+    print(f"state={state}")
+    row = _codex_row(state, instance=3)
+    with sessions.locked_registry(state) as registry:
+        registry["sessions"][row["id"]].update(codex_failover_target=2, cli_failover_on_5h=True)
+    accounts = [dict(id=i, available=True, authenticated=True, failover_target=target,
+                     windows=[dict(label="5h", used_percent=used, resets_at=2000)])
+                for i, target, used in [(1, 3, 10), (2, 3, 10), (3, 2, 99)]]
+    quota = {"clis": {"codex": {"enabled": True, "instances": accounts}}}
+
+    def move(sid, target):
+        """Simulate a successful native pane retarget.
+        Parameters: sid - session id; target - account.
+        Returns: zero exit status.
+        """
+        print(f"sid={sid} target={target}")
+        with sessions.locked_registry(state) as registry:
+            registry["sessions"][sid]["launch_env"]["ACC_CODEX_INSTANCE"] = str(target)
+        print(0)
+        return 0
+
+    tick = lambda: codex_failover.auto_failover_once(
+        [sessions.get_session(row["id"], root=state)], quota=quota, root=state, now=1000,
+        tmux_has_session=lambda name: True, retarget_fn=move)
+    assert tick()[0]["to_instance"] == 2
+    accounts[1]["windows"][0]["used_percent"] = 98
+    assert tick()[0]["to_instance"] == 1
+    accounts[0]["windows"][0]["used_percent"] = 100
+    assert tick() == []
+    print(None)
