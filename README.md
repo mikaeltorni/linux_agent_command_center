@@ -1222,11 +1222,21 @@ Use `--` if a literal prompt must start with an option-looking word.
   request as the title. ACC keeps it with the original session even if another
   task in the project has the same title. The panel logo and Kitty idle clock
   share these colors via the status publisher's `category` and panel
-  `category_color` fields. Features are green, bug fixes red, docs blue,
-  questions cyan, configuration changes (including model choices) amber,
-  refactors violet, tests pink and other tasks silver. Older labels, explicit
-  `-t` titles and unavailable categories retain the neutral styling. Active,
-  goal and reset clocks keep their lifecycle colors.
+  `category_color` fields.
+
+  | Category | Color |
+  | --- | --- |
+  | 🟢 Feature | Green `#4ADE80` |
+  | 🔴 Bugfix | Red `#F87171` |
+  | 🔵 Documentation | Blue `#60A5FA` |
+  | 🟠 Configuration, including new models | Amber `#FBBF24` |
+  | 🩵 General question | Cyan `#22D3EE` |
+  | 🟣 Refactoring | Violet `#C084FC` |
+  | 🩷 Testing | Pink `#F472B6` |
+  | ⚪ Other | Silver `#CBD5E1` |
+
+  Older labels, explicit `-t` titles and unavailable categories retain the
+  neutral styling. Active, goal and reset clocks keep their lifecycle colors.
 - Every outlined agent terminal also shows a `5m ago` label at the
   **top-right** of its titlebar, in the same style the notes app uses for its
   row ages. It measures when the session's **worktree files last changed** —
