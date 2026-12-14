@@ -1052,20 +1052,23 @@ def _advance_handoff_target(
     *,
     native: bool,
     root: Path,
+    low_route: bool = False,
 ) -> None:
     """Continue the session rotation or the receiving account's taskbar schedule.
 
     Parameters: source - pre-switch registry row; destination - receiver badge;
         choices - verified ordered badges; native - whether the pane was retargeted;
-        root - tracker registry root.
+        root - tracker registry root; low_route - end this native route at CX1.
     Returns: None.
     """
-    print(f"source={object.__repr__(source)} destination={destination} choices={choices} native={native} root={root}")
+    print(f"low_route={low_route} source={object.__repr__(source)} destination={destination} choices={choices} native={native} root={root}")
     from tracker_sessions import ACC_TRANSFER_SOURCE_TMUX_ENV, locked_registry
 
     forever = session_failover_forever(source)
     allow_5h = source.get(FAILOVER_ON_5H_FIELD) is True
-    if forever:
+    if low_route:
+        next_tag = "" if destination == "CX1" else "CX1"
+    elif forever:
         next_tag = _next_choice(destination, choices, wrap=True) if len(choices) > 1 else ""
     else:
         # A self-target marks the one-time handoff as reached. Resolve future
@@ -1090,9 +1093,9 @@ def _advance_handoff_target(
             default=None,
         )
         if receiver:
-            _store_failover_forever(receiver, forever)
+            _store_failover_forever(receiver, forever and not low_route)
             _store_cli_target(receiver, destination, next_tag or "")
-            if forever and allow_5h and next_tag:
+            if next_tag and (low_route or (forever and allow_5h)):
                 receiver[FAILOVER_ON_5H_FIELD] = True
     print(None)
 
@@ -1254,7 +1257,27 @@ def auto_failover_once(
             continue
         inherited = scheduled != target
         priority_fallback = bool(preferred and not inherited and target_tag == current and not forever)
-        if current in restricted:
+        saved_allow_5h = row.get(FAILOVER_ON_5H_FIELD) is True
+        account = instance_entry(document.get("clis", {}).get("codex", {}), source_account)
+        low_route = (
+            current.startswith("CX") and target_cli_tag(scheduled).startswith("CX")
+            and (account.get("id") == source_account and account.get("failover_on_5h") is True
+                 if inherited else saved_allow_5h)
+        )
+        if low_route:
+            # Priority and recurring schedules must never divert the final hop.
+            destination = _scheduled_destination(
+                current, target_cli_tag(scheduled), False, list(candidates), blocked | restricted,
+            )
+            if destination and destination != "CX1" and low_five_hour(
+                instance_entry(document["clis"]["codex"], candidates[destination][1]), moment
+            ):
+                destination = ""
+            if not destination:
+                destination = _scheduled_destination(
+                    current, "CX1", False, list(candidates), blocked | restricted,
+                )
+        elif current in restricted:
             destination = floor_destination
         else:
             destination = _scheduled_destination(
@@ -1267,7 +1290,7 @@ def auto_failover_once(
                     current, destination, preferred, candidates, blocked | restricted, document, moment, registry_root
                 )
         queued_until = (queued_resets or {}).get(tmux_name, 0)
-        if not destination and queued_until > moment:
+        if not low_route and not destination and queued_until > moment:
             sources = candidates
             exhausted = blocked
             allowed = eligible
@@ -1286,14 +1309,8 @@ def auto_failover_once(
             continue
         kind, instance = candidates[destination]
         native = current.startswith("CX") and kind == "codex"
-        saved_allow_5h = row.get(FAILOVER_ON_5H_FIELD) is True
         if native:
-            account = instance_entry(document.get("clis", {}).get("codex", {}), source_account)
-            early = (
-                current in candidates and account.get("id") == source_account
-                and (account.get("failover_on_5h") is True if inherited else saved_allow_5h)
-                and low_five_hour(account, moment)
-            )
+            early = low_route and current in candidates and low_five_hour(account, moment)
             if not early and current not in blocked and current not in restricted and (
                 current in candidates or not instance_blocked(source_account, document, now=moment)
             ):
@@ -1340,9 +1357,9 @@ def auto_failover_once(
             status = _transfer_to_cli(session_id, kind, instance, registry_root)
         if status != 0:
             _failed_transfers[retry_key] = moment
-        elif (forever and target) or (native and target_tag == current):
+        elif low_route or (forever and target) or (native and target_tag == current):
             choices = [tag for tag in candidates if tag not in restricted]
-            _advance_handoff_target(row, destination, choices, native=native, root=registry_root)
+            _advance_handoff_target(row, destination, choices, native=native, root=registry_root, low_route=low_route)
         performed.append({
             "session_id": session_id,
             "from_instance": int(current[2:]) if native else current,
