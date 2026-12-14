@@ -286,6 +286,11 @@ harnesses adopt these startup defaults on their next normal launch/resume.
 Provider-internal collapsed tool output and model context compaction are separate
 from terminal retention; their saved transcripts remain the source for details.
 
+## Requirements
+
+- **Tested on:** Ubuntu 24.04.5 LTS (x86_64) with GNOME Shell 46 on X11 — the workstation VM used for verification.
+- Ubuntu 24.04 LTS with GNOME, tmux, Python >= 3.12 (`pyproject.toml`), and a systemd user session
+
 ## Repository dependencies
 
 ### Claude authentication persistence
