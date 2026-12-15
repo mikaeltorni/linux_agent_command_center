@@ -413,13 +413,27 @@ def test_sessions_enabled_respects_env(monkeypatch):
 
 
 def test_restore_on_boot_disabled_by_default(monkeypatch):
+    """Verify that an unset boot preference disables pane recovery.
+
+    Parameters: monkeypatch - isolated boot preference.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch}")
     monkeypatch.delenv("AGENT_COMMAND_CENTER_SESSIONS_RESTORE_ON_BOOT", raising=False)
     assert tracker_sessions.restore_on_boot_enabled() is False
+    print(None)
 
 
 def test_restore_on_boot_honors_explicit_enable(monkeypatch):
+    """Check that an explicit opt-in enables pane recovery.
+
+    Parameters: monkeypatch - isolated boot preference.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch}")
     monkeypatch.setenv("AGENT_COMMAND_CENTER_SESSIONS_RESTORE_ON_BOOT", "1")
     assert tracker_sessions.restore_on_boot_enabled() is True
+    print(None)
 
 
 def test_raw_cli_uses_new_terminal_but_notes_attach_in_place(monkeypatch, tmp_path):
@@ -4051,6 +4065,12 @@ def test_session_exec_strips_double_dash_before_agent_command(monkeypatch):
 
 
 def test_cmd_sessions_restore_noop_when_boot_restore_disabled(monkeypatch, tmp_path, capsys):
+    """Check that disabled login recovery leaves a saved session alone.
+
+    Parameters: monkeypatch - isolated boot preference; tmp_path - registry root; capsys - command output.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch} tmp_path={tmp_path} capsys={capsys}")
     tracker = load_tracker_module()
     monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
     monkeypatch.setenv("AGENT_COMMAND_CENTER_SESSIONS_RESTORE_ON_BOOT", "0")
@@ -4070,6 +4090,7 @@ def test_cmd_sessions_restore_noop_when_boot_restore_disabled(monkeypatch, tmp_p
     assert tracker.cmd_sessions_restore(tracker.parse_args(["sessions", "restore"])) == 0
     assert restored == []
     assert "disabled" in capsys.readouterr().out
+    print(None)
 
 
 def test_attach_new_terminal_schedules_title_reassert(monkeypatch, tmp_path):
