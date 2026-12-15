@@ -2731,31 +2731,30 @@ starts minimized in Kitty and stays out of that grid. Each minimized console's
 ACC border, badges, and workflow panel disappear with its window. Open its
 workspace recovery menu in the taskbar and Ctrl-click its tile to show the
 terminal and its overlays again.
-ACC's separate `sessions restore` bulk-history opt-in is off by default.
-When enabled, the login restore service waits for the harness refresh to
-finish. The refresh preserves the saved opt-in and atomically replaces
-`agent-command-center` and `codex-agent-tracker` so their installed paths
-stay executable during refresh. In Progress recovery does
-not require bulk restore.
 
-To reopen one Antigravity conversation as a window on the bottom taskbar at
-graphical login, find its full ACC session ID with `acc sessions list --plain`.
-Set this line in `~/.config/codex-agent-tracker/env`:
+### Optional background pane recovery
+
+`acc sessions restore` restores missing detached tmux panes for eligible saved
+conversations. It never opens terminal windows. This applies to every harness,
+including Antigravity. Notes handles In Progress windows independently.
+
+Set `AGENT_COMMAND_CENTER_SESSIONS_RESTORE_ON_BOOT` in
+`~/.config/codex-agent-tracker/env`. The default `0` disables bulk recovery.
+Use `1` for all harnesses or a comma-separated list of harness names to
+limit recovery. For example, to recover only Codex and Vibe panes at login, set
 
 ```sh
-export AGENT_COMMAND_CENTER_SESSIONS_RESTORE_ON_BOOT=antigravity:SESSION_ID
+export AGENT_COMMAND_CENTER_SESSIONS_RESTORE_ON_BOOT=codex,vibe
 ```
 
-Replace `SESSION_ID` with the full ACC ID. ACC verifies the saved native
-conversation, recreates its tmux pane if needed, and opens an attached
-terminal if it is detached. You can apply the setting immediately with
-`systemctl --user restart acc-agent-sessions-restore.service`.
-
-For detached tmux recovery, use `antigravity` or a comma-separated harness
-list for selected harnesses, or `1` for all eligible harnesses. Use `0` to
-disable login restore. `acc sessions attach SESSION_ID` reopens a saved
-conversation on demand. Login recovery skips missing or conflicting native
-conversation IDs.
+The login service waits for the harness refresh, which preserves this setting
+and atomically replaces `agent-command-center` and `codex-agent-tracker`
+so both commands remain executable during the refresh.
+An unknown name or a legacy `harness:SESSION_ID` pin disables the entire
+selection. Replace any old pin with `0` to keep bulk recovery off. To open a
+saved session yourself, find its full ACC ID with `acc sessions list --plain`
+and run `acc sessions attach SESSION_ID`. Login recovery skips missing or
+conflicting native conversation IDs.
 
 Both login paths start recreated Codex panes on the account underlined in
 the taskbar. Ctrl-click a CX tile or run `acc ca instance priority N` to choose
