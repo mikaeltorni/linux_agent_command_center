@@ -208,7 +208,7 @@ MANAGEMENT_COMMANDS: dict[str, str] = {
     "dws": "read or set the fallback workspace for unassigned projects",
     "monitor": "run the live monitor UI (the ACC tmux pane)",
     "reset": "clear all tracked notes and queue state",
-    "sessions": "list, browse, attach, reload, and rename wrapped agent tmux sessions; opt-in login restore starts missing Codex panes on the preferred CX account; set AGENT_COMMAND_CENTER_SESSIONS_RESTORE_ON_BOOT=antigravity:SESSION_ID to reopen one Antigravity terminal window at login (find the full ID with acc sessions list --plain); manual reopen can retry a saved Vibe transfer after confirmation if no native conversation ID was recorded; reopened terminals return to their last connected monitor (otherwise project/primary fallback); rename SESSION_ID \"SUMMARY\" replaces only the AI description",
+    "sessions": "list, browse, attach, reload, and rename wrapped agent tmux sessions; AGENT_COMMAND_CENTER_SESSIONS_RESTORE_ON_BOOT selects detached tmux panes only (default 0, 1 for all or a harness list such as codex,antigravity); missing Codex panes start on the preferred CX account; find IDs with acc sessions list --plain and open a window with acc sessions attach SESSION_ID; manual reopen can retry a saved Vibe transfer after confirmation if no native conversation ID was recorded; reopened terminals return to their last connected monitor (otherwise project/primary fallback); rename SESSION_ID \"SUMMARY\" replaces only the AI description",
     "prompt-history": "show one ACC session's conversation in a desktop popup",
     "transfer": (
         "transfer a selected ACC session into a new agent while its source "
@@ -368,7 +368,7 @@ GLOBAL_ENVIRONMENT: dict[str, str] = {
     "AGENT_COMMAND_CENTER_QWEN_PARALLELISM": "how many Local/Qwen runs the queue worker may run at once",
     "AGENT_COMMAND_CENTER_QWEN_HANDOFF_DELAY": "seconds to wait before handing a queued Local run to the runtime (defaults to 0)",
     "PHRASE_AUTOMATION_STARTUP_RESTORE": "internal Notes login attach mode; skipped restores return a failure status without a session error dialog; successful attaches report placed X11 window IDs for the startup grid",
-    "AGENT_COMMAND_CENTER_SESSIONS_RESTORE_ON_BOOT": "0 disables login restore (default); 1 restores all eligible tmux panes; a comma-separated harness list (such as antigravity) restores only those panes; antigravity:SESSION_ID reopens one exact Antigravity terminal window for the bottom taskbar (find the full ID with acc sessions list --plain)",
+    "AGENT_COMMAND_CENTER_SESSIONS_RESTORE_ON_BOOT": "0 disables bulk recovery (default), 1 restores all eligible detached tmux panes, or use a comma-separated harness list such as codex,vibe. Invalid lists and old session pins disable recovery. Notes opens eligible In Progress windows independently.",
     "CLAUDE_CLARIFY_VOICE": "shared Claude and Vibe clarification voice (default af_jessica). For Vibe, set it in the ACC tracker environment",
     "CLAUDE_CONFIG_DIR": "native Claude Code configuration and transcript directory, saved for tracked session recovery (default ~/.claude)",
     "CLAUDE_CODE_OAUTH_TOKEN_FILE": "private file containing an optional long-lived token for ACC Claude launches (default ~/.config/claude-code/oauth-token)",
