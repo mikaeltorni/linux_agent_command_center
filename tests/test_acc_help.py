@@ -577,8 +577,8 @@ def test_codex_help_documents_persistent_mode() -> None:
     print(None)
 
 
-def test_sessions_help_documents_exact_antigravity_login_window():
-    """Expose the exact login selector and how to find the registry ID.
+def test_sessions_help_documents_pane_only_login_restore():
+    """Explain the shared login policy without advertising old window pins.
 
     Parameters: none.
     Returns: None.
@@ -586,9 +586,9 @@ def test_sessions_help_documents_exact_antigravity_login_window():
     print("parameters=none")
     for topic in (None, "sessions", "env"):
         reference = " ".join(_reference(topic).split())
-        assert "antigravity:SESSION_ID" in reference
-        assert "terminal window" in reference
-        assert "acc sessions list --plain" in reference
+        assert "antigravity:SESSION_ID" not in reference, topic
+        assert "detached tmux panes" in reference, topic
+        assert "AGENT_COMMAND_CENTER_SESSIONS_RESTORE_ON_BOOT" in reference, topic
     print(None)
 
 

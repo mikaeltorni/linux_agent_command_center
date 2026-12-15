@@ -4126,88 +4126,33 @@ def spawn_detached_runtime_session_id_capture(
         logger.warning("detached runtime id capture spawn failed: %s", exc)
 
 
-def boot_restore_selection() -> tuple[frozenset[str] | None, str]:
-    """Parse the login setting into bulk harnesses or one Antigravity bookmark.
+def boot_restore_selection() -> frozenset[str]:
+    """Parse the login preference into harnesses eligible for detached pane recovery.
 
     Parameters: none.
-    Returns: bulk harness selection (None for all) and an exact ACC ID when configured.
+    Returns: all registered kinds for a true toggle, the requested kinds for a
+        valid list, or an empty set for disabled and unsupported settings.
     """
     print("parameters=none", file=sys.stderr)
     raw = os.environ.get("AGENT_COMMAND_CENTER_SESSIONS_RESTORE_ON_BOOT", "0").strip().lower()
-    if raw.startswith("antigravity:"):
-        session_id = raw.removeprefix("antigravity:")
-        if not re.fullmatch(r"[a-f0-9]{32}", session_id):
-            raise ValueError("Use antigravity:SESSION_ID with the full ACC ID from acc sessions list --plain.")
-        result = (frozenset(), session_id)
+    if raw in TRUTHY:
+        result = SESSION_KINDS
     else:
         kinds = frozenset(part.strip() for part in raw.split(","))
-        result = (None if raw in TRUTHY else kinds if kinds <= SESSION_KINDS else frozenset(), "")
+        # Reject the entire list, including legacy window pins, before reading history.
+        result = kinds if kinds <= SESSION_KINDS else frozenset()
     print(result, file=sys.stderr)
     return result
 
 
 def restore_on_boot_enabled() -> bool:
-    """Report whether the login selection includes any harness.
+    """Report whether login recovery selects any harness.
 
-    Parameters: none
-    Returns: True for an enabled bulk selection or one valid Antigravity selector.
+    Parameters: none.
+    Returns: True when at least one harness is selected.
     """
     print("parameters=none", file=sys.stderr)
-    try:
-        kinds, session_id = boot_restore_selection()
-        result = kinds is None or bool(kinds) or bool(session_id)
-    except ValueError:
-        result = False
-    print(result, file=sys.stderr)
-    return result
-
-
-def require_antigravity_window_conversation(
-    entry: dict[str, Any] | None,
-    runtime_id_validator: Callable[[dict[str, Any], str], bool],
-    root: Path | None,
-) -> str:
-    """Validate the native conversation selected for an Antigravity login window.
-
-    Parameters: entry - exact ACC bookmark; runtime_id_validator - native history check;
-        root - optional ACC state directory.
-    Returns: the saved and uniquely bound Antigravity conversation ID.
-    """
-    print(f"entry={object.__repr__(entry)} runtime_id_validator={runtime_id_validator} root={root}", file=sys.stderr)
-    if not entry or entry.get("kind") != "antigravity" or not entry.get("tmux_name"):
-        raise ValueError("The selected ACC ID must belong to a saved Antigravity session.")
-    runtime_id = str(entry.get("runtime_session_id") or "").strip()
-    if not runtime_id or not runtime_id_validator(entry, runtime_id):
-        raise ValueError("The selected Antigravity session has no available saved conversation.")
-    if runtime_id in claimed_runtime_session_ids(
-        str(entry.get("project_path") or ""), "antigravity", exclude_session_id=entry["id"], root=root,
-    ):
-        raise ValueError("The selected Antigravity conversation is linked to more than one ACC session.")
-    print(runtime_id, file=sys.stderr)
-    return runtime_id
-
-
-def restore_antigravity_window(
-    session_id: str,
-    *,
-    runtime_id_validator: Callable[[dict[str, Any], str], bool],
-    root: Path | None = None,
-) -> bool:
-    """Reopen the selected Antigravity terminal on login without submitting a prompt.
-
-    Parameters: session_id - full ACC bookmark ID; runtime_id_validator - native history check;
-        root - optional ACC state directory.
-    Returns: whether the existing terminal was kept or a new attach was started.
-    """
-    print(f"session_id={session_id} runtime_id_validator={runtime_id_validator} root={root}", file=sys.stderr)
-    entry = get_session(session_id, root=root)
-    runtime_id = require_antigravity_window_conversation(entry, runtime_id_validator, root)
-    if not restore_session(session_id, root=root, runtime_session_id=runtime_id):
-        print(False, file=sys.stderr)
-        return False
-    result = bool(_tmux_clients_for_session(entry["tmux_name"])) or attach_session_in_new_terminal(
-        session_id, root=root, runtime_id_validator=runtime_id_validator, route_monitor=True,
-    ) == 0
+    result = bool(boot_restore_selection())
     print(result, file=sys.stderr)
     return result
 
