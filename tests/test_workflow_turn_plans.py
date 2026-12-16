@@ -252,7 +252,6 @@ def antigravity_session(session, tmp_path, monkeypatch):
     monkeypatch.setattr(bridge, 'time', SimpleNamespace(time=lambda: clock['epoch']))
     history = tmp_path / '.gemini/antigravity-cli/history.jsonl'
     history.parent.mkdir(parents=True)
-    conversation = '12345678-1234-4321-8765-123456789abc'
 
     def dispatch(command, **options):
         """Route bridge commands to the isolated tracker.
@@ -268,13 +267,14 @@ def antigravity_session(session, tmp_path, monkeypatch):
     monkeypatch.setattr(bridge, 'subprocess', SimpleNamespace(
         run=dispatch, DEVNULL=-3, SubprocessError=RuntimeError))
 
-    def send(event, prompt=None):
+    def send(event, prompt=None, conversation='12345678-1234-4321-8765-123456789abc'):
         """Write native history before a hook or status sample.
 
-        Parameters: event - hook name or status sample; prompt - optional submission.
+        Parameters: event - hook name or status sample; prompt - optional submission;
+            conversation - native conversation ID within this launch.
         Returns: None.
         """
-        print(f'event={event} prompt={prompt}')
+        print(f'event={event} prompt={prompt} conversation={conversation}')
         clock['epoch'] += 2
         if prompt:
             with history.open('a') as stream:
@@ -366,4 +366,26 @@ def test_antigravity_active_prompts_append_once(antigravity_session):
     assert not other.exists()
     journal = next((tracker.STATE_DIR / 'antigravity').glob('*.jsonl'))
     assert 'Include the second case' not in journal.read_text()
+    print(None)
+
+
+def test_antigravity_new_conversation_in_same_window(antigravity_session):
+    """Start a clean workflow when the same launch switches conversations.
+
+    Parameters: antigravity_session - native event stream connected to the tracker.
+    Returns: None.
+    """
+    print(f'antigravity_session={antigravity_session}')
+    session, send, history = antigravity_session
+    tracker, state, row, plan, other, clock = session
+    send('PreInvocation', 'Original task')
+    completed = write_plan(plan, 'complete', clock['epoch'] + 1)
+    send('Stop')
+    new_id = 'e42eb9f8-a77a-408f-822b-e92e61066af1'
+    send('working', 'Another task', new_id)
+    send('PreInvocation', conversation=new_id)
+    assert plan.read_bytes() == b''
+    archive, = plan.parent.glob('first.*.previous.md')
+    assert archive.read_text() == completed
+    assert model.agent_workflow_payload(row)['label'] == 'Investigate · Awaiting plan'
     print(None)

@@ -243,9 +243,14 @@ def publish_status(root, conversation, row, token, tracker, *, hook=False, hooks
         stopping = owns_turn and row["state"] in {"idle", "error"} and bool(turn)
         # PreInvocation also fires for automatic continuations. During a turn,
         # even unchanged status samples can carry new submissions in history.
+        since = previous.get("at") if turn else previous.get("idle_since", previous.get("at"))
+        if not previous:
+            # A new conversation in this window has no journal of its own yet.
+            ended = read_launch_status(root, token, include_finish=True).get("completed_at")
+            if ended:
+                since = datetime.fromisoformat(ended).timestamp()
         prompts = []
-        if previous and (starting or turn):
-            since = previous.get("idle_since", previous["at"]) if starting else previous["at"]
+        if since is not None and (starting or turn):
             offset = previous.get("history_offset", 0)
             for text, offset in submitted_prompts(conversation, since, row["at"], offset):
                 prompts.append(text)
@@ -271,7 +276,7 @@ def publish_status(root, conversation, row, token, tracker, *, hook=False, hooks
         if not row["turn"]:
             # Status refreshes between submission and PreInvocation must not
             # advance the boundary past the user's history entry.
-            row["idle_since"] = (row["at"] if turn else previous.get("idle_since", previous.get("at", row["at"])))
+            row["idle_since"] = row["at"] if stopping or since is None else since
         sample_path = launch_status_path(root, token)
         with tempfile.NamedTemporaryFile(mode="w", dir=directory, delete=False) as output:
             staged = Path(output.name)
