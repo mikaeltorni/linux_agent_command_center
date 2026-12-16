@@ -9326,6 +9326,27 @@ def enforce_public_repo_model_policy(
     return message
 
 
+def create_opencode_goal_session(executable, project_path, model_spec):
+    """Pin the selected model before OpenCode processes a startup goal.
+    Parameters: executable - native CLI; project_path - verified launch root; model_spec - resolved provider/model with optional variant.
+    Returns: native session identifier.
+    """
+    print(f"executable={executable} project_path={project_path} model_spec={model_spec}", file=sys.stderr)
+    model, _, variant = model_spec.partition("#")
+    provider, model_id = model.split("/", 1)
+    reference = {"providerID": provider, "id": model_id}
+    if variant:
+        reference["variant"] = variant
+    payload = {"location": {"directory": project_path}, "model": reference}
+    response = subprocess.check_output(
+        [executable, "api", "--standalone", "session.create", "-d", json.dumps(payload)],
+        cwd=project_path, text=True, timeout=30,
+    )
+    session_id = json.loads(response)["data"]["id"]
+    print(session_id, file=sys.stderr)
+    return session_id
+
+
 def _launch_opencode_from_args(args, *, resume: bool = False) -> int:
     """Shared OpenCode launch/resume path for ``oca``/``ocr``/``ocac``.
 
@@ -9392,6 +9413,18 @@ def _launch_opencode_from_args(args, *, resume: bool = False) -> int:
         model=model,
         image_paths=getattr(args, "images", []),
     )
+    # The native goal plugin can pick a disabled provider before config loads.
+    if not resume and prompt.split(maxsplit=1)[:1] == ["/goal"]:
+        try:
+            session_id = create_opencode_goal_session(
+                command[0], project_path, json.loads(env["OPENCODE_CONFIG_CONTENT"])["model"]
+            )
+        except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError) as exc:
+            print(f"Cannot initialize OpenCode goal session: {exc}", file=sys.stderr)
+            print(2, file=sys.stderr)
+            return 2
+        prompt_index = command.index("--prompt")
+        command[prompt_index:prompt_index] = ["--session", session_id]
     exec_agent_command(
         "opencode",
         project_path,
