@@ -1739,7 +1739,7 @@ def save_instruction_snapshot(
     owned_keys.append(review_key)
     workflow_enabled = any(item.key in {"workflow", "v2:workflow"} for item in instructions)
     if workflow_enabled:
-        instructions.append(builder.Instruction(
+        instructions.insert(0, builder.Instruction(
             review_key,
             "In the assigned `ACC_WORKFLOW_FILE`, add a separate `## Edited worktrees` section "
             "after you first edit project files in a linked Git worktree. Under it, write one "

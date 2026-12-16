@@ -1607,7 +1607,20 @@ def test_antigravity_session_window_title_and_live_rescan(tmp_path, monkeypatch)
     second_wt = _add_worktree(repo, "repo-wt-two")
     ag_home = tmp_path / "antigravity-cli"
     session_id = "04717898-7487-4e09-a4c8-95f8cbbe6380"
-    _write_antigravity_transcript(ag_home, session_id, worktree, repo, second_worktree=second_wt)
+    transcript = _write_antigravity_transcript(
+        ag_home, session_id, worktree, repo, second_worktree=second_wt
+    )
+    with transcript.open("a", encoding="utf-8") as stream:
+        stream.write(
+            json.dumps({
+                "step_index": 4,
+                "source": "MODEL",
+                "type": "PLANNER_RESPONSE",
+                "tool_calls": [
+                    {"name": "write_file", "args": {"Path": str(worktree / "first.py"), "Content": "ok"}},
+                ],
+            }) + "\n"
+        )
     monkeypatch.setenv("ANTIGRAVITY_HOME", str(ag_home))
     monkeypatch.setattr(tracker_sessions, "tmux_has_session", lambda _name: True)
     monkeypatch.setattr(tracker_sessions, "tmux_pane_cwd", lambda _name: str(repo))
@@ -1622,7 +1635,7 @@ def test_antigravity_session_window_title_and_live_rescan(tmp_path, monkeypatch)
         "launch_env": {},
     }
     title = tracker_sessions.session_window_title(entry)
-    assert second_wt.name in title
+    assert worktree.name in title or second_wt.name in title
     assert "no worktree" not in title
     assert "·2" in title
 
@@ -1637,4 +1650,98 @@ def test_antigravity_session_window_title_and_live_rescan(tmp_path, monkeypatch)
     )
     assert updated == 1
     assert applied == [("acc-antigravity-f8ca68c34092", title)]
+    print(None)
+
+
+def test_workflow_review_worktrees_antigravity_transcript_edit_fallback(tmp_path, monkeypatch):
+    """Antigravity review attribution falls back to edit_file/write_file tool calls when plan omits section.
+
+    Parameters: tmp_path - isolated repos, Antigravity home, and plan; monkeypatch - env patcher.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path} monkeypatch={monkeypatch}")
+    repo, read_only_wt = _repo_with_worktree(tmp_path)
+    edited_wt = _add_worktree(repo, "repo-wt-edited")
+    second_edited_wt = _add_worktree(repo, "repo-wt-edited-two")
+    ag_home = tmp_path / "antigravity-cli"
+    monkeypatch.setenv("ANTIGRAVITY_HOME", str(ag_home))
+    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path / "state"))
+
+    plan = tmp_path / "state" / "workflow" / "ag-ed.md"
+    plan.parent.mkdir(parents=True)
+    plan.write_text("# Workflow\n\n## Tasks\n| 1 | Investigate | complete | ok |\n", encoding="utf-8")
+
+    # 1. Read-only transcript (read_file + run_command only) must NOT attribute a review worktree.
+    ro_id = "ag-readonly-session"
+    ro_logs = ag_home / "brain" / ro_id / ".system_generated" / "logs"
+    ro_logs.mkdir(parents=True)
+    (ro_logs / "transcript_full.jsonl").write_text(
+        "\n".join([
+            json.dumps({
+                "type": "PLANNER_RESPONSE",
+                "tool_calls": [
+                    {"name": "read_file", "args": {"Path": str(read_only_wt / "README.md")}},
+                    {"name": "run_command", "args": {"CommandLine": f"git -C {read_only_wt} status"}},
+                    {"name": "write_file", "args": {"Path": str(plan), "Content": "# plan"}},
+                    {"name": "edit_file", "args": {"Path": str(repo / "README.md"), "Target": "a", "Replacement": "b"}},
+                ],
+            }),
+        ]) + "\n",
+        encoding="utf-8",
+    )
+    ro_row = {
+        "id": "ag-ro",
+        "kind": "antigravity",
+        "project_path": str(repo),
+        "runtime_session_id": ro_id,
+        "launch_env": {"ACC_WORKFLOW_FILE": str(plan.with_name("ag-ro.md"))},
+    }
+    plan.with_name("ag-ro.md").write_text("# Workflow\n", encoding="utf-8")
+    assert session_worktree.workflow_review_worktrees(ro_row) == ()
+
+    # 2. Transcript with edit_file and write_file in linked worktrees attributes only those edited worktrees.
+    ed_id = "ag-edited-session"
+    ed_logs = ag_home / "brain" / ed_id / ".system_generated" / "logs"
+    ed_logs.mkdir(parents=True)
+    (ed_logs / "transcript_full.jsonl").write_text(
+        "\n".join([
+            json.dumps({
+                "type": "PLANNER_RESPONSE",
+                "tool_calls": [
+                    {"name": "read_file", "args": {"Path": str(read_only_wt / "README.md")}},
+                    {"name": "edit_file", "args": {"Path": json.dumps(str(edited_wt / "a.py")), "Target": "x", "Replacement": "y"}},
+                    {"name": "write_file", "args": {"Path": str(second_edited_wt / "b.py"), "Content": "ok"}},
+                    {"name": "write_file", "args": {"Path": str(plan), "Content": "# plan"}},
+                ],
+            }),
+            json.dumps({
+                "type": "GENERIC",
+                "content": f"Output mentioning {read_only_wt}",
+            }),
+        ]) + "\n",
+        encoding="utf-8",
+    )
+    ed_row = {
+        "id": "ag-ed",
+        "kind": "antigravity",
+        "project_path": str(repo),
+        "runtime_session_id": ed_id,
+        "launch_env": {"ACC_WORKFLOW_FILE": str(plan)},
+    }
+    assert session_worktree.workflow_review_worktrees(ed_row) == tuple(
+        sorted([str(edited_wt.resolve()), str(second_edited_wt.resolve())])
+    )
+
+    # 3. Explicit ## Edited worktrees in the plan takes precedence over transcript fallback.
+    plan.write_text(f"# Workflow\n\n## Edited worktrees\n- `{read_only_wt.resolve()}`\n", encoding="utf-8")
+    assert session_worktree.workflow_review_worktrees(ed_row) == (str(read_only_wt.resolve()),)
+
+    # 4. Path-traversal runtime_session_id is rejected safely.
+    bad_row = {
+        "id": "ag-bad",
+        "kind": "antigravity",
+        "runtime_session_id": "../escape",
+        "launch_env": {},
+    }
+    assert session_worktree.workflow_review_worktrees(bad_row) == ()
     print(None)

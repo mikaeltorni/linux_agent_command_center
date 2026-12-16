@@ -2548,13 +2548,14 @@ def test_live_entries_resolve_tool_worktree_separately_from_launch_checkout(
     assert entries[0].as_dict(now=_now())["worktree_path"] == "/repo/.worktrees/task"
 
 
-def test_live_entries_resolve_antigravity_tool_worktree(monkeypatch):
+def test_live_entries_resolve_antigravity_tool_worktree(tmp_path, monkeypatch):
     """Antigravity status rows resolve linked worktrees via latest_worktree_for_kind.
 
-    Parameters: monkeypatch - pytest monkeypatch fixture.
+    Parameters: tmp_path - isolated empty Antigravity home; monkeypatch - pytest monkeypatch fixture.
     Returns: None.
     """
-    print(f"monkeypatch={monkeypatch}")
+    print(f"tmp_path={tmp_path} monkeypatch={monkeypatch}")
+    monkeypatch.setenv("ANTIGRAVITY_HOME", str(tmp_path / "empty-ag-home"))
     calls = []
 
     def resolve(kind, session_id, project_path, codex_home):
@@ -4862,4 +4863,95 @@ def test_review_targets_follow_only_this_sessions_edited_worktrees(tmp_path, mon
         capture_pane=lambda _: "", tmux_session_starts=lambda: {},
     )
     assert entry.as_dict()["review_worktrees"] == [str(roots[0]), str(roots[1])]
+    print(None)
+
+
+def test_antigravity_edited_transcript_populates_review_worktrees_and_unpushed(tmp_path, monkeypatch):
+    """Current Antigravity sessions without ## Edited worktrees still get review_worktrees and unpushed commit counts.
+
+    Parameters: tmp_path - isolated Git worktree, workflow plan, and Antigravity home; monkeypatch - env patcher.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path} monkeypatch={monkeypatch}")
+    import json
+    import subprocess
+    from worktree_behind import WorktreeBehindCache, compute_unpushed_commits
+
+    repo = tmp_path / "repo"
+    linked = tmp_path / "repo_fix-task"
+    subprocess.run(["git", "init", "-q", str(repo)], check=True)
+    subprocess.run(
+        ["git", "-C", str(repo), "-c", "user.name=Test", "-c", "user.email=test@example.com",
+         "commit", "-qm", "base", "--allow-empty"], check=True,
+    )
+    subprocess.run(["git", "-C", str(repo), "worktree", "add", "-qb", "fix/task", str(linked)], check=True)
+    (linked / "feature.py").write_text("x = 1\n", encoding="utf-8")
+    subprocess.run(["git", "-C", str(linked), "add", "feature.py"], check=True)
+    subprocess.run(
+        ["git", "-C", str(linked), "-c", "user.name=Test", "-c", "user.email=test@example.com",
+         "commit", "-qm", "feat: add feature"], check=True,
+    )
+
+    ag_home = tmp_path / "antigravity-cli"
+    monkeypatch.setenv("ANTIGRAVITY_HOME", str(ag_home))
+    plan = tmp_path / "state" / "workflow" / "ag-live.md"
+    plan.parent.mkdir(parents=True)
+    plan.write_text("# Workflow\n\nNo edited worktrees section.\n", encoding="utf-8")
+
+    # Edited Antigravity session: edit_file in linked worktree.
+    ed_id = "11111111-1111-1111-1111-111111111111"
+    ed_logs = ag_home / "brain" / ed_id / ".system_generated" / "logs"
+    ed_logs.mkdir(parents=True)
+    (ed_logs / "transcript_full.jsonl").write_text(
+        json.dumps({
+            "type": "PLANNER_RESPONSE",
+            "tool_calls": [
+                {"name": "edit_file", "args": {"Path": str(linked / "feature.py"), "Target": "1", "Replacement": "2"}},
+            ],
+        }) + "\n",
+        encoding="utf-8",
+    )
+
+    # Read-only Antigravity session: only read_file in linked worktree.
+    ro_id = "22222222-2222-2222-2222-222222222222"
+    ro_logs = ag_home / "brain" / ro_id / ".system_generated" / "logs"
+    ro_logs.mkdir(parents=True)
+    (ro_logs / "transcript_full.jsonl").write_text(
+        json.dumps({
+            "type": "PLANNER_RESPONSE",
+            "tool_calls": [
+                {"name": "read_file", "args": {"Path": str(linked / "feature.py")}},
+            ],
+        }) + "\n",
+        encoding="utf-8",
+    )
+
+    registry = [
+        {
+            "id": "ag-edited", "kind": "antigravity", "tmux_name": "acc-antigravity-edited",
+            "project_path": str(repo), "runtime_session_id": ed_id,
+            "launch_env": {"ACC_WORKFLOW_FILE": str(plan)},
+        },
+        {
+            "id": "ag-readonly", "kind": "antigravity", "tmux_name": "acc-antigravity-readonly",
+            "project_path": str(repo), "runtime_session_id": ro_id,
+            "launch_env": {"ACC_WORKFLOW_FILE": str(plan)},
+        },
+    ]
+    entries = publisher.build_agent_status_entries(
+        {"agents": {}}, registry, tmux_has_session=lambda _: True,
+        capture_pane=lambda _: "", tmux_session_starts=lambda: {},
+    )
+    by_tmux = {entry.tmux_name: entry for entry in entries}
+    assert by_tmux["acc-antigravity-edited"].review_worktrees == (str(linked.resolve()),)
+    assert by_tmux["acc-antigravity-readonly"].review_worktrees == ()
+
+    cache = WorktreeBehindCache(thread_factory=lambda _work: None, compute_count=compute_unpushed_commits)
+    cache.put(str(linked.resolve()), compute_unpushed_commits(str(linked.resolve())))
+    monkeypatch.setattr(publisher, "_review_commits_cache", cache, raising=False)
+    monkeypatch.setattr(publisher, "newest_change_epochs", lambda _paths: {})
+    rows = publisher.annotate_worktree_changes([entry.as_dict() for entry in entries])
+    rows_by_tmux = {row["tmux_name"]: row for row in rows}
+    assert rows_by_tmux["acc-antigravity-edited"]["worktree_unpushed"] == 1
+    assert rows_by_tmux["acc-antigravity-readonly"]["worktree_unpushed"] == 0
     print(None)
