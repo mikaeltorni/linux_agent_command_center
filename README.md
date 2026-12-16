@@ -436,6 +436,16 @@ acc pp status --aa --skill v2:workflow --check
 acc status
 ```
 
+When you launch `aa "PROMPT"` or `ag "PROMPT"` in a terminal, ACC links the
+original prompt to an In Progress note. Launches from Notes keep their existing
+link. At login, Linux Keyboard Workflows uses that link to reopen the saved
+Antigravity conversation without resending the prompt. Keep the note on the
+In Progress list and off the bench for recovery. Bulk session restore can stay off.
+
+Use `aa -nn "PROMPT"` or `ag -nn "PROMPT"` to skip note creation for one run.
+Starting without a prompt creates no note. The `-ng` flag only suppresses
+the goal prefix and still allows recovery.
+
 `aa` and `ag` default to Gemini 4 Neon (Medium) with or without an initial
 prompt. Use `--model MODEL` to override it. Like the other harnesses,
 prompt launches run with the default `/goal` prefix so they start as goals
