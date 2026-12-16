@@ -479,3 +479,58 @@ def test_opencode_goal_command_asset_and_installer_wiring() -> None:
     assert "opencode-goal-command.md" in installer
     assert ".config/opencode/commands/goal.md" in lifecycle
     print(None)
+
+
+def test_opencode_launch_syncs_state_model_json_variant(monkeypatch, tmp_path) -> None:
+    """Keep OpenCode's state model.json variant map aligned with -d/-l/-h/-m flags.
+
+    Parameters: monkeypatch - fixture isolating XDG_STATE_HOME and launch calls; tmp_path - isolated state/repo root.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch}, tmp_path={tmp_path}")
+    import json
+    module = load_tracker()
+    state_home = tmp_path / "state"
+    model_json = state_home / "opencode" / "model.json"
+    model_json.parent.mkdir(parents=True)
+    model_json.write_text(
+        json.dumps({"recent": [{"providerID": "opencode-go", "modelID": "glm-5.2"}], "variant": {"opencode/deepseek-v4.1-flash-free": "high"}}),
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("XDG_STATE_HOME", str(state_home))
+    monkeypatch.delenv("OPENCODE_MODEL", raising=False)
+    monkeypatch.delenv("OPENCODE_VARIANT", raising=False)
+    monkeypatch.setattr(module, "resolve_project_root", lambda cwd=None: str(tmp_path))
+    monkeypatch.setattr(module, "verify_public_repository", lambda _path: (True, "acme/repo"))
+    monkeypatch.setattr(module, "should_prefix_goal", lambda _args: False)
+    monkeypatch.setattr(module, "summarized_prompt_title", lambda *_args, **_kwargs: "title")
+    monkeypatch.setattr(module, "set_terminal_prompt_title", lambda *_args, **_kwargs: None)
+    monkeypatch.setattr(module, "launch_feature_key", lambda: "feature")
+
+    @contextmanager
+    def fake_locked_state():
+        """Yield an empty isolated state dictionary.
+
+        Parameters: none.
+        Returns: generator yielding an empty dict.
+        """
+        print("parameters=none")
+        yield {}
+        print(None)
+
+    monkeypatch.setattr(module, "locked_state", fake_locked_state)
+    monkeypatch.setattr(module, "active_project_instance_number", lambda *_args, **_kwargs: 1)
+    monkeypatch.setattr(module, "exec_agent_command", lambda *_args, **_kwargs: None)
+
+    # -m sets max in model.json
+    args = module.parse_args(["oca", "-m", "hi"])
+    assert args.func(args) == 127
+    saved = json.loads(model_json.read_text(encoding="utf-8"))
+    assert saved["variant"]["opencode/deepseek-v4.1-flash-free"] == "max"
+
+    # -d clears the model's variant override so OpenCode uses Default
+    args = module.parse_args(["oca", "-d", "hi"])
+    assert args.func(args) == 127
+    saved = json.loads(model_json.read_text(encoding="utf-8"))
+    assert "opencode/deepseek-v4.1-flash-free" not in saved["variant"]
+    print(None)

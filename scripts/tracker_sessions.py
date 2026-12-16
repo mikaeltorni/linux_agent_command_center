@@ -641,6 +641,16 @@ def record_observed_model(
             if kind not in SESSION_KINDS:
                 return None
             model_id = _canonical_observed_model(kind, observed_model)
+            if kind == "opencode":
+                base_model = model_id.split("#", 1)[0].strip()
+                provider_part, sep, model_part = base_model.partition("/")
+                if not sep or not provider_part or not model_part or any(ch.isspace() for ch in base_model):
+                    logger.info(
+                        "ignoring non-model OpenCode status label tmux=%s value=%s",
+                        wanted_tmux,
+                        observed_model,
+                    )
+                    return None
             if model_id != observed_model:
                 logger.info(
                     "observed Codex model normalized tmux=%s display=%s model=%s",
