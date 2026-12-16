@@ -5,6 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import acc_window_icons as icons
+import tracker_sessions
 
 
 def test_every_session_provider_has_a_distinct_window_class():
@@ -16,20 +17,10 @@ def test_every_session_provider_has_a_distinct_window_class():
     print("parameters=none")
     classes = {
         kind: icons.window_class_for_kind(kind)
-        for kind in (
-            "api",
-            "claude",
-            "cline",
-            "codex",
-            "grok",
-            "nvidia",
-            "opencode",
-            "openrouter",
-            "qwen",
-            "vibe",
-        )
+        for kind in sorted(tracker_sessions.SESSION_KINDS)
     }
 
+    assert "antigravity" in classes
     assert all(value and value.startswith("kitty-acc-agent-") for value in classes.values())
     assert len(set(classes.values())) == len(classes)
     assert icons.window_class_for_kind("unknown") is None
@@ -75,6 +66,10 @@ def test_window_can_attach_in_place_only_for_branded_classes():
     assert icons.window_can_attach_in_place("vibe", "kitty") is False
     assert icons.window_can_attach_in_place("vibe", "kitty-acc-agent-vibe") is True
     assert icons.window_can_attach_in_place("vibe", "kitty-acc-agent-codex") is False
+    assert icons.window_can_attach_in_place("antigravity", "kitty") is False
+    assert icons.window_can_attach_in_place("antigravity", "kitty-agent-aa") is True
+    assert icons.window_can_attach_in_place("antigravity", "kitty-acc-agent-antigravity") is True
+    assert icons.window_can_attach_in_place("antigravity", "kitty-acc-agent-codex") is False
     print(None)
 
 
@@ -111,5 +106,27 @@ def test_vibe_window_icon_uses_the_mistral_mark(tmp_path: Path):
     desktop = entry.read_text(encoding="utf-8")
     assert "StartupWMClass=kitty-acc-agent-vibe" in desktop
     assert "Name=Mistral Vibe (ACC)" in desktop
+    assert str(icon) in desktop
+    print(None)
+
+
+def test_antigravity_window_icon_writes_branded_entry(tmp_path: Path):
+    """Antigravity sessions must brand their kitty window with a dedicated class and icon.
+
+    Parameters: tmp_path - pytest fixture providing an isolated data home.
+    Returns: None after asserting the antigravity class, SVG icon, and desktop entry.
+    """
+    print(f"tmp_path={tmp_path}")
+    wm_class = icons.ensure_provider_window_icon("antigravity", data_home=tmp_path)
+
+    assert wm_class == "kitty-acc-agent-antigravity"
+    icon = tmp_path / "agent-command-center/agent-icons/antigravity.svg"
+    entry = tmp_path / "applications/agent-command-center-antigravity.desktop"
+    assert icon.is_file()
+    svg = icon.read_text(encoding="utf-8")
+    assert "#8ab4f8" in svg
+    desktop = entry.read_text(encoding="utf-8")
+    assert "StartupWMClass=kitty-acc-agent-antigravity" in desktop
+    assert "Name=Google Antigravity (ACC)" in desktop
     assert str(icon) in desktop
     print(None)

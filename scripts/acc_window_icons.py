@@ -30,6 +30,7 @@ PHRASE_WINDOW_CLASS_PREFIX = "kitty-agent-"
 # Phrase notes windows brand by launcher key (ga/ca/cca/…). Keep this mapping
 # here so ACC does not import Phrase Automation.
 PHRASE_LAUNCHER_FOR_KIND = {
+    "antigravity": "aa",
     "api": "oa",
     "claude": "cca",
     "cline": "cla",
@@ -78,7 +79,16 @@ _MISTRAL_MARK = """<g transform="scale(0.349727)">
     <rect x="127" y="33" width="24" height="23" fill="#FFAF01"/>
   </g>"""
 
+_ANTIGRAVITY_MARK = (
+    '<g fill="none" stroke="currentColor" stroke-width="6" '
+    'stroke-linecap="round" stroke-linejoin="round">'
+    '<path d="M14 50 32 10l18 40"/>'
+    '<path d="M21 37c7-4 15-4 22 0"/>'
+    "</g>"
+)
+
 PROVIDER_ICONS: dict[str, ProviderIcon] = {
+    "antigravity": ProviderIcon("Google Antigravity", "#8ab4f8", _ANTIGRAVITY_MARK),
     "codex": ProviderIcon("Codex", "#10a37f", _OPENAI_MARK),
     "api": ProviderIcon(
         "API Agent",
