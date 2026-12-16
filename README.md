@@ -2077,6 +2077,13 @@ weekly graphs count **all processed tokens**: input (including reused cached
 context) plus output. Codex uses deltas of cumulative `total_tokens`, while
 Grok adds reported prompt tokens to completion and reasoning tokens. Cached
 input is already included in their prompt counters and is counted once.
+OpenCode usage appears automatically in the daily hover under `OPENCODE`,
+including DeepSeek sessions. ACC reads `~/.local/share/opencode/opencode.db`
+read-only and counts each assistant message ID once across the legacy
+`message` and v2 `session_message` tables. It uses the reported total when
+available, otherwise it adds input, output, reasoning, cache reads and cache
+writes. Only dated message usage contributes to the graph, so session totals
+can be higher. No browser login or extra command is needed.
 Antigravity sums every model call's stored usage (uncached input + cache-read
 input + output) across all native conversations, not only ACC launches; its
 status-line context-window size is not a usage counter and is not counted.
