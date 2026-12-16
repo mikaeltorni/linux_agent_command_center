@@ -26,6 +26,7 @@ def test_history_json_is_clean_for_session_and_window_title(tmp_path):
     transcript.parent.mkdir(parents=True)
     transcript.write_text(json.dumps({"type": "event_msg", "payload": {"type": "user_message", "message": "hello"}}) + "\n")
     entry = {"id": "one", "kind": "codex", "summary": "Example", "project_path": "/tmp/history-project", "runtime_session_id": "thread-1", "launch_env": {"CODEX_HOME": str(home)}}
+    entry["launch_env"]["ACC_WORKFLOW_FILE"] = str(state / "workflow" / "one.md")
     registry.write_text(json.dumps({"sessions": {"one": entry}}))
     env = {**os.environ, "CODEX_AGENT_TRACKER_STATE_DIR": str(state)}
     executable = Path(__file__).resolve().parents[1] / "scripts" / "codex-agent-tracker"
