@@ -558,7 +558,7 @@ def test_antigravity_short_flags_launch_native_model(monkeypatch, flag, model):
     calls = []
     monkeypatch.setattr(tracker, "launch_agent", lambda kind, prompt, **options: calls.append((kind, options)) or 0)
     assert tracker.main(["aa", flag]) == 0
-    assert calls == [("antigravity", {"model": model, "reasoning_effort": None, "interactive": True, "image_paths": [], "no_skills": False})]
+    assert calls == [("antigravity", {"model": model, "note_text": "", "reasoning_effort": None, "interactive": True, "image_paths": [], "no_skills": False})]
     print(None)
 
 
@@ -623,4 +623,17 @@ def test_antigravity_default(monkeypatch, command):
     assert calls == ["gemini-4-neon-medium"] * 2
     for topic in (None, command):
         assert "Gemini 4 Neon (Medium)" in _reference(topic)
+    print(None)
+
+
+def test_antigravity_note_help():
+    """Explain login eligibility and the per-launch opt-out on both aliases.
+
+    Parameters: none.
+    Returns: None.
+    """
+    print("parameters=none")
+    for topic in (None, "aa", "ag"):
+        help_text = " ".join(_reference(topic).split())
+        assert "In Progress" in help_text and "aa -nn" in help_text, topic
     print(None)

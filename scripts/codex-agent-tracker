@@ -8690,7 +8690,7 @@ def cmd_launch_antigravity(args) -> int:
     is prefixed with ``/goal`` (like ``ca``/``ga``), unless it already starts
     with ``/goal`` or ``-ng`` suppresses it for this run.
 
-    Parameters: args - parsed prompt, image paths, goal toggle, and optional native model and effort selectors.
+    Parameters: args - parsed prompt, images, goal and note options, model and effort selectors.
     Returns: native launcher status.
     """
     print(f"args={args}", file=sys.stderr)
@@ -8705,6 +8705,7 @@ def cmd_launch_antigravity(args) -> int:
     if raw_prompt:
         set_launch_prompt_title("antigravity", raw_prompt, resolve_project_root())
     result = launch_agent("antigravity", prompt, model=model,
+                          note_text=launch_note_text(args, raw_prompt),
                           reasoning_effort=effort, interactive=True, image_paths=args.images,
                           no_skills=getattr(args, "no_skills", False))
     print(result, file=sys.stderr)
@@ -11697,6 +11698,7 @@ def _build_parser():
                                    dest="reasoning_effort", action="store_const", const=effort.name)
     _add_image_flags(parser_aa)
     _add_goal_flags(parser_aa)
+    _add_note_flags(parser_aa)
     parser_aa.add_argument("prompt", nargs=argparse.REMAINDER)
     parser_aa.set_defaults(func=cmd_launch_antigravity)
 

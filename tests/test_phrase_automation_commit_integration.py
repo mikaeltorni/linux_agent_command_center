@@ -354,6 +354,7 @@ def test_all_supported_terminal_harnesses_have_a_note_mapping(tracker):
         "qwen": "qa",
         "opencode": "oca",
         "vibe": "va",
+        "antigravity": "aa",
     }
     print(None)
 
