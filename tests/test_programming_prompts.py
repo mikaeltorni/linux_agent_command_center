@@ -889,3 +889,30 @@ def test_workflow_native_instructions_record_actual_worktree_edits(tmp_path):
     pp.apply_action("disable", version="v2", skill_selectors=["workflow"], **options)
     assert all("## Policy: session-review-edits" not in (home / path).read_text() for path in paths)
     print(None)
+
+
+def test_antigravity_review_edits_precedes_skill_bodies(tmp_path):
+    """Place session-review-edits ahead of skill policies so Antigravity truncation keeps it.
+
+    Parameters: tmp_path - isolated harness home and prompt catalog.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path}")
+    prompts = tmp_path / "prompts"
+    _write_dynamic_v2_sources(prompts, ("commenting", "workflow"))
+    home = tmp_path / "home"
+    pp.apply_action(
+        "enable",
+        version="v2",
+        skill_selectors=["workflow", "commenting"],
+        home=home,
+        settings_path=home / "settings.json",
+        selectors=["aa"],
+        environ={"PROGRAMMING_PROMPTS_DIR": str(prompts)},
+    )
+    text = (home / ".gemini/config/AGENTS.md").read_text(encoding="utf-8")
+    startup_pos = text.index("## Policy: antigravity-workflow-startup")
+    review_pos = text.index("## Policy: session-review-edits")
+    commenting_pos = text.index("## Policy: v2:commenting")
+    assert startup_pos < review_pos < commenting_pos
+    print(None)
