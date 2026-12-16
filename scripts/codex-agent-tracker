@@ -9052,11 +9052,9 @@ def build_opencode_config_content(
     if selected_variant in {"", "default"}:
         selected_variant = embedded_variant if embedded_variant not in {"", "default"} else ""
     if raw_model:
-        data["model"] = raw_model
-        agent_entry: dict[str, str] = {"model": raw_model}
-        if selected_variant:
-            agent_entry["variant"] = selected_variant
-        agents = data.get("agent")
+        model_spec = f"{raw_model}#{selected_variant}" if selected_variant else raw_model
+        data["model"] = model_spec
+        agents = data.get("agents")
         if not isinstance(agents, dict):
             agents = {}
         else:
@@ -9064,9 +9062,9 @@ def build_opencode_config_content(
         for role in ("build", "plan"):
             role_cfg = agents.get(role)
             merged_role = dict(role_cfg) if isinstance(role_cfg, dict) else {}
-            merged_role.update(agent_entry)
+            merged_role["model"] = model_spec
             agents[role] = merged_role
-        data["agent"] = agents
+        data["agents"] = agents
     result = json.dumps(data, separators=(",", ":"))
     print(result, file=sys.stderr)
     return result
@@ -9090,7 +9088,7 @@ def _extract_model_from_opencode_config(raw: str) -> str:
             if isinstance(top_model, str) and top_model.strip():
                 result = top_model.strip()
             else:
-                agent_cfg = data.get("agent")
+                agent_cfg = data.get("agents") if isinstance(data.get("agents"), dict) else data.get("agent")
                 if isinstance(agent_cfg, dict):
                     build_cfg = agent_cfg.get("build")
                     if isinstance(build_cfg, dict) and isinstance(build_cfg.get("model"), str):
@@ -9313,7 +9311,7 @@ def _launch_opencode_from_args(args, *, resume: bool = False) -> int:
     variant_override = getattr(args, "opencode_variant", None)
     effective_variant = (
         default_opencode_variant()
-        if variant_override in {None, "", "default"}
+        if variant_override in {None, ""}
         else variant_override
     )
     env["OPENCODE_MODEL"] = effective_model
@@ -11356,7 +11354,7 @@ def _add_grok_reasoning_flags(parser) -> None:
 
 
 def _add_opencode_variant_flags(parser) -> None:
-    """Register OpenCode variants using the shared effort and harness policies.
+    """Register OpenCode variants (-d=default, -l=low, -h=high, -m/-max=max).
 
     Parameters: parser - OpenCode frontend parser.
     Returns: None.
@@ -11364,10 +11362,21 @@ def _add_opencode_variant_flags(parser) -> None:
     print(f"parser={parser}", file=sys.stderr)
     profile = HARNESS_SELECTORS["opencode"]
     group = parser.add_mutually_exclusive_group()
+    effort_flag_names = {flag for effort in effort_specs() for flag in effort.flags}
+    default_flags = tuple(flag for flag in ("-d", "-default", "--default") if flag not in effort_flag_names)
+    if default_flags:
+        group.add_argument(
+            *default_flags,
+            dest=profile.effort_destination,
+            action="store_const",
+            const="default",
+            help="use model's default OpenCode variant",
+        )
     for effort in effort_specs():
+        resolved = resolve_effort("opencode", "", effort.name)
         group.add_argument(*effort.flags, dest=profile.effort_destination, action="store_const",
-                           const=resolve_effort("opencode", "", effort.name),
-                           help=f"use {effort.name} OpenCode reasoning variant")
+                           const=resolved,
+                           help=f"use {resolved} OpenCode reasoning variant")
     print(None, file=sys.stderr)
 
 

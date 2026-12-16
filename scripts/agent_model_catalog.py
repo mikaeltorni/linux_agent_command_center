@@ -193,7 +193,15 @@ HARNESS_SELECTORS = {
     ),
     "qwen": HarnessSelectors("qwen", ("qa", "qr", "qra", "qac"), EFFORT_LADDER[:4]),
     "cline": HarnessSelectors("cline", ("cla", "clr", "clra", "clac"), EFFORT_LADDER[:4], "--model", "--thinking"),
-    "opencode": HarnessSelectors("opencode", ("oca", "ocr", "ocac"), ("high", "max"), "--model", "--variant", "opencode_variant", (("xhigh", "max"),)),
+    "opencode": HarnessSelectors(
+        "opencode",
+        ("oca", "ocr", "ocac"),
+        ("low", "high", "max"),
+        "--model",
+        "--variant",
+        "opencode_variant",
+        (("medium", "max"), ("xhigh", "max"), ("ultra", "max")),
+    ),
 }
 KIND_EFFORTS = {kind: spec.efforts for kind, spec in HARNESS_SELECTORS.items()}
 

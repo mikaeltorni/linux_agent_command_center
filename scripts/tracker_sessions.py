@@ -662,13 +662,16 @@ def record_observed_model(
                         existing_cfg = parsed_cfg
                 except ValueError:
                     existing_cfg = {}
-                existing_cfg["model"] = model_id
-                agents_cfg = dict(existing_cfg.get("agent") or {}) if isinstance(existing_cfg.get("agent"), dict) else {}
+                prior_model = str(existing_cfg.get("model") or "")
+                suffix = f"#{prior_model.split('#', 1)[1]}" if "#" in prior_model and "#" not in model_id else ""
+                model_spec = f"{model_id}{suffix}"
+                existing_cfg["model"] = model_spec
+                agents_cfg = dict(existing_cfg.get("agents") or {}) if isinstance(existing_cfg.get("agents"), dict) else {}
                 for role in ("build", "plan"):
                     role_cfg = dict(agents_cfg.get(role) or {}) if isinstance(agents_cfg.get(role), dict) else {}
-                    role_cfg["model"] = model_id
+                    role_cfg["model"] = model_spec
                     agents_cfg[role] = role_cfg
-                existing_cfg["agent"] = agents_cfg
+                existing_cfg["agents"] = agents_cfg
                 updated_env["OPENCODE_MODEL"] = model_id
                 updated_env["OPENCODE_CONFIG_CONTENT"] = json.dumps(existing_cfg, separators=(",", ":"))
             updated_entry = {

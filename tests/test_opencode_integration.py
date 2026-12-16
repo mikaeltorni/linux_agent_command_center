@@ -56,7 +56,7 @@ def test_build_opencode_launch_command_uses_normal_standalone_tui(monkeypatch) -
 
 
 def test_build_opencode_config_content_encodes_model_and_variant() -> None:
-    """Encode OpenCode model and variant override into OPENCODE_CONFIG_CONTENT JSON.
+    """Encode OpenCode model#variant into top-level model and agents.build/plan.
 
     Parameters: none.
     Returns: None.
@@ -65,9 +65,68 @@ def test_build_opencode_config_content_encodes_model_and_variant() -> None:
     import json
     module = load_tracker()
     payload = json.loads(module.build_opencode_config_content("opencode/deepseek-v4.1-flash-free", "max"))
-    assert payload["model"] == "opencode/deepseek-v4.1-flash-free"
-    assert payload["agent"]["build"] == {"model": "opencode/deepseek-v4.1-flash-free", "variant": "max"}
-    assert payload["agent"]["plan"] == {"model": "opencode/deepseek-v4.1-flash-free", "variant": "max"}
+    assert payload["model"] == "opencode/deepseek-v4.1-flash-free#max"
+    assert payload["agents"]["build"] == {"model": "opencode/deepseek-v4.1-flash-free#max"}
+    assert payload["agents"]["plan"] == {"model": "opencode/deepseek-v4.1-flash-free#max"}
+    default_payload = json.loads(module.build_opencode_config_content("opencode/deepseek-v4.1-flash-free", "default"))
+    assert default_payload["model"] == "opencode/deepseek-v4.1-flash-free"
+    assert default_payload["agents"]["build"] == {"model": "opencode/deepseek-v4.1-flash-free"}
+    print(None)
+
+
+def test_opencode_variant_flags_d_l_h_m_and_default_high(monkeypatch, tmp_path) -> None:
+    """Map -d=default, -l=low, -h=high (and default), -m=max into OPENCODE_CONFIG_CONTENT.
+
+    Parameters: monkeypatch - fixture isolating launch and git checks; tmp_path - fake repo path.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch}, tmp_path={tmp_path}")
+    import json
+    module = load_tracker()
+    monkeypatch.setattr(module, "resolve_project_root", lambda cwd=None: str(tmp_path))
+    monkeypatch.setattr(module, "verify_public_repository", lambda _path: (True, "acme/repo"))
+    monkeypatch.setattr(module, "should_prefix_goal", lambda _args: False)
+    monkeypatch.setattr(module, "summarized_prompt_title", lambda *_args, **_kwargs: "title")
+    monkeypatch.setattr(module, "set_terminal_prompt_title", lambda *_args, **_kwargs: None)
+    monkeypatch.setattr(module, "launch_feature_key", lambda: "feature")
+    monkeypatch.delenv("OPENCODE_MODEL", raising=False)
+    monkeypatch.delenv("OPENCODE_VARIANT", raising=False)
+
+    @contextmanager
+    def fake_locked_state():
+        """Yield an empty isolated state dictionary.
+
+        Parameters: none.
+        Returns: generator yielding an empty dict.
+        """
+        print("parameters=none")
+        yield {}
+        print(None)
+
+    monkeypatch.setattr(module, "locked_state", fake_locked_state)
+    monkeypatch.setattr(module, "active_project_instance_number", lambda *_args, **_kwargs: 1)
+
+    cases = [
+        (["oca", "hi"], "opencode/deepseek-v4.1-flash-free#high"),
+        (["oca", "-d", "hi"], "opencode/deepseek-v4.1-flash-free"),
+        (["oca", "-l", "hi"], "opencode/deepseek-v4.1-flash-free#low"),
+        (["oca", "-h", "hi"], "opencode/deepseek-v4.1-flash-free#high"),
+        (["oca", "-m", "hi"], "opencode/deepseek-v4.1-flash-free#max"),
+        (["oca", "-max", "hi"], "opencode/deepseek-v4.1-flash-free#max"),
+    ]
+    for argv, expected_model_spec in cases:
+        captured: dict[str, object] = {}
+        monkeypatch.setattr(
+            module,
+            "exec_agent_command",
+            lambda kind, project_path, env, command, _cap=captured: _cap.update(env=env, command=command),
+        )
+        args = module.parse_args(argv)
+        assert args.func(args) == 127, argv
+        cfg = json.loads(captured["env"]["OPENCODE_CONFIG_CONTENT"])
+        assert cfg["model"] == expected_model_spec, (argv, cfg)
+        assert cfg["agents"]["build"] == {"model": expected_model_spec}, (argv, cfg)
+        assert cfg["agents"]["plan"] == {"model": expected_model_spec}, (argv, cfg)
     print(None)
 
 
@@ -242,8 +301,8 @@ def test_deepseek_flash_allows_verified_public_github_repo(monkeypatch, tmp_path
     assert "mini" not in wrapped["command"]
     import json
     cfg = json.loads(wrapped["env"]["OPENCODE_CONFIG_CONTENT"])
-    assert cfg["model"] == "opencode/deepseek-v4.1-flash-free"
-    assert cfg["agent"]["build"] == {"model": "opencode/deepseek-v4.1-flash-free", "variant": "high"}
+    assert cfg["model"] == "opencode/deepseek-v4.1-flash-free#high"
+    assert cfg["agents"]["build"] == {"model": "opencode/deepseek-v4.1-flash-free#high"}
     print(None)
 
 
