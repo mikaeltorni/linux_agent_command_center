@@ -1260,3 +1260,29 @@ def test_publisher_ignores_old_outline_clicks(state, monkeypatch):
     assert not syncer.sync.call_args.kwargs.get("clickable_labels")
     assert syncer.sync.call_args.kwargs["rate_limit_timers"]["old-click"].prefix == "CX1"
     print(None)
+
+
+@pytest.mark.parametrize("source,target,used", [(1, 3, 99), (3, 2, 95)])
+def test_protected_incoming_transfer(state, source, target, used):
+    """Keep automatic transfers out of the receiving account's reserve.
+    Parameters: state - isolated registry; source - sender; target - receiver; used - five-hour usage.
+    Returns: None.
+    """
+    print(f"state={state} source={source} target={target} used={used}")
+    row = _codex_row(state, instance=source)
+    accounts = [
+        dict(id=i, available=True, authenticated=True, failover_target=route, failover_on_5h=i != 1,
+             windows=[dict(label="5h", used_percent=used if i == target else 100, resets_at=2000)])
+        for i, route in [(1, 3), (2, 1), (3, 2)]
+    ]
+    quota = {"clis": {"codex": {"enabled": True, "instances": accounts}}}
+    move = MagicMock(return_value=0)
+    tick = lambda: codex_failover.auto_failover_once(
+        [row], quota=quota, now=1000, tmux_has_session=lambda name: True, retarget_fn=move)
+    assert tick() == []
+    move.assert_not_called()
+    assert sessions.get_session(row["id"], root=state)["launch_env"]["ACC_CODEX_INSTANCE"] == str(source)
+    accounts[target - 1]["windows"][0]["used_percent"] = 94
+    assert tick() == [dict(session_id=row["id"], from_instance=source, to_instance=target, status=0)]
+    move.assert_called_once_with(row["id"], target)
+    print(None)
