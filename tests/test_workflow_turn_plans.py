@@ -257,15 +257,18 @@ def antigravity_session(session, tmp_path, monkeypatch):
         """Route bridge commands to the isolated tracker.
 
         Parameters: command - tracker argv; options - subprocess options.
-        Returns: None.
+        Returns: a completed tracker process double.
         """
         print(f'command={command} options={options}')
         args = tracker.parse_args(command[1:])
         assert args.func(args) == 0
-        print(None)
+        process = SimpleNamespace(wait=lambda timeout: 0)
+        print(process)
+        return process
 
     monkeypatch.setattr(bridge, 'subprocess', SimpleNamespace(
-        run=dispatch, DEVNULL=-3, SubprocessError=RuntimeError))
+        Popen=dispatch,
+        DEVNULL=-3, SubprocessError=RuntimeError))
 
     def send(event, prompt=None, conversation='12345678-1234-4321-8765-123456789abc'):
         """Write native history before a hook or status sample.
