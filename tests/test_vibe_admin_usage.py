@@ -324,9 +324,15 @@ def test_refresh_state_backoff_and_login_required_keep_old_data(monkeypatch, tmp
     calls = []
 
     def bad(workspace, days_back, now):
+        """Simulate rejection of a workspace refresh.
+        Parameters: workspace - workspace ID; days_back - requested days; now - attempt timestamp.
+        Returns: an unauthorized response requiring login.
+        """
         print(f"workspace={workspace} days_back={days_back} now={now}")
         calls.append(now)
-        return {"ok": False, "error": "Unauthorized", "login_required": True}
+        result = {"ok": False, "error": "Unauthorized", "login_required": True}
+        print(result)
+        return result
 
     state = vibe.refresh_state(tmp_path, now=NOW, fetcher=bad)
     assert state["daily"] == {YESTERDAY: 1000}
