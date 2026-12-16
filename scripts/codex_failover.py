@@ -33,7 +33,7 @@ from rate_limit_timer import (
 CLICKS_FILENAME = "outline_clicks.jsonl"
 
 #: Registry row field holding the failover target instance id. An unset target
-#: follows the native account schedule unless the console explicitly opted out.
+#: follows the native account schedule even after a legacy console opt-out.
 FAILOVER_FIELD = "codex_failover_target"
 FAILOVER_OFF_FIELD = "codex_failover_off"
 CLI_FAILOVER_FIELD = "cli_failover_target"
@@ -626,11 +626,9 @@ def _effective_target(
     """
     print(f"row={object.__repr__(row)} current={current} target={target} forever={forever} status={object.__repr__(status)} eligible={eligible}")
     result = target
-    unset = (
-        not target and not row.get(FAILOVER_OFF_FIELD)
-        and FAILOVER_FIELD not in row and CLI_FAILOVER_FIELD not in row
-    )
-    if current.startswith("CX") and not forever and (unset or target_cli_tag(target) == current):
+    # A previous low-quota handoff can leave codex_failover_off on the
+    # pane even after it changes accounts. Never let it veto the tile.
+    if current.startswith("CX") and not forever and (not target or target_cli_tag(target) == current):
         clis = status.get("clis")
         codex = clis.get("codex") if isinstance(clis, Mapping) else None
         if isinstance(codex, Mapping) and codex.get("enabled") is True:

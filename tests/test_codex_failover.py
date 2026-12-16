@@ -1663,7 +1663,7 @@ def test_provider_handoff_uses_weekly_quota_with_optional_five_hour_trigger(
 
 @pytest.mark.parametrize("used,receiver,off", [(84, 16, False), (100, 16, False), (100, 100, False), (100, 16, True)])
 def test_cx2_inherits_native_toolbar_route(state, monkeypatch, used, receiver, off):
-    """Apply CX2's toolbar route to a window unless locally disabled.
+    """Apply CX2’s toolbar route even with a legacy console opt-out.
     Parameters: state - isolated registry; monkeypatch - retarget patch; used - CX2 usage;
         receiver - CX1 usage; off - explicit opt-out.
     Returns: None.
@@ -1688,18 +1688,18 @@ def test_cx2_inherits_native_toolbar_route(state, monkeypatch, used, receiver, o
         state_dir=state, capture_pane=lambda _: "› \n", tmux_has_session=lambda _: True,
         outline_sync=syncer, activity_state={}, rate_limit_status=quota, harness_rates=[],
     )
-    if used == 100 and receiver < 100 and not off:
+    if used == 100 and receiver < 100:
         retarget.assert_called_once_with(row["id"], 1)
     else:
         retarget.assert_not_called()
     banner = syncer.sync.call_args.kwargs["rate_limit_timers"]["cx-toolbar"]
     spec = BannerSpec(banner.prefix, banner.deadline, banner.rgb, fallback=banner.fallback)
-    assert spec.display_prefix == ("CX2" if off else "CX2→1")
+    assert spec.display_prefix == "CX2→1"
     print(None)
 
 
 def test_click_cycles_from_inherited_route_and_cancels_stale_switch(state, monkeypatch):
-    """Keep an explicit Off click effective even with a pending toolbar switch.
+    """Reject a stale registry snapshot and inherit the route on the next read.
     Parameters: state - isolated registry; monkeypatch - poller fixture.
     Returns: None.
     """
@@ -1717,8 +1717,9 @@ def test_click_cycles_from_inherited_route_and_cancels_stale_switch(state, monke
         [row], quota=quota, root=state, tmux_has_session=lambda _: True, retarget_fn=retarget,
     ) == []
     retarget.assert_not_called()
-    assert codex_failover.failover_targets_by_outline_id(sessions.list_sessions(root=state), status=quota) == {}
-    assert codex_failover.cycle_outline_failover("cx-click", 2) == 1
+    assert codex_failover.failover_targets_by_outline_id(
+        sessions.list_sessions(root=state), status=quota,
+    ) == {"cx-click": 1}
     print(None)
 
 
@@ -1726,7 +1727,7 @@ def test_click_cycles_from_inherited_route_and_cancels_stale_switch(state, monke
     ("scheduled", 2), ("inherited", 2), ("rotation", 3),
     ("idle", None), ("off", None), ("equal", None), ("later", None),
     ("weekly", None), ("short-pane", None), ("healthy-source", None),
-    ("cancelled", None), ("credits", None), ("opt-out", None), ("stale", None),
+    ("cancelled", None), ("credits", None), ("opt-out", 2), ("stale", None),
     ("priority", 3), ("ready", 2), ("floor", 3), ("floor-target", None),
 ])
 def test_tick_moves_only_pending_turn_to_earlier_reset(state, monkeypatch, case, receiver):
@@ -1841,7 +1842,7 @@ def test_native_low_route(state):
     print(None)
 
 
-def test_low_route_stops_at_one(state):
+def test_low_route_respects_cx1_schedule_on_exhaustion(state):
     """Follow a cycle through repeated tracker ticks.
     Parameters: state - isolated registry.
     Returns: None.
@@ -1872,6 +1873,46 @@ def test_low_route_stops_at_one(state):
     assert tick()[0]["to_instance"] == 2
     accounts[1]["windows"][0]["used_percent"] = 98
     assert tick()[0]["to_instance"] == 1
+    accounts[2]["windows"][0]["used_percent"] = 10
     accounts[0]["windows"][0]["used_percent"] = 100
-    assert tick() == []
+    assert tick()[0]["to_instance"] == 3
+    print(None)
+
+
+def test_workspace_limit_follows_cx1_tile_with_legacy_off(state, monkeypatch):
+    """Resume the waiting turn on CX3 for both old and newly bound CX1 panes.
+
+    Parameters: state - isolated registry; monkeypatch - capture native retarget calls.
+    Returns: None.
+    """
+    print(f"state={state} monkeypatch={monkeypatch}")
+    from agent_status_publisher import publish_agent_status_tick
+
+    old = _codex_row(state, tmux_name="acc-old")
+    peer = _codex_row(state, tmux_name="acc-peer")
+    _codex_row(state, instance=2, tmux_name="acc-healthy")
+    with sessions.locked_registry(state) as registry:
+        registry["sessions"][old["id"]]["codex_failover_off"] = True
+    accounts = [
+        dict(id=account, authenticated=True, available=True, failover_target=target,
+             windows=[dict(label="5h", used_percent=used, resets_at=16000)])
+        for account, target, used in [(1, 3, 100), (2, 1, 1), (3, 2, 55)]
+    ]
+    retarget = MagicMock(return_value=0)
+    monkeypatch.setattr(codex_failover, "_default_retarget", retarget)
+    syncer = MagicMock()
+    pane = "Workspace usage limit reached (Auto-continue is enabled)\n◦ Resuming in 4h 09m 10s • esc to interrupt"
+    publish_agent_status_tick(
+        {"agents": {}}, sessions.list_sessions(root=state), now=datetime.fromtimestamp(1000, timezone.utc),
+        state_dir=state, capture_pane=lambda _: pane, tmux_has_session=lambda _: True,
+        outline_sync=syncer, activity_state={}, harness_rates=[],
+        rate_limit_status={"clis": {"codex": {"enabled": True, "selected": 2, "instances": accounts}}},
+    )
+    assert sorted((call.args, call.kwargs) for call in retarget.call_args_list) == sorted(
+        ((row["id"], 3), {"queued": True}) for row in (old, peer)
+    )
+    banners = syncer.sync.call_args.kwargs["rate_limit_timers"]
+    for row in (old, peer):
+        assert banners[row["tmux_name"]].prefix == "CX1→3"
+    assert banners["acc-healthy"].prefix == "CX2→1"
     print(None)
