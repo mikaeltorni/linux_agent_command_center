@@ -24,6 +24,19 @@ optional [TTS Announcements](https://github.com/mikaeltorni/linux_codex_claude_c
 
 [Installation](#installation) · [Session commands](#usage) · [Configuration](#configuration) · [FAQ](#frequently-asked-questions) · [License and disclaimer](#disclaimer)
 
+## Currently supported harnesses
+
+The harness instances that are currently maintained and actively tested are
+**Codex**, **Google Antigravity**, **Mistral Vibe**, and **OpenCode**.
+
+Contributions are always welcome to broaden this support — for example, making
+sure that harnesses such as **Claude Code** keep working properly too.
+
+Other harnesses (such as Grok, Qwen/Local, OpenRouter, NVIDIA, Cline, and API)
+are still implemented in the codebase, but they are outdated and might not work
+properly: the author does not currently have subscriptions for them, so they
+cannot be verified and maintained.
+
 ## Linux coding-agent workspace features
 
 - Launch providers such as Codex CLI, Claude Code, Cline and OpenCode through
