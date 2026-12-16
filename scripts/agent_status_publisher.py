@@ -518,6 +518,32 @@ def _note_id_from_registry(entry: dict[str, Any]) -> str:
     ).strip()
 
 
+def _session_model_for_quota(
+    agent: dict[str, Any] | None, registry_entry: dict[str, Any] | None,
+) -> str:
+    """Return the model one session runs on, to scope its provider quota pool.
+
+    Antigravity publishes separate quota windows per model pool (e.g. a
+    ``Claude/GPT 5h`` label), so a session is blocked only when its own pool
+    is exhausted. The observed model wins over the launch-time label, matching
+    the model the status bar displays.
+
+    Parameters: agent - live tracker agent record, or None; registry_entry - ACC session registry row, or None.
+    Returns: observed or launch-time model id/label, or "" when unknown.
+    """
+    print(f"agent={agent} registry_entry={registry_entry}")
+    launch_env = (registry_entry or {}).get("launch_env")
+    launch_env = launch_env if isinstance(launch_env, dict) else {}
+    result = str(
+        (registry_entry or {}).get("observed_model")
+        or (agent or {}).get("model_name")
+        or launch_env.get("CODEX_AGENT_MODEL_NAME")
+        or ""
+    ).strip()
+    print(result)
+    return result
+
+
 
 
 # A monitor tick may arrive before the footer's next whole-second redraw. Keep
@@ -1329,6 +1355,9 @@ def build_agent_status_entries(
                 instance=codex_instance,
                 status=rate_limit_status,
                 now=reference.timestamp(),
+                model=_session_model_for_quota(
+                    agent if isinstance(agent, dict) else None, reg,
+                ),
             )
             if rate_limit_status is not None
             else None
@@ -1856,6 +1885,12 @@ def apply_outlines_from_entries(
     workflow_by_tmux = {
         str(row.get("tmux_name") or "").strip(): row for row in registry_rows or ()
     }
+    # Antigravity quota windows are scoped per model pool, so the terminal
+    # banner needs the same session model the status bar displays.
+    for row in rows:
+        reg_row = workflow_by_tmux.get(str(row.get("tmux_name") or "").strip())
+        if reg_row is not None and not str(row.get("model") or "").strip():
+            row["model"] = _session_model_for_quota(None, reg_row)
     for entry in live:
         outline_id = (entry.note_id or entry.tmux_name or entry.key).strip()
         if not outline_id:
@@ -1978,14 +2013,15 @@ def awaiting_finish_hooks(
     return result
 
 
-def rate_limit_announcement_deadline(row: dict, status: dict, at: datetime, *, capture: Callable[[str], str | None] = capture_pane_tail) -> float | None:
+def rate_limit_announcement_deadline(row: dict, status: dict, at: datetime, *, capture: Callable[[str], str | None] = capture_pane_tail, model: str = "") -> float | None:
     """Resolve genuine throttling evidence and its optional reset deadline.
 
     Parameters: row - published lifecycle entry; status - account quota document;
-        at - reference UTC instant; capture - pane reader for provider error evidence.
+        at - reference UTC instant; capture - pane reader for provider error evidence;
+        model - session model scoping provider quota pools such as Antigravity's.
     Returns: reset epoch, zero for a limit without timing, or None without evidence.
     """
-    print(f"row={row} status={object.__repr__(status)} at={at} capture={capture}")
+    print(f"row={row} status={object.__repr__(status)} at={at} capture={capture} model={model}")
     result = None
     if row.get("phase") == "RATE" and "rate_speech_deadline" in row:
         deadline = row["rate_speech_deadline"]
@@ -2003,7 +2039,7 @@ def rate_limit_announcement_deadline(row: dict, status: dict, at: datetime, *, c
         elif reason == "rate-limit-poller":
             timer = timer_for_kind(
                 str(row.get("kind") or ""), instance=row.get("codex_instance"),
-                status=status, now=at.timestamp(),
+                status=status, now=at.timestamp(), model=model,
             )
             if timer is not None:
                 result = float(timer.deadline)
@@ -2593,6 +2629,9 @@ def publish_agent_status_tick(
     quiet = {row.get("tmux_name") for row in registry_rows
              if str((row.get("launch_env") or {}).get("ATTS_SUPPRESS_ANNOUNCEMENTS") or "").lower()
              in {"1", "true", "yes", "y", "on", "shutdown", "poweroff"}}
+    registry_by_tmux = {
+        str(row.get("tmux_name") or "").strip(): row for row in registry_rows or ()
+    }
     for row in snapshot["entries"]:
         name = row.get("tmux_name")
         if row.get("phase") == "RATE" and name and name not in quiet and not name.startswith("acc-ratelimit-"):
@@ -2601,6 +2640,10 @@ def publish_agent_status_tick(
                 row["turn_started_at"] = agent.get("active_started_at") or ""
             row["rate_speech_deadline"] = rate_limit_announcement_deadline(
                 row, quota, reference, capture=capture_pane or capture_pane_tail,
+                model=_session_model_for_quota(
+                    agent if isinstance(agent, dict) else None,
+                    registry_by_tmux.get(str(name or "").strip()),
+                ),
             )
     # Keep the separate rate watcher behind the combined announcement claim.
     if not announce_finished_transition(state, snapshot, base, completion_text, guard_tracker_write=guard_tracker_write):

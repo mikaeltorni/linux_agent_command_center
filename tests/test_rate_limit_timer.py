@@ -438,3 +438,87 @@ def test_single_login_harnesses_ignore_the_instance_argument():
     )
     timer = R.timer_for_kind("grok", instance=2, status=status, now=NOW)
     assert timer is not None and timer.deadline == NOW + 7200
+
+
+def _antigravity_pools_status() -> dict:
+    """Build an Antigravity poller document with generic and Claude/GPT pools.
+
+    Parameters: none.
+    Returns: status document whose generic 5h window has budget while the
+        Claude/GPT 5h pool is exhausted.
+    """
+    print("parameters=none")
+    result = _status(
+        "antigravity",
+        [
+            {"label": "5h", "used_percent": 73.0, "resets_at": NOW + 10_000},
+            {"label": "week", "used_percent": 20.0, "resets_at": NOW + 500_000},
+            {"label": "Claude/GPT 5h", "used_percent": 100.0, "resets_at": NOW + 12_000},
+            {"label": "Claude/GPT week", "used_percent": 50.0, "resets_at": NOW + 600_000},
+        ],
+    )
+    print(result)
+    return result
+
+
+def test_antigravity_timer_scopes_to_the_session_model_pool():
+    """A Claude/GPT session is blocked by its own pool, not the generic window.
+
+    Parameters: none.
+    Returns: None.
+    """
+    print("parameters=none")
+    status = _antigravity_pools_status()
+    timer = R.timer_for_kind("antigravity", status=status, now=NOW, model="Claude Sonnet 5.5")
+    assert timer is not None
+    assert timer.exhausted is True
+    assert timer.label == "5h"
+    assert timer.percent_left == 0
+    assert timer.deadline == int(NOW + 12_000)
+    # A Gemini session keeps the generic window's budget and shows no timer.
+    assert R.timer_for_kind("antigravity", status=status, now=NOW, model="Gemini 3 Pro") is None
+    # Without a model the generic window decides, exactly as before.
+    assert R.timer_for_kind("antigravity", status=status, now=NOW) is None
+    print(None)
+
+
+def test_timers_for_entries_scopes_antigravity_by_entry_model():
+    """Each Antigravity terminal's timer follows its own model pool.
+
+    Parameters: none.
+    Returns: None.
+    """
+    print("parameters=none")
+    status = _antigravity_pools_status()
+    entries = [
+        {"note_id": "ag-claude", "tmux_name": "acc-antig0", "kind": "antigravity", "model": "claude-opus-5-5-medium"},
+        {"note_id": "ag-gemini", "tmux_name": "acc-antig1", "kind": "antigravity", "model": "Gemini 3 Pro"},
+    ]
+    timers = R.timers_for_entries(entries, status=status, now=NOW)
+    assert set(timers) == {"ag-claude"}
+    assert timers["ag-claude"].exhausted is True
+    assert timers["ag-claude"].deadline == int(NOW + 12_000)
+    print(None)
+
+
+def test_antigravity_banner_is_limited_for_the_exhausted_model_pool():
+    """The terminal banner paints the AG identity red with the pool's reset.
+
+    Parameters: none.
+    Returns: None.
+    """
+    print("parameters=none")
+    status = _antigravity_pools_status()
+    entries = [
+        {"note_id": "ag1", "tmux_name": "acc-antig0", "kind": "antigravity", "model": "Claude Opus 5.5"},
+        {"note_id": "ag2", "tmux_name": "acc-antig1", "kind": "antigravity", "model": "Gemini 3 Pro"},
+    ]
+    banners = R.terminal_banners_for_entries(entries, status=status, now=NOW)
+    assert set(banners) == {"ag1", "ag2"}
+    assert banners["ag1"].limited is True
+    assert banners["ag1"].prefix == "AG1 · reset"
+    assert banners["ag1"].deadline == int(NOW + 12_000)
+    assert banners["ag1"].rgb == R.EMPTY_RGB
+    assert banners["ag2"].limited is False
+    assert banners["ag2"].prefix == "AG1"
+    print(None)
