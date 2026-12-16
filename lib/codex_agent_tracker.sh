@@ -127,8 +127,8 @@ configure_codex_agent_tracker() {
   # (opencode's yolo mode: auto-approve permissions not explicitly denied).
   # Provider auth is left to `opencode auth login`; no API key is managed here.
   local opencode_command="${OPENCODE_COMMAND:-opencode}"
-  local opencode_model="${OPENCODE_MODEL:-opencode-go/glm-5.2}"
-  # glm-5.2 exposes exactly these reasoning variants: default, high, max.
+  local opencode_model="${OPENCODE_MODEL:-opencode/deepseek-v4.1-flash-free}"
+  # OpenCode v2 supports #high and #max reasoning variants via --model provider/model#variant.
   local opencode_variant="${OPENCODE_VARIANT:-high}"
   local service_file="$systemd_dir/$CODEX_AGENT_TRACKER_SERVICE_NAME"
   local command_center_service_file="$systemd_dir/$AGENT_COMMAND_CENTER_SERVICE_NAME"
