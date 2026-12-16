@@ -258,3 +258,47 @@ def test_publisher_tick_saves_skills_in_snapshot(tmp_path, monkeypatch):
     saved = publisher.read_status_snapshot()
     assert saved['by_tmux'][entry['tmux_name']]['loaded_skills'] == ['published']
     print(None)
+
+
+def test_opencode_v2_skill_tool_reads_from_session_part(tmp_path):
+    """Detect native OpenCode v2 skill tool calls and SKILL.md reads in opencode.db.
+
+    Parameters: tmp_path - isolated XDG data and tracker state directory.
+    Returns: None.
+    """
+    print(f'tmp_path={tmp_path}')
+    import sqlite3
+    import session_skills as skills
+    data_home = tmp_path / 'share'
+    db_path = data_home / 'opencode' / 'opencode.db'
+    db_path.parent.mkdir(parents=True)
+    with sqlite3.connect(db_path) as db:
+        db.execute(
+            'CREATE TABLE session_part ('
+            'message_id TEXT, session_id TEXT, ordinal INTEGER, type TEXT, '
+            'call_id TEXT, time_created INTEGER, time_updated INTEGER, data TEXT)'
+        )
+        db.execute(
+            'INSERT INTO session_part VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+            (
+                'msg-1', 'ses-v2', 1, 'tool', 'call-1', 100, 101,
+                json.dumps({'type': 'tool', 'name': 'skill', 'state': {'status': 'completed', 'input': {'id': 'commenting'}}}),
+            ),
+        )
+        db.execute(
+            'INSERT INTO session_part VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+            (
+                'msg-1', 'ses-v2', 2, 'tool', 'call-2', 102, 103,
+                json.dumps({'type': 'tool', 'name': 'read', 'state': {'status': 'completed', 'input': {'filePath': '/home/mk/.config/opencode/skills/workflow/SKILL.md'}}}),
+            ),
+        )
+        db.commit()
+    entry = {
+        'id': 'oc-1',
+        'kind': 'opencode',
+        'tmux_name': 'acc-oc-1',
+        'runtime_session_id': 'ses-v2',
+        'launch_env': {'XDG_DATA_HOME': str(data_home)},
+    }
+    assert skills.session_skill_reads(entry, state_dir=tmp_path / 'state') == ['commenting', 'workflow']
+    print(None)

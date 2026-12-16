@@ -34,21 +34,46 @@ def test_opencode_agent_type_and_commands_exist() -> None:
         assert command in installer
 
 
-def test_build_opencode_launch_command_uses_prompt_for_default_variant() -> None:
+def test_build_opencode_launch_command_uses_mini_with_model_and_variant(monkeypatch) -> None:
+    """Build an OpenCode v2 mini command with provider/model#variant and prompt.
+
+    Parameters: monkeypatch - fixture isolating environment variables.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch}")
     module = load_tracker()
+    monkeypatch.setenv("OPENCODE_MODEL", "opencode-go/glm-5.2")
+    monkeypatch.setenv("OPENCODE_VARIANT", "high")
     command = module.build_opencode_launch_command(prompt="/goal hi", variant_override=None)
+    assert command[1] == "mini"
+    assert command[command.index("--model") + 1] == "opencode-go/glm-5.2#high"
     assert "--prompt" in command
     assert command[-1] == "/goal hi"
+    assert "--auto" not in command
+    assert "--variant" not in command
     assert "run" not in command
+    print(None)
 
 
-def test_build_opencode_launch_command_uses_run_for_non_default_variant(monkeypatch) -> None:
+def test_build_opencode_launch_command_uses_mini_for_non_default_variant(monkeypatch) -> None:
+    """Encode an explicit OpenCode v2 variant override in the --model #variant suffix.
+
+    Parameters: monkeypatch - fixture isolating environment variables.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch}")
     module = load_tracker()
+    monkeypatch.setenv("OPENCODE_MODEL", "opencode-go/glm-5.2")
     monkeypatch.setenv("OPENCODE_VARIANT", "high")
     command = module.build_opencode_launch_command(prompt="hi", variant_override="max")
-    assert command[1:4] == ["run", "-i", "--auto"]
-    assert "--variant" in command
+    assert command[1] == "mini"
+    assert command[command.index("--model") + 1] == "opencode-go/glm-5.2#max"
+    assert "--prompt" in command
     assert command[-1] == "hi"
+    assert "run" not in command
+    assert "-i" not in command
+    assert "--variant" not in command
+    print(None)
 
 
 def test_cmd_launch_opencode_wraps_through_exec_agent_command(monkeypatch) -> None:
@@ -128,4 +153,231 @@ def test_cmd_launch_opencode_preserves_prompt_with_selected_skill(monkeypatch, t
 
     assert result == 127
     assert wrapped["command"][-1] == "fix it"
+    print(None)
+
+
+def test_opencode_deepseek_flash_catalog_and_help() -> None:
+    """Expose DeepSeek V4.1 Flash (Free) flags in the OpenCode catalog and acc help.
+
+    Parameters: none.
+    Returns: None.
+    """
+    print("parameters=none")
+    import agent_model_catalog as catalog
+    from acc_help import render_reference
+
+    module = load_tracker()
+    for spelling in ("-deepseek-flash", "-dsf", "-flash", "-deepseek-v4.1-flash-free"):
+        assert catalog.resolve_model_flag("opencode", spelling) == "opencode/deepseek-v4.1-flash-free"
+    assert catalog.resolve_model_effort_flag("opencode", "dsfmax") == ("opencode/deepseek-v4.1-flash-free", "max")
+    assert catalog.is_public_repo_only_model("opencode/deepseek-v4.1-flash-free") is True
+    assert catalog.is_public_repo_only_model("opencode/deepseek-v4.1-flash-free#max") is True
+    assert catalog.is_public_repo_only_model("opencode-go/glm-5.2") is False
+
+    help_text = render_reference(module._build_parser(), module.AGENT_TYPES, topic="oca")
+    assert "deepseek-flash" in help_text
+    assert "opencode/deepseek-v4.1-flash-free" in help_text
+    assert "public" in help_text.lower()
+    print(None)
+
+
+def test_deepseek_flash_allows_verified_public_github_repo(monkeypatch, tmp_path) -> None:
+    """Allow launching DeepSeek V4.1 Flash (Free) when origin is a verified PUBLIC GitHub repo.
+
+    Parameters: monkeypatch - fixture isolating git/gh and launch calls; tmp_path - fake repo path.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch}, tmp_path={tmp_path}")
+    import subprocess
+    module = load_tracker()
+    wrapped: dict[str, object] = {}
+
+    def fake_run(cmd, **_kwargs):
+        """Return mocked git/gh results for a verified public GitHub repository.
+
+        Parameters: cmd - subprocess argv; _kwargs - ignored subprocess options.
+        Returns: CompletedProcess matching the mocked command.
+        """
+        print(f"cmd={cmd} _kwargs={_kwargs}")
+        if cmd[:4] == ["git", "-C", str(tmp_path), "rev-parse"]:
+            res = subprocess.CompletedProcess(cmd, 0, "true\n", "")
+        elif cmd[:4] == ["git", "-C", str(tmp_path), "remote"]:
+            res = subprocess.CompletedProcess(cmd, 0, "git@github.com:acme/public-repo.git\n", "")
+        elif cmd[:3] == ["gh", "repo", "view"] and "acme/public-repo" in cmd:
+            res = subprocess.CompletedProcess(cmd, 0, '{"isPrivate": false, "visibility": "PUBLIC"}\n', "")
+        else:
+            raise AssertionError(f"Unexpected subprocess command: {cmd}")
+        print(res)
+        return res
+
+    monkeypatch.setattr(module.subprocess, "run", fake_run)
+    monkeypatch.setattr(module, "resolve_project_root", lambda cwd=None: str(tmp_path))
+    monkeypatch.setattr(module, "should_prefix_goal", lambda _args: False)
+    monkeypatch.setattr(module, "summarized_prompt_title", lambda *_args, **_kwargs: "title")
+    monkeypatch.setattr(module, "set_terminal_prompt_title", lambda *_args, **_kwargs: None)
+    monkeypatch.setattr(module, "launch_feature_key", lambda: "feature")
+
+    @contextmanager
+    def fake_locked_state():
+        """Yield an empty isolated tracker state dictionary.
+
+        Parameters: none.
+        Returns: generator yielding an empty dict.
+        """
+        print("parameters=none")
+        yield {}
+        print(None)
+
+    monkeypatch.setattr(module, "locked_state", fake_locked_state)
+    monkeypatch.setattr(module, "active_project_instance_number", lambda *_args, **_kwargs: 1)
+    monkeypatch.setattr(
+        module,
+        "exec_agent_command",
+        lambda kind, project_path, env, command: wrapped.update(kind=kind, project_path=project_path, command=command),
+    )
+
+    result = module.cmd_launch_opencode(module.parse_args(["oca", "-dsf", "fix", "tests"]))
+    assert result == 127
+    assert wrapped["kind"] == "opencode"
+    assert "opencode/deepseek-v4.1-flash-free#high" in wrapped["command"]
+    print(None)
+
+
+def test_deepseek_flash_rejects_private_nongit_and_unverifiable_repos(monkeypatch, tmp_path, capsys) -> None:
+    """Fail closed when launching DeepSeek V4.1 Flash (Free) outside a verified public repo.
+
+    Parameters: monkeypatch - fixture isolating git/gh and launch calls; tmp_path - isolated directory;
+        capsys - stderr capture fixture.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch}, tmp_path={tmp_path}, capsys={capsys}")
+    import subprocess
+    module = load_tracker()
+    launched: list[object] = []
+
+    monkeypatch.setattr(module, "resolve_project_root", lambda cwd=None: str(tmp_path))
+    monkeypatch.setattr(module, "should_prefix_goal", lambda _args: False)
+    monkeypatch.setattr(module, "exec_agent_command", lambda *args, **kwargs: launched.append((args, kwargs)))
+
+    scenarios = [
+        # Private GitHub repository
+        ("private", "true", "https://github.com/acme/secret.git", subprocess.CompletedProcess([], 0, '{"isPrivate": true, "visibility": "PRIVATE"}', "")),
+        # Internal GitHub repository
+        ("internal", "true", "https://github.com/acme/internal.git", subprocess.CompletedProcess([], 0, '{"isPrivate": false, "visibility": "INTERNAL"}', "")),
+        # Not a git repository
+        ("non-git", None, None, None),
+        # Git repo with no origin remote
+        ("no-origin", "true", None, None),
+        # Non-GitHub remote
+        ("non-github", "true", "git@gitlab.com:acme/project.git", None),
+        # gh CLI failure / offline
+        ("gh-error", "true", "https://github.com/acme/public-repo.git", subprocess.CompletedProcess([], 1, "", "network error")),
+    ]
+
+    for label, is_git, remote_url, gh_result in scenarios:
+        def make_fake_run(_is_git=is_git, _remote=remote_url, _gh=gh_result):
+            """Create a subprocess.run stub for one repository visibility scenario.
+
+            Parameters: _is_git - rev-parse output or None; _remote - origin URL or None; _gh - gh repo view result.
+            Returns: stub callable matching subprocess.run.
+            """
+            print(f"_is_git={_is_git} _remote={_remote} _gh={_gh}")
+            def _fake_run(cmd, **_kwargs):
+                """Return the stubbed git or gh result for the current scenario.
+
+                Parameters: cmd - subprocess argv; _kwargs - ignored subprocess options.
+                Returns: CompletedProcess for the scenario.
+                """
+                print(f"cmd={cmd} _kwargs={_kwargs}")
+                if cmd[:4] == ["git", "-C", str(tmp_path), "rev-parse"]:
+                    if _is_git is None:
+                        res = subprocess.CompletedProcess(cmd, 128, "", "not a git repository")
+                    else:
+                        res = subprocess.CompletedProcess(cmd, 0, f"{_is_git}\n", "")
+                elif cmd[:4] == ["git", "-C", str(tmp_path), "remote"]:
+                    if _remote is None:
+                        res = subprocess.CompletedProcess(cmd, 2, "", "No such remote 'origin'")
+                    else:
+                        res = subprocess.CompletedProcess(cmd, 0, f"{_remote}\n", "")
+                elif cmd[:3] == ["gh", "repo", "view"]:
+                    assert _gh is not None
+                    res = _gh
+                else:
+                    raise AssertionError(f"Unexpected command in {label}: {cmd}")
+                print(res)
+                return res
+            print(_fake_run)
+            return _fake_run
+
+        monkeypatch.setattr(module.subprocess, "run", make_fake_run())
+        for argv in (
+            ["oca", "-dsf", "hi"],
+            ["oca", "--model", "opencode/deepseek-v4.1-flash-free", "hi"],
+            ["ocr", "-dsf"],
+            ["ocac", "-dsf"],
+        ):
+            args = module.parse_args(argv)
+            assert args.func(args) == 2, (label, argv)
+            err = capsys.readouterr().err
+            assert "PUBLIC" in err or "public" in err.lower(), (label, argv, err)
+            assert launched == [], (label, argv)
+
+    # Also block when set via OPENCODE_MODEL environment variable without explicit flag
+    monkeypatch.setenv("OPENCODE_MODEL", "opencode/deepseek-v4.1-flash-free")
+    monkeypatch.setattr(
+        module.subprocess,
+        "run",
+        lambda cmd, **_kwargs: subprocess.CompletedProcess(cmd, 128, "", "not a git repository"),
+    )
+    args = module.parse_args(["oca", "hi"])
+    assert args.func(args) == 2
+    assert launched == []
+    print(None)
+
+
+def test_exec_agent_command_blocks_deepseek_flash_on_private_repo(monkeypatch, tmp_path, capsys) -> None:
+    """Block free DeepSeek V4.1 Flash at the final exec boundary too (no session-resume bypass).
+
+    Parameters: monkeypatch - fixture isolating git/gh and execvpe; tmp_path - isolated git directory;
+        capsys - stderr capture fixture.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch}, tmp_path={tmp_path}, capsys={capsys}")
+    import subprocess
+    module = load_tracker()
+    exec_calls: list[object] = []
+
+    def fake_run(cmd, **_kwargs):
+        """Return mocked git/gh results for a private GitHub repository.
+
+        Parameters: cmd - subprocess argv; _kwargs - ignored subprocess options.
+        Returns: CompletedProcess matching the mocked command.
+        """
+        print(f"cmd={cmd} _kwargs={_kwargs}")
+        if "rev-parse" in cmd:
+            res = subprocess.CompletedProcess(cmd, 0, "true\n", "")
+        elif "remote" in cmd:
+            res = subprocess.CompletedProcess(cmd, 0, "https://github.com/acme/private-repo.git\n", "")
+        elif cmd[:3] == ["gh", "repo", "view"]:
+            res = subprocess.CompletedProcess(cmd, 0, '{"isPrivate": true, "visibility": "PRIVATE"}\n', "")
+        else:
+            res = subprocess.CompletedProcess(cmd, 0, "", "")
+        print(res)
+        return res
+
+    monkeypatch.setattr(module.subprocess, "run", fake_run)
+    monkeypatch.setattr(module.os, "execvpe", lambda *args, **kwargs: exec_calls.append((args, kwargs)))
+
+    try:
+        module._exec_agent_command_impl(
+            "opencode",
+            str(tmp_path),
+            {},
+            ["opencode", "mini", "--model", "opencode/deepseek-v4.1-flash-free#high", "--prompt", "hi"],
+        )
+        raise AssertionError("Expected SystemExit(2) for private repo")
+    except SystemExit as exc:
+        assert exc.code == 2
+    assert "public" in capsys.readouterr().err.lower()
+    assert exec_calls == []
     print(None)
