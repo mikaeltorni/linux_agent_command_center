@@ -1199,19 +1199,19 @@ def presence_commits_24h(activity, now):
     return result
 
 
-def presence_agent_is_waiting(row):
-    """Check whether a RUNNING snapshot row is only waiting, not working yet.
+def presence_has_estimate(row):
+    """Recognize a usable estimate on snapshots without active flags.
 
     Parameters: row - one agent snapshot row.
-    Returns: True when the row has no estimated finite nonnegative remaining task time.
+    Returns: True when the row has an estimated finite nonnegative remaining task time.
     """
     print(f"row={row}")
     estimate = row.get("task_time_estimate") if isinstance(row, dict) else None
     estimate = estimate if isinstance(estimate, dict) else {}
     remaining = estimate.get("remaining_seconds")
-    result = not (estimate.get("status") == "estimated"
-                  and isinstance(remaining, (int, float)) and not isinstance(remaining, bool)
-                  and math.isfinite(remaining) and remaining >= 0)
+    result = (estimate.get("status") == "estimated"
+              and isinstance(remaining, (int, float)) and not isinstance(remaining, bool)
+              and math.isfinite(remaining) and remaining >= 0)
     print(result)
     return result
 
@@ -1230,11 +1230,10 @@ def presence_agents_running(status, bar):
             if not isinstance(agent, dict):
                 continue
             phase = agent.get("phase")
-            if isinstance(phase, str):
-                running = phase == "RUNNING" and not presence_agent_is_waiting(agent)
-            else:
-                running = agent.get("run_active") is True or agent.get("active_turn") is True
-            if running:
+            if isinstance(phase, str) and phase != "RUNNING":
+                continue
+            active = agent.get("run_active") is True or agent.get("active_turn") is True
+            if active or (phase == "RUNNING" and presence_has_estimate(agent)):
                 count += 1
         result = (count, True)
     else:

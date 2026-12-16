@@ -2120,6 +2120,9 @@ def test_afk_presence_line_matches_discord_overlay_format(monkeypatch, tmp_path)
         "b": {"phase": "RUNNING", "task_time_estimate": {"status": "estimated", "remaining_seconds": 0}},
         "c": {"phase": "RUNNING", "task_time_estimate": {"status": "estimating"}},
         "d": {"phase": "DONE"},
+        "turn": {"phase": "RUNNING", "active_turn": True, "task_time_estimate": {"status": "learning"}},
+        "clock": {"phase": "RUNNING", "run_active": True},
+        "queued": {"phase": "RATE", "active_turn": True, "run_active": True},
     }}
     (tmp_path / "agent_status_snapshot.json").write_text(json.dumps(status))
     bar = {"total_running": 9, "providers": [{"agents": [
@@ -2131,7 +2134,7 @@ def test_afk_presence_line_matches_discord_overlay_format(monkeypatch, tmp_path)
     (tmp_path / "model_status_bar.json").write_text(json.dumps(bar))
     activity = json.loads((tmp_path / "daily_activity.json").read_text())
     line = module.activity_presence_line(tmp_path, status, bar, activity, now)
-    assert line == "2 running | 4 commits | 670M tokens | 2h30m total runtime | GPT-6.2 Sol (high) as favourite model", line
+    assert line == "4 running | 4 commits | 670M tokens | 2h30m total runtime | GPT-6.2 Sol (high) as favourite model", line
     print(None)
 
 
