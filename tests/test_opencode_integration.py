@@ -81,6 +81,7 @@ def test_cmd_launch_opencode_wraps_through_exec_agent_command(monkeypatch) -> No
     wrapped: dict[str, object] = {}
 
     monkeypatch.setattr(module, "resolve_project_root", lambda cwd=None: "/repo")
+    monkeypatch.setattr(module, "verify_public_repository", lambda _path: (True, "acme/repo"))
     monkeypatch.setattr(module, "prompt_from_args_or_stdin", lambda _prompt, allow_empty=False: "hi")
     monkeypatch.setattr(module, "should_prefix_goal", lambda _args: False)
     monkeypatch.setattr(module, "inject_programming_instructions", lambda prompt, _path, **kwargs: prompt)
@@ -131,6 +132,7 @@ def test_cmd_launch_opencode_preserves_prompt_with_selected_skill(monkeypatch, t
     monkeypatch.setattr(module, "SETTINGS_FILE", settings)
     monkeypatch.setenv("PROGRAMMING_PROMPTS_DIR", str(prompts))
     monkeypatch.setattr(module, "resolve_project_root", lambda cwd=None: "/repo")
+    monkeypatch.setattr(module, "verify_public_repository", lambda _path: (True, "acme/repo"))
     monkeypatch.setattr(module, "prompt_from_args_or_stdin", lambda _prompt, allow_empty=False: "fix it")
     monkeypatch.setattr(module, "should_prefix_goal", lambda _args: False)
     monkeypatch.setattr(module, "summarized_prompt_title", lambda *_args, **_kwargs: "title")
@@ -380,4 +382,19 @@ def test_exec_agent_command_blocks_deepseek_flash_on_private_repo(monkeypatch, t
         assert exc.code == 2
     assert "public" in capsys.readouterr().err.lower()
     assert exec_calls == []
+    print(None)
+
+
+def test_opencode_default_model_is_deepseek_flash_free(monkeypatch) -> None:
+    """Default OpenCode launches and installer config to opencode/deepseek-v4.1-flash-free.
+
+    Parameters: monkeypatch - fixture clearing OPENCODE_MODEL.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch}")
+    module = load_tracker()
+    monkeypatch.delenv("OPENCODE_MODEL", raising=False)
+    assert module.default_model_for_kind("opencode") == "opencode/deepseek-v4.1-flash-free"
+    installer = (ROOT / "lib/codex_agent_tracker.sh").read_text(encoding="utf-8")
+    assert 'OPENCODE_MODEL:-opencode/deepseek-v4.1-flash-free' in installer
     print(None)
