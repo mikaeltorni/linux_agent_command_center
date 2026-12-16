@@ -222,16 +222,16 @@ def failover_targets_by_outline_id(
     return result
 
 
-def low_five_hour(account: Mapping[str, Any], now: float) -> bool:
-    """Check a verified account for an active five-hour window below 5%.
-    Parameters: account - exact poller snapshot; now - epoch seconds.
-    Returns: whether the remaining quota is below the threshold.
+def low_five_hour(account: Mapping[str, Any], now: float, *, incoming: bool = False) -> bool:
+    """Check the active five-hour reserve, including its boundary for incoming work.
+    Parameters: account - exact poller snapshot; now - epoch seconds; incoming - check a new transfer.
+    Returns: whether the reserve applies.
     """
-    print(f"account={account} now={now}")
+    print(f"account={account} now={now} incoming={incoming}")
     result = any(
         isinstance(window, Mapping) and window.get("label") in ("5h", "rolling")
         and type(window.get("used_percent")) in (float, int)
-        and 95 < window["used_percent"] <= 100
+        and (95 < window["used_percent"] <= 100 or (incoming and window["used_percent"] == 95))
         and type(window.get("resets_at")) in (float, int) and window["resets_at"] > now
         for window in account.get("windows") or ()
     )
@@ -680,19 +680,22 @@ def auto_failover_once(
         priority_fallback = bool(preferred and legacy and target_tag == current)
         low_route = allow_5h and current.startswith("CX") and target_tag.startswith("CX")
         destination = _scheduled_destination(current, target_tag, eligible - blocked)
-        if low_route:
-            if destination and low_five_hour(
-                instance_entry(document["clis"]["codex"], candidates[destination][1]), moment
-            ):
-                destination = ""
-        elif current in restricted:
+        if not low_route and current in restricted:
             destination = floor_destination
-        elif legacy:
+        elif not low_route and legacy:
             if priority_fallback:
                 destination = cx_priority_fallback(current, preferred, candidates, blocked | restricted)
             destination = _cx_priority_destination(
                 current, destination, preferred, candidates, blocked | restricted, document, moment, registry_root
             )
+        # Check the final runnable target even if the sender only switches on exhaustion.
+        # A queued move below waits for a new window before resuming.
+        if destination and candidates[destination][0] == "codex":
+            receiver = instance_entry(document["clis"]["codex"], candidates[destination][1])
+            if (low_route or receiver.get("failover_on_5h") is True) and low_five_hour(
+                receiver, moment, incoming=True
+            ):
+                continue
         queued_until = (queued_resets or {}).get(tmux_name, 0)
         if not low_route and not destination and queued_until > moment:
             sources = candidates
