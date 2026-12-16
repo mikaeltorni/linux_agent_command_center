@@ -292,7 +292,7 @@ The shared launch/resume boundary also configures Local/Qwen, API, OpenRouter,
 and NVIDIA Codex with the same maximum replay budget. Grok defaults to its native
 scrollback renderer (`--minimal --no-alt-screen`); Claude uses its classic terminal renderer
 with virtual scrolling disabled; OpenCode uses its normal full-screen v2 TUI (`--standalone --auto`)
-with model/variant selection via `OPENCODE_CONFIG_CONTENT` and a managed `/goal` slash command (`~/.config/opencode/commands/goal.md`). These native modes change the screen layout so terminal/tmux scrolling can
+with model/variant selection via `OPENCODE_CONFIG_CONTENT`. These native modes change the screen layout so terminal/tmux scrolling can
 retain the output. Cline already defaults to console output. Explicit renderer
 flags, Claude renderer environment overrides, and headless OpenCode subcommands
 are preserved. Deploy with `bash install.sh --select agent_tracker`; running
@@ -935,7 +935,7 @@ model and effort selector syntax, including numbered `caN`, `cxN`, `crN`, and
 | NVIDIA | `na solh "task"`, `nr solm`, `nra solm`, `nac solh` | Existing Codex-style catalog flags or explicit provider id |
 | Local/Qwen | `qa localh "task"`, `qr localm "continue"` | `QWEN_CODEX_LMSTUDIO_MODEL`; explicit model/effort survives queueing |
 | Cline | `cla clineh "task"`, `clr clineh`, `clra clineh` | `CLINE_MODEL` or native configured default |
-| OpenCode | `oca "task"`, `oca -d\|-l\|-h\|-m "task"`, `ocr opencodemax` | Defaults to `opencode/deepseek-v4.1-flash-free` at `high` variant (`-deepseek-flash` / `-dsf` / `-flash`, **verified public GitHub repositories only**) or `OPENCODE_MODEL`; launched via normal `opencode --standalone --auto` with `OPENCODE_CONFIG_CONTENT` (`model#variant` + `agents`), OpenCode v2 lifecycle plugin, and managed `/goal` command; `-d`=default, `-l`=low, `-h`=high, `-m`/`-max`/`-xh`=max |
+| OpenCode | `oca "task"`, `oca -d\|-l\|-h\|-m "task"`, `ocr opencodemax` | Defaults to `opencode/deepseek-v4.1-flash-free` at `high` variant (`-deepseek-flash` / `-dsf` / `-flash`, **verified public GitHub repositories only**) or `OPENCODE_MODEL`; launched via normal `opencode --standalone --auto` with `OPENCODE_CONFIG_CONTENT` (`model#variant` + `agents`) and OpenCode v2 lifecycle plugin; `-d`=default, `-l`=low, `-h`=high, `-m`/`-max`/`-xh`=max |
 
 Local, Cline and OpenCode use configured-model aliases; add named models to
 their catalog to expose additional combined selectors automatically. Free
