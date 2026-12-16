@@ -326,6 +326,59 @@ def test_vibe_runtime_forwards_model_as_environment(monkeypatch):
     print(None)
 
 
+def test_vibe_effort_flag_alone_uses_default_ml4_model(monkeypatch):
+    """Apply a thinking flag without a model flag to Vibe's default model.
+
+    Parameters: monkeypatch - isolated substitutes for env, state and process launch.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch}")
+    import importlib.util
+    from importlib.machinery import SourceFileLoader
+    from contextlib import nullcontext
+    import sys
+    sys.path.insert(0, str(ROOT / "scripts"))
+    spec = importlib.util.spec_from_loader("vibe_default_model_test", SourceFileLoader("vibe_default_model_test", str(ROOT / "scripts/codex-agent-tracker")))
+    tracker = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(tracker)
+    calls = []
+    monkeypatch.delenv("VIBE_ACTIVE_MODEL", raising=False)
+    monkeypatch.setattr(tracker, "resolve_project_root", lambda *args: str(ROOT))
+    monkeypatch.setattr(tracker, "locked_state", lambda: nullcontext({}))
+    monkeypatch.setattr(tracker, "active_project_instance_number", lambda *args: 1)
+    monkeypatch.setattr(tracker, "agent_metadata_env", lambda *args: {})
+    monkeypatch.setattr(tracker, "attach_phrase_automation_linkage", lambda *args, **kwargs: None)
+    monkeypatch.setattr(tracker, "exec_agent_command", lambda kind, path, env, command: calls.append((kind, env, list(command))))
+    monkeypatch.setattr(tracker, "set_terminal_prompt_title", lambda *args: None)
+    monkeypatch.setattr(tracker, "summarized_prompt_title", lambda *args, **kwargs: "test")
+    args = tracker.parse_args(["va", "-l", "fix", "tests"])
+    assert args.func(args) == 127
+    _, env, command = calls[-1]
+    assert env["VIBE_ACTIVE_MODEL"] == "mistral-large-4-0-3"
+    prefix = "VIBE_MODELS__mistral-large-4-0-3__"
+    assert env[prefix + "THINKING"] == "low"
+    assert env[prefix + "NAME"] == "mistral-large-4-0"
+    assert env[prefix + "SUPPORTS_IMAGES"] == "true"
+    assert command[-1].endswith("fix tests")
+    # An effort-only launch builds exactly the same environment as -ml4 -l.
+    args = tracker.parse_args(["va", "-ml4", "-l", "fix", "tests"])
+    assert args.func(args) == 127
+    assert calls[-1][1] == env
+    # VIBE_ACTIVE_MODEL holding the provider id also resolves to the ml4 preset.
+    monkeypatch.setenv("VIBE_ACTIVE_MODEL", "mistral-large-4-0")
+    args = tracker.parse_args(["vx", "-h", "fix", "tests"])
+    assert args.func(args) == 127
+    assert calls[-1][1]["VIBE_ACTIVE_MODEL"] == "mistral-large-4-0-3"
+    assert calls[-1][1][prefix + "THINKING"] == "high"
+    monkeypatch.delenv("VIBE_ACTIVE_MODEL", raising=False)
+    # An effort the default model does not support is still rejected.
+    args = tracker.parse_args(["va", "-max", "fix", "tests"])
+    count = len(calls)
+    assert args.func(args) == 2
+    assert len(calls) == count
+    print(None)
+
+
 def test_vibe_hook_rejects_user_name_collision(tmp_path):
     """Leave an unrelated hook intact when it uses ACC's reserved name.
 

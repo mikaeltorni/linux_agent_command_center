@@ -68,19 +68,45 @@ VIBE_MODELS = (
     ("-53f", "GLM-5.3 Flash", "zai-glm-5-3-flash", "zai-glm-5-3-flash", ("low", "high", "max"), True),
 )
 
+# Vibe's default active model is the first catalog row (Mistral Large 4), so a
+# thinking flag without a model flag applies to it instead of failing.
+VIBE_DEFAULT_MODEL = VIBE_MODELS[0]
+
+
+def vibe_model_preset(model: str | None) -> tuple | None:
+    """Resolve a Vibe model spelling to its catalog row.
+
+    Parameters: model - raw Vibe model id, provider id, alias, flag, or label text.
+    Returns: the matching VIBE_MODELS row, or None when the value is unknown.
+    """
+    print(f"model={model}", file=sys.stderr)
+    value = str(model or "").strip()
+    folded = value.casefold()
+    result = None
+    for row in VIBE_MODELS:
+        flag, label, alias, provider_id, _levels, _vision = row
+        spellings = {item.casefold() for item in (flag, flag.lstrip("-"), label, alias, provider_id) if item}
+        if folded in spellings or folded == label.replace("-", " ").casefold():
+            result = row
+            break
+    print(result, file=sys.stderr)
+    return result
+
 
 def vibe_model_environment(model: str | None, effort: str | None) -> dict[str, str]:
     """Build the native interactive Vibe model, thinking and image-support overrides.
 
     Parameters: model - explicit Vibe alias; effort - requested thinking level.
+        Without a model, the VIBE_ACTIVE_MODEL override or the default model
+        (Mistral Large 4) receives the thinking flag.
     Returns: overrides for the Vibe process and tracked session, including the
     model's SUPPORTS_IMAGES flag so vision-capable models receive image input.
     """
     print(f"model={model} effort={effort}", file=sys.stderr)
     result = {"VIBE_ACTIVE_MODEL": model} if model else {}
     if effort:
-        selected = model or os.environ.get("VIBE_ACTIVE_MODEL")
-        preset = next((row for row in VIBE_MODELS if row[2] == selected), None)
+        selected = model or os.environ.get("VIBE_ACTIVE_MODEL") or VIBE_DEFAULT_MODEL[2]
+        preset = vibe_model_preset(selected)
         if preset is None:
             raise ValueError("Vibe thinking flags require -ml4, -53, -53f or the corresponding model alias")
         flag, label, alias, provider_id, levels, supports_images = preset
@@ -112,14 +138,8 @@ def vibe_model_label(model: str | None) -> str | None:
     Returns: the catalog display label when the value matches a known Vibe model, else None.
     """
     print(f"model={model}", file=sys.stderr)
-    value = str(model or "").strip()
-    folded = value.casefold()
-    result = None
-    for flag, label, alias, provider_id, _levels, _vision in VIBE_MODELS:
-        spellings = {item.casefold() for item in (flag, label, alias, provider_id) if item}
-        if folded in spellings or folded == label.replace("-", " ").casefold():
-            result = label
-            break
+    preset = vibe_model_preset(model)
+    result = preset[1] if preset is not None else None
     print(result, file=sys.stderr)
     return result
 
