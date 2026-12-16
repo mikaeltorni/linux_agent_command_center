@@ -383,7 +383,7 @@ AGENT_TYPES = {
         # pointed at the binary (not ``oca``) so a launch does not recurse back
         # into the front-end.
         "command": shutil.which("opencode") or str(Path.home() / ".local/bin/opencode"),
-        "args": ["--auto"],
+        "args": [],
         "codex_home": str(Path.home() / ".local/share/opencode"),
         "queue": False,
         "model_env": "OPENCODE_MODEL",
@@ -1326,13 +1326,12 @@ def terminal_history_command(
 ) -> list[str]:
     """Apply native scrollback defaults at the final launch/resume boundary.
 
-    Return a new argv without changing prompt boundaries. ``env`` is the
-    caller's private child environment and receives Claude's renderer defaults.
-    Explicit renderer choices and noninteractive commands retain their behavior.
-    Codex account wrappers already supply the replay setting; Cline's default
-    console renderer already writes to native scrollback.
+    Parameters: kind - runtime kind; command - runtime argv; env - mutable child environment mapping.
+    Returns: updated argv with native scrollback defaults applied where appropriate.
     """
+    print(f"kind={kind} command={command} env_keys={sorted(env.keys())}", file=sys.stderr)
     if not command or _is_informational_agent_command(command):
+        print(command, file=sys.stderr)
         return command
     args = command[1:]
     options = args[:args.index("--")] if "--" in args else args
@@ -1348,18 +1347,21 @@ def terminal_history_command(
         env.setdefault("CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN", "1")
         env.setdefault("CLAUDE_CODE_DISABLE_VIRTUAL_SCROLL", "1")
     elif kind == "opencode":
-        # Management/headless subcommands must not become interactive. Native
-        # --mini replays the entire session unless --replay-limit is supplied.
+        # Management/headless subcommands and explicit mini invocations stay untouched.
         subcommands = {
             "completion", "acp", "mcp", "run", "debug", "auth", "agent",
             "upgrade", "uninstall", "serve", "web", "models", "stats",
             "export", "import", "github", "pr", "session", "db", "plugin",
+            "mini", "service", "reload", "machine", "pair", "api",
         }
         if args and args[0] in subcommands:
+            print(command, file=sys.stderr)
             return command
         if not any(arg == "--no-mini" or arg.startswith("--mini") for arg in options):
-            defaults.append("--mini")
-    return [command[0], *defaults, *args]
+            defaults.append("mini")
+    result = [command[0], *defaults, *args]
+    print(result, file=sys.stderr)
+    return result
 
 
 def _exec_agent_command_impl(
@@ -3270,6 +3272,23 @@ def _normalize_model_argv(argv: list[str], parser=None) -> list[str]:
     return normalized
 
 
+def format_opencode_model_arg(model_id: str, variant: str | None) -> str:
+    """Format an OpenCode v2 --model operand as provider/model[#variant].
+
+    Parameters: model_id - provider/model identifier; variant - optional OpenCode variant.
+    Returns: model selector string accepted by OpenCode v2 mini/run.
+    """
+    print(f"model_id={model_id} variant={variant}", file=sys.stderr)
+    base = (model_id or "").strip()
+    suffix = (variant or "").strip()
+    if base and suffix and suffix != "default" and "#" not in base:
+        result = f"{base}#{suffix}"
+    else:
+        result = base
+    print(result, file=sys.stderr)
+    return result
+
+
 def runtime_selector_args(kind: str, model: str | None, effort: str | None) -> list[str]:
     """Build provider-native selectors from the shared harness and model policies.
 
@@ -3279,9 +3298,14 @@ def runtime_selector_args(kind: str, model: str | None, effort: str | None) -> l
     print(f"kind={kind} model={model} effort={effort}", file=sys.stderr)
     profile = HARNESS_SELECTORS.get(kind)
     result = []
+    effective = resolve_effort(kind, model or default_model_for_kind(kind), effort or "")
+    if kind == "opencode":
+        if model:
+            result.extend([profile.model_flag if profile else "--model", format_opencode_model_arg(model, effective)])
+        print(result, file=sys.stderr)
+        return result
     if model:
         result.extend([profile.model_flag if profile else "-m", model])
-    effective = resolve_effort(kind, model or default_model_for_kind(kind), effort or "")
     if effective and profile:
         value = f'model_reasoning_effort="{effective}"' if profile.effort_flag == "-c" else effective
         result.extend([profile.effort_flag, value])
@@ -8981,10 +9005,10 @@ def build_opencode_launch_command(
     model: str | None = None,
     image_paths: list[str] | None = None,
 ) -> list[str]:
-    """Build an OpenCode argv, including tool-readable cached image context.
+    """Build an OpenCode v2 mini argv, including tool-readable cached image context.
 
     Parameters: prompt - task prompt; resume - whether to continue a session; variant_override - explicit OpenCode variant; model - explicit model identifier; image_paths - validated attached images.
-    Returns: the complete OpenCode argument vector.
+    Returns: the complete OpenCode v2 argument vector.
     """
     print(f"prompt={prompt} resume={resume} variant_override={variant_override} model={model} image_paths={image_paths}", file=sys.stderr)
     executable = AGENT_TYPES["opencode"]["command"]
@@ -8994,33 +9018,12 @@ def build_opencode_launch_command(
     default_variant = default_opencode_variant()
     selected_variant = variant_override if variant_override is not None else default_variant
     model_id = model or default_model_for_kind("opencode")
-    variant_changed = (
-        selected_variant != default_variant
-        and selected_variant not in {"", "default"}
-    )
-    if prompt.strip() and variant_changed:
-        command = [
-            executable,
-            "run",
-            "-i",
-            "--auto",
-            "--model",
-            model_id,
-            "--variant",
-            selected_variant,
-        ]
-        if resume:
-            command.append("--continue")
-        command.append(prompt)
-        _selector_result = command
-        print(_selector_result, file=sys.stderr)
-        return _selector_result
-    command = [executable, *AGENT_TYPES["opencode"].get("args", [])]
+    model_arg = format_opencode_model_arg(model_id, selected_variant)
+    command = [executable, "mini", *AGENT_TYPES["opencode"].get("args", [])]
     if resume:
         command.append("--continue")
-    command.extend(["--model", model_id])
-    if variant_changed:
-        command.extend(["--variant", selected_variant])
+    if model_arg:
+        command.extend(["--model", model_arg])
     if prompt.strip():
         command.extend(["--prompt", prompt])
     _selector_result = command

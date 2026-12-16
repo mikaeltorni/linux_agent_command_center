@@ -4428,7 +4428,7 @@ def test_native_launch_applies_history_defaults_without_changing_prompt(monkeypa
     elif kind == "grok":
         assert actual[1:3] == ["--minimal", "--no-alt-screen"]
     elif kind == "opencode":
-        assert actual[1] == "--mini"
+        assert actual[1] == "mini"
         assert "--replay-limit" not in actual
     elif kind == "claude":
         assert captured["env"]["CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN"] == "1"
@@ -4448,15 +4448,21 @@ def test_history_defaults_leave_information_probes_untouched(kind):
 
 
 def test_history_defaults_preserve_explicit_modes_and_headless_commands():
+    """Keep explicit renderer flags and non-interactive subcommands unchanged.
+
+    Parameters: none.
+    Returns: None.
+    """
+    print("parameters=none")
     tracker = load_tracker_module()
     for argv in (
         ["grok", "--minimal", "--no-alt-screen", "two words"],
         ["grok", "--print", "two words"],
         ["opencode", "run", "two words"],
         ["opencode", "export", "session-id"],
-        ["opencode", "--mini", "--no-replay"],
+        ["opencode", "mini", "--no-replay"],
         ["opencode", "--mini=false"],
-        ["opencode", "--mini", "--replay-limit", "500"],
+        ["opencode", "mini", "--replay-limit", "500"],
     ):
         assert tracker.terminal_history_command(argv[0], argv, {}) == argv
     env = {"CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN": "0", "CLAUDE_CODE_DISABLE_VIRTUAL_SCROLL": "0"}
@@ -4464,6 +4470,7 @@ def test_history_defaults_preserve_explicit_modes_and_headless_commands():
     assert set(env.values()) == {"0"}
     for argv in (["qwen"], ["qwen", "resume", "id"], ["qwen", "-c", "tui.terminal_resize_reflow_max_rows=50", "two words"]):
         assert tracker.terminal_history_command("qwen", argv, {}) == [argv[0], "-c", "tui.terminal_resize_reflow_max_rows=2147483647", *argv[1:]]
+    print(None)
 
 
 def test_focused_title_lookup_reads_only_matching_summary_transcripts(monkeypatch):

@@ -322,12 +322,58 @@ def _observe_native_record(record: dict, provider: str, pending: dict, names: li
     print(None)
 
 
+def _opencode_snapshot_skills(db: sqlite3.Connection, runtime: str) -> list[str]:
+    """Read completed OpenCode v2 and legacy v1 skill invocations and SKILL.md reads.
+
+    Parameters: db - read-only SQLite connection to opencode.db; runtime - validated OpenCode session id.
+    Returns: ordered skill names or SKILL.md paths observed for this session.
+    """
+    print(f'db={db} runtime={runtime}')
+    result: list[str] = []
+    queries = (
+        (
+            "SELECT COALESCE("
+            "CASE WHEN json_extract(data, '$.name') = 'skill' "
+            "THEN COALESCE(json_extract(data, '$.state.input.id'), json_extract(data, '$.state.input.name')) END, "
+            "CASE WHEN json_extract(data, '$.name') = 'read' "
+            "AND lower(json_extract(data, '$.state.input.filePath')) LIKE '%/skill.md' "
+            "THEN json_extract(data, '$.state.input.filePath') END"
+            ") FROM session_part WHERE session_id = ? "
+            "AND json_extract(data, '$.type') = 'tool' "
+            "AND json_extract(data, '$.state.status') = 'completed' "
+            "ORDER BY time_created, ordinal"
+        ),
+        (
+            "SELECT COALESCE("
+            "CASE WHEN json_extract(p.data, '$.tool') = 'skill' "
+            "THEN COALESCE(json_extract(p.data, '$.state.input.name'), json_extract(p.data, '$.state.input.id')) END, "
+            "CASE WHEN json_extract(p.data, '$.tool') = 'read' "
+            "AND lower(json_extract(p.data, '$.state.input.filePath')) LIKE '%/skill.md' "
+            "THEN json_extract(p.data, '$.state.input.filePath') END"
+            ") FROM message AS m JOIN part AS p ON p.message_id = m.id "
+            "WHERE m.session_id = ? "
+            "AND json_extract(p.data, '$.type') = 'tool' "
+            "AND json_extract(p.data, '$.state.status') = 'completed' "
+            "ORDER BY p.time_created, p.rowid"
+        ),
+    )
+    for sql in queries:
+        try:
+            for (value,) in db.execute(sql, (runtime,)):
+                if isinstance(value, str) and value.strip():
+                    result.append(value.strip())
+        except sqlite3.OperationalError:
+            continue
+    print(result)
+    return result
+
+
 def _snapshot_skill_paths(provider: str, home: str, runtime: str) -> list:
-    """Read the exact Cline or OpenCode snapshot for completed file reads.
+    """Read the exact Cline or OpenCode snapshot for completed skill loads and file reads.
 
     Parameters: provider - runtime kind; home - native data directory;
         runtime - validated native session id.
-    Returns: file paths from successful native read results.
+    Returns: skill names or file paths from successful native tool results.
     """
     print(f'provider={provider} home={home} runtime={runtime}')
     result = []
@@ -352,15 +398,7 @@ def _snapshot_skill_paths(provider: str, home: str, runtime: str) -> list:
             path = Path(home) / 'opencode/opencode.db'
             if path.is_file():
                 with closing(sqlite3.connect(path.resolve().as_uri() + '?mode=ro', uri=True, timeout=0.1)) as db:
-                    result = [file for (file,) in db.execute(
-                        "SELECT json_extract(p.data, '$.state.input.filePath') FROM message AS m "
-                        "JOIN part AS p ON p.message_id = m.id WHERE m.session_id = ? "
-                        "AND json_extract(p.data, '$.type') = 'tool' "
-                        "AND json_extract(p.data, '$.tool') = 'read' "
-                        "AND json_extract(p.data, '$.state.status') = 'completed' "
-                        "AND lower(json_extract(p.data, '$.state.input.filePath')) LIKE '%/skill.md' "
-                        "ORDER BY p.time_created, p.rowid", (runtime,),
-                    )]
+                    result = _opencode_snapshot_skills(db, runtime)
     except (OSError, ValueError, sqlite3.Error):
         pass
     print(result)
@@ -457,8 +495,9 @@ def session_skill_reads(entry: dict, *, state_dir: Path | None = None) -> list[s
                     _scan_transcript(path, state, provider)
         elif provider in {'cline', 'opencode'}:
             names = state.setdefault('names', [])
-            for path in _snapshot_skill_paths(provider, home, runtime):
-                if (name := _skill_path_name(path)) and name not in names:
+            for item in _snapshot_skill_paths(provider, home, runtime):
+                name = _skill_path_name(item) or (item if provider == 'opencode' and '/' not in item and '\\' not in item else '')
+                if name and name not in names:
                     names.append(name)
         else:
             for path in reversed(_session_files(runtime, home)):

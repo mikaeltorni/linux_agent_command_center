@@ -34,21 +34,46 @@ def test_opencode_agent_type_and_commands_exist() -> None:
         assert command in installer
 
 
-def test_build_opencode_launch_command_uses_prompt_for_default_variant() -> None:
+def test_build_opencode_launch_command_uses_mini_with_model_and_variant(monkeypatch) -> None:
+    """Build an OpenCode v2 mini command with provider/model#variant and prompt.
+
+    Parameters: monkeypatch - fixture isolating environment variables.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch}")
     module = load_tracker()
+    monkeypatch.setenv("OPENCODE_MODEL", "opencode-go/glm-5.2")
+    monkeypatch.setenv("OPENCODE_VARIANT", "high")
     command = module.build_opencode_launch_command(prompt="/goal hi", variant_override=None)
+    assert command[1] == "mini"
+    assert command[command.index("--model") + 1] == "opencode-go/glm-5.2#high"
     assert "--prompt" in command
     assert command[-1] == "/goal hi"
+    assert "--auto" not in command
+    assert "--variant" not in command
     assert "run" not in command
+    print(None)
 
 
-def test_build_opencode_launch_command_uses_run_for_non_default_variant(monkeypatch) -> None:
+def test_build_opencode_launch_command_uses_mini_for_non_default_variant(monkeypatch) -> None:
+    """Encode an explicit OpenCode v2 variant override in the --model #variant suffix.
+
+    Parameters: monkeypatch - fixture isolating environment variables.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch}")
     module = load_tracker()
+    monkeypatch.setenv("OPENCODE_MODEL", "opencode-go/glm-5.2")
     monkeypatch.setenv("OPENCODE_VARIANT", "high")
     command = module.build_opencode_launch_command(prompt="hi", variant_override="max")
-    assert command[1:4] == ["run", "-i", "--auto"]
-    assert "--variant" in command
+    assert command[1] == "mini"
+    assert command[command.index("--model") + 1] == "opencode-go/glm-5.2#max"
+    assert "--prompt" in command
     assert command[-1] == "hi"
+    assert "run" not in command
+    assert "-i" not in command
+    assert "--variant" not in command
+    print(None)
 
 
 def test_cmd_launch_opencode_wraps_through_exec_agent_command(monkeypatch) -> None:
