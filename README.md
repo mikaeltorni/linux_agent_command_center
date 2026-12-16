@@ -2413,8 +2413,12 @@ paths as `review_worktrees`. A read-only follow-up retains that turn’s scope.
 The published current worktree and terminal title use those declarations when
 available, including when the CLI pane stays in its launch directory.
 Launching from a checkout or reading files
-there leaves the list empty. Older sessions without recorded edits, and changes
-made directly in a shared primary checkout, have no automatic session review.
+there leaves the list empty. For Antigravity sessions whose workflow plan omits
+`## Edited worktrees`, ACC falls back to linked Git worktrees targeted by
+`edit_file` or `write_file` in that session's transcript (still excluding
+read-only activity and primary checkouts). Other older sessions without
+recorded edits, and changes made directly in a shared primary checkout, have no
+automatic session review.
 The outgoing badge excludes unpublished history inherited when the task branch
 was created.
 
