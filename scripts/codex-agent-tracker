@@ -9097,6 +9097,43 @@ def _extract_model_from_opencode_config(raw: str) -> str:
     return result
 
 
+def sync_opencode_state_variant(model_id: str | None, variant: str | None) -> None:
+    """Keep OpenCode's model.json variant map aligned with the ACC launch flag.
+
+    Parameters: model_id - provider/model identifier; variant - requested OpenCode variant or 'default'.
+    Returns: None.
+    """
+    print(f"model_id={model_id} variant={variant}", file=sys.stderr)
+    base_model = (model_id or "").strip().split("#", 1)[0].strip()
+    if not base_model:
+        print(None, file=sys.stderr)
+        return
+    state_home = Path(os.environ.get("XDG_STATE_HOME") or (Path.home() / ".local/state"))
+    model_json = state_home / "opencode" / "model.json"
+    data: dict[str, Any] = {}
+    try:
+        if model_json.is_file():
+            parsed = json.loads(model_json.read_text(encoding="utf-8"))
+            if isinstance(parsed, dict):
+                data = parsed
+        variants = data.get("variant")
+        if not isinstance(variants, dict):
+            variants = {}
+        selected = (variant or "").strip()
+        if selected in {"", "default"}:
+            variants.pop(base_model, None)
+        else:
+            variants[base_model] = selected
+        data["variant"] = variants
+        model_json.parent.mkdir(parents=True, exist_ok=True)
+        tmp_path = model_json.with_suffix(".json.tmp")
+        tmp_path.write_text(json.dumps(data, separators=(",", ":")), encoding="utf-8")
+        tmp_path.replace(model_json)
+    except (OSError, ValueError):
+        pass
+    print(None, file=sys.stderr)
+
+
 def build_opencode_launch_command(
     *,
     prompt: str = "",
@@ -9318,6 +9355,7 @@ def _launch_opencode_from_args(args, *, resume: bool = False) -> int:
     env["OPENCODE_CONFIG_CONTENT"] = build_opencode_config_content(
         effective_model, effective_variant, env.get("OPENCODE_CONFIG_CONTENT")
     )
+    sync_opencode_state_variant(effective_model, effective_variant)
     attach_phrase_automation_linkage(
         "opencode",
         project_path,

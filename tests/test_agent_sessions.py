@@ -2209,6 +2209,16 @@ def test_record_observed_model_keeps_model_flag_for_opencode(tmp_path, monkeypat
     assert "--model" not in command
     assert "--session" in command
 
+    # Non-provider status labels like "Build" or "Plan" must never overwrite OpenCode model state.
+    rejected = tracker_sessions.record_observed_model(
+        "acc-opencode-model01", "Build", root=tmp_path
+    )
+    assert rejected is None
+    saved = tracker_sessions.get_session("opencode-model01", root=tmp_path)
+    assert saved is not None
+    assert saved["observed_model"] == "opencode-go/glm-5.2"
+    assert '"opencode-go/glm-5.2"' in saved["launch_env"]["OPENCODE_CONFIG_CONTENT"]
+
 
 @pytest.mark.parametrize(
     "kind,launcher,model",
