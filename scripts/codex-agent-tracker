@@ -7498,16 +7498,16 @@ def attach_phrase_automation_linkage(
     leftover of the *parent* agent; :func:`inside_tracked_agent_session` tells
     the two apart so such a launch still registers its own in-progress row.
 
-    Args:
-        kind: ACC runtime kind used to select the stored harness.
-        project_path: Agent working directory used for project matching.
-        env: Launch environment mutated with successful linkage fields.
-        note_text: Original prompt stored for Phrase Automation linkage.
-        model: Explicit or already-resolved model id.
-        reasoning_effort: Effective launch effort.
-        resume: Whether the launch continues an existing conversation.
+    Parameters: kind - runtime key; project_path - working directory; env - launch metadata to update;
+        note_text - original prompt; model - selected model; reasoning_effort - effective effort;
+        resume - whether this continues an existing conversation.
+    Returns: None.
     """
+    print(f"kind={kind} project_path={project_path} env={object.__repr__(env)} "
+          f"note_text={note_text} model={model} reasoning_effort={reasoning_effort} resume={resume}",
+          file=sys.stderr)
     if resume or not (note_text or "").strip():
+        print(None, file=sys.stderr)
         return
     existing_note_id = (env.get(PHRASE_AUTOMATION_IN_PROGRESS_NOTE_ID_ENV) or "").strip()
     existing_notes_file = (env.get(PHRASE_AUTOMATION_NOTES_FILE_ENV) or "").strip()
@@ -7517,6 +7517,7 @@ def attach_phrase_automation_linkage(
                 "phrase-automation linkage skipped: already linked "
                 f"note_id={existing_note_id}"
             )
+            print(None, file=sys.stderr)
             return
         append_log(
             "phrase-automation linkage inherited from the parent agent shell; "
@@ -7525,6 +7526,7 @@ def attach_phrase_automation_linkage(
     harness = AGENT_HARNESS_FOR_KIND.get(kind)
     if harness is None:
         append_log(f"phrase-automation linkage skipped: unsupported kind={kind}")
+        print(None, file=sys.stderr)
         return
     selected_model = model or default_model_for_kind(kind) or None
     note_effort = reasoning_effort
@@ -7542,12 +7544,14 @@ def attach_phrase_automation_linkage(
         log=append_log,
     )
     if not note_id or not notes_file:
+        print(None, file=sys.stderr)
         return
     env[PHRASE_AUTOMATION_IN_PROGRESS_NOTE_ID_ENV] = note_id
     env[PHRASE_AUTOMATION_NOTES_FILE_ENV] = notes_file
     append_log(
         f"phrase-automation in-progress note linked kind={kind} note_id={note_id}"
     )
+    print(None, file=sys.stderr)
 
 
 def require_persistent_model(kind: str, model: str | None) -> str:
@@ -11112,13 +11116,15 @@ def _add_note_flags(parser) -> None:
     ``-nn`` suppresses that registration for a single command-line run, so the
     agent starts without ever appearing in the notes system.
 
-    Args:
-        parser: Launcher subparser receiving the flag.
+    Parameters: parser - launcher subparser receiving the flag.
+    Returns: None.
     """
+    print(f"parser={parser}", file=sys.stderr)
     parser.add_argument(
         "-nn", dest="no_note", action="store_true",
         help="do not add this run to the phrase automation notes system",
     )
+    print(None, file=sys.stderr)
 
 
 def launch_note_text(
@@ -11133,20 +11139,19 @@ def launch_note_text(
     Commit flows, resumes, and runs launched with ``-nn`` must not
     create a note; every other terminal launch registers its raw prompt.
 
-    Args:
-        args: Parsed launcher namespace carrying the ``no_note`` toggle.
-        raw_prompt: Original user prompt used for note registration.
-        commit_mode: Whether this launch is a commit-skill flow.
-        resume: Whether this launch continues an existing conversation.
-
-    Returns:
-        The raw prompt when a note should be created, otherwise ``None``.
+    Parameters: args - parsed launch options; raw_prompt - original prompt;
+        commit_mode - commit flow indicator; resume - conversation continuation indicator.
+    Returns: the raw prompt or None when note creation is suppressed.
     """
+    print(f"args={args} raw_prompt={raw_prompt} commit_mode={commit_mode} resume={resume}", file=sys.stderr)
     if commit_mode or resume:
+        print(None, file=sys.stderr)
         return None
     if getattr(args, "no_note", False):
         append_log("phrase-automation linkage skipped: -nn requested")
+        print(None, file=sys.stderr)
         return None
+    print(raw_prompt, file=sys.stderr)
     return raw_prompt
 
 
