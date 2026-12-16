@@ -1869,23 +1869,16 @@ def apply_outlines_from_entries(
             workflow_projects[outline_id] = str(plan) if plan else entry.project_path
     try:
         failover_targets = codex_failover.failover_targets_by_outline_id(
-            registry_rows or [], status=quota,
-        )
-        failover_forever = codex_failover.failover_forever_by_outline_id(
-            registry_rows or []
+            [workflow_by_tmux[name] for name in note_tmux.values() if name in workflow_by_tmux],
+            status=quota,
         )
         banners = terminal_banners_for_entries(
-            rows, status=quota, failover_targets=failover_targets, failover_forever=failover_forever,
+            rows, status=quota, failover_targets=failover_targets,
             preferred_codex=preferred_codex_instance(),
         )
     except Exception as exc:  # pragma: no cover - defensive boundary
         logger.warning("terminal banners unavailable: %s", exc)
         banners = {}
-    try:
-        clickable = codex_failover.clickable_outline_ids(registry_rows or [], status=quota)
-    except Exception as exc:  # pragma: no cover - defensive boundary
-        logger.warning("clickable banners unavailable: %s", exc)
-        clickable = set()
     try:
         ages = activity_ages_for_entries(rows)
     except Exception as exc:  # pragma: no cover - defensive boundary
@@ -1905,7 +1898,6 @@ def apply_outlines_from_entries(
             activity_ages=ages,
             note_tags=tags,
             workflow_projects=workflow_projects,
-            clickable_labels=clickable,
             completion_ids={
                 (e.note_id or e.tmux_name or e.key).strip(): e.ready_completed_at.isoformat()
                 for e in live if e.phase == PHASE_DONE and e.ready_completed_at is not None
@@ -2538,25 +2530,6 @@ def publish_agent_status_tick(
         if effort_changes:
             save_observed_reasoning_efforts(effort_changes, base, reference.timestamp())
     history.flush(now=reference)
-    # Drain pending records from older outline helpers. New helpers persist
-    # and display clicks independently of the status tick.
-    try:
-        click_changes = codex_failover.process_outline_clicks(
-            base, registry_rows, root=base
-        )
-        for change in click_changes:
-            logger.info(
-                "CLI failover click session=%s outline=%s target=%s",
-                change.get("session_id"),
-                change.get("outline_id"),
-                change.get("target"),
-            )
-        if click_changes:
-            from tracker_sessions import list_sessions
-
-            registry_rows = list_sessions(root=base)
-    except Exception as exc:  # pragma: no cover - defensive boundary
-        logger.warning("outline click processing failed: %s", exc)
     try:
         failovers = codex_failover.auto_failover_once(
             registry_rows,

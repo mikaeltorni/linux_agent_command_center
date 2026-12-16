@@ -16,7 +16,6 @@ Protocol (one UTF-8 command per line on stdin)::
     UPSERT <note_id> <x11_window_id> <r> <g> <b> <opacity> <thickness> [completion_iso]
     LABEL <note_id> <r> <g> <b> <deadline_epoch> <base64 prefix> [preferred fallback]
     LABEL <note_id> -
-    CLICKABLE <note_id> 0|1
     AGE <note_id> <r> <g> <b> <since_epoch>
     AGE <note_id> -
     TAGS <note_id> <r> <g> <b> <base64 names>
@@ -29,12 +28,8 @@ Protocol (one UTF-8 command per line on stdin)::
 
 ``LABEL`` owns the terminal's single top-left status banner. It can carry a
 static ``CXn`` account identity (deadline 0), a rate-limit countdown, or both
-as one composed prefix. ``CLICKABLE`` makes that banner's window accept a
-left-click (passive grab; plain or Alt-modified, always only this console),
-persist the session's next Codex failover target, and update the banner
-locally; a right-click toggles the session's
-forever-cycling failover instead, marked by a trailing ``∞`` on the badge and
-a purple square outline around the teal background. ``AGE`` owns the grey
+as one composed prefix. This is a read-only view of the taskbar schedule.
+``AGE`` owns the grey
 top-right "last activity"
 label, right-aligned but kept clear of the window's minimize/maximize/close
 buttons. ``TAGS`` owns a separate box immediately left of that age label
@@ -867,7 +862,7 @@ class BannerSpec:
     def background_rgb(self) -> tuple[int, int, int]:
         """Select the background for the account target shown on this badge.
 
-        Parameters: self - banner spec with its published or locally updated label.
+        Parameters: self - banner spec with its published label.
         Returns: a destination color for cross-provider transfer, teal for native
             CX retargeting, or charcoal when no transfer is set.
         """
@@ -887,7 +882,7 @@ class BannerSpec:
     def cycle_forever(self) -> bool:
         """Whether this badge marks forever-cycling failover.
 
-        Parameters: self - banner spec with its published or locally updated label.
+        Parameters: self - banner spec with its published label.
         Returns: True when the prefix carries the trailing ∞ forever marker.
         """
         print(f"self={self}")
@@ -2068,8 +2063,6 @@ class TerminalBannerHost:
 
     _workflow_click_window = 0
     _workflow_collapsed = False
-    _clicked_target: tuple[str, int | str] | None = None
-    _clicked_forever: bool = False
 
     def _set_workflow_clickable(self, enabled: bool) -> None:
         """Bind left-click to the entire workflow window when it has details.
@@ -2106,109 +2099,24 @@ class TerminalBannerHost:
             self._workflow_collapsed = not self._workflow_collapsed
         print(None)
 
-    def set_clickable(self, enabled: bool) -> None:
-        """Mark this banner window as a click target for the CLI failover cycle.
-
-        Parameters: self - banner host; enabled - whether clicks on the
-            banner are grabbed: left-click (plain or Alt) cycles only this
-            console's failover target, right-click toggles forever-cycling
-            mode.
-        Returns: None.
-        """
-        print(f"self={object.__repr__(self)} enabled={enabled}")
-        self.clickable = bool(enabled)
-        if not self.clickable:
-            self._clicked_target = None
-            self._clicked_forever = False
-        self._apply_click_grab()
-        print(None)
-
-    def _apply_click_grab(self) -> None:
-        """Synchronize the passive click grabs with the current window.
-
-        The banner window is recreated whenever X11 drops it, so the grabs
-        are re-applied on every placement and released when hidden or
-        destroyed. Button 1 (left, plain or Alt) cycles only this console's
-        failover target; button 3 (right) toggles forever-cycling failover.
+    def _apply_review_grab(self) -> None:
+        """Reserve left clicks only for a visible REVIEW control.
 
         Parameters: self - banner host.
         Returns: None.
         """
         print(f"self={object.__repr__(self)}")
-        if self.clickable and self.win and self._click_window != self.win:
+        wanted = self.win if self.clickable and isinstance(self.spec, ReviewBadgeSpec) else 0
+        if self._click_window != wanted:
             if self._click_window:
-                for button in (1, 3):
-                    _X11.XUngrabButton(self.display.dpy, button, ANY_MODIFIER, self._click_window)
-            for button in (1, 3):
+                _X11.XUngrabButton(self.display.dpy, 1, ANY_MODIFIER, self._click_window)
+            if wanted:
                 _X11.XGrabButton(
-                    self.display.dpy, button, ANY_MODIFIER, self.win, False,
+                    self.display.dpy, 1, ANY_MODIFIER, wanted, False,
                     BUTTON_PRESS_MASK, GRAB_MODE_ASYNC, GRAB_MODE_ASYNC, 0, 0,
                 )
-            self._click_window = self.win
-        elif not self.clickable and self._click_window:
-            for button in (1, 3):
-                _X11.XUngrabButton(self.display.dpy, button, ANY_MODIFIER, self._click_window)
-            self._click_window = 0
+            self._click_window = wanted
         print(None)
-
-    def record_click(self) -> bool:
-        """Persist one click and prepare the resulting badge for the next paint.
-
-        Parameters: self - banner host whose window received the click.
-        Returns: True after persisting and updating the badge, False on a stale
-            banner or a registry error.
-        """
-        print(f"self={object.__repr__(self)}")
-        spec = self.spec
-        account = parse_cli_banner(spec.prefix) if isinstance(spec, BannerSpec) else None
-        if not self.clickable or account is None:
-            print(False)
-            return False
-        from codex_failover import cycle_outline_failover
-
-        instance, _, forever, status = account
-        try:
-            target = cycle_outline_failover(self.note_id, instance)
-        except (OSError, ValueError):
-            target = None
-        if target is None:
-            print(False)
-            return False
-        self._clicked_target = (instance, target)
-        self._clicked_forever = forever
-        self.spec = replace(spec, prefix=cli_banner_identity(instance, target, forever) + status)
-        print(True)
-        return True
-
-    def record_right_click(self) -> bool:
-        """Persist one right-click toggling forever-cycling failover.
-
-        Parameters: self - banner host whose window received the right-click.
-        Returns: True after persisting and updating the badge, False on a
-            stale banner or a registry error.
-        """
-        print(f"self={object.__repr__(self)}")
-        spec = self.spec
-        account = parse_cli_banner(spec.prefix) if isinstance(spec, BannerSpec) else None
-        if not self.clickable or account is None:
-            print(False)
-            return False
-        from codex_failover import toggle_outline_failover_forever
-
-        instance, _, _, status = account
-        try:
-            result = toggle_outline_failover_forever(self.note_id, instance)
-        except (OSError, ValueError):
-            result = None
-        if result is None:
-            print(False)
-            return False
-        target, forever = result
-        self._clicked_target = (instance, target)
-        self._clicked_forever = forever
-        self.spec = replace(spec, prefix=cli_banner_identity(instance, target, forever) + status)
-        print(True)
-        return True
 
     def __init__(
         self,
@@ -2248,12 +2156,8 @@ class TerminalBannerHost:
         self._last_draw = 0.0
         self._visible = False
         self._line_height = 0
-        # CX-banner click target state: ``clickable`` is the desired state from
-        # the tracker; ``_click_window`` is the window currently holding the
-        # passive grab (recreated windows re-grab on the next placement).
         self.clickable = False
         self._click_window = 0
-        self._clicked_forever = False
         print(None)
 
     def update_spec(
@@ -2263,27 +2167,19 @@ class TerminalBannerHost:
             | WorkflowProgressSpec | None
         ),
     ) -> None:
-        """Apply banner content while awaiting the publisher’s confirmation of a local change.
+        """Apply the latest published content and update the review action.
 
         Parameters: self - banner host; spec - next content, or None to hide.
         Returns: None.
         """
         print(f"self={object.__repr__(self)} spec={spec}")
-        if self._clicked_target is not None:
-            instance, target = self._clicked_target
-            account = parse_cli_banner(spec.prefix) if isinstance(spec, BannerSpec) else None
-            if account is None or account[0] != instance or account[1:3] == (target, self._clicked_forever):
-                self._clicked_target = None
-                self._clicked_forever = False
-            else:
-                spec = replace(
-                    spec,
-                    prefix=cli_banner_identity(instance, target, self._clicked_forever) + account[3],
-                )
         if spec == self.spec:
             print(None)
             return
         self.spec = spec
+        self.clickable = isinstance(spec, ReviewBadgeSpec)
+        if self._click_window:
+            self._apply_review_grab()
         if not isinstance(spec, WorkflowProgressSpec):
             self._last_text = ""
         if spec is None:
@@ -2367,9 +2263,8 @@ class TerminalBannerHost:
             return 0
         if self._workflow_click_window != (self.win if clickable else 0):
             self._set_workflow_clickable(clickable)
-        # Re-assert the CX-banner grab: the window may have been recreated
-        # since the last placement.
-        self._apply_click_grab()
+        if self.clickable:
+            self._apply_review_grab()
         text_width = max(item[0] for item in extents if item is not None)
         line_height = max(item[1] for item in extents if item is not None)
         ascent = max(item[2] for item in extents if item is not None)
@@ -2569,8 +2464,6 @@ class TerminalBannerHost:
         self._visible = False
         self._last_box = None
         self._last_parent = None
-        if self._click_window:
-            self._apply_click_grab()
         print(None)
 
     def destroy(self) -> None:
@@ -2891,17 +2784,6 @@ class OutlineFrameHost:
         """Set (or clear) the countdown shown at the frame's top-left corner."""
         self.banner.update_spec(banner)
 
-    def set_clickable(self, enabled: bool) -> None:
-        """Set whether the top-left CX banner accepts failover clicks.
-
-        Parameters: self - the frame host; enabled - click-target state from
-            the tracker's ``CLICKABLE`` line.
-        Returns: None.
-        """
-        print(f"self={object.__repr__(self)} enabled={enabled}")
-        self.banner.set_clickable(enabled)
-        print(None)
-
     def set_index(self, index: IndexSpec | None) -> None:
         """Set (or clear) the workspace number badge left of the CX banner."""
         self.index.update_spec(index)
@@ -2916,7 +2798,6 @@ class OutlineFrameHost:
         self.age.update_spec(age)
         pending = age is not None and bool(age.unpushed)
         self.review.update_spec(ReviewBadgeSpec("REVIEW", 0, (255, 255, 255)) if pending else None)
-        self.review.set_clickable(pending)
         print(None)
 
     def set_tags(self, tags: TagsSpec | None) -> None:
@@ -3605,8 +3486,6 @@ class OutlineHelperApp:
         # Banners can be pushed before (or after) the frame they belong to, so
         # the latest one per note is remembered and re-applied on UPSERT.
         self._banners: dict[str, BannerSpec] = {}
-        # Same late/early arrival for the CX-banner click-target flag.
-        self._clickable: dict[str, bool] = {}
         # Same late/early arrival problem for the top-right activity age.
         self._ages: dict[str, AgeSpec] = {}
         # And for the tags box left of that age label.
@@ -3628,7 +3507,7 @@ class OutlineHelperApp:
         buffer = ""
         last_poll = 0.0
         while True:
-            self.summary_editor.poll(self.frames, self._place_host)
+            self.summary_editor.poll(self.frames)
             now = time.monotonic()
             if now - last_poll >= POLL_SECONDS:
                 self._poll_geometries()
@@ -3677,7 +3556,6 @@ class OutlineHelperApp:
                 host.destroy()
             self.frames.clear()
             self._banners.clear()
-            self._clickable.clear()
             self._ages.clear()
             self._tags.clear()
             self._workflows.clear()
@@ -3688,7 +3566,6 @@ class OutlineHelperApp:
         if cmd == "REMOVE" and len(parts) >= 2:
             host = self.frames.pop(parts[1], None)
             self._banners.pop(parts[1], None)
-            self._clickable.pop(parts[1], None)
             self._ages.pop(parts[1], None)
             self._tags.pop(parts[1], None)
             self._workflows.pop(parts[1], None)
@@ -3704,10 +3581,6 @@ class OutlineHelperApp:
             return False
         if cmd == "LABEL" and len(parts) >= 3:
             self._handle_label(parts)
-            print(False)
-            return False
-        if cmd == "CLICKABLE" and len(parts) >= 3:
-            self._handle_clickable(parts)
             print(False)
             return False
         if cmd == "AGE" and len(parts) >= 3:
@@ -3751,7 +3624,6 @@ class OutlineHelperApp:
             else:
                 host.update_spec(spec)
             host.set_banner(self._banners.get(note_id))
-            host.set_clickable(self._clickable.get(note_id, False))
             host.set_age(self._ages.get(note_id))
             host.set_tags(self._tags.get(note_id))
             host.set_workflow_project(self._workflows.get(note_id, ""))
@@ -3839,30 +3711,6 @@ class OutlineHelperApp:
         host = self.frames.get(note_id)
         if host is not None:
             host.set_banner(spec)
-            self._place_host(host)
-        print(None)
-
-    def _handle_clickable(self, parts: list[str]) -> None:
-        """Apply one ``CLICKABLE`` protocol line.
-
-        ``CLICKABLE <note_id> 1`` makes the frame's top-left CX banner grab
-        left-clicks (plain or Alt-modified; both cycle only this console) and
-        record them for the tracker; ``0`` releases the grab.
-        The flag is remembered so a late-arriving UPSERT re-applies it.
-
-        Args:
-            parts: Whitespace-split protocol line.
-        """
-        print(f"self={object.__repr__(self)} parts={parts}")
-        note_id = parts[1]
-        enabled = parts[2] == "1"
-        if enabled:
-            self._clickable[note_id] = True
-        else:
-            self._clickable.pop(note_id, None)
-        host = self.frames.get(note_id)
-        if host is not None:
-            host.set_clickable(enabled)
             self._place_host(host)
         print(None)
 
