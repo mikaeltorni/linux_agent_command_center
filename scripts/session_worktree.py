@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
 """Resolve linked Git worktrees from recorded agent tool activity.
 
-Codex, Claude, and Grok expose different transcript shapes while their native
-TUIs often keep the launch directory in status fields. This module scans each
-provider's structured tool records, validates standard linked-worktree roots
-across routed owner repositories, and retains the latest selection plus the
-set of live worktrees used by each session for status surfaces.
+Codex, Claude, Grok, Vibe, and Antigravity expose different transcript shapes
+while their native TUIs often keep the launch directory in status fields. This
+module scans each provider's structured tool records, validates standard
+linked-worktree roots across routed owner repositories, and retains the latest
+selection plus the set of live worktrees used by each session for status
+surfaces.
 """
 
 from __future__ import annotations
@@ -424,22 +425,41 @@ def with_worktree_count_mark(text: str, count: int) -> str:
     return f"{text} {mark}"
 
 
+_PROVIDER_TRANSCRIPT_KINDS = frozenset({"claude", "grok", "vibe", "antigravity"})
+_SEQUENCED_PROVIDER_KINDS = frozenset({"claude", "vibe", "antigravity"})
+
+
 def _provider_home_for_kind(kind: str, codex_home: str = "") -> str:
-    """Return the transcript home used as the scan-cache key for ``kind``."""
+    """Return the transcript home used as the scan-cache key for ``kind``.
+
+    Parameters: kind - ACC agent kind; codex_home - optional Codex or Vibe home override.
+    Returns: resolved transcript home directory path, or codex_home when no provider-specific home applies.
+    """
+    print(f"kind={kind} codex_home={codex_home}", file=sys.stderr)
     normalized = (kind or "").strip().lower()
     if normalized == "claude":
-        return str(
+        result = str(
             Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude").expanduser()
         )
-    if normalized == "grok":
-        return str(Path(os.environ.get("GROK_HOME") or Path.home() / ".grok").expanduser())
-    if normalized == "vibe":
-        return str(
+    elif normalized == "grok":
+        result = str(Path(os.environ.get("GROK_HOME") or Path.home() / ".grok").expanduser())
+    elif normalized == "vibe":
+        result = str(
             Path(
                 os.environ.get("VIBE_HOME") or codex_home or Path.home() / ".vibe"
             ).expanduser()
         )
-    return codex_home or ""
+    elif normalized == "antigravity":
+        result = str(
+            Path(
+                os.environ.get("ANTIGRAVITY_HOME")
+                or Path.home() / ".gemini" / "antigravity-cli"
+            ).expanduser()
+        )
+    else:
+        result = codex_home or ""
+    print(result, file=sys.stderr)
+    return result
 
 
 def _resolved_project_path(project_path: str) -> str:
@@ -461,20 +481,21 @@ def linked_worktrees_for_kind(
     provider-specific validation. This view shares that scan and also includes
     a linked worktree used as the launch directory.
 
-    Args:
-        kind: ACC agent kind (``codex``, ``claude``, ``grok``, ...).
-        session_id: Runtime session id recorded for the ACC launch.
-        project_path: Original repository root recorded for the ACC launch.
-        codex_home: Codex home for codex-style kinds; unused otherwise.
-
-    Returns:
-        Sorted absolute linked-worktree roots, empty when the session never
+    Parameters: kind - ACC agent kind (codex, claude, grok, vibe, antigravity, ...);
+        session_id - runtime session id recorded for the ACC launch;
+        project_path - original repository root recorded for the ACC launch;
+        codex_home - Codex or Vibe home override, unused for other kinds.
+    Returns: sorted absolute linked-worktree roots, empty when the session never
         left a main checkout.
     """
+    print(
+        f"kind={kind} session_id={session_id} project_path={project_path} codex_home={codex_home}",
+        file=sys.stderr,
+    )
     normalized = (kind or "").strip().lower()
     latest_worktree_for_kind(normalized, session_id, project_path, codex_home)
     project = _resolved_project_path(project_path)
-    cache_kind = normalized if normalized in {"claude", "grok", "vibe"} else "codex"
+    cache_kind = normalized if normalized in _PROVIDER_TRANSCRIPT_KINDS else "codex"
     key = _session_cache_key(
         cache_kind,
         session_id,
@@ -485,7 +506,9 @@ def linked_worktrees_for_kind(
     launch_root = linked_worktree_root(project)
     if launch_root:
         roots.add(launch_root)
-    return sorted(roots)
+    result = sorted(roots)
+    print(result, file=sys.stderr)
+    return result
 
 
 def repository_name_for_worktree(root: str) -> str:
@@ -1198,6 +1221,90 @@ def _record_linked_roots(values: Iterable[Any]) -> set[str]:
     return roots
 
 
+def _valid_antigravity_session_id(session_id: str) -> str:
+    """Validate an Antigravity conversation id as a single safe path segment.
+
+    Parameters: session_id - candidate Antigravity conversation identifier.
+    Returns: stripped single-segment identifier, or empty string when invalid.
+    """
+    print(f"session_id={session_id}", file=sys.stderr)
+    cleaned = (session_id or "").strip()
+    if (
+        not cleaned
+        or cleaned in {".", ".."}
+        or "/" in cleaned
+        or "\\" in cleaned
+        or Path(cleaned).name != cleaned
+    ):
+        result = ""
+    else:
+        result = cleaned
+    print(result, file=sys.stderr)
+    return result
+
+
+def _antigravity_session_files(session_id: str, antigravity_home: str = "") -> list[Path]:
+    """Return the Antigravity transcript log file for ``session_id``.
+
+    Antigravity stores each session under
+    ``~/.gemini/antigravity-cli/brain/<session-id>/.system_generated/logs/``.
+    ``transcript_full.jsonl`` is preferred because ``transcript.jsonl`` can
+    truncate large ``tool_calls`` payloads; ``transcript.jsonl`` is used only
+    when the full file is absent.
+
+    Parameters: session_id - Antigravity runtime conversation id;
+        antigravity_home - optional Antigravity CLI home override.
+    Returns: list containing the preferred transcript path, or empty list.
+    """
+    print(
+        f"session_id={session_id} antigravity_home={antigravity_home}",
+        file=sys.stderr,
+    )
+    safe_id = _valid_antigravity_session_id(session_id)
+    if not safe_id:
+        result: list[Path] = []
+        print(result, file=sys.stderr)
+        return result
+    home = Path(antigravity_home or _provider_home_for_kind("antigravity")).expanduser()
+    logs_dir = home / "brain" / safe_id / ".system_generated" / "logs"
+    result = []
+    for name in ("transcript_full.jsonl", "transcript.jsonl"):
+        candidate = logs_dir / name
+        try:
+            if candidate.is_file():
+                result = [candidate]
+                break
+        except OSError as exc:
+            logger.warning("antigravity transcript probe failed path=%s: %s", candidate, exc)
+    print(result, file=sys.stderr)
+    return result
+
+
+def _antigravity_tool_inputs(record: dict[str, Any]) -> list[str]:
+    """Extract absolute paths from executed Antigravity tool-call arguments.
+
+    Only ``PLANNER_RESPONSE`` records carry model-emitted ``tool_calls``.
+    User prompts (``USER_INPUT``), system messages (``SYSTEM_MESSAGE``), tool
+    outputs (``GENERIC``), ``thinking``, and plain assistant ``content`` are
+    excluded so command output or chat text cannot claim an unrelated worktree.
+
+    Parameters: record - decoded JSON object from an Antigravity transcript.
+    Returns: deduplicated absolute paths referenced in executed tool-call args.
+    """
+    print(f"record={object.__repr__(record)}", file=sys.stderr)
+    seen: dict[str, None] = {}
+    if isinstance(record, dict) and record.get("type") == "PLANNER_RESPONSE":
+        tool_calls = record.get("tool_calls")
+        if isinstance(tool_calls, list):
+            for call in tool_calls:
+                if isinstance(call, dict) and "args" in call:
+                    for path in _absolute_paths_from_value(call.get("args")):
+                        seen.setdefault(path, None)
+    result = list(seen)
+    print(result, file=sys.stderr)
+    return result
+
+
 def _provider_worktree_evidence(
     kind: str,
     files: Iterable[Path],
@@ -1205,7 +1312,16 @@ def _provider_worktree_evidence(
     tail_only: bool,
     loader: Any = None,
 ) -> tuple[Counter[str], dict[str, int]]:
-    """Count provider tool records per linked root and retain recency order."""
+    """Count provider tool records per linked root and retain recency order.
+
+    Parameters: kind - normalized provider kind; files - transcript file paths;
+        tail_only - whether to scan only bounded file tails; loader - optional record loader.
+    Returns: tuple of per-root hit counts and last-seen sequence index per root.
+    """
+    print(
+        f"kind={kind} files={files} tail_only={tail_only} loader={loader}",
+        file=sys.stderr,
+    )
     counts: Counter[str] = Counter()
     last_seen: dict[str, int] = {}
     sequence = 0
@@ -1219,12 +1335,16 @@ def _provider_worktree_evidence(
                 values.append(cwd)
         elif kind == "vibe":
             values = list(_vibe_tool_inputs(record))
+        elif kind == "antigravity":
+            values = _antigravity_tool_inputs(record)
         else:
             values = list(_grok_tool_inputs(record))
         for root in _record_linked_roots(values):
             counts[root] += 1
             last_seen[root] = sequence
-    return counts, last_seen
+    result = (counts, last_seen)
+    print(result, file=sys.stderr)
+    return result
 
 
 def _dominant_root(counts: Counter[str], last_seen: dict[str, int]) -> str:
@@ -1254,57 +1374,49 @@ def latest_worktree_for_kind(
     ``workdir`` values, exec command text, and apply-patch / file-path
     arguments. Command stdout is ignored. Claude uses both per-record
     ``cwd`` and structured Bash/Read/Edit tool inputs because its TUI cwd
-    may remain pinned to the launch checkout. Grok
-    uses only structured tool-call inputs, never pasted chat text or command
-    output. When ACC binds a Grok subagent id (plan-writer, etc.), parent
-    implementer transcripts are scanned as well so goal sessions still publish
-    linked worktrees. Every candidate must resolve to a live linked Git
-    worktree, but it may belong to a sibling owner repository after
-    setup-family routing.
+    may remain pinned to the launch checkout. Grok uses only structured
+    tool-call inputs, never pasted chat text or command output. When ACC binds
+    a Grok subagent id (plan-writer, etc.), parent implementer transcripts are
+    scanned as well so goal sessions still publish linked worktrees.
+    Antigravity scans ``PLANNER_RESPONSE`` ``tool_calls`` arguments from
+    ``transcript_full.jsonl`` (falling back to ``transcript.jsonl``) and
+    ignores chat text, thinking, and tool outputs. Every
+    candidate must resolve to a live linked Git worktree, but it may belong to
+    a sibling owner repository after setup-family routing.
 
     The first lookup scans every transcript line. Later calls in the same
     tracker process read bounded tails and retain the last selected worktree,
     avoiding repeated multi-megabyte scans without losing older evidence.
 
-    Args:
-        kind: ACC agent kind (``codex``, ``claude``, ``grok``, ...).
-        session_id: Runtime session id recorded for the ACC launch.
-        project_path: Original repository root recorded for the ACC launch.
-        codex_home: Codex home for codex-style kinds; unused otherwise.
-
-    Returns:
-        An absolute worktree path, falling back to ``project_path`` when no
+    Parameters: kind - ACC agent kind (codex, claude, grok, vibe, antigravity, ...);
+        session_id - runtime session id recorded for the ACC launch;
+        project_path - original repository root recorded for the ACC launch;
+        codex_home - Codex or Vibe home override, unused for other kinds.
+    Returns: an absolute worktree path, falling back to project_path when no
         valid worktree is found in the session's records.
     """
+    print(
+        f"kind={kind} session_id={session_id} project_path={project_path} codex_home={codex_home}",
+        file=sys.stderr,
+    )
     normalized = (kind or "").strip().lower()
-    if normalized not in {"claude", "grok", "vibe"}:
-        return latest_worktree_for_session(session_id, project_path, codex_home)
+    if normalized not in _PROVIDER_TRANSCRIPT_KINDS:
+        result = latest_worktree_for_session(session_id, project_path, codex_home)
+        print(result, file=sys.stderr)
+        return result
     fallback = Path(project_path).expanduser()
     try:
         fallback = fallback.resolve()
     except OSError:
         pass
-    provider_home = ""
+    provider_home = _provider_home_for_kind(normalized, codex_home)
     if normalized == "claude":
-        provider_home = str(
-            Path(
-                os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude"
-            ).expanduser()
-        )
         files = _claude_session_files(session_id, provider_home)
     elif normalized == "vibe":
-        provider_home = str(
-            Path(
-                os.environ.get("VIBE_HOME")
-                or codex_home
-                or Path.home() / ".vibe"
-            ).expanduser()
-        )
         files = _vibe_session_files(session_id, provider_home)
+    elif normalized == "antigravity":
+        files = _antigravity_session_files(session_id, provider_home)
     else:
-        provider_home = str(
-            Path(os.environ.get("GROK_HOME") or Path.home() / ".grok").expanduser()
-        )
         files = _grok_session_files(session_id, provider_home)
     key = _session_cache_key(normalized, session_id, str(fallback), provider_home)
     # Do not consume the cold full scan while a newly registered provider id
@@ -1316,12 +1428,13 @@ def latest_worktree_for_kind(
     )
     minimum_hits = 2 if normalized == "grok" else 1
     _remember_all_worktrees(key, (root for root, hits in counts.items() if hits >= minimum_hits))
-    # Claude and Vibe tool records are sequenced and provider-owned, so the
-    # newest linked target represents a deliberate move. Grok streams noisier
-    # tool updates and retains the repeated/dominant-root requirement.
+    # Claude, Vibe, and Antigravity tool records are sequenced and
+    # provider-owned, so the newest linked target represents a deliberate move.
+    # Grok streams noisier tool updates and retains the repeated/dominant-root
+    # requirement.
     selected = (
         _latest_root(last_seen)
-        if normalized in {"claude", "vibe"}
+        if normalized in _SEQUENCED_PROVIDER_KINDS
         else _dominant_root(counts, last_seen)
     )
     if selected and counts[selected] >= minimum_hits:
@@ -1330,15 +1443,20 @@ def latest_worktree_for_kind(
             parents = _grok_parent_session_ids(session_id, provider_home)
             if parents:
                 source = "grok-parent-structured-tool-log"
-        return _remember_worktree(
+        result = _remember_worktree(
             key,
             selected,
             source=source,
         )
+        print(result, file=sys.stderr)
+        return result
     cached = _cached_worktree(key)
     if cached:
+        print(cached, file=sys.stderr)
         return cached
-    return str(fallback)
+    result = str(fallback)
+    print(result, file=sys.stderr)
+    return result
 
 
 @lru_cache(maxsize=1024)

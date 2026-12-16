@@ -1131,6 +1131,49 @@ def test_payload_lists_vibe_session_worktrees_from_transcript(tmp_path, monkeypa
     print(None)
 
 
+def test_payload_lists_antigravity_session_worktrees_from_transcript(tmp_path, monkeypatch):
+    """Antigravity rows resolve linked worktrees from Antigravity transcript tool calls.
+
+    Parameters: tmp_path - isolated repo and Antigravity home; monkeypatch - env patcher.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path} monkeypatch={monkeypatch}")
+    from test_session_worktree import _repo_with_worktree, _write_antigravity_transcript
+
+    repo, worktree = _repo_with_worktree(tmp_path)
+    ag_home = tmp_path / "antigravity-cli"
+    session_id = "ag-payload-1"
+    _write_antigravity_transcript(ag_home, session_id, worktree, repo)
+    monkeypatch.setenv("ANTIGRAVITY_HOME", str(ag_home))
+    rows = [
+        {
+            "key": "antigravity-1",
+            "kind": "antigravity",
+            "phase": "RUNNING",
+            "tmux_name": "acc-antigravity-1",
+            "active_turn": True,
+        }
+    ]
+    registry = [
+        {
+            "id": "s-ag-1",
+            "tmux_name": "acc-antigravity-1",
+            "kind": "antigravity",
+            "summary": "Fix CLI window",
+            "project_name": "linux_agent_command_center",
+            "project_path": str(repo),
+            "runtime_session_id": session_id,
+            "launch_env": {},
+        }
+    ]
+    payload = build_model_status_payload(rows, registry, now=NOW)
+    antigravity = next(p for p in payload["providers"] if p["kind"] == "antigravity")
+    agent = antigravity["agents"][0]
+    assert agent["worktree_count"] == 1
+    assert str(worktree.resolve()) in agent["worktrees"]
+    print(None)
+
+
 @pytest.mark.parametrize("model", ["GPT 6 point 2 Sol", "GPT 6.2 Sol", "gpt-6.2-sol"])
 def test_dock_payload_uses_dotted_model_version(model):
     """Render a model name with its visual version in the dock menu.

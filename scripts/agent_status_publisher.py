@@ -117,7 +117,7 @@ from session_worktree import latest_worktree_for_kind, workflow_review_worktrees
 _worktree_behind_cache = WorktreeBehindCache()
 _review_commits_cache = WorktreeBehindCache(ttl_seconds=5, compute_count=compute_unpushed_commits)
 _SESSION_WORKTREE_KINDS = frozenset(
-    {"api", "claude", "codex", "grok", "nvidia", "openrouter", "qwen", "vibe"}
+    {"antigravity", "api", "claude", "codex", "grok", "nvidia", "openrouter", "qwen", "vibe"}
 )
 
 logger = get_logger(__name__)
