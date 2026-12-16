@@ -2222,18 +2222,13 @@ class TerminalBannerHost:
     ) -> None:
         """Store the display, note id, and corner; the window opens on first paint.
 
-        Args:
-            display: Shared X11 display wrapper.
-            note_id: Outline id this banner belongs to (logging only).
-            align: ``"left"`` for the top-left corner, ``"right"`` for the
-                top-right one.
-            reserve: Pixels kept free at the frame's right edge (window
-                controls) when ``align`` is ``"right"``.
-            indent: Pixels kept free at the frame's left edge for a preceding
-                box; updated per placement by the frame host so the banner
-                clears the number badge.
-            y_offset: Extra vertical inset below the titlebar.
+        Parameters: self - banner host; display - shared X11 display; note_id - outline identity;
+            align - left or right edge; reserve - space for window controls;
+            indent - space for a preceding badge; y_offset - extra titlebar inset.
+        Returns: None.
         """
+        print(f"self={object.__repr__(self)} display={display} note_id={note_id} "
+              f"align={align} reserve={reserve} indent={indent} y_offset={y_offset}")
         self.display = display
         self.note_id = note_id
         self.align = align
@@ -2259,6 +2254,7 @@ class TerminalBannerHost:
         self.clickable = False
         self._click_window = 0
         self._clicked_forever = False
+        print(None)
 
     def update_spec(
         self,
@@ -2561,7 +2557,12 @@ class TerminalBannerHost:
         print(None)
 
     def hide(self) -> None:
-        """Unmap the banner and forget its placement state."""
+        """Unmap the banner and forget its placement state.
+
+        Parameters: self - terminal banner host.
+        Returns: None.
+        """
+        print(f"self={object.__repr__(self)}")
         if self.win and self._visible:
             _X11.XUnmapWindow(self.display.dpy, self.win)
             _X11.XFlush(self.display.dpy)
@@ -2570,9 +2571,15 @@ class TerminalBannerHost:
         self._last_parent = None
         if self._click_window:
             self._apply_click_grab()
+        print(None)
 
     def destroy(self) -> None:
-        """Destroy the banner window and release its draw context."""
+        """Destroy the banner window and release its draw context.
+
+        Parameters: self - terminal banner host.
+        Returns: None.
+        """
+        print(f"self={object.__repr__(self)}")
         self._destroy_draw()
         if self._click_window:
             try:
@@ -2584,6 +2591,7 @@ class TerminalBannerHost:
             self.display.destroy(self.win)
         self.win = 0
         self._visible = False
+        print(None)
 
 
 class ReadyGlowJournal:
