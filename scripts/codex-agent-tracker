@@ -3533,9 +3533,9 @@ def agent_metadata_env(
             f"fields={','.join(phrase_link_fields)}"
         )
     if kind == "codex":
-        env["CODEX__TTS_VOICE"] = os.environ.get("CODEX_TTS_VOICE", os.environ.get("CODEX__TTS_VOICE", "af_jadzia"))
+        env["CODEX__TTS_VOICE"] = os.environ.get("CODEX_TTS_VOICE", os.environ.get("CODEX__TTS_VOICE", "af_aoede"))
     elif kind == "api":
-        env["CODEX__TTS_VOICE"] = os.environ.get("API_TTS_VOICE", os.environ.get("CODEX__TTS_VOICE", "af_jadzia"))
+        env["CODEX__TTS_VOICE"] = os.environ.get("API_TTS_VOICE", os.environ.get("CODEX__TTS_VOICE", "af_aoede"))
     elif kind == "claude":
         claude_home = Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude").expanduser()
         env["CLAUDE_CONFIG_DIR"] = str(Path(project_path).absolute() / claude_home)
@@ -3663,7 +3663,7 @@ def voice_for_kind(kind: str, env: dict[str, str]) -> str:
                     "grok": ("GROK_TTS_VOICE", "af_kore"),
                     "openrouter": ("OPENROUTER_CODEX_TTS_VOICE", "af_jessica"),
                     "nvidia": ("NVIDIA_CODEX_TTS_VOICE", "af_sarah")}
-        legacy, default = defaults.get(kind, ("CODEX_TTS_VOICE", "af_jadzia"))
+        legacy, default = defaults.get(kind, ("CODEX_TTS_VOICE", "af_aoede"))
         result = env.get(legacy) or os.environ.get(legacy) or default
     print(result, file=sys.stderr)
     return result
@@ -4656,12 +4656,12 @@ def best_agent_for_session(state: dict, path: Path, cwd: str | None) -> dict:
     if kind == "api":
         return {
             "label": "API",
-            "voice": "af_jadzia",
+            "voice": "af_aoede",
             "codex_home": str(Path.home() / ".codex-api"),
         }
     return {
         "label": "Codex",
-        "voice": "af_jadzia",
+        "voice": "af_aoede",
         "codex_home": str(Path.home() / ".codex"),
     }
 
@@ -6051,7 +6051,7 @@ def announce_finish_async(
 # Removed: blanket "All sessions finished working" announcement.
 # Individual agent completion sounds are handled by announce_finish_once().
 # def announce_all_finished_async() -> None:
-#     voice = os.environ.get("CODEX_TTS_VOICE", os.environ.get("CODEX__TTS_VOICE", "af_jadzia"))
+#     voice = os.environ.get("CODEX_TTS_VOICE", os.environ.get("CODEX__TTS_VOICE", "af_aoede"))
 #     codex_home = str(Path.home() / ".codex")
 #     try:
 #         subprocess.Popen(

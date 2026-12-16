@@ -2369,7 +2369,7 @@ def announce_zero_running_agents(state_dir: Path, completion_message: str = "", 
         try:
             subprocess.Popen(
                 [engine, "announce", "--event", "finish", "--completion-message", message,
-                 "--voice", voice or os.environ.get("CODEX_TTS_VOICE") or os.environ.get("CODEX__TTS_VOICE") or "af_jadzia"],
+                 "--voice", voice or os.environ.get("CODEX_TTS_VOICE") or os.environ.get("CODEX__TTS_VOICE") or "af_aoede"],
                 env=environment, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL, start_new_session=True,
             )
