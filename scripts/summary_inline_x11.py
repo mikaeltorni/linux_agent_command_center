@@ -149,9 +149,9 @@ class InlineSummaryController:
             self.lib.XNextEvent(self.display.dpy, C.byref(event))
             if event.type == 4 and event.button.button == 1:
                 review = next((host for host in frames.values()
-                               if getattr(host, "review", None) is not None
-                               and host.review.clickable
-                               and host.review.win == event.button.window), None)
+                               if getattr(host, "age", None) is not None
+                               and host.age.clickable
+                               and host.age.win == event.button.window), None)
                 if review is not None:
                     request_session_review(review.spec.note_id)
                     continue

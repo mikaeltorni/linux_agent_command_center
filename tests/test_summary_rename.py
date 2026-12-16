@@ -490,8 +490,8 @@ if __name__ == '__main__':
     unittest.main()
 
 
-def test_review_control_click_uses_its_own_frame():
-    """Route a left click on REVIEW to the shared ACC review action.
+def test_age_box_click_routes_to_review_only_when_clickable():
+    """Route a left click on the top-right age box to review only when clickable.
 
     Parameters: none.
     Returns: None.
@@ -505,13 +505,23 @@ def test_review_control_click_uses_its_own_frame():
     source.button.type = 4
     source.button.window = 88
     source.button.button = 1
-    lib.XPending.side_effect = [1, 0]
+    lib.XPending.side_effect = [1, 0, 1, 0]
     lib.XNextEvent.side_effect = lambda _dpy, ptr: C.memmove(ptr, C.byref(source), C.sizeof(source))
     controller = InlineSummaryController(display, lib, MagicMock(), MagicMock())
-    frame = SimpleNamespace(spec=SimpleNamespace(x11_id=42, note_id="acc-review"),
-                            workflow=SimpleNamespace(win=77),
-                            review=SimpleNamespace(win=88, clickable=True))
+    clickable_frame = SimpleNamespace(
+        spec=SimpleNamespace(x11_id=42, note_id="acc-review"),
+        workflow=SimpleNamespace(win=77),
+        age=SimpleNamespace(win=88, clickable=True),
+    )
+    plain_frame = SimpleNamespace(
+        spec=SimpleNamespace(x11_id=42, note_id="acc-review"),
+        workflow=SimpleNamespace(win=77),
+        age=SimpleNamespace(win=88, clickable=False),
+    )
     with patch("summary_inline_x11.request_session_review") as review:
-        controller.poll({"acc-review": frame})
+        controller.poll({"acc-review": clickable_frame})
         review.assert_called_once_with("acc-review")
+        review.reset_mock()
+        controller.poll({"acc-review": plain_frame})
+        review.assert_not_called()
     print(None)
