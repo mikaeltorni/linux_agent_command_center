@@ -174,6 +174,14 @@ def test_idle_window_appears_and_hides(monkeypatch, tmp_path, capsys):
             """
             print(f"self={self} kwargs={kwargs}")
             print(None)
+        def configure(self, **kwargs):
+            """Update the label through the Canvas-style alias.
+            Parameters: self - label instance; kwargs - options.
+            Returns: None.
+            """
+            print(f"self={self} kwargs={kwargs}")
+            self.config(**kwargs)
+            print(None)
         def bind(self, sequence, handler):
             """Accept event bindings from the watcher.
             Parameters: self - label instance; sequence - event pattern; handler - callback.
@@ -4635,6 +4643,144 @@ def test_watch_mode_still_hides_on_activity_and_keeps_cards_clickable(monkeypatc
     canvas.handlers["<Button-1>"](SimpleNamespace(x=200, y=250))
     assert len(spawned) == 1 and spawned[0][1:] == ["--note-id", "note-7"], spawned
     assert not window.destroyed
+    print(None)
+
+
+def _bg_canvas_spy():
+    """Create a canvas spy recording Canvas constructor kwargs and configure calls.
+
+    Parameters: none.
+    Returns: (canvas, created, make_canvas) where created holds the constructor kwargs.
+    """
+    print("parameters=none")
+    created = {}
+
+    class Canvas(_ManualCanvas):
+        """Recording canvas capturing configure calls."""
+
+        def __init__(self):
+            """Create the recording canvas.
+
+            Parameters: self - canvas instance.
+            Returns: None.
+            """
+            print(f"self={object.__repr__(self)}")
+            super().__init__()
+            self.configured = []
+            print(None)
+
+        def configure(self, **kwargs):
+            """Record a configure call.
+
+            Parameters: self - canvas; kwargs - options.
+            Returns: None.
+            """
+            print(f"self={self} kwargs={kwargs}")
+            self.configured.append(kwargs)
+            print(None)
+
+    def make_canvas(*args, **kwargs):
+        """Return the spy canvas while recording constructor kwargs.
+
+        Parameters: args - positional constructor args; kwargs - constructor options.
+        Returns: the spy canvas.
+        """
+        print(f"args={args} kwargs={kwargs}")
+        created["kwargs"] = kwargs
+        return canvas
+
+    canvas = Canvas()
+    result = canvas, created, make_canvas
+    print(result)
+    return result
+
+
+def test_manual_show_uses_a_slightly_different_background(monkeypatch, tmp_path):
+    """Open the dashboard manually (Super+F / --show) with a slightly shifted background color.
+
+    Parameters: monkeypatch - isolated test patches; tmp_path - isolated tracker state.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch} tmp_path={tmp_path}")
+    from types import SimpleNamespace
+    module = _load_afk_module("acc_afk_manual_bg")
+    assert module.DASHBOARD_BG_MANUAL != module.DASHBOARD_BG
+    window = _ManualWindow()
+    canvas, created, make_canvas = _bg_canvas_spy()
+    monkeypatch.setattr(module, "tk", SimpleNamespace(Tk=lambda: window, Canvas=make_canvas))
+    monkeypatch.setattr(module, "primary_geometry", lambda: "1920x1080+0+0")
+    monkeypatch.setattr(module, "idle_milliseconds", lambda: 0)
+    monkeypatch.setattr(module, "activity_socket", lambda: None)
+    monkeypatch.setattr(module, "start_desktop_media_monitor", lambda: None)
+    monkeypatch.setattr(module, "spotify_playback_title", lambda *args, **kwargs: None)
+    monkeypatch.setattr(module, "draw_dashboard", lambda *args: [])
+    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    (tmp_path / "settings.json").write_text(json.dumps({"afk_timeout_seconds": 300}))
+    (tmp_path / "agent_status_snapshot.json").write_text(json.dumps({"entries": [
+        {"tmux_name": "acc-one", "phase": "RUNNING", "kind": "codex"},
+    ]}))
+    module.watch(manual=True)
+    assert created["kwargs"].get("bg") == module.DASHBOARD_BG_MANUAL, created
+    assert canvas._afk_bg == module.DASHBOARD_BG_MANUAL
+    assert {"bg": module.DASHBOARD_BG_MANUAL} in canvas.configured
+    print(None)
+
+
+def test_automatic_idle_show_keeps_the_base_background(monkeypatch, tmp_path):
+    """Keep the base background when the dashboard appears automatically after the idle delay.
+
+    Parameters: monkeypatch - isolated test patches; tmp_path - isolated tracker state.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch} tmp_path={tmp_path}")
+    from types import SimpleNamespace
+    module = _load_afk_module("acc_afk_auto_bg")
+    window = _ManualWindow()
+    canvas, created, make_canvas = _bg_canvas_spy()
+    idle = iter([11000, 500, 500])
+    monkeypatch.setattr(module, "tk", SimpleNamespace(Tk=lambda: window, Canvas=make_canvas))
+    monkeypatch.setattr(module, "primary_geometry", lambda: "1920x1080+0+0")
+    monkeypatch.setattr(module, "idle_milliseconds", lambda: next(idle))
+    monkeypatch.setattr(module, "activity_socket", lambda: None)
+    monkeypatch.setattr(module, "start_desktop_media_monitor", lambda: None)
+    monkeypatch.setattr(module, "spotify_playback_title", lambda *args, **kwargs: None)
+    monkeypatch.setattr(module, "draw_dashboard", lambda *args: [])
+    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    (tmp_path / "settings.json").write_text(json.dumps({"afk_timeout_seconds": 300}))
+    (tmp_path / "agent_status_snapshot.json").write_text(json.dumps({"entries": [
+        {"tmux_name": "acc-one", "phase": "RUNNING", "kind": "codex"},
+    ]}))
+    module.watch()
+    assert "show" in window.events, window.events
+    assert created["kwargs"].get("bg") == module.DASHBOARD_BG, created
+    assert canvas._afk_bg == module.DASHBOARD_BG
+    assert {"bg": module.DASHBOARD_BG} in canvas.configured
+    assert {"bg": module.DASHBOARD_BG_MANUAL} not in canvas.configured
+    print(None)
+
+
+def test_draw_dashboard_paints_the_manual_background_when_requested(monkeypatch):
+    """Use the canvas's manual background for the header, pinned section and footer rects.
+
+    Parameters: monkeypatch - isolated desktop probes.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch}")
+    import importlib.util
+    from unittest.mock import MagicMock
+    spec = importlib.util.spec_from_file_location("afk_manual_paint", SCRIPT)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    monkeypatch.setattr(module, "provider_icon", lambda *args: None)
+    rows = [{"phase": "RUNNING", "workspace": 1, "title": "Task one"}]
+    canvas = MagicMock()
+    canvas.winfo_width.return_value = 1600
+    canvas.winfo_height.return_value = 900
+    canvas.__dict__["_afk_bg"] = module.DASHBOARD_BG_MANUAL
+    module.draw_dashboard(canvas, {"entries": rows})
+    fills = [call.kwargs.get("fill") for call in canvas.create_rectangle.call_args_list]
+    assert module.DASHBOARD_BG_MANUAL in fills, fills
+    assert module.DASHBOARD_BG not in fills, fills
     print(None)
 
 

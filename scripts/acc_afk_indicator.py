@@ -33,6 +33,21 @@ from session_prompt_history import compact_context_images, vibe_session_effort, 
 
 DEFAULT_SCREENSAVER_SECONDS = 10
 
+DASHBOARD_BG = "#0a1421"
+DASHBOARD_BG_MANUAL = "#0d1a28"
+
+
+def dashboard_bg(manual):
+    """Pick the dashboard background for an automatic or manually requested show.
+
+    Parameters: manual - True when the user opened the dashboard explicitly via the Super key hotkey or --show.
+    Returns: the slightly shifted manual-open color, else the automatic idle color.
+    """
+    print(f"manual={manual}")
+    result = DASHBOARD_BG_MANUAL if manual else DASHBOARD_BG
+    print(result)
+    return result
+
 
 def read_snapshot(path):
     """Read a published snapshot, tolerating missing or malformed data.
@@ -1732,12 +1747,13 @@ def show_day_popup(window, canvas, activity, cell):
     print(f"window={window} canvas={canvas} activity={activity} cell={cell}")
     hide_day_popup(canvas)
     day = cell[4]
+    bg = canvas.__dict__.get("_afk_bg", DASHBOARD_BG)
     popup = tk.Toplevel(window)
     popup.overrideredirect(True)
     popup.attributes("-topmost", True)
     popup.attributes("-alpha", DAY_POPUP_ALPHA)
-    popup.configure(bg="#0a1421")
-    inner = tk.Canvas(popup, bg="#0a1421", highlightthickness=0)
+    popup.configure(bg=bg)
+    inner = tk.Canvas(popup, bg=bg, highlightthickness=0)
     inner.pack(fill="both", expand=True)
     lines = day_detail_lines(activity, day)
     size, line_height, pad = 11, 19, 10
@@ -1884,6 +1900,7 @@ def draw_dashboard(canvas, snapshot, viewport=None):
     canvas.delete("all")
     if "_afk_frame_images" in canvas.__dict__:
         canvas._afk_frame_images.clear()
+    bg = canvas.__dict__.get("_afk_bg", DASHBOARD_BG)
     width, height = viewport or (max(canvas.winfo_width(), 1), max(canvas.winfo_height(), 1))
     now = datetime.now(timezone.utc)
     rows = dashboard_entries(snapshot, now)
@@ -1976,7 +1993,7 @@ def draw_dashboard(canvas, snapshot, viewport=None):
     sections = [(label, group) for label, group in (
         ("AWAITING ANSWERS", questions), ("RUNNING AGENTS" if questions else "", running), ("", waiting)
     ) if group]
-    header_background = canvas.create_rectangle(0, 0, width, top, fill="#0a1421", outline="")
+    header_background = canvas.create_rectangle(0, 0, width, top, fill=bg, outline="")
     canvas.tag_lower(header_background)
     activity = snapshot.get("daily_activity") or {}
     daily = activity.get("daily") if isinstance(activity, dict) else None
@@ -2004,7 +2021,7 @@ def draw_dashboard(canvas, snapshot, viewport=None):
     pin_questions = bool(questions and len(sections) > 1
                          and cards_bottom > footer_top and section_tops[1] + card_stride <= footer_top)
     if pin_questions:
-        canvas.create_rectangle(0, top, width, section_tops[1], fill="#0a1421", outline="")
+        canvas.create_rectangle(0, top, width, section_tops[1], fill=bg, outline="")
     scroll_top = section_tops[1] if pin_questions else top
     visible_height = max(1, footer_top - scroll_top)
     overflow = max(0, cards_bottom - footer_top)
@@ -2146,7 +2163,7 @@ def draw_dashboard(canvas, snapshot, viewport=None):
             is_goal = context.get("kind") == "goal"
             context_text = clip_card_text(compact_context_images(context["text"]), max(20, int((card_width - 40 * scale) / (7 * scale))))
             canvas.create_text(x + 20 * scale, y + 121 * scale, anchor="nw", text=fit_card_text(canvas, context_text, card_width - 40 * scale, int(10 * scale)), fill="#c59af4" if is_goal else "#a9bac8", font=("Sans", int(10 * scale)), width=card_width - 40 * scale)
-    canvas.create_rectangle(0, footer_top, width, height, fill="#0a1421", outline="")
+    canvas.create_rectangle(0, footer_top, width, height, fill=bg, outline="")
     draw_daily_activity(canvas, activity, footer_top, width, scale, presence=snapshot.get("presence"))
     canvas.configure(scrollregion=(0, 0, width, height))
     canvas._afk_card_regions = regions
@@ -2480,7 +2497,7 @@ def watch(manual=False):
     window.withdraw()
     window.overrideredirect(True)
     window.attributes("-topmost", True)
-    canvas = tk.Canvas(window, bg="#0a1421", highlightthickness=0)
+    canvas = tk.Canvas(window, bg=dashboard_bg(manual), highlightthickness=0)
     if isinstance(canvas, TkCanvas):
         enable_smooth_text(canvas)
     canvas.pack(fill="both", expand=True)
@@ -2492,6 +2509,7 @@ def watch(manual=False):
     status_root = Path(os.environ.get("XDG_STATE_HOME", Path.home() / ".local/state"))
 
     requested = manual
+    canvas._afk_bg = dashboard_bg(requested)
     hotkey = None
 
     def close_window():
@@ -2630,6 +2648,9 @@ def watch(manual=False):
         """
         print("parameters=none")
         nonlocal visible
+        bg = dashboard_bg(requested)
+        canvas.configure(bg=bg)
+        canvas._afk_bg = bg
         if not visible:
             window.deiconify()
             window.update_idletasks()

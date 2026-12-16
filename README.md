@@ -3547,6 +3547,8 @@ countdown. The elapsed clock holds at the time the session entered the wait
 and resumes when work continues. The dashboard opens after **10 seconds of
 desktop idle** when an agent is running, awaiting an answer, scheduled to resume,
 or blocked by model capacity. Monitor standby has its own delay.
+Opening the same dashboard manually with the status hotkey paints it in a
+slightly different background shade, so the two triggers stay distinguishable.
 The dashboard stays hidden while ACC has the monitors in standby.
 Vibe sessions with a live activity spinner stay visible during quiet generation
 and long tool calls. Cards wrap into wider rows when space permits. Crowded
@@ -3790,6 +3792,9 @@ Apply the dashboard override with
 The same component installs a custom hotkey for on-demand agent status.
 Press **Super+F** (or your configured shortcut) to open the dashboard.
 Press it again to hide it. The shortcut runs `acc-afk-status`.
+A manually opened dashboard uses a slightly shifted background shade
+(`#0d1a28` instead of the automatic `#0a1421`), so a Super+F open is
+distinguishable from the automatic idle appearance without looking unrelated.
 While the display is awake, `acc-afk-indicator.service` keeps a dashboard
 ready and refreshes its data about once a second, even when hidden.
 Opening or closing it reuses the same window.
