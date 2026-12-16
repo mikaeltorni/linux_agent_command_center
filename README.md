@@ -941,6 +941,11 @@ model and effort selector syntax, including numbered `caN`, `cxN`, `crN`, and
 | Cline | `cla clineh "task"`, `clr clineh`, `clra clineh` | `CLINE_MODEL` or native configured default |
 | OpenCode | `oca "task"`, `oca -d\|-l\|-h\|-m "task"`, `ocr opencodemax` | Defaults to `opencode/deepseek-v4.1-flash-free` at `high` variant (`-deepseek-flash` / `-dsf` / `-flash`, **verified public GitHub repositories only**) or `OPENCODE_MODEL`; launched via normal `opencode --standalone --auto` with `OPENCODE_CONFIG_CONTENT` (`model#variant` + `agents`) and OpenCode v2 lifecycle plugin; `-d`=default, `-l`=low, `-h`=high, `-m`/`-max`/`-xh`=max |
 
+Fresh OpenCode goals (for example `oca -g "review this change"`) create a native
+session with the selected model and variant before the full TUI processes
+`/goal`. If session creation fails, ACC stops the launch. `ocr` continues
+the existing session.
+
 Local, Cline and OpenCode use configured-model aliases; add named models to
 their catalog to expose additional combined selectors automatically. Free
 OpenCode models (`opencode/deepseek-v4.1-flash-free` and other `opencode/*-free`
