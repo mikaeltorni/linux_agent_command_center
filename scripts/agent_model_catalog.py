@@ -19,6 +19,25 @@ COMMIT_DEFAULT_MODELS = {
     "claude": "claude-haiku-4-5-20251001",
 }
 
+OPENCODE_DEEPSEEK_FLASH_FREE_MODEL = "opencode/deepseek-v4.1-flash-free"
+
+
+def is_public_repo_only_model(model_id: str | None) -> bool:
+    """Return whether a model trains on user code and is restricted to public repositories.
+
+    Parameters: model_id - provider/model identifier, optionally including a #variant suffix.
+    Returns: True when the model must only launch in verified public repositories.
+    """
+    print(f"model_id={model_id}", file=sys.stderr)
+    base = (model_id or "").strip().split("#", 1)[0].strip().casefold()
+    result = (
+        base == OPENCODE_DEEPSEEK_FLASH_FREE_MODEL
+        or (base.startswith("opencode/") and base.endswith("-free"))
+    )
+    print(result, file=sys.stderr)
+    return result
+
+
 # No-flag defaults when the runtime's model env var is unset. Kinds not listed
 # here keep an empty fallback so the native CLI can apply its own config.
 DEFAULT_MODELS = {
@@ -336,7 +355,16 @@ MODEL_CATALOGS: dict[str, tuple[ModelSpec, ...]] = {
     ),
     "qwen": (ModelSpec("local", "", "Configured Local model", aliases=("qwen",), model_env="QWEN_CODEX_LMSTUDIO_MODEL"),),
     "cline": (ModelSpec("cline", "", "Configured Cline model", model_env="CLINE_MODEL"),),
-    "opencode": (ModelSpec("opencode", "", "Configured OpenCode model", model_env="OPENCODE_MODEL"),),
+    "opencode": (
+        ModelSpec(
+            "deepseek-flash",
+            OPENCODE_DEEPSEEK_FLASH_FREE_MODEL,
+            "DeepSeek V4.1 Flash",
+            "free; public repositories only",
+            aliases=("dsf", "ds-flash", "deepseek-v4.1-flash", "deepseek-v4.1-flash-free", "flash"),
+        ),
+        ModelSpec("opencode", "", "Configured OpenCode model", model_env="OPENCODE_MODEL"),
+    ),
     "codex": _CODEX_MODEL_SPECS[:CODEX_ACCOUNT_MODEL_COUNT],
     "claude": (
         ModelSpec(

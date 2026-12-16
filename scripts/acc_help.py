@@ -203,7 +203,7 @@ HARNESS_FAMILIES: tuple[HarnessFamily, ...] = (
         kind="opencode",
         model_catalog="opencode",
         title="OpenCode",
-        summary="OpenCode v2 CLI (mini); effort flags set the #variant suffix on --model.",
+        summary="OpenCode v2 CLI (mini); effort flags set the #variant suffix on --model. Free models (-deepseek-flash / -dsf) are restricted to verified public GitHub repositories only.",
         commands=(
             HarnessCommand("oca", "launch a fresh OpenCode agent"),
             HarnessCommand("ocr", "resume an OpenCode session for this repo"),

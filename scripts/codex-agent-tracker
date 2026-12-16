@@ -51,6 +51,7 @@ from agent_model_catalog import (
     normalize_reasoning_effort,
     MODEL_FLAG_COMMAND_KINDS,
     format_model_list,
+    is_public_repo_only_model,
     model_specs,
     resolve_effort,
     resolve_model_flag,
@@ -1381,6 +1382,18 @@ def _exec_agent_command_impl(
     merged_env.update(env)
     command = terminal_history_command(kind, command, merged_env)
     append_log(f"terminal history defaults applied kind={kind}")
+    if kind == "opencode":
+        effective_model = (
+            _extract_model_from_command(command)
+            or merged_env.get(AGENT_TYPES["opencode"]["model_env"], "")
+            or default_model_for_kind("opencode")
+        )
+        policy_error = enforce_public_repo_model_policy(
+            "opencode", effective_model, project_path
+        )
+        if policy_error:
+            print(policy_error, file=sys.stderr)
+            sys.exit(2)
     if kind == "claude":
         # Resolve this after tmux/session restoration so the token never enters
         # the persisted launch metadata or the session-exec command line.
@@ -9031,6 +9044,154 @@ def build_opencode_launch_command(
     return _selector_result
 
 
+def parse_github_owner_repo(remote_url: str) -> str | None:
+    """Extract an owner/repo slug from a GitHub HTTPS or SSH remote URL.
+
+    Parameters: remote_url - Git remote URL string.
+    Returns: owner/repo slug when the URL targets github.com, or None otherwise.
+    """
+    print(f"remote_url={remote_url}", file=sys.stderr)
+    raw = (remote_url or "").strip()
+    patterns = (
+        r"^https?://(?:[^@/\s]+@)?github\.com/([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+?)(?:\.git)?/?$",
+        r"^git@github\.com:([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+?)(?:\.git)?/?$",
+        r"^ssh://(?:[^@/\s]+@)?github\.com/([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+?)(?:\.git)?/?$",
+    )
+    slug = None
+    for pattern in patterns:
+        match = re.match(pattern, raw)
+        if match:
+            slug = match.group(1)
+            break
+    print(slug, file=sys.stderr)
+    return slug
+
+
+def verify_public_repository(project_path: str) -> tuple[bool, str]:
+    """Verify fail-closed that project_path is a Git checkout of a PUBLIC GitHub repository.
+
+    Parameters: project_path - directory where the agent would launch.
+    Returns: tuple of (is_public, repo_slug_or_reason).
+    """
+    print(f"project_path={project_path}", file=sys.stderr)
+    if not project_path:
+        result = (False, "project path is empty")
+        print(result, file=sys.stderr)
+        return result
+    try:
+        inside = subprocess.run(
+            ["git", "-C", project_path, "rev-parse", "--is-inside-work-tree"],
+            capture_output=True,
+            text=True,
+            timeout=5,
+        )
+    except (OSError, subprocess.SubprocessError) as exc:
+        result = (False, f"git check failed ({exc})")
+        print(result, file=sys.stderr)
+        return result
+    if inside.returncode != 0 or inside.stdout.strip().lower() != "true":
+        result = (False, f"{project_path} is not a Git repository")
+        print(result, file=sys.stderr)
+        return result
+    try:
+        remote = subprocess.run(
+            ["git", "-C", project_path, "remote", "get-url", "origin"],
+            capture_output=True,
+            text=True,
+            timeout=5,
+        )
+    except (OSError, subprocess.SubprocessError) as exc:
+        result = (False, f"git remote lookup failed ({exc})")
+        print(result, file=sys.stderr)
+        return result
+    remote_url = remote.stdout.strip()
+    if remote.returncode != 0 or not remote_url:
+        result = (False, f"{project_path} has no 'origin' Git remote")
+        print(result, file=sys.stderr)
+        return result
+    slug = parse_github_owner_repo(remote_url)
+    if not slug:
+        result = (False, f"origin remote '{remote_url}' is not a verifiable GitHub repository")
+        print(result, file=sys.stderr)
+        return result
+    try:
+        gh_check = subprocess.run(
+            ["gh", "repo", "view", slug, "--json", "isPrivate,visibility"],
+            capture_output=True,
+            text=True,
+            timeout=10,
+        )
+    except FileNotFoundError:
+        result = (False, "gh CLI is unavailable to verify repository visibility")
+        print(result, file=sys.stderr)
+        return result
+    except (OSError, subprocess.SubprocessError) as exc:
+        result = (False, f"GitHub visibility check failed for {slug} ({exc})")
+        print(result, file=sys.stderr)
+        return result
+    if gh_check.returncode != 0:
+        result = (False, f"could not verify GitHub visibility for {slug}")
+        print(result, file=sys.stderr)
+        return result
+    try:
+        payload = json.loads(gh_check.stdout)
+    except ValueError:
+        result = (False, f"invalid GitHub visibility response for {slug}")
+        print(result, file=sys.stderr)
+        return result
+    is_private = payload.get("isPrivate") if isinstance(payload, dict) else None
+    visibility = str(payload.get("visibility", "")).strip().upper() if isinstance(payload, dict) else ""
+    if is_private is False and visibility == "PUBLIC":
+        result = (True, slug)
+    else:
+        result = (False, f"GitHub repository {slug} is {visibility or 'not public'}")
+    print(result, file=sys.stderr)
+    return result
+
+
+def _extract_model_from_command(command: list[str]) -> str:
+    """Read the explicit --model or -m operand from a runtime argv.
+
+    Parameters: command - runtime argument vector.
+    Returns: model string if present, otherwise an empty string.
+    """
+    print(f"command={command}", file=sys.stderr)
+    result = ""
+    for index, token in enumerate(command):
+        if token in {"--model", "-m"} and index + 1 < len(command):
+            result = str(command[index + 1]).strip()
+            break
+        if token.startswith("--model="):
+            result = token.split("=", 1)[1].strip()
+            break
+    print(result, file=sys.stderr)
+    return result
+
+
+def enforce_public_repo_model_policy(
+    kind: str, model_id: str | None, project_path: str
+) -> str | None:
+    """Enforce that free training-enabled OpenCode models only launch in verified public repos.
+
+    Parameters: kind - runtime kind; model_id - resolved model id; project_path - launch directory.
+    Returns: refusal message string when blocked, or None when allowed.
+    """
+    print(f"kind={kind} model_id={model_id} project_path={project_path}", file=sys.stderr)
+    if kind != "opencode" or not is_public_repo_only_model(model_id):
+        print(None, file=sys.stderr)
+        return None
+    is_public, detail = verify_public_repository(project_path)
+    if is_public:
+        print(None, file=sys.stderr)
+        return None
+    message = (
+        f"Refusing to launch {model_id} in {project_path}: free OpenCode models train on code "
+        f"and can only be launched on verified PUBLIC repositories ({detail})."
+    )
+    print(message, file=sys.stderr)
+    return message
+
+
 def _launch_opencode_from_args(args, *, resume: bool = False) -> int:
     """Shared OpenCode launch/resume path for ``oca``/``ocr``/``ocac``.
 
@@ -9045,6 +9206,13 @@ def _launch_opencode_from_args(args, *, resume: bool = False) -> int:
         print("oca requires a prompt.", file=sys.stderr)
         print(2, file=sys.stderr)
         return 2
+    model = getattr(args, "model", None) or None
+    effective_model = model or default_model_for_kind("opencode")
+    policy_error = enforce_public_repo_model_policy("opencode", effective_model, project_path)
+    if policy_error:
+        print(policy_error, file=sys.stderr)
+        print(2, file=sys.stderr)
+        return 2
     prompt = prefix_goal(raw_prompt) if should_prefix_goal(args) else raw_prompt
     if commit_mode:
         set_terminal_prompt_title(build_window_title(raw_prompt, project_path))
@@ -9057,7 +9225,6 @@ def _launch_opencode_from_args(args, *, resume: bool = False) -> int:
     env = agent_metadata_env("opencode", project_path, project_name, instance)
     if commit_mode:
         env["CODEX_AGENT_COMPLETION_MESSAGE"] = completion_message_for_project(project_name)
-    model = getattr(args, "model", None) or None
     if model:
         env["CODEX_AGENT_MODEL_NAME"] = model_metadata_label("opencode", model)
     variant_override = getattr(args, "opencode_variant", None)
