@@ -330,3 +330,40 @@ def test_antigravity_fresh_plan_after_stop(antigravity_session):
         assert archives[-1].read_text() == completed
         assert other.read_text() == peer
     print(None)
+
+
+def test_antigravity_active_prompts_append_once(antigravity_session):
+    """Keep the live turn and record steering even on unchanged status samples.
+
+    Parameters: antigravity_session - native event stream connected to the tracker.
+    Returns: None.
+    """
+    print(f'antigravity_session={antigravity_session}')
+    session, send, history = antigravity_session
+    tracker, state, row, plan, other, clock = session
+    send('PreInvocation', 'Original task')
+    agent = state['agents']['owned']
+    timer = agent['active_started_at']
+    turn = agent['active_turn_id']
+    expected = write_plan(plan, 'in_progress', clock['epoch'] + 1)
+    inode = plan.stat().st_ino
+    for event, prompt in [('working', 'Include the second case'), ('PreInvocation', 'Check the menu'),
+                          ('Stop', 'Keep the earlier checks')]:
+        send(event, prompt)
+        expected += f'\n\n> Follow-up received: {prompt}\n'
+        assert plan.read_text() == expected, event
+        assert plan.stat().st_ino == inode
+        assert agent['active_started_at'] == timer
+        if event != 'Stop':
+            send(event)
+            assert plan.read_text() == expected
+            assert agent['active_turn_id'] == turn
+            assert model.agent_workflow_payload(row)['label'] == 'Updating plan · 3.2 Write code · 1 out of 3'
+    assert not agent['active_turn']
+    send('PreInvocation')
+    assert plan.read_text() == expected
+    assert not list(plan.parent.glob('first.*.previous.md'))
+    assert not other.exists()
+    journal = next((tracker.STATE_DIR / 'antigravity').glob('*.jsonl'))
+    assert 'Include the second case' not in journal.read_text()
+    print(None)
