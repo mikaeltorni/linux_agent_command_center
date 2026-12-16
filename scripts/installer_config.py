@@ -173,11 +173,13 @@ def configure_claude_attribution(settings_file: Path) -> None:
 
 
 def configure_codex_attribution(config_file: Path) -> str:
-    """Disable OpenAI/Codex commit attribution in ``~/.codex/config.toml``.
+    """Disable OpenAI/Codex commit attribution in a Codex ``config.toml``.
 
-    Sets the top-level ``commit_attribution = ""`` key and ensures the
-    ``[features]`` table carries ``codex_git_commit = false``. Both edits are
-    idempotent and preserve every other key, including unrelated entries under
+    Removes any deprecated ``commit_attribution`` entry (whether top-level or
+    inside a table such as ``[notice]``, which Codex CLI ignores with a startup
+    warning) and ensures the ``[features]`` table carries
+    ``codex_git_commit = false``. Both edits are idempotent and preserve every
+    other key, including unrelated entries under ``[notice]`` and
     ``[features]``.
 
     Parameters: config_file - path to the Codex config.toml file.
@@ -186,12 +188,9 @@ def configure_codex_attribution(config_file: Path) -> str:
     print(f"config_file={config_file}")
     text = config_file.read_text(encoding="utf-8") if config_file.exists() else ""
 
-    # Top-level commit_attribution = "" (replace in place, else insert at top so
-    # it stays above the first table header and remains a top-level key).
-    if re.search(r"(?m)^commit_attribution\s*=", text):
-        text = re.sub(r"(?m)^commit_attribution\s*=.*$", 'commit_attribution = ""', text)
-    else:
-        text = 'commit_attribution = ""\n' + text
+    # Remove deprecated/unrecognized commit_attribution lines anywhere in the
+    # file so Codex CLI does not emit startup warnings.
+    text = re.sub(r"(?m)^[ \t]*commit_attribution[ \t]*=[^\n]*\n?", "", text)
 
     text = _ensure_codex_git_commit_disabled(text)
 

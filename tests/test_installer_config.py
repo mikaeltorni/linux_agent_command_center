@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import tomllib
 from pathlib import Path
 
 
@@ -127,7 +128,7 @@ def test_configure_claude_attribution_backs_up_invalid_file(tmp_path):
 
 
 def test_configure_codex_attribution_disables_openai_attribution(tmp_path):
-    """Codex attribution edits should be idempotent and preserve other keys.
+    """Codex attribution edits should remove deprecated commit_attribution and preserve other keys.
 
     Parameters: tmp_path - pytest temporary directory path.
     Returns: None.
@@ -137,7 +138,8 @@ def test_configure_codex_attribution_disables_openai_attribution(tmp_path):
     config_file = tmp_path / ".codex" / "config.toml"
     config_file.parent.mkdir()
     config_file.write_text(
-        'model = "gpt-5"\n\n[features]\nother_flag = true\n',
+        'model = "gpt-5"\n\n[notice]\nhide_rate_limit_model_nudge = true\n\n'
+        'commit_attribution = ""\n\n[features]\nother_flag = true\n',
         encoding="utf-8",
     )
 
@@ -146,12 +148,41 @@ def test_configure_codex_attribution_disables_openai_attribution(tmp_path):
 
     assert first == second
     text = config_file.read_text(encoding="utf-8")
-    assert 'commit_attribution = ""' in text
-    assert "codex_git_commit = false" in text
-    assert "other_flag = true" in text
-    assert 'model = "gpt-5"' in text
+    parsed = tomllib.loads(text)
+    assert "commit_attribution" not in text
+    assert "commit_attribution" not in parsed
+    assert "commit_attribution" not in parsed.get("notice", {})
+    assert parsed["notice"]["hide_rate_limit_model_nudge"] is True
+    assert parsed["features"]["codex_git_commit"] is False
+    assert parsed["features"]["other_flag"] is True
+    assert parsed["model"] == "gpt-5"
     assert text.count("codex_git_commit") == 1
     assert text.count("[features]") == 1
+    print(None)
+
+
+def test_configure_codex_attribution_removes_top_level_commit_attribution(tmp_path):
+    """Top-level deprecated commit_attribution entries are also removed cleanly.
+
+    Parameters: tmp_path - pytest temporary directory path.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path}")
+    mod = load_module()
+    config_file = tmp_path / ".codex" / "config.toml"
+    config_file.parent.mkdir()
+    config_file.write_text(
+        'commit_attribution = ""\nmodel = "gpt-5"\n',
+        encoding="utf-8",
+    )
+
+    mod.configure_codex_attribution(config_file)
+
+    text = config_file.read_text(encoding="utf-8")
+    parsed = tomllib.loads(text)
+    assert "commit_attribution" not in text
+    assert parsed["model"] == "gpt-5"
+    assert parsed["features"]["codex_git_commit"] is False
     print(None)
 
 

@@ -174,3 +174,30 @@ def test_component_row_declares_the_uninstall_function() -> None:
     lib = (ROOT / "lib" / "git_identity.sh").read_text(encoding="utf-8")
     assert "uninstall_git_identity()" in lib
     print(None)
+
+
+def test_configure_git_identity_cleans_all_codex_account_configs(tmp_path: Path) -> None:
+    """configure_git_identity removes deprecated commit_attribution from primary and account Codex configs.
+
+    Parameters: tmp_path - pytest temporary directory path.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path}")
+    home = tmp_path / "home"
+    primary = home / ".codex" / "config.toml"
+    account2 = home / ".codex-account-2" / "config.toml"
+    primary.parent.mkdir(parents=True)
+    account2.parent.mkdir(parents=True)
+    sample = '[notice]\nhide_rate_limit_model_nudge = true\n\ncommit_attribution = ""\n'
+    primary.write_text(sample, encoding="utf-8")
+    account2.write_text(sample, encoding="utf-8")
+
+    result = _run("configure_git_identity", home)
+
+    assert result.returncode == 0, result.stderr
+    for cfg in (primary, account2):
+        text = cfg.read_text(encoding="utf-8")
+        assert "commit_attribution" not in text
+        assert "codex_git_commit = false" in text
+        assert "hide_rate_limit_model_nudge = true" in text
+    print(None)
