@@ -1002,11 +1002,15 @@ def terminal_banners_for_entries(
 
     This is the sole producer for the existing top-left rate-limit label host.
     Codex reset countdowns are omitted while limit colors and credit notices
-    remain visible. Other blocked harnesses retain their countdowns. A
-    session with a failover target shows it on the identity tag (``CX1→VB1``);
-    a reached one-time Codex target can show its priority fallback, and a
-    session with forever-cycling failover adds the ``∞`` marker
-    (``CX1→2∞``), which the outline helper paints as a purple square outline.
+    remain visible. Other blocked harnesses retain their countdowns. Running
+    consoles keep their own ``CXn`` identity tag even when that account is
+    restricted by the weekly quota floor, while restricted accounts are still
+    excluded from failover targets, automatic fallbacks, and preferred
+    highlighting. A session with an eligible failover target shows it on the
+    identity tag (``CX1→VB1``); a reached one-time Codex target can show its
+    priority fallback, and a session with forever-cycling failover adds the
+    ``∞`` marker (``CX1→2∞``), which the outline helper paints as a purple
+    square outline.
 
     Parameters: entries - published status rows keyed by note_id or tmux_name;
         status - optional poller snapshot; now - optional epoch time;
@@ -1042,15 +1046,13 @@ def terminal_banners_for_entries(
             continue
         timer = timers.get(outline_id)
         instance_tag = _instance_tag(entry)
-        if instance_tag in restricted:
-            instance_tag = ""
-        is_preferred = bool(preferred and instance_tag == preferred)
+        is_preferred = bool(preferred and instance_tag == preferred and instance_tag not in restricted)
         fallback = ""
         if instance_tag:
             target = (failover_targets or {}).get(outline_id, 0)
             target_tag = target_cli_tag(target)
             forever = bool((failover_forever or {}).get(outline_id))
-            if target_tag == instance_tag and not forever:
+            if target_tag == instance_tag and target_tag not in restricted and not forever:
                 fallback = cx_priority_fallback(instance_tag, preferred, available)
             instance_tag = cli_banner_identity(
                 instance_tag, 0 if target_tag in restricted else target, forever,
