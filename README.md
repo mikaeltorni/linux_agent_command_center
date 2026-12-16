@@ -944,7 +944,9 @@ model and effort selector syntax, including numbered `caN`, `cxN`, `crN`, and
 Fresh OpenCode goals (for example `oca -g "review this change"`) create a native
 session with the selected model and variant before the full TUI processes
 `/goal`. If session creation fails, ACC stops the launch. `ocr` continues
-the existing session.
+the existing session. In a wrapped tmux launch, ACC checks the full OpenCode
+editor twice and sends Enter once if the original goal is still waiting unchanged.
+An empty or edited draft is left alone.
 
 Local, Cline and OpenCode use configured-model aliases; add named models to
 their catalog to expose additional combined selectors automatically. Free
