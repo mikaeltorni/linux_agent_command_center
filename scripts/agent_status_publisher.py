@@ -1266,15 +1266,20 @@ def build_agent_status_entries(
         active_turn = bool(agent.get("active_turn")) if isinstance(agent, dict) else False
         native_state = None
         if kind == "antigravity" and agent:
-            sample = read_launch_status(state_dir or default_state_dir(), str(agent.get("token") or ""))
+            sample = read_launch_status(
+                state_dir or default_state_dir(), str(agent.get("token") or ""), include_finish=True,
+            )
             native_state = sample.get("state")
+            started = _parse_iso(sample.get("started_at"))
+            if started:
+                agent = {**agent, "active_started_at": started.isoformat()}
             if native_state in ANTIGRAVITY_WORKING or native_state == "reviewing":
                 active_turn = True
-                started = _parse_iso(sample.get("started_at"))
-                if started:
-                    agent = {**agent, "active_started_at": started.isoformat()}
             elif native_state in {"idle", "error"}:
                 active_turn = False
+                completed = _parse_iso(sample.get("completed_at"))
+                if completed and completed <= reference:
+                    agent = {**agent, "active_completed_at": completed.isoformat()}
         pulse_at = pulses.get(note_id) if note_id else None
         decision = resolve_lifecycle_decision(
             alive=True,

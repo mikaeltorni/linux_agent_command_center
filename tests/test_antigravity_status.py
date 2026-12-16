@@ -313,3 +313,57 @@ def test_native_antigravity_callback_binds_exact_acc_bookmark(tmp_path, monkeypa
         assert get_session("own", root=root)["runtime_session_id"] == saved_id
         assert get_session("other", root=root)["runtime_session_id"] == ""
     print(None)
+
+
+def test_taskbar_age_after_antigravity_turn_between_polls(tmp_path, monkeypatch):
+    """Keep the exact finish on the taskbar even when ACC missed the entire turn.
+
+    Parameters: tmp_path - isolated tracker home, monkeypatch - launch environment.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path} monkeypatch={monkeypatch}")
+    from datetime import datetime, timedelta, timezone
+    import subprocess
+    from uuid import uuid4
+
+    from agent_status_publisher import publish_agent_status_tick
+
+    root = tmp_path / "tracker"
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(root))
+    monkeypatch.setenv("ACC_ANTIGRAVITY_RUN_ID", "ag")
+    bridge = Path(__file__).resolve().parents[1] / "scripts/antigravity_status.py"
+    conversation = str(uuid4())
+    for event in ("PreInvocation", "Stop"):
+        payload = {"hookEventName": event, "conversationId": conversation, "cwd": "/repo"}
+        subprocess.run([sys.executable, str(bridge), "--hook"], input=json.dumps(payload),
+                       text=True, capture_output=True, check=True)
+    journal = root / "antigravity" / f"{conversation}.jsonl"
+    stop = datetime.fromtimestamp(json.loads(journal.read_text().splitlines()[-1])["at"], timezone.utc)
+    payload = {"conversation_id": conversation, "agent_state": "idle", "cwd": "/repo",
+               "context_window": {"total_input_tokens": 10, "total_output_tokens": 2}}
+    subprocess.run([sys.executable, str(bridge)], input=json.dumps(payload),
+                   text=True, capture_output=True, check=True)
+    agents = {}
+    registry = []
+    for key, kind in (("ag", "antigravity"), ("other", "antigravity"), ("cx", "codex")):
+        agents[key] = {"kind": kind, "token": key, "feature_key": key, "active_turn": False}
+        registry.append({"id": key, "kind": kind, "tmux_name": f"acc-{key}", "project_path": "/repo",
+                         "launch_env": {"CODEX_AGENT_FEATURE_KEY": key}})
+    agents["cx"]["active_completed_at"] = stop.isoformat()
+    hint = "Accept-edits mode: file edits auto-approved (shift+tab to cycle)"
+    for minutes, body, phase in ((15, hint, "DONE"), (16, "real draft", "DRAFT")):
+        pane = f"────────────────────\n> {body}\n────────────────────\n? for shortcuts"
+        publish_agent_status_tick(
+            {"agents": agents}, registry, now=stop + timedelta(minutes=minutes), state_dir=root,
+            capture_pane=lambda name: pane if name == "acc-ag" else "",
+            tmux_has_session=lambda _: True, apply_outlines=False, activity_state={}, rate_limit_status={},
+        )
+        bar = json.loads((root / "model_status_bar.json").read_text())
+        rows = {row["session_id"]: row for provider in bar["providers"] for row in provider["agents"]}
+        assert rows["cx"]["ready_completed_at"] == stop.isoformat()
+        assert not rows["other"]["last_worked_at"]
+        assert rows["ag"]["last_worked_at"] == stop.isoformat()
+        assert rows["ag"]["phase"] == phase
+        assert rows["ag"]["ready_completed_at"] == (stop.isoformat() if phase == "DONE" else "")
+    print(None)
