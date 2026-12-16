@@ -688,3 +688,46 @@ def test_vibe_journal_rates_and_admin_daily_stay_separate(monkeypatch, tmp_path)
     assert rows["vibe"]["tokens_per_hour"] == 70
     print(None)
     return None
+
+
+@pytest.mark.parametrize("legacy", [False, True])
+def test_opencode_v2_daily_usage(tmp_path, legacy):
+    """Count DeepSeek components once alongside any migrated legacy total.
+
+    Parameters: tmp_path - isolated home and state; legacy - include the old tables.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path} legacy={legacy}")
+    path = tmp_path / ".local/share/opencode/opencode.db"
+    path.parent.mkdir(parents=True)
+    stamp = int(NOW_TS * 1000)
+    day = datetime.fromtimestamp(NOW_TS).date().isoformat()
+    deepseek = json.dumps({
+        "model": {"id": "deepseek-v4.1-flash-free", "providerID": "opencode"},
+        "tokens": {"input": 584, "output": 35, "reasoning": 1,
+                   "cache": {"read": 31744, "write": 10}},
+    })
+    with sqlite3.connect(path) as db:
+        db.execute("CREATE TABLE session_v2 (id TEXT, directory TEXT)")
+        db.execute("INSERT INTO session_v2 VALUES ('s', '/project')")
+        db.execute("CREATE TABLE session_message (id TEXT, session_id TEXT, type TEXT, time_created INTEGER, data TEXT)")
+        db.executemany("INSERT INTO session_message VALUES (?, 's', ?, ?, ?)", [
+            ("new", "assistant", stamp, deepseek),
+            ("user", "user", stamp, deepseek),
+            ("bad", "assistant", stamp, "{"),
+            ("empty", "assistant", stamp, '{"tokens":null}'),
+            ("old", "assistant", stamp, '{"tokens":{"input":60,"output":10}}'),
+        ])
+        if legacy:
+            db.execute("CREATE TABLE session (id TEXT, directory TEXT)")
+            db.execute("INSERT INTO session VALUES ('s', '/project')")
+            db.execute("CREATE TABLE message (id TEXT, session_id TEXT, time_created INTEGER, data TEXT)")
+            db.execute("INSERT INTO message VALUES ('old', 's', ?, ?)",
+                       (stamp, '{"role":"assistant","tokens":{"total":70}}'))
+
+    rows = scan_token_increments(tmp_path, state_dir=tmp_path)
+    assert sorted(row.tokens for row in rows) == [70, 32374]
+    payload = json.loads((tmp_path / "daily_token_usage.json").read_text())
+    assert payload["daily_by_harness"]["opencode"] == {day: 32444}
+    assert payload["by_project"]["/project"] == {day: 32444}
+    print(None)
