@@ -578,6 +578,10 @@ def _command_with_model(
     # the stored argv would duplicate the flag on resume (see LAUNCHER_MODEL_KINDS).
     if kind in LAUNCHER_MODEL_KINDS:
         return list(launch_command)
+    # Normal full-screen OpenCode v2 rejects --model on argv and selects its
+    # model through OPENCODE_CONFIG_CONTENT in launch_env instead.
+    if kind == "opencode" and launch_command[1:2] not in (["mini"], ["run"]):
+        return list(launch_command)
     flags = {"--model", "-m"}
     model_flag = "--model" if kind in {"claude", "cline", "opencode"} else "-m"
     updated = list(launch_command)
@@ -649,10 +653,29 @@ def record_observed_model(
                 list(raw_entry.get("launch_command") or []),
                 model_id,
             )
+            updated_env = dict(raw_entry.get("launch_env") or {})
+            if kind == "opencode" and updated_command[1:2] not in (["mini"], ["run"]):
+                existing_cfg: dict[str, Any] = {}
+                try:
+                    parsed_cfg = json.loads(updated_env.get("OPENCODE_CONFIG_CONTENT") or "{}")
+                    if isinstance(parsed_cfg, dict):
+                        existing_cfg = parsed_cfg
+                except ValueError:
+                    existing_cfg = {}
+                existing_cfg["model"] = model_id
+                agents_cfg = dict(existing_cfg.get("agent") or {}) if isinstance(existing_cfg.get("agent"), dict) else {}
+                for role in ("build", "plan"):
+                    role_cfg = dict(agents_cfg.get(role) or {}) if isinstance(agents_cfg.get(role), dict) else {}
+                    role_cfg["model"] = model_id
+                    agents_cfg[role] = role_cfg
+                existing_cfg["agent"] = agents_cfg
+                updated_env["OPENCODE_MODEL"] = model_id
+                updated_env["OPENCODE_CONFIG_CONTENT"] = json.dumps(existing_cfg, separators=(",", ":"))
             updated_entry = {
                 **raw_entry,
                 "observed_model": model_id,
                 "launch_command": updated_command,
+                "launch_env": updated_env,
             }
             data["sessions"][session_id] = updated_entry
             logger.info(
