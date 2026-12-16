@@ -18,6 +18,7 @@ import socket
 import termios
 import tempfile
 import tty
+import threading
 import time
 import html as html_module
 from concurrent.futures import ThreadPoolExecutor
@@ -1723,6 +1724,54 @@ def cmd_raw_launch(args) -> int:
     return 127
 
 
+def submit_pending_opencode_goal(pane, prompt):
+    """Confirm a stalled original draft in the launch pane before sending one Enter.
+    Parameters: pane - exact tmux pane ID; prompt - original startup goal.
+    Returns: None.
+    """
+    print(f"pane={pane} prompt={prompt}", file=sys.stderr)
+    deadline = time.monotonic() + 30
+    editor_started = False
+    matched = False
+    try:
+        while time.monotonic() < deadline:
+            time.sleep(0.15)
+            snapshot = subprocess.run(
+                ["tmux", "display-message", "-p", "-t", pane, "#{alternate_on} #{pane_in_mode}",
+                 ";", "capture-pane", "-p", "-t", pane],
+                capture_output=True, text=True, errors="replace", timeout=1,
+            )
+            state, _, screen = snapshot.stdout.partition("\n")
+            if snapshot.returncode or state.endswith(" 1"):
+                break
+            if state == "1 0" and not editor_started:
+                editor_started = True
+                deadline = time.monotonic() + 3
+            lines = screen.rstrip().splitlines()
+            if (state != "1 0" or len(lines) < 5 or "ctrl+p commands" not in lines[-1]
+                    or not lines[-2].strip().startswith("╹▀") or "Build auto ·" not in lines[-3]):
+                if matched:
+                    break
+                continue
+            draft = []
+            for line in reversed(lines[:-3]):
+                if not line.lstrip().startswith("┃"):
+                    break
+                draft.append(line.lstrip()[1:].strip())
+            visible = " ".join(reversed(draft)).strip()
+            if visible != " ".join(prompt.splitlines()).strip():
+                break
+            if matched:
+                subprocess.run(["tmux", "send-keys", "-t", pane, "Enter"], timeout=1)
+                break
+            matched = True
+    except (OSError, subprocess.TimeoutExpired):
+        pass  # Native --prompt remains responsible when tmux is unavailable.
+    # The TUI now owns the terminal. Never paint diagnostics over the editor.
+    with open(os.devnull, "w") as quiet:
+        print(None, file=quiet if sys.stderr.isatty() else sys.stderr)
+
+
 def cmd_session_exec(args) -> int:
     """Execute an agent launch inside an already-created tmux session.
 
@@ -1757,6 +1806,11 @@ def cmd_session_exec(args) -> int:
             update_workflow_recovery(plan, boot_continuation_ns=time.time_ns())
     if os.environ.get("TMUX_PANE") and os.isatty(0):
         install_interrupt_guard()
+    pane = os.environ.get("TMUX_PANE", "")
+    if (args.kind == "opencode" and re.fullmatch(r"%[0-9]+", pane)
+            and command[1:4] == ["--standalone", "--auto", "--session"]
+            and len(command) == 7 and command[-2] == "--prompt" and command[-1].startswith("/goal ")):
+        threading.Thread(target=submit_pending_opencode_goal, args=(pane, command[-1]), daemon=True).start()
     _exec_agent_command_impl(args.kind, args.project, env, command)
     print(127, file=sys.stderr)
     return 127

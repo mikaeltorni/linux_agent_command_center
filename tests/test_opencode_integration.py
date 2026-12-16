@@ -576,3 +576,32 @@ def test_oca_pins_model_before_goal(monkeypatch, tmp_path):
     assert args.func(args) == 2
     launch.assert_not_called()
     print(None)
+
+
+def test_session_exec_submits_only_pending_opencode_goal(monkeypatch, tmp_path):
+    """Submit a stalled wrapped goal once and leave changed or sent prompts alone.
+    Parameters: monkeypatch - isolate tmux and process calls; tmp_path - launch root.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch} tmp_path={tmp_path}")
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+
+    tracker = load_tracker()
+    monkeypatch.setenv("TMUX_PANE", "%41")
+    monkeypatch.setattr(tracker.os, "isatty", lambda fd: False)
+    monkeypatch.setattr(tracker, "_exec_agent_command_impl", lambda *args: None)
+    prompt = "/goal on the review feature if theres nothing to review when hitting f4 or alt click on the session it shouldnt show anything just close the session as normally"
+    args = SimpleNamespace(kind="opencode", project=str(tmp_path), env_json="{}",
+                           command=["opencode", "--standalone", "--auto", "--session", "ses_test", "--prompt", prompt])
+    import threading
+    monkeypatch.setattr(threading.Thread, "start", lambda self: self.run())
+    for draft, count in [(prompt.replace(" on the session", " on\n  ┃  the session"), 1),
+                         ("", 0), (prompt + " changed", 0)]:
+        screen = f"1 0\n\n  ┃\n  ┃  {draft}\n  ┃\n  ┃  Build auto · DeepSeek\n  ╹▀▀▀\n  ctrl+p commands\n"
+        run = Mock(return_value=SimpleNamespace(stdout=screen, returncode=0))
+        monkeypatch.setattr(tracker.subprocess, "run", run)
+        assert tracker.cmd_session_exec(args) == 127
+        sends = [call.args[0] for call in run.call_args_list if "send-keys" in call.args[0]]
+        assert sends == [["tmux", "send-keys", "-t", "%41", "Enter"]] * count, draft
+    print(None)
