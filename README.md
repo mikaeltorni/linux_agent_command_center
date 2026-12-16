@@ -3593,8 +3593,15 @@ million totals below 100 million use one decimal (for example, `99.9M`),
 while totals from 100 million to below one billion use whole millions (for
 example, `999M`).
 Daily cells show stars, commits, tokens, and active agent time by local date.
-The **COMMITS (24H)** heading shows the rolling total for comparison with
-Discord. It can include work from the previous date. The tracker refreshes
+The top-left heading is the same trailing-24h summary line the Discord rich
+presence overlay publishes: `N running | N commits | N tokens | N total
+runtime | Model (effort) as favourite model`. It aggregates the shared state
+files (`daily_token_usage.json`, `daily_activity.json`,
+`daily_agent_runtime.json`, `agent_status_snapshot.json`,
+`model_status_bar.json`) that the token-counter dependency feeds and the
+Discord overlay also reads; the commit count can include work from the
+previous date. When no activity data exists at all, the footer falls back to
+the rolling **COMMITS (24H)** heading. The tracker refreshes
 `daily_activity.json` in the background every five minutes.
 
 Both displays use the shared collector and the same `commit_roots` list.
