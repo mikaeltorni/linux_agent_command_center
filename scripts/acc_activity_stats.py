@@ -263,19 +263,6 @@ def publish_activity_snapshot(
                     if isinstance(day, str) and type(amount) is int and amount > 0:
                         clean_tokens[day] = clean_tokens.get(day, 0) + amount
     destination = Path(output_path)
-    daily = {"commits": all_commits, "stars": all_stars, "minus_stars": all_minus_stars, "star_actors": all_star_actors, "tokens": clean_tokens}
-    runtime = daily_runtime_cells(
-        destination.parent, tokens=clean_tokens,
-        tokens_by_harness=token_data.get("daily_by_harness"), history_home=history_home,
-    )
-    if runtime:
-        daily["runtime"] = runtime
-    harness_runtime = daily_harness_runtime_cells(
-        destination.parent, tokens=clean_tokens,
-        tokens_by_harness=token_data.get("daily_by_harness"), history_home=history_home,
-    )
-    if harness_runtime:
-        daily["runtime_by_harness"] = harness_runtime
     raw_harness_tokens = token_data.get("daily_by_harness")
     clean_harness_tokens = {
         kind: counts
@@ -285,6 +272,30 @@ def publish_activity_snapshot(
         )
         if counts
     }
+    # The independent token collector may still hold the previous scan.
+    # Replace only its Vibe contribution, leaving project attribution alone.
+    if vibe_admin_usage.scraping_enabled():
+        cached = vibe_admin_usage.load_state(Path(token_path).parent)
+        refreshed = _token_day_counts(cached["daily"])
+        if refreshed:
+            vibe = clean_harness_tokens.setdefault("vibe", {})
+            for day, count in refreshed.items():
+                other = max(0, clean_tokens.get(day, 0) - vibe.get(day, 0))
+                clean_tokens[day] = other + count
+                vibe[day] = count
+    daily = {"commits": all_commits, "stars": all_stars, "minus_stars": all_minus_stars, "star_actors": all_star_actors, "tokens": clean_tokens}
+    runtime = daily_runtime_cells(
+        destination.parent, tokens=clean_tokens,
+        tokens_by_harness=clean_harness_tokens, history_home=history_home,
+    )
+    if runtime:
+        daily["runtime"] = runtime
+    harness_runtime = daily_harness_runtime_cells(
+        destination.parent, tokens=clean_tokens,
+        tokens_by_harness=clean_harness_tokens, history_home=history_home,
+    )
+    if harness_runtime:
+        daily["runtime_by_harness"] = harness_runtime
     if clean_harness_tokens:
         daily["tokens_by_harness"] = clean_harness_tokens
     result = {

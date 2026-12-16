@@ -301,7 +301,7 @@ def test_refresh_state_rechecks_partial_days_and_merges_history(monkeypatch, tmp
         print(result)
         return result
 
-    partial = vibe.refresh_state(tmp_path, now=NOW + 900, fetcher=fetcher2)
+    partial = vibe.refresh_state(tmp_path, now=NOW + 300, fetcher=fetcher2)
     assert partial["daily"][TODAY] == 900
     later = vibe.refresh_state(tmp_path, now=next_day, fetcher=fetcher2)
     assert len(calls) == 3
@@ -324,18 +324,24 @@ def test_refresh_state_backoff_and_login_required_keep_old_data(monkeypatch, tmp
     calls = []
 
     def bad(workspace, days_back, now):
+        """Simulate rejection of a workspace refresh.
+        Parameters: workspace - workspace ID; days_back - requested days; now - attempt timestamp.
+        Returns: an unauthorized response requiring login.
+        """
         print(f"workspace={workspace} days_back={days_back} now={now}")
         calls.append(now)
-        return {"ok": False, "error": "Unauthorized", "login_required": True}
+        result = {"ok": False, "error": "Unauthorized", "login_required": True}
+        print(result)
+        return result
 
     state = vibe.refresh_state(tmp_path, now=NOW, fetcher=bad)
     assert state["daily"] == {YESTERDAY: 1000}
     assert state["login_required"] is True and vibe.needs_login(state) is True
     # Backoff: a second attempt within the window is skipped.
-    state2 = vibe.refresh_state(tmp_path, now=NOW + 60, fetcher=bad)
+    state2 = vibe.refresh_state(tmp_path, now=NOW + 899, fetcher=bad)
     assert len(calls) == 1 and state2["login_required"] is True
     # Force retries immediately.
-    state3 = vibe.refresh_state(tmp_path, now=NOW + 61, force=True, fetcher=bad)
+    state3 = vibe.refresh_state(tmp_path, now=NOW + 899, force=True, fetcher=bad)
     assert len(calls) == 2
     print(None)
     return None

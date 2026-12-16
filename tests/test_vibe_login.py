@@ -79,4 +79,6 @@ def test_vibe_login_help(tmp_path):
     for topic in ([], ["vibe-login"]):
         help_text = subprocess.check_output([sys.executable, str(TRACKER), "help", *topic], env=env, text=True)
         assert "vibe-login" in help_text and "Chrome" in help_text, topic
+        if not topic:
+            assert "the 5-minute admin.mistral.ai" in help_text and "ACC_VIBE_ADMIN_USAGE" in help_text
     print(None)
