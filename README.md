@@ -3288,7 +3288,7 @@ or none, and **Enter** installs the selection. Components:
 | `rate_limit_startup` | Codex account boot rate-limit probes (`acc s`) | off |
 | `pxpipe_proxy` | pxpipe Claude proxy (significantly reduces Fable 5 usage) | off |
 | `kitty_titles` | Linked Kitty prompt-title summaries (OpenRouter, optional) | on |
-| `git_identity` | Git/Claude/Codex author identity & attribution | on |
+| `git_identity` | Git/Claude/Codex/Vibe author identity & attribution | on |
 | `tts_announcements` | Linked TTS engine + hooks; right arrow configures voices | off |
 | `graphify` | graphify knowledge-graph CLI for Claude Code | on |
 
@@ -3382,19 +3382,23 @@ the proxy dashboard.
 The `git_identity` component re-applies your existing public Git author
 identity (read only from `git config --global user.name`/`user.email` — never
 from Claude, OpenAI, GitHub, SSH, or token credentials), forces Claude's
-attribution to `Co-Authored-By: Claude <noreply@anthropic.com>`, disables
-OpenAI/Codex commit attribution in `~/.codex/config.toml`, and installs a
-global `commit-msg` sanitizer hook (`~/.git-hooks/`) that canonicalizes AI
-trailers. It never creates a commit or rewrites history. If a global
-`core.hooksPath` is already set elsewhere it is preserved, and a missing global
-identity is reported and skipped rather than invented.
+attribution to `Co-Authored-By: Claude <noreply@anthropic.com>`, removes
+deprecated `commit_attribution` entries and disables `codex_git_commit` across
+`~/.codex/config.toml` and any `~/.codex-account-*/config.toml`, disables
+Mistral Vibe commit attribution (`include_commit_signature = false`) across
+`~/.vibe/config.toml` and any `~/.vibe-*/config.toml`, and installs a global
+`commit-msg` sanitizer hook (`~/.git-hooks/`) that canonicalizes Claude
+trailers and strips OpenAI/Codex and Mistral/Vibe attribution. It never creates
+a commit or rewrites history. If a global `core.hooksPath` is already set
+elsewhere it is preserved, and a missing global identity is reported and
+skipped rather than invented.
 
 Uninstalling `git_identity` removes the sanitizer hook and the `core.hooksPath`
 pointer this installer set (a hooks path you redirected elsewhere, and any other
 file in `~/.git-hooks/`, is left alone). Your author identity and the
-Claude/Codex attribution settings are deliberately **not** reverted: putting
-them back would re-enable AI co-author trailers and private-email attribution
-you never asked for.
+Claude/Codex/Vibe attribution settings are deliberately **not** reverted:
+putting them back would re-enable AI co-author trailers and private-email
+attribution you never asked for.
 
 ## Detect, reconfigure, and uninstall
 
