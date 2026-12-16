@@ -1063,6 +1063,9 @@ Use `--` if a literal prompt must start with an option-looking word.
   ACC rejects explicit launches and switches to that account, skips it when
   cycling destinations, and hides it in the account picker and AFK quota panel.
   The usage bar keeps the account visible with a red line through it.
+  Running Codex consoles keep their top-left `CXn` identity badge even when
+  their account is restricted, while restricted failover destinations stay
+  hidden.
   At the weekly reset, the account becomes selectable again. CX1 is exempt
   from the weekly floor by default.
   ACC routes opted-in live panes on a restricted account and fresh bare
