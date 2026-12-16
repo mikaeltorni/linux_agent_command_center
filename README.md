@@ -2009,7 +2009,8 @@ one-minute average between reports and at response completion. These rates
 sum all sessions of a harness, so simultaneous agents can raise the total.
 ACC counts reported tokens from
 local Codex, Claude, Grok (``~/.grok/logs/unified.jsonl`` ``inference_done``
-loops), OpenCode, and Gemini CLI histories itself; it does not
+loops), OpenCode, Gemini CLI, and Antigravity
+(``~/.gemini/antigravity-cli/conversations/*.db``) histories itself; it does not
 call Linux Keyboard Workflows. Numbered Codex accounts (`ca1` / `ca2`) share the Codex
 row. The status menu and ``model-status`` plain text list only harnesses
 with tokens in the last minute; idle 0 tok/s rows stay hidden. Codex rates
@@ -2024,6 +2025,9 @@ weekly graphs count **all processed tokens**: input (including reused cached
 context) plus output. Codex uses deltas of cumulative `total_tokens`, while
 Grok adds reported prompt tokens to completion and reasoning tokens. Cached
 input is already included in their prompt counters and is counted once.
+Antigravity sums every model call's stored usage (uncached input + cache-read
+input + output) across all native conversations, not only ACC launches; its
+status-line context-window size is not a usage counter and is not counted.
 These daily totals are separate from generated-token throughput; switching
 between Claude and Codex therefore does not change the graph's token metric.
 The publisher marks this as `token_metric: "processed"` and refreshes existing
