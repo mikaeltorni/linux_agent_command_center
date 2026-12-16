@@ -301,6 +301,20 @@ def test_unknown_provider_gets_generic_icon():
     assert meta["label"] == "Brandnew"
 
 
+def test_antigravity_provider_uses_antigravity_symbolic_icon():
+    """Verify Antigravity publishes its dedicated symbolic icon name.
+
+    Parameters: none.
+    Returns: None.
+    """
+    print("parameters=none")
+    meta = provider_meta("antigravity")
+
+    assert meta["icon"] == "acc-provider-antigravity-symbolic"
+    assert meta["label"] == "Antigravity"
+    print(None)
+
+
 def test_git_branch_reads_worktree_pointer(tmp_path):
     repo = tmp_path / "repo"
     repo.mkdir()
