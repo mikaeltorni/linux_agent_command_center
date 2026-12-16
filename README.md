@@ -1282,7 +1282,12 @@ Use `--` if a literal prompt must start with an option-looking word.
   | 🩵 General question | Cyan `#22D3EE` |
   | 🟣 Refactoring | Violet `#C084FC` |
   | 🩷 Testing | Pink `#F472B6` |
+  | 🟦 Prompt Engineering (`prompt`) | Teal `#2DD4BF` |
   | ⚪ Other | Silver `#CBD5E1` |
+
+  Prompt Engineering applies when the AI’s entire task is to write, refine,
+  or evaluate an AI prompt. For example, `ca "Rewrite the system prompt to cite sources"`
+  fits this category. Building a prompt editor counts as Feature.
 
   Older labels, explicit `-t` titles and unavailable categories retain the
   neutral styling. Active, goal and reset clocks keep their lifecycle colors.
