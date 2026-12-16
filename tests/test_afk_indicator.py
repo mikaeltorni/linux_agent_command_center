@@ -2048,7 +2048,7 @@ def test_afk_shows_shared_daily_activity_at_bottom(monkeypatch, tmp_path):
     """
     print(f"monkeypatch={monkeypatch} tmp_path={tmp_path}")
     import importlib.util
-    from datetime import date
+    from datetime import date, datetime, timezone
     from unittest.mock import MagicMock
     spec = importlib.util.spec_from_file_location("afk_daily_activity", SCRIPT)
     module = importlib.util.module_from_spec(spec)
@@ -2064,7 +2064,7 @@ def test_afk_shows_shared_daily_activity_at_bottom(monkeypatch, tmp_path):
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
     (tmp_path / "agent_status_snapshot.json").write_text(json.dumps({"entries": [{"phase": "RUNNING", "title": "Sample session"}]}))
     day = date.today().isoformat()
-    (tmp_path / "daily_activity.json").write_text(json.dumps({"commits_24h": 9, "daily": {"commits": {day: 7}, "stars": {day: 2}, "tokens": {day: 12000}}}))
+    (tmp_path / "daily_activity.json").write_text(json.dumps({"updated_at": datetime.now(timezone.utc).isoformat(), "commits_24h": 9, "daily": {"commits": {day: 7}, "stars": {day: 2}, "tokens": {day: 12000}}}))
     module.watch()
     calls = canvas.create_text.call_args_list
     heading = next(call for call in calls if call.kwargs.get("text") == "STARS GAINED  /  STARS LOST  /  COMMITS  /  TOKENS")
@@ -2074,9 +2074,116 @@ def test_afk_shows_shared_daily_activity_at_bottom(monkeypatch, tmp_path):
     assert "DAILY ACTIVITY" not in texts, texts
     assert "STARS GAINED  /  STARS LOST  /  COMMITS  /  TOKENS" in texts, texts
     assert "★2" in texts and "7  12K" in texts, texts
-    assert "9 COMMITS (24H)" in texts, texts
+    presence = next(call for call in calls if call.kwargs.get("tags") == "activity-presence")
+    assert presence.kwargs["text"] == "0 running | 9 commits | 12K tokens | 0s total runtime | Unavailable as favourite model", texts
+    assert "9 COMMITS (24H)" not in texts, texts
     assert any(text.startswith("W") and "12K" in text for text in texts), texts
     assert any(call.kwargs.get("tags") == "activity-token-meter" for call in canvas.create_rectangle.call_args_list)
+    print(None)
+
+
+def test_afk_presence_line_matches_discord_overlay_format(monkeypatch, tmp_path):
+    """Aggregate the Discord rich presence overlay's trailing-24h stats into the same pipe-separated line.
+
+    Parameters: monkeypatch - isolated desktop probes; tmp_path - isolated tracker state.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch} tmp_path={tmp_path}")
+    import importlib.util
+    import time
+    from datetime import date, datetime, timedelta, timezone
+    spec = importlib.util.spec_from_file_location("afk_presence", SCRIPT)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    now = time.time()
+    today = date.today()
+    yesterday = today - timedelta(days=1)
+    old = today - timedelta(days=10)
+    stamp = datetime.fromtimestamp(now, timezone.utc).isoformat()
+    (tmp_path / "daily_token_usage.json").write_text(json.dumps({"daily": {
+        today.isoformat(): 400_000_000, yesterday.isoformat(): 270_000_000, old.isoformat(): 9_000_000_000,
+    }}))
+    (tmp_path / "daily_activity.json").write_text(json.dumps({
+        "updated_at": stamp, "commits_24h": 4,
+        "daily": {"commits": {today.isoformat(): 4}, "runtime": {today.isoformat(): {"seconds": 9000, "label": "2h30m", "color": "#78ff67"}}},
+    }))
+    status = {"by_note_id": {
+        "a": {"phase": "RUNNING", "task_time_estimate": {"status": "estimated", "remaining_seconds": 120}},
+        "b": {"phase": "RUNNING", "task_time_estimate": {"status": "estimated", "remaining_seconds": 0}},
+        "c": {"phase": "RUNNING", "task_time_estimate": {"status": "estimating"}},
+        "d": {"phase": "DONE"},
+    }}
+    (tmp_path / "agent_status_snapshot.json").write_text(json.dumps(status))
+    bar = {"total_running": 9, "providers": [{"agents": [
+        {"model": "GPT-6.2 Sol", "kind": "codex", "reasoning_effort": "high", "last_activity_at": stamp},
+        {"model": "GPT-6.2 Sol", "kind": "codex", "reasoning_effort": "high", "last_worked_at": stamp},
+        {"model": "Other Model", "kind": "codex", "reasoning_effort": "low", "last_activity_at": stamp},
+        {"model": "Stale Model", "kind": "codex", "last_activity_at": datetime.fromtimestamp(now - 90_000, timezone.utc).isoformat()},
+    ]}]}
+    (tmp_path / "model_status_bar.json").write_text(json.dumps(bar))
+    activity = json.loads((tmp_path / "daily_activity.json").read_text())
+    line = module.activity_presence_line(tmp_path, status, bar, activity, now)
+    assert line == "2 running | 4 commits | 670M tokens | 2h30m total runtime | GPT-6.2 Sol (high) as favourite model", line
+    print(None)
+
+
+def test_afk_presence_falls_back_to_activity_and_sampled_runtime(monkeypatch, tmp_path):
+    """Use the activity document's daily tokens and the sampled harness ledger when the primary files are missing, and prorate stale commits.
+
+    Parameters: monkeypatch - isolated desktop probes; tmp_path - isolated tracker state.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch} tmp_path={tmp_path}")
+    import importlib.util
+    import time
+    from datetime import date, datetime, timedelta, timezone
+    spec = importlib.util.spec_from_file_location("afk_presence_fallback", SCRIPT)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    now = time.time()
+    today = date.today()
+    yesterday = today - timedelta(days=1)
+    stale = datetime.fromtimestamp(now - 3600, timezone.utc).isoformat()
+    activity = {"updated_at": stale, "commits_24h": 99, "daily": {"commits": {today.isoformat(): 3}, "tokens": {today.isoformat(): 5_000, yesterday.isoformat(): 7_000}}}
+    (tmp_path / "daily_activity.json").write_text(json.dumps(activity))
+    (tmp_path / "daily_agent_runtime.json").write_text(json.dumps({"daily": {today.isoformat(): {"codex": 1800.0, "vibe": 1800.0}}}))
+    line = module.activity_presence_line(tmp_path, {}, {}, activity, now)
+    assert line == "0 running | 3 commits | 12K tokens | 1h00m total runtime | Unavailable as favourite model", line
+    empty = tmp_path / "empty"
+    empty.mkdir()
+    assert module.activity_presence_line(empty, {}, {}, {}, now) is None
+    print(None)
+
+
+def test_draw_daily_activity_renders_presence_line_or_commits_heading(monkeypatch):
+    """Draw the overlay-format presence line when provided, else the rolling commit heading.
+
+    Parameters: monkeypatch - isolated desktop probes.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch}")
+    import importlib.util
+    from datetime import date
+    from unittest.mock import MagicMock
+    spec = importlib.util.spec_from_file_location("afk_presence_draw", SCRIPT)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    canvas = MagicMock()
+    day = date.today().isoformat()
+    activity = {"commits_24h": 9, "daily": {"commits": {day: 3}, "tokens": {day: 1000}}}
+    monkeypatch.setattr(module, "measure_card_text", lambda _canvas, text, size, _bold: len(str(text)) * size)
+    monkeypatch.setattr(module, "fit_card_text", lambda _canvas, text, _width, _size, bold=False: text)
+    module.draw_daily_activity(canvas, activity, 600, 3000, 1.0, presence="1 running | 9 commits | 1K tokens | 5m total runtime | Model (low) as favourite model")
+    calls = canvas.create_text.call_args_list
+    presence = next(call for call in calls if call.kwargs.get("tags") == "activity-presence")
+    assert presence.kwargs["text"] == "1 running | 9 commits | 1K tokens | 5m total runtime | Model (low) as favourite model"
+    assert presence.args[0] == 48 and presence.args[1] == 600
+    assert all(call.kwargs.get("text") != "9 COMMITS (24H)" for call in calls)
+    canvas.reset_mock()
+    module.draw_daily_activity(canvas, activity, 600, 3000, 1.0)
+    calls = canvas.create_text.call_args_list
+    assert any(call.kwargs.get("text") == "9 COMMITS (24H)" for call in calls), calls
+    assert all(call.kwargs.get("tags") != "activity-presence" for call in calls)
     print(None)
 
 
