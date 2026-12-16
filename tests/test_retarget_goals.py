@@ -240,3 +240,27 @@ def test_unbudgeted_goal_same_account_and_failed_reload(account_session):
     assert read_goal(source) == expected
     assert read_goal(target) == expected
     print(None)
+
+
+def test_retarget_keeps_failover_settings_on_source_account(account_session):
+    """Do not publish CX1's old schedule on CX2 after a manual switch.
+
+    Parameters: account_session - isolated homes and registered session.
+    Returns: None.
+    """
+    print(f"account_session={account_session}")
+    _, _, entry = account_session
+    fields = {"codex_failover_target": 3, "cli_failover_on_5h": True,
+              "codex_failover_forever": True, "codex_failover_off": True}
+    with sessions.locked_registry() as registry:
+        registry["sessions"][entry["id"]].update(fields)
+    original = sessions.get_session(entry["id"])
+    command = ["retarget", "2", "--session", entry["id"]]
+    assert run_instance_command(command, reload_session_fn=lambda _: False) == 2
+    assert sessions.get_session(entry["id"]) == original
+    assert run_instance_command(command, reload_session_fn=lambda _: True) == 0
+    moved = sessions.get_session(entry["id"])
+    assert moved["launch_env"]["ACC_CODEX_INSTANCE"] == "2"
+    assert moved["runtime_session_id"] == THREAD
+    assert fields.keys().isdisjoint(moved)
+    print(None)

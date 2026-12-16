@@ -76,7 +76,7 @@ def test_weekly_floor_switching_and_visibility(
 
     import codex_account_instances as accounts
     from acc_afk_indicator import codex_limit_lines
-    from codex_failover import cycle_session_failover
+    from codex_failover import failover_targets_by_outline_id
     from rate_limit_timer import available_cli_instances, status_file_path
     from tracker_sessions import get_session, record_session
 
@@ -115,7 +115,10 @@ def test_weekly_floor_switching_and_visibility(
         tmux_name="acc-weekly-floor-test", launch_env={accounts.INSTANCE_ENV: "1"},
         runtime_session_id="thread-weekly-floor", root=tmp_path,
     )
-    assert cycle_session_failover(row["id"], root=tmp_path) == expected[1]
+    status["clis"]["codex"]["instances"][0]["failover_target"] = account
+    assert failover_targets_by_outline_id([row], status=status) == (
+        {} if blocked else {"acc-weekly-floor-test": account}
+    )
     for command in (
         ["ca", "instance", "retarget", str(account), "--session", row["id"], "--no-reload"],
         [f"cat{account}"],

@@ -2232,7 +2232,8 @@ def update_session_codex_home(
         if startup and entry.get("kind") != "codex":
             print(None, file=sys.stderr)
             return None
-        if not startup or source_home.resolve() != destination_home.resolve():
+        changing_account = source_home.resolve() != destination_home.resolve()
+        if not startup or changing_account:
             if startup and (not expected_runtime_id or entry.get("runtime_session_id") != expected_runtime_id):
                 raise ValueError("no exact recorded Codex conversation to preserve")
             runtime_id, source, destination = _require_retarget_rollout(entry, destination_home)
@@ -2242,6 +2243,13 @@ def update_session_codex_home(
                 os.link(source.resolve(), destination)
             _copy_codex_thread_goal(source_home, destination_home, runtime_id)
             entry["runtime_session_id"] = runtime_id
+        # Taskbar schedules belong to the source account. Carrying these
+        # fields into a new account would change its published arrow.
+        if changing_account:
+            from codex_failover import ACCOUNT_ROUTE_FIELDS
+
+            for field in ACCOUNT_ROUTE_FIELDS:
+                entry.pop(field, None)
         env["CODEX_HOME"] = dest
         env["ACC_CODEX_INSTANCE"] = str(instance_id)
         entry["launch_env"] = env

@@ -1,27 +1,23 @@
 #!/usr/bin/env python3
 """Schedule console failover against the taskbar poller's verified CLI logins.
 
-The top-left identity badge advances the session's saved destination on a
-left-click — plain or Alt-modified, always only the clicked console, since
-Alt-group syncing moved to the taskbar's Alt+click-all — and toggles recurring
-failover on a right-click. On quota exhaustion,
+The taskbar publishes each source account's destination and trigger. The
+read-only console badge and the automatic switch use the same schedule.
 CX-to-CX transfers retain the exact native conversation and pane via account
 retargeting. Provider changes use the regular ACC transfer command, which
 captures the source transcript and starts a provider-branded receiver in the
-same worktree. Recurring mode is copied onto the receiver after a successful
-handoff. The outline helper also imports this module using system Python.
+same worktree.
 """
 
 from __future__ import annotations
 
-import json
 import os
 import subprocess
 import sys
 import time
 from pathlib import Path
 from subprocess import DEVNULL, TimeoutExpired, run as run_transfer_command
-from typing import Any, Callable, Mapping, TypeVar
+from typing import Any, Callable, Mapping
 
 from codex_account_instances import preferred_codex_instance, selected_instance_id
 from rate_limit_timer import (
@@ -30,24 +26,21 @@ from rate_limit_timer import (
     provider_handoff_quota_exhausted, target_cli_tag, timer_for_kind,
 )
 
-CLICKS_FILENAME = "outline_clicks.jsonl"
-
-#: Registry row field holding the failover target instance id. An unset target
-#: follows the native account schedule even after a legacy console opt-out.
+# The taskbar groups these registry fields by the account in launch_env.
+# Retargeting also discards obsolete per-console opt-outs and rotation flags.
 FAILOVER_FIELD = "codex_failover_target"
-FAILOVER_OFF_FIELD = "codex_failover_off"
 CLI_FAILOVER_FIELD = "cli_failover_target"
 FAILOVER_ON_5H_FIELD = "cli_failover_on_5h"
+ACCOUNT_ROUTE_FIELDS = (
+    FAILOVER_FIELD, CLI_FAILOVER_FIELD, FAILOVER_ON_5H_FIELD,
+    "codex_failover_off", "codex_failover_forever",
+)
 _FAILED_TRANSFER_RETRY_SECONDS = 60
 CX_PRIORITY_RESET_SECONDS = 300
 # Keep an observed reset pair across a poller refresh that replaces the earlier
 # quota window before the preferred account's own deadline.
 _priority_waits: dict[tuple[Path, str, str], int] = {}
 _failed_transfers: dict[tuple[Path, str, str, str], float] = {}
-
-#: Registry row field marking forever-cycling failover. Present and truthy
-#: means every rate-limit hit advances the target instead of clearing it.
-FAILOVER_FOREVER_FIELD = "codex_failover_forever"
 
 
 def state_root(state_dir: Path | None = None) -> Path:
@@ -73,91 +66,6 @@ def state_root(state_dir: Path | None = None) -> Path:
     return result
 
 
-def clicks_path(state_dir: Path | None = None) -> Path:
-    """Return the banner-click journal path inside the tracker state dir.
-
-    Parameters: state_dir - optional explicit state root override.
-    Returns: ``<state root>/outline_clicks.jsonl``.
-    """
-    result = state_root(state_dir) / CLICKS_FILENAME
-    print(f"state_dir={state_dir}")
-    print(result)
-    return result
-
-
-def record_outline_click(note_id: str, state_dir: Path | None = None) -> bool:
-    """Append one banner-click record for the X11 outline helper.
-
-    Parameters: note_id - outline id (note id or tmux name) whose CX banner
-        was clicked; state_dir - optional state root override.
-    Returns: True when the line was appended, False on any I/O failure (a
-        lost click must never crash the helper's event loop).
-    """
-    print(f"note_id={note_id} state_dir={state_dir}")
-    outline_id = str(note_id or "").strip()
-    if not outline_id:
-        print(False)
-        return False
-    try:
-        path = clicks_path(state_dir)
-        path.parent.mkdir(parents=True, exist_ok=True)
-        record = {"note_id": outline_id, "at": time.time()}
-        with path.open("a", encoding="utf-8") as handle:
-            handle.write(json.dumps(record, sort_keys=True) + "\n")
-    except OSError:
-        print(False)
-        return False
-    print(True)
-    return True
-
-
-def read_pending_clicks(state_dir: Path | None = None) -> list[dict[str, Any]]:
-    """Read every pending click record without removing them.
-
-    Parameters: state_dir - optional state root override.
-    Returns: list of ``{"note_id": str, "at": float}`` records; a missing or
-        corrupt file yields an empty list.
-    """
-    print(f"state_dir={state_dir}")
-    result: list[dict[str, Any]] = []
-    try:
-        text = clicks_path(state_dir).read_text(encoding="utf-8")
-    except OSError:
-        print(result)
-        return result
-    for line in text.splitlines():
-        line = line.strip()
-        if not line:
-            continue
-        try:
-            record = json.loads(line)
-        except ValueError:
-            continue
-        if isinstance(record, dict) and str(record.get("note_id") or "").strip():
-            record["note_id"] = str(record["note_id"]).strip()
-            result.append(record)
-    print(result)
-    return result
-
-
-def consume_outline_clicks(state_dir: Path | None = None) -> list[dict[str, Any]]:
-    """Read and clear the click journal in one step.
-
-    Parameters: state_dir - optional state root override.
-    Returns: the click records that were pending; the file is truncated
-        afterwards so the next tick only sees new clicks.
-    """
-    print(f"state_dir={state_dir}")
-    records = read_pending_clicks(state_dir)
-    if records:
-        try:
-            clicks_path(state_dir).write_text("", encoding="utf-8")
-        except OSError:
-            pass
-    print(records)
-    return records
-
-
 def session_failover_target(row: Mapping[str, Any]) -> int | str:
     """Return the failover target instance id stored on one registry row.
 
@@ -175,114 +83,6 @@ def session_failover_target(row: Mapping[str, Any]) -> int | str:
         result = 0
     if result < 0:
         result = 0
-    print(result)
-    return result
-
-
-def session_failover_forever(row: Mapping[str, Any]) -> bool:
-    """Return whether one registry row has forever-cycling failover on.
-
-    Parameters: row - one ACC session registry entry.
-    Returns: True when the forever flag is present and truthy.
-    """
-    print(f"row={row}")
-    result = bool(row.get(FAILOVER_FOREVER_FIELD))
-    print(result)
-    return result
-
-
-def _store_failover_forever(row: dict[str, Any], on: bool) -> None:
-    """Write the forever flag into a session row under the registry lock.
-
-    Parameters: row - mutable session row; on - True to enable forever mode.
-    Returns: None.
-    """
-    print(f"row={object.__repr__(row)} on={on}")
-    if on:
-        row[FAILOVER_FOREVER_FIELD] = True
-    else:
-        row.pop(FAILOVER_FOREVER_FIELD, None)
-    print(None)
-
-
-def set_session_failover_forever(
-    session_id: str,
-    on: bool,
-    root: Path | None = None,
-) -> dict[str, Any] | None:
-    """Persist one session's forever-cycling flag in the on-disk registry.
-
-    Parameters: session_id - ACC registry id; on - True to enable forever
-        cycling; root - optional tracker state root.
-    Returns: the updated registry row, or None when the id is unknown.
-    """
-    print(f"session_id={session_id} on={on} root={root}")
-    from tracker_sessions import locked_registry
-
-    wanted = str(session_id or "").strip()
-    if not wanted:
-        print(None)
-        return None
-    with locked_registry(root) as data:
-        entry = data.get("sessions", {}).get(wanted)
-        if not entry or not isinstance(entry, dict):
-            print(None)
-            return None
-        _store_failover_forever(entry, bool(on))
-        result = dict(entry)
-    print(result)
-    return result
-
-
-def _store_failover_target(row: dict[str, Any], target: int | str) -> None:
-    """Write the selected target into a session row under the registry lock.
-
-    Parameters: row - mutable session row; target - badge tag, Codex id, or zero for off.
-    Returns: None.
-    """
-    print(f"row={object.__repr__(row)} target={target}")
-    row.pop(FAILOVER_OFF_FIELD, None)
-    row.pop(FAILOVER_FIELD, None)
-    row.pop(CLI_FAILOVER_FIELD, None)
-    row.pop(FAILOVER_ON_5H_FIELD, None)
-    if isinstance(target, str) and target:
-        row[CLI_FAILOVER_FIELD] = target
-    elif target:
-        row[FAILOVER_FIELD] = target
-    elif row.get("kind") == "codex":
-        row[FAILOVER_OFF_FIELD] = True
-    print(None)
-
-
-def set_session_failover_target(
-    session_id: str,
-    target: int,
-    root: Path | None = None,
-) -> dict[str, Any] | None:
-    """Persist one session's failover target in the on-disk registry.
-
-    Parameters: session_id - ACC registry id; target - instance id to fail
-        over to (0 disables); root - optional tracker state root.
-    Returns: the updated registry row, or None when the id is unknown.
-    """
-    print(f"session_id={session_id} target={target} root={root}")
-    from tracker_sessions import locked_registry
-
-    wanted = str(session_id or "").strip()
-    try:
-        value = max(0, int(target))
-    except (TypeError, ValueError):
-        value = 0
-    if not wanted:
-        print(None)
-        return None
-    with locked_registry(root) as data:
-        entry = data.get("sessions", {}).get(wanted)
-        if not entry or not isinstance(entry, dict):
-            print(None)
-            return None
-        _store_failover_target(entry, value)
-        result = dict(entry)
     print(result)
     return result
 
@@ -320,57 +120,6 @@ def current_instance_of_row(row: Mapping[str, Any]) -> int:
     return result
 
 
-def next_failover_target(
-    current_target: int,
-    current_instance: int,
-    instance_ids: list[int] | tuple[int, ...] | set[int],
-    *,
-    wrap: bool = False,
-) -> int:
-    """Compute the next failover target when the banner is clicked.
-
-    Parameters: current_target - the session's current target (0 = off);
-        current_instance - the instance the session runs on; instance_ids -
-        every registered instance id; wrap - True to restart at the first
-        other instance instead of switching off after the last one.
-    Returns: the next target: the first other instance when off, the
-        following other instance when set, and 0 (off) after the last one,
-        or the first other instance again when ``wrap`` is set.
-    """
-    print(
-        f"current_target={current_target} current_instance={current_instance} "
-        f"instance_ids={instance_ids} wrap={wrap}"
-    )
-    others = sorted({int(i) for i in instance_ids if int(i) != int(current_instance)})
-    try:
-        target = int(current_target)
-    except (TypeError, ValueError):
-        target = 0
-    result = _next_choice(target, others, wrap=wrap) or 0
-    print(result)
-    return result
-
-
-Choice = TypeVar("Choice", int, str)
-
-
-def _next_choice(target: Choice, choices: list[Choice], *, wrap: bool = False) -> Choice | None:
-    """Advance through ordered destinations, optionally cycling past the end.
-
-    Parameters: target - current selection; choices - ordered alternatives;
-        wrap - restart from the first choice after the last.
-    Returns: the next choice, or None for off.
-    """
-    print(f"target={target} choices={choices} wrap={wrap}")
-    result = None
-    if choices:
-        position = choices.index(target) + 1 if target in choices else 0
-        if position < len(choices) or wrap:
-            result = choices[position % len(choices)]
-    print(result)
-    return result
-
-
 def outline_id_for_row(row: Mapping[str, Any]) -> str:
     """Return the outline identity (note id or tmux name) of one registry row.
 
@@ -386,30 +135,6 @@ def outline_id_for_row(row: Mapping[str, Any]) -> str:
             launch_env.get("PHRASE_AUTOMATION_IN_PROGRESS_NOTE_ID") or ""
         ).strip()
     result = note_id or str(row.get("tmux_name") or "").strip()
-    print(result)
-    return result
-
-
-def session_for_outline_id(
-    outline_id: str,
-    registry_rows: list[Mapping[str, Any]],
-) -> dict[str, Any] | None:
-    """Find the registry row whose banner was clicked.
-
-    Parameters: outline_id - clicked outline identity; registry_rows -
-        current session registry rows.
-    Returns: the matching row as a dict, or None.
-    """
-    print(f"outline_id={outline_id} registry_rows={registry_rows}")
-    wanted = str(outline_id or "").strip()
-    result = None
-    if wanted:
-        for row in registry_rows:
-            if not isinstance(row, Mapping):
-                continue
-            if outline_id_for_row(row) == wanted:
-                result = dict(row)
-                break
     print(result)
     return result
 
@@ -433,215 +158,39 @@ def current_cli_tag(row: Mapping[str, Any]) -> str:
     return tag
 
 
-def _store_cli_target(row: dict[str, Any], current: str, tag: str) -> int | str:
-    """Persist a destination, retaining the integer format for native CX retargets.
+def _taskbar_schedule(
+    row: Mapping[str, Any], current: str, status: Mapping[str, Any], eligible: set[str],
+) -> tuple[int | str, bool, bool]:
+    """Read the exact source tile, distinguishing Off from an older poller.
 
-    Parameters: row - locked session row; current - source badge; tag - target badge.
-    Returns: the persisted tag, Codex id, or zero for off.
+    Parameters: row - registry binding; current - source badge; status - poller snapshot;
+        eligible - verified destinations outside the weekly restriction.
+    Returns: destination (zero for Off), five-hour trigger and whether legacy routing applies.
     """
-    print(f"row={object.__repr__(row)} current={current} tag={tag}")
-    target = int(tag[2:]) if current.startswith("CX") and tag.startswith("CX") else tag or 0
-    _store_failover_target(row, target)
-    print(target)
-    return target
-
-
-def cycle_session_failover(
-    session_id: str,
-    *,
-    instance_ids: list[int] | None = None,
-    root: Path | None = None,
-) -> int | str:
-    """Advance a session's selected destination under the registry lock.
-
-    Parameters: session_id - ACC registry id; instance_ids - optional Codex-only
-        destination list for legacy callers; root - optional tracker state root.
-    Returns: the persisted target, or zero for off or an unknown session.
-    """
-    print(f"session_id={session_id} instance_ids={instance_ids} root={root}")
-    from tracker_sessions import locked_registry
-
-    restricted = codex_weekly_restrictions(state_dir=root)
-    choices = list(available_cli_instances()) if instance_ids is None else [
-        f"CX{value}" for value in sorted(set(instance_ids)) if value not in restricted
-    ]
-    with locked_registry(root) as data:
-        row = data["sessions"].get(session_id.strip())
-        current = current_cli_tag(row) if isinstance(row, dict) else ""
-        if not current or any(current == f"CX{instance}" for instance in restricted):
-            print(0)
-            return 0
-        alternatives = [tag for tag in choices if tag != current]
-        tag = _next_choice(target_cli_tag(session_failover_target(row)), alternatives) or ""
-        result = _store_cli_target(row, current, tag)
-    print(result)
-    return result
-
-
-def _row_for_outline_id(data: Mapping[str, Any], outline_id: str) -> dict[str, Any] | None:
-    """Pick the live registry row whose console badge was clicked.
-
-    Parameters: data - locked registry document; outline_id - console identity.
-    Returns: the newest matching row, or None when no live console matches.
-    """
-    print(f"outline_id={outline_id}")
-    from tracker_sessions import TRANSFERRED_SOURCE_SESSION_TAG
-
-    result = max(
-        (item for item in data["sessions"].values()
-         if isinstance(item, dict) and item.get("tmux_name")
-         and TRANSFERRED_SOURCE_SESSION_TAG not in (item.get("session_tags") or ())
-         and outline_id_for_row(item) == outline_id),
-        key=lambda item: item.get("last_opened_at") or "",
-        default=None,
-    )
-    print(object.__repr__(result))
-    return result
-
-
-def _update_outline_failover(
-    outline_id: str, displayed_instance: int | str, *, toggle_forever: bool,
-) -> tuple[int | str, bool] | None:
-    """Update a clicked console's destination or forever mode atomically.
-
-    Parameters: outline_id - console identity; displayed_instance - current badge
-        or legacy Codex id; toggle_forever - whether this is a mode change.
-    Returns: the persisted target and mode, or None for a stale or ineligible click.
-    """
-    print(f"outline_id={outline_id} displayed_instance={displayed_instance} toggle_forever={toggle_forever}")
-    from tracker_sessions import locked_registry
-
-    displayed = target_cli_tag(displayed_instance)
-    restricted = codex_weekly_restrictions()
-    if any(displayed == f"CX{instance}" for instance in restricted):
-        print(None)
-        return None
-    document = read_status()
-    choices = [tag for tag in available_cli_instances(document) if tag != displayed]
-    with locked_registry(state_root()) as data:
-        row = _row_for_outline_id(data, outline_id)
-        if row is None or not displayed or current_cli_tag(row) != displayed:
-            print(None)
-            return None
-        forever = session_failover_forever(row)
-        previous = target_cli_tag(_effective_target(
-            row, displayed, session_failover_target(row), forever, document, set(choices),
-        ))
-        if not choices and not (forever or previous):
-            print(None)
-            return None
-        if toggle_forever:
-            forever = not forever if choices else False
-            _store_failover_forever(row, forever)
-            tag = previous if previous in choices else choices[0] if forever else ""
-        else:
-            tag = _next_choice(previous, choices) or ""
-        result = (_store_cli_target(row, displayed, tag), forever)
-    print(result)
-    return result
-
-
-def cycle_outline_failover(outline_id: str, displayed_instance: int | str) -> int | str | None:
-    """Cycle the failover destination for the clicked console badge.
-
-    Parameters: outline_id - console identity; displayed_instance - current badge
-        or legacy Codex id.
-    Returns: the new target, zero for off, or None for a rejected click.
-    """
-    print(f"outline_id={outline_id} displayed_instance={displayed_instance}")
-    update = _update_outline_failover(outline_id, displayed_instance, toggle_forever=False)
-    result = update[0] if update is not None else None
-    print(result)
-    return result
-
-
-def toggle_outline_failover_forever(
-    outline_id: str, displayed_instance: int | str,
-) -> tuple[int | str, bool] | None:
-    """Toggle recurring automatic failover for the clicked console.
-
-    Parameters: outline_id - console identity; displayed_instance - current badge
-        or legacy Codex id.
-    Returns: the selected target and new mode, or None for a rejected click.
-    """
-    print(f"outline_id={outline_id} displayed_instance={displayed_instance}")
-    result = _update_outline_failover(outline_id, displayed_instance, toggle_forever=True)
-    print(result)
-    return result
-
-
-def process_outline_clicks(
-    state_dir: Path | None,
-    registry_rows: list[Mapping[str, Any]],
-    *,
-    root: Path | None = None,
-    instance_ids: list[int] | None = None,
-) -> list[dict[str, Any]]:
-    """Consume pending banner clicks and cycle each session's failover.
-
-    Map each pending record from an older helper to its session and persist the
-    next failover target in journal order.
-
-    Parameters: state_dir - tracker state root holding the clicks file;
-        registry_rows - current session registry rows; root - optional
-        registry state root; instance_ids - optional legacy Codex-only choices.
-    Returns: one record per applied click with ``session_id``, ``outline_id``
-        and the new ``target``.
-    """
-    print(
-        f"state_dir={state_dir} registry_rows={registry_rows} root={root} "
-        f"instance_ids={instance_ids}"
-    )
-    changes: list[dict[str, Any]] = []
-    for click in consume_outline_clicks(state_dir):
-        outline_id = str(click.get("note_id") or "").strip()
-        row = session_for_outline_id(outline_id, registry_rows)
-        if row is None:
-            continue
-        session_id = str(row.get("id") or "").strip()
-        if not session_id:
-            continue
-        target = cycle_session_failover(
-            session_id,
-            instance_ids=instance_ids,
-            root=root,
-        )
-        changes.append(
-            {"session_id": session_id, "outline_id": outline_id, "target": target}
-        )
-    print(changes)
-    return changes
-
-
-def _effective_target(
-    row: Mapping[str, Any], current: str, target: int | str, forever: bool,
-    status: Mapping[str, Any], eligible: set[str],
-) -> int | str:
-    """Resolve native toolbar defaults and reached one-time Codex routes.
-
-    Parameters: row - registry entry; current - console account tag; target - stored destination;
-        forever - repeat mode; status - taskbar poller snapshot;
-        eligible - verified tags allowed as destinations.
-    Returns: the effective destination, or zero when unscheduled.
-    """
-    print(f"row={object.__repr__(row)} current={current} target={target} forever={forever} status={object.__repr__(status)} eligible={eligible}")
-    result = target
-    # A previous low-quota handoff can leave codex_failover_off on the
-    # pane even after it changes accounts. Never let it veto the tile.
-    if current.startswith("CX") and not forever and (not target or target_cli_tag(target) == current):
-        clis = status.get("clis")
-        codex = clis.get("codex") if isinstance(clis, Mapping) else None
-        if isinstance(codex, Mapping) and codex.get("enabled") is True:
-            instance = int(current[2:])
-            account = instance_entry(codex, instance)
-            # A missing account must never inherit the selected account's route.
-            if account.get("id") == instance:
-                raw = account.get("failover_target")
-                if isinstance(raw, (int, str)):
-                    destination = target_cli_tag(raw)
-                    # An unconfigured window may change accounts, never providers.
-                    if destination in eligible and destination != current and (target or destination.startswith("CX")):
-                        result = raw
+    print(f"row={object.__repr__(row)} current={current} status={object.__repr__(status)} eligible={eligible}")
+    kind = row.get("kind")
+    clis = status.get("clis")
+    cli = clis.get(KIND_TO_CLI.get(kind)) if isinstance(clis, Mapping) else None
+    off = (0, False, False)
+    if not current or not isinstance(cli, Mapping) or cli.get("enabled") is not True:
+        print(off)
+        return off
+    source = int(current[2:])
+    account = instance_entry(cli, source)
+    if kind == "codex" and codex_quota_account_id(cli, account) != source:
+        print(off)
+        return off
+    if "failover_target" not in account:
+        # A partial refresh must not resurrect stale console settings.
+        if any(isinstance(peer, Mapping) and "failover_target" in peer for peer in cli.get("instances") or ()):
+            print(off)
+            return off
+        result = session_failover_target(row), row.get(FAILOVER_ON_5H_FIELD) is True, True
+    else:
+        raw = account["failover_target"]
+        tag = target_cli_tag(raw) if type(raw) in (str, int) else ""
+        target = raw if tag != current and tag in eligible else 0
+        result = target, account.get("failover_on_5h") is True, False
     print(result)
     return result
 
@@ -651,10 +200,10 @@ def failover_targets_by_outline_id(
     *,
     status: Mapping[str, Any] | None = None,
 ) -> dict[str, int | str]:
-    """Map console badges to their selected or inherited destination.
+    """Map console badges to their account schedule, including explicit Off.
 
     Parameters: registry_rows - current session registry rows; status - optional poller snapshot.
-    Returns: outline ids mapped to enabled targets, including a reached destination.
+    Returns: outline ids mapped to scheduled targets, omitting disabled routes.
     """
     print(f"registry_rows={object.__repr__(registry_rows)} status={object.__repr__(status)}")
     document = read_status() if status is None else status
@@ -664,67 +213,11 @@ def failover_targets_by_outline_id(
         if not isinstance(row, Mapping):
             continue
         current = current_cli_tag(row)
-        target = _effective_target(
-            row, current, session_failover_target(row), session_failover_forever(row), document, eligible,
-        )
+        target, _, _ = _taskbar_schedule(row, current, document, eligible)
         if target and current:
             outline_id = outline_id_for_row(row)
             if outline_id:
                 result[outline_id] = target
-    print(result)
-    return result
-
-
-def failover_forever_by_outline_id(
-    registry_rows: list[Mapping[str, Any]],
-) -> dict[str, bool]:
-    """Map console badges to their enabled repeat mode.
-
-    Parameters: registry_rows - current session registry rows.
-    Returns: outline ids mapped to True when forever mode is enabled.
-    """
-    print(f"registry_rows={object.__repr__(registry_rows)}")
-    result = {
-        outline_id: True for row in registry_rows
-        if isinstance(row, Mapping) and current_cli_tag(row) and session_failover_forever(row)
-        and (outline_id := outline_id_for_row(row))
-    }
-    print(result)
-    return result
-
-
-def clickable_outline_ids(
-    registry_rows: list[Mapping[str, Any]],
-    *,
-    instance_ids: list[int] | None = None,
-    status: Mapping[str, Any] | None = None,
-) -> set[str]:
-    """Make console badges clickable when an alternative can be selected or cleared.
-
-    Parameters: registry_rows - current session registry rows; instance_ids -
-        optional Codex-only destination list for legacy callers; status - optional poller snapshot.
-    Returns: the outline ids of consoles with failover controls.
-    """
-    print(f"registry_rows={object.__repr__(registry_rows)} instance_ids={instance_ids} status={object.__repr__(status)}")
-    from tracker_sessions import TRANSFERRED_SOURCE_SESSION_TAG
-
-    restricted = {f"CX{instance}" for instance in codex_weekly_restrictions(status)}
-    choices = set(available_cli_instances(status)) if instance_ids is None else {
-        f"CX{instance_id}" for instance_id in instance_ids
-    } - restricted
-    result: set[str] = set()
-    for row in registry_rows:
-        if (not isinstance(row, Mapping) or not row.get("tmux_name")
-                or TRANSFERRED_SOURCE_SESSION_TAG in (row.get("session_tags") or ())):
-            continue
-        current = current_cli_tag(row)
-        if not current or current in restricted or (instance_ids is not None and not current.startswith("CX")):
-            continue
-        can_clear = instance_ids is None and (
-            session_failover_target(row) or session_failover_forever(row)
-        )
-        if choices.difference({current}) or can_clear:
-            result.add(outline_id_for_row(row))
     print(result)
     return result
 
@@ -1019,83 +512,16 @@ def _transfer_to_cli(session_id: str, kind: str, instance: int, root: Path) -> i
     return result
 
 
-def _scheduled_destination(
-    current: str, target: str, forever: bool, candidates: list[str], blocked: set[str],
-) -> str:
-    """Choose one runnable destination in the configured rotation.
+def _scheduled_destination(current: str, target: str, ready: set[str]) -> str:
+    """Select only a verified, runnable alternative to the source.
 
-    Parameters: current - source tag; target - scheduled tag; forever - whether
-        to look past an unavailable target; candidates - verified provider tags;
-        blocked - tags currently out of quota.
-    Returns: the destination badge or an empty string while waiting.
+    Parameters: current - source badge; target - scheduled badge; ready - available destinations.
+    Returns: the scheduled badge or an empty string while waiting.
     """
-    print(f"current={current} target={target} forever={forever} candidates={candidates} blocked={blocked}")
-    if not forever:
-        result = target if target in candidates and target != current and target not in blocked else ""
-        print(result)
-        return result
-    start = candidates.index(target) if target in candidates else (
-        (candidates.index(current) + 1) % len(candidates) if current in candidates else 0
-    )
-    ordered = candidates[start:] + candidates[:start]
-    result = next((tag for tag in ordered if tag != current and tag not in blocked), "")
+    print(f"current={current} target={target} ready={ready}")
+    result = target if target != current and target in ready else ""
     print(result)
     return result
-
-
-def _advance_handoff_target(
-    source: Mapping[str, Any],
-    destination: str,
-    choices: list[str],
-    *,
-    native: bool,
-    root: Path,
-    low_route: bool = False,
-) -> None:
-    """Continue the session rotation or the receiving account's taskbar schedule.
-
-    Parameters: source - pre-switch registry row; destination - receiver badge;
-        choices - verified ordered badges; native - whether the pane was retargeted;
-        root - tracker registry root; low_route - end this native route at CX1.
-    Returns: None.
-    """
-    print(f"low_route={low_route} source={object.__repr__(source)} destination={destination} choices={choices} native={native} root={root}")
-    from tracker_sessions import ACC_TRANSFER_SOURCE_TMUX_ENV, locked_registry
-
-    forever = session_failover_forever(source)
-    allow_5h = source.get(FAILOVER_ON_5H_FIELD) is True
-    if low_route:
-        next_tag = "" if destination == "CX1" else "CX1"
-    elif forever:
-        next_tag = _next_choice(destination, choices, wrap=True) if len(choices) > 1 else ""
-    else:
-        # A self-target marks the one-time handoff as reached. Resolve future
-        # switches against the new account's current schedule.
-        next_tag = destination
-    with locked_registry(root) as registry:
-        rows = registry["sessions"]
-        live_source = rows.get(source["id"])
-        if live_source is not None and (
-            session_failover_target(live_source) != session_failover_target(source)
-            or session_failover_forever(live_source) != forever
-            or (live_source.get(FAILOVER_ON_5H_FIELD) is True) != allow_5h
-            or (not forever and current_cli_tag(live_source) != destination)
-        ):
-            print(None)
-            return
-        receiver = live_source if native else max(
-            (row for row in rows.values()
-             if (row.get("launch_env") or {}).get(ACC_TRANSFER_SOURCE_TMUX_ENV) == source["tmux_name"]
-             and current_cli_tag(row) == destination),
-            key=lambda row: row.get("last_opened_at") or "",
-            default=None,
-        )
-        if receiver:
-            _store_failover_forever(receiver, forever and not low_route)
-            _store_cli_target(receiver, destination, next_tag or "")
-            if next_tag and (low_route or (forever and allow_5h)):
-                receiver[FAILOVER_ON_5H_FIELD] = True
-    print(None)
 
 
 def _live_failover_source(tmux_name: str, current: str) -> bool:
@@ -1185,8 +611,8 @@ def auto_failover_once(
 ) -> list[dict[str, Any]]:
     """Run failover for live consoles with a saved or inherited destination.
 
-    A reached one-time target follows the new account's taskbar schedule
-    when available, with priority fallback when there is no such schedule.
+    A published taskbar schedule always wins, including Off. Only older
+    pollers without schedule fields need the registry copy of a route.
 
     Parameters: registry_rows - current session registry rows; quota - optional
         status document; now - reference epoch; root - optional state root;
@@ -1215,7 +641,7 @@ def auto_failover_once(
     performed: list[dict[str, Any]] = []
     pending = [
         row for row in registry_rows if isinstance(row, Mapping)
-        and (row.get("kind") == "codex" or session_failover_target(row))
+        and row.get("kind") in KIND_TO_CLI
         and TRANSFERRED_SOURCE_SESSION_TAG not in (row.get("session_tags") or ())
     ]
     for key, failed_at in list(_failed_transfers.items()):
@@ -1247,46 +673,26 @@ def auto_failover_once(
             continue
         source_kind = str(row["kind"])
         source_account = int(current[2:])
-        target = session_failover_target(row)
-        target_tag = target_cli_tag(target)
-        forever = session_failover_forever(row)
-        scheduled = _effective_target(row, current, target, forever, document, eligible)
+        scheduled, allow_5h, legacy = _taskbar_schedule(row, current, document, eligible)
         if not scheduled:
             continue
-        inherited = scheduled != target
-        priority_fallback = bool(preferred and not inherited and target_tag == current and not forever)
-        saved_allow_5h = row.get(FAILOVER_ON_5H_FIELD) is True
-        account = instance_entry(document.get("clis", {}).get("codex", {}), source_account)
-        low_route = (
-            current.startswith("CX") and target_cli_tag(scheduled).startswith("CX")
-            and (account.get("id") == source_account and account.get("failover_on_5h") is True
-                 if inherited else saved_allow_5h)
-        )
+        target_tag = target_cli_tag(scheduled)
+        priority_fallback = bool(preferred and legacy and target_tag == current)
+        low_route = allow_5h and current.startswith("CX") and target_tag.startswith("CX")
+        destination = _scheduled_destination(current, target_tag, eligible - blocked)
         if low_route:
-            # Priority and recurring schedules must never divert the final hop.
-            destination = _scheduled_destination(
-                current, target_cli_tag(scheduled), False, list(candidates), blocked | restricted,
-            )
-            if destination and destination != "CX1" and low_five_hour(
+            if destination and low_five_hour(
                 instance_entry(document["clis"]["codex"], candidates[destination][1]), moment
             ):
                 destination = ""
-            if not destination:
-                destination = _scheduled_destination(
-                    current, "CX1", False, list(candidates), blocked | restricted,
-                )
         elif current in restricted:
             destination = floor_destination
-        else:
-            destination = _scheduled_destination(
-                current, target_cli_tag(scheduled), forever, list(candidates), blocked | restricted,
+        elif legacy:
+            if priority_fallback:
+                destination = cx_priority_fallback(current, preferred, candidates, blocked | restricted)
+            destination = _cx_priority_destination(
+                current, destination, preferred, candidates, blocked | restricted, document, moment, registry_root
             )
-            if not inherited:
-                if priority_fallback:
-                    destination = cx_priority_fallback(current, preferred, candidates, blocked | restricted)
-                destination = _cx_priority_destination(
-                    current, destination, preferred, candidates, blocked | restricted, document, moment, registry_root
-                )
         queued_until = (queued_resets or {}).get(tmux_name, 0)
         if not low_route and not destination and queued_until > moment:
             sources = candidates
@@ -1300,7 +706,7 @@ def auto_failover_once(
                 exhausted = blocked | {current}
                 allowed = eligible.intersection(_weekly_floor_candidates(candidates, document, moment))
             destination = _earlier_reset_destination(
-                current, target_cli_tag(scheduled), forever or priority_fallback,
+                current, target_tag, priority_fallback,
                 sources, exhausted, allowed, document, moment, queued_until,
             )
         if not destination:
@@ -1308,16 +714,14 @@ def auto_failover_once(
         kind, instance = candidates[destination]
         native = current.startswith("CX") and kind == "codex"
         if native:
-            early = low_route and current in candidates and low_five_hour(account, moment)
+            early = low_route and current in candidates and low_five_hour(
+                instance_entry(document["clis"]["codex"], source_account), moment,
+            )
             if not early and current not in blocked and current not in restricted and (
                 current in candidates or not instance_blocked(source_account, document, now=moment)
             ):
                 continue
         else:
-            allow_5h = saved_allow_5h
-            if inherited:
-                account_quota = instance_entry(document.get("clis", {}).get("codex", {}), source_account)
-                allow_5h = account_quota.get("failover_on_5h") is True
             env = row.get("launch_env") or {}
             model = str(row.get("observed_model") or env.get("CODEX_AGENT_MODEL_NAME") or "")
             if not provider_handoff_quota_exhausted(
@@ -1335,10 +739,7 @@ def auto_failover_once(
             latest = get_session(session_id, root=registry_root)
             if (not latest or latest.get("tmux_name") != tmux_name
                     or current_cli_tag(latest) != current
-                    or latest.get(FAILOVER_OFF_FIELD) != row.get(FAILOVER_OFF_FIELD)
-                    or session_failover_target(latest) != target
-                    or session_failover_forever(latest) != forever
-                    or (latest.get(FAILOVER_ON_5H_FIELD) is True) != saved_allow_5h
+                    or any(latest.get(key) != row.get(key) for key in ACCOUNT_ROUTE_FIELDS)
                     or TRANSFERRED_SOURCE_SESSION_TAG in (latest.get("session_tags") or ())):
                 continue
         if native:
@@ -1355,9 +756,6 @@ def auto_failover_once(
             status = _transfer_to_cli(session_id, kind, instance, registry_root)
         if status != 0:
             _failed_transfers[retry_key] = moment
-        elif low_route or (forever and target) or (native and target_tag == current):
-            choices = [tag for tag in candidates if tag not in restricted]
-            _advance_handoff_target(row, destination, choices, native=native, root=registry_root, low_route=low_route)
         performed.append({
             "session_id": session_id,
             "from_instance": int(current[2:]) if native else current,

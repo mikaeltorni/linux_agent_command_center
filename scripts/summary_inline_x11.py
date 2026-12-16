@@ -123,14 +123,13 @@ class InlineSummaryController:
         self.f3 = lib.XKeysymToKeycode(display.dpy, lib.XStringToKeysym(b'F3'))
         print(None)
 
-    def poll(self, frames, on_banner_update=None):
-        """Route editor and review input and redraw a changed account banner.
+    def poll(self, frames):
+        """Route summary editing, review actions and workflow detail clicks.
 
-        Parameters: self - controller; frames - current outline frame mapping;
-            on_banner_update - optional redraw callable for the clicked frame.
+        Parameters: self - controller; frames - current outline frame mapping.
         Returns: None.
         """
-        print(f'self={object.__repr__(self)} frames={tuple(frames)} on_banner_update={on_banner_update}')
+        print(f'self={object.__repr__(self)} frames={frames}')
         wanted = {host.spec.x11_id for host in frames.values()}
         for window in wanted - self.grabbed:
             for lock_mask in LOCK_MASKS:
@@ -148,34 +147,18 @@ class InlineSummaryController:
         event = Event()
         while self.lib.XPending(self.display.dpy):
             self.lib.XNextEvent(self.display.dpy, C.byref(event))
-            if event.type == 4 and event.button.button in (1, 3):
-                if event.button.button == 1:
-                    review = next((host for host in frames.values()
-                                   if getattr(host, "review", None) is not None
-                                   and host.review.clickable
-                                   and host.review.win == event.button.window), None)
-                    if review is not None:
-                        request_session_review(review.spec.note_id)
-                        continue
+            if event.type == 4 and event.button.button == 1:
+                review = next((host for host in frames.values()
+                               if getattr(host, "review", None) is not None
+                               and host.review.clickable
+                               and host.review.win == event.button.window), None)
+                if review is not None:
+                    request_session_review(review.spec.note_id)
+                    continue
                 panel = next((host.workflow for host in frames.values()
                               if host.workflow.win == event.button.window), None)
-                if panel is not None and event.button.button == 1:
+                if panel is not None:
                     panel.toggle_workflow_details()
-                else:
-                    clicked = next((host for host in frames.values()
-                                    if getattr(host, "banner", None) is not None
-                                    and host.banner.win == event.button.window
-                                    and host.banner.clickable), None)
-                    handler = None
-                    if clicked is not None:
-                        if event.button.button == 3:
-                            handler = clicked.banner.record_right_click
-                        else:
-                            # Plain and Alt+left-click both cycle only this
-                            # console; Alt+click-all lives on the taskbar.
-                            handler = clicked.banner.record_click
-                    if handler is not None and handler() and on_banner_update is not None:
-                        on_banner_update(clicked)
             if event.type != 2:
                 continue
             symbol, text = decode_key(self.lib, event.key)

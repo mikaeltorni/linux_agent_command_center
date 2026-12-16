@@ -326,11 +326,11 @@ def badge_background(display, window):
     return pixel
 
 
-def test_cli_badge_repaints_after_each_x11_click(workflow_display, tmp_path, monkeypatch):
-    """Paint native and cross-provider destinations immediately after X11 clicks.
+def test_cli_badge_ignores_x11_clicks(workflow_display, tmp_path, monkeypatch):
+    """Ignore old protocol messages and all former account badge gestures.
 
-    Parameters: workflow_display - disposable X11 display; tmp_path - isolated registry;
-        monkeypatch - environment patcher.
+    Parameters: workflow_display - private X11 server; tmp_path - isolated registry;
+        monkeypatch - environment and quota overrides.
     Returns: None.
     """
     print(f"workflow_display={workflow_display} tmp_path={tmp_path} monkeypatch={monkeypatch}")
@@ -338,56 +338,38 @@ def test_cli_badge_repaints_after_each_x11_click(workflow_display, tmp_path, mon
     import tracker_sessions
 
     monkeypatch.setenv("AGENT_COMMAND_CENTER_STATE_DIR", str(tmp_path))
-    monkeypatch.setattr(
-        codex_failover, "available_cli_instances",
-        lambda status=None: {"CX1": ("codex", 1), "CX2": ("codex", 2), "VB1": ("vibe", 1)},
-    )
-    note_id = "note-cx2"
+    monkeypatch.setattr(codex_failover, "available_cli_instances",
+                        lambda status=None: {"CX1": ("codex", 1), "CX2": ("codex", 2)})
     row = tracker_sessions.record_session(
-        kind="codex", project_path=str(tmp_path), project_name="test", summary="CX2",
-        tmux_name="acc-codex-x11-test", root=tmp_path,
-        launch_env={"ACC_CODEX_INSTANCE": "2", "PHRASE_AUTOMATION_IN_PROGRESS_NOTE_ID": note_id},
+        kind="codex", project_path=str(tmp_path), project_name="test", summary="CX1",
+        tmux_name="acc-cx1", root=tmp_path, launch_env={"ACC_CODEX_INSTANCE": "1"},
     )
-    session_id = row["id"]
+    app = helper.OutlineHelperApp()
     display = workflow_display
     parent = display.create_strip((0, 0, 0), 1)
     offset = (0, 0, 800, 600)
     display.place(parent, *offset, (0, 0, 0), 1)
-    frame = helper.OutlineFrameHost(display, helper.FrameSpec(note_id, parent, (0, 0, 0), 1, 4))
-    purple = (192, 132, 252)
-    frame.set_banner(helper.BannerSpec("CX2 · Credits", 0, purple))
-    frame.set_clickable(True)
-    assert frame.banner.place(0, 0, 800, 4, parent, offset) > 0
-    charcoal = display.pixel_for((0x14, 0x14, 0x18))
-    teal = display.pixel_for((0x0D, 0x39, 0x35))
-    assert badge_background(display, frame.banner.win) == charcoal
-    controller = InlineSummaryController(display, helper._X11, None, None)
-    amber = display.pixel_for((0x55, 0x2C, 0x15))
-    for previous, expected, target, background in (
-        ("CX2", "CX2→1", 1, teal),
-        ("CX2→1", "CX2→VB1", "VB1", amber),
-        ("CX2→VB1", "CX2", 0, charcoal),
-        ("CX2", "CX2→1", 1, teal),
-    ):
-        subprocess.run(
-            ["xdotool", "mousemove", "--window", str(frame.banner.win), "6", "6", "click", "1"],
-            check=True, timeout=5,
-        )
-        with patch.object(frame.banner, "_paint", wraps=frame.banner._paint) as paint:
-            controller.poll(
-                {note_id: frame},
-                lambda host: host.banner.place(0, 0, 800, 4, parent, offset),
+    try:
+        app._handle_line("CLICKABLE acc-cx1 1")
+        app._handle_line(f"UPSERT acc-cx1 {parent} 20 120 90 1 4")
+        frame = app.frames["acc-cx1"]
+        frame.set_banner(helper.BannerSpec("CX1→3", 0, (192, 132, 252)))
+        assert frame.banner.place(0, 0, 800, 4, parent, offset) > 0
+        app._handle_line("CLICKABLE acc-cx1 1")
+        for gesture in (["click", "1"], ["keydown", "Alt_L", "click", "1", "keyup", "Alt_L"], ["click", "3"]):
+            subprocess.run(
+                ["xdotool", "mousemove", "--window", str(frame.banner.win), "6", "6", *gesture],
+                check=True, timeout=5,
             )
-            assert [call.args[0] for call in paint.call_args_list] == [f"{expected} · Credits"]
-        assert badge_background(display, frame.banner.win) == background
-        saved = tracker_sessions.get_session(session_id, root=tmp_path)
-        assert codex_failover.session_failover_target(saved) == target
-        # A publisher tick already in flight must not restore its old suffix.
-        frame.set_banner(helper.BannerSpec(f"{previous} · Credits", 0, purple))
-        assert frame.banner.spec.prefix == f"{expected} · Credits"
-    # An account change invalidates the click state from the old account.
-    frame.set_banner(helper.BannerSpec("CX1", 0, purple))
-    assert frame.banner.spec.prefix == "CX1"
+            app.summary_editor.poll(app.frames)
+            assert tracker_sessions.get_session(row["id"], root=tmp_path) == row, gesture
+            assert frame.banner.spec.prefix == "CX1→3", gesture
+        assert not frame.banner.clickable
+        for label in ("CX1→2", "CX1", "CX3→2"):
+            frame.set_banner(helper.BannerSpec(label, 0, (192, 132, 252)))
+            assert frame.banner.spec.prefix == label
+    finally:
+        app._shutdown()
     print(None)
 
 
@@ -536,9 +518,9 @@ def test_console_cx_badges_render_account_priority_and_default_route(workflow_di
     monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
     priority = tmp_path / "codex-priority"
     quota = {"clis": {"codex": {"enabled": True, "instances": [
-        {"id": 1, "available": True, "authenticated": True},
-        {"id": 2, "available": True, "authenticated": True},
-    ]}}}
+        {"id": 1, "available": True, "authenticated": True, "failover_target": 2},
+        {"id": 2, "available": True, "authenticated": True, "failover_target": 1},
+    ]}, "vibe": {"enabled": True, "available": True}}}
     entries = [
         AgentStatusEntry(key=name, phase="DONE", last_activity_at=datetime(2026, 12, 8, tzinfo=timezone.utc), kind=kind,
                          tmux_name=name, codex_instance=instance)
@@ -548,6 +530,9 @@ def test_console_cx_badges_render_account_priority_and_default_route(workflow_di
         )
     ]
     registry = [
+        {"kind": "codex", "tmux_name": name, "launch_env": {"ACC_CODEX_INSTANCE": account}}
+        for name, account in (("acc-cx-one", "1"), ("acc-cx-two", "2"))
+    ] + [
         {"kind": "codex", "tmux_name": "acc-cx-custom",
          "launch_env": {"ACC_CODEX_INSTANCE": "2"}, "cli_failover_target": "VB1"},
     ]
@@ -559,11 +544,12 @@ def test_console_cx_badges_render_account_priority_and_default_route(workflow_di
             terminal = display.create_strip((0, 0, 0), 1)
             display.place(terminal, 390 * i, 0, 380, 300, (0, 0, 0), 1)
             app._handle_line(f"UPSERT {entry.tmux_name} {terminal} 20 120 90 1 4")
-        for selected, expected in (
-            ("1", ("CX1→2", "CX2→1", "CX2→VB1", "VB1")),
-            ("2", ("CX1→2", "CX2→1", "CX2→VB1", "VB1")),
-            ("0", ("CX1", "CX2", "CX2→VB1", "VB1")),
+        for selected, target, expected in (
+            ("1", 1, ("CX1→2", "CX2→1", "CX2→1", "VB1")),
+            ("2", "VB1", ("CX1→2", "CX2→VB1", "CX2→VB1", "VB1")),
+            ("0", None, ("CX1→2", "CX2", "CX2", "VB1")),
         ):
+            quota["clis"]["codex"]["instances"][1]["failover_target"] = target
             priority.write_text(selected, encoding="utf-8")
             apply_outlines_from_entries(entries, outline_sync=syncer, registry_rows=registry, quota=quota)
             published = syncer.sync.call_args.kwargs["rate_limit_timers"]

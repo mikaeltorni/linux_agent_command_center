@@ -1497,10 +1497,15 @@ def run_instance_command(
                     if not reloaded:
                         # Restore only the fields this operation changed; keep
                         # concurrent tracker updates to all other row fields.
+                        from codex_failover import ACCOUNT_ROUTE_FIELDS
+
                         with locked_registry() as registry:
                             current = registry.get("sessions", {}).get(session_id)
                             if current is not None and original is not None:
-                                for key in ("launch_env", "runtime_session_id"):
+                                restore = ["launch_env", "runtime_session_id"]
+                                if not any(key in current for key in ACCOUNT_ROUTE_FIELDS):
+                                    restore.extend(ACCOUNT_ROUTE_FIELDS)
+                                for key in restore:
                                     if key in original:
                                         current[key] = original[key]
                                     else:
