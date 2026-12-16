@@ -413,6 +413,9 @@ permissions when the terminal sandbox is unavailable. Explicit permission
 rules still apply. The matching native CLI settings in
 `~/.gemini/antigravity-cli/settings.json` are `agentMode: accept-edits`,
 `toolPermission: always-proceed`, and `allowNonWorkspaceAccess: true`.
+Every ACC launch also passes `showFeedbackSurvey: false` for the session, so
+Antigravity's "How's the CLI experience so far?" feedback prompt never appears
+in ACC-tracked sessions.
 
 Antigravity announcements use Kokoro `af_alloy` by default. Change its
 `antigravity` entry in `~/.config/agent-tts/voices.json` to choose another voice.
