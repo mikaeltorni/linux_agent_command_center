@@ -2548,6 +2548,50 @@ def test_live_entries_resolve_tool_worktree_separately_from_launch_checkout(
     assert entries[0].as_dict(now=_now())["worktree_path"] == "/repo/.worktrees/task"
 
 
+def test_live_entries_resolve_antigravity_tool_worktree(monkeypatch):
+    """Antigravity status rows resolve linked worktrees via latest_worktree_for_kind.
+
+    Parameters: monkeypatch - pytest monkeypatch fixture.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch}")
+    calls = []
+
+    def resolve(kind, session_id, project_path, codex_home):
+        """Record resolver arguments and return a fake linked worktree path.
+
+        Parameters: kind - agent kind; session_id - runtime session id;
+            project_path - launch checkout; codex_home - provider home override.
+        Returns: fake linked worktree path.
+        """
+        print(f"kind={kind} session_id={session_id} project_path={project_path} codex_home={codex_home}")
+        calls.append((kind, session_id, project_path, codex_home))
+        result = "/repo/.worktrees/ag-task"
+        print(result)
+        return result
+
+    monkeypatch.setattr(publisher, "latest_worktree_for_kind", resolve)
+    registry = [{
+        "id": "session-ag-1",
+        "kind": "antigravity",
+        "tmux_name": "acc-antigravity-one",
+        "project_path": "/repo",
+        "runtime_session_id": "4370679c-7dfc-4aee-a9bf-991b90862e28",
+        "launch_env": {},
+    }]
+
+    entries = build_agent_status_entries(
+        {"agents": {}}, registry, now=_now(), capture_pane=lambda _name: "",
+        tmux_has_session=lambda _name: True, tmux_session_starts=lambda: {},
+    )
+
+    assert calls == [("antigravity", "4370679c-7dfc-4aee-a9bf-991b90862e28", "/repo", "")]
+    assert entries[0].project_path == "/repo"
+    assert entries[0].worktree_path == "/repo/.worktrees/ag-task"
+    assert entries[0].as_dict(now=_now())["worktree_path"] == "/repo/.worktrees/ag-task"
+    print(None)
+
+
 def test_session_worktree_resolution_failure_falls_back_and_logs(monkeypatch):
     """A transcript probe failure leaves status publishing on the launch path."""
     warnings = []
