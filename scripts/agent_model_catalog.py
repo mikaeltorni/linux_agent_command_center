@@ -321,7 +321,7 @@ ANTIGRAVITY_MODELS = (
     ModelSpec("neon", "gemini-4-neon-medium", "Gemini 4 Neon", efforts=EFFORT_LADDER[:4]),
     ModelSpec("carb", "gemini-4-carbon-medium", "Gemini 4 Carbon", efforts=EFFORT_LADDER[:3]),
     ModelSpec("hydo", "gemini-4-hydrogen-medium", "Gemini 4 Hydrogen", efforts=EFFORT_LADDER[:4]),
-    ModelSpec("opus", "claude-opus-5-5-medium", "Claude Opus 5.5", efforts=EFFORT_LADDER[:3]),
+    ModelSpec("opus", "claude-opus-5-5-medium", "Claude Opus 5.5", aliases=("opus55", "55", "opus-5-5", "claude-opus-5-5"), efforts=EFFORT_LADDER[:3]),
     ModelSpec("sonnet", "claude-sonnet-5-5-medium", "Claude Sonnet 5.5", efforts=EFFORT_LADDER[:3]),
     ModelSpec("orchn", "gemini-pro-orchestrator-neon", "Orchestrator (Neon)", efforts=()),
     ModelSpec("orchestrator", "gemini-pro-orchestrator", "Orchestrator (Carbon)", efforts=()),
