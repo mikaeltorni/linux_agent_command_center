@@ -225,7 +225,6 @@ FAILOVER_OUTLINE_THICKNESS = 2
 CX_PRIORITY_UNDERLINE_RGB = (0x38, 0xD6, 0xC6)
 UNPUSHED_COUNT_RGB = (94, 234, 174)
 BEHIND_COUNT_RGB = (255, 184, 92)
-REVIEW_BACKGROUND_RGB = (141, 27, 38)
 BANNER_OPACITY = 0.92
 BANNER_PAD_X = 10
 BANNER_PAD_Y = 3
@@ -890,12 +889,6 @@ class BannerSpec:
         result = bool(account is not None and account[2])
         print(result)
         return result
-
-
-class ReviewBadgeSpec(BannerSpec):
-    """Render the red titlebar control for opening outgoing commit review."""
-
-    background_rgb = REVIEW_BACKGROUND_RGB
 
 
 def parse_cli_banner(prefix: str) -> tuple[str, int | str, bool, str] | None:
@@ -2100,13 +2093,17 @@ class TerminalBannerHost:
         print(None)
 
     def _apply_review_grab(self) -> None:
-        """Reserve left clicks only for a visible REVIEW control.
+        """Reserve left clicks only when the age box has unpushed session commits.
 
         Parameters: self - banner host.
         Returns: None.
         """
         print(f"self={object.__repr__(self)}")
-        wanted = self.win if self.clickable and isinstance(self.spec, ReviewBadgeSpec) else 0
+        wanted = (
+            self.win
+            if self.clickable and isinstance(self.spec, AgeSpec) and bool(self.spec.unpushed)
+            else 0
+        )
         if self._click_window != wanted:
             if self._click_window:
                 _X11.XUngrabButton(self.display.dpy, 1, ANY_MODIFIER, self._click_window)
@@ -2177,8 +2174,8 @@ class TerminalBannerHost:
             print(None)
             return
         self.spec = spec
-        self.clickable = isinstance(spec, ReviewBadgeSpec)
-        if self._click_window:
+        self.clickable = isinstance(spec, AgeSpec) and bool(spec.unpushed)
+        if self._click_window or (self.clickable and self.win):
             self._apply_review_grab()
         if not isinstance(spec, WorkflowProgressSpec):
             self._last_text = ""
@@ -2263,7 +2260,7 @@ class TerminalBannerHost:
             return 0
         if self._workflow_click_window != (self.win if clickable else 0):
             self._set_workflow_clickable(clickable)
-        if self.clickable:
+        if self.clickable or self._click_window:
             self._apply_review_grab()
         text_width = max(item[0] for item in extents if item is not None)
         line_height = max(item[1] for item in extents if item is not None)
@@ -2752,7 +2749,6 @@ class OutlineFrameHost:
             align="right",
             reserve=titlebar_button_zone_px(),
         )
-        self.review = TerminalBannerHost(display, spec.note_id, align="right")
         self.tags = TerminalBannerHost(
             display,
             spec.note_id,
@@ -2789,15 +2785,13 @@ class OutlineFrameHost:
         self.index.update_spec(index)
 
     def set_age(self, age: AgeSpec | None) -> None:
-        """Set the top-right activity metadata and its outgoing commit action.
+        """Set the top-right activity metadata and its outgoing commit review action.
 
         Parameters: self - terminal frame; age - clock and Git counts or None.
         Returns: None.
         """
         print(f"self={object.__repr__(self)} age={age}")
         self.age.update_spec(age)
-        pending = age is not None and bool(age.unpushed)
-        self.review.update_spec(ReviewBadgeSpec("REVIEW", 0, (255, 255, 255)) if pending else None)
         print(None)
 
     def set_tags(self, tags: TagsSpec | None) -> None:
@@ -3102,10 +3096,7 @@ class OutlineFrameHost:
         self.banner.place(x, y, width, thickness, parent, offset)
         self._place_window_id(parent, offset)
         age_width = self.age.place(x, y, width, thickness, parent, offset)
-        self.review.reserve = self.age.reserve + age_width
-        review_width = self.review.place(x, y, width, thickness, parent, offset)
-        extra = age_width + review_width
-        self.tags.reserve = self.age.reserve + extra + (TAGS_GAP_X if extra else 0)
+        self.tags.reserve = self.age.reserve + age_width + (TAGS_GAP_X if age_width else 0)
         self.tags.place(x, y, width, thickness, parent, offset)
         self._refresh_workflow()
         if self.workflow.spec is not None:
@@ -3208,7 +3199,6 @@ class OutlineFrameHost:
         self.index.hide()
         self.banner.hide()
         self.age.hide()
-        self.review.hide()
         self.tags.hide()
         self.workflow.hide()
         glyph = getattr(self, "window_id", None)
@@ -3232,7 +3222,6 @@ class OutlineFrameHost:
         self.index.destroy()
         self.banner.destroy()
         self.age.destroy()
-        self.review.destroy()
         self.tags.destroy()
         self.workflow.destroy()
         glyph = getattr(self, "window_id", None)

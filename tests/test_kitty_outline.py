@@ -455,7 +455,6 @@ def _host_with_mock_display(
     host.age = TerminalBannerHost(
         display, "n1", align="right", reserve=TITLEBAR_BUTTON_ZONE_PX
     )
-    host.review = TerminalBannerHost(display, "n1", align="right")
     host.tags = TerminalBannerHost(
         display, "n1", align="right", reserve=TITLEBAR_BUTTON_ZONE_PX
     )
@@ -1738,28 +1737,41 @@ def test_completed_question_box_toggles_details_from_x11_click(monkeypatch):
     print(None)
 
 
-def test_review_badge_sits_immediately_left_of_positive_ahead_count():
-    """Render a red, clickable Review control beside the outgoing commit count.
+def test_age_box_is_clickable_for_review_only_when_unpushed_commits_exist(monkeypatch):
+    """Make the top-right age/git-status box clickable for review only with unpushed session commits.
 
-    Parameters: none.
+    Parameters: monkeypatch - pytest monkeypatch fixture for isolating X11 grab calls.
     Returns: None.
     """
-    print("parameters=none")
+    print(f"monkeypatch={monkeypatch}")
+    import kitty_outline_helper as helper
+
+    assert not hasattr(helper, "ReviewBadgeSpec")
+    assert not hasattr(helper, "REVIEW_BACKGROUND_RGB")
+
     host, display = _host_with_mock_display()
-    display.text_extents.return_value = (60, 14, 11)
+    assert not hasattr(host, "review")
+    display.text_extents.return_value = (120, 14, 11)
     _prepare_corner_labels(host)
-    host.review._ensure_window = lambda: True
-    host.review._paint = lambda text, ascent: None
-    host.set_age(AgeSpec(since=1_000_000, unpushed=24))
+    host.age.win = 91
+    x11_mock = MagicMock()
+    monkeypatch.setattr(helper, "_X11", x11_mock)
+
+    host.set_age(AgeSpec(since=1_000_000, unpushed=3, behind=29))
     host.place(100, 200, 800, 600)
 
-    left, top, width, _ = host.review._last_box
-    assert (left + width, top) == host.age._last_box[:2]
-    assert host.review.spec.text() == "REVIEW"
-    assert host.review.spec.background_rgb == (141, 27, 38)
-    assert host.review.clickable
+    assert host.age.clickable
+    assert host.age.spec.text(1_000_000 + 4 * 3600) == "↑3 ↓29 · 4h ago"
+    assert host.age._click_window == 91
+    x11_mock.XGrabButton.assert_called_once()
+    age_width = host.age._last_box[2]
+    assert host.tags.reserve == host.age.reserve + age_width + helper.TAGS_GAP_X
 
-    host.set_age(AgeSpec(since=1_000_000, unpushed=0))
-    assert host.review.spec is None
-    assert not host.review.clickable
+    host.set_age(AgeSpec(since=1_000_000, unpushed=0, behind=29))
+    assert not host.age.clickable
+    assert host.age._click_window == 0
+    x11_mock.XUngrabButton.assert_called_once()
+
+    host.set_age(AgeSpec(since=1_000_000, unpushed=None, behind=29))
+    assert not host.age.clickable
     print(None)
