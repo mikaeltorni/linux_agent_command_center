@@ -137,6 +137,34 @@ def read_launch_status(root, token):
     return result
 
 
+def submitted_prompts(conversation, after, through):
+    """Read explicit Antigravity submissions for a single conversation and time window.
+
+    Parameters: conversation - canonical native UUID; after - exclusive start epoch;
+        through - inclusive sample epoch.
+    Returns: iterator of submitted prompt texts in native history order.
+    """
+    print(f"conversation={conversation} after={after} through={through}", file=sys.stderr)
+    history = Path.home() / ".gemini/antigravity-cli/history.jsonl"
+    try:
+        with history.open("rb") as stream:
+            for line in stream:
+                try:
+                    record = json.loads(line)
+                except ValueError:
+                    continue
+                if not isinstance(record, dict) or record.get("conversationId") != conversation:
+                    continue
+                timestamp = record.get("timestamp")
+                text = record.get("display")
+                if (type(timestamp) is int and after * 1000 < timestamp <= through * 1000
+                        and isinstance(text, str) and text.strip() and "\0" not in text):
+                    yield text
+    except OSError:
+        pass
+    print(None, file=sys.stderr)
+
+
 def publish_status(root, conversation, row, token, tracker, *, hook=False, hooks_enabled=False):
     """Record changed samples and forward turn transitions for this ACC launch.
 
@@ -177,6 +205,14 @@ def publish_status(root, conversation, row, token, tracker, *, hook=False, hooks
         if owns_turn and row["state"] in OPEN and not turn:
             turn = uuid4().hex
             event = ["turn-start"]
+            # PreInvocation also fires for automatic continuations. Only a
+            # submission since the last stop identifies a new user request.
+            if previous:
+                since = previous.get("idle_since", previous["at"])
+                prompts = list(submitted_prompts(conversation, since, row["at"]))
+                if prompts:
+                    # Bound the CLI argument even for large pasted submissions.
+                    event.append("--prompt=" + prompts[-1][:16000])
         elif owns_turn and row["state"] in {"idle", "error"} and turn:
             event = ["turn-complete", "--status", str(int(row["state"] == "error"))]
         row["turn"] = "" if event and event[0] == "turn-complete" else turn
@@ -184,6 +220,10 @@ def publish_status(root, conversation, row, token, tracker, *, hook=False, hooks
             (previous.get("started_at") if same_launch and previous.get("turn") == turn else None)
             or row["at"]
         ) if row["turn"] else None
+        if not row["turn"]:
+            # Status refreshes between submission and PreInvocation must not
+            # advance the boundary past the user's history entry.
+            row["idle_since"] = (row["at"] if turn else previous.get("idle_since", previous.get("at", row["at"])))
         sample_path = launch_status_path(root, token)
         with tempfile.NamedTemporaryFile(mode="w", dir=directory, delete=False) as output:
             staged = Path(output.name)

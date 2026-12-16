@@ -227,3 +227,106 @@ def test_new_native_goal_from_idle_opens_a_plan_but_its_continuation_reuses_it(s
     assert len(list(plan.parent.glob('first.*.previous.md'))) == 1
     assert model.agent_workflow_payload(row)['label'] == '3.2 Write code · 1 out of 3'
     print(None)
+
+
+@pytest.fixture
+def antigravity_session(session, tmp_path, monkeypatch):
+    """Connect the native bridge to the public tracker parser without launching agents.
+
+    Parameters: session - isolated tracker and clock; tmp_path - private home;
+        monkeypatch - hook input and process isolation.
+    Returns: session, event sender and native history file.
+    """
+    print(f'session={session} tmp_path={tmp_path} monkeypatch={monkeypatch}')
+    import io
+    import sys
+    from types import SimpleNamespace
+    import antigravity_status as bridge
+
+    tracker, state, row, plan, other, clock = session
+    row['kind'] = 'antigravity'
+    state['agents']['owned'].update(kind='antigravity', active_turn=False, active_turn_id='')
+    monkeypatch.setenv('HOME', str(tmp_path))
+    monkeypatch.setenv('ACC_ANTIGRAVITY_RUN_ID', 'owned')
+    monkeypatch.delenv('ACC_ANTIGRAVITY_SESSION_ID', raising=False)
+    monkeypatch.setattr(bridge, 'time', SimpleNamespace(time=lambda: clock['epoch']))
+    history = tmp_path / '.gemini/antigravity-cli/history.jsonl'
+    history.parent.mkdir(parents=True)
+    conversation = '12345678-1234-4321-8765-123456789abc'
+
+    def dispatch(command, **options):
+        """Route bridge commands to the isolated tracker.
+
+        Parameters: command - tracker argv; options - subprocess options.
+        Returns: None.
+        """
+        print(f'command={command} options={options}')
+        args = tracker.parse_args(command[1:])
+        assert args.func(args) == 0
+        print(None)
+
+    monkeypatch.setattr(bridge, 'subprocess', SimpleNamespace(
+        run=dispatch, DEVNULL=-3, SubprocessError=RuntimeError))
+
+    def send(event, prompt=None):
+        """Write native history before a hook or status sample.
+
+        Parameters: event - hook name or status sample; prompt - optional submission.
+        Returns: None.
+        """
+        print(f'event={event} prompt={prompt}')
+        clock['epoch'] += 2
+        if prompt:
+            with history.open('a') as stream:
+                stream.write(json.dumps({'conversationId': conversation, 'display': prompt,
+                                         'timestamp': int(clock['epoch'] * 1000) - 70}) + '\n')
+        hook = event in ('PreInvocation', 'Stop')
+        payload = ({'hookEventName': event, 'conversationId': conversation} if hook else
+                   {'agent_state': event, 'conversation_id': conversation})
+        monkeypatch.setattr(sys, 'stdin', io.StringIO(json.dumps(payload)))
+        assert bridge.main(['--hook'] if hook else []) == 0
+        print(None)
+
+    result = session, send, history
+    print(result)
+    return result
+
+
+def test_antigravity_fresh_plan_after_stop(antigravity_session):
+    """Archive each completed plan once and preserve automatic invocations.
+
+    Parameters: antigravity_session - native event stream connected to the tracker.
+    Returns: None.
+    """
+    print(f'antigravity_session={antigravity_session}')
+    session, send, history = antigravity_session
+    tracker, state, row, plan, other, clock = session
+    peer = write_plan(other, 'complete', clock['epoch'])
+    send('PreInvocation', 'Initial task')
+    active = write_plan(plan, 'in_progress', clock['epoch'] + 1)
+    send('Stop')
+    with history.open('a') as stream:
+        stream.write('invalid\nnull\n')
+        stream.write(json.dumps({'conversationId': 'other', 'display': 'unrelated',
+                                 'timestamp': int(clock['epoch'] * 1000) + 1}) + '\n')
+    send('PreInvocation')
+    assert plan.read_text() == active
+    assert not list(plan.parent.glob('first.*.previous.md'))
+    for index in (1, 2):
+        completed = write_plan(plan, 'complete', clock['epoch'] + 1)
+        inode = plan.stat().st_ino
+        send('Stop')
+        if index == 1:
+            send('PreInvocation', '/goal Start the next task')
+        else:
+            send('working', '/goal Start the next task')
+            send('PreInvocation')
+        assert plan.read_bytes() == b''
+        assert plan.stat().st_ino != inode
+        assert model.agent_workflow_payload(row)['label'] == 'Investigate · Awaiting plan'
+        archives = sorted(plan.parent.glob('first.*.previous.md'))
+        assert len(archives) == index
+        assert archives[-1].stat().st_ino == inode
+        assert archives[-1].read_text() == completed
+        assert other.read_text() == peer
+    print(None)
