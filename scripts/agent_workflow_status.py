@@ -258,7 +258,7 @@ def session_workflow_path(session_id: str, project: Path, state_dir: Path | None
         state_dir - optional tracker state override.
     Returns: absolute Markdown path for the registered session.
     """
-    print(f'session_id={session_id} project={project} state_dir={state_dir}')
+    print(f'session_id={session_id} project={project} state_dir={state_dir}', file=sys.stderr)
     default = Path.home() / '.local/state/codex-agent-tracker'
     state = state_dir or Path(os.environ.get('CODEX_AGENT_TRACKER_STATE_DIR') or default)
     directory = (state / 'workflow').resolve()
@@ -267,7 +267,7 @@ def session_workflow_path(session_id: str, project: Path, state_dir: Path | None
     if directory.is_relative_to(project.resolve()):
         raise ValueError('workflow state must be outside the launch project')
     result = directory / f'{session_id}.md'
-    print(result)
+    print(result, file=sys.stderr)
     return result
 
 
@@ -277,7 +277,7 @@ def assigned_workflow_path(row: dict, state_dir: Path | None = None) -> Path | N
     Parameters: row - registry metadata; state_dir - optional tracker state override.
     Returns: the assigned plan, including legacy sessions, or None.
     """
-    print(f'row={object.__repr__(row)} state_dir={state_dir}')
+    print(f'row={object.__repr__(row)} state_dir={state_dir}', file=sys.stderr)
     project = Path(str(row.get('project_path') or ''))
     env = row.get('launch_env') or {}
     session_id = str(row.get('id') or '')
@@ -287,7 +287,7 @@ def assigned_workflow_path(row: dict, state_dir: Path | None = None) -> Path | N
         legacy = project / 'tmp' / 'workflow' / candidate.name
         if candidate == legacy or candidate == session_workflow_path(session_id, project, state_dir):
             result = candidate
-    print(result)
+    print(result, file=sys.stderr)
     return result
 
 
