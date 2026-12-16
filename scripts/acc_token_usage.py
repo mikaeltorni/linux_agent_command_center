@@ -305,9 +305,15 @@ def _claude_increments(path: Path, harness: str) -> tuple[TokenIncrement, ...]:
 
 
 def _opencode_increments(path: Path) -> tuple[TokenIncrement, ...]:
-    """Sum assistant-message usage from OpenCode's read-only SQLite store."""
+    """Sum assistant-message usage from OpenCode’s read-only SQLite store.
+
+    Parameters: path - native OpenCode database.
+    Returns: timestamped usage increments for the available messages.
+    """
+    print(f"path={path}")
     increments: list[TokenIncrement] = []
     if not path.is_file():
+        print(())
         return tuple()
     source = str(path)
     try:
@@ -356,7 +362,9 @@ def _opencode_increments(path: Path) -> tuple[TokenIncrement, ...]:
                 )
     except (OSError, sqlite3.Error) as error:
         logger.warning("Cannot read OpenCode usage %s: %s", path, error)
-    return tuple(increments)
+    result = tuple(increments)
+    print(result)
+    return result
 
 
 def _gemini_increments(path: Path) -> tuple[TokenIncrement, ...]:
