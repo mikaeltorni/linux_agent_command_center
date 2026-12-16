@@ -333,7 +333,7 @@ def test_native_prompt_inspection_omits_global_project_and_skill_text(monkeypatc
     env = dict(os.environ, CODEX_HOME=str(regular))
     baseline = subprocess.run([binary, "debug", "prompt-input", "OK"], cwd=project, env=env,
                               text=True, capture_output=True, timeout=30, check=True)
-    for marker in ("GLOBAL_SENTINEL", "PROJECT_SENTINEL", "SKILL_SENTINEL"):
+    for marker in ("GLOBAL_SENTINEL", "PROJECT_SENTINEL", "test-sentinel"):
         assert marker in baseline.stdout, marker
     monkeypatch.setenv("ACC_RATE_LIMIT_PROBE", "1")
     monkeypatch.setenv("ACC_RATE_LIMIT_CODEX_HOME", str(private))
@@ -342,7 +342,7 @@ def test_native_prompt_inspection_omits_global_project_and_skill_text(monkeypatc
     env["CODEX_HOME"] = str(private)
     isolated = subprocess.run([binary, *options, "debug", "prompt-input", "OK"], cwd=project,
                               env=env, text=True, capture_output=True, timeout=30, check=True)
-    for marker in ("GLOBAL_SENTINEL", "PROJECT_SENTINEL", "SKILL_SENTINEL"):
+    for marker in ("GLOBAL_SENTINEL", "PROJECT_SENTINEL", "test-sentinel", "SKILL_SENTINEL"):
         assert marker not in isolated.stdout, marker
     assert "No tools." in isolated.stdout
     assert len(isolated.stdout) < len(baseline.stdout)

@@ -8176,27 +8176,14 @@ def _codex_probe_window(window, observed_at: float, now: float, authoritative: b
     return result
 
 
-def _codex_probe_sample(status, account: dict, now: float, *, automatic: bool = False) -> dict:
-    """Extract this registered account's independent current window states.
-
-    Parameters: status - shared poller document; account - registered Codex account; now - current epoch seconds; automatic - apply the stricter pane-based expiry rule.
-    Returns: per-window classification, reset and observation time, or an empty dict.
+def _codex_window_readings(entry, account, now, authoritative, automatic):
+    """Classify a single matched observation without mixing timestamps.
+    Parameters: entry - poller reading; account - registration; now - epoch seconds;
+        authoritative - precise metadata; automatic - enforce worker expiry rules.
+    Returns: window labels mapped to state, reset, timestamp and source.
     """
-    print(f"status={status} account={account} now={now} automatic={automatic}", file=sys.stderr)
+    print(f"entry={entry} account={account} now={now} authoritative={authoritative} automatic={automatic}", file=sys.stderr)
     result = {}
-    clis = status.get("clis") if isinstance(status, dict) else None
-    codex = clis.get("codex") if isinstance(clis, dict) else None
-    codex = codex if isinstance(codex, dict) else {}
-    rows = codex.get("instances")
-    if isinstance(rows, list):
-        matches = [row for row in rows if isinstance(row, dict) and str(row.get("id")) == str(account.get("id"))]
-        entry = matches[0] if len(matches) == 1 else None
-    else:
-        entry = codex if str(codex.get("selected", 1)) == str(account.get("id")) else None
-    authoritative = isinstance(entry, dict) and "timer_windows" in entry
-    if authoritative:
-        entry = {"home": entry.get("timer_home"), "observed_at": entry.get("timer_observed_at"),
-                 "windows": entry.get("timer_windows"), "source": "codex_metadata"}
     if (not authoritative or entry.get("home")) and _valid_codex_observation(entry, account, now):
         observed = float(entry["observed_at"])
         windows = entry.get("windows")
@@ -8207,6 +8194,38 @@ def _codex_probe_sample(status, account: dict, now: float, *, automatic: bool = 
                     label = window["label"]
                     result[label] = (("unknown", None, observed, entry.get("source"))
                                      if label in result else (state, reset, observed, entry.get("source")))
+    print(result, file=sys.stderr)
+    return result
+
+
+def _codex_probe_sample(status, account: dict, now: float, *, automatic: bool = False) -> dict:
+    """Extract this registered account's independent current window states.
+
+    Parameters: status - shared poller document; account - registered Codex account; now - current epoch seconds; automatic - apply the stricter pane-based expiry rule.
+    Returns: per-window classification, reset and observation time, or an empty dict.
+    """
+    print(f"status={status} account={account} now={now} automatic={automatic}", file=sys.stderr)
+    clis = status.get("clis") if isinstance(status, dict) else None
+    codex = clis.get("codex") if isinstance(clis, dict) else None
+    codex = codex if isinstance(codex, dict) else {}
+    rows = codex.get("instances")
+    if isinstance(rows, list):
+        matches = [row for row in rows if isinstance(row, dict) and str(row.get("id")) == str(account.get("id"))]
+        entry = matches[0] if len(matches) == 1 else None
+    else:
+        entry = codex if str(codex.get("selected", 1)) == str(account.get("id")) else None
+    if isinstance(entry, dict) and "timer_windows" in entry:
+        timer = {"home": entry.get("timer_home"), "observed_at": entry.get("timer_observed_at"),
+                 "windows": entry.get("timer_windows"), "source": "codex_metadata"}
+        result = _codex_window_readings(timer, account, now, True, automatic)
+        # A newer usage sample can rule out a probe, never authorize one.
+        if result:
+            latest = _codex_window_readings(entry, account, now, False, automatic)
+            for label, reading in latest.items():
+                if label in result and reading[0] == "rolling" and reading[2] > result[label][2]:
+                    result[label] = reading
+    else:
+        result = _codex_window_readings(entry, account, now, False, automatic)
     print(result, file=sys.stderr)
     return result
 
@@ -8305,6 +8324,7 @@ def _start_registered_codex_probes(project_path: str) -> bool:
             results.append("failed")
             continue
         if instance_id in restricted:
+            results.append("skipped")
             continue
         sample = _codex_probe_sample(status, row, now)
         states = {label: sample.get(label, ("unknown",))[0] for label in required}

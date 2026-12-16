@@ -173,6 +173,7 @@ def test_acc_s_pins_instance_two_probe_to_its_codex_home(monkeypatch, tmp_path):
     """
     print(f"monkeypatch={monkeypatch} tmp_path={tmp_path}")
     tracker = load_tracker_module()
+    monkeypatch.setattr(tracker, "append_log", lambda message: None)
     launched_sessions = []
     subprocess_calls = []
     monkeypatch.chdir(tmp_path)
@@ -580,4 +581,38 @@ def test_boot_refresh_avoids_slow_console_scraping(monkeypatch, tmp_path):
     assert tracker.main(["s"]) == 0
     assert polls == [["/home/test/.local/bin/agentic-cli-status", "--once", "--no-tmux-refresh"]]
     assert len(probes) == 3
+    print(None)
+
+
+@pytest.mark.parametrize("argv", [["s"], ["s", "--automatic"]])
+def test_newer_rolling_usage_vetoes_idle_timer(monkeypatch, tmp_path, argv):
+    """Skip stale idle timers and count a restricted peer as a successful skip.
+    Parameters: monkeypatch - pytest isolation; tmp_path - isolated state; argv - refresh command.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch} tmp_path={tmp_path} argv={argv}")
+    tracker, polls, probes = prepare_tracker(monkeypatch, tmp_path)
+    monkeypatch.setattr(tracker, "STATE_DIR", tmp_path)
+    monkeypatch.setattr(tracker, "_automatic_antigravity_probes", lambda: True)
+    monkeypatch.setattr(tracker, "_codex_account_has_live_instance", lambda account: False)
+    monkeypatch.setattr(tracker, "codex_weekly_restrictions", lambda *args, **kwargs: {2: 5})
+    now = tracker.time.time()
+    rows = [{"id": i, "home": f"/account-{i}"} for i in (1, 2, 3)]
+    monkeypatch.setattr(tracker, "list_instances", lambda: rows)
+    rolling = [{"label": "5h", "used_percent": 99, "resets_at": now + 9000},
+               {"label": "week", "used_percent": 89, "resets_at": now + 90000}]
+    accounts = [dict(row, windows=rolling, observed_at=now) for row in rows]
+    receiver = accounts[2]
+    receiver.update(timer_home=receiver["home"], timer_observed_at=now - 60,
+                    timer_windows=[dict(rolling[0], used_percent=0, resets_at=None), rolling[1]])
+    status = {"clis": {"codex": {"instances": accounts}}}
+    monkeypatch.setattr(tracker, "read_rate_limit_status", lambda: status)
+    result = tracker.main(argv)
+    assert probes == []
+    assert result == 0
+    assert len(polls) == (0 if "--automatic" in argv else 1)
+    assert not (tmp_path / "auto-rate-limit-attempts.json").exists()
+    receiver["observed_at"] = now - 120
+    assert tracker.main(argv) == 0
+    assert probes == [(3, str(tmp_path))]
     print(None)
