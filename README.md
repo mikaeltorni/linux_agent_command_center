@@ -917,7 +917,7 @@ model and effort selector syntax, including numbered `caN`, `cxN`, `crN`, and
 | NVIDIA | `na solh "task"`, `nr solm`, `nra solm`, `nac solh` | Existing Codex-style catalog flags or explicit provider id |
 | Local/Qwen | `qa localh "task"`, `qr localm "continue"` | `QWEN_CODEX_LMSTUDIO_MODEL`; explicit model/effort survives queueing |
 | Cline | `cla clineh "task"`, `clr clineh`, `clra clineh` | `CLINE_MODEL` or native configured default |
-| OpenCode | `oca -dsf "task"`, `oca opencodexh "task"`, `ocr opencodemax` | `opencode/deepseek-v4.1-flash-free` (`-deepseek-flash` / `-dsf` / `-flash`, **verified public GitHub repositories only**) or `OPENCODE_MODEL`; launched via `opencode mini --model provider/model#variant`; xhigh maps to max |
+| OpenCode | `oca "task"`, `oca -dsf "task"`, `ocr opencodemax` | Defaults to `opencode/deepseek-v4.1-flash-free` (`-deepseek-flash` / `-dsf` / `-flash`, **verified public GitHub repositories only**) or `OPENCODE_MODEL`; launched via `opencode mini --model provider/model#variant`; xhigh maps to max |
 
 Local, Cline and OpenCode use configured-model aliases; add named models to
 their catalog to expose additional combined selectors automatically. Free
