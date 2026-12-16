@@ -1087,30 +1087,24 @@ Use `--` if a literal prompt must start with an option-looking word.
   Bare `cx` prefers the chosen, verified account when the reset times are within
   five minutes. It uses available quota when only one account is ready.
   An explicit `cxN` or `ACC_CODEX_INSTANCE` still pins a launch.
-  A wrapped CX window with no saved destination follows its account’s
-  CX-to-CX taskbar schedule. For example, if the taskbar shows CX2 pointing
-  to CX1, the window badge shows `CX2→1`. When CX2 runs out of quota and
-  CX1 has quota, ACC resumes the same conversation in the same pane on CX1.
-  A destination you select on the window takes precedence. Cycling the
-  window badge to Off disables inheritance for that window. Switching to
-  another provider still requires a saved schedule.
-  If both accounts are
-  exhausted and the preferred account will refill within five minutes of
-  the other, ACC can wait for its reset before switching. The destination
-  arrow identifies the console's auto-transfer route.
-  Once a console reaches its one-time Codex destination, its badge and next
-  autoswap follow the receiving account's taskbar schedule. For example, after
-  CX1 switches to CX2, a CX2 tile scheduled for CX3 gives the console a
-  `CX2→3` badge, and the next switch waits for CX3 to have quota. If there is
-  no eligible taskbar destination, automatic priority routing applies.
-  The same top-left badge shows the CLI identity on other wrapped consoles,
-  including Mistral Vibe (`va`, `VB1`). When quota is exhausted, the badge
-  changes color and also shows the reset countdown where the poller supplies one.
-  **Left-click the badge** to schedule automatic failover. Each click walks
-  the other enabled, verified CLI logins from the taskbar status poller, then
-  turns the schedule off. Alt+left-click is identical to a plain left-click
-  and changes only the clicked console. In the GNOME quota indicator, hover
-  the account tile and use **left-click** to cycle other accounts on that
+
+- **Automatic switching.** Set the route on the source account’s GNOME
+  taskbar tile. The top-left console badge is read-only. Every console on
+  that account follows the same published arrow and five-hour setting.
+  Older per-window destinations, Off flags and repeat settings cannot
+  override the tile. Clearing the arrow turns off automatic switching.
+
+  For example, when the CX1 tile points to CX3, the badge reads `CX1→3`.
+  Once CX1 runs out of quota and CX3 has capacity, ACC resumes the same
+  conversation in the same tmux pane on CX3. If the CX3 tile points to
+  CX2, the badge then reads `CX3→2`. A manual retarget also picks up
+  the new account’s schedule. The default login stays unchanged.
+
+  The same badge shows other CLI identities, including Mistral Vibe
+  (`va`, `VB1`). When quota runs out, the badge changes color and shows
+  a reset countdown where the poller supplies one for that provider.
+
+  **Left-click a quota tile** to cycle through other accounts on that
   CLI, such as CX1 to CX2 or CX3. A singleton CLI such as Vibe or Antigravity
   keeps its current schedule on plain click. **Alt+left-click** cycles other
   CLI providers for the tile, with weekly quota exhaustion as the trigger.
@@ -1122,10 +1116,6 @@ Use `--` if a literal prompt must start with an option-looking word.
   The destination controls the badge background. Native Codex retargeting is
   dark teal, a transfer into Codex is blue, and a transfer into Vibe is amber.
   Off restores the charcoal background.
-  **Right-click the badge** to toggle recurring failover. The `∞` marker and
-  purple outline show that mode. It advances the destination after each
-  successful handoff and prefers a login that can run immediately.
-  A one-time schedule follows the selected destination.
 
   **Ctrl+Shift+left-click a CX quota tile** to toggle early switching for
   its registered consoles. Use plain left-click first to choose the arrow.
@@ -1136,26 +1126,25 @@ Use `--` if a literal prompt must start with an option-looking word.
   Below 5% remaining in an active five-hour window, ACC interrupts the
   source by reloading the same conversation in its tmux pane on the
   destination. Exactly 5% does not trigger an early switch. A running
-  command may need to be restarted. After the first switch the next
-  low-quota destination is always CX1. For example, CX3 → CX2 → CX1
-  stops there even if CX1 has another arrow. ACC skips an unavailable
-  or already low intermediate account and waits if no destination is
-  usable. This leaves the default login unchanged.
+  command may need to be restarted. If the selected destination is
+  unavailable or already below 5%, ACC waits. Each subsequent switch
+  follows the receiving account’s own taskbar setting.
 
   **Pending Codex turns can move before reset.** For example, if CX1 has
   40 minutes left and its authorized CX2 has 10 minutes left, ACC switches
   the pane on the first status check that confirms a pending auto-continue
   countdown. It rechecks the countdown before switching. An idle window,
   a cancelled wait, or an account-wide quota warning alone cannot trigger
-  this early move. Recurring schedules choose the earliest eligible Codex
-  reset when no destination is ready. The last blocking quota window must
+  this early move. The selected destination’s last blocking quota window must
   clear before both the source account reset and the pane countdown.
   ACC resumes the same conversation with “Continue the interrupted turn
   from where it stopped.” and enables native auto-continue for that launch.
   Codex handles the retry when the destination quota resets.
 
-  Choices are saved per session in `sessions/registry.json` in the tracker
-  state directory and survive tracker restarts.
+  The taskbar saves routes on matching account rows in the tracker’s
+  `sessions/registry.json`. ACC reads the published account schedule
+  after a restart. Older pollers without schedule fields use the registry
+  destination and trigger directly.
   Codex-to-Codex switching still uses the source quota to retarget the
   running conversation in place with `acc ca instance retarget N --session
   SESSION_ID`. Automatic provider changes use the existing
