@@ -2008,6 +2008,13 @@ updates. If its saved state is missing, old completions start acknowledged;
 only a confirmed finish within 30 seconds can create an initial unread mark.
 Saved unread turns continue glowing until selected across Shell reloads.
 
+Like Codex, Antigravity shows the elapsed time above a finished taskbar tile
+(for example, `8m ago`). ACC reads the end of the last turn from that launch's
+native status history, even if the whole turn happened between tracker polls.
+Idle token updates leave the finish time unchanged. While you type a draft,
+the tile shows the last work age. Run `acc model-status --json` to inspect
+the timestamps for each session.
+
 The number beside each provider icon counts running turns. An idle terminal
 stays in the menu, and its provider shows zero when all its terminals are idle.
 In `model-status --json`, `lifecycle_observed_at` records when the tracker
