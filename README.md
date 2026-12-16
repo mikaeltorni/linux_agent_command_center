@@ -1471,6 +1471,14 @@ Use `--` if a literal prompt must start with an option-looking word.
   can bring unfinished actions and evidence into the new plan from the archive.
   Automatic goal continuations and reboot recovery reuse the current plan.
 
+  In Antigravity (`aa` or `ag`), this also works when you start a new
+  conversation in the same window. ACC matches submissions in
+  `~/.gemini/antigravity-cli/history.jsonl` by conversation ID and time.
+  For example, submit `/goal Add a search box` after the previous run ends
+  to get a fresh plan. Send `Include keyboard navigation` while it runs to
+  add a follow-up to that plan. If ACC finds no matching submission, it
+  treats the invocation as an automatic continuation and keeps the plan.
+
   Submitting a follow-up during active work keeps the current file and
   displays `Updating plan` with the existing task counts. ACC records the
   incoming text in the existing file, and the agent updates the relevant rows.
