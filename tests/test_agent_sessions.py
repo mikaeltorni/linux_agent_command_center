@@ -2961,6 +2961,45 @@ def test_spawn_terminal_uses_provider_class_for_kitty(monkeypatch):
     assert "Qwen task" in launched[0][-1]
 
 
+def test_antigravity_launch_spawns_branded_kitty_like_codex(monkeypatch, tmp_path):
+    """Antigravity CLI launches must open a provider-classed Kitty window like Codex.
+
+    Parameters: monkeypatch - pytest monkeypatch fixture; tmp_path - isolated XDG data home.
+    Returns: None after asserting both antigravity and codex pass --class kitty-acc-agent-<kind>.
+    """
+    print(f"monkeypatch={monkeypatch} tmp_path={tmp_path}")
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path))
+    monkeypatch.delenv("TMUX", raising=False)
+    launched: list[list[str]] = []
+    monkeypatch.setattr(
+        tracker_sessions.shutil,
+        "which",
+        lambda name: f"/usr/bin/{name}" if name == "kitty" else None,
+    )
+    monkeypatch.setattr(
+        tracker_sessions.subprocess,
+        "Popen",
+        lambda command, **_kwargs: launched.append(list(command)) or object(),
+    )
+
+    for kind in ("codex", "antigravity"):
+        assert tracker_sessions.should_attach_in_new_terminal(
+            launch_env={"PHRASE_AUTOMATION_NOTES_FILE": "/tmp/notes.json"},
+            kind=kind,
+            window_class="kitty",
+            root=tmp_path,
+        ) is True
+        assert tracker_sessions.spawn_terminal_with_command(
+            f"exec tmux attach -t acc-{kind}-test",
+            title=f"{kind} task",
+            kind=kind,
+        ) == 0
+
+    assert launched[0][:3] == ["kitty", "--class", "kitty-acc-agent-codex"]
+    assert launched[1][:3] == ["kitty", "--class", "kitty-acc-agent-antigravity"]
+    print(None)
+
+
 def test_spawn_terminal_can_close_kitty_when_command_finishes(monkeypatch):
     """Temporary picker windows opt into Kitty's child-exit close behavior."""
     launched: list[list[str]] = []
