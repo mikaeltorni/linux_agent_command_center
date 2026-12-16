@@ -55,12 +55,19 @@ from agent_workflow_status import (AWAITING_WORKFLOW_LABEL, INVESTIGATE_PHASE, W
 from agent_task_estimation import workflow_source
 from session_skills import session_skill_reads
 from codex_account_instances import REGISTRY_NAME
-from session_worktree import linked_worktrees_for_kind, linked_worktree_root
+from session_worktree import latest_worktree_for_kind, linked_worktrees_for_kind, linked_worktree_root
 from tracker_project_context import window_title_description
 
 logger = get_logger(__name__)
 
 PAYLOAD_FILENAME = "model_status_bar.json"
+
+# Agent kinds whose native transcripts expose a linked worktree through
+# structured tool inputs. Shared by the display-worktree fallback and the
+# per-session ``worktrees`` list so both always agree on the supported set.
+WORKTREE_TRANSCRIPT_KINDS = frozenset(
+    {"antigravity", "codex", "qwen", "openrouter", "nvidia", "api", "claude", "grok", "vibe"}
+)
 
 # Phases published by agent_status_publisher. RUNNING means the agent is
 # actively working on a turn; the others are live-but-idle states that still
@@ -625,6 +632,54 @@ def _session_context_presentation(
     return result
 
 
+def _display_worktree(
+    pane_cwd: str,
+    kind: str,
+    runtime_id: str,
+    project_path: str,
+    codex_home: str = "",
+) -> str:
+    """Resolve the checkout a session row should display as its active worktree.
+
+    Priority:
+    1. A live pane cwd that is itself a linked worktree — the strongest signal
+       for agents launched directly inside their worktree.
+    2. The latest linked worktree resolved from the provider transcript. The
+       monitor tick passes no pane probe, and a pane still sitting on the main
+       checkout must not mask transcript evidence, so this wins whenever the
+       probe is empty or not a linked worktree.
+    3. The pane cwd or launch project path fallback.
+
+    Parameters: pane_cwd - live pane cwd probe result (may be empty); kind -
+        normalized agent kind; runtime_id - native session id; project_path -
+        launch checkout; codex_home - Codex/Vibe home override.
+    Returns: the worktree path to display, or the fallback path.
+    """
+    print(f"pane_cwd={pane_cwd} kind={kind} runtime_id={runtime_id} project_path={project_path} codex_home={codex_home}")
+    if linked_worktree_root(pane_cwd):
+        result = pane_cwd
+        print(result)
+        return result
+    if runtime_id and project_path and kind in WORKTREE_TRANSCRIPT_KINDS:
+        try:
+            resolved = latest_worktree_for_kind(kind, runtime_id, project_path, codex_home)
+        except Exception as exc:  # noqa: BLE001 - display stays best effort
+            logger.warning(
+                "display worktree resolution failed kind=%s session=%s: %s",
+                kind,
+                runtime_id,
+                exc,
+            )
+            resolved = ""
+        if resolved and (resolved != project_path or linked_worktree_root(resolved)):
+            result = resolved
+            print(result)
+            return result
+    result = pane_cwd or project_path
+    print(result)
+    return result
+
+
 def _agent_row(
     row: dict[str, Any],
     registry_entry: dict[str, Any],
@@ -651,20 +706,26 @@ def _agent_row(
         raw_instance = str(row.get("codex_instance") or env.get("ACC_CODEX_INSTANCE") or "").strip()
         if raw_instance.isdecimal() and int(raw_instance) > 0:
             codex_instance = int(raw_instance)
-    worktree = ""
+    pane_cwd = ""
     if worktree_for is not None and tmux_name:
-        worktree = (worktree_for(tmux_name) or "").strip()
-    if not worktree:
-        worktree = str(registry_entry.get("project_path") or "").strip()
+        pane_cwd = (worktree_for(tmux_name) or "").strip()
     runtime_id = str(registry_entry.get("runtime_session_id") or "").strip()
+    project_path = str(registry_entry.get("project_path") or "").strip()
+    worktree = _display_worktree(
+        pane_cwd,
+        kind,
+        runtime_id,
+        project_path,
+        str(env.get("CODEX_HOME") or ""),
+    )
     linked_roots = (
         linked_worktrees_for_kind(
             kind,
             runtime_id,
-            str(registry_entry.get("project_path") or ""),
+            project_path,
             str(env.get("CODEX_HOME") or ""),
         )
-        if runtime_id and kind in {"antigravity", "codex", "qwen", "openrouter", "nvidia", "api", "claude", "grok", "vibe"}
+        if runtime_id and kind in WORKTREE_TRANSCRIPT_KINDS
         else []
     )
     active_root = linked_worktree_root(worktree)

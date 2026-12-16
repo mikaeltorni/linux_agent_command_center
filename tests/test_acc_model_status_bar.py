@@ -1174,6 +1174,202 @@ def test_payload_lists_antigravity_session_worktrees_from_transcript(tmp_path, m
     print(None)
 
 
+def test_antigravity_row_displays_transcript_worktree_and_branch(tmp_path, monkeypatch):
+    """An Antigravity row without a pane probe shows the linked worktree branch, not the launch branch.
+
+    Parameters: tmp_path - isolated repo and Antigravity home; monkeypatch - env patcher.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path} monkeypatch={monkeypatch}")
+    from test_session_worktree import _repo_with_worktree, _write_antigravity_transcript
+
+    repo, worktree = _repo_with_worktree(tmp_path)
+    ag_home = tmp_path / "antigravity-cli"
+    session_id = "ag-display-1"
+    _write_antigravity_transcript(ag_home, session_id, worktree, repo)
+    monkeypatch.setenv("ANTIGRAVITY_HOME", str(ag_home))
+    rows = [
+        {
+            "key": "antigravity-1",
+            "kind": "antigravity",
+            "phase": "RUNNING",
+            "tmux_name": "acc-antigravity-1",
+            "active_turn": True,
+        }
+    ]
+    registry = [
+        {
+            "id": "s-ag-1",
+            "tmux_name": "acc-antigravity-1",
+            "kind": "antigravity",
+            "summary": "Fix missing worktree display",
+            "project_name": "installation_scripts",
+            "project_path": str(repo),
+            "runtime_session_id": session_id,
+            "launch_env": {},
+        }
+    ]
+    payload = build_model_status_payload(rows, registry, now=NOW)
+    agent = payload["providers"][0]["agents"][0]
+    assert agent["worktree"] == str(worktree.resolve())
+    assert agent["branch"] == "actual_worktree"
+    assert agent["branch"] != git_branch(str(repo))
+    print(None)
+
+
+def test_codex_row_displays_transcript_worktree_branch_without_probe(tmp_path):
+    """A Codex row without a pane probe shows the rollout-resolved worktree branch.
+
+    Parameters: tmp_path - isolated repo and Codex home.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path}")
+    from test_session_worktree import _repo_with_worktree, _write_codex_workdir_rollout
+
+    repo, worktree = _repo_with_worktree(tmp_path)
+    codex_home = tmp_path / "codex"
+    _write_codex_workdir_rollout(codex_home, "cx-display-1", worktree)
+    rows = [
+        {
+            "key": "1",
+            "kind": "codex",
+            "phase": "RUNNING",
+            "tmux_name": "acc-codex-1",
+            "active_turn": True,
+        }
+    ]
+    registry = [
+        {
+            "id": "s1",
+            "tmux_name": "acc-codex-1",
+            "kind": "codex",
+            "summary": "Edit one repo",
+            "project_name": "installation_scripts",
+            "project_path": str(repo),
+            "runtime_session_id": "cx-display-1",
+            "launch_env": {"CODEX_HOME": str(codex_home)},
+        }
+    ]
+    payload = build_model_status_payload(rows, registry, now=NOW)
+    agent = payload["providers"][0]["agents"][0]
+    assert agent["worktree"] == str(worktree.resolve())
+    assert agent["branch"] == "actual_worktree"
+    print(None)
+
+
+def test_display_worktree_prefers_live_linked_pane_over_transcript(tmp_path):
+    """A pane cwd inside a linked worktree outranks the transcript-resolved worktree.
+
+    Parameters: tmp_path - isolated repo and Codex home.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path}")
+    from test_session_worktree import _add_worktree, _repo_with_worktree, _write_codex_workdir_rollout
+
+    repo, first = _repo_with_worktree(tmp_path)
+    second = _add_worktree(repo, "second_task")
+    codex_home = tmp_path / "codex"
+    _write_codex_workdir_rollout(codex_home, "cx-probe-1", first, second)
+    rows = [
+        {
+            "key": "1",
+            "kind": "codex",
+            "phase": "RUNNING",
+            "tmux_name": "acc-codex-1",
+            "active_turn": True,
+        }
+    ]
+    registry = [
+        {
+            "id": "s1",
+            "tmux_name": "acc-codex-1",
+            "kind": "codex",
+            "summary": "Edit two worktrees",
+            "project_name": "installation_scripts",
+            "project_path": str(repo),
+            "runtime_session_id": "cx-probe-1",
+            "launch_env": {"CODEX_HOME": str(codex_home)},
+        }
+    ]
+    payload = build_model_status_payload(
+        rows, registry, now=NOW, worktree_for=lambda name: str(first)
+    )
+    agent = payload["providers"][0]["agents"][0]
+    assert agent["worktree"] == str(first)
+    assert agent["branch"] == "actual_worktree"
+    print(None)
+
+
+def test_display_worktree_main_pane_does_not_mask_transcript(tmp_path, monkeypatch):
+    """A pane still on the main checkout must not hide the transcript worktree.
+
+    Parameters: tmp_path - isolated repo and Antigravity home; monkeypatch - env patcher.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path} monkeypatch={monkeypatch}")
+    from test_session_worktree import _repo_with_worktree, _write_antigravity_transcript
+
+    repo, worktree = _repo_with_worktree(tmp_path)
+    ag_home = tmp_path / "antigravity-cli"
+    session_id = "ag-main-pane-1"
+    _write_antigravity_transcript(ag_home, session_id, worktree, repo)
+    monkeypatch.setenv("ANTIGRAVITY_HOME", str(ag_home))
+    rows = [
+        {
+            "key": "antigravity-1",
+            "kind": "antigravity",
+            "phase": "RUNNING",
+            "tmux_name": "acc-antigravity-1",
+            "active_turn": True,
+        }
+    ]
+    registry = [
+        {
+            "id": "s-ag-1",
+            "tmux_name": "acc-antigravity-1",
+            "kind": "antigravity",
+            "summary": "Fix missing worktree display",
+            "project_name": "installation_scripts",
+            "project_path": str(repo),
+            "runtime_session_id": session_id,
+            "launch_env": {},
+        }
+    ]
+    payload = build_model_status_payload(
+        rows, registry, now=NOW, worktree_for=lambda name: str(repo)
+    )
+    agent = payload["providers"][0]["agents"][0]
+    assert agent["worktree"] == str(worktree.resolve())
+    assert agent["branch"] == "actual_worktree"
+    print(None)
+
+
+def test_display_worktree_falls_back_to_project_path_without_runtime_id():
+    """A session without a native runtime id keeps the launch checkout as worktree.
+
+    Parameters: none.
+    Returns: None.
+    """
+    print("parameters=none")
+    rows = [{"key": "1", "kind": "codex", "phase": "RUNNING", "tmux_name": "acc-codex-9"}]
+    registry = [
+        {
+            "id": "s9",
+            "tmux_name": "acc-codex-9",
+            "kind": "codex",
+            "summary": "No runtime id",
+            "project_name": "agent_command_center",
+            "project_path": "/tmp/acc-projects/agent_command_center",
+            "launch_env": {},
+        }
+    ]
+    payload = build_model_status_payload(rows, registry, now=NOW)
+    agent = payload["providers"][0]["agents"][0]
+    assert agent["worktree"] == "/tmp/acc-projects/agent_command_center"
+    assert agent["branch"] == ""
+    print(None)
+
+
 @pytest.mark.parametrize("model", ["GPT 6 point 2 Sol", "GPT 6.2 Sol", "gpt-6.2-sol"])
 def test_dock_payload_uses_dotted_model_version(model):
     """Render a model name with its visual version in the dock menu.
