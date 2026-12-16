@@ -430,6 +430,10 @@ Every ACC launch also passes `showFeedbackSurvey: false` for the session, so
 Antigravity's "How's the CLI experience so far?" feedback prompt never appears
 in ACC-tracked sessions.
 
+With speech enabled, tracked `aa` and `ag` sessions announce each completed
+turn once. If the tracker is busy, the finish announcement can arrive after
+the terminal shows the turn as done.
+
 Antigravity announcements use Kokoro `af_alloy` by default. Change its
 `antigravity` entry in `~/.config/agent-tts/voices.json` to choose another voice.
 
