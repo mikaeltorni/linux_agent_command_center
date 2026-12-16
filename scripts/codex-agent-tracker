@@ -3320,6 +3320,35 @@ def cmd_help(args) -> int:
     return 0
 
 
+def cmd_kitty_guide(args) -> int:
+    """Print a compact models/efforts/options tooltip for a Kitty launcher command.
+
+    Parameters: args - parsed namespace with optional pid, text, or command.
+    Returns: 0 always; prints empty output when no ACC launcher command is active.
+    """
+    print(f"args={args}", file=sys.stderr)
+    import acc_help
+
+    parser = _build_parser()
+    command = (getattr(args, "command_name", None) or "").strip()
+    text = getattr(args, "text", None)
+    pid = getattr(args, "pid", None)
+    if command:
+        output = acc_help.render_kitty_command_guide(parser, command)
+    elif text is not None:
+        output = acc_help.render_kitty_guide_from_text(parser, text)
+    elif pid is not None:
+        screen = acc_help.read_kitty_screen_text(int(pid))
+        output = acc_help.render_kitty_guide_from_text(parser, screen)
+    else:
+        output = ""
+    if output:
+        print(output)
+    result = 0
+    print(result, file=sys.stderr)
+    return result
+
+
 def _supergoal_args(args) -> tuple[str, bool]:
     """Resolve supergoal repository options from parsed arguments."""
     value = getattr(args, "supergoal_repo", "") or ""
@@ -12039,6 +12068,29 @@ def _build_parser():
         help="narrow to one command (cca), runtime (grok), 'models', or 'env'",
     )
     parser_help.set_defaults(func=cmd_help)
+
+    parser_kitty_guide = sub.add_parser(
+        "kitty-guide",
+        help="print a compact models, reasoning-efforts, and options tooltip for a Kitty launcher prompt",
+    )
+    parser_kitty_guide.add_argument(
+        "--pid",
+        type=int,
+        default=None,
+        help="Kitty process id whose active window screen is inspected",
+    )
+    parser_kitty_guide.add_argument(
+        "--text",
+        default=None,
+        help="terminal screen text to inspect directly instead of querying Kitty",
+    )
+    parser_kitty_guide.add_argument(
+        "--command",
+        dest="command_name",
+        default="",
+        help="explicit ACC launcher command (for example cx1, ca, va2, cca)",
+    )
+    parser_kitty_guide.set_defaults(func=cmd_kitty_guide)
 
     sg = sub.add_parser("sg", help="search the web for a repository supergoal")
     sg.add_argument("repo", nargs="?")

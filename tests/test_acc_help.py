@@ -641,3 +641,129 @@ def test_antigravity_note_help():
         help_text = " ".join(_reference(topic).split())
         assert "In Progress" in help_text and "aa -nn" in help_text, topic
     print(None)
+
+
+def test_kitty_guide_parses_chained_cx1_from_terminal_text(capsys):
+    """Render Codex models, efforts, and options when typing chained cx1 in Kitty.
+
+    Parameters: capsys - pytest stdout/stderr capture fixture.
+    Returns: None.
+    """
+    print(f"capsys={capsys}")
+    from scripts import agent_model_catalog
+
+    screen = "mk@mk-sys:~$ cd /home/mk/projects/linux_agent_command_center && cx1 "
+    assert tracker.main(["kitty-guide", "--text", screen]) == 0
+    output = capsys.readouterr().out
+    assert "cx1" in output and "Codex" in output
+    for spec in agent_model_catalog.model_specs("codex"):
+        assert f"-{spec.flag}" in output
+        assert spec.label in output
+    assert "l/m/h/xh/max" in output
+    assert "l/m/h/xh/max/ultra" in output
+    assert "-pers" in output
+    assert "-ng" in output and "-ns" in output and "-nn" in output
+    assert "--image" in output and "-i" in output
+    print(None)
+
+
+def test_kitty_guide_reflects_live_catalog_configuration(monkeypatch, capsys):
+    """Pull models and reasoning efforts dynamically from live catalog definitions.
+
+    Parameters: monkeypatch - pytest monkeypatch fixture; capsys - pytest capture fixture.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch} capsys={capsys}")
+    import agent_model_catalog
+
+    custom_spec = agent_model_catalog.ModelSpec(
+        "dyn-test",
+        "dyn-model-1",
+        "Dynamic Test Model",
+        aliases=("dm",),
+        efforts=("low", "high"),
+    )
+    updated = dict(agent_model_catalog.MODEL_CATALOGS)
+    updated["grok"] = (custom_spec,)
+    monkeypatch.setattr(agent_model_catalog, "MODEL_CATALOGS", updated)
+    capsys.readouterr()
+    assert tracker.main(["kitty-guide", "--text", "mk@mk-sys:~$ ga "]) == 0
+    output = capsys.readouterr().out
+    assert "-dyn-test" in output
+    assert "-dm" in output
+    assert "Dynamic Test Model" in output
+    assert "l/h" in output
+    print(None)
+
+
+def test_kitty_guide_handles_numbered_vibe_and_selected_model(capsys):
+    """Resolve numbered Vibe commands and keep model-specific thinking tiers visible.
+
+    Parameters: capsys - pytest stdout/stderr capture fixture.
+    Returns: None.
+    """
+    print(f"capsys={capsys}")
+    assert tracker.main(["kitty-guide", "--text", "mk@mk-sys:~$ va2 -53 "]) == 0
+    output = capsys.readouterr().out
+    assert "va2" in output and "Mistral Vibe" in output
+    assert "-ml4" in output and "l/m/h" in output
+    assert "-53" in output and "l/h/max" in output
+    assert "-53f" in output
+    assert "-ng" in output and "-ns" in output
+    print(None)
+
+
+def test_kitty_guide_silent_for_non_acc_commands(capsys):
+    """Emit nothing when the Kitty prompt does not invoke an ACC launcher command.
+
+    Parameters: capsys - pytest stdout/stderr capture fixture.
+    Returns: None.
+    """
+    print(f"capsys={capsys}")
+    capsys.readouterr()
+    for screen in (
+        "mk@mk-sys:~$ ",
+        "mk@mk-sys:~$ git status",
+        "mk@mk-sys:~$ cd /home/mk/projects && ls -la",
+    ):
+        assert tracker.main(["kitty-guide", "--text", screen]) == 0
+        assert capsys.readouterr().out == ""
+    print(None)
+
+
+def test_kitty_guide_reads_kitty_socket_by_pid(monkeypatch, capsys):
+    """Read Kitty screen text from the per-PID remote-control socket when --pid is given.
+
+    Parameters: monkeypatch - pytest monkeypatch fixture; capsys - pytest capture fixture.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch} capsys={capsys}")
+    import acc_help
+
+    seen = []
+    monkeypatch.setattr(
+        acc_help,
+        "read_kitty_screen_text",
+        lambda pid: seen.append(pid) or "mk@mk-sys:~$ cd /tmp && cca -opus ",
+    )
+    assert tracker.main(["kitty-guide", "--pid", "4242"]) == 0
+    output = capsys.readouterr().out
+    assert seen == [4242]
+    assert "cca" in output and "Claude Code" in output
+    assert "-opus-5" in output and "Claude Opus 5" in output
+    print(None)
+
+
+def test_kitty_guide_documented_in_acc_help():
+    """Document kitty-guide in both the overview and its dedicated acc help topic.
+
+    Parameters: none.
+    Returns: None.
+    """
+    print("parameters=none")
+    assert "kitty-guide" in _reference(None)
+    topic_help = _reference("kitty-guide")
+    assert "--pid" in topic_help
+    assert "--text" in topic_help
+    assert "--command" in topic_help
+    print(None)
