@@ -304,8 +304,26 @@ def _claude_increments(path: Path, harness: str) -> tuple[TokenIncrement, ...]:
     return tuple(messages.values())
 
 
+def _opencode_amount(tokens: dict) -> int:
+    """Prefer a reported total, otherwise add disjoint OpenCode counters.
+
+    Parameters: tokens - assistant usage fields without message content.
+    Returns: processed token count, zero when usage is absent.
+    """
+    print(f"tokens={tokens}")
+    amount = tokens.get("total")
+    if type(amount) is not int:
+        cache = tokens.get("cache")
+        cache = cache if isinstance(cache, dict) else {}
+        counters = (tokens.get("input"), tokens.get("output"), tokens.get("reasoning"),
+                    cache.get("read"), cache.get("write"))
+        amount = sum(value for value in counters if type(value) is int and value > 0)
+    print(amount)
+    return amount
+
+
 def _opencode_increments(path: Path) -> tuple[TokenIncrement, ...]:
-    """Sum assistant-message usage from OpenCode’s read-only SQLite store.
+    """Read dated assistant usage once across both OpenCode schema versions.
 
     Parameters: path - native OpenCode database.
     Returns: timestamped usage increments for the available messages.
@@ -316,52 +334,46 @@ def _opencode_increments(path: Path) -> tuple[TokenIncrement, ...]:
         print(())
         return tuple()
     source = str(path)
+    seen: set[str] = set()
     try:
         with sqlite3.connect(path.as_uri() + "?mode=ro", uri=True, timeout=1) as database:
-            try:
-                directories = dict(database.execute("SELECT id, directory FROM session"))
-                rows = database.execute("SELECT time_created, data, session_id FROM message")
-            except sqlite3.OperationalError:
-                directories = {}
-                rows = (
-                    (timestamp, data, "")
-                    for timestamp, data in database.execute("SELECT time_created, data FROM message")
-                )
-            for timestamp, data, session_id in rows:
-                try:
-                    message = json.loads(data)
-                except (TypeError, ValueError):
-                    continue
-                if message.get("role") != "assistant":
-                    continue
-                tokens = message.get("tokens") or {}
-                cache = tokens.get("cache") or {}
-                amount = tokens.get("total")
-                if not isinstance(amount, int):
-                    amount = sum(
-                        value
-                        for value in (
-                            tokens.get("input"),
-                            tokens.get("output"),
-                            cache.get("read"),
-                            cache.get("write"),
-                        )
-                        if isinstance(value, int) and value > 0
-                    )
-                parsed = parse_timestamp(timestamp)
-                if not isinstance(amount, int) or amount <= 0 or parsed is None:
-                    continue
-                increments.append(
-                    TokenIncrement(
-                        timestamp=parsed,
-                        tokens=amount,
-                        harness="opencode",
-                        project=project_key(directories.get(session_id)),
-                        source=source,
-                    )
-                )
+            tables = {row[0] for row in database.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+            # Migrated rows retain their IDs. Keep legacy reported totals when available.
+            queries = []
+            if "message" in tables:
+                columns = {row[1] for row in database.execute("PRAGMA table_info(message)")}
+                identifier = "m.id" if "id" in columns else "NULL"
+                if "session" in tables and "session_id" in columns:
+                    queries.append(f"SELECT {identifier}, m.time_created, m.data, s.directory, NULL "
+                                   "FROM message m LEFT JOIN session s ON s.id=m.session_id")
+                else:
+                    queries.append(f"SELECT {identifier}, m.time_created, m.data, NULL, NULL FROM message m")
+            if "session_message" in tables:
+                queries.append("SELECT m.id, m.time_created, m.data, s.directory, m.type "
+                               "FROM session_message m LEFT JOIN session_v2 s ON s.id=m.session_id "
+                               "WHERE m.type='assistant'")
+            for query in queries:
+                for message_id, timestamp, data, directory, role in database.execute(query):
+                    if message_id in seen:
+                        continue
+                    try:
+                        message = json.loads(data)
+                    except (TypeError, ValueError):
+                        continue
+                    if not isinstance(message, dict) or (role or message.get("role")) != "assistant":
+                        continue
+                    tokens = message.get("tokens")
+                    if not isinstance(tokens, dict):
+                        continue
+                    amount = _opencode_amount(tokens)
+                    parsed = parse_timestamp(timestamp)
+                    if amount <= 0 or parsed is None:
+                        continue
+                    increments.append(TokenIncrement(parsed, amount, "opencode", project_key(directory), source))
+                    if message_id is not None:
+                        seen.add(message_id)
     except (OSError, sqlite3.Error) as error:
-        logger.warning("Cannot read OpenCode usage %s: %s", path, error)
+        print(f"Cannot read OpenCode usage {path}: {error}")
     result = tuple(increments)
     print(result)
     return result
