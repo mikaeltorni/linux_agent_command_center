@@ -38,6 +38,7 @@ def tracker(monkeypatch):
     ("ccc", "haiku", "claude-haiku-4-5-20251001"),
     ("ga", "grok", "grok-4.7"), ("gr", "grok46", "grok-4.6"),
     ("gra", "grok45", "grok-4.5"), ("gac", "grok", "grok-4.7"),
+    ("aa", "opus55", "claude-opus-5-5-medium"), ("ag", "55", "claude-opus-5-5-medium"),
 ])
 @pytest.mark.parametrize("suffix,effort", [("h", "high"), ("m", "medium")])
 @pytest.mark.parametrize("prefix", ["", "-"])

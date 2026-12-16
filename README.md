@@ -454,7 +454,10 @@ select Gemini 4 Neon High. Use `--help` for launcher help.
 `neon` and `hydo` accept `l`, `m`, `h`, and `xh` suffixes.
 `carb`, `opus`, and `sonnet` accept `l`, `m`, and `h`. Orchestrator
 presets are `orchn` (Neon), `orcha` (Argon), and `-orchestrator` (Carbon).
-Explicit `--model MODEL` and `--effort LEVEL` also work.
+`opus` also answers to the `opus55`, `55`, `opus-5-5`, and
+`claude-opus-5-5` aliases (with or without a leading dash, and with an
+effort suffix, e.g. `aa opus55h`). Explicit `--model MODEL` and
+`--effort LEVEL` also work.
 Press Alt+F1 in Kitty for active harness flags and the reasoning guide, or run
 `acc help active` in a terminal. Ctrl+F1 opens the general command reference.
 Run

@@ -416,6 +416,25 @@ def test_bare_claude_shorthands_select_current_flagships():
     assert tracker.parse_args(["cca", "-haiku", "fix"]).model == "claude-haiku-4-5-20251001"
 
 
+def test_antigravity_opus55_and_55_tags_select_opus_5_5():
+    """The opus55/55 antigravity tags resolve to the Claude Opus 5.5 medium slug.
+
+    Parameters: none.
+    Returns: None.
+    """
+    print("parameters=none", file=sys.stderr)
+    tracker = load_module("codex_agent_tracker_antigravity_opus55", SCRIPTS / "codex-agent-tracker")
+
+    for tag in ("-opus55", "opus55", "-55", "55", "-opus-5-5", "claude-opus-5-5"):
+        parsed = tracker.parse_args(["aa", tag, "fix"])
+        assert parsed.model == "claude-opus-5-5-medium", tag
+        assert parsed.prompt == ["fix"], tag
+    combined = tracker.parse_args(["ag", "-opus55h", "fix"])
+    assert combined.model == "claude-opus-5-5-medium"
+    assert combined.reasoning_effort == "high"
+    print(None, file=sys.stderr)
+
+
 def test_commit_aliases_default_to_cheapest_models_and_allow_overrides():
     """Commit aliases should use the configured defaults unless overridden.
 

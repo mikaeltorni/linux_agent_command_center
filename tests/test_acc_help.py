@@ -547,6 +547,10 @@ def test_active_help_lists_accounts_models_and_effort_guide(monkeypatch, capsys)
     ("carbl", "gemini-4-carbon-low"), ("opusm", "claude-opus-5-5-medium"),
     ("sonnetl", "claude-sonnet-5-5-low"), ("orchn", "gemini-pro-orchestrator-neon"),
     ("orcha", "gemini-pro-orchestrator-argon"),
+    ("opus55", "claude-opus-5-5-medium"), ("-opus55", "claude-opus-5-5-medium"),
+    ("55", "claude-opus-5-5-medium"), ("-55", "claude-opus-5-5-medium"),
+    ("opus-5-5", "claude-opus-5-5-medium"), ("opus55h", "claude-opus-5-5-high"),
+    ("55l", "claude-opus-5-5-low"),
 ])
 def test_antigravity_short_flags_launch_native_model(monkeypatch, flag, model):
     """Route compact model flags through the public Antigravity launcher.
