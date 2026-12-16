@@ -570,6 +570,8 @@ def codex_footer_reasoning_effort(pane_text: str) -> str:
 # from typing unless matched by value.
 _EMPTY_BOX_PLACEHOLDERS = frozenset(
     {
+        # Antigravity displays this mode hint inside its empty composer.
+        "accept-edits mode: file edits auto-approved (shift+tab to cycle)",
         "build anything",
         "how can i help?",
         "how can i help you today?",

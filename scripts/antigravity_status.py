@@ -3,6 +3,7 @@
 
 from datetime import datetime, timezone
 import fcntl
+from functools import lru_cache
 from hashlib import sha256
 import json
 import os
@@ -118,20 +119,58 @@ def launch_status_path(root, token):
     return path
 
 
-def read_launch_status(root, token):
+@lru_cache(maxsize=128)
+def finished_turn(path, token, modified_ns):
+    """Recover the last native turn boundary for an idle launch, including older journals.
+
+    Parameters: path - conversation journal, token - exact launch identity,
+        modified_ns - journal revision for cache invalidation.
+    Returns: ISO start and finish times, or an empty mapping without a confirmed end.
+    """
+    print(f"path={path} token={token} modified_ns={modified_ns}", file=sys.stderr)
+    result = {}
+    previous = {}
+    with path.open("rb") as stream:
+        for line in stream:
+            try:
+                row = json.loads(line)
+            except ValueError:
+                previous = {}
+                continue
+            if not isinstance(row, dict) or row.get("launch") != token:
+                previous = {}
+                continue
+            if row.get("turn"):
+                result = {}
+            elif previous.get("turn") and row.get("state") in {"idle", "error"}:
+                start = previous.get("started_at") or previous["at"]
+                result = {
+                    "started_at": datetime.fromtimestamp(start, timezone.utc).isoformat(),
+                    "completed_at": datetime.fromtimestamp(row["at"], timezone.utc).isoformat(),
+                }
+            previous = row
+    print(result, file=sys.stderr)
+    return result
+
+
+def read_launch_status(root, token, *, include_finish=False):
     """Read the latest native sample for a specific running instance.
 
-    Parameters: root - tracker state directory; token - exact tracker launch token.
+    Parameters: root - tracker state directory, token - exact tracker launch token,
+        include_finish - recover the last completed turn for an idle taskbar tile.
     Returns: a status object, or an empty dict when no valid sample is available.
     """
-    print(f"root={root} token={token}", file=sys.stderr)
+    print(f"root={root} token={token} include_finish={include_finish}", file=sys.stderr)
     result = {}
     if token:
         try:
             row = json.loads(launch_status_path(root, token).read_text())
             if isinstance(row, dict) and isinstance(row.get("state"), str):
                 result = row
-        except (OSError, ValueError):
+                if include_finish and row["state"] in {"idle", "error"}:
+                    journal = root / "antigravity" / f"{UUID(str(row['conversation']))}.jsonl"
+                    result.update(finished_turn(journal, token, journal.stat().st_mtime_ns))
+        except (OSError, ValueError, KeyError, TypeError, OverflowError):
             pass
     print(result, file=sys.stderr)
     return result
