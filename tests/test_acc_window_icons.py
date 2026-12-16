@@ -13,6 +13,7 @@ def test_every_session_provider_has_a_distinct_window_class():
     Parameters: none.
     Returns: None after asserting every kind maps to a distinct branded class.
     """
+    print("parameters=none")
     classes = {
         kind: icons.window_class_for_kind(kind)
         for kind in (
@@ -32,6 +33,7 @@ def test_every_session_provider_has_a_distinct_window_class():
     assert all(value and value.startswith("kitty-acc-agent-") for value in classes.values())
     assert len(set(classes.values())) == len(classes)
     assert icons.window_class_for_kind("unknown") is None
+    print(None)
 
 
 def test_ensure_provider_window_icon_writes_isolated_entry(tmp_path: Path):
@@ -40,6 +42,7 @@ def test_ensure_provider_window_icon_writes_isolated_entry(tmp_path: Path):
     Parameters: tmp_path - pytest fixture providing an isolated data home.
     Returns: None after asserting the codex icon, desktop entry, and isolation.
     """
+    print(f"tmp_path={tmp_path}")
     wm_class = icons.ensure_provider_window_icon("codex", data_home=tmp_path)
 
     assert wm_class == "kitty-acc-agent-codex"
@@ -51,6 +54,7 @@ def test_ensure_provider_window_icon_writes_isolated_entry(tmp_path: Path):
     assert "StartupWMClass=kitty-acc-agent-codex" in desktop
     assert str(icon) in desktop
     assert not (tmp_path / "applications/phrase-automation-agent-ca.desktop").exists()
+    print(None)
 
 
 def test_window_can_attach_in_place_only_for_branded_classes():
@@ -59,6 +63,7 @@ def test_window_can_attach_in_place_only_for_branded_classes():
     Parameters: none.
     Returns: None after asserting the in-place attach rules per window class.
     """
+    print("parameters=none")
     assert icons.window_can_attach_in_place("grok", "kitty") is False
     assert icons.window_can_attach_in_place("grok", "") is False
     assert icons.window_can_attach_in_place("grok", None) is False
@@ -70,6 +75,7 @@ def test_window_can_attach_in_place_only_for_branded_classes():
     assert icons.window_can_attach_in_place("vibe", "kitty") is False
     assert icons.window_can_attach_in_place("vibe", "kitty-acc-agent-vibe") is True
     assert icons.window_can_attach_in_place("vibe", "kitty-acc-agent-codex") is False
+    print(None)
 
 
 def test_install_all_provider_window_icons_is_idempotent(tmp_path: Path):
@@ -78,11 +84,13 @@ def test_install_all_provider_window_icons_is_idempotent(tmp_path: Path):
     Parameters: tmp_path - pytest fixture providing an isolated data home.
     Returns: None after asserting idempotent installation of every provider entry.
     """
+    print(f"tmp_path={tmp_path}")
     expected = len(icons.PROVIDER_ICONS)
 
     assert icons.install_all_provider_window_icons(data_home=tmp_path) == expected
     assert icons.install_all_provider_window_icons(data_home=tmp_path) == expected
     assert len(list((tmp_path / "applications").glob("agent-command-center-*.desktop"))) == expected
+    print(None)
 
 
 def test_vibe_window_icon_uses_the_mistral_mark(tmp_path: Path):
@@ -91,6 +99,7 @@ def test_vibe_window_icon_uses_the_mistral_mark(tmp_path: Path):
     Parameters: tmp_path - pytest fixture providing an isolated data home.
     Returns: None after asserting the vibe class, mistral artwork, and desktop entry.
     """
+    print(f"tmp_path={tmp_path}")
     wm_class = icons.ensure_provider_window_icon("vibe", data_home=tmp_path)
 
     assert wm_class == "kitty-acc-agent-vibe"
@@ -103,3 +112,4 @@ def test_vibe_window_icon_uses_the_mistral_mark(tmp_path: Path):
     assert "StartupWMClass=kitty-acc-agent-vibe" in desktop
     assert "Name=Mistral Vibe (ACC)" in desktop
     assert str(icon) in desktop
+    print(None)
