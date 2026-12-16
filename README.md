@@ -278,7 +278,7 @@ Conversation launch/resume commands remain owned by the ACC dispatcher.
 The shared launch/resume boundary also configures Local/Qwen, API, OpenRouter,
 and NVIDIA Codex with the same maximum replay budget. Grok defaults to its native
 scrollback renderer (`--minimal --no-alt-screen`); Claude uses its classic terminal renderer
-with virtual scrolling disabled; OpenCode defaults to `--mini` with no replay
+with virtual scrolling disabled; OpenCode defaults to its v2 `mini` subcommand with no replay
 limit. These native modes change the screen layout so terminal/tmux scrolling can
 retain the output. Cline already defaults to console output. Explicit renderer
 flags, Claude renderer environment overrides, and headless OpenCode subcommands
@@ -917,10 +917,15 @@ model and effort selector syntax, including numbered `caN`, `cxN`, `crN`, and
 | NVIDIA | `na solh "task"`, `nr solm`, `nra solm`, `nac solh` | Existing Codex-style catalog flags or explicit provider id |
 | Local/Qwen | `qa localh "task"`, `qr localm "continue"` | `QWEN_CODEX_LMSTUDIO_MODEL`; explicit model/effort survives queueing |
 | Cline | `cla clineh "task"`, `clr clineh`, `clra clineh` | `CLINE_MODEL` or native configured default |
-| OpenCode | `oca opencodexh "task"`, `ocr opencodemax` | `OPENCODE_MODEL` or native configured default; xhigh maps to max |
+| OpenCode | `oca -dsf "task"`, `oca opencodexh "task"`, `ocr opencodemax` | `opencode/deepseek-v4.1-flash-free` (`-deepseek-flash` / `-dsf` / `-flash`, **verified public GitHub repositories only**) or `OPENCODE_MODEL`; launched via `opencode mini --model provider/model#variant`; xhigh maps to max |
 
 Local, Cline and OpenCode use configured-model aliases; add named models to
-their catalog to expose additional combined selectors automatically. ACC
+their catalog to expose additional combined selectors automatically. Free
+OpenCode models (`opencode/deepseek-v4.1-flash-free` and other `opencode/*-free`
+models) train on code and are strictly enforced fail-closed to verified `PUBLIC`
+GitHub repositories (via `git` + `gh repo view`); non-Git directories, local-only
+repositories, private/internal repositories, non-GitHub remotes, and offline/failed
+visibility checks are refused at both the launcher and final exec boundaries. ACC
 clamps effort to model support and omits it for nonreasoning models such as
 Grok Composer. GPT-6.2 Sol and GPT-6.2 Astra support ultra. GPT-6.3 Astra
 and legacy GPT-6.1 Sol support fixed effort up to max. OpenCode retains its
