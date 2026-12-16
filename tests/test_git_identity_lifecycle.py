@@ -201,3 +201,30 @@ def test_configure_git_identity_cleans_all_codex_account_configs(tmp_path: Path)
         assert "codex_git_commit = false" in text
         assert "hide_rate_limit_model_nudge = true" in text
     print(None)
+
+
+def test_configure_git_identity_disables_vibe_commit_attribution(tmp_path: Path) -> None:
+    """configure_git_identity sets include_commit_signature = false across Vibe instance configs.
+
+    Parameters: tmp_path - pytest temporary directory path.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path}")
+    home = tmp_path / "home"
+    primary = home / ".vibe" / "config.toml"
+    extra = home / ".vibe-account-2" / "config.toml"
+    primary.parent.mkdir(parents=True)
+    extra.parent.mkdir(parents=True)
+    sample = 'theme = "tokyo-night"\n\n[[models]]\nalias = "mistral-large-4-0"\n'
+    primary.write_text(sample, encoding="utf-8")
+    extra.write_text(sample, encoding="utf-8")
+
+    result = _run("configure_git_identity", home)
+
+    assert result.returncode == 0, result.stderr
+    for cfg in (primary, extra):
+        text = cfg.read_text(encoding="utf-8")
+        assert "include_commit_signature = false" in text
+        assert 'theme = "tokyo-night"' in text
+        assert text.index("include_commit_signature = false") < text.index("[[models]]")
+    print(None)

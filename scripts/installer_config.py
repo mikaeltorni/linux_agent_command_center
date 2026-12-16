@@ -17,8 +17,10 @@ import re
 
 try:
     from acc_logging_utils import get_logger
+    from toml_helpers import upsert_root_key
 except ModuleNotFoundError:  # Imported as part of the ``scripts`` package.
     from scripts.acc_logging_utils import get_logger
+    from scripts.toml_helpers import upsert_root_key
 
 logger = get_logger(__name__)
 
@@ -244,6 +246,33 @@ def _ensure_codex_git_commit_disabled(text: str) -> str:
     return result
 
 
+def configure_vibe_attribution(config_file: Path) -> str:
+    """Disable Mistral Vibe commit attribution in a Vibe ``config.toml``.
+
+    Removes any stray ``include_commit_signature`` lines (including any placed
+    under a table such as ``[[models]]``) and sets top-level
+    ``include_commit_signature = false`` idempotently while preserving all
+    other settings and tables.
+
+    Parameters: config_file - path to the Vibe config.toml file.
+    Returns: the updated TOML text (also written to ``config_file``).
+    """
+    print(f"config_file={config_file}")
+    text = config_file.read_text(encoding="utf-8") if config_file.exists() else ""
+
+    # Remove any existing include_commit_signature line (top-level or table-scoped)
+    # before inserting the canonical top-level setting.
+    text = re.sub(r"(?m)^[ \t]*include_commit_signature[ \t]*=[^\n]*\n?", "", text)
+    text = upsert_root_key(text, "include_commit_signature", "false")
+    text = re.sub(r"\n{3,}", "\n\n", text).strip() + "\n"
+
+    config_file.parent.mkdir(parents=True, exist_ok=True)
+    config_file.write_text(text, encoding="utf-8")
+    logger.info("Disabled Vibe commit attribution in %s", config_file)
+    print(text)
+    return text
+
+
 def build_parser() -> argparse.ArgumentParser:
     """Create the installer config CLI parser.
 
@@ -264,6 +293,9 @@ def build_parser() -> argparse.ArgumentParser:
     codex_attr = subcommands.add_parser("configure-codex-attribution")
     codex_attr.add_argument("config_file", type=Path)
 
+    vibe_attr = subcommands.add_parser("configure-vibe-attribution")
+    vibe_attr.add_argument("config_file", type=Path)
+
     print(parser)
     return parser
 
@@ -282,6 +314,8 @@ def main(argv: list[str] | None = None) -> int:
         configure_claude_attribution(args.settings_file)
     elif args.command == "configure-codex-attribution":
         configure_codex_attribution(args.config_file)
+    elif args.command == "configure-vibe-attribution":
+        configure_vibe_attribution(args.config_file)
     result = 0
     print(result)
     return result

@@ -61,6 +61,20 @@ configure_git_identity() {
       configure-codex-attribution "$codex_account_config"
   done
 
+  # Vibe attribution: disable Mistral Vibe commit signature across ~/.vibe
+  # and any existing ~/.vibe-* instance homes.
+  local vibe_config="$TARGET_HOME/.vibe/config.toml"
+  run_as_target mkdir -p "$TARGET_HOME/.vibe"
+  run_as_target python3 "$scripts_source/installer_config.py" \
+    configure-vibe-attribution "$vibe_config"
+
+  local vibe_instance_config
+  for vibe_instance_config in "$TARGET_HOME"/.vibe-*/config.toml; do
+    [ -f "$vibe_instance_config" ] || continue
+    run_as_target python3 "$scripts_source/installer_config.py" \
+      configure-vibe-attribution "$vibe_instance_config"
+  done
+
   install_commit_msg_sanitizer "$scripts_source"
 }
 

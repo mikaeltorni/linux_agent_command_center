@@ -204,3 +204,76 @@ def test_configure_codex_attribution_creates_features_table_when_absent(tmp_path
     assert "[features]" in text
     assert "codex_git_commit = false" in text
     print(None)
+
+
+def test_configure_vibe_attribution_disables_commit_signature(tmp_path):
+    """Vibe attribution edits set top-level include_commit_signature = false idempotently.
+
+    Parameters: tmp_path - pytest temporary directory path.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path}")
+    mod = load_module()
+    config_file = tmp_path / ".vibe" / "config.toml"
+    config_file.parent.mkdir()
+    config_file.write_text(
+        'project_doc_max_bytes = 1048576\n'
+        'theme = "tokyo-night"\n'
+        'active_model = "mistral-large-4-0"\n\n'
+        '[[models]]\n'
+        'thinking = "high"\n'
+        'alias = "mistral-large-4-0"\n',
+        encoding="utf-8",
+    )
+
+    first = mod.configure_vibe_attribution(config_file)
+    second = mod.configure_vibe_attribution(config_file)
+
+    assert first == second
+    parsed = tomllib.loads(config_file.read_text(encoding="utf-8"))
+    assert parsed["include_commit_signature"] is False
+    assert parsed["theme"] == "tokyo-night"
+    assert parsed["models"] == [{"thinking": "high", "alias": "mistral-large-4-0"}]
+    print(None)
+
+
+def test_configure_vibe_attribution_replaces_existing_and_moves_table_scoped_key(tmp_path):
+    """Vibe attribution edits replace true with false and lift stray table-scoped keys to root.
+
+    Parameters: tmp_path - pytest temporary directory path.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path}")
+    mod = load_module()
+    config_file = tmp_path / ".vibe" / "config.toml"
+    config_file.parent.mkdir()
+    config_file.write_text(
+        'theme = "tokyo-night"\n\n[[models]]\nalias = "mistral-large-4-0"\ninclude_commit_signature = true\n',
+        encoding="utf-8",
+    )
+
+    mod.configure_vibe_attribution(config_file)
+
+    text = config_file.read_text(encoding="utf-8")
+    parsed = tomllib.loads(text)
+    assert parsed["include_commit_signature"] is False
+    assert "include_commit_signature" not in parsed["models"][0]
+    assert text.count("include_commit_signature") == 1
+    print(None)
+
+
+def test_configure_vibe_attribution_creates_missing_config(tmp_path):
+    """Vibe attribution edits create config.toml when absent.
+
+    Parameters: tmp_path - pytest temporary directory path.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path}")
+    mod = load_module()
+    config_file = tmp_path / ".vibe" / "config.toml"
+
+    mod.configure_vibe_attribution(config_file)
+
+    parsed = tomllib.loads(config_file.read_text(encoding="utf-8"))
+    assert parsed == {"include_commit_signature": False}
+    print(None)
