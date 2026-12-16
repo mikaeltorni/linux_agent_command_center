@@ -31,7 +31,8 @@ VIBE_SOURCE_PREFIX = "vibe-admin://"
 VIBE_USAGE_TYPE = "vibe"
 TOKEN_BILLING_GROUPS = frozenset({"input", "output", "cached"})
 HISTORY_DAYS = 120
-REFRESH_INTERVAL_SECONDS = 900.0
+REFRESH_INTERVAL_SECONDS = 300.0
+FAILURE_RETRY_SECONDS = 900.0
 SCRAPE_TIMEOUT_SECONDS = 45.0
 CHROME_CANDIDATES = ("google-chrome", "google-chrome-stable", "chromium", "chromium-browser")
 CHROME_PROFILE = Path(".local/share/agent-command-center/vibe-chrome")
@@ -481,7 +482,7 @@ def refresh_state(
     fetcher: Callable[..., dict[str, Any]] | None = None,
     days_back: int = HISTORY_DAYS,
 ) -> dict[str, Any]:
-    """Refresh the cached daily Vibe tokens, rechecking partial days every 15 minutes.
+    """Refresh the cached daily Vibe tokens, retrying failed scans after 15 minutes.
     Parameters: state_dir - ACC tracker state directory; now - epoch seconds reference; force - bypass the refresh interval; fetcher - scrape callable override (defaults to fetch_daily_tokens); days_back - local days of history per scrape.
     Returns: the updated state dict.
     """
@@ -490,7 +491,8 @@ def refresh_state(
     today = _local_today(reference)
     state = load_state(state_dir)
     last_attempt = state.get("last_attempt_at")
-    if not force and last_attempt is not None and 0 <= reference - last_attempt < REFRESH_INTERVAL_SECONDS:
+    interval = FAILURE_RETRY_SECONDS if state["error"] else REFRESH_INTERVAL_SECONDS
+    if not force and last_attempt is not None and 0 <= reference - last_attempt < interval:
         print(state)
         return state
     scrape = fetcher or fetch_daily_tokens
@@ -529,7 +531,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     import argparse
 
     parser = argparse.ArgumentParser(description="Scrape Vibe tokens from the Mistral admin usage page")
-    parser.add_argument("--refresh", action="store_true", help="run the scrape now (every 15 minutes unless --force)")
+    parser.add_argument("--refresh", action="store_true", help="run the scrape now (every 5 minutes, 15 after failure, unless --force)")
     parser.add_argument("--force", action="store_true", help="bypass the refresh interval")
     parser.add_argument("--state-dir", default=os.environ.get("CODEX_AGENT_TRACKER_STATE_DIR") or str(Path.home() / ".local/state/codex-agent-tracker"))
     parser.add_argument("--days-back", type=int, default=HISTORY_DAYS)

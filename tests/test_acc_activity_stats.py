@@ -278,3 +278,32 @@ def test_afk_and_discord_local_commits(tmp_path, monkeypatch):
     query = [sys.executable, collector.__file__, "--commit-activity", output, "--now", str(now)]
     assert json.loads(subprocess.check_output(query)) == {"commits": 2}
     print(None)
+
+
+def test_vibe_refresh_reaches_hover_before_next_token_scan(tmp_path, monkeypatch):
+    """Replace stale Vibe counts once while preserving other harnesses.
+    Parameters: tmp_path - isolated tracker state; monkeypatch - collection switch.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path} monkeypatch={monkeypatch}")
+
+    monkeypatch.delenv("PHRASE_AUTOMATION_NOTES_FILE", raising=False)
+    day = "2026-12-16"
+    tokens = tmp_path / "daily_token_usage.json"
+    cache = tmp_path / "vibe_admin_usage.json"
+    cache.write_text(json.dumps({"daily": {day: 6035524}}))
+    for enabled, previous, expected in [("1", 0, 6035524), ("1", 500, 6035524),
+                                        ("1", 6035524, 6035524), ("0", 0, 0)]:
+        monkeypatch.setenv("ACC_VIBE_ADMIN_USAGE", enabled)
+        counts = {"codex": {day: 800}}
+        if previous:
+            counts["vibe"] = {day: previous}
+        tokens.write_text(json.dumps({"daily": {day: 800 + previous}, "daily_by_harness": counts}))
+        activity = publish_activity_snapshot(tmp_path / "registry", tmp_path / "notes", tokens,
+                                             tmp_path / "daily_activity.json", history_home=tmp_path)
+        rows = {kind: days[day] for kind, days in activity["daily"]["tokens_by_harness"].items()}
+        assert rows.get("vibe", 0) == expected, (enabled, previous)
+        assert rows["codex"] == 800
+        assert activity["daily"]["tokens"][day] == 800 + expected
+        assert json.loads(tokens.read_text())["daily"][day] == 800 + previous
+    print(None)
