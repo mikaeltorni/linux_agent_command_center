@@ -375,6 +375,13 @@ def resolve_provider_wait(
             # exact native turn can still be working. A visible wait/error
             # remains authoritative for this particular terminal.
             decision = LifecycleDecision("RATE", "rate-limit-poller")
+            if reset_at is None and limit_timer.deadline > now.timestamp():
+                # A session queued on a blocked account shows no auto-continue
+                # countdown of its own yet, so the account window's reset is
+                # the only deadline the tile and window can count down to.
+                # Credit blocks carry deadline 0 and stay countdown-free.
+                reset_at = datetime.fromtimestamp(limit_timer.deadline, timezone.utc)
+                pane_state["queued_reset_at"] = reset_at.isoformat()
         elif not expired and provider_error and is_rate_limit_error(provider_error):
             # A provider can leave the turn open and the spinner visible while
             # it waits to retry. The terminal's own quota error wins.
