@@ -398,3 +398,23 @@ def test_opencode_default_model_is_deepseek_flash_free(monkeypatch) -> None:
     installer = (ROOT / "lib/codex_agent_tracker.sh").read_text(encoding="utf-8")
     assert 'OPENCODE_MODEL:-opencode/deepseek-v4.1-flash-free' in installer
     print(None)
+
+
+def test_opencode_goal_command_asset_and_installer_wiring() -> None:
+    """Install and clean up the managed OpenCode /goal slash command definition.
+
+    Parameters: none.
+    Returns: None.
+    """
+    print("parameters=none")
+    command_file = ROOT / "scripts/opencode-goal-command.md"
+    assert command_file.is_file()
+    content = command_file.read_text(encoding="utf-8")
+    assert "description:" in content
+    assert "$ARGUMENTS" in content
+    installer = (ROOT / "lib/codex_agent_tracker.sh").read_text(encoding="utf-8")
+    lifecycle = (ROOT / "lib/lifecycle.sh").read_text(encoding="utf-8")
+    assert ".config/opencode/commands/goal.md" in installer
+    assert "opencode-goal-command.md" in installer
+    assert ".config/opencode/commands/goal.md" in lifecycle
+    print(None)
