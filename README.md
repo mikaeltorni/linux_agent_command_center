@@ -3625,11 +3625,18 @@ example, `999M`).
 Daily cells show stars, commits, tokens, and active agent time by local date.
 The top-left heading is the same trailing-24h summary line the Discord rich
 presence overlay publishes: `N running | N commits | N tokens | N total
-runtime | Model (effort) as favourite model`. It aggregates the shared state
+runtime | Model (effort) as favourite model`. A `RUNNING` session counts as soon
+as ACC reports an active turn or run clock, even while the card says
+**Awaiting plan** or **Estimating time**. A valid time estimate also counts
+for a `RUNNING` session without active flags. Queued and finished sessions
+stay out of the count.
+
+The heading aggregates the shared state
 files (`daily_token_usage.json`, `daily_activity.json`,
 `daily_agent_runtime.json`, `agent_status_snapshot.json`,
-`model_status_bar.json`) that the token-counter dependency feeds and the
-Discord overlay also reads; the commit count can include work from the
+`model_status_bar.json`) that the
+Discord overlay also reads. ACC supplies the running count. The token-counter
+dependency supplies usage totals. The commit count can include work from the
 previous date. When no activity data exists at all, the footer falls back to
 the rolling **COMMITS (24H)** heading. The tracker refreshes
 `daily_activity.json` in the background every five minutes.
