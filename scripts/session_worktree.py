@@ -425,21 +425,29 @@ def with_worktree_count_mark(text: str, count: int) -> str:
 
 
 def _provider_home_for_kind(kind: str, codex_home: str = "") -> str:
-    """Return the transcript home used as the scan-cache key for ``kind``."""
+    """Return the transcript home used as the scan-cache key for ``kind``.
+
+    Parameters: kind - ACC agent kind; codex_home - optional Codex or Vibe home override.
+    Returns: resolved transcript home directory path, or codex_home when no provider-specific home applies.
+    """
+    print(f"kind={kind} codex_home={codex_home}", file=sys.stderr)
     normalized = (kind or "").strip().lower()
     if normalized == "claude":
-        return str(
+        result = str(
             Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude").expanduser()
         )
-    if normalized == "grok":
-        return str(Path(os.environ.get("GROK_HOME") or Path.home() / ".grok").expanduser())
-    if normalized == "vibe":
-        return str(
+    elif normalized == "grok":
+        result = str(Path(os.environ.get("GROK_HOME") or Path.home() / ".grok").expanduser())
+    elif normalized == "vibe":
+        result = str(
             Path(
                 os.environ.get("VIBE_HOME") or codex_home or Path.home() / ".vibe"
             ).expanduser()
         )
-    return codex_home or ""
+    else:
+        result = codex_home or ""
+    print(result, file=sys.stderr)
+    return result
 
 
 def _resolved_project_path(project_path: str) -> str:
@@ -461,16 +469,17 @@ def linked_worktrees_for_kind(
     provider-specific validation. This view shares that scan and also includes
     a linked worktree used as the launch directory.
 
-    Args:
-        kind: ACC agent kind (``codex``, ``claude``, ``grok``, ...).
-        session_id: Runtime session id recorded for the ACC launch.
-        project_path: Original repository root recorded for the ACC launch.
-        codex_home: Codex home for codex-style kinds; unused otherwise.
-
-    Returns:
-        Sorted absolute linked-worktree roots, empty when the session never
+    Parameters: kind - ACC agent kind (codex, claude, grok, vibe, ...);
+        session_id - runtime session id recorded for the ACC launch;
+        project_path - original repository root recorded for the ACC launch;
+        codex_home - Codex or Vibe home override, unused for other kinds.
+    Returns: sorted absolute linked-worktree roots, empty when the session never
         left a main checkout.
     """
+    print(
+        f"kind={kind} session_id={session_id} project_path={project_path} codex_home={codex_home}",
+        file=sys.stderr,
+    )
     normalized = (kind or "").strip().lower()
     latest_worktree_for_kind(normalized, session_id, project_path, codex_home)
     project = _resolved_project_path(project_path)
@@ -485,7 +494,9 @@ def linked_worktrees_for_kind(
     launch_root = linked_worktree_root(project)
     if launch_root:
         roots.add(launch_root)
-    return sorted(roots)
+    result = sorted(roots)
+    print(result, file=sys.stderr)
+    return result
 
 
 def repository_name_for_worktree(root: str) -> str:
@@ -1205,7 +1216,16 @@ def _provider_worktree_evidence(
     tail_only: bool,
     loader: Any = None,
 ) -> tuple[Counter[str], dict[str, int]]:
-    """Count provider tool records per linked root and retain recency order."""
+    """Count provider tool records per linked root and retain recency order.
+
+    Parameters: kind - normalized provider kind; files - transcript file paths;
+        tail_only - whether to scan only bounded file tails; loader - optional record loader.
+    Returns: tuple of per-root hit counts and last-seen sequence index per root.
+    """
+    print(
+        f"kind={kind} files={files} tail_only={tail_only} loader={loader}",
+        file=sys.stderr,
+    )
     counts: Counter[str] = Counter()
     last_seen: dict[str, int] = {}
     sequence = 0
@@ -1224,7 +1244,9 @@ def _provider_worktree_evidence(
         for root in _record_linked_roots(values):
             counts[root] += 1
             last_seen[root] = sequence
-    return counts, last_seen
+    result = (counts, last_seen)
+    print(result, file=sys.stderr)
+    return result
 
 
 def _dominant_root(counts: Counter[str], last_seen: dict[str, int]) -> str:
@@ -1254,31 +1276,33 @@ def latest_worktree_for_kind(
     ``workdir`` values, exec command text, and apply-patch / file-path
     arguments. Command stdout is ignored. Claude uses both per-record
     ``cwd`` and structured Bash/Read/Edit tool inputs because its TUI cwd
-    may remain pinned to the launch checkout. Grok
-    uses only structured tool-call inputs, never pasted chat text or command
-    output. When ACC binds a Grok subagent id (plan-writer, etc.), parent
-    implementer transcripts are scanned as well so goal sessions still publish
-    linked worktrees. Every candidate must resolve to a live linked Git
-    worktree, but it may belong to a sibling owner repository after
-    setup-family routing.
+    may remain pinned to the launch checkout. Grok uses only structured
+    tool-call inputs, never pasted chat text or command output. When ACC binds
+    a Grok subagent id (plan-writer, etc.), parent implementer transcripts are
+    scanned as well so goal sessions still publish linked worktrees. Every
+    candidate must resolve to a live linked Git worktree, but it may belong to
+    a sibling owner repository after setup-family routing.
 
     The first lookup scans every transcript line. Later calls in the same
     tracker process read bounded tails and retain the last selected worktree,
     avoiding repeated multi-megabyte scans without losing older evidence.
 
-    Args:
-        kind: ACC agent kind (``codex``, ``claude``, ``grok``, ...).
-        session_id: Runtime session id recorded for the ACC launch.
-        project_path: Original repository root recorded for the ACC launch.
-        codex_home: Codex home for codex-style kinds; unused otherwise.
-
-    Returns:
-        An absolute worktree path, falling back to ``project_path`` when no
+    Parameters: kind - ACC agent kind (codex, claude, grok, vibe, ...);
+        session_id - runtime session id recorded for the ACC launch;
+        project_path - original repository root recorded for the ACC launch;
+        codex_home - Codex or Vibe home override, unused for other kinds.
+    Returns: an absolute worktree path, falling back to project_path when no
         valid worktree is found in the session's records.
     """
+    print(
+        f"kind={kind} session_id={session_id} project_path={project_path} codex_home={codex_home}",
+        file=sys.stderr,
+    )
     normalized = (kind or "").strip().lower()
     if normalized not in {"claude", "grok", "vibe"}:
-        return latest_worktree_for_session(session_id, project_path, codex_home)
+        result = latest_worktree_for_session(session_id, project_path, codex_home)
+        print(result, file=sys.stderr)
+        return result
     fallback = Path(project_path).expanduser()
     try:
         fallback = fallback.resolve()
@@ -1330,15 +1354,20 @@ def latest_worktree_for_kind(
             parents = _grok_parent_session_ids(session_id, provider_home)
             if parents:
                 source = "grok-parent-structured-tool-log"
-        return _remember_worktree(
+        result = _remember_worktree(
             key,
             selected,
             source=source,
         )
+        print(result, file=sys.stderr)
+        return result
     cached = _cached_worktree(key)
     if cached:
+        print(cached, file=sys.stderr)
         return cached
-    return str(fallback)
+    result = str(fallback)
+    print(result, file=sys.stderr)
+    return result
 
 
 @lru_cache(maxsize=1024)
