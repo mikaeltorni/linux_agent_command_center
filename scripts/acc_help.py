@@ -203,7 +203,7 @@ HARNESS_FAMILIES: tuple[HarnessFamily, ...] = (
         kind="opencode",
         model_catalog="opencode",
         title="OpenCode",
-        summary="OpenCode v2 CLI (mini); default model is DeepSeek V4.1 Flash (opencode/deepseek-v4.1-flash-free). Effort flags set the #variant suffix on --model. Free models (-deepseek-flash / -dsf) are restricted to verified public GitHub repositories only.",
+        summary="Normal OpenCode v2 TUI (--standalone --auto); default model is DeepSeek V4.1 Flash (opencode/deepseek-v4.1-flash-free) applied via OPENCODE_CONFIG_CONTENT. Effort flags set the variant, and /goal is installed as a managed slash command. Free models (-deepseek-flash / -dsf) are restricted to verified public GitHub repositories only.",
         commands=(
             HarnessCommand("oca", "launch a fresh OpenCode agent"),
             HarnessCommand("ocr", "resume an OpenCode session for this repo"),

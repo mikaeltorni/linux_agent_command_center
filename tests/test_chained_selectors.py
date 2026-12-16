@@ -1,6 +1,7 @@
 """Public parser regressions for composed model and effort selectors."""
 
 import importlib.util
+import json
 import sys
 import io
 import os
@@ -279,9 +280,13 @@ def test_every_harness_runtime(tracker, launch_spy, command, selector, model, ef
     kind, argv, env = calls[0]
     model_flag = "--model" if kind in {"claude", "cline", "opencode"} else "-m"
     if kind == "opencode":
-        assert argv[1] == "mini"
-        assert argv[argv.index(model_flag) + 1] == f"{model}#{effort}"
+        assert argv[1:3] == ["--standalone", "--auto"]
+        assert "mini" not in argv
+        assert "--model" not in argv
         assert "--variant" not in argv
+        cfg = json.loads(env["OPENCODE_CONFIG_CONTENT"])
+        assert cfg["model"] == model
+        assert cfg["agent"]["build"] == {"model": model, "variant": effort}
     else:
         assert argv[argv.index(model_flag) + 1] == model
         if kind in {"claude", "cline", "grok"}:
@@ -333,14 +338,14 @@ def test_numbered_selectors(tracker, family, instance):
     ("ccra", "opush", "opus[1m]", "--effort"),
     ("clra", "clineh", "provider/cline-fixture", "--thinking"),
     ("gr", "grokm", "grok-4.7", "--reasoning-effort"),
-    ("ocr", "opencodexh", "provider/opencode-fixture#max", "--model"),
+    ("ocr", "opencodexh", "provider/opencode-fixture", "max"),
 ])
 def test_native_pickers_forward_selectors(tracker, launch_spy, monkeypatch, command, selector, expected_model, expected_flag):
     """Forward selectors on interactive native and cross-project resume pickers.
 
     Parameters: tracker - dispatcher; launch_spy - captured effects; monkeypatch - scoped patches;
         command - picker frontend; selector - combined spelling; expected_model - runtime id;
-        expected_flag - effort/variant native option.
+        expected_flag - effort/variant native option or expected OpenCode variant.
     Returns: None.
     """
     print(f"tracker={tracker} launch_spy={launch_spy} monkeypatch={monkeypatch} command={command} selector={selector} expected_model={expected_model} expected_flag={expected_flag}", file=sys.stderr)
@@ -351,12 +356,15 @@ def test_native_pickers_forward_selectors(tracker, launch_spy, monkeypatch, comm
     assert args.func(args) == 127
     assert len(launch_spy[0]) == 1
     argv = launch_spy[0][0][1]
-    assert expected_model in argv
-    assert expected_flag in argv
+    env = launch_spy[0][0][2]
     if command == "ocr":
-        assert argv[1] == "mini"
-        assert argv[argv.index(expected_flag) + 1] == expected_model
+        assert argv[1:3] == ["--standalone", "--auto"]
+        cfg = json.loads(env["OPENCODE_CONFIG_CONTENT"])
+        assert cfg["model"] == expected_model
+        assert cfg["agent"]["build"] == {"model": expected_model, "variant": expected_flag}
     else:
+        assert expected_model in argv
+        assert expected_flag in argv
         assert argv[argv.index(expected_flag) + 1] == ("medium" if command == "gr" else "high")
     print(None, file=sys.stderr)
 
@@ -401,8 +409,12 @@ def test_future_model_needs_only_catalog_entry(tracker, launch_spy, monkeypatch,
     assert args.model == "provider/future-v2"
     assert args.prompt == ["future", "probe"]
     assert args.func(args) == 127
-    expected_model_arg = "provider/future-v2#high" if catalog_kind == "opencode" else "provider/future-v2"
-    assert expected_model_arg in launch_spy[0][-1][1]
+    if catalog_kind == "opencode":
+        cfg = json.loads(launch_spy[0][-1][2]["OPENCODE_CONFIG_CONTENT"])
+        assert cfg["model"] == "provider/future-v2"
+        assert cfg["agent"]["build"] == {"model": "provider/future-v2", "variant": "high"}
+    else:
+        assert "provider/future-v2" in launch_spy[0][-1][1]
     reference = render_reference(tracker._build_parser(), tracker.AGENT_TYPES, topic=command)
     assert "future-model" in reference and "Future Model" in reference
     assert catalog.supported_efforts(catalog_kind, "future") == ("high",)

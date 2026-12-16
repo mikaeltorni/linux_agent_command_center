@@ -34,8 +34,8 @@ def test_opencode_agent_type_and_commands_exist() -> None:
         assert command in installer
 
 
-def test_build_opencode_launch_command_uses_mini_with_model_and_variant(monkeypatch) -> None:
-    """Build an OpenCode v2 mini command with provider/model#variant and prompt.
+def test_build_opencode_launch_command_uses_normal_standalone_tui(monkeypatch) -> None:
+    """Build a normal OpenCode v2 TUI command using --standalone --auto and --prompt.
 
     Parameters: monkeypatch - fixture isolating environment variables.
     Returns: None.
@@ -45,34 +45,29 @@ def test_build_opencode_launch_command_uses_mini_with_model_and_variant(monkeypa
     monkeypatch.setenv("OPENCODE_MODEL", "opencode-go/glm-5.2")
     monkeypatch.setenv("OPENCODE_VARIANT", "high")
     command = module.build_opencode_launch_command(prompt="/goal hi", variant_override=None)
-    assert command[1] == "mini"
-    assert command[command.index("--model") + 1] == "opencode-go/glm-5.2#high"
+    assert command[1:3] == ["--standalone", "--auto"]
     assert "--prompt" in command
     assert command[-1] == "/goal hi"
-    assert "--auto" not in command
+    assert "mini" not in command
+    assert "--model" not in command
     assert "--variant" not in command
     assert "run" not in command
     print(None)
 
 
-def test_build_opencode_launch_command_uses_mini_for_non_default_variant(monkeypatch) -> None:
-    """Encode an explicit OpenCode v2 variant override in the --model #variant suffix.
+def test_build_opencode_config_content_encodes_model_and_variant() -> None:
+    """Encode OpenCode model and variant override into OPENCODE_CONFIG_CONTENT JSON.
 
-    Parameters: monkeypatch - fixture isolating environment variables.
+    Parameters: none.
     Returns: None.
     """
-    print(f"monkeypatch={monkeypatch}")
+    print("parameters=none")
+    import json
     module = load_tracker()
-    monkeypatch.setenv("OPENCODE_MODEL", "opencode-go/glm-5.2")
-    monkeypatch.setenv("OPENCODE_VARIANT", "high")
-    command = module.build_opencode_launch_command(prompt="hi", variant_override="max")
-    assert command[1] == "mini"
-    assert command[command.index("--model") + 1] == "opencode-go/glm-5.2#max"
-    assert "--prompt" in command
-    assert command[-1] == "hi"
-    assert "run" not in command
-    assert "-i" not in command
-    assert "--variant" not in command
+    payload = json.loads(module.build_opencode_config_content("opencode/deepseek-v4.1-flash-free", "max"))
+    assert payload["model"] == "opencode/deepseek-v4.1-flash-free"
+    assert payload["agent"]["build"] == {"model": "opencode/deepseek-v4.1-flash-free", "variant": "max"}
+    assert payload["agent"]["plan"] == {"model": "opencode/deepseek-v4.1-flash-free", "variant": "max"}
     print(None)
 
 
@@ -235,13 +230,20 @@ def test_deepseek_flash_allows_verified_public_github_repo(monkeypatch, tmp_path
     monkeypatch.setattr(
         module,
         "exec_agent_command",
-        lambda kind, project_path, env, command: wrapped.update(kind=kind, project_path=project_path, command=command),
+        lambda kind, project_path, env, command: wrapped.update(
+            kind=kind, project_path=project_path, env=env, command=command
+        ),
     )
 
     result = module.cmd_launch_opencode(module.parse_args(["oca", "-dsf", "fix", "tests"]))
     assert result == 127
     assert wrapped["kind"] == "opencode"
-    assert "opencode/deepseek-v4.1-flash-free#high" in wrapped["command"]
+    assert wrapped["command"][1:3] == ["--standalone", "--auto"]
+    assert "mini" not in wrapped["command"]
+    import json
+    cfg = json.loads(wrapped["env"]["OPENCODE_CONFIG_CONTENT"])
+    assert cfg["model"] == "opencode/deepseek-v4.1-flash-free"
+    assert cfg["agent"]["build"] == {"model": "opencode/deepseek-v4.1-flash-free", "variant": "high"}
     print(None)
 
 
@@ -374,8 +376,8 @@ def test_exec_agent_command_blocks_deepseek_flash_on_private_repo(monkeypatch, t
         module._exec_agent_command_impl(
             "opencode",
             str(tmp_path),
-            {},
-            ["opencode", "mini", "--model", "opencode/deepseek-v4.1-flash-free#high", "--prompt", "hi"],
+            {"OPENCODE_CONFIG_CONTENT": '{"model":"opencode/deepseek-v4.1-flash-free","agent":{"build":{"model":"opencode/deepseek-v4.1-flash-free","variant":"high"}}}'},
+            ["opencode", "--standalone", "--auto", "--prompt", "hi"],
         )
         raise AssertionError("Expected SystemExit(2) for private repo")
     except SystemExit as exc:

@@ -2201,12 +2201,13 @@ def test_record_observed_model_keeps_model_flag_for_opencode(tmp_path, monkeypat
 
     assert updated is not None
     assert updated["observed_model"] == "opencode-go/glm-5.2"
-    assert "--model" in updated["launch_command"]
+    assert "--model" not in updated["launch_command"]
+    assert '"opencode-go/glm-5.2"' in updated["launch_env"]["OPENCODE_CONFIG_CONTENT"]
     command = tracker_sessions.build_restore_command(
         updated, runtime_session_id="opencode-runtime"
     )
-    assert "--model" in command
-    assert "opencode-go/glm-5.2" in command
+    assert "--model" not in command
+    assert "--session" in command
 
 
 @pytest.mark.parametrize(
@@ -4428,7 +4429,7 @@ def test_native_launch_applies_history_defaults_without_changing_prompt(monkeypa
     elif kind == "grok":
         assert actual[1:3] == ["--minimal", "--no-alt-screen"]
     elif kind == "opencode":
-        assert actual[1] == "mini"
+        assert actual == command
         assert "--replay-limit" not in actual
     elif kind == "claude":
         assert captured["env"]["CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN"] == "1"
