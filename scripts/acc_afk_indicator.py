@@ -1282,8 +1282,8 @@ def presence_favorite_model(bar, now):
             if name is None:
                 continue
             stamps = [parse_iso_instant(agent.get(key)) for key in ("last_activity_at", "last_worked_at", "run_started_at")]
-            moments = [stamp.timestamp() for stamp in stamps if stamp is not None]
-            if not moments or not (now - PRESENCE_WINDOW_SECS <= max(moments) <= now):
+            moments = [int(stamp.timestamp()) for stamp in stamps if stamp is not None]
+            if not moments or not (int(now) - PRESENCE_WINDOW_SECS <= max(moments) <= int(now)):
                 continue
             entry = models.setdefault(name, [0, {}])
             entry[0] += 1
