@@ -6,12 +6,124 @@ import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
+import sqlite3
+
 from acc_runtime_history import collect_runtime_spans
-from acc_token_usage import scan_token_increments
+from acc_token_usage import calendar_day, collect_usage, scan_token_increments
 
 
-def test_antigravity_status_usage_and_agent_time(tmp_path):
-    """Count cumulative deltas and exclude time awaiting a human review.
+def _field(number, value):
+    """Encode one protobuf field as varint or length-delimited bytes.
+
+    Parameters: number - field number; value - int for varint, bytes for a nested message.
+    Returns: the encoded field bytes.
+    """
+    print(f"number={number} value={value!r}")
+
+    def varint(amount):
+        """Encode an unsigned varint.
+
+        Parameters: amount - non-negative integer.
+        Returns: varint bytes.
+        """
+        print(f"amount={amount}")
+        out = bytearray()
+        while True:
+            low, amount = amount & 0x7F, amount >> 7
+            out.append(low | (0x80 if amount else 0))
+            if not amount:
+                print(bytes(out))
+                return bytes(out)
+
+    if isinstance(value, int):
+        result = varint(number << 3) + varint(value)
+    else:
+        result = varint(number << 3 | 2) + varint(len(value)) + value
+    print(result)
+    return result
+
+
+def _conversation_db(path, workspace, calls):
+    """Write a native Antigravity conversation store with per-call usage steps.
+
+    Parameters: path - database path; workspace - workspace directory;
+        calls - (completed epoch, uncached input, output, cache read) tuples.
+    Returns: None.
+    """
+    print(f"path={path} workspace={workspace} calls={calls}")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with sqlite3.connect(path) as database:
+        database.execute("CREATE TABLE steps (idx integer PRIMARY KEY, step_type integer, metadata blob)")
+        database.execute("CREATE TABLE trajectory_metadata_blob (id text PRIMARY KEY, data blob)")
+        uri = f"file://{workspace}".encode()
+        database.execute("INSERT INTO trajectory_metadata_blob VALUES ('main', ?)",
+                         (_field(1, _field(1, uri)),))
+        database.execute("INSERT INTO steps VALUES (0, 14, ?)", (_field(1, _field(1, calls[0][0] - 5)),))
+        for index, (at, uncached, output, cached) in enumerate(calls, start=1):
+            usage = _field(1, 1401) + _field(2, uncached) + _field(3, output) + _field(10, output)
+            if cached:
+                usage += _field(5, cached)
+            metadata = _field(1, _field(1, at - 3)) + _field(8, _field(1, at) + _field(2, 5)) + _field(9, usage)
+            database.execute("INSERT INTO steps VALUES (?, 15, ?)", (index, metadata))
+    print(None)
+
+
+def test_antigravity_tokens_count_every_model_call_from_native_store(tmp_path):
+    """Sum per-call processed usage instead of the context-window size.
+
+    Parameters: tmp_path - isolated home and tracker state.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path}")
+    state = tmp_path / "tracker"
+    stream = state / "antigravity" / "11111111-1111-4111-8111-111111111111.jsonl"
+    stream.parent.mkdir(parents=True)
+    stream.write_text("".join(json.dumps(row) + "\n" for row in [
+        {"at": 1_800_000_000, "state": "working", "total": 32_000, "cwd": "/repo"},
+        {"at": 1_800_000_010, "state": "idle", "total": 33_000, "cwd": "/repo"},
+    ]))
+    conversations = tmp_path / ".gemini/antigravity-cli/conversations"
+    _conversation_db(conversations / "11111111-1111-4111-8111-111111111111.db", "/repo", [
+        (1_800_000_005, 24_000, 300, 8_000), (1_800_000_010, 700, 200, 32_100),
+    ])
+    _conversation_db(conversations / "22222222-2222-4222-8222-222222222222.db", "/other", [
+        (1_800_000_020, 5_000, 100, 0),
+    ])
+    tokens = [row for row in scan_token_increments(tmp_path, state_dir=state) if row.harness == "antigravity"]
+    assert sorted((row.timestamp, row.project, row.tokens, row.processed_tokens) for row in tokens) == [
+        (1_800_000_005, "/repo", 300, 32_300),
+        (1_800_000_010, "/repo", 200, 33_000),
+        (1_800_000_020, "/other", 100, 5_100),
+    ]
+    snapshot = collect_usage(tmp_path, state_dir=state)
+    assert snapshot.daily == {calendar_day(1_800_000_000): 70_400}
+    print(None)
+
+
+def test_retained_status_stream_usage_is_replaced_by_native_store(tmp_path):
+    """Drop daily totals retained from the old status-stream source.
+
+    Parameters: tmp_path - isolated home and tracker state.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path}")
+    state = tmp_path / "tracker"
+    stream = state / "antigravity" / "11111111-1111-4111-8111-111111111111.jsonl"
+    stream.parent.mkdir(parents=True)
+    day = calendar_day(1_800_000_000)
+    (state / "token_usage_sources.json").write_text(json.dumps({
+        str(stream.resolve()): {"/repo": {day: 1_000}},
+    }))
+    stream.write_text(json.dumps({"at": 1_800_000_000, "state": "idle", "total": 1_000, "cwd": "/repo"}) + "\n")
+    _conversation_db(tmp_path / ".gemini/antigravity-cli/conversations/11111111-1111-4111-8111-111111111111.db",
+                     "/repo", [(1_800_000_005, 24_000, 300, 8_000)])
+    snapshot = collect_usage(tmp_path, state_dir=state)
+    assert snapshot.daily == {day: 32_300}
+    print(None)
+
+
+def test_antigravity_status_agent_time(tmp_path):
+    """Exclude time awaiting a human review from Antigravity agent time.
 
     Parameters: tmp_path - isolated tracker state and home.
     Returns: None.
@@ -28,10 +140,6 @@ def test_antigravity_status_usage_and_agent_time(tmp_path):
         {"at": 145, "state": "idle", "total": 32, "cwd": "/repo"},
     ]
     path.write_text("".join(json.dumps(row) + "\n" for row in records))
-    tokens = scan_token_increments(tmp_path, state_dir=state)
-    assert [(row.harness, row.project, row.tokens) for row in tokens] == [
-        ("antigravity", "/repo", 12), ("antigravity", "/repo", 20),
-    ]
     spans = list(collect_runtime_spans(tmp_path, state))
     assert [(kind, start, end) for kind, (_, start, end) in spans] == [
         ("antigravity", 100, 103), ("antigravity", 130, 140),
