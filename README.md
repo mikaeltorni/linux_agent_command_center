@@ -2065,8 +2065,11 @@ See `acc help vibe-login` for the terminal reference.
 The installer prepares `~/.local/share/agent-command-center/vibe-chrome`
 with owner-only permissions. Chrome (or Chromium) reuses this profile across
 restarts and reinstalls. ACC never reads cookies from your everyday browser.
-The tracker checks `usage.costTimeseries` headlessly about every 15 minutes
-and retains previously fetched days on failure. The browser window can stay
+The tracker checks `usage.costTimeseries` headlessly about every 5 minutes
+and retries failures after 15 minutes, retaining previously fetched days.
+The graph uses the refreshed workspace count in the same scan, replacing
+the previous Vibe contribution even if the token collector is still running.
+The browser window can stay
 closed. You need access to the configured Mistral admin workspace. Set
 `ACC_VIBE_ADMIN_WORKSPACE_ID` in both the terminal and tracker environment
 to override the default `6b685734-9baf-462e-b0d0-4136b5dc5c63`.
@@ -2080,7 +2083,7 @@ merges the `vibe-admin://` source into `daily_token_usage.json` and publishes
 
 Use `python3 ~/.local/bin/vibe_admin_usage.py [--state-dir DIR]` to inspect
 the cache. Add `--refresh [--force] [--days-back N]` to fetch usage manually.
-The default history is 120 days. `--force` bypasses the 15-minute interval.
+The default history is 120 days. `--force` bypasses either refresh interval.
 
 Cursor token rates are not published. The sibling taskbar poller already
 scrapes Cursor spending-pool percents from `/api/usage-summary` and
