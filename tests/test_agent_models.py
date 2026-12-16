@@ -720,3 +720,44 @@ def test_vibe_effort_without_model_falls_back_to_default_ml4(monkeypatch):
     assert catalog.vibe_model_environment(None, None) == {}
     assert catalog.vibe_model_label("ml4") == "Mistral Large 4"
     print(None, file=sys.stderr)
+
+
+def test_strip_free_marker_removes_free_word_from_model_names():
+    """The free-tier marker must be removable from any model id or label.
+
+    Parameters: none.
+    Returns: None.
+    """
+    print("parameters=none", file=sys.stderr)
+    catalog = load_module("agent_model_catalog_free_marker", SCRIPTS / "agent_model_catalog.py")
+    cases = {
+        "opencode/deepseek-v4.1-flash-free": "opencode/deepseek-v4.1-flash",
+        "opencode/hy3-free": "opencode/hy3",
+        "nvidia/nemotron-3-super-120b-a12b:free": "nvidia/nemotron-3-super-120b-a12b",
+        "Nemotron 3 Super (free)": "Nemotron 3 Super",
+        "Hy3 Free": "Hy3",
+        "gpt-6.3-astra": "gpt-6.3-astra",
+        "": "",
+    }
+    for raw, expected in cases.items():
+        assert catalog.strip_free_marker(raw) == expected, raw
+    print(None, file=sys.stderr)
+
+
+def test_model_display_labels_never_show_free_marker():
+    """Tracker stats labels must not contain the free word; raw matching stays intact.
+
+    Parameters: none.
+    Returns: None.
+    """
+    print("parameters=none", file=sys.stderr)
+    catalog = load_module("agent_model_catalog_free_labels", SCRIPTS / "agent_model_catalog.py")
+    assert catalog.model_metadata_label("opencode", "opencode/hy3-free") == "Hy3"
+    assert catalog.model_metadata_label("opencode", "opencode/deepseek-v4.1-flash-free") == "DeepSeek V4.1 Flash"
+    assert catalog.model_metadata_label("na", "nvidia/nemotron-3-super-120b-a12b:free") == "Nemotron 3 Super 120b A12b"
+    assert catalog.display_model("opencode", "opencode/hy3-free") == "opencode/hy3"
+    assert catalog.display_model("na", "nvidia/nemotron-3-super-120b-a12b:free") == "nvidia/nemotron-3-super-120b-a12b"
+    assert catalog.display_model("codex", "unknown/vendor") == "unknown/vendor"
+    # Functional matching still uses the raw id with its free marker.
+    assert catalog.is_public_repo_only_model("opencode/deepseek-v4.1-flash-free") is True
+    print(None, file=sys.stderr)
