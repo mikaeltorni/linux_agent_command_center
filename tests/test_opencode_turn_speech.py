@@ -65,3 +65,60 @@ if (Object.keys(quiet).length) throw new Error('quiet runtime installed hooks')
         for action in ("turn-start", "turn-complete")
     ]
     print(None)
+
+
+def test_opencode_v2_default_plugin_export_and_setup(tmp_path):
+    """Verify acc-opencode-lifecycle.js exports OpenCode v2 {id, setup} object and processes events.
+
+    Parameters: tmp_path - isolated tracker commands and call log.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path}")
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("Node is required for the OpenCode plugin contract")
+    scripts = tmp_path / ".local/bin"
+    scripts.mkdir(parents=True)
+    tracker = scripts / "codex-agent-tracker"
+    tracker.write_text('#!/bin/sh\nprintf "%s\\n" "$*" >> "$TTS_TEST_CALLS"\n')
+    tracker.chmod(0o755)
+    calls = tmp_path / "calls"
+    plugin = ROOT / "scripts/acc-opencode-lifecycle.js"
+    module = tmp_path / "plugin.mjs"
+    shutil.copyfile(plugin, module)
+    script = """
+import { pathToFileURL } from 'node:url'
+const mod = await import(pathToFileURL(process.argv[1]))
+const def = mod.default
+if (!def || typeof def !== 'object' || typeof def === 'function') {
+  throw new Error('default export must be an object for OpenCode v2')
+}
+if (def.id !== 'acc-opencode-lifecycle' || typeof def.setup !== 'function') {
+  throw new Error('default export must provide id and setup()')
+}
+process.env.CODEX_AGENT_RUN_ID = 'opencode-v2-1'
+const events = [
+  { type: 'message.updated', properties: { info: { id: 'msg-u1', role: 'user', sessionID: 'ses-1' } } },
+  { type: 'session.status', properties: { sessionID: 'ses-1', status: { type: 'idle' } } },
+]
+const ctx = {
+  event: {
+    async *subscribe() {
+      for (const item of events) yield item
+    },
+  },
+}
+const dispose = await def.setup(ctx)
+if (typeof dispose !== 'function') throw new Error('setup() must return a cleanup function')
+await new Promise((resolve) => setTimeout(resolve, 150))
+dispose()
+"""
+    result = subprocess.run([node, "--input-type=module", "-e", script, str(module)],
+                            env={**os.environ, "HOME": str(tmp_path), "TTS_TEST_CALLS": str(calls)},
+                            capture_output=True, text=True, timeout=15)
+    assert result.returncode == 0, result.stderr
+    assert calls.read_text().splitlines() == [
+        "turn-start --token opencode-v2-1 --turn-id msg-u1",
+        "turn-complete --token opencode-v2-1 --turn-id msg-u1 --status 0",
+    ]
+    print(None)
