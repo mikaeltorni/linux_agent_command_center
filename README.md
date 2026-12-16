@@ -733,10 +733,12 @@ work with numbered launches such as `vx2`.
 | `-53f` | GLM-5.3 Flash (Mistral Hosted) | `-l`, `-h`, `-max` |
 
 For example, `va -ml4 -m "review the patch"` or `vx2 -53f -max "fix the tests"`.
-The long forms are `--low`, `--medium`, `--high`, and `--max`. To set thinking
-explicitly, select one of the listed models by shortcut or native alias.
-Omit the thinking flag to use Vibe's configured level. These options apply to
-the launch.
+The long forms are `--low`, `--medium`, `--high`, and `--max`. A thinking flag
+without a model flag applies to Vibe's default model (`-ml4`), so
+`va -l "fix the tests"` runs Mistral Large 4 with low thinking. To set thinking
+explicitly on another model, select one of the listed models by shortcut or
+native alias. Omit the thinking flag to use Vibe's configured level. These
+options apply to the launch.
 
 Attach images with `va --image /tmp/screenshot.png "what is wrong here?"` or
 `vx -i "explain the copied screenshot"`. The paths are sent as `@` mentions, so

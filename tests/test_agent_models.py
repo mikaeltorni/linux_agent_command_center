@@ -670,3 +670,34 @@ def test_spoken_model_name_humanizes_unknown_ids():
     assert catalog.spoken_model_name("claude", "") == ""
     # The vendor word is dropped only as a prefix, never mid-name.
     assert catalog.spoken_model_name("claude", "opus-claude-x") == "Opus Claude X"
+
+
+def test_vibe_effort_without_model_falls_back_to_default_ml4(monkeypatch):
+    """A Vibe thinking flag alone must target the default model (Mistral Large 4).
+
+    Parameters: monkeypatch - pytest monkeypatch fixture isolating the environment.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch}", file=sys.stderr)
+    import pytest
+    catalog = load_module("agent_model_catalog_vibe_default_test", SCRIPTS / "agent_model_catalog.py")
+    monkeypatch.delenv("VIBE_ACTIVE_MODEL", raising=False)
+    effort_only = catalog.vibe_model_environment(None, "low")
+    explicit = catalog.vibe_model_environment("mistral-large-4-0-3", "low")
+    assert effort_only == explicit
+    assert effort_only["VIBE_ACTIVE_MODEL"] == catalog.VIBE_DEFAULT_MODEL[2]
+    assert effort_only["VIBE_MODELS__mistral-large-4-0-3__THINKING"] == "low"
+    assert effort_only["VIBE_MODELS__mistral-large-4-0-3__NAME"] == "mistral-large-4-0"
+    assert effort_only["VIBE_MODELS__mistral-large-4-0-3__SUPPORTS_IMAGES"] == "true"
+    # VIBE_ACTIVE_MODEL holding the provider id resolves to the same preset.
+    monkeypatch.setenv("VIBE_ACTIVE_MODEL", "mistral-large-4-0")
+    assert catalog.vibe_model_environment(None, "high")["VIBE_MODELS__mistral-large-4-0-3__THINKING"] == "high"
+    monkeypatch.delenv("VIBE_ACTIVE_MODEL", raising=False)
+    # Unknown explicit models and unsupported efforts are still rejected.
+    with pytest.raises(ValueError):
+        catalog.vibe_model_environment("devstral", "low")
+    with pytest.raises(ValueError):
+        catalog.vibe_model_environment(None, "max")
+    assert catalog.vibe_model_environment(None, None) == {}
+    assert catalog.vibe_model_label("ml4") == "Mistral Large 4"
+    print(None, file=sys.stderr)
