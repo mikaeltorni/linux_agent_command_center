@@ -132,3 +132,63 @@ def test_weekly_floor_switching_and_visibility(
     assert tracker.main(["cx1", "use the primary account"]) == 0
     assert tracker.launch_agent.call_count == (1 if blocked else 2)
     print(None)
+
+
+@pytest.mark.parametrize("account", [2, 3])
+def test_weekly_floor_keeps_top_left_console_badge_while_hiding_afk_menu(
+    tmp_path, monkeypatch, account,
+):
+    """Keep CX2/CX3 top-left console badges visible while hiding restricted AFK rows and targets.
+
+    Parameters: tmp_path - isolated tracker state; monkeypatch - environment overrides;
+        account - protected Codex account at the weekly floor.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path} monkeypatch={monkeypatch} account={account}")
+    from acc_afk_indicator import codex_limit_lines
+    from rate_limit_timer import CODEX_INSTANCE_RGB, EMPTY_RGB, terminal_banners_for_entries
+
+    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("ACC_CODEX_WEEKLY_FLOOR_PERCENT", "5")
+    now = 1_797_443_500.0
+    other = 3 if account == 2 else 2
+    status = {"clis": {"codex": {"enabled": True, "instances": [
+        {"id": 1, "authenticated": True, "available": True, "windows": [
+            {"label": "5h", "used_percent": 10.0, "resets_at": now + 3600},
+            {"label": "week", "used_percent": 30.0, "resets_at": now + 86400},
+        ]},
+        {"id": account, "authenticated": True, "available": True, "windows": [
+            {"label": "5h", "used_percent": 50.0, "resets_at": now + 3600},
+            {"label": "week", "used_percent": 98.0, "resets_at": now + 86400},
+        ]},
+        {"id": other, "authenticated": True, "available": True, "windows": [
+            {"label": "5h", "used_percent": 100.0, "resets_at": now + 3600},
+            {"label": "week", "used_percent": 95.0, "resets_at": now + 86400},
+        ]},
+    ]}}}
+    entries = [
+        {"kind": "codex", "note_id": "n1", "codex_instance": "1"},
+        {"kind": "codex", "note_id": "n-restricted", "codex_instance": str(account)},
+        {"kind": "codex", "note_id": "n-limited", "codex_instance": str(other)},
+        {"kind": "codex", "note_id": "n-to-cx1", "codex_instance": str(account)},
+    ]
+    banners = terminal_banners_for_entries(
+        entries,
+        status=status,
+        now=now,
+        failover_targets={"n1": account, "n-restricted": other, "n-to-cx1": 1},
+        preferred_codex=account,
+    )
+    assert set(banners) == {"n1", "n-restricted", "n-limited", "n-to-cx1"}
+    assert banners["n1"].prefix == "CX1"
+    assert banners["n-restricted"].prefix == f"CX{account}"
+    assert banners["n-restricted"].rgb == CODEX_INSTANCE_RGB
+    assert banners["n-restricted"].limited is False
+    assert banners["n-restricted"].preferred is False
+    assert banners["n-limited"].prefix == f"CX{other}"
+    assert banners["n-limited"].rgb == EMPTY_RGB
+    assert banners["n-limited"].limited is True
+    assert banners["n-to-cx1"].prefix == f"CX{account}→1"
+    assert [row[0] for row in codex_limit_lines(status, 3, set())] == ["CX1"]
+    print(None)
+
