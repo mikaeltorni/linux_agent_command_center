@@ -909,7 +909,8 @@ def timers_for_entries(
 ) -> dict[str, RateLimitTimer]:
     """Build per-terminal timers from the shared poller snapshot.
 
-    Parameters: entries - published agent rows; status - optional pre-read poller snapshot; now - optional epoch time; include_healthy_codex - include upcoming resets for unblocked Codex accounts.
+    Parameters: entries - published agent rows (an Antigravity row's ``model``
+        scopes its quota pool); status - optional pre-read poller snapshot; now - optional epoch time; include_healthy_codex - include upcoming resets for unblocked Codex accounts.
 
     Returns: outline ids mapped to usable block timers or requested reset countdowns.
     """
@@ -921,8 +922,9 @@ def timers_for_entries(
     moment = time.time() if now is None else float(now)
     # Keyed by (kind, account) — keying by kind alone gave every Codex
     # terminal the selected account's banner, so a limit on one ChatGPT login
-    # painted a red strip across terminals running on the other.
-    by_account: dict[tuple[str, str], RateLimitTimer | None] = {}
+    # painted a red strip across terminals running on the other. Antigravity
+    # quota is scoped per model pool, so its model joins the key there.
+    by_account: dict[tuple[str, str, str], RateLimitTimer | None] = {}
     timers: dict[str, RateLimitTimer] = {}
     for entry in entries or ():
         if not isinstance(entry, Mapping):
@@ -934,7 +936,8 @@ def timers_for_entries(
             continue
         kind = str(entry.get("kind") or "").strip().lower()
         instance = str(entry.get("codex_instance") or "").strip()
-        cache_key = (kind, instance)
+        model = str(entry.get("model") or "").strip()
+        cache_key = (kind, instance, model if kind == "antigravity" else "")
         if cache_key not in by_account:
             by_account[cache_key] = timer_for_kind(
                 kind,
@@ -942,6 +945,7 @@ def timers_for_entries(
                 status=document,
                 now=moment,
                 include_healthy=include_healthy_codex and kind == "codex",
+                model=model,
             )
         timer = by_account[cache_key]
         if timer is not None:

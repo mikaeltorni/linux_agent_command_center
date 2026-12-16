@@ -4955,3 +4955,140 @@ def test_antigravity_edited_transcript_populates_review_worktrees_and_unpushed(t
     assert rows_by_tmux["acc-antigravity-edited"]["worktree_unpushed"] == 1
     assert rows_by_tmux["acc-antigravity-readonly"]["worktree_unpushed"] == 0
     print(None)
+
+
+def _antigravity_pools_quota(base_epoch: float) -> dict:
+    """Build poller quota with budget in the generic 5h window but not Claude/GPT.
+
+    Parameters: base_epoch - epoch seconds the reset deadlines are counted from.
+    Returns: quota document whose "Claude/GPT 5h" pool is exhausted while the
+        generic "5h" window still has budget.
+    """
+    print(f"base_epoch={base_epoch}")
+    result = {"clis": {"antigravity": {"enabled": True, "windows": [
+        {"label": "5h", "used_percent": 73.0, "resets_at": base_epoch + 10_000},
+        {"label": "week", "used_percent": 20.0, "resets_at": base_epoch + 500_000},
+        {"label": "Claude/GPT 5h", "used_percent": 100.0, "resets_at": int(base_epoch) + 12_000},
+        {"label": "Claude/GPT week", "used_percent": 50.0, "resets_at": base_epoch + 600_000},
+    ]}}}
+    print(result)
+    return result
+
+
+def test_antigravity_exhausted_model_pool_shows_rate_limited():
+    """An Antigravity session on an exhausted Claude/GPT pool classifies as RATE.
+
+    Parameters: none.
+    Returns: None.
+    """
+    print("parameters=none")
+    from acc_model_status_bar import build_model_status_payload
+
+    now = _now()
+    registry = [{
+        "id": "ag1", "kind": "antigravity", "tmux_name": "acc-antig0",
+        "observed_model": "claude-opus-5-5-medium",
+        "launch_env": {"CODEX_AGENT_MODEL_NAME": "Claude Opus 5.5"},
+    }]
+    status = _antigravity_pools_quota(now.timestamp())
+    entries = build_agent_status_entries(
+        {"agents": {}}, registry, now=now,
+        capture_pane=lambda _: "",
+        tmux_has_session=lambda _: True, tmux_session_starts=lambda: {},
+        rate_limit_status=status, activity_state={},
+    )
+    row = entries[0]
+    assert row.phase == "RATE"
+    assert row.phase_reason == "rate-limit-poller"
+    agent = build_model_status_payload([row.as_dict(now=now)], registry, now=now)["providers"][0]["agents"][0]
+    assert agent["phase"] == "RATE"
+    assert agent["kind"] == "antigravity"
+    print(None)
+
+
+def test_antigravity_gemini_model_keeps_generic_window_budget():
+    """A Gemini Antigravity session is not blocked by the Claude/GPT pool.
+
+    Parameters: none.
+    Returns: None.
+    """
+    print("parameters=none")
+    now = _now()
+    registry = [{
+        "id": "ag2", "kind": "antigravity", "tmux_name": "acc-antig1",
+        "observed_model": "gemini-3-pro",
+        "launch_env": {"CODEX_AGENT_MODEL_NAME": "Gemini 3 Pro"},
+    }]
+    row = build_agent_status_entries(
+        {"agents": {}}, registry, now=now,
+        capture_pane=lambda _: "",
+        tmux_has_session=lambda _: True, tmux_session_starts=lambda: {},
+        rate_limit_status=_antigravity_pools_quota(now.timestamp()), activity_state={},
+    )[0]
+    assert row.phase != "RATE"
+    print(None)
+
+
+def test_antigravity_rate_limit_uses_launch_env_model_without_observed():
+    """The launch-time model label scopes the pool when no model was observed.
+
+    Parameters: none.
+    Returns: None.
+    """
+    print("parameters=none")
+    now = _now()
+    registry = [{
+        "id": "ag3", "kind": "antigravity", "tmux_name": "acc-antig2",
+        "launch_env": {"CODEX_AGENT_MODEL_NAME": "Claude Opus 5.5"},
+    }]
+    row = build_agent_status_entries(
+        {"agents": {}}, registry, now=now,
+        capture_pane=lambda _: "",
+        tmux_has_session=lambda _: True, tmux_session_starts=lambda: {},
+        rate_limit_status=_antigravity_pools_quota(now.timestamp()), activity_state={},
+    )[0]
+    assert (row.phase, row.phase_reason) == ("RATE", "rate-limit-poller")
+    print(None)
+
+
+def test_antigravity_rate_limited_reaches_banner_and_tile_payload(tmp_path, monkeypatch):
+    """One tick publishes RATE to the tile payload and a limited AG banner.
+
+    Parameters: tmp_path - isolated tracker directory; monkeypatch - dependency overrides.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path} monkeypatch={monkeypatch}")
+    monkeypatch.setattr(publisher, "remember_finished_cli_windows", MagicMock())
+    monkeypatch.setattr(publisher, "list_acc_tmux_session_starts", lambda: {})
+    import time as time_module
+
+    now = _now()
+    name = "acc-antig0"
+    # The banner path reads the wall clock, so count its deadlines from now too.
+    wall = time_module.time()
+    pool_reset = int(wall) + 12_000
+    registry = [{
+        "id": "ag1", "kind": "antigravity", "tmux_name": name,
+        "observed_model": "claude-opus-5-5-medium",
+        "launch_env": {"CODEX_AGENT_MODEL_NAME": "Claude Opus 5.5"},
+    }]
+    syncer = MagicMock()
+    history = WorkHistory(path=tmp_path / WORK_HISTORY_FILENAME)
+    quota = _antigravity_pools_quota(wall)
+    quota["clis"]["antigravity"]["windows"][2]["resets_at"] = pool_reset
+    snapshot = publish_agent_status_tick(
+        {"agents": {}}, registry, now=now, state_dir=tmp_path, activity_state={},
+        tmux_has_session=lambda _: True, capture_pane=lambda _: "",
+        outline_sync=syncer, work_history=history,
+        rate_limit_status=quota, harness_rates=[],
+    )
+    assert snapshot["by_tmux"][name]["phase"] == "RATE"
+    assert snapshot["by_tmux"][name]["phase_reason"] == "rate-limit-poller"
+    banners = syncer.sync.call_args.kwargs["rate_limit_timers"]
+    assert banners[name].limited is True
+    assert banners[name].deadline == pool_reset
+    payload = json.loads((tmp_path / "model_status_bar.json").read_text(encoding="utf-8"))
+    agent = payload["providers"][0]["agents"][0]
+    assert (agent["phase"], agent["kind"], agent["tmux_name"]) == ("RATE", "antigravity", name)
+    assert agent["model"] == "Claude Opus 5.5"
+    print(None)
