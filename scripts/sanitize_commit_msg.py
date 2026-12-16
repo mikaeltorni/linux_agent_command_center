@@ -24,8 +24,10 @@ CANONICAL_CLAUDE_TRAILER = "Co-Authored-By: Claude <noreply@anthropic.com>"
 
 _CLAUDE_COAUTHOR_RE = re.compile(r"^Co-Authored-By:\s*.*(Claude|Anthropic).*$", re.I)
 _OPENAI_COAUTHOR_RE = re.compile(r"^Co-Authored-By:\s*.*(OpenAI|Codex).*$", re.I)
+_VIBE_COAUTHOR_RE = re.compile(r"^Co-Authored-By:\s*.*(Mistral|Vibe).*$", re.I)
 _GENERATED_OPENAI_RE = re.compile(r"^Generated with .*?(OpenAI|Codex).*$", re.I)
 _GENERATED_CLAUDE_RE = re.compile(r"^Generated with .*?Claude.*$", re.I)
+_GENERATED_VIBE_RE = re.compile(r"^Generated (?:by|with) .*?(Mistral|Vibe).*$", re.I)
 _CLAUDE_SESSION_RE = re.compile(r"^Claude-Session:\s*.*$", re.I)
 
 
@@ -35,8 +37,8 @@ def sanitize_commit_message(text: str) -> str:
     Any Claude/Anthropic co-author line is collapsed to a single canonical
     ``Co-Authored-By: Claude <noreply@anthropic.com>`` trailer (regardless of
     the email it carried, so a private or wrong address never lands in a real
-    commit). OpenAI/Codex co-author trailers, AI "Generated with" footers, and
-    ``Claude-Session`` links are removed entirely.
+    commit). OpenAI/Codex and Mistral/Vibe co-author trailers, AI "Generated
+    by/with" footers, and ``Claude-Session`` links are removed entirely.
 
     Parameters: text - the raw commit message contents.
     Returns: the cleaned commit message, terminated by a single trailing newline.
@@ -55,9 +57,13 @@ def sanitize_commit_message(text: str) -> str:
             continue
         if _OPENAI_COAUTHOR_RE.match(stripped):
             continue
+        if _VIBE_COAUTHOR_RE.match(stripped):
+            continue
         if _GENERATED_OPENAI_RE.match(stripped):
             continue
         if _GENERATED_CLAUDE_RE.match(stripped):
+            continue
+        if _GENERATED_VIBE_RE.match(stripped):
             continue
         if _CLAUDE_SESSION_RE.match(stripped):
             continue
