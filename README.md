@@ -679,6 +679,8 @@ acc help ca           # narrow it to one command
 acc help claude       # narrow it to one runtime
 acc help dws          # default workspace: query, set, range, and environment override
 acc help ws           # current repository: query, assign, clear, and registration prerequisite
+acc kitty-guide --pid PID       # compact models/efforts/options tooltip for a Kitty console prompt
+acc kitty-guide --command cx1   # compact tooltip for one launcher command from live configuration
 acc help projects     # list/add usage, path default, name/label/color options, and examples
 ```
 
