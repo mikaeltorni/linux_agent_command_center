@@ -699,7 +699,7 @@ def update_stopped_agents_from_panes(
         announcement_reason = blocked_announcement_reason(agent, phase, reason)
         if _stopped_already_announced(state, token=token, reason=announcement_reason):
             continue
-        voice = str(agent.get("voice") or "af_jadzia").strip() or "af_jadzia"
+        voice = str(agent.get("voice") or "af_aoede").strip() or "af_aoede"
         codex_home = str(agent.get("codex_home") or "").strip()
         speech = (interrupted_announcement_text(agent) if phase == INTERRUPTED_RUN_PHASE
                   else stopped_announcement_text(agent, reason))

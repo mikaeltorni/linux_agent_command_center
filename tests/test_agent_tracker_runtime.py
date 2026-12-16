@@ -3861,8 +3861,15 @@ def test_codex_voice_default_is_unused_energetic_female(monkeypatch, tmp_path):
     for name in ("ATTS_VOICE", "ATTS_CODEX_VOICE", "CODEX_TTS_VOICE", "CODEX__TTS_VOICE"):
         monkeypatch.delenv(name, raising=False)
     already_used = {"af_heart", "af_sky", "af_nova", "af_kore", "af_jessica", "af_sarah", "af_alloy"}
-    assert tracker.voice_for_kind("codex", {}) == "af_jadzia"
-    assert "af_jadzia" not in already_used
+    assert tracker.voice_for_kind("codex", {}) == "af_aoede"
+    assert "af_aoede" not in already_used
+    # The default must exist in voices-v1.0.bin; an unknown voice makes the
+    # engine skip Kokoro and fall back to the robotic desktop synthesizer.
+    supported_american_female = {
+        "af_alloy", "af_aoede", "af_bella", "af_heart", "af_jessica",
+        "af_kore", "af_nicole", "af_nova", "af_river", "af_sarah", "af_sky",
+    }
+    assert "af_aoede" in supported_american_female
     print(None)
 
 

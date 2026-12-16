@@ -2502,7 +2502,7 @@ Common environment overrides:
 | `QWEN_CODEX_AUTO_COMPACT_TOKEN_LIMIT` | `86016` | Local/Qwen token count that triggers automatic context compaction |
 | `QWEN_CODEX_PICKER_HANDOFF_TIMEOUT` | `120` | seconds `qr` waits for a resume-picker selection before leaving Qwen in control |
 | `CLAUDE_MODEL` | `~/.claude/settings.json` model | Exact Claude model forwarded as `--model` and persisted across tracked tmux launches |
-| `CODEX_TTS_VOICE` | `af_jadzia` | Codex launch metadata voice override (energetic female; distinct from every other harness voice) |
+| `CODEX_TTS_VOICE` | `af_aoede` | Codex launch metadata voice override (energetic female; distinct from every other harness voice) |
 | `GROK_TTS_VOICE` | `af_kore` | Grok launch metadata voice override (energetic female; distinct from Local/Qwen `af_heart`) |
 | `GROK_CODEX_MODEL` | `grok-4.6` (when unset) | Exact Grok model forwarded by `ga`, resume aliases, and bare `grok` when no model flag overrides it |
 | `NVIDIA_CODEX_MODEL` | `deepseek-ai/deepseek-v4-pro` | NVIDIA Codex (`na`/`nvi`) model on the NVIDIA build API |
