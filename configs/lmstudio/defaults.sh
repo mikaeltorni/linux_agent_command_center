@@ -64,7 +64,7 @@ QWEN_CODEX_AUTO_COMPACT_TOKEN_LIMIT="86016"
 QWEN_CODEX_REASONING_EFFORT="high"
 QWEN_CODEX_LOCAL_PROVIDER="lmstudio"
 QWEN_CODEX_TTS_VOICE="af_heart"
-CODEX_TTS_VOICE="af_bella"
+CODEX_TTS_VOICE="af_jadzia"
 # TTS speed/volume are owned by the agent-tts engine and resolve as: ATTS_* env
 # var (if set) > `acc speed` / `acc volume` saved value > the built-in default
 # (speed 1.5, volume 1000). Leave these unset so the acc speed/volume commands

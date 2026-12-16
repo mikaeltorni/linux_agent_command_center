@@ -3849,6 +3849,23 @@ def test_warning_voice_default_and_override(monkeypatch):
     assert tracker.warning_voice() == "af_custom"
 
 
+def test_codex_voice_default_is_unused_energetic_female(monkeypatch, tmp_path):
+    """The codex default voice is an energetic female voice no other harness uses.
+
+    Parameters: monkeypatch - environment patcher; tmp_path - isolated home.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch}, tmp_path={tmp_path}")
+    tracker = load_tracker_module()
+    monkeypatch.setenv("HOME", str(tmp_path))
+    for name in ("ATTS_VOICE", "ATTS_CODEX_VOICE", "CODEX_TTS_VOICE", "CODEX__TTS_VOICE"):
+        monkeypatch.delenv(name, raising=False)
+    already_used = {"af_heart", "af_sky", "af_nova", "af_kore", "af_jessica", "af_sarah", "af_alloy"}
+    assert tracker.voice_for_kind("codex", {}) == "af_jadzia"
+    assert "af_jadzia" not in already_used
+    print(None)
+
+
 def test_summarized_prompt_title_falls_back_when_kitty_absent(monkeypatch):
     """Use a neutral title when the kitty CLI is unavailable.
 
