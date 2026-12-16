@@ -9065,6 +9065,12 @@ def build_opencode_config_content(
             merged_role["model"] = model_spec
             agents[role] = merged_role
         data["agents"] = agents
+        provider_id = raw_model.split("/", 1)[0] if "/" in raw_model else ""
+        if provider_id and provider_id != "opencode-go":
+            disabled = list(data.get("disabled_providers") or []) if isinstance(data.get("disabled_providers"), list) else []
+            if "opencode-go" not in disabled:
+                disabled.append("opencode-go")
+            data["disabled_providers"] = disabled
     result = json.dumps(data, separators=(",", ":"))
     print(result, file=sys.stderr)
     return result
@@ -9125,6 +9131,16 @@ def sync_opencode_state_variant(model_id: str | None, variant: str | None) -> No
         else:
             variants[base_model] = selected
         data["variant"] = variants
+        if "/" in base_model:
+            provider_id, model_name = base_model.split("/", 1)
+            recent = data.get("recent")
+            existing_recent = list(recent) if isinstance(recent, list) else []
+            entry = {"providerID": provider_id, "modelID": model_name}
+            filtered = [
+                item for item in existing_recent
+                if not (isinstance(item, dict) and item.get("providerID") == provider_id and item.get("modelID") == model_name)
+            ]
+            data["recent"] = [entry, *filtered]
         model_json.parent.mkdir(parents=True, exist_ok=True)
         tmp_path = model_json.with_suffix(".json.tmp")
         tmp_path.write_text(json.dumps(data, separators=(",", ":")), encoding="utf-8")
