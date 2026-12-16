@@ -21,7 +21,7 @@ def test_task_colors_follow_session_titles(tmp_path, monkeypatch):
     rows = []
     colors = {"feature": "4ade80", "bugfix": "f87171", "docs": "60a5fa",
               "query": "22d3ee", "config": "fbbf24", "refactor": "c084fc",
-              "test": "f472b6", "other": "cbd5e1", "unknown": ""}
+              "test": "f472b6", "prompt": "2dd4bf", "other": "cbd5e1", "unknown": ""}
     for kind in colors:
         response = json.dumps(dict(status="ok", label="Same label", category=kind))
         helper.write_text(f"#!/bin/sh\necho '{response}'\n")

@@ -61,7 +61,7 @@ ACTIVITY_AGE_RGB = (0x7D, 0x82, 0x8C)
 TASK_COLORS = {
     "feature": "4ade80", "bugfix": "f87171", "docs": "60a5fa",
     "query": "22d3ee", "config": "fbbf24", "refactor": "c084fc",
-    "test": "f472b6", "other": "cbd5e1",
+    "test": "f472b6", "prompt": "2dd4bf", "other": "cbd5e1",
 }
 
 # Yellow the notes app paints on a RUNNING badge
