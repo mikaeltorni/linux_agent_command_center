@@ -176,17 +176,19 @@ def read_launch_status(root, token, *, include_finish=False):
     return result
 
 
-def submitted_prompts(conversation, after, through):
+def submitted_prompts(conversation, after, through, offset=0):
     """Read explicit Antigravity submissions for a single conversation and time window.
 
     Parameters: conversation - canonical native UUID; after - exclusive start epoch;
-        through - inclusive sample epoch.
-    Returns: iterator of submitted prompt texts in native history order.
+        through - inclusive sample epoch; offset - bytes consumed in earlier samples.
+    Returns: iterator of submitted texts and their end offsets in native history order.
     """
-    print(f"conversation={conversation} after={after} through={through}", file=sys.stderr)
+    print(f"conversation={conversation} after={after} through={through} offset={offset}", file=sys.stderr)
     history = Path.home() / ".gemini/antigravity-cli/history.jsonl"
     try:
         with history.open("rb") as stream:
+            if offset <= os.fstat(stream.fileno()).st_size:
+                stream.seek(offset)
             for line in stream:
                 try:
                     record = json.loads(line)
@@ -198,7 +200,7 @@ def submitted_prompts(conversation, after, through):
                 text = record.get("display")
                 if (type(timestamp) is int and after * 1000 < timestamp <= through * 1000
                         and isinstance(text, str) and text.strip() and "\0" not in text):
-                    yield text
+                    yield text, stream.tell()
     except OSError:
         pass
     print(None, file=sys.stderr)
@@ -235,26 +237,33 @@ def publish_status(root, conversation, row, token, tracker, *, hook=False, hooks
                 pass
             else:
                 row["state"] = old_state
-        if same_launch and all(previous.get(key) == row[key] for key in ("state", "total", "cwd")):
+        turn = previous.get("turn", "") if same_launch else ""
+        owns_turn = hook or not hooks_enabled
+        starting = owns_turn and row["state"] in OPEN and not turn
+        stopping = owns_turn and row["state"] in {"idle", "error"} and bool(turn)
+        # PreInvocation also fires for automatic continuations. During a turn,
+        # even unchanged status samples can carry new submissions in history.
+        prompts = []
+        if previous and (starting or turn):
+            since = previous.get("idle_since", previous["at"]) if starting else previous["at"]
+            offset = previous.get("history_offset", 0)
+            for text, offset in submitted_prompts(conversation, since, row["at"], offset):
+                prompts.append(text)
+            row["history_offset"] = offset
+        if (not prompts and same_launch
+                and all(previous.get(key) == row[key] for key in ("state", "total", "cwd"))):
             print(None, file=sys.stderr)
             return
-        turn = previous.get("turn", "") if same_launch else ""
-        event = []
-        owns_turn = hook or not hooks_enabled
-        if owns_turn and row["state"] in OPEN and not turn:
+        if starting:
             turn = uuid4().hex
-            event = ["turn-start"]
-            # PreInvocation also fires for automatic continuations. Only a
-            # submission since the last stop identifies a new user request.
-            if previous:
-                since = previous.get("idle_since", previous["at"])
-                prompts = list(submitted_prompts(conversation, since, row["at"]))
-                if prompts:
-                    # Bound the CLI argument even for large pasted submissions.
-                    event.append("--prompt=" + prompts[-1][:16000])
-        elif owns_turn and row["state"] in {"idle", "error"} and turn:
-            event = ["turn-complete", "--status", str(int(row["state"] == "error"))]
-        row["turn"] = "" if event and event[0] == "turn-complete" else turn
+        # The tracker treats additional starts with the same ID as steering.
+        # Bound each CLI argument even for large pasted submissions.
+        events = [["turn-start", "--prompt=" + text[:16000]] for text in prompts]
+        if starting and not prompts:
+            events.append(["turn-start"])
+        if stopping:
+            events.append(["turn-complete", "--status", str(int(row["state"] == "error"))])
+        row["turn"] = "" if stopping else turn
         row["started_at"] = (
             (previous.get("started_at") if same_launch and previous.get("turn") == turn else None)
             or row["at"]
@@ -278,7 +287,7 @@ def publish_status(root, conversation, row, token, tracker, *, hook=False, hooks
                 staged.unlink(missing_ok=True)
         stream.write((json.dumps(row, separators=(",", ":")) + "\n").encode())
         stream.flush()
-    if event:
+    for event in events:
         subprocess.run(
             [str(tracker), *event, "--token", token, "--turn-id", turn],
             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
