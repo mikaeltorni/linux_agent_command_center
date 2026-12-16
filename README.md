@@ -2456,8 +2456,9 @@ the other instance-scoped keys open their usual review, copy, transfer,
 history, account, directory, and note actions. **F7** opens the desktop-wide
 STOPPED Codex batch picker.
 
-The **REVIEW** badge and **F3** use the exact linked worktrees that the selected
-session recorded editing. A session can have worktrees in several repositories.
+Clicking the top-right activity-age/Git-status box (when the session has unpushed,
+unreviewed commits) and pressing **F3** both use the exact linked worktrees that the
+selected session recorded editing. A session can have worktrees in several repositories.
 With the managed workflow enabled, the agent adds an `## Edited worktrees`
 section to its assigned workflow file after its first project edit and records
 each edited checkout's absolute Git root as a Markdown bullet. Paths can be plain
