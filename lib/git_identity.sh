@@ -47,11 +47,19 @@ configure_git_identity() {
   run_as_target python3 "$scripts_source/installer_config.py" \
     configure-claude-attribution "$claude_settings"
 
-  # Codex attribution: disable OpenAI/Codex co-author + auto git-commit feature.
+  # Codex attribution: remove deprecated commit_attribution + disable auto git-commit
+  # across the primary home and any existing multi-account homes.
   local codex_config="$TARGET_HOME/.codex/config.toml"
   run_as_target mkdir -p "$TARGET_HOME/.codex"
   run_as_target python3 "$scripts_source/installer_config.py" \
     configure-codex-attribution "$codex_config"
+
+  local codex_account_config
+  for codex_account_config in "$TARGET_HOME"/.codex-account-*/config.toml; do
+    [ -f "$codex_account_config" ] || continue
+    run_as_target python3 "$scripts_source/installer_config.py" \
+      configure-codex-attribution "$codex_account_config"
+  done
 
   install_commit_msg_sanitizer "$scripts_source"
 }

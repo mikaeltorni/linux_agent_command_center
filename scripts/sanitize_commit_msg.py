@@ -38,12 +38,10 @@ def sanitize_commit_message(text: str) -> str:
     commit). OpenAI/Codex co-author trailers, AI "Generated with" footers, and
     ``Claude-Session`` links are removed entirely.
 
-    Args:
-        text: The raw commit message contents.
-
-    Returns:
-        The cleaned commit message, terminated by a single trailing newline.
+    Parameters: text - the raw commit message contents.
+    Returns: the cleaned commit message, terminated by a single trailing newline.
     """
+    print(f"text={text}")
     out: list[str] = []
     saw_claude = False
 
@@ -66,28 +64,30 @@ def sanitize_commit_message(text: str) -> str:
 
         out.append(line)
 
-    return "\n".join(out).rstrip() + "\n"
+    result = "\n".join(out).rstrip() + "\n"
+    print(result)
+    return result
 
 
 def main(argv: list[str] | None = None) -> int:
     """Rewrite the commit message file named on the command line.
 
-    Args:
-        argv: Optional argument list; defaults to ``sys.argv[1:]``. The first
-            argument must be the path to the commit message file Git passes to
-            the ``commit-msg`` hook.
-
-    Returns:
-        0 on success, 2 when the message-file argument is missing.
+    Parameters: argv - optional argument list; defaults to sys.argv[1:] with the commit message file path as the first argument.
+    Returns: 0 on success, 2 when the message-file argument is missing.
     """
+    print(f"argv={argv}")
     args = list(sys.argv[1:] if argv is None else argv)
     if not args:
         print("usage: sanitize_commit_msg.py <commit-msg-file>", file=sys.stderr)
-        return 2
+        result = 2
+        print(result)
+        return result
 
     path = Path(args[0])
     path.write_text(sanitize_commit_message(path.read_text(encoding="utf-8")), encoding="utf-8")
-    return 0
+    result = 0
+    print(result)
+    return result
 
 
 if __name__ == "__main__":

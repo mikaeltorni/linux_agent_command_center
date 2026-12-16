@@ -33,19 +33,32 @@ CLAUDE_ATTRIBUTION = {
 
 
 def _read_settings(settings_file: Path) -> dict[str, Any]:
-    """Read a Claude settings JSON object, returning an empty object on failure."""
+    """Read a Claude settings JSON object, returning an empty object on failure.
+
+    Parameters: settings_file - path to the JSON settings file to read.
+    Returns: parsed settings dictionary, or an empty dictionary on failure.
+    """
+    print(f"settings_file={settings_file}")
+    result: dict[str, Any] = {}
     try:
         settings = json.loads(settings_file.read_text(encoding="utf-8"))
         if isinstance(settings, dict):
-            return settings
-        logger.warning("Ignoring non-object Claude settings file: %s", settings_file)
+            result = settings
+        else:
+            logger.warning("Ignoring non-object Claude settings file: %s", settings_file)
     except Exception as exc:
         logger.warning("Could not read Claude settings from %s: %s", settings_file, exc)
-    return {}
+    print(result)
+    return result
 
 
 def _remove_command(hooks: dict[str, Any], command: str) -> None:
-    """Remove one retired generated hook command while preserving other hooks."""
+    """Remove one retired generated hook command while preserving other hooks.
+
+    Parameters: hooks - mutable Claude hooks mapping; command - exact hook command string to remove.
+    Returns: None.
+    """
+    print(f"hooks={hooks}, command={command}")
     for event, entries in list(hooks.items()):
         if not isinstance(entries, list):
             continue
@@ -67,10 +80,16 @@ def _remove_command(hooks: dict[str, Any], command: str) -> None:
             if updated_entry["hooks"]:
                 kept_entries.append(updated_entry)
         hooks[event] = kept_entries
+    print(None)
 
 
 def _ensure_command(hooks: dict[str, Any], event: str, command: str, matcher: str = "") -> None:
-    """Ensure one matcher entry under event carries command once."""
+    """Ensure one matcher entry under event carries command once.
+
+    Parameters: hooks - mutable Claude hooks mapping; event - lifecycle event name; command - command string to register; matcher - matcher string for the hook group.
+    Returns: None.
+    """
+    print(f"hooks={hooks}, event={event}, command={command}, matcher={matcher}")
     entries = hooks.setdefault(event, [])
     if not isinstance(entries, list):
         entries = []
@@ -82,16 +101,24 @@ def _ensure_command(hooks: dict[str, Any], event: str, command: str, matcher: st
         if isinstance(entry_hooks, list) and any(
             isinstance(hook, dict) and hook.get("command") == command for hook in entry_hooks
         ):
+            print(None)
             return
     for entry in entries:
         if isinstance(entry, dict) and entry.get("matcher", "") == matcher:
             entry.setdefault("hooks", []).append({"type": "command", "command": command})
+            print(None)
             return
     entries.append({"matcher": matcher, "hooks": [{"type": "command", "command": command}]})
+    print(None)
 
 
 def configure_claude_notifications(settings_file: Path, agents_script: Path) -> None:
-    """Wire Claude's SessionStart hook to load project AGENTS.md files."""
+    """Wire Claude's SessionStart hook to load project AGENTS.md files.
+
+    Parameters: settings_file - path to Claude settings.json; agents_script - path to the AGENTS loader script.
+    Returns: None.
+    """
+    print(f"settings_file={settings_file}, agents_script={agents_script}")
     agents_cmd = f"python3 {agents_script}"
     legacy_notify_cmd = f"python3 {settings_file.parent / 'notify_agent.py'}"
     settings = _read_settings(settings_file)
@@ -106,6 +133,7 @@ def configure_claude_notifications(settings_file: Path, agents_script: Path) -> 
     settings_file.parent.mkdir(parents=True, exist_ok=True)
     settings_file.write_text(json.dumps(settings, indent=2) + "\n", encoding="utf-8")
     logger.info("Configured Claude SessionStart hook in %s", settings_file)
+    print(None)
 
 
 def configure_claude_attribution(settings_file: Path) -> None:
@@ -116,7 +144,11 @@ def configure_claude_attribution(settings_file: Path) -> None:
     flag enabled for older Claude Code versions. Unrelated keys are preserved,
     and an unreadable settings file is backed up before being rewritten so an
     invalid file is never silently destroyed.
+
+    Parameters: settings_file - path to Claude settings.json.
+    Returns: None.
     """
+    print(f"settings_file={settings_file}")
     if settings_file.exists():
         try:
             json.loads(settings_file.read_text(encoding="utf-8"))
@@ -137,27 +169,28 @@ def configure_claude_attribution(settings_file: Path) -> None:
     settings_file.parent.mkdir(parents=True, exist_ok=True)
     settings_file.write_text(json.dumps(settings, indent=2) + "\n", encoding="utf-8")
     logger.info("Configured Claude attribution in %s", settings_file)
+    print(None)
 
 
 def configure_codex_attribution(config_file: Path) -> str:
-    """Disable OpenAI/Codex commit attribution in ``~/.codex/config.toml``.
+    """Disable OpenAI/Codex commit attribution in a Codex ``config.toml``.
 
-    Sets the top-level ``commit_attribution = ""`` key and ensures the
-    ``[features]`` table carries ``codex_git_commit = false``. Both edits are
-    idempotent and preserve every other key, including unrelated entries under
+    Removes any deprecated ``commit_attribution`` entry (whether top-level or
+    inside a table such as ``[notice]``, which Codex CLI ignores with a startup
+    warning) and ensures the ``[features]`` table carries
+    ``codex_git_commit = false``. Both edits are idempotent and preserve every
+    other key, including unrelated entries under ``[notice]`` and
     ``[features]``.
 
-    Returns:
-        The updated TOML text (also written to ``config_file``).
+    Parameters: config_file - path to the Codex config.toml file.
+    Returns: the updated TOML text (also written to ``config_file``).
     """
+    print(f"config_file={config_file}")
     text = config_file.read_text(encoding="utf-8") if config_file.exists() else ""
 
-    # Top-level commit_attribution = "" (replace in place, else insert at top so
-    # it stays above the first table header and remains a top-level key).
-    if re.search(r"(?m)^commit_attribution\s*=", text):
-        text = re.sub(r"(?m)^commit_attribution\s*=.*$", 'commit_attribution = ""', text)
-    else:
-        text = 'commit_attribution = ""\n' + text
+    # Remove deprecated/unrecognized commit_attribution lines anywhere in the
+    # file so Codex CLI does not emit startup warnings.
+    text = re.sub(r"(?m)^[ \t]*commit_attribution[ \t]*=[^\n]*\n?", "", text)
 
     text = _ensure_codex_git_commit_disabled(text)
 
@@ -165,6 +198,7 @@ def configure_codex_attribution(config_file: Path) -> str:
     config_file.parent.mkdir(parents=True, exist_ok=True)
     config_file.write_text(text, encoding="utf-8")
     logger.info("Disabled Codex commit attribution in %s", config_file)
+    print(text)
     return text
 
 
@@ -173,9 +207,15 @@ def _ensure_codex_git_commit_disabled(text: str) -> str:
 
     Adds the ``[features]`` table when absent and replaces or appends the
     ``codex_git_commit`` key inside it without disturbing other keys.
+
+    Parameters: text - TOML document text to update.
+    Returns: updated TOML text with ``codex_git_commit = false`` under ``[features]``.
     """
+    print(f"text={text}")
     if "[features]" not in text:
-        return text.rstrip() + "\n\n[features]\ncodex_git_commit = false\n"
+        result = text.rstrip() + "\n\n[features]\ncodex_git_commit = false\n"
+        print(result)
+        return result
 
     lines = text.splitlines()
     out: list[str] = []
@@ -199,11 +239,18 @@ def _ensure_codex_git_commit_disabled(text: str) -> str:
     if in_features and not saw_key:
         out.append("codex_git_commit = false")
 
-    return "\n".join(out).rstrip() + "\n"
+    result = "\n".join(out).rstrip() + "\n"
+    print(result)
+    return result
 
 
 def build_parser() -> argparse.ArgumentParser:
-    """Create the installer config CLI parser."""
+    """Create the installer config CLI parser.
+
+    Parameters: none.
+    Returns: configured ArgumentParser with installer config subcommands.
+    """
+    print("parameters=none")
     parser = argparse.ArgumentParser(description=__doc__)
     subcommands = parser.add_subparsers(dest="command", required=True)
 
@@ -217,11 +264,17 @@ def build_parser() -> argparse.ArgumentParser:
     codex_attr = subcommands.add_parser("configure-codex-attribution")
     codex_attr.add_argument("config_file", type=Path)
 
+    print(parser)
     return parser
 
 
 def main(argv: list[str] | None = None) -> int:
-    """Run one installer config operation."""
+    """Run one installer config operation.
+
+    Parameters: argv - optional CLI argument list; defaults to sys.argv[1:] when None.
+    Returns: process exit code 0 on success.
+    """
+    print(f"argv={argv}")
     args = build_parser().parse_args(argv)
     if args.command == "configure-claude-notifications":
         configure_claude_notifications(args.settings_file, args.agents_script)
@@ -229,7 +282,9 @@ def main(argv: list[str] | None = None) -> int:
         configure_claude_attribution(args.settings_file)
     elif args.command == "configure-codex-attribution":
         configure_codex_attribution(args.config_file)
-    return 0
+    result = 0
+    print(result)
+    return result
 
 
 if __name__ == "__main__":

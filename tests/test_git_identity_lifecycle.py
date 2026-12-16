@@ -29,7 +29,12 @@ source "$SCRIPT_DIR/lib/lifecycle.sh"
 
 
 def _run(script: str, home: Path) -> subprocess.CompletedProcess[str]:
-    """Run a bash snippet with the identity lib loaded against a fake home."""
+    """Run a bash snippet with the identity lib loaded against a fake home.
+
+    Parameters: script - bash snippet to execute after the prelude; home - isolated fake home directory.
+    Returns: CompletedProcess result from running bash.
+    """
+    print(f"script={script}, home={home}")
     env = os.environ.copy()
     env.update(
         HOME=str(home),
@@ -37,17 +42,24 @@ def _run(script: str, home: Path) -> subprocess.CompletedProcess[str]:
         GIT_CONFIG_NOSYSTEM="1",
     )
     home.mkdir(parents=True, exist_ok=True)
-    return subprocess.run(
+    result = subprocess.run(
         ["bash", "-c", _PRELUDE + script, "_", str(home), str(ROOT)],
         env=env,
         capture_output=True,
         text=True,
         check=False,
     )
+    print(result)
+    return result
 
 
 def _git(home: Path, *args: str) -> str:
-    """Read a value from the sandboxed global git config."""
+    """Read a value from the sandboxed global git config.
+
+    Parameters: home - isolated fake home directory; args - git config key arguments to query.
+    Returns: stripped git config value string.
+    """
+    print(f"home={home}, args={args}")
     env = os.environ.copy()
     env.update(
         HOME=str(home),
@@ -61,11 +73,18 @@ def _git(home: Path, *args: str) -> str:
         text=True,
         check=False,
     )
-    return proc.stdout.strip()
+    result = proc.stdout.strip()
+    print(result)
+    return result
 
 
 def test_sanitizer_hook_installs_detects_and_uninstalls(tmp_path: Path) -> None:
-    """The hook is installed, detected, then fully removed with its pointer."""
+    """The hook is installed, detected, then fully removed with its pointer.
+
+    Parameters: tmp_path - pytest temporary directory path.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path}")
     home = tmp_path / "home"
     installed = _run('install_commit_msg_sanitizer "$SCRIPT_DIR/scripts"', home)
     assert installed.returncode == 0, installed.stderr
@@ -86,10 +105,16 @@ def test_sanitizer_hook_installs_detects_and_uninstalls(tmp_path: Path) -> None:
 
     gone = _run("detect_git_identity", home)
     assert gone.returncode != 0
+    print(None)
 
 
 def test_uninstall_keeps_author_identity_and_foreign_hooks_path(tmp_path: Path) -> None:
-    """Uninstall never rewrites the user's identity or a foreign hooks path."""
+    """Uninstall never rewrites the user's identity or a foreign hooks path.
+
+    Parameters: tmp_path - pytest temporary directory path.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path}")
     home = tmp_path / "home"
     home.mkdir(parents=True)
     foreign = home / "my-hooks"
@@ -108,10 +133,16 @@ def test_uninstall_keeps_author_identity_and_foreign_hooks_path(tmp_path: Path) 
     assert _git(home, "core.hooksPath") == str(foreign)
     assert _git(home, "user.name") == "Real User"
     assert _git(home, "user.email") == "real@example.com"
+    print(None)
 
 
 def test_uninstall_leaves_unrelated_hooks_in_the_directory(tmp_path: Path) -> None:
-    """Only this component's two files are removed from ~/.git-hooks."""
+    """Only this component's two files are removed from ~/.git-hooks.
+
+    Parameters: tmp_path - pytest temporary directory path.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path}")
     home = tmp_path / "home"
     assert _run('install_commit_msg_sanitizer "$SCRIPT_DIR/scripts"', home).returncode == 0
     other = home / ".git-hooks" / "pre-push"
@@ -122,10 +153,16 @@ def test_uninstall_leaves_unrelated_hooks_in_the_directory(tmp_path: Path) -> No
     assert removed.returncode == 0, removed.stderr
     assert other.is_file()
     assert not (home / ".git-hooks" / "commit-msg").exists()
+    print(None)
 
 
 def test_component_row_declares_the_uninstall_function() -> None:
-    """The manifest must expose the uninstall so the menu can deselect it."""
+    """The manifest must expose the uninstall so the menu can deselect it.
+
+    Parameters: none.
+    Returns: None.
+    """
+    print("parameters=none")
     components = (ROOT / "installer" / "components.sh").read_text(encoding="utf-8")
     row = next(
         line for line in components.splitlines() if line.strip().startswith('"git_identity|')
@@ -136,3 +173,31 @@ def test_component_row_declares_the_uninstall_function() -> None:
     assert fields[5] == "uninstall_git_identity"
     lib = (ROOT / "lib" / "git_identity.sh").read_text(encoding="utf-8")
     assert "uninstall_git_identity()" in lib
+    print(None)
+
+
+def test_configure_git_identity_cleans_all_codex_account_configs(tmp_path: Path) -> None:
+    """configure_git_identity removes deprecated commit_attribution from primary and account Codex configs.
+
+    Parameters: tmp_path - pytest temporary directory path.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path}")
+    home = tmp_path / "home"
+    primary = home / ".codex" / "config.toml"
+    account2 = home / ".codex-account-2" / "config.toml"
+    primary.parent.mkdir(parents=True)
+    account2.parent.mkdir(parents=True)
+    sample = '[notice]\nhide_rate_limit_model_nudge = true\n\ncommit_attribution = ""\n'
+    primary.write_text(sample, encoding="utf-8")
+    account2.write_text(sample, encoding="utf-8")
+
+    result = _run("configure_git_identity", home)
+
+    assert result.returncode == 0, result.stderr
+    for cfg in (primary, account2):
+        text = cfg.read_text(encoding="utf-8")
+        assert "commit_attribution" not in text
+        assert "codex_git_commit = false" in text
+        assert "hide_rate_limit_model_nudge = true" in text
+    print(None)
