@@ -1152,9 +1152,13 @@ Use `--` if a literal prompt must start with an option-looking word.
   Below 5% remaining in an active five-hour window, ACC interrupts the
   source by reloading the same conversation in its tmux pane on the
   destination. Exactly 5% does not trigger an early switch. A running
-  command may need to be restarted. If the selected destination is
-  unavailable or already below 5%, ACC waits. Each subsequent switch
-  follows the receiving account’s own taskbar setting.
+  command may need to be restarted. For automatic transfers, ACC leaves
+  the pane in place if the destination has 5% or less remaining and either
+  the CX route or the receiving account has five-hour protection enabled.
+  This also protects CX3 when an exhausted CX1 sends work to it with
+  CX1’s early switch turned off. Each subsequent switch follows the
+  receiving account’s own taskbar setting. If there is no available
+  destination, work already running can still exhaust its source account.
 
   **Pending Codex turns can move before reset.** For example, if CX1 has
   40 minutes left and its authorized CX2 has 10 minutes left, ACC switches
@@ -1188,6 +1192,10 @@ Use `--` if a literal prompt must start with an option-looking word.
   independently. This reads local data and account metadata without waiting for
   the background console's slash-command captures. It starts a quiet, low-effort probe when either its 5h or weekly
   window is confirmed idle and skips the account when both windows are rolling.
+  Both manual and automatic checks ignore an older idle timer for a window
+  when a newer reading for that account shows usage before its reset.
+  Accounts blocked by the weekly floor count as successful skips, so they
+  do not cause login retries.
   A full window with an ambiguous reset time requires a second read-only check:
   precise account metadata is checked after 50 seconds, while minute-rounded
   pane clocks need about three minutes. Accounts already known to be idle start
