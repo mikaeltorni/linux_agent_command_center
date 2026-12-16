@@ -124,7 +124,11 @@ def test_antigravity_window_icon_writes_branded_entry(tmp_path: Path):
     entry = tmp_path / "applications/agent-command-center-antigravity.desktop"
     assert icon.is_file()
     svg = icon.read_text(encoding="utf-8")
-    assert "#8ab4f8" in svg
+    assert "#4285F4" in svg
+    assert "#EA4335" in svg
+    assert "#FBBC05" in svg
+    assert "#34A853" in svg
+    assert "ag-arch" in svg
     desktop = entry.read_text(encoding="utf-8")
     assert "StartupWMClass=kitty-acc-agent-antigravity" in desktop
     assert "Name=Google Antigravity (ACC)" in desktop
