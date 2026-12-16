@@ -367,3 +367,60 @@ def test_taskbar_age_after_antigravity_turn_between_polls(tmp_path, monkeypatch)
         assert rows["ag"]["phase"] == phase
         assert rows["ag"]["ready_completed_at"] == (stop.isoformat() if phase == "DONE" else "")
     print(None)
+
+
+def test_stop_announces_once_after_tracker_contention(tmp_path):
+    """Deliver a native finish even when another tracker transaction holds the lock.
+
+    Parameters: tmp_path - isolated tracker home and speech capture.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path}")
+    import fcntl
+    import os
+    import subprocess
+    import threading
+    import time
+    from uuid import uuid4
+
+    scripts = Path(__file__).resolve().parents[1] / "scripts"
+    binaries = tmp_path / ".local/bin"
+    binaries.mkdir(parents=True)
+    (binaries / "codex-agent-tracker").symlink_to(scripts / "codex-agent-tracker")
+    engine = binaries / "agent-tts"
+    engine.write_text('#!/bin/sh\necho "$@" >> "$HOME/speech"\n')
+    engine.chmod(0o700)
+    env = dict(HOME=str(tmp_path), PATH=os.defpath, ACC_ANTIGRAVITY_RUN_ID="native",
+               CODEX_AGENT_TRACKER_STATE_DIR=str(tmp_path), AGENT_COMMAND_CENTER_LOG_DIR=str(tmp_path))
+    state = tmp_path / "state.json"
+    agent = dict(token="native", kind="antigravity", voice="af_alloy", label="Google Antigravity",
+                 project_name="Widget", active_turn=False)
+    state.write_text(json.dumps({"boot_id": Path("/proc/sys/kernel/random/boot_id").read_text().strip(),
+                                 "agents": {"native": agent}}))
+    conversation = str(uuid4())
+    with (tmp_path / "state.lock").open("a") as lock:
+        for index, event in enumerate(("PreInvocation", "Stop", "Stop")):
+            if index == 1:
+                fcntl.flock(lock, fcntl.LOCK_EX)
+                release = threading.Timer(3.5, fcntl.flock, (lock, fcntl.LOCK_UN))
+                release.start()
+            payload = dict(hookEventName=event, conversationId=conversation, cwd=str(tmp_path))
+            result = subprocess.run([sys.executable, str(scripts / "antigravity_status.py"), "--hook"],
+                                    env=env, input=json.dumps(payload), text=True, capture_output=True,
+                                    check=True, timeout=12)
+            assert result.stdout.strip() == "{}"
+            if index == 0:
+                assert json.loads(state.read_text())["agents"]["native"]["active_turn"]
+            if index == 1:
+                release.join()
+    speech = tmp_path / "speech"
+    for _ in range(100):
+        if speech.exists() and "--event finish" in speech.read_text():
+            break
+        time.sleep(0.02)
+    assert not json.loads(state.read_text())["agents"]["native"]["active_turn"]
+    calls = speech.read_text().splitlines()
+    assert sum("--event start" in call for call in calls) == 1
+    finishes = [call for call in calls if "--event finish" in call]
+    assert len(finishes) == 1 and "--voice af_alloy" in finishes[0]
+    print(None)

@@ -292,12 +292,20 @@ def publish_status(root, conversation, row, token, tracker, *, hook=False, hooks
                 staged.unlink(missing_ok=True)
         stream.write((json.dumps(row, separators=(",", ":")) + "\n").encode())
         stream.flush()
-    for event in events:
-        subprocess.run(
-            [str(tracker), *event, "--token", token, "--turn-id", turn],
-            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-            timeout=3, check=False,
-        )
+        # Keep lifecycle calls in journal order. The last tracker inherits
+        # the lock so a slow state transaction can finish after the hook
+        # replies, without the next turn overtaking it.
+        for event in events:
+            process = subprocess.Popen(
+                [str(tracker), *event, "--token", token, "--turn-id", turn],
+                stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                start_new_session=True, pass_fds=(stream.fileno(),),
+            )
+            try:
+                process.wait(timeout=3 if event is events[-1] else None)
+            except subprocess.TimeoutExpired:
+                # The sample is already committed and will not be replayed.
+                pass
     print(None, file=sys.stderr)
 
 
