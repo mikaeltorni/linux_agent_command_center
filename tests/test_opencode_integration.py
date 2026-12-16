@@ -68,6 +68,9 @@ def test_build_opencode_config_content_encodes_model_and_variant() -> None:
     assert payload["model"] == "opencode/deepseek-v4.1-flash-free#max"
     assert payload["agents"]["build"] == {"model": "opencode/deepseek-v4.1-flash-free#max"}
     assert payload["agents"]["plan"] == {"model": "opencode/deepseek-v4.1-flash-free#max"}
+    assert "opencode-go" in payload.get("disabled_providers", [])
+    go_payload = json.loads(module.build_opencode_config_content("opencode-go/glm-5.2", "high"))
+    assert "opencode-go" not in go_payload.get("disabled_providers", [])
     default_payload = json.loads(module.build_opencode_config_content("opencode/deepseek-v4.1-flash-free", "default"))
     assert default_payload["model"] == "opencode/deepseek-v4.1-flash-free"
     assert default_payload["agents"]["build"] == {"model": "opencode/deepseek-v4.1-flash-free"}
@@ -517,11 +520,12 @@ def test_opencode_launch_syncs_state_model_json_variant(monkeypatch, tmp_path) -
     monkeypatch.setattr(module, "active_project_instance_number", lambda *_args, **_kwargs: 1)
     monkeypatch.setattr(module, "exec_agent_command", lambda *_args, **_kwargs: None)
 
-    # -m sets max in model.json
+    # -m sets max in model.json and puts the selected model first in recent
     args = module.parse_args(["oca", "-m", "hi"])
     assert args.func(args) == 127
     saved = json.loads(model_json.read_text(encoding="utf-8"))
     assert saved["variant"]["opencode/deepseek-v4.1-flash-free"] == "max"
+    assert saved["recent"][0] == {"providerID": "opencode", "modelID": "deepseek-v4.1-flash-free"}
 
     # -d clears the model's variant override so OpenCode uses Default
     args = module.parse_args(["oca", "-d", "hi"])
