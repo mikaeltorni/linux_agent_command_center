@@ -24,6 +24,7 @@ from pathlib import Path
 from typing import Any, Callable, Iterable
 
 from acc_logging_utils import get_logger
+from agent_model_catalog import strip_free_marker
 from session_worktree import (
     _claude_session_files,
     _grok_session_files,
@@ -968,7 +969,7 @@ def _codex_history_turns(
         if record.get("type") == "turn_context":
             if include_metadata and isinstance(payload, dict):
                 if "model" in payload:
-                    current_model = _metadata_text(payload.get("model"))
+                    current_model = strip_free_marker(_metadata_text(payload.get("model")))
                 if "effort" in payload:
                     current_effort = _metadata_text(payload.get("effort"))
             continue

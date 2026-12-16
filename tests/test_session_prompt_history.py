@@ -982,3 +982,40 @@ def test_vibe_session_effort_falls_back_to_observed_meta_journal_and_config(tmp_
     entry_e = {"kind": "vibe", "runtime_session_id": "vibe-none", "launch_env": {"VIBE_HOME": str(empty_home)}}
     assert session_prompt_history.vibe_session_effort(entry_e) == ""
     print(None)
+
+
+def test_history_model_metadata_strips_free_marker(tmp_path):
+    """Per-turn model ids must not display the free word in history or popup output.
+
+    Parameters: tmp_path - pytest fixture for an isolated home.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path}", file=sys.stderr)
+    home = tmp_path / "codex"
+    _write(home / "sessions" / "rollout-free-model.jsonl", [
+        {"type": "turn_context", "payload": {
+            "turn_id": "turn-free", "model": "opencode/deepseek-v4.1-flash-free", "effort": "high",
+        }},
+        {"type": "event_msg", "payload": {"type": "user_message", "message": "hello"}},
+        {"type": "response_item", "payload": {
+            "type": "message", "role": "assistant", "phase": "final_answer",
+            "content": [{"type": "output_text", "text": "hi"}],
+        }},
+    ])
+    entry = {
+        "kind": "codex", "runtime_session_id": "free-model",
+        "launch_env": {"CODEX_HOME": str(home)},
+    }
+    turns = [
+        turn for turn in session_prompt_history.conversation_for_session(
+            entry, include_metadata=True,
+        ) if turn["role"] == "user"
+    ]
+    assert turns[0]["model"] == "opencode/deepseek-v4.1-flash"
+    discussion = [
+        turn for turn in session_prompt_history.discussion_for_session(entry)
+        if turn["role"] == "user"
+    ]
+    assert discussion[0]["model"] == "opencode/deepseek-v4.1-flash"
+    assert "free" not in session_prompt_history._popup_turn(discussion[0]).casefold()
+    print(None, file=sys.stderr)

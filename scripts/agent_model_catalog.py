@@ -22,6 +22,21 @@ COMMIT_DEFAULT_MODELS = {
 OPENCODE_DEEPSEEK_FLASH_FREE_MODEL = "opencode/deepseek-v4.1-flash-free"
 
 
+def strip_free_marker(text: str) -> str:
+    """Drop the free-tier word from a model name so stats never display it.
+
+    Parameters: text - raw model id or display label, optionally with a ":free"/"-free" suffix or "(free)" marker.
+    Returns: the name without any standalone "free" token, with dangling separators trimmed.
+    """
+    print(f"text={text}", file=sys.stderr)
+    value = re.sub(r"\(\s*free\s*\)", " ", str(text or ""), flags=re.IGNORECASE)
+    tokens = re.findall(r"[A-Za-z0-9]+|[^A-Za-z0-9]+", value)
+    result = "".join(token for token in tokens if not (token[0].isalnum() and token.casefold() == "free"))
+    result = re.sub(r"^[^A-Za-z0-9]+|[^A-Za-z0-9]+$", "", result)
+    print(result, file=sys.stderr)
+    return result
+
+
 def is_public_repo_only_model(model_id: str | None) -> bool:
     """Return whether a model trains on user code and is restricted to public repositories.
 
@@ -586,7 +601,7 @@ def model_metadata_label(kind: str, model_id: str) -> str:
             result = _drop_vendor_prefix(kind, _space_model_label(vibe_label))
             print(result, file=sys.stderr)
             return result
-    name = normalized.rsplit("/", 1)[-1].removesuffix(":free")
+    name = strip_free_marker(normalized.rsplit("/", 1)[-1])
     words = [part for part in re.split(r"[-_]+", name) if part]
     spoken = " ".join(
         _SPOKEN_ACRONYMS.get(word.lower(), word[:1].upper() + word[1:] if word[:1].isalpha() else word)
@@ -635,6 +650,7 @@ def display_model(kind: str | None, model: str | None) -> str:
     if provider == "vibe":
         vibe_label = vibe_model_label(value)
         if vibe_label:
+            vibe_label = strip_free_marker(vibe_label)
             print(vibe_label, file=sys.stderr)
             return vibe_label
     for spec in MODEL_CATALOGS.get(provider, ()):
@@ -643,6 +659,7 @@ def display_model(kind: str | None, model: str | None) -> str:
         ):
             result = spec.label
             break
+    result = strip_free_marker(result)
     print(result, file=sys.stderr)
     return result
 
