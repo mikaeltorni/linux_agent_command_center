@@ -478,6 +478,15 @@ presets are `orchn` (Neon), `orcha` (Argon), and `-orchestrator` (Carbon).
 `claude-opus-5-5` aliases (with or without a leading dash, and with an
 effort suffix, e.g. `aa opus55h`). Explicit `--model MODEL` and
 `--effort LEVEL` also work.
+
+The `AG1` badge, taskbar, rate-limit announcements and automatic handoffs
+follow the model shown in each Antigravity terminal's footer. For example,
+if you start with `aa opus` and switch to Gemini 4 Neon, an exhausted
+Claude/GPT week no longer puts a reset countdown on that terminal.
+ACC keeps the last recognized model while the footer is hidden. Until it
+recognizes a footer, it uses the recorded session or launch model. Switching
+in the terminal leaves the saved launch command intact.
+
 Press Alt+F1 in Kitty for active harness flags and the reasoning guide, or run
 `acc help active` in a terminal. Ctrl+F1 opens the general command reference.
 Run
@@ -1197,7 +1206,7 @@ Use `--` if a literal prompt must start with an option-looking word.
   only monthly quota can still transfer immediately through **F6** or
   `acc transfer`. Use `--harness aa` or `--harness ag` for Antigravity,
   `--harness va` for Vibe, or `--harness ca --codex-instance N` to choose
-  a Codex account. Antigravity sources use their recorded model's quota pool.
+  a Codex account. Antigravity sources use the selected model's quota pool.
   If context capture or the receiver launch fails, the source remains available.
   `instance` as the first `ca` word is reserved;
   quote a prompt that must start with that word.
