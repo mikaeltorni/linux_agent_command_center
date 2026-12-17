@@ -861,13 +861,10 @@ def rate_limited_outline_ids(banners: Mapping[str, Any] | None) -> set[str]:
     Banner objects predating that flag (or plain mappings from tests) simply
     report no limit.
 
-    Args:
-        banners: Optional outline_id → banner object/mapping as handed to
-            :meth:`KittyOutlineSync.sync`.
-
-    Returns:
-        Set of outline ids to paint with the rate-limit border.
+    Parameters: banners - optional mapping of outline ids to banner objects or mappings.
+    Returns: outline ids to paint with the rate-limit border.
     """
+    print(f"banners={object.__repr__(banners)}")
     limited: set[str] = set()
     for outline_id, banner in (banners or {}).items():
         key = (outline_id or "").strip()
@@ -879,6 +876,7 @@ def rate_limited_outline_ids(banners: Mapping[str, Any] | None) -> set[str]:
             flag = getattr(banner, "limited", False)
         if bool(flag):
             limited.add(key)
+    print(limited)
     return limited
 
 

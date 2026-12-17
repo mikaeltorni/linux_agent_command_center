@@ -1066,16 +1066,24 @@ def registered_codex_instance_count(state_dir: Path | None = None) -> int:
 
     The taskbar uses the number of registered accounts as the endpoint of its
     blue-to-purple CX gradient. A missing or damaged registry means CX1 only.
+
+    Parameters: state_dir - optional tracker directory containing the registry.
+    Returns: the number of registered Codex logins, at least one.
     """
+    print(f"state_dir={state_dir}")
     path = (state_dir or payload_path().parent) / REGISTRY_NAME
     try:
         rows = json.loads(path.read_text(encoding="utf-8")).get("instances")
     except (OSError, ValueError, AttributeError) as exc:
         logger.debug("codex instance count unavailable path=%s: %s", path, exc)
+        print(1)
         return 1
     if not isinstance(rows, list):
+        print(1)
         return 1
-    return max(1, sum(isinstance(row, dict) and str(row.get("id") or "").isdecimal() for row in rows))
+    result = max(1, sum(isinstance(row, dict) and str(row.get("id") or "").isdecimal() for row in rows))
+    print(result)
+    return result
 
 
 def announcements_muted(state_dir: Path | None = None) -> bool:
