@@ -4502,10 +4502,6 @@ _FOCUSED_TRANSFER_OVERLAY_CSS = b"""
     color: #e2e8ff;
     font: bold 10pt sans-serif;
 }
-#acc-transfer-overlay button.default {
-    background: #d7ecff;
-    color: #18275d;
-}
 #acc-transfer-overlay .transfer-title {
     font-size: 14pt;
     font-weight: bold;
@@ -4535,9 +4531,6 @@ _FOCUSED_TRANSFER_OVERLAY_CSS = b"""
 #acc-transfer-overlay entry placeholder,
 #acc-transfer-overlay entry:disabled {
     color: #e2e8ff;
-}
-#acc-transfer-overlay .dialog-action-box {
-    padding: 0;
 }
 """
 
@@ -4582,15 +4575,10 @@ def pick_focused_transfer_destination(
     dialog.set_keep_above(True)
     dialog.set_skip_taskbar_hint(True)
     dialog.set_skip_pager_hint(True)
-    dialog.set_default_size(600, -1)
     screen = dialog.get_screen()
     visual = screen.get_rgba_visual()
     if visual is not None:
         dialog.set_visual(visual)
-    dialog.add_button("Cancel", Gtk.ResponseType.CANCEL)
-    dialog.add_button("Transfer", Gtk.ResponseType.OK)
-    dialog.set_default_response(Gtk.ResponseType.OK)
-
     rows = Gtk.ListStore(str, str)
     for label, _harness, _account, limits in destinations:
         rows.append([label, focused_transfer_quota_markup(limits)])
@@ -4598,6 +4586,7 @@ def pick_focused_transfer_destination(
     view.set_headers_visible(False)
     name = Gtk.CellRendererText(ellipsize=Pango.EllipsizeMode.END, ypad=6)
     column = Gtk.TreeViewColumn("Destination", name, text=0)
+    column.set_min_width(200)
     column.set_expand(True)
     view.append_column(column)
     view.set_enable_search(False)
@@ -4666,15 +4655,50 @@ def pick_focused_transfer_destination(
                 populate(models, models_by_harness.get(harness, ()), "Provider default")
         print(None, file=sys.stderr)
 
-    def cycle_selector(window, event):
-        """Cycle one selector on a menu-local Alt shortcut.
+    def move_destination(direction):
+        """Move the highlighted row without taking focus from the editor.
+        Parameters: direction - negative for up, positive for down.
+        Returns: None.
+        """
+        print(f"direction={direction}", file=sys.stderr)
+        store, row = view.get_selection().get_selected()
+        if row is not None:
+            adjacent = store.iter_previous(row) if direction < 0 else store.iter_next(row)
+            if adjacent is not None:
+                view.set_cursor(store.get_path(adjacent))
+        print(None, file=sys.stderr)
+
+    def handle_key(window, event):
+        """Handle plain confirmation and destination keys within the picker.
         Parameters: window - transfer dialog; event - GTK key press.
-        Returns: whether the shortcut consumed the event.
+        Returns: whether the picker consumed the key.
         """
         print(f"window={window} event={event}", file=sys.stderr)
-        combo = {Gdk.KEY_m: models, Gdk.KEY_e: efforts}.get(event.keyval)
+        handled = True
         modifiers = event.state & Gtk.accelerator_get_default_mod_mask()
-        handled = combo is not None and modifiers == Gdk.ModifierType.MOD1_MASK
+        if modifiers == Gdk.ModifierType.MOD1_MASK:
+            handled = cycle_selector(event.keyval)
+        elif modifiers:
+            handled = False
+        elif event.keyval in (Gdk.KEY_Return, Gdk.KEY_KP_Enter):
+            window.response(Gtk.ResponseType.OK)
+        elif event.keyval == Gdk.KEY_Escape:
+            window.response(Gtk.ResponseType.CANCEL)
+        elif window.get_focus() == instructions and event.keyval in (Gdk.KEY_Up, Gdk.KEY_Down):
+            move_destination(-1 if event.keyval == Gdk.KEY_Up else 1)
+        else:
+            handled = False
+        print(handled, file=sys.stderr)
+        return handled
+
+    def cycle_selector(key):
+        """Cycle one selector on a menu-local Alt shortcut.
+        Parameters: key - Alt-modified GDK key value.
+        Returns: whether the shortcut consumed the event.
+        """
+        print(f"key={key}", file=sys.stderr)
+        combo = {Gdk.KEY_m: models, Gdk.KEY_e: efforts}.get(key)
+        handled = combo is not None
         if handled and combo.get_sensitive():
             combo.set_active((combo.get_active() + 1) % len(combo.get_model()))
         print(handled, file=sys.stderr)
@@ -4682,21 +4706,30 @@ def pick_focused_transfer_destination(
 
     models.connect("changed", update_efforts)
     view.get_selection().connect("changed", update_receiver)
-    dialog.connect("key-press-event", cycle_selector)
+    dialog.connect("key-press-event", handle_key)
     view.set_cursor(0)
     scroll = Gtk.ScrolledWindow()
     scroll.set_propagate_natural_height(True)
+    scroll.set_propagate_natural_width(True)
+    scroll.set_min_content_width(560)
+    scroll.set_max_content_width(880)
     scroll.set_max_content_height(260)
     scroll.add(view)
-    instructions = Gtk.Entry(placeholder_text="Additional instructions (optional)")
-    instructions.set_activates_default(True)
+    instructions = Gtk.Entry()
+    guide = Gtk.Box(spacing=12)
+    caption = Gtk.Label(label="Instructions (optional)", xalign=0)
+    caption.set_mnemonic_widget(instructions)
+    hint = Gtk.Label(label="↑ / ↓  Destination     Enter  Transfer     Esc  Cancel", xalign=1)
+    guide.get_style_context().add_class("transfer-field")
+    guide.pack_start(caption, False, False, 0)
+    guide.pack_end(hint, False, False, 0)
     content = dialog.get_content_area()
     content.get_style_context().add_class("transfer-panel")
     content.set_spacing(8)
     heading = Gtk.Label(label=title, xalign=0, ellipsize=Pango.EllipsizeMode.END)
     heading.set_tooltip_text(title)
     heading.get_style_context().add_class("transfer-title")
-    for index, widget in enumerate((heading, scroll, fields, instructions)):
+    for index, widget in enumerate((heading, guide, instructions, scroll, fields)):
         content.pack_start(widget, widget is scroll, True, 0)
         content.reorder_child(widget, index)
 
@@ -4706,7 +4739,7 @@ def pick_focused_transfer_destination(
     Gtk.StyleContext.add_provider_for_screen(screen, style, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
     try:
         dialog.show_all()
-        view.grab_focus()
+        instructions.grab_focus()
         if dialog.run() == Gtk.ResponseType.OK:
             model, row = view.get_selection().get_selected()
             if row is not None:

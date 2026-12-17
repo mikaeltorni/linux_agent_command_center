@@ -14,13 +14,28 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 from tracker_sessions import pick_focused_transfer_destination
 
 
-def inspect_overlay(errors, image_path, cancel, windows):
+def press(dialog, key, modifiers=0):
+    """Send a key through the mapped picker.
+    Parameters: dialog - active GTK picker; key - GDK key value; modifiers - held modifier mask.
+    Returns: None.
+    """
+    print(f"dialog={dialog} key={key} modifiers={modifiers}")
+    from gi.repository import Gdk
+    event = Gdk.Event.new(Gdk.EventType.KEY_PRESS)
+    event.window = dialog.get_window()
+    event.keyval = key
+    event.state = modifiers
+    assert dialog.emit("key-press-event", event), key
+    print(None)
+
+
+def inspect_overlay(errors, image_path, action, windows):
     """Capture the mapped overlay and exercise confirmation and cancellation.
 
-    Parameters: errors - callback failures to report; image_path - PNG output; cancel - close the menu instead of choosing CX2; windows - captured X11 IDs.
+    Parameters: errors - callback failures to report; image_path - PNG output; action - confirmation or cancellation scenario; windows - captured X11 IDs.
     Returns: False to remove the GLib callback.
     """
-    print(f"errors={errors} image_path={image_path} cancel={cancel} windows={windows}")
+    print(f"errors={errors} image_path={image_path} action={action} windows={windows}")
     # Let the picker choose the GTK and GDK versions before inspecting the dialog.
     from gi.repository import Gdk, Gtk
     dialog, = [w for w in Gtk.Window.list_toplevels() if isinstance(w, Gtk.Dialog)]
@@ -40,33 +55,48 @@ def inspect_overlay(errors, image_path, cancel, windows):
             for pixel in pixels
         )
         assert (dialog.get_decorated(), blue_pixels > width * height / 2) == (False, True), blue_pixels
-        view = dialog.get_focus()
-        assert isinstance(view, Gtk.TreeView)
-        fields = dialog.get_content_area().get_children()[2]
+        heading, guide, entry, scroll, fields = dialog.get_content_area().get_children()[:5]
+        assert isinstance(entry, Gtk.Entry) and entry == dialog.get_focus()
+        assert dialog.get_widget_for_response(Gtk.ResponseType.OK) is None
+        caption, hint = guide.get_children()
+        assert "Instructions" in caption.get_text()
+        assert "Enter" in hint.get_text() and "Esc" in hint.get_text()
+        view = scroll.get_child()
+        assert view.get_column(0).get_width() >= 120
         model, effort = fields.get_child_at(0, 1), fields.get_child_at(1, 1)
         assert model.get_active_id() == "astra"
         assert effort.get_active_id() == "medium"
-        for key in (Gdk.KEY_m, Gdk.KEY_e):
-            event = Gdk.Event.new(Gdk.EventType.KEY_PRESS)
-            event.window = dialog.get_window()
-            event.keyval = key
-            event.state = Gdk.ModifierType.MOD1_MASK
-            assert dialog.emit("key-press-event", event)
-        assert (model.get_active_id(), effort.get_active_id()) == ("sol", "high")
-        view.set_cursor(1)
-        assert (model.get_active_id(), effort.get_active_id()) == ("sol", "high")
-        if cancel:
-            model.set_active_id("astra")
-            assert effort.get_active_id() == "medium"
-            view.set_cursor(2)
-            assert model.get_active_id() == "orchestrator"
-            assert not effort.get_sensitive() and not effort.get_active_id()
-            assert Gtk.bindings_activate(dialog, Gdk.KEY_Escape, 0)
+        if action == "default":
+            press(dialog, Gdk.KEY_Return)
         else:
-            dialog.get_content_area().get_children()[3].set_text("Continue here")
-            path = Gtk.TreePath.new_from_indices([1])
-            view.set_cursor(path)
-            view.row_activated(path, view.get_column(0))
+            entry.set_text("Continue here")
+            for key in (Gdk.KEY_m, Gdk.KEY_e):
+                press(dialog, key, Gdk.ModifierType.MOD1_MASK)
+            assert (model.get_active_id(), effort.get_active_id()) == ("sol", "high")
+            for key, index in ((Gdk.KEY_Up, 0), (Gdk.KEY_Down, 1), (Gdk.KEY_Up, 0), (Gdk.KEY_Down, 1)):
+                press(dialog, key)
+                assert view.get_cursor()[0].get_indices() == [index]
+                assert dialog.get_focus() == entry
+            assert (model.get_active_id(), effort.get_active_id()) == ("sol", "high")
+            if action == "cancel":
+                model.set_active_id("astra")
+                assert effort.get_active_id() == "medium"
+                press(dialog, Gdk.KEY_Down)
+                assert model.get_active_id() == "orchestrator"
+                assert not effort.get_sensitive() and not effort.get_active_id()
+                press(dialog, Gdk.KEY_Escape)
+            elif action == "row":
+                view.row_activated(view.get_cursor()[0], view.get_column(0))
+            elif action == "keypad":
+                view.grab_focus()
+                press(dialog, Gdk.KEY_KP_Enter)
+            else:
+                focus = Gdk.Event.new(Gdk.EventType.FOCUS_CHANGE)
+                focus.window = dialog.get_window()
+                focus.in_ = False
+                dialog.emit("focus-out-event", focus)
+                assert dialog.get_visible() and entry.get_text() == "Continue here"
+                GLib.idle_add(lambda: press(dialog, Gdk.KEY_Return))
     except Exception as error:
         errors.append(error)
         dialog.response(Gtk.ResponseType.CANCEL)
@@ -79,15 +109,19 @@ if __name__ == "__main__":
     rows = [
         ("CX1 — primary — logged in", "ca", 1, [("5h", 95), ("weekly", 57)]),
         ("CX2 — main — logged in", "ca", 2, [("5h", 0), ("weekly", 100)]),
-        ("Google Antigravity", "aa", None, [("5h", 99), ("weekly", 52)]),
+        ("Google Antigravity", "aa", None, [("5h", 99), ("weekly", 52), ("Claude/GPT 5h", 57), ("Claude/GPT weekly", 15)]),
     ]
     options = {
         "ca": [("GPT-6.3 Astra — default", "astra", True), ("GPT-6.1 Sol", "sol", False)],
         "aa": [("Orchestrator", "orchestrator", True)],
     }
-    for cancel, expected in ((False, ("ca", 2, "Continue here", "sol", "high")), (True, None)):
+    cx2 = ("ca", 2, "Continue here", "sol", "high")
+    for action, expected in (
+        ("default", ("ca", 1, "", "astra", "medium")),
+        ("entry", cx2), ("keypad", cx2), ("row", cx2), ("cancel", None),
+    ):
         windows = []
-        GLib.timeout_add(200, inspect_overlay, errors, Path(sys.argv[1]), cancel, windows)
+        GLib.timeout_add(200, inspect_overlay, errors, Path(sys.argv[1]), action, windows)
         result = pick_focused_transfer_destination(
             "Transfer Super T window sort modifier", rows, options,
             lambda harness, model: {
@@ -97,7 +131,7 @@ if __name__ == "__main__":
         )
         if errors:
             raise errors[0]
-        assert result == expected, (result, expected)
+        assert result == expected, (action, result, expected)
         # Query X through another connection before the launcher can run another GTK iteration.
         state = subprocess.run(["xwininfo", "-id", windows[0]], capture_output=True, text=True)
         assert "IsViewable" not in state.stdout, state.stdout

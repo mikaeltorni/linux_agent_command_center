@@ -128,6 +128,7 @@ def test_focused_transfer_help_describes_desktop_selection():
         assert "colored remaining limits" in reference
         assert "Alt+M" in reference and "Alt+E" in reference
         assert "Enter opens its console, Esc cancels" in reference
+        assert "Up/Down" in reference and "clicking away keeps the menu open" in reference
     detail = _reference("transfer-window")
     assert 'acc transfer-window --title "AI - Project - Current task"' in detail
     print(None)
