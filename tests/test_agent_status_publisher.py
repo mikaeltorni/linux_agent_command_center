@@ -5112,7 +5112,7 @@ def test_antigravity_live_pool_follows_footer_through_redraw_and_switch(tmp_path
     opus, neon, sonnet = "Claude Opus 5.5", "Gemini 4 Neon", "Claude Sonnet 5.5"
     session = tracker_sessions.record_session(
         kind="antigravity", tmux_name=name, root=tmp_path, project_path=str(tmp_path),
-        project_name="test", summary="quota", launch_env={"CODEX_AGENT_MODEL_NAME": opus},
+        project_name="test", summary="quota", launch_env={"CODEX_AGENT_MODEL_NAME": opus, "CODEX_AGENT_FEATURE_KEY": "ag"},
     )
     now = datetime.now(timezone.utc)
     quota = _antigravity_pools_quota(now.timestamp())
@@ -5128,6 +5128,9 @@ def test_antigravity_live_pool_follows_footer_through_redraw_and_switch(tmp_path
     ]}
     syncer = MagicMock()
     activity = {}
+    tracker = {"agents": {"ag": {"kind": "antigravity", "token": "ag", "feature_key": "ag"}}}
+    native = MagicMock(return_value={"state": "working"})
+    monkeypatch.setattr(publisher, "read_launch_status", native)
     for pane, expected, blocked in [
         ("? for shortcuts               accept-edits · Gemini 4 Neon · medium\n", neon, False),
         (None, neon, False),
@@ -5137,7 +5140,7 @@ def test_antigravity_live_pool_follows_footer_through_redraw_and_switch(tmp_path
     ]:
         transfer.reset_mock()
         snapshot = publish_agent_status_tick(
-            {"agents": {}}, [session], now=now, state_dir=tmp_path, activity_state=activity,
+            tracker, [session], now=now, state_dir=tmp_path, activity_state=activity,
             tmux_has_session=lambda _: True, capture_pane=lambda _: pane,
             outline_sync=syncer, rate_limit_status=quota, harness_rates=[],
         )
@@ -5153,6 +5156,14 @@ def test_antigravity_live_pool_follows_footer_through_redraw_and_switch(tmp_path
         assert (tile["model"], tile["phase"]) == (expected, row["phase"]), pane
         assert transfer.call_count == int(blocked), pane
         assert "observed_model" not in session and session["launch_env"]["CODEX_AGENT_MODEL_NAME"] == opus
+    native.return_value = {"state": "idle"}
+    transfer.reset_mock()
+    publish_agent_status_tick(
+        tracker, [session], now=now, state_dir=tmp_path, activity_state=activity,
+        tmux_has_session=lambda _: True, capture_pane=lambda _: "? for shortcuts    accept-edits · Claude Sonnet 5.5 · low",
+        outline_sync=syncer, rate_limit_status=quota, harness_rates=[],
+    )
+    transfer.assert_not_called()
     print(None)
 
 

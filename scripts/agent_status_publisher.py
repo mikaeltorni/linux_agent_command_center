@@ -63,6 +63,7 @@ from agent_phase_resolve import (
     PHASE_INTERRUPTED,
     PHASE_RUNNING,
     PHASE_STOPPED,
+    POSITIVE_RUN_EVIDENCE_REASONS,
     REASON_RECENT_PANE_ACTIVITY,
     codex_footer_elapsed_seconds,
     codex_footer_reasoning_effort,
@@ -929,6 +930,8 @@ class AgentStatusEntry:
     model_at_capacity: bool = False
     category: str = ""
     model: str = ""
+    # Internal evidence only. A quota overlay can hide a running turn.
+    running_before_quota: bool = False
 
     def as_dict(self, *, now: datetime | None = None) -> dict[str, Any]:
         """Serialize display state, task clocks, the selected model and reasoning label.
@@ -1143,6 +1146,21 @@ def worktree_annotated_rows(
     except Exception as exc:  # noqa: BLE001 - probe is best effort
         logger.warning("worktree change probe unavailable: %s", exc)
         return rows
+
+
+def running_for_handoff(decision: LifecycleDecision, kind: str, active_turn: bool) -> bool:
+    """Require a submitted turn or positive live work on a hookless CLI.
+
+    Parameters: decision - lifecycle before quota overrides; kind - runtime;
+        active_turn - current native or tracker turn signal.
+    Returns: whether this pane has running work eligible for automatic routing.
+    """
+    print(f"decision={decision} kind={kind} active_turn={active_turn}")
+    result = decision.phase == PHASE_RUNNING and (
+        active_turn or (kind != "codex" and decision.reason in POSITIVE_RUN_EVIDENCE_REASONS)
+    )
+    print(result)
+    return result
 
 
 def build_agent_status_entries(
@@ -1386,7 +1404,7 @@ def build_agent_status_entries(
             if rate_limit_status is not None
             else None
         )
-        limited = limit_timer is not None
+        running_before_quota = running_for_handoff(decision, kind, active_turn)
         decision, reset_at = resolve_provider_wait(
             decision, pane_text=pane_text, reset_at=reset_at,
             previous_pane=previous_pane, pane_state=pane_store.setdefault(tmux_name, {}),
@@ -1639,6 +1657,7 @@ def build_agent_status_entries(
                 ),
                 queued_reset_at=reset_at,
                 model_at_capacity=model_at_capacity,
+                running_before_quota=running_before_quota,
             )
         )
 
@@ -2601,18 +2620,24 @@ def publish_agent_status_tick(
             save_observed_reasoning_efforts(effort_changes, base, reference.timestamp())
     history.flush(now=reference)
     try:
+        queued = {
+            entry.tmux_name: entry.queued_reset_at.timestamp()
+            for entry in entries
+            if entry.phase == "RATE" and entry.phase_reason == "auto-continue-reset"
+            and entry.queued_reset_at is not None
+        }
+        running = {
+            entry.tmux_name for entry in entries
+            if entry.running_before_quota and entry.phase in {PHASE_RUNNING, "RATE"}
+        }
+        sources = running.union(queued)
         failovers = codex_failover.auto_failover_once(
-            registry_rows,
+            [row for row in registry_rows if row.get("tmux_name") in sources],
             quota=quota,
             now=reference.timestamp(),
             root=base,
             tmux_has_session=tmux_has_session,
-            queued_resets={
-                entry.tmux_name: entry.queued_reset_at.timestamp()
-                for entry in entries
-                if entry.phase == "RATE" and entry.phase_reason == "auto-continue-reset"
-                and entry.queued_reset_at is not None
-            },
+            queued_resets=queued,
             still_queued=lambda name: queued_reset_at(
                 (capture_pane or capture_pane_tail)(name) or "", now=reference
             ) is not None,
