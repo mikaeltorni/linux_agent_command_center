@@ -127,6 +127,7 @@ def test_focused_transfer_help_describes_desktop_selection():
         assert "available cross-harness destination" in reference
         assert "colored remaining limits" in reference
         assert "Alt+M" in reference and "Alt+E" in reference
+        assert all(key in reference for key in ("Alt+K", "Alt+L", "Alt+,", "Alt+."))
         assert "Enter opens its console, Esc cancels" in reference
         assert "Up/Down" in reference and "clicking away keeps the menu open" in reference
     detail = _reference("transfer-window")

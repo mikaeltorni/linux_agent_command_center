@@ -29,6 +29,30 @@ def press(dialog, key, modifiers=0):
     print(None)
 
 
+def check_notes_keys(dialog, model, effort):
+    """Check both directions, wraparound for models and bounded effort changes.
+    Parameters: dialog - active picker; model - model dropdown; effort - reasoning dropdown.
+    Returns: None.
+    """
+    print(f"dialog={dialog} model={model} effort={effort}")
+    from gi.repository import Gdk
+    for key, expected_model, expected_effort in (
+        (Gdk.KEY_comma, "astra", "low"),
+        (Gdk.KEY_comma, "astra", "low"),
+        (Gdk.KEY_period, "astra", "medium"),
+        (Gdk.KEY_k, "luna", "medium"),
+        (Gdk.KEY_l, "astra", "medium"),
+        (Gdk.KEY_l, "sol", "medium"),
+        (Gdk.KEY_period, "sol", "high"),
+        (Gdk.KEY_period, "sol", "high"),
+        (Gdk.KEY_comma, "sol", "medium"),
+        (Gdk.KEY_period, "sol", "high"),
+    ):
+        press(dialog, key, Gdk.ModifierType.MOD1_MASK)
+        assert (model.get_active_id(), effort.get_active_id()) == (expected_model, expected_effort), key
+    print(None)
+
+
 def inspect_overlay(errors, image_path, action, windows):
     """Capture the mapped overlay and exercise confirmation and cancellation.
 
@@ -70,8 +94,11 @@ def inspect_overlay(errors, image_path, action, windows):
             press(dialog, Gdk.KEY_Return)
         else:
             entry.set_text("Continue here")
-            for key in (Gdk.KEY_m, Gdk.KEY_e):
-                press(dialog, key, Gdk.ModifierType.MOD1_MASK)
+            if action == "entry":
+                check_notes_keys(dialog, model, effort)
+            else:
+                for key in (Gdk.KEY_m, Gdk.KEY_e):
+                    press(dialog, key, Gdk.ModifierType.MOD1_MASK)
             assert (model.get_active_id(), effort.get_active_id()) == ("sol", "high")
             for key, index in ((Gdk.KEY_Up, 0), (Gdk.KEY_Down, 1), (Gdk.KEY_Up, 0), (Gdk.KEY_Down, 1)):
                 press(dialog, key)
@@ -82,6 +109,8 @@ def inspect_overlay(errors, image_path, action, windows):
                 model.set_active_id("astra")
                 assert effort.get_active_id() == "medium"
                 press(dialog, Gdk.KEY_Down)
+                for key in (Gdk.KEY_k, Gdk.KEY_l, Gdk.KEY_comma, Gdk.KEY_period):
+                    press(dialog, key, Gdk.ModifierType.MOD1_MASK)
                 assert model.get_active_id() == "orchestrator"
                 assert not effort.get_sensitive() and not effort.get_active_id()
                 press(dialog, Gdk.KEY_Escape)
@@ -112,7 +141,7 @@ if __name__ == "__main__":
         ("Google Antigravity", "aa", None, [("5h", 99), ("weekly", 52), ("Claude/GPT 5h", 57), ("Claude/GPT weekly", 15)]),
     ]
     options = {
-        "ca": [("GPT-6.3 Astra — default", "astra", True), ("GPT-6.1 Sol", "sol", False)],
+        "ca": [("GPT-6.3 Astra — default", "astra", True), ("GPT-6.1 Sol", "sol", False), ("GPT-6 Luna", "luna", False)],
         "aa": [("Orchestrator", "orchestrator", True)],
     }
     cx2 = ("ca", 2, "Continue here", "sol", "high")
@@ -126,6 +155,7 @@ if __name__ == "__main__":
             "Transfer Super T window sort modifier", rows, options,
             lambda harness, model: {
                 "astra": [("Low", "low", False), ("Medium", "medium", True)],
+                "luna": [("Medium", "medium", True)],
                 "sol": [("Medium", "medium", True), ("High", "high", False)],
             }.get(model, []),
         )

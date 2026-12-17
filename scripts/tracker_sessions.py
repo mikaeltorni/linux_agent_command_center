@@ -4595,7 +4595,11 @@ def pick_focused_transfer_destination(
     fields = Gtk.Grid(column_spacing=12, row_spacing=5)
     models = Gtk.ComboBoxText(hexpand=True)
     efforts = Gtk.ComboBoxText()
-    for pos, (combo, caption) in enumerate(((models, "Model   Alt+M"), (efforts, "Reasoning effort   Alt+E"))):
+    selectors = (
+        (models, "Model   Alt+K / Alt+L"),
+        (efforts, "Reasoning effort   Alt+, / Alt+."),
+    )
+    for pos, (combo, caption) in enumerate(selectors):
         label = Gtk.Label(label=caption, xalign=0)
         label.get_style_context().add_class("transfer-field")
         label.set_mnemonic_widget(combo)
@@ -4668,16 +4672,38 @@ def pick_focused_transfer_destination(
                 view.set_cursor(store.get_path(adjacent))
         print(None, file=sys.stderr)
 
+    # Notes steps effort within the supported range. Legacy Alt+E cycles.
+    shortcuts = {
+        Gdk.KEY_k: (models, -1, True),
+        Gdk.KEY_l: (models, 1, True),
+        Gdk.KEY_m: (models, 1, True),
+        Gdk.KEY_comma: (efforts, -1, False),
+        Gdk.KEY_period: (efforts, 1, False),
+        Gdk.KEY_e: (efforts, 1, True),
+    }
+
+    def step_selector(combo, direction, wrap):
+        """Move within the current receiver's available options.
+        Parameters: combo - selector; direction - signed step; wrap - cycle past the endpoints.
+        Returns: None.
+        """
+        print(f"combo={combo} direction={direction} wrap={wrap}", file=sys.stderr)
+        if combo.get_sensitive():
+            count = len(combo.get_model())
+            target = combo.get_active() + direction
+            combo.set_active(target % count if wrap else max(0, min(target, count - 1)))
+        print(None, file=sys.stderr)
+
     def handle_key(window, event):
-        """Handle plain confirmation and destination keys within the picker.
+        """Route confirmation, destination and selector keys within the picker.
         Parameters: window - transfer dialog; event - GTK key press.
         Returns: whether the picker consumed the key.
         """
         print(f"window={window} event={event}", file=sys.stderr)
         handled = True
         modifiers = event.state & Gtk.accelerator_get_default_mod_mask()
-        if modifiers == Gdk.ModifierType.MOD1_MASK:
-            handled = cycle_selector(event.keyval)
+        if modifiers == Gdk.ModifierType.MOD1_MASK and event.keyval in shortcuts:
+            step_selector(*shortcuts[event.keyval])
         elif modifiers:
             handled = False
         elif event.keyval in (Gdk.KEY_Return, Gdk.KEY_KP_Enter):
@@ -4688,19 +4714,6 @@ def pick_focused_transfer_destination(
             move_destination(-1 if event.keyval == Gdk.KEY_Up else 1)
         else:
             handled = False
-        print(handled, file=sys.stderr)
-        return handled
-
-    def cycle_selector(key):
-        """Cycle one selector on a menu-local Alt shortcut.
-        Parameters: key - Alt-modified GDK key value.
-        Returns: whether the shortcut consumed the event.
-        """
-        print(f"key={key}", file=sys.stderr)
-        combo = {Gdk.KEY_m: models, Gdk.KEY_e: efforts}.get(key)
-        handled = combo is not None
-        if handled and combo.get_sensitive():
-            combo.set_active((combo.get_active() + 1) % len(combo.get_model()))
         print(handled, file=sys.stderr)
         return handled
 
