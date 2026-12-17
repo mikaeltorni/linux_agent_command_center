@@ -235,7 +235,7 @@ MANAGEMENT_COMMANDS: dict[str, str] = {
         "pick a receiving agent, CX account, model, reasoning effort, and optional context"
     ),
     "transfer-window": (
-        "choose an available cross-harness destination in a desktop menu with colored remaining limits; Alt+M cycles models, Alt+E cycles reasoning effort; Enter opens its console, Esc cancels; select with --title TITLE or --session-id ID"
+        "choose an available cross-harness destination in a desktop menu with colored remaining limits; type optional instructions at the top and use Up/Down to select; Alt+M cycles models, Alt+E cycles reasoning effort; Enter opens its console, Esc cancels, clicking away keeps the menu open; select with --title TITLE or --session-id ID"
     ),
     "transfer-stopped": (
         "pick one CX account and transfer all live STOPPED Codex windows pinned to secondary accounts"
