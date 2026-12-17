@@ -4553,7 +4553,7 @@ def pick_focused_transfer_destination(
         models_by_harness - receiver catalogs; efforts_for_selection - supported tiers for a model.
     Returns: harness, optional CX account, instructions, model and effort, or None when closed.
     """
-    print(f"title={title} destinations={destinations} "
+    print(f"title=<redacted> destinations={destinations} "
           f"models_by_harness={models_by_harness} efforts_for_selection={efforts_for_selection}", file=sys.stderr)
     if not destinations:
         notify_message("No transfer destinations available.")
@@ -4716,8 +4716,10 @@ def pick_focused_transfer_destination(
                                models.get_active_id() or None, efforts.get_active_id() or None)
     finally:
         dialog.destroy()
+        # Receiver startup can block for seconds without another GTK iteration.
+        screen.get_display().sync()
         Gtk.StyleContext.remove_provider_for_screen(screen, style)
-    print(destination, file=sys.stderr)
+    print(None if destination is None else (*destination[:2], "<redacted>", *destination[3:]), file=sys.stderr)
     return destination
 
 

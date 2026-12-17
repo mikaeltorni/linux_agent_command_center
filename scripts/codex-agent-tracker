@@ -2091,7 +2091,7 @@ def _launch_transfer_selection(
         codex_instance - optional account; model - model ID; effort - reasoning tier.
     Returns: transfer status.
     """
-    print(f"session_id={session_id} harness={harness} prompt={prompt} "
+    print(f"session_id={session_id} harness={harness} prompt=<redacted> "
           f"codex_instance={codex_instance} model={model} effort={effort}", file=sys.stderr)
     if HARNESS_TO_KIND.get(harness) == "antigravity":
         model, effort = antigravity_selection(model, effort)
