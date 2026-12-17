@@ -4716,6 +4716,8 @@ def pick_focused_transfer_destination(
                                models.get_active_id() or None, efforts.get_active_id() or None)
     finally:
         dialog.destroy()
+        # Receiver startup can block for seconds without another GTK iteration.
+        screen.get_display().sync()
         Gtk.StyleContext.remove_provider_for_screen(screen, style)
     print(None if destination is None else (*destination[:2], "<redacted>", *destination[3:]), file=sys.stderr)
     return destination

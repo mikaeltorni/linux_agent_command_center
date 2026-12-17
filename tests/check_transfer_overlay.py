@@ -1,5 +1,6 @@
 """GTK smoke check for the transfer picker. Run with system Python on a test display."""
 
+import subprocess
 import sys
 from pathlib import Path
 
@@ -13,17 +14,19 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 from tracker_sessions import pick_focused_transfer_destination
 
 
-def inspect_overlay(errors, image_path, cancel):
+def inspect_overlay(errors, image_path, cancel, windows):
     """Capture the mapped overlay and exercise confirmation and cancellation.
 
-    Parameters: errors - callback failures to report; image_path - PNG output; cancel - close the menu instead of choosing CX2.
+    Parameters: errors - callback failures to report; image_path - PNG output; cancel - close the menu instead of choosing CX2; windows - captured X11 IDs.
     Returns: False to remove the GLib callback.
     """
-    print(f"errors={errors} image_path={image_path} cancel={cancel}")
+    print(f"errors={errors} image_path={image_path} cancel={cancel} windows={windows}")
     # Let the picker choose the GTK and GDK versions before inspecting the dialog.
     from gi.repository import Gdk, Gtk
     dialog, = [w for w in Gtk.Window.list_toplevels() if isinstance(w, Gtk.Dialog)]
     try:
+        windows.append(str(dialog.get_window().get_xid()))
+        assert "IsViewable" in subprocess.check_output(["xwininfo", "-id", windows[0]], text=True)
         width, height = dialog.get_size()
         surface = cairo.ImageSurface(cairo.FORMAT_ARGB32, width, height)
         dialog.draw(cairo.Context(surface))
@@ -83,7 +86,8 @@ if __name__ == "__main__":
         "aa": [("Orchestrator", "orchestrator", True)],
     }
     for cancel, expected in ((False, ("ca", 2, "Continue here", "sol", "high")), (True, None)):
-        GLib.timeout_add(200, inspect_overlay, errors, Path(sys.argv[1]), cancel)
+        windows = []
+        GLib.timeout_add(200, inspect_overlay, errors, Path(sys.argv[1]), cancel, windows)
         result = pick_focused_transfer_destination(
             "Transfer Super T window sort modifier", rows, options,
             lambda harness, model: {
@@ -94,3 +98,6 @@ if __name__ == "__main__":
         if errors:
             raise errors[0]
         assert result == expected, (result, expected)
+        # Query X through another connection before the launcher can run another GTK iteration.
+        state = subprocess.run(["xwininfo", "-id", windows[0]], capture_output=True, text=True)
+        assert "IsViewable" not in state.stdout, state.stdout
