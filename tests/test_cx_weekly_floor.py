@@ -151,6 +151,7 @@ def test_weekly_floor_keeps_top_left_console_badge_while_hiding_afk_menu(
     monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
     monkeypatch.setenv("ACC_CODEX_WEEKLY_FLOOR_PERCENT", "5")
     now = 1_797_443_500.0
+    monkeypatch.setattr("acc_afk_indicator.time.time", lambda: now)
     other = 3 if account == 2 else 2
     status = {"clis": {"codex": {"enabled": True, "instances": [
         {"id": 1, "authenticated": True, "available": True, "windows": [
@@ -187,7 +188,8 @@ def test_weekly_floor_keeps_top_left_console_badge_while_hiding_afk_menu(
     assert banners["n-restricted"].preferred is False
     assert banners["n-limited"].prefix == f"CX{other}"
     assert banners["n-limited"].rgb == EMPTY_RGB
-    assert banners["n-limited"].limited is True
+    # The account label stays red. CX1 still has quota, so the border stays clear.
+    assert banners["n-limited"].limited is False
     assert banners["n-to-cx1"].prefix == f"CX{account}→1"
     assert [row[0] for row in codex_limit_lines(status, 3, set())] == ["CX1"]
     print(None)

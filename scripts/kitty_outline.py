@@ -44,6 +44,7 @@ AGENT_PHASE_BADGE_COLORS = {
     "DRAFT": "84c32f",
     "STOPPED": "ef4444",
     "RATE": "f472b6",
+    "WAITING": "ffb454",
     "INTERRUPTED": "ef4444",
     "UNKNOWN": "7f8ea3",
 }
@@ -816,14 +817,14 @@ def resolve_outline_color(
     rate_limited: bool = False,
     focused: bool = False,
 ) -> OutlineColor:
-    """Resolve phase, account and focus cues for one terminal outline.
+    """Resolve phase, provider quota and focus cues for one terminal outline.
 
     Interruption red takes precedence over selection and account cues until
     native resumed work clears the interruption. Other phases retain focus
-    teal, followed by account RATE pink, then phase or project color.
+    teal, followed by provider RATE pink, then phase or project color.
 
     Parameters: project_color - optional project RGB; phase - lifecycle phase;
-        rate_limited - account blocked; focused - terminal owns focus.
+        rate_limited - provider exhausted; focused - terminal owns focus.
     Returns: resolved outline identity with the shared opacity.
     """
     print(f"project_color={project_color} phase={phase} rate_limited={rate_limited} focused={focused}")
@@ -853,13 +854,7 @@ def resolve_outline_color(
 
 
 def rate_limited_outline_ids(banners: Mapping[str, Any] | None) -> set[str]:
-    """Return the outline ids whose account is currently rate limited.
-
-    The banner map published for the top-left corner label already covers
-    every live terminal, and only a blocked account carries a countdown, so
-    its ``limited`` flag is reused here instead of re-reading poller status.
-    Banner objects predating that flag (or plain mappings from tests) simply
-    report no limit.
+    """Select provider-wide pink borders using the shared banner decision.
 
     Parameters: banners - optional mapping of outline ids to banner objects or mappings.
     Returns: outline ids to paint with the rate-limit border.

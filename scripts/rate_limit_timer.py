@@ -167,11 +167,9 @@ class TerminalBanner:
         deadline: Countdown deadline, or 0 when reset timing is unavailable.
         rgb: Text color. Healthy CX indicators are purple; an active limit
             retains the rate-limit gradient color.
-        limited: True while the terminal's account is actually blocked (an
-            exhausted window or a credit block), as opposed to a healthy
-            ``CXn`` identity label. The outline reads this to paint the
-            terminal's border red, so the banner stays the single place that
-            decides whether an account is blocked.
+        limited: True when all logins for this provider are exhausted.
+            Kitty uses this flag for the pink border independently of the
+            account-specific label color and reset time.
         preferred: True when this console runs on the preferred CX account.
         fallback: Automatic destination when no explicit target is set.
     """
@@ -311,7 +309,7 @@ def reset_passed(window: Mapping[str, Any], now: float) -> bool:
 
 
 def percent_left(window: Mapping[str, Any], now: float) -> int:
-    """Round the remaining percentage for a quota window.
+    """Round remaining quota while reserving zero for exhaustion.
 
     Parameters: window - provider usage reading; now - reference epoch seconds.
     Returns: whole percentage left, or 100 after reset or for missing data.
@@ -325,7 +323,10 @@ def percent_left(window: Mapping[str, Any], now: float) -> int:
     except (TypeError, ValueError):
         print(100)
         return 100
-    result = max(0, min(100, int(round(100.0 - used))))
+    if not math.isfinite(used) or not 0 <= used <= 100:
+        print(100)
+        return 100
+    result = 0 if used == 100 else max(1, round(100.0 - used))
     print(result)
     return result
 
@@ -836,8 +837,24 @@ def timer_for_kind(
     # Read this terminal's own login, not whichever account the bar selected.
     scoped = instance_entry(entry, instance)
     moment = time.time() if now is None else float(now)
+    result = _account_timer(cli, scoped, moment, model, include_healthy)
+    print(result)
+    return result
+
+
+def _account_timer(
+    cli: str, scoped: Mapping[str, Any], moment: float, model: str, include_healthy: bool,
+) -> RateLimitTimer | None:
+    """Resolve one exact poller account without falling back to the selected login.
+
+    Parameters: cli - poller provider id; scoped - account data; moment - tick epoch;
+        model - quota pool selector; include_healthy - include nonblocking reset times.
+    Returns: applicable credit or usage timer, or None without a matching window.
+    """
+    print(f"cli={cli} scoped={object.__repr__(scoped)} moment={moment} "
+          f"model={model} include_healthy={include_healthy}")
     windows = scoped.get("windows")
-    if kind == "antigravity" and model:
+    if cli == "antigravity" and model:
         windows = _quota_windows_for_model(model, windows)
     chosen = select_window(windows, moment)
     window: Mapping[str, Any] | None = None
@@ -875,6 +892,63 @@ def timer_for_kind(
         exhausted=exhausted,
         percent_left=left,
     )
+    print(result)
+    return result
+
+
+def provider_quota_exhausted(
+    kind: str, status: Mapping[str, Any], now: float, *,
+    registered_codex: frozenset[int] = frozenset(), model: str = "",
+) -> bool:
+    """Require a current quota or credit block on every provider login.
+
+    Parameters: kind - runtime kind; status - poller document; now - tick epoch;
+        registered_codex - expected Codex ids; model - selected provider quota pool.
+    Returns: whether the provider has confirmed exhaustion for this window.
+    """
+    print(f"kind={kind} status={object.__repr__(status)} now={now} "
+          f"registered_codex={registered_codex} model={model}")
+    cli = KIND_TO_CLI.get(kind)
+    clis = status.get("clis")
+    entry = clis.get(cli) if cli and isinstance(clis, Mapping) else None
+    if not isinstance(entry, Mapping) or entry.get("enabled") is False or entry.get("stale"):
+        print(False)
+        return False
+    accounts = entry.get("instances", [entry])
+    if not isinstance(accounts, (list, tuple)) or not accounts:
+        print(False)
+        return False
+    seen = set()
+    for account in accounts:
+        # Legacy pollers omit availability on otherwise complete quota rows.
+        if not isinstance(account, Mapping) or not usable_cli_account({"available": True, **account}):
+            print(False)
+            return False
+        if kind == "codex":
+            ident = codex_quota_account_id(entry, account)
+            if ident <= 0 or ident in seen:
+                print(False)
+                return False
+            seen.add(ident)
+        if _account_timer(cli, account, now, model, include_healthy=False) is None:
+            print(False)
+            return False
+    result = kind != "codex" or registered_codex.issubset(seen)
+    print(result)
+    return result
+
+
+def window_phase(phase: str, provider_exhausted: bool | None, idle_phase: str) -> str:
+    """Reserve pink RATE styling for verified provider exhaustion.
+
+    Parameters: phase - tracked lifecycle; provider_exhausted - current provider-wide block;
+        idle_phase - ordinary phase of an idle pane affected only by an account poll.
+    Returns: phase for Kitty and taskbar presentation, preserving account waits.
+    """
+    print(f"phase={phase} provider_exhausted={provider_exhausted} idle_phase={idle_phase}")
+    result = phase
+    if phase == "RATE" and provider_exhausted is not True:
+        result = idle_phase or "WAITING"
     print(result)
     return result
 
@@ -1023,17 +1097,18 @@ def terminal_banners_for_entries(
     """
     print(f"entries={object.__repr__(entries)} status={object.__repr__(status)} now={now} failover_targets={failover_targets} failover_forever={failover_forever} preferred_codex={preferred_codex}")
     rows = list(entries or ())
+    moment = time.time() if now is None else now
     document = status if status is not None else read_status()
     timers = (
         timers_for_entries(
             rows,
             status=document,
-            now=now,
+            now=moment,
         )
         if document
         else {}
     )
-    restricted = {f"CX{instance}" for instance in codex_weekly_restrictions(document, now=now)}
+    restricted = {f"CX{instance}" for instance in codex_weekly_restrictions(document, now=moment)}
     preferred = target_cli_tag(preferred_codex)
     available = available_cli_instances(document) if preferred else {}
     banners: dict[str, TerminalBanner] = {}
@@ -1064,11 +1139,16 @@ def terminal_banners_for_entries(
         prefix = " · ".join(
             part for part in (instance_tag, timer.prefix if timer and not hide_reset else "") if part
         )
-        limited = timer is not None and timer.exhausted
+        limited = entry.get("provider_exhausted")
+        if limited is None:
+            limited = timer is not None and provider_quota_exhausted(
+                str(entry.get("kind") or "").strip().lower(), document, moment,
+                model=str(entry.get("model") or ""),
+            )
         banner = TerminalBanner(
             prefix=prefix,
             deadline=int(timer.deadline) if timer and not hide_reset else 0,
-            rgb=timer.rgb if limited and timer is not None else CODEX_INSTANCE_RGB,
+            rgb=timer.rgb if timer is not None else CODEX_INSTANCE_RGB,
             limited=limited,
             preferred=is_preferred,
             fallback=fallback,
