@@ -199,18 +199,26 @@ calling tools, or waiting for a subagent, even in tall terminal windows. This
 keeps the taskbar running count and shared elapsed timer active during quiet
 work. Interior blank rows and the bounded footer window are preserved so old
 transcript markers do not become current run evidence.
-If the shared quota poller reports that the terminal's account is blocked,
-ACC stops the tracked turn and shows `RATE` in the published status.
-`RATE` uses a distinct pink (`#f472b6`) badge and terminal border.
-`RATE` also identifies terminal provider errors and queued auto-continue waits;
-ordinary stops retain `STOPPED`. A finished pane that still shows its completion
-footer stays `DONE` while the account is rate-limited. `RATE` is only for an
-instance waiting to start. The saved reset deadline expires even when a
-detached pane freezes its countdown: an idle expired wait becomes `DONE`, while
-a resumed turn returns to its normal lifecycle state. The next
-submitted turn starts a fresh timer after quota is available again; if its
-start timestamp is missing after the event, the provisional clock supplies time
-until the advancing `Working` counter recovers it.
+
+**Quota colors.** ACC reserves pink (`#f472b6`) taskbar quota badges and
+terminal borders for confirmed exhaustion across the window’s provider.
+For Codex, every registered login must have an exhausted quota window or a
+credit block. A missing or stale reading, a weekly reserve, or a fraction of
+quota remaining cannot establish exhaustion. A single-login provider such
+as Vibe is checked independently. Antigravity uses the selected model’s pool.
+
+The account label and spoken alert still identify the affected login.
+ACC keeps the internal `RATE` event for account limits, provider errors and
+auto-continue retries. While another login has quota, idle windows keep
+their ordinary phase. A pending retry displays `WAITING` and keeps its
+countdown. A model-capacity error alone also displays `WAITING`.
+Finished tasks keep `DONE` and ordinary stops keep `STOPPED`.
+
+The saved reset deadline expires even when a detached pane freezes its
+countdown. An idle expired wait becomes `DONE`, while a resumed turn returns
+to its normal lifecycle state. The next submitted turn starts a fresh timer
+after quota is available again. If its start timestamp is missing, the
+provisional clock supplies time until the advancing `Working` counter recovers it.
 
 A conversation bound to a native turn id ends on `Stop`, `task_complete`, or
 `turn_aborted`; an old "Worked for" footer cannot end that active turn. Without
@@ -1143,8 +1151,16 @@ Use `--` if a literal prompt must start with an option-looking word.
   Older per-window destinations, Off flags and repeat settings cannot
   override the tile. Clearing the arrow turns off automatic switching.
 
-  For example, when the CX1 tile points to CX3, the badge reads `CX1→3`.
-  Once CX1 runs out of quota and CX3 has capacity, ACC resumes the same
+  ACC checks each pane for running work before applying the route. An open
+  terminal alone never triggers a switch. For example, if CX2 points to CX1
+  with early switching enabled and has 3% left, only a running CX2 turn can
+  move to a ready CX1. Idle prompts, unsent drafts, completed or interrupted
+  tasks and panes awaiting your answer stay in place. Window focus does not
+  matter. A submitted Codex turn waiting to auto-continue can still move
+  under the countdown rules below.
+
+  When the CX1 tile points to CX3, the badge reads `CX1→3`.
+  Once CX1 runs out of quota and CX3 has capacity, ACC resumes the running
   conversation in the same tmux pane on CX3. If the CX3 tile points to
   CX2, the badge then reads `CX3→2`. A manual retarget also picks up
   the new account’s schedule. The default login stays unchanged.
@@ -1172,8 +1188,8 @@ Use `--` if a literal prompt must start with an option-looking word.
   A red `5h` marks the trigger. Toggle again to keep the arrow and return
   to normal exhaustion rules. Cycling the arrow also clears the trigger.
 
-  Below 5% remaining in an active five-hour window, ACC interrupts the
-  source by reloading the same conversation in its tmux pane on the
+  Below 5% remaining in an active five-hour window, ACC interrupts a
+  running turn by reloading the same conversation in its tmux pane on the
   destination. Exactly 5% does not trigger an early switch. A running
   command may need to be restarted. For automatic transfers, ACC leaves
   the pane in place if the destination has 5% or less remaining and either
