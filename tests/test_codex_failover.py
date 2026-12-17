@@ -70,6 +70,27 @@ def _seed_target(session_id, target, *, root):
     return row
 
 
+def _running_inputs(rows, *, active=None):
+    """Supply current tracker turns by launch feature key without changing the registry.
+
+    Parameters: rows - isolated session records; active - running tmux names, default all.
+    Returns: the tracker and session inputs to a status tick.
+    """
+    print(f"rows={object.__repr__(rows)} active={active}")
+    agents = {}
+    registered = []
+    for row in rows:
+        key = row["id"]
+        env = {**row["launch_env"], "CODEX_AGENT_FEATURE_KEY": key}
+        registered.append({**row, "launch_env": env})
+        if active is None or row["tmux_name"] in active:
+            agents[key] = dict(token=key, kind=row["kind"], feature_key=key,
+                               active_turn=True, active_turn_id=key)
+    result = ({"agents": agents}, registered)
+    print(result[0], object.__repr__(registered))
+    return result
+
+
 def test_status_tick_fails_over_after_cx2_recovers_with_saved_cx1_self_target(state, monkeypatch):
     """Run automatic priority failover when the saved target matches the blocked source.
 
@@ -100,13 +121,13 @@ def test_status_tick_fails_over_after_cx2_recovers_with_saved_cx1_self_target(st
         apply_outlines=False, activity_state={}, rate_limit_status=quota, harness_rates=[],
     )
     publish_agent_status_tick(
-        {"agents": {}}, sessions.list_sessions(root=state),
+        *_running_inputs(sessions.list_sessions(root=state)),
         now=datetime.fromtimestamp(999, timezone.utc), **options,
     )
     retarget.assert_not_called()
     accounts[1]["windows"][0].update(used_percent=0, resets_at=19000)
     publish_agent_status_tick(
-        {"agents": {}}, sessions.list_sessions(root=state),
+        *_running_inputs(sessions.list_sessions(root=state)),
         now=datetime.fromtimestamp(1001, timezone.utc), **options,
     )
     retarget.assert_called_once_with(row["id"], 2)
@@ -159,7 +180,7 @@ def test_status_tick_uses_the_bar_schedule_after_a_native_handoff(state, monkeyp
         outline_sync=syncer, activity_state={}, rate_limit_status=quota, harness_rates=[],
     )
     publish_agent_status_tick(
-        {"agents": {}}, sessions.list_sessions(root=state),
+        *_running_inputs(sessions.list_sessions(root=state)),
         now=datetime.fromtimestamp(1000, timezone.utc), **options,
     )
     retarget.assert_called_once_with(row["id"], 2)
@@ -167,7 +188,7 @@ def test_status_tick_uses_the_bar_schedule_after_a_native_handoff(state, monkeyp
     retarget.reset_mock()
     if check == "badge":
         publish_agent_status_tick(
-            {"agents": {}}, sessions.list_sessions(root=state),
+            *_running_inputs(sessions.list_sessions(root=state)),
             now=datetime.fromtimestamp(1001, timezone.utc), **options,
         )
         banner = syncer.sync.call_args.kwargs["rate_limit_timers"]["cx-handoff"]
@@ -181,18 +202,18 @@ def test_status_tick_uses_the_bar_schedule_after_a_native_handoff(state, monkeyp
         accounts[1]["windows"][0].update(used_percent=100, resets_at=7000)
         accounts[2]["windows"][0]["used_percent"] = 100
         publish_agent_status_tick(
-            {"agents": {}}, sessions.list_sessions(root=state),
+            *_running_inputs(sessions.list_sessions(root=state)),
             now=datetime.fromtimestamp(2200, timezone.utc), **options,
         )
         retarget.assert_not_called()
         accounts[2]["windows"][0]["used_percent"] = 90
         publish_agent_status_tick(
-            {"agents": {}}, sessions.list_sessions(root=state),
+            *_running_inputs(sessions.list_sessions(root=state)),
             now=datetime.fromtimestamp(2201, timezone.utc), **options,
         )
         retarget.assert_called_once_with(row["id"], 3)
         publish_agent_status_tick(
-            {"agents": {}}, sessions.list_sessions(root=state),
+            *_running_inputs(sessions.list_sessions(root=state)),
             now=datetime.fromtimestamp(2202, timezone.utc), **options,
         )
         banner = syncer.sync.call_args.kwargs["rate_limit_timers"]["cx-handoff"]
@@ -290,7 +311,7 @@ def test_cx3_status_tick_requires_live_source_and_opt_in(state, monkeypatch, quo
     monkeypatch.setattr(codex_failover, "_default_retarget", retarget)
     before = sessions.list_sessions(root=state)
     publish_agent_status_tick(
-        {"agents": {}}, before, now=datetime.fromtimestamp(reference, timezone.utc),
+        *_running_inputs(before), now=datetime.fromtimestamp(reference, timezone.utc),
         state_dir=state, capture_pane=lambda _: "› \n", tmux_has_session=live.__contains__,
         outline_sync=syncer, activity_state={}, rate_limit_status={"clis": {"codex": codex, "vibe": vibe}}, harness_rates=[],
     )
@@ -346,7 +367,7 @@ def test_cx3_status_tick_checks_actual_tmux_account(state, monkeypatch):
         retarget = MagicMock(return_value=0)
         monkeypatch.setattr(codex_failover, "_default_retarget", retarget)
         publish_agent_status_tick(
-            {"agents": {}}, sessions.list_sessions(root=state),
+            *_running_inputs(sessions.list_sessions(root=state)),
             now=datetime.fromtimestamp(reference, timezone.utc), state_dir=state,
             apply_outlines=False, activity_state={}, rate_limit_status=quota, harness_rates=[],
         )
@@ -953,7 +974,7 @@ def test_cx2_inherits_native_toolbar_route(state, monkeypatch, used, receiver, o
     monkeypatch.setattr(codex_failover, "_default_retarget", retarget)
     syncer = MagicMock()
     publish_agent_status_tick(
-        {"agents": {}}, sessions.list_sessions(root=state), now=datetime.fromtimestamp(1000, timezone.utc),
+        *_running_inputs(sessions.list_sessions(root=state)), now=datetime.fromtimestamp(1000, timezone.utc),
         state_dir=state, capture_pane=lambda _: "› \n", tmux_has_session=lambda _: True,
         outline_sync=syncer, activity_state={}, rate_limit_status=quota, harness_rates=[],
     )
@@ -1222,7 +1243,7 @@ def test_taskbar_owns_destination_and_trigger(state, monkeypatch, target, early,
     syncer = MagicMock()
     before = sessions.list_sessions(root=state)
     publish_agent_status_tick(
-        {"agents": {}}, before, now=datetime.fromtimestamp(1000, timezone.utc),
+        *_running_inputs(before), now=datetime.fromtimestamp(1000, timezone.utc),
         state_dir=state, capture_pane=lambda _: "› ", tmux_has_session=lambda _: True,
         outline_sync=syncer, activity_state={}, harness_rates=[],
         rate_limit_status={"clis": {"codex": {"enabled": True, "instances": accounts}}},
@@ -1285,4 +1306,53 @@ def test_protected_incoming_transfer(state, source, target, used):
     accounts[target - 1]["windows"][0]["used_percent"] = 94
     assert tick() == [dict(session_id=row["id"], from_instance=source, to_instance=target, status=0)]
     move.assert_called_once_with(row["id"], target)
+    print(None)
+
+
+@pytest.mark.parametrize("used,early,target", [(97, True, 1), (100, False, 1), (100, True, "VB1")])
+def test_tick_switches_only_running_cx2_turns(state, monkeypatch, used, early, target):
+    """Keep inactive CX2 peers in place across early, exhaustion and provider switches.
+
+    Parameters: state - isolated registry; monkeypatch - external boundary patches;
+        used - five-hour usage; early - tile trigger; target - scheduled account or CLI.
+    Returns: None.
+    """
+    print(f"state={state} monkeypatch={monkeypatch} used={used} early={early} target={target}")
+    from agent_status_publisher import publish_agent_status_tick
+
+    panes = {
+        "acc-working": "• Working (32s • esc to interrupt)",
+        "acc-idle": "› Ask Codex to do anything",
+        "acc-done": "─ Worked for 3m ─\n› ",
+        "acc-draft": "› unsent draft",
+        "acc-stopped": "■ Conversation interrupted - tell the model what to do differently.\n› ",
+        "acc-missing": None,
+    }
+    rows = [_codex_row(state, instance=2, tmux_name=name) for name in panes]
+    before = sessions.list_sessions(root=state)
+    quota = {"clis": {
+        "codex": {"enabled": True, "instances": [
+            dict(id=1, available=True, authenticated=True, windows=[
+                dict(label="5h", used_percent=43, resets_at=3000)]),
+            dict(id=2, available=True, authenticated=True, failover_target=target,
+                 failover_on_5h=early, windows=[dict(label="5h", used_percent=used, resets_at=3000)]),
+        ]},
+        "vibe": dict(enabled=True, available=True, authenticated=True),
+    }}
+    native, transfer = MagicMock(return_value=0), MagicMock(return_value=0)
+    monkeypatch.setattr(codex_failover, "_default_retarget", native)
+    monkeypatch.setattr(codex_failover, "_transfer_to_cli", transfer)
+    publish_agent_status_tick(
+        *_running_inputs(rows, active={"acc-working"}),
+        now=datetime.fromtimestamp(1000, timezone.utc), state_dir=state,
+        capture_pane=panes.get, tmux_has_session=lambda _: True, apply_outlines=False,
+        activity_state={}, rate_limit_status=quota, harness_rates=[],
+    )
+    if target == 1:
+        native.assert_called_once_with(rows[0]["id"], 1)
+        transfer.assert_not_called()
+    else:
+        transfer.assert_called_once_with(rows[0]["id"], "vibe", 1, state)
+        native.assert_not_called()
+    assert sessions.list_sessions(root=state) == before
     print(None)

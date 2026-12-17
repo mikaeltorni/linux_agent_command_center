@@ -614,7 +614,7 @@ def auto_failover_once(
     A published taskbar schedule always wins, including Off. Only older
     pollers without schedule fields need the registry copy of a route.
 
-    Parameters: registry_rows - current session registry rows; quota - optional
+    Parameters: registry_rows - running or confirmed pending source rows; quota - optional
         status document; now - reference epoch; root - optional state root;
         tmux_has_session - injectable liveness probe; retarget_fn - injectable
         native CX retarget runner; queued_resets - confirmed pending deadlines by tmux name;
@@ -745,10 +745,10 @@ def auto_failover_once(
                     or any(latest.get(key) != row.get(key) for key in ACCOUNT_ROUTE_FIELDS)
                     or TRANSFERRED_SOURCE_SESSION_TAG in (latest.get("session_tags") or ())):
                 continue
+        queued = queued_until > moment
+        if queued and still_queued is not None and not still_queued(tmux_name):
+            continue
         if native:
-            queued = queued_until > moment
-            if queued and still_queued is not None and not still_queued(tmux_name):
-                continue
             if retarget_fn:
                 status = retarget_fn(session_id, instance)
             elif queued:
