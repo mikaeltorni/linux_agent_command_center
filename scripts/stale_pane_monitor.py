@@ -186,7 +186,7 @@ def pane_model_at_capacity(pane_text: str) -> bool:
     Parameters: pane_text - captured terminal output.
     Returns: whether the pane currently displays a model capacity banner.
     """
-    print(f"pane_text={pane_text}")
+    print("pane_text=<redacted>")
     candidate = _last_line_before_text_box(pane_text)
     result = bool(
         candidate

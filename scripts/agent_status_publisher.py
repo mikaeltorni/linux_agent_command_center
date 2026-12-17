@@ -300,7 +300,7 @@ def provider_error_message(pane_text: str) -> str | None:
     Parameters: pane_text - captured terminal output.
     Returns: matching error notice, or None.
     """
-    print(f"pane_text={pane_text}")
+    print("pane_text=<redacted>")
     result = stale_pane_message(pane_text)
     if result is None:
         for line in pane_text.splitlines()[-32:]:
@@ -313,7 +313,7 @@ def provider_error_message(pane_text: str) -> str | None:
                 line, re.IGNORECASE,
             ):
                 result = line.strip()
-    print(result)
+    print(None if result is None else "<provider message redacted>")
     return result
 
 
