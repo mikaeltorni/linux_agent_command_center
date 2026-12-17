@@ -2653,15 +2653,26 @@ Codex window can offer Mistral Vibe and Google Antigravity. A Vibe or
 Antigravity window can offer separate CX1 and CX2 rows for the corresponding
 Codex logins. Use this menu when you want to open the receiver immediately.
 
-Use **Up/Down** to select a destination. Choose a model and reasoning effort
-from the dropdowns or press **Alt+M** to cycle models and **Alt+E** to cycle
-effort levels. Both shortcuts work inside the menu. Switching CX accounts
-keeps your choices. Changing models keeps a compatible effort or selects the
-new model's default. Models without adjustable reasoning show **Not applicable**.
+The optional instructions field at the top has focus when the menu opens.
+Type a handoff or leave it blank. Use **↑ / ↓** to highlight a destination
+while editing. Press **Enter** or **keypad Enter** to confirm the highlighted
+row. The menu closes before the receiver starts. **Esc** cancels. Clicking
+away keeps the menu open with your draft and selection intact.
 
-For example, select CX2, choose GPT-6.1 Sol and Max, then press **Enter** to
-open the receiver's console. Use **Tab** to reach the optional instructions
-field or **Esc** to cancel. These choices apply only to this transfer.
+Use the dropdowns or the same shortcuts as Notes inside the menu.
+
+| Keys | Action |
+| --- | --- |
+| `Alt+K` / `Alt+L` | Select the previous or next model for the highlighted destination. |
+| `Alt+,` / `Alt+.` | Lower or raise reasoning effort by one supported level, stopping at either end. |
+| `Alt+M` / `Alt+E` | Cycle forward through models or effort levels. |
+
+Switching CX accounts keeps your choices. Changing models keeps a compatible
+effort or selects the new model's default. Models without adjustable reasoning
+show **Not applicable**. These choices apply only to this transfer.
+
+For example, press **F6**, type the next step, highlight CX2, choose GPT-6.1
+Sol and Max, then press **Enter** to open the receiver's console.
 
 Each measured usage window shows
 the percentage remaining on a red-to-green scale, with red at 0%, yellow at
