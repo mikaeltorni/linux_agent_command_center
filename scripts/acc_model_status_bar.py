@@ -53,6 +53,7 @@ from agent_run_start import parse_iso_instant
 from agent_workflow_status import (AWAITING_WORKFLOW_LABEL, INVESTIGATE_PHASE, WorkflowProgress,
                                    read_workflow_progress, read_workflow_request_time, workflow_interaction)
 from agent_task_estimation import workflow_source
+from rate_limit_timer import window_phase
 from session_skills import session_skill_reads
 from codex_account_instances import REGISTRY_NAME
 from session_worktree import latest_worktree_for_kind, linked_worktrees_for_kind, linked_worktree_root
@@ -697,7 +698,7 @@ def _agent_row(
         project_tags - project label map.
     Returns: published taskbar row, including a capacity wait's elapsed time when known.
     """
-    print(f"row={row} registry_entry={registry_entry} observed_at={observed_at} worktree_for={worktree_for} workspaces={workspaces} project_tags={project_tags}")
+    print(f"row={object.__repr__(row)} registry_entry={object.__repr__(registry_entry)} observed_at={observed_at} worktree_for={worktree_for} workspaces={workspaces} project_tags={project_tags}")
     kind = str(row.get("kind") or registry_entry.get("kind") or "").strip().lower()
     tmux_name = str(row.get("tmux_name") or "").strip()
     env = registry_entry.get("launch_env") if isinstance(registry_entry.get("launch_env"), dict) else {}
@@ -733,7 +734,10 @@ def _agent_row(
         linked_roots.append(active_root)
     linked_roots.sort()
     run_started_at = _published_timestamp(row.get("run_started_at"))
-    phase = str(row.get("phase") or "").strip().upper()
+    phase = window_phase(
+        str(row.get("phase") or "").strip().upper(),
+        row.get("provider_exhausted"), str(row.get("idle_phase") or ""),
+    )
     if "run_active" in row:
         run_active = bool(row.get("run_active"))
     else:
@@ -798,7 +802,7 @@ def _agent_row(
     result.update(_workflow_presentation(result, registry_entry, observed_at))
     if result["phase"] in RUNNING_PHASES:
         result.update(_session_context_presentation(registry_entry, bool(result["goal_active"])))
-    print(result)
+    print(object.__repr__(result))
     return result
 
 
@@ -1061,21 +1065,36 @@ def read_model_status_payload(path: Path | None = None) -> dict[str, Any]:
     return raw
 
 
-def registered_codex_instance_count(state_dir: Path | None = None) -> int:
-    """Read the shared account registry without creating or changing it.
+def registered_codex_instance_ids(state_dir: Path | None = None) -> frozenset[int]:
+    """Read the Codex accounts without creating or changing the registry.
 
-    The taskbar uses the number of registered accounts as the endpoint of its
-    blue-to-purple CX gradient. A missing or damaged registry means CX1 only.
+    Parameters: state_dir - optional tracker directory containing the registry.
+    Returns: registered login ids, empty when the registry is unavailable.
     """
+    print(f"state_dir={state_dir}")
     path = (state_dir or payload_path().parent) / REGISTRY_NAME
     try:
         rows = json.loads(path.read_text(encoding="utf-8")).get("instances")
-    except (OSError, ValueError, AttributeError) as exc:
-        logger.debug("codex instance count unavailable path=%s: %s", path, exc)
-        return 1
-    if not isinstance(rows, list):
-        return 1
-    return max(1, sum(isinstance(row, dict) and str(row.get("id") or "").isdecimal() for row in rows))
+    except (OSError, ValueError, AttributeError):
+        rows = None
+    result = frozenset(
+        int(row["id"]) for row in rows
+        if isinstance(row, dict) and str(row.get("id") or "").isdecimal()
+    ) if isinstance(rows, list) else frozenset()
+    print(result)
+    return result
+
+
+def registered_codex_instance_count(state_dir: Path | None = None) -> int:
+    """Count registered accounts for the taskbar CX color gradient.
+
+    Parameters: state_dir - optional tracker directory containing the registry.
+    Returns: the number of registered Codex logins, at least one.
+    """
+    print(f"state_dir={state_dir}")
+    result = max(1, len(registered_codex_instance_ids(state_dir)))
+    print(result)
+    return result
 
 
 def announcements_muted(state_dir: Path | None = None) -> bool:

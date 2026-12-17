@@ -94,9 +94,11 @@ from kitty_outline import (
 from rate_limit_timer import (
     codex_weekly_restrictions,
     is_rate_limit_error,
+    provider_quota_exhausted,
     read_status as read_rate_limit_status,
     terminal_banners_for_entries,
     timer_for_kind,
+    window_phase,
 )
 from stale_pane_monitor import (
     _agents_by_feature_key,
@@ -932,6 +934,8 @@ class AgentStatusEntry:
     model: str = ""
     # Internal evidence only. A quota overlay can hide a running turn.
     running_before_quota: bool = False
+    provider_exhausted: bool | None = None
+    idle_phase: str = ""
 
     def as_dict(self, *, now: datetime | None = None) -> dict[str, Any]:
         """Serialize display state, task clocks, the selected model and reasoning label.
@@ -1001,6 +1005,10 @@ class AgentStatusEntry:
             payload["task_time_estimate"] = self.task_time_estimate
         if self.codex_instance:
             payload["codex_instance"] = self.codex_instance
+        if self.provider_exhausted is not None:
+            payload["provider_exhausted"] = self.provider_exhausted
+        if self.idle_phase:
+            payload["idle_phase"] = self.idle_phase
         if self.category in TASK_COLORS:
             payload["category"] = self.category
         if self.project_color is not None:
@@ -1209,6 +1217,10 @@ def build_agent_status_entries(
     agents = state.get("agents") or {}
     if not isinstance(agents, dict):
         agents = {}
+    from acc_model_status_bar import registered_codex_instance_ids
+
+    registered_codex = registered_codex_instance_ids(state_dir) if state_dir else frozenset()
+    provider_limits: dict[tuple[str, str], bool] = {}
     by_feature = _agents_by_feature_key(agents)
     live_names = list_live_acc_tmux_names(registry_rows, tmux_has_session=tmux_has_session)
     # One probe for every terminal's own start instant: the age of a restored
@@ -1393,18 +1405,29 @@ def build_agent_status_entries(
             if not model and previous_pane.get("antigravity_identity") == identity:
                 model = previous_pane.get("antigravity_model", "")
             pane_store[tmux_name].update(antigravity_identity=identity, antigravity_model=model)
+        quota_model = model or _session_model_for_quota(agent if isinstance(agent, dict) else None, reg)
         limit_timer = (
             timer_for_kind(
                 kind,
                 instance=codex_instance,
                 status=rate_limit_status,
                 now=reference.timestamp(),
-                model=model or _session_model_for_quota(agent if isinstance(agent, dict) else None, reg),
+                model=quota_model,
             )
             if rate_limit_status is not None
             else None
         )
+        pool = (kind, quota_model if kind == "antigravity" else "")
+        if limit_timer is not None and pool not in provider_limits:
+            provider_limits[pool] = provider_quota_exhausted(
+                kind, rate_limit_status, reference.timestamp(),
+                registered_codex=registered_codex, model=quota_model,
+            )
         running_before_quota = running_for_handoff(decision, kind, active_turn)
+        provider_exhausted = provider_limits.get(pool, False)
+        ordinary = decision
+        task_seen = bool(hook_start or hook_end or previous_pane.get("ready_run_seen")
+                         or confirmed_completion or previous_pane.get("display_run_started_at"))
         decision, reset_at = resolve_provider_wait(
             decision, pane_text=pane_text, reset_at=reset_at,
             previous_pane=previous_pane, pane_state=pane_store.setdefault(tmux_name, {}),
@@ -1412,11 +1435,16 @@ def build_agent_status_entries(
             native_turn_active=bool(active_turn and (agent or {}).get("active_turn_id")),
         )
         limited = decision.phase == "RATE"
-        decision = require_task_start(
-            decision, kind=kind, active_turn=active_turn,
-            task_seen=bool(hook_start or hook_end or previous_pane.get("ready_run_seen")
-                           or confirmed_completion or previous_pane.get("display_run_started_at")),
-        )
+        decision = require_task_start(decision, kind=kind, active_turn=active_turn, task_seen=task_seen)
+        # Keep the account event for speech, without displaying a countdown
+        # on a pane that has no work waiting for that account.
+        idle_phase = ""
+        if decision.reason == "rate-limit-poller" and not provider_exhausted and not running_before_quota:
+            idle_phase = require_task_start(
+                ordinary, kind=kind, active_turn=active_turn, task_seen=task_seen,
+            ).phase
+            reset_at = None
+            pane_store[tmux_name].pop("queued_reset_at", None)
         awaiting_answer = (
             native_state == "reviewing"
             if native_state in ANTIGRAVITY_WORKING | {"reviewing", "idle", "error"}
@@ -1658,6 +1686,8 @@ def build_agent_status_entries(
                 queued_reset_at=reset_at,
                 model_at_capacity=model_at_capacity,
                 running_before_quota=running_before_quota,
+                provider_exhausted=provider_exhausted,
+                idle_phase=idle_phase,
             )
         )
 
@@ -1939,7 +1969,7 @@ def apply_outlines_from_entries(
         outline_id = (entry.note_id or entry.tmux_name or entry.key).strip()
         if not outline_id:
             continue
-        phases[outline_id] = entry.phase
+        phases[outline_id] = window_phase(entry.phase, entry.provider_exhausted, entry.idle_phase)
         if entry.tmux_name:
             note_tmux[outline_id] = entry.tmux_name
         if entry.project_path:

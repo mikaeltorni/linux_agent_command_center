@@ -164,7 +164,7 @@ def test_model_capacity_wait_keeps_completion_pending_and_publishes_elapsed_time
             assert (announce.call_count, row.get("model_at_capacity"),
                     row.get("paused_elapsed_seconds"), badge.get("model_at_capacity"),
                     badge.get("paused_elapsed_seconds")) == (0, True, 20, True, 20)
-            assert format_agent_phase_label(badge) == "RATE · 0:20"
+            assert format_agent_phase_label(badge) == "WAITING · 0:20"
             hook_view = publisher.hook_running_snapshot(state, state_dir=tmp_path)
             assert hook_view["entries"][0]["model_at_capacity"] is True
         announce.assert_not_called()

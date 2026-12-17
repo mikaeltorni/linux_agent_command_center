@@ -44,6 +44,7 @@ AGENT_PHASE_BADGE_COLORS = {
     "DRAFT": "84c32f",
     "STOPPED": "ef4444",
     "RATE": "f472b6",
+    "WAITING": "ffb454",
     "INTERRUPTED": "ef4444",
     "UNKNOWN": "7f8ea3",
 }
@@ -816,14 +817,14 @@ def resolve_outline_color(
     rate_limited: bool = False,
     focused: bool = False,
 ) -> OutlineColor:
-    """Resolve phase, account and focus cues for one terminal outline.
+    """Resolve phase, provider quota and focus cues for one terminal outline.
 
     Interruption red takes precedence over selection and account cues until
     native resumed work clears the interruption. Other phases retain focus
-    teal, followed by account RATE pink, then phase or project color.
+    teal, followed by provider RATE pink, then phase or project color.
 
     Parameters: project_color - optional project RGB; phase - lifecycle phase;
-        rate_limited - account blocked; focused - terminal owns focus.
+        rate_limited - provider exhausted; focused - terminal owns focus.
     Returns: resolved outline identity with the shared opacity.
     """
     print(f"project_color={project_color} phase={phase} rate_limited={rate_limited} focused={focused}")
@@ -853,21 +854,12 @@ def resolve_outline_color(
 
 
 def rate_limited_outline_ids(banners: Mapping[str, Any] | None) -> set[str]:
-    """Return the outline ids whose account is currently rate limited.
+    """Select provider-wide pink borders using the shared banner decision.
 
-    The banner map published for the top-left corner label already covers
-    every live terminal, and only a blocked account carries a countdown, so
-    its ``limited`` flag is reused here instead of re-reading poller status.
-    Banner objects predating that flag (or plain mappings from tests) simply
-    report no limit.
-
-    Args:
-        banners: Optional outline_id → banner object/mapping as handed to
-            :meth:`KittyOutlineSync.sync`.
-
-    Returns:
-        Set of outline ids to paint with the rate-limit border.
+    Parameters: banners - optional mapping of outline ids to banner objects or mappings.
+    Returns: outline ids to paint with the rate-limit border.
     """
+    print(f"banners={object.__repr__(banners)}")
     limited: set[str] = set()
     for outline_id, banner in (banners or {}).items():
         key = (outline_id or "").strip()
@@ -879,6 +871,7 @@ def rate_limited_outline_ids(banners: Mapping[str, Any] | None) -> set[str]:
             flag = getattr(banner, "limited", False)
         if bool(flag):
             limited.add(key)
+    print(limited)
     return limited
 
 
@@ -1526,34 +1519,22 @@ def sync_kitty_outlines(
     Safe for the agent-monitor background thread: subprocess failures are
     logged and never re-raised to the caller.
 
-    Args:
-        notes: Current In Progress notes with optional project colors.
-        phases: note_id → phase string (``RUNNING``, ``DONE``, …).
-        applied: Previously successful note_id → fingerprint map (mutated
-            copy returned).
-        targets: Optional resolved Kitty windows (listen_on + window_id). When
-            empty/None, falls back to env match on ``listen_on`` (tests).
-        rate_limited: Optional note_ids whose account is blocked by a rate
-            limit; those borders turn red regardless of phase.
-        focused_note_ids: Optional note ids with an X11-focused Kitty target;
-            their border uses the teal selection color.
-        border_hidden_ids: Optional note ids whose redundant native Kitty
-            border should be hidden while the helper owns the primary outline.
-        run: Injectable subprocess runner.
-        which: Injectable executable lookup (defaults to :func:`shutil.which`).
-        listen_on: Fallback kitty remote-control listen address.
-        logger: Centralized project logger (``info``/``warn``/``error``).
-
-    Returns:
-        Updated note_id → fingerprint map reflecting successful applies. Failed
-        applies leave the previous fingerprint (or omit the note) so the next
-        poll retries.
+    Parameters: notes - monitored notes; phases - lifecycle phase by note id;
+        applied - successful fingerprints; targets - resolved windows or None for environment matching;
+        rate_limited - ids for quota borders; focused_note_ids - ids with focus cues;
+        border_hidden_ids - ids with hidden native borders; run - process runner;
+        which - executable lookup; listen_on - fallback Kitty address; logger - diagnostic sink.
+    Returns: successful fingerprints for the next poll, leaving failures eligible for retry.
     """
+    print(f"notes={object.__repr__(notes)} phases={phases} applied={applied} targets={object.__repr__(targets)} "
+          f"rate_limited={rate_limited} focused_note_ids={focused_note_ids} border_hidden_ids={border_hidden_ids} "
+          f"run={run} which={which} listen_on={listen_on} logger={object.__repr__(logger)}")
     previous = dict(applied or {})
     executable_lookup = which or shutil.which
     kitty = executable_lookup("kitty")
     if not kitty:
         _log(logger, "warn", "kitty_outline.py:sync_no_kitty")
+        print(previous)
         return previous
 
     # Only outline In Progress notes that the monitor has linked to a live
@@ -1699,6 +1680,7 @@ def sync_kitty_outlines(
                 ],
             )
 
+    print(next_applied)
     return next_applied
 
 
