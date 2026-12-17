@@ -821,7 +821,7 @@ def timer_for_kind(
 
     Returns: the selected account's timer, or None when no usable timer exists.
     """
-    print(f"kind={kind} instance={instance} status={status} now={now} include_healthy={include_healthy} model={model}")
+    print(f"kind={kind} instance={instance} status={object.__repr__(status)} now={now} include_healthy={include_healthy} model={model}")
     kind = (kind or "").strip().lower()
     cli = KIND_TO_CLI.get(kind)
     if not cli:
@@ -914,7 +914,7 @@ def timers_for_entries(
 
     Returns: outline ids mapped to usable block timers or requested reset countdowns.
     """
-    print(f"entries={entries} status={status} now={now} include_healthy_codex={include_healthy_codex}")
+    print(f"entries={object.__repr__(entries)} status={object.__repr__(status)} now={now} include_healthy_codex={include_healthy_codex}")
     document = status if status is not None else read_status()
     if not document:
         print({})
@@ -1020,7 +1020,7 @@ def terminal_banners_for_entries(
 
     Returns: outline ids mapped to one identity/countdown banner for the terminal display.
     """
-    print(f"entries={entries} status={status} now={now} failover_targets={failover_targets} failover_forever={failover_forever} preferred_codex={preferred_codex}")
+    print(f"entries={object.__repr__(entries)} status={object.__repr__(status)} now={now} failover_targets={failover_targets} failover_forever={failover_forever} preferred_codex={preferred_codex}")
     rows = list(entries or ())
     document = status if status is not None else read_status()
     timers = (
