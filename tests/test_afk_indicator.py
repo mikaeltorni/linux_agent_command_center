@@ -4708,6 +4708,23 @@ def test_manual_show_uses_a_slightly_different_background(monkeypatch, tmp_path)
     from types import SimpleNamespace
     module = _load_afk_module("acc_afk_manual_bg")
     assert module.DASHBOARD_BG_MANUAL != module.DASHBOARD_BG
+
+    def channels(color):
+        """Split a #rrggbb color into its channels.
+
+        Parameters: color - hex color string.
+        Returns: (r, g, b) integer tuple.
+        """
+        print(f"color={color}")
+        result = tuple(int(color[index:index + 2], 16) for index in (1, 3, 5))
+        print(result)
+        return result
+
+    base_r, base_g, base_b = channels(module.DASHBOARD_BG)
+    manual_r, manual_g, manual_b = channels(module.DASHBOARD_BG_MANUAL)
+    assert base_b > base_g, "automatic base stays blue-dominant"
+    assert manual_g > manual_b, "manual open reads green-ish"
+    assert manual_g - base_g > manual_b - base_b, "the green channel shifts the most"
     window = _ManualWindow()
     canvas, created, make_canvas = _bg_canvas_spy()
     monkeypatch.setattr(module, "tk", SimpleNamespace(Tk=lambda: window, Canvas=make_canvas))
