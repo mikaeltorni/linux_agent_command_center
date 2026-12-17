@@ -34,7 +34,7 @@ from session_prompt_history import compact_context_images, vibe_session_effort, 
 DEFAULT_SCREENSAVER_SECONDS = 10
 
 DASHBOARD_BG = "#0a1421"
-DASHBOARD_BG_MANUAL = "#0d1a28"
+DASHBOARD_BG_MANUAL = "#0c2422"
 
 
 def dashboard_bg(manual):
