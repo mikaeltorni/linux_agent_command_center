@@ -311,22 +311,23 @@ def reset_passed(window: Mapping[str, Any], now: float) -> bool:
 
 
 def percent_left(window: Mapping[str, Any], now: float) -> int:
-    """Return the whole percent of a window still available, clamped 0-100.
+    """Round the remaining percentage for a quota window.
 
-    Args:
-        window: One poller window entry with ``used_percent``.
-        now: Current epoch seconds.
-
-    Returns:
-        Remaining budget as a whole percent; 100 once the reset has passed.
+    Parameters: window - provider usage reading; now - reference epoch seconds.
+    Returns: whole percentage left, or 100 after reset or for missing data.
     """
+    print(f"window={object.__repr__(window)} now={now}")
     if reset_passed(window, now):
+        print(100)
         return 100
     try:
         used = float(window.get("used_percent"))
     except (TypeError, ValueError):
+        print(100)
         return 100
-    return max(0, min(100, int(round(100.0 - used))))
+    result = max(0, min(100, int(round(100.0 - used))))
+    print(result)
+    return result
 
 
 def _lerp_channel(start: int, end: int, ratio: float) -> int:
