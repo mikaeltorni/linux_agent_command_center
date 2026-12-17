@@ -50,7 +50,7 @@ from agent_activity_age import (
 )
 from agent_note_tags import note_tags_for_entries
 from agent_task_estimation import TaskTimeHistory, attach_task_estimates, task_time_dimensions
-from antigravity_status import ACTIVE as ANTIGRAVITY_WORKING, read_launch_status
+from antigravity_status import ACTIVE as ANTIGRAVITY_WORKING, antigravity_footer_model, read_launch_status
 from tracker_sessions import read_task_category, save_observed_reasoning_efforts
 from agent_workflow_status import assigned_workflow_path
 from agent_phase_resolve import (
@@ -928,9 +928,10 @@ class AgentStatusEntry:
     paused_elapsed_seconds: int | None = None
     model_at_capacity: bool = False
     category: str = ""
+    model: str = ""
 
     def as_dict(self, *, now: datetime | None = None) -> dict[str, Any]:
-        """Serialize the display state, task clocks and current reasoning label.
+        """Serialize display state, task clocks, the selected model and reasoning label.
 
         Parameters: self - status entry; now - reference UTC time for derived ages.
         Returns: JSON-friendly status row with display state and task clocks.
@@ -989,6 +990,8 @@ class AgentStatusEntry:
             payload["paused_elapsed_seconds"] = self.paused_elapsed_seconds
         if self.model_at_capacity:
             payload["model_at_capacity"] = True
+        if self.model:
+            payload["model"] = self.model
         if self.reasoning_effort:
             payload["reasoning_effort"] = self.reasoning_effort
         if self.task_time_estimate is not None:
@@ -1158,7 +1161,7 @@ def build_agent_status_entries(
     rate_limit_status: dict[str, Any] | None = None,
     state_dir: Path | None = None,
 ) -> list[AgentStatusEntry]:
-    """Derive lifecycle status for live ACC agent terminals.
+    """Derive lifecycle status using the selected model quota of each live terminal.
 
     Parameters: state - Tracker ``state.json`` payload (``agents`` dict).
         registry_rows: ACC session registry rows.
@@ -1363,15 +1366,22 @@ def build_agent_status_entries(
                 decision = LifecycleDecision(PHASE_RUNNING, "antigravity-native-turn")
             elif native_state in {"idle", "error"} and decision.phase == PHASE_RUNNING:
                 decision = LifecycleDecision(PHASE_DONE, "antigravity-native-end")
+        model = ""
+        if kind == "antigravity":
+            # A picker or redraw can temporarily hide the footer. Never carry
+            # the prior selection into a different session reusing this name.
+            identity = (reg.get("id"), session_starts.get(tmux_name))
+            model = antigravity_footer_model(pane_text)
+            if not model and previous_pane.get("antigravity_identity") == identity:
+                model = previous_pane.get("antigravity_model", "")
+            pane_store[tmux_name].update(antigravity_identity=identity, antigravity_model=model)
         limit_timer = (
             timer_for_kind(
                 kind,
                 instance=codex_instance,
                 status=rate_limit_status,
                 now=reference.timestamp(),
-                model=_session_model_for_quota(
-                    agent if isinstance(agent, dict) else None, reg,
-                ),
+                model=model or _session_model_for_quota(agent if isinstance(agent, dict) else None, reg),
             )
             if rate_limit_status is not None
             else None
@@ -1603,6 +1613,7 @@ def build_agent_status_entries(
                 ),
                 reasoning_effort=live_effort or str(reg.get("observed_reasoning_effort") or launch_effort),
                 live_reasoning_effort=live_effort,
+                model=model,
                 phase=decision.phase,
                 last_activity_at=last_activity,
                 run_token=run_token,
@@ -2490,7 +2501,7 @@ def publish_agent_status_tick(
     persist_effort: bool = True,
     guard_tracker_write: bool = False,
 ) -> dict[str, Any]:
-    """Derive, publish, and optionally outline agent lifecycle status.
+    """Publish lifecycle status and share live model selections across this tick.
 
     Parameters: state - Mutable tracker state (``agents``).
         registry_rows: ACC session registry rows.
@@ -2567,6 +2578,15 @@ def publish_agent_status_tick(
         rate_limit_status=quota,
         state_dir=base,
     )
+    # Handoffs, announcements and the taskbar read registry metadata. Give
+    # them the same observation without changing the saved launch or resume.
+    live_models = {entry.tmux_name: entry.model for entry in entries if entry.model}
+    if live_models:
+        registry_rows = [
+            {**row, "observed_model": live_models[row["tmux_name"]]}
+            if row.get("tmux_name") in live_models else row
+            for row in registry_rows
+        ]
     if persist_effort:
         previous_efforts = {
             row.get("tmux_name"): row.get("observed_reasoning_effort") for row in registry_rows

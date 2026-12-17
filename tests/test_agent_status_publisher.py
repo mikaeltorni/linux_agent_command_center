@@ -5092,3 +5092,104 @@ def test_antigravity_rate_limited_reaches_banner_and_tile_payload(tmp_path, monk
     assert (agent["phase"], agent["kind"], agent["tmux_name"]) == ("RATE", "antigravity", name)
     assert agent["model"] == "Claude Opus 5.5"
     print(None)
+
+
+def test_antigravity_live_pool_follows_footer_through_redraw_and_switch(tmp_path, monkeypatch):
+    """Use the selected Antigravity pool for every consumer of a status tick.
+
+    Parameters: tmp_path - isolated tracker root; monkeypatch - replace external effects.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path} monkeypatch={monkeypatch}")
+    import tracker_sessions
+
+    monkeypatch.setattr(publisher, "remember_finished_cli_windows", MagicMock())
+    monkeypatch.setattr(publisher, "list_acc_tmux_session_starts", lambda: {})
+    monkeypatch.setattr(publisher, "announce_finished_transition", MagicMock())
+    transfer = MagicMock(return_value=MagicMock(returncode=0))
+    monkeypatch.setattr(publisher.codex_failover, "run_transfer_command", transfer)
+    name = "acc-antigravity-switch"
+    opus, neon, sonnet = "Claude Opus 5.5", "Gemini 4 Neon", "Claude Sonnet 5.5"
+    session = tracker_sessions.record_session(
+        kind="antigravity", tmux_name=name, root=tmp_path, project_path=str(tmp_path),
+        project_name="test", summary="quota", launch_env={"CODEX_AGENT_MODEL_NAME": opus},
+    )
+    now = datetime.now(timezone.utc)
+    quota = _antigravity_pools_quota(now.timestamp())
+    ag = quota["clis"]["antigravity"]
+    ag.update(available=True, failover_target="CX1")
+    deadline = int(now.timestamp()) + 486_000
+    ag["windows"][2].update(used_percent=43, resets_at=None)
+    ag["windows"][3].update(used_percent=100, resets_at=deadline)
+    quota["clis"]["codex"] = {"enabled": True, "instances": [
+        {"id": 1, "authenticated": True, "available": True, "windows": [
+            {"label": "5h", "used_percent": 10, "resets_at": deadline},
+        ]},
+    ]}
+    syncer = MagicMock()
+    activity = {}
+    for pane, expected, blocked in [
+        ("? for shortcuts               accept-edits · Gemini 4 Neon · medium\n", neon, False),
+        (None, neon, False),
+        ("? for shortcuts    accept-edits · Claude Opus 5.5 · high\n> draft", neon, False),
+        ("? for shortcuts    accept-edits · Claude Sonnet 5.5 · low", sonnet, True),
+        ("? for shortcuts    accept-edits · Gemini 4 Neon · medium", neon, False),
+    ]:
+        transfer.reset_mock()
+        snapshot = publish_agent_status_tick(
+            {"agents": {}}, [session], now=now, state_dir=tmp_path, activity_state=activity,
+            tmux_has_session=lambda _: True, capture_pane=lambda _: pane,
+            outline_sync=syncer, rate_limit_status=quota, harness_rates=[],
+        )
+        row = snapshot["by_tmux"][name]
+        banner = syncer.sync.call_args.kwargs["rate_limit_timers"][name]
+        tile = json.loads((tmp_path / "model_status_bar.json").read_text())["providers"][0]["agents"][0]
+        assert (row["phase"] == "RATE") is blocked, pane
+        assert row.get("rate_speech_deadline") == (deadline if blocked else None), pane
+        assert row["queued_reset_at"] == (
+            datetime.fromtimestamp(deadline, timezone.utc).isoformat() if blocked else ""
+        ), pane
+        assert (banner.limited, banner.deadline) == (blocked, deadline if blocked else 0), pane
+        assert (tile["model"], tile["phase"]) == (expected, row["phase"]), pane
+        assert transfer.call_count == int(blocked), pane
+        assert "observed_model" not in session and session["launch_env"]["CODEX_AGENT_MODEL_NAME"] == opus
+    print(None)
+
+
+def test_antigravity_live_pool_is_per_session_and_ignores_model_mentions():
+    """Scope observations to one terminal and honor genuine Gemini exhaustion.
+
+    Parameters: none.
+    Returns: None.
+    """
+    print("parameters=none")
+    now = datetime.now(timezone.utc)
+    quota = _antigravity_pools_quota(now.timestamp())
+    windows = quota["clis"]["antigravity"]["windows"]
+    windows[0]["used_percent"] = 100
+    windows[2]["used_percent"] = 15
+    sessions = [
+        {"id": "one", "tmux_name": "acc-antigravity-one", "kind": "antigravity",
+         "observed_model": "gemini-4-neon-medium"},
+        {"id": "two", "tmux_name": "acc-antigravity-two", "kind": "antigravity",
+         "observed_model": "claude-opus-5-5-medium"},
+    ]
+    panes = {
+        "acc-antigravity-one": "accept-edits · Claude Opus 5.5 · medium",
+        "acc-antigravity-two": "? for shortcuts    accept-edits · Gemini 4 Hydrogen · low",
+    }
+    activity = {}
+    for step, expected in [("selected", {"two"}), ("replacement", {"one", "two"})]:
+        if step == "replacement":
+            sessions[0]["id"] = "fresh"
+            panes["acc-antigravity-one"] = "Example · Claude Opus 5.5 · medium"
+            panes["acc-antigravity-two"] = "? for shortcuts    accept-edits · unknown · medium"
+        entries = build_agent_status_entries(
+            {"agents": {}}, sessions, now=now, activity_state=activity,
+            capture_pane=panes.get, tmux_has_session=lambda _: True, tmux_session_starts=lambda: {},
+            rate_limit_status=quota,
+        )
+        assert len(entries) == 2, step
+        assert {row.tmux_name.removeprefix("acc-antigravity-") for row in entries
+                if row.phase == "RATE"} == expected, step
+    print(None)

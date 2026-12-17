@@ -8,6 +8,7 @@ from hashlib import sha256
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
 import sys
 import tempfile
@@ -17,6 +18,25 @@ from uuid import UUID, uuid4
 ACTIVE = {"working", "tool_use"}
 OPEN = ACTIVE | {"reviewing"}
 
+
+def antigravity_footer_model(pane_text: str) -> str:
+    """Read the selected model only from the last nonblank native status line.
+
+    Parameters: pane_text - current Antigravity terminal capture including scrollback.
+    Returns: catalog display label or an empty string when the footer is hidden.
+    """
+    print("pane_text=<redacted>", file=sys.stderr)
+    from agent_model_catalog import ANTIGRAVITY_MODELS
+
+    footer = pane_text.rstrip().rpartition("\n")[2].strip()
+    match = re.fullmatch(
+        r"(?:\? for shortcuts\s+[\w-]+|accept-edits)\s*·\s*([^·]+?)(?:\s*·\s*[\w-]+)?",
+        footer,
+    )
+    label = match[1].casefold() if match else ""
+    result = next((spec.label for spec in ANTIGRAVITY_MODELS if spec.label.casefold() == label), "")
+    print(result, file=sys.stderr)
+    return result
 
 
 def saved_conversation_exists(home, conversation):
