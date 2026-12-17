@@ -1524,34 +1524,22 @@ def sync_kitty_outlines(
     Safe for the agent-monitor background thread: subprocess failures are
     logged and never re-raised to the caller.
 
-    Args:
-        notes: Current In Progress notes with optional project colors.
-        phases: note_id → phase string (``RUNNING``, ``DONE``, …).
-        applied: Previously successful note_id → fingerprint map (mutated
-            copy returned).
-        targets: Optional resolved Kitty windows (listen_on + window_id). When
-            empty/None, falls back to env match on ``listen_on`` (tests).
-        rate_limited: Optional note_ids whose account is blocked by a rate
-            limit; those borders turn red regardless of phase.
-        focused_note_ids: Optional note ids with an X11-focused Kitty target;
-            their border uses the teal selection color.
-        border_hidden_ids: Optional note ids whose redundant native Kitty
-            border should be hidden while the helper owns the primary outline.
-        run: Injectable subprocess runner.
-        which: Injectable executable lookup (defaults to :func:`shutil.which`).
-        listen_on: Fallback kitty remote-control listen address.
-        logger: Centralized project logger (``info``/``warn``/``error``).
-
-    Returns:
-        Updated note_id → fingerprint map reflecting successful applies. Failed
-        applies leave the previous fingerprint (or omit the note) so the next
-        poll retries.
+    Parameters: notes - monitored notes; phases - lifecycle phase by note id;
+        applied - successful fingerprints; targets - resolved windows or None for environment matching;
+        rate_limited - ids for quota borders; focused_note_ids - ids with focus cues;
+        border_hidden_ids - ids with hidden native borders; run - process runner;
+        which - executable lookup; listen_on - fallback Kitty address; logger - diagnostic sink.
+    Returns: successful fingerprints for the next poll, leaving failures eligible for retry.
     """
+    print(f"notes={object.__repr__(notes)} phases={phases} applied={applied} targets={object.__repr__(targets)} "
+          f"rate_limited={rate_limited} focused_note_ids={focused_note_ids} border_hidden_ids={border_hidden_ids} "
+          f"run={run} which={which} listen_on={listen_on} logger={object.__repr__(logger)}")
     previous = dict(applied or {})
     executable_lookup = which or shutil.which
     kitty = executable_lookup("kitty")
     if not kitty:
         _log(logger, "warn", "kitty_outline.py:sync_no_kitty")
+        print(previous)
         return previous
 
     # Only outline In Progress notes that the monitor has linked to a live
@@ -1697,6 +1685,7 @@ def sync_kitty_outlines(
                 ],
             )
 
+    print(next_applied)
     return next_applied
 
 

@@ -697,7 +697,7 @@ def _agent_row(
         project_tags - project label map.
     Returns: published taskbar row, including a capacity wait's elapsed time when known.
     """
-    print(f"row={row} registry_entry={registry_entry} observed_at={observed_at} worktree_for={worktree_for} workspaces={workspaces} project_tags={project_tags}")
+    print(f"row={object.__repr__(row)} registry_entry={object.__repr__(registry_entry)} observed_at={observed_at} worktree_for={worktree_for} workspaces={workspaces} project_tags={project_tags}")
     kind = str(row.get("kind") or registry_entry.get("kind") or "").strip().lower()
     tmux_name = str(row.get("tmux_name") or "").strip()
     env = registry_entry.get("launch_env") if isinstance(registry_entry.get("launch_env"), dict) else {}
@@ -798,7 +798,7 @@ def _agent_row(
     result.update(_workflow_presentation(result, registry_entry, observed_at))
     if result["phase"] in RUNNING_PHASES:
         result.update(_session_context_presentation(registry_entry, bool(result["goal_active"])))
-    print(result)
+    print(object.__repr__(result))
     return result
 
 
