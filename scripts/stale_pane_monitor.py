@@ -244,7 +244,7 @@ def capture_pane_tail(
         print(None)
         return None
     pane = result.stdout if result.returncode == 0 else None
-    print(pane)
+    print(None if pane is None else f"<pane redacted, {len(pane)} characters>")
     return pane
 
 

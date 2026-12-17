@@ -330,7 +330,9 @@ def resolve_provider_wait(
         now - reference UTC instant; native_turn_active - bound native open turn.
     Returns: provider-aware decision and future queued deadline, if any.
     """
-    print(f"decision={decision} pane_text={pane_text} reset_at={reset_at} previous_pane={previous_pane} pane_state={pane_state} limit_timer={limit_timer} now={now} native_turn_active={native_turn_active}")
+    print(f"decision={decision} pane_text=<redacted> reset_at={reset_at} "
+          f"previous_pane={object.__repr__(previous_pane)} pane_state={object.__repr__(pane_state)} "
+          f"limit_timer={limit_timer} now={now} native_turn_active={native_turn_active}")
     expired = False
     provider_error = provider_error_message(pane_text)
     prior_limit = _parse_iso(previous_pane.get("rate_limit_deadline"))
@@ -538,7 +540,7 @@ def _session_model_for_quota(
     Parameters: agent - live tracker agent record, or None; registry_entry - ACC session registry row, or None.
     Returns: observed or launch-time model id/label, or "" when unknown.
     """
-    print(f"agent={agent} registry_entry={registry_entry}")
+    print(f"agent={object.__repr__(agent)} registry_entry={object.__repr__(registry_entry)}")
     launch_env = (registry_entry or {}).get("launch_env")
     launch_env = launch_env if isinstance(launch_env, dict) else {}
     result = str(
