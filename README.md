@@ -3623,6 +3623,17 @@ configured monitor standby delay. Keyboard or pointer activity wakes the
 monitors. On GNOME X11, ACC briefly checks the display layout after wake. If the
 same monitors are connected and the primary is still inactive, ACC temporarily
 restores the pre-standby layout, including refresh rates and screen positions.
+On multi-monitor GNOME X11 desktops, `acc-afk-indicator --watch` also remembers
+window positions in memory before standby. For 20 seconds after wake it checks
+for display changes. Once the original monitors and layout are stable again,
+it moves surviving windows that switched screens back to their saved frames.
+Each terminal window is tracked separately, even when several run the same CLI.
+Windows already on their original screen and newly opened windows stay put.
+
+Window recovery uses system Python with `python3-gi` and `gir1.2-wnck-3.0`.
+If these are missing, standby still works. Run
+`sudo apt install python3-gi gir1.2-wnck-3.0` to enable recovery.
+
 ACC also provides a dashboard with published agent statuses as color-coded cards.
 Antigravity sessions appear in the working agents view while the native CLI
 reports an active turn. A pending Antigravity tool approval appears in
