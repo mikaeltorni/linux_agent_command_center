@@ -5041,7 +5041,8 @@ def test_afk_watch_uses_current_output_mute_delay(monkeypatch, tmp_path):
 
 @pytest.mark.parametrize(
     "outcome",
-    ["lost_mode", "healthy", "self_recovered", "different_monitor", "still_disconnected", "stale_serial"],
+    ["lost_mode", "healthy", "self_recovered", "different_monitor", "still_disconnected", "stale_serial",
+     "unchanged", "rotated", "second_disconnect"],
 )
 def test_afk_wake_restores_reconnected_primary(monkeypatch, tmp_path, outcome):
     """Replay the X11 wake where the Samsung reconnects without its scanout mode.
@@ -5056,6 +5057,8 @@ def test_afk_wake_restores_reconnected_primary(monkeypatch, tmp_path, outcome):
     monkeypatch.setattr(module, "spotify_playback_title", lambda *args, **kwargs: None)
     window = _ManualWindow()
     ticks, power, applied = [], [], []
+    window_calls = []
+    snapshot = '{"42": [101, "kitty", [3900, 100, 800, 600]]}'
     elapsed = 0
     idle = 10_000
     main = ["DP-4", "SAM", "Odyssey G70B", "samsung"]
@@ -5091,6 +5094,15 @@ def test_afk_wake_restores_reconnected_primary(monkeypatch, tmp_path, outcome):
         if elapsed == 0:
             assert power == [], power
             serial, monitors, layout = 20, [main_enabled, other_enabled], [main_layout, other_layout]
+        elif outcome in ("unchanged", "rotated", "second_disconnect"):
+            serial = 20 if outcome == "unchanged" else 24
+            monitors, layout = [main_enabled, other_enabled], [main_layout, other_layout]
+            if outcome == "rotated":
+                layout = [main_layout, [3840, 0, 1.0, 0, False, [other], {}]]
+            if outcome == "second_disconnect" and elapsed >= 7:
+                serial = 26
+                if elapsed == 7:
+                    serial, monitors, layout = 25, [other_enabled], [other_only_layout]
         elif (outcome == "healthy"
               or (outcome == "self_recovered" and elapsed >= 4)
               or len(applied) > (outcome == "stale_serial")):
@@ -5117,6 +5129,11 @@ def test_afk_wake_restores_reconnected_primary(monkeypatch, tmp_path, outcome):
         Returns: successful simulated subprocess result.
         """
         print(f"argv={argv} kwargs={kwargs}")
+        if str(argv[-1]).endswith("afk_windows.py"):
+            window_calls.append((elapsed, kwargs["input"]))
+            return_value = subprocess.CompletedProcess(argv, 0, snapshot, "")
+            print(return_value)
+            return return_value
         if argv[:3] == ["xset", "dpms", "force"]:
             power.append(argv[3])
         else:
@@ -5147,6 +5164,19 @@ def test_afk_wake_restores_reconnected_primary(monkeypatch, tmp_path, outcome):
     module.main()
 
     assert power == ["off", "on"], power
+    assert window_calls[:1] == [(0, "")], window_calls
+    if outcome == "second_disconnect":
+        assert window_calls == [(0, ""), (2, snapshot), (9, snapshot)]
+    elif outcome in ("still_disconnected", "different_monitor", "unchanged", "rotated"):
+        assert len(window_calls) == 1, window_calls
+    else:
+        assert len(window_calls) == 2, window_calls
+        restored_at, data = window_calls[1]
+        assert data == snapshot and restored_at >= 2, window_calls
+        if applied:
+            assert restored_at >= applied[-1][0] + 2, window_calls
+        if outcome == "self_recovered":
+            assert restored_at >= 5, window_calls
     expected_serials = {"lost_mode": ["22"], "stale_serial": ["22", "23"]}.get(outcome, [])
     assert [command[1] for _, command in applied] == expected_serials, applied
     for elapsed_at_apply, command in applied:

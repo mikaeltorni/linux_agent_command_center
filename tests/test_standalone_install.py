@@ -1111,8 +1111,10 @@ shopt -s expand_aliases
 ISC_COMPONENTS=('agent_tracker|Tracker|on|skip')
 '''
     renderer = (ROOT_DIR / "scripts/acc_afk_indicator.py").read_bytes()
+    helper = ROOT_DIR / "scripts/afk_windows.py"
     cases = (
         ("main", "stale", True, True),
+        ("main", "missing_helper", True, True),
         ("main", None, True, True),
         ("main", "current", True, False),
         ("main", None, False, False),
@@ -1129,7 +1131,9 @@ ISC_COMPONENTS=('agent_tracker|Tracker|on|skip')
             unit.write_text("custom service configuration\n")
         if initial:
             program.parent.mkdir(parents=True)
-            program.write_bytes(renderer if initial == "current" else b"old renderer")
+            program.write_bytes(renderer if initial != "stale" else b"old renderer")
+            if initial == "current":
+                (program.parent / helper.name).write_bytes(helper.read_bytes())
             program.chmod(0o755)
         before = program.stat().st_mtime_ns if program.exists() else None
         command = shell + definitions + f"\n{entry}\n"
@@ -1143,6 +1147,8 @@ ISC_COMPONENTS=('agent_tracker|Tracker|on|skip')
         assert unit.exists() == installed, case
         if installed:
             assert program.read_bytes() == renderer, case
+            assert (program.parent / helper.name).is_file(), case
+            assert (program.parent / helper.name).read_bytes() == helper.read_bytes(), case
             assert os.access(program, os.X_OK), case
             assert unit.read_text() == "custom service configuration\n", case
         if initial == "current":
@@ -1690,8 +1696,10 @@ export ACC_AFK_STATUS_HOTKEY="<Super>b"
 configure_afk_indicator
 test -f "$TARGET_HOME/.local/bin/acc_afk_hotkey.py"
 test -f "$TARGET_HOME/.local/bin/acc-afk-indicator"
+cmp "$SCRIPT_DIR/scripts/afk_windows.py" "$TARGET_HOME/.local/bin/afk_windows.py"
 cp "$TARGET_HOME/.local/bin/acc-afk-status" "$TARGET_HOME/launcher-copy"
 uninstall_afk_indicator
+test ! -e "$TARGET_HOME/.local/bin/afk_windows.py"
 '''
     result = subprocess.run(
         ["bash", "-c", shell, "afk-hotkey", str(tmp_path), str(ROOT_DIR)],
