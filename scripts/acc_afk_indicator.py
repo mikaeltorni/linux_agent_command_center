@@ -2324,7 +2324,7 @@ MUTTER_DISPLAY_CALL = [
     "busctl", "--user", "--json=short", "call", MUTTER_DISPLAY_CONFIG,
     "/org/gnome/Mutter/DisplayConfig", MUTTER_DISPLAY_CONFIG,
 ]
-X11_WAKE_CHECK_SECONDS = 10
+X11_WAKE_CHECK_SECONDS = 20
 
 
 class X11DisplayLayout(NamedTuple):
@@ -2336,6 +2336,7 @@ class X11DisplayLayout(NamedTuple):
     primary: set
     layout_mode: int
     arguments: list
+    positions: dict
 
 
 def read_x11_display_layout():
@@ -2352,13 +2353,13 @@ def read_x11_display_layout():
         )
         serial, monitors, logical, properties = json.loads(reply)["data"]
         connected, active, primary = set(), set(), set()
-        current_modes, underscanning = {}, {}
+        current_modes, underscanning, positions = {}, {}, {}
         for spec, modes, options in monitors:
             identity = tuple(spec)
             connected.add(identity)
-            for mode_id, *_, flags in modes:
+            for mode_id, width, height, *_, flags in modes:
                 if flags.get("is-current", {}).get("data", False):
-                    current_modes[identity] = mode_id
+                    current_modes[identity] = (mode_id, width, height)
             underscanning[identity] = options.get("is-underscanning", {}).get("data")
 
         arguments = [str(len(logical))]
@@ -2373,7 +2374,9 @@ def read_x11_display_layout():
                     complete = False
                     continue
                 active.add(identity)
-                arguments.extend([connector, current_modes[identity]])
+                mode_id, width, height = current_modes[identity]
+                positions[identity] = (x, y, width, height, scale, transform)
+                arguments.extend([connector, mode_id])
                 underscan = underscanning.get(identity)
                 if underscan is None:
                     arguments.append("0")
@@ -2385,9 +2388,52 @@ def read_x11_display_layout():
             arguments.extend(["1", "layout-mode", "u", str(layout_mode)])
         else:
             arguments.append("0")
-        result = X11DisplayLayout(serial, connected, active, primary, layout_mode, arguments if complete else [])
+        result = X11DisplayLayout(serial, connected, active, primary, layout_mode, arguments if complete else [], positions)
     except (OSError, subprocess.SubprocessError, ValueError, TypeError, KeyError) as error:
         print(f"AFK display layout unavailable: {error}", flush=True)
+    print(result)
+    return result
+
+
+def same_display_set(saved, current):
+    """Limit wake recovery to reconfigurations of the original set of displays.
+    Parameters: saved - standby layout; current - latest Mutter layout or None.
+    Returns: whether a display change occurred with the same hardware and layout mode.
+    """
+    print(f"saved={saved} current={current}")
+    result = (current is not None and saved.serial != current.serial
+              and saved.connected == current.connected and saved.layout_mode == current.layout_mode)
+    print(result)
+    return result
+
+
+def matching_desktop(saved, current):
+    """Require the original physical displays and coordinate system before moving windows.
+    Parameters: saved - standby layout; current - latest Mutter layout or None.
+    Returns: whether the original desktop is available.
+    """
+    print(f"saved={saved} current={current}")
+    result = (same_display_set(saved, current) and bool(current.arguments)
+              and saved.primary == current.primary and saved.positions == current.positions)
+    print(result)
+    return result
+
+
+def exchange_window_positions(snapshot):
+    """Use system GI independently of the Tk interpreter, without blocking standby on failure.
+    Parameters: snapshot - empty string to capture, otherwise the saved JSON for restoration.
+    Returns: helper output, or an empty string on failure.
+    """
+    print(f"snapshot={snapshot}")
+    try:
+        reply = subprocess.run(
+            ["/usr/bin/python3", "-I", str(Path(__file__).with_name("afk_windows.py"))],
+            input=snapshot, text=True, capture_output=True, timeout=2, check=True,
+        )
+        result = reply.stdout
+    except (OSError, subprocess.SubprocessError) as error:
+        print(f"AFK window recovery unavailable: {error}")
+        result = ""
     print(result)
     return result
 
@@ -2400,10 +2446,7 @@ def primary_needs_restore(saved, current):
     """
     print(f"saved={saved} current={current}")
     result = (
-        current is not None
-        and saved.serial != current.serial
-        and saved.connected == current.connected
-        and saved.layout_mode == current.layout_mode
+        same_display_set(saved, current)
         and current.active <= saved.active
         and not saved.primary <= current.active
     )
@@ -2489,8 +2532,10 @@ def watch(manual=False):
     # None allows a request this idle period, False records a failed request.
     power_saved = None
     standby_layout = None
+    window_snapshot = ""
+    restored_serial = None
     wake_deadline = None
-    restore_serial = None
+    previous_serial = None
     attempted_serial = None
     window = tk.Tk()
     window.withdraw()
@@ -2699,7 +2744,8 @@ def watch(manual=False):
         print("parameters=none")
         nonlocal pending_frame
         nonlocal visible, last_captured, previous_idle, idle_offset, media_pending, pending_reset
-        nonlocal power_saved, standby_layout, wake_deadline, restore_serial, attempted_serial
+        nonlocal power_saved, standby_layout, wake_deadline, previous_serial, attempted_serial
+        nonlocal window_snapshot, restored_serial
         if closed:
             print(None)
             return
@@ -2758,8 +2804,12 @@ def watch(manual=False):
             standby_due = idle_seconds >= standby_seconds
             if standby_due and power_saved is None:
                 standby_layout = read_x11_display_layout()
+                restored_serial = None
+                window_snapshot = ""
+                if standby_layout and standby_layout.arguments and len(standby_layout.positions) > 1:
+                    window_snapshot = exchange_window_positions("")
                 wake_deadline = None
-                restore_serial = None
+                previous_serial = None
                 attempted_serial = None
                 power_saved = set_x11_display_power(awake=False)
             elif not standby_due and (idle is not None or b"activity" in activity):
@@ -2771,17 +2821,21 @@ def watch(manual=False):
             if wake_deadline is not None:
                 if time.monotonic() >= wake_deadline:
                     wake_deadline = None
+                    window_snapshot = ""
                 else:
                     current = read_x11_display_layout()
-                    if primary_needs_restore(standby_layout, current):
-                        # Give Mutter one more tick to restore the layout on its own.
-                        if restore_serial == current.serial and attempted_serial != current.serial:
+                    # Let Mutter settle for a tick. A second disconnect may follow
+                    # the first recovery, so handle each stable configuration once.
+                    if current and current.serial == previous_serial:
+                        if attempted_serial != current.serial and primary_needs_restore(standby_layout, current):
                             attempted_serial = current.serial
-                            if restore_x11_display_layout(standby_layout, current):
+                            if restore_x11_display_layout(standby_layout, current) and not window_snapshot:
                                 wake_deadline = None
-                        restore_serial = current.serial
-                    else:
-                        restore_serial = None
+                        elif (window_snapshot and restored_serial != current.serial
+                              and matching_desktop(standby_layout, current)):
+                            if exchange_window_positions(window_snapshot):
+                                restored_serial = current.serial
+                    previous_serial = current.serial if current else None
         show_status = idle_seconds >= screensaver_seconds and not power_saved
         status = read_snapshot(status_path) if show_status or hotkey is not None else {}
         automatic = show_status and dashboard_entries(status, datetime.now(timezone.utc))
