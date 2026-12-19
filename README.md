@@ -965,6 +965,21 @@ the existing session. In a wrapped tmux launch, ACC checks the full OpenCode
 editor twice and sends Enter once if the original goal is still waiting unchanged.
 An empty or edited draft is left alone.
 
+In ACC's wrapped OpenCode terminals, the bottom-right tmux status line shows
+`Goal 0:12:34` for a goal or `Run 0:12:34` for ordinary work. It updates every
+second. A detected input or quota wait shows `Paused` with the elapsed time.
+When work ends, ACC restores the original status line. This requires a visible
+tmux status line and doesn't change standalone OpenCode outside ACC.
+
+For a bound OpenCode v2 session, ACC reads the current busy interval from
+OpenCode's local database. A redraw or tracker restart keeps that start time.
+A new busy interval after idle starts a new timer. The taskbar uses the same
+clock and shows a preview of the current goal. ACC uses the runtime session ID
+or the launch command's `--session` ID, so simultaneous sessions in one
+project stay separate. When the native interval is unavailable, ACC falls back
+to its existing hook and terminal observations. Inspect the published values
+with `acc model-status --json` (`run_started_at`, `goal_active`, `session_context`).
+
 Local, Cline and OpenCode use configured-model aliases; add named models to
 their catalog to expose additional combined selectors automatically. Free
 OpenCode models (`opencode/deepseek-v4.1-flash-free` and other `opencode/*-free`
