@@ -181,24 +181,39 @@ def test_rate_outline_color():
     print(None)
 
 
-def test_live_resume_footer_pauses_and_releases_native_turn():
+@pytest.fixture
+def retry_session(kind):
+    """Provide an isolated tracked turn and mutable pane history.
+
+    Parameters: kind - harness under test.
+    Returns: start time, tracker state, registry rows and pane history.
+    """
+    print(f"kind={kind}")
+    start = datetime.now(timezone.utc).replace(microsecond=0)
+    name = f"acc-{kind}-retry"
+    agent = {"token": name, "kind": kind, "feature_key": name, "active_turn": True,
+             "active_turn_id": "turn", "active_started_at": start.isoformat()}
+    registry = [{"id": name, "kind": kind, "tmux_name": name,
+                 "launch_env": {"CODEX_AGENT_FEATURE_KEY": name}}]
+    result = start, {"agents": {name: agent}}, registry, {}
+    print(result)
+    return result
+
+
+@pytest.mark.parametrize("kind", ["codex", "qwen", "api", "openrouter", "nvidia"])
+def test_live_resume_footer_pauses_and_releases_native_turn(kind, retry_session):
     """Track a bannerless goal retry across displays, redraws and resumed work.
 
-    Parameters: none.
+    Parameters: retry_session - tracked turn fixture; kind - ACC harness using the Codex terminal.
     Returns: None.
     """
-    print("parameters=none")
+    print(f"kind={kind} retry_session={retry_session}")
     from acc_afk_indicator import dashboard_entries
     from acc_model_status_bar import build_model_status_payload, format_agent_phase_label
     from agent_activity_age import activity_ages_for_entries
 
-    start = datetime.now(timezone.utc).replace(microsecond=0)
-    name = "acc-codex-retry"
-    agent = {"token": name, "kind": "codex", "feature_key": name, "active_turn": True,
-             "active_turn_id": "turn", "active_started_at": start.isoformat()}
-    registry = [{"id": name, "kind": "codex", "tmux_name": name,
-                 "launch_env": {"CODEX_AGENT_FEATURE_KEY": name}}]
-    activity = {}
+    start, state, registry, activity = retry_session
+    name = registry[0]["tmux_name"]
     work = "• Working (2m • esc to interrupt)"
     wait = "◦ Resuming in 21m 38s • esc to interrupt"
     chrome = ("\n  └ Tip: Use /status to see the current model, approvals, token usage, and more."
@@ -214,7 +229,7 @@ def test_live_resume_footer_pauses_and_releases_native_turn():
     ]:
         now = start + timedelta(seconds=seconds)
         entry = build_agent_status_entries(
-            {"agents": {name: agent}}, registry, now=now, capture_pane=lambda _: pane,
+            state, registry, now=now, capture_pane=lambda _: pane,
             tmux_has_session=lambda _: True, tmux_session_starts=lambda: {},
             rate_limit_status={}, activity_state=activity,
         )[0]
@@ -252,4 +267,36 @@ def test_unconfirmed_resume_has_no_deadline(pane):
     from agent_status_publisher import queued_reset_at
 
     assert queued_reset_at(pane, now=datetime(2026, 12, 19, tzinfo=timezone.utc)) is None
+    print(None)
+
+
+@pytest.mark.parametrize("kind", ["opencode", "antigravity", "vibe", "claude", "cline", "grok"])
+def test_other_terminals_pause_only_for_their_own_provider_wait(kind, retry_session):
+    """Keep foreign Codex text inert and exclude a real provider wait from the clock.
+
+    Parameters: retry_session - tracked turn fixture; kind - ACC harness with its own terminal.
+    Returns: None.
+    """
+    print(f"kind={kind} retry_session={retry_session}")
+    start, state, registry, activity = retry_session
+    for seconds, pane, elapsed in [
+        (0, "Processing", 0),
+        (10, "Processing\n◦ Resuming in 10m • esc to interrupt", 10),
+        (20, "■ API Error: 429 Too Many Requests", None),
+        (35, "Processing\nResumed work", 20),
+        (45, "Processing\nResumed work\nNext step", 30),
+    ]:
+        now = start + timedelta(seconds=seconds)
+        entry = build_agent_status_entries(
+            state, registry, now=now, capture_pane=lambda _: pane,
+            tmux_has_session=lambda _: True, tmux_session_starts=lambda: {},
+            rate_limit_status={}, activity_state=activity,
+        )[0]
+        assert entry.queued_reset_at is None, seconds
+        if elapsed is None:
+            assert entry.phase == "RATE" and entry.run_started_at is None
+            assert entry.paused_elapsed_seconds == 20
+        else:
+            assert entry.phase == "RUNNING", seconds
+            assert entry.run_started_at == now - timedelta(seconds=elapsed)
     print(None)
