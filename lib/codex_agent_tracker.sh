@@ -201,6 +201,8 @@ configure_codex_agent_tracker() {
   run_as_target install -D -m 0644 "$scripts_source/agent_work_history.py" "$bin_dir/agent_work_history.py"
   run_as_target install -D -m 0644 "$scripts_source/agent_task_estimation.py" "$bin_dir/agent_task_estimation.py"
   run_as_target install -D -m 0644 "$scripts_source/opencode_status.py" "$bin_dir/opencode_status.py"
+  run_as_target install -D -m 0644 "$scripts_source/opencode_free_usage.py" "$bin_dir/opencode_free_usage.py"
+  run_as_target install -D -m 0644 "$scripts_source/opencode_free_continue.py" "$bin_dir/opencode_free_continue.py"
   run_as_target install -D -m 0644 "$scripts_source/agent_status_publisher.py" "$bin_dir/agent_status_publisher.py"
   run_as_target install -D -m 0644 "$scripts_source/acc_model_status_bar.py" "$bin_dir/acc_model_status_bar.py"
   run_as_target install -D -m 0644 "$scripts_source/acc_token_usage.py" "$bin_dir/acc_token_usage.py"
