@@ -240,11 +240,13 @@ def send_continue(tmux_name: str, prompt: str) -> bool:
 def session_id_for(row: dict[str, Any]) -> str:
     """Resolve the native opencode session id of a registry row.
     Parameters: row - ACC registry row.
-    Returns: native session id or empty string.
+    Returns: native session id or empty string; falls back to the pre-launch id.
     """
     print(f"row_keys={sorted(row)}")
     from opencode_status import session_id
     result = session_id(row)
+    if not result:
+        result = str(row.get("pre_launch_runtime_session_id") or "").strip()
     print(f"session_length={len(result)}")
     return result
 
