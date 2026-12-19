@@ -5,7 +5,7 @@ Runner: `uv run --extra test pytest tests/test_kitty_outline.py tests/test_workf
 | Contract | Executable case and independently expected result |
 | --- | --- |
 | Absolute project and per-session plan sources | Existing workflow parser/protocol tests; correct source, no missing-plan stage. |
-| Colored phase bar replaces checkboxes | test_workflow_progress_colors_completed_active_and_pending_phases: four rectangles; bright phase colors, amber active, dark pending. |
+| Colored phase bar replaces checkboxes | test_workflow_progress_colors_completed_active_and_pending_phases: four rectangles; every state keeps its phase hue (teal active, dimmed amber pending). |
 | Same top-right position and compact height | test_workflow_stage_panel_is_below_the_titlebar_controls and test_workflow_bar_has_compact_height_instead_of_a_checklist: right edge 896, y 246, 8px bar, label and padding. |
 | Actual drawing, no steady-tick remap | test_workflow_progress_paints_real_colored_rectangles: colored rectangle painting, no repaint at unchanged next tick. |
 | Live edits | test_workflow_panel_reloads_the_agents_edited_plan: active row becomes complete without a protocol resend. |
@@ -65,7 +65,7 @@ Feature-cycle display revision (seven-column agent plans): run
 | Repeat the cycle for the next feature; live session isolation | `test_next_feature_and_live_session_isolation`: integration 4.1 at 3/6 then 4.2 at 4/6; other session unchanged. |
 | Pending fallback, documentation after code and complete handoff | `test_pending_substep_then_documentation_and_complete`: next 3.2, then 5 documentation at 0/1, then Complete. |
 | Invalid new shape, stage, feature, action, phase, status, non-code fields, duplicate/zero step | `test_invalid_cycle_rows_preserve_valid_progress`: each added malformed row leaves seven valid rows, the 3.2 caption and the file unchanged. Numeric step conversion and unreadable inputs retain earlier public checks. |
-| Teal completed code cells, amber active cell and separated feature groups | `test_feature_groups_and_teal_code_blocks`: nine cells, gaps 7/7/2/2/5/2/2/7; `test_cycle_blocks_stay_inside_available_pixels`: bounded disjoint cells at 1/20/120/280 pixels. |
+| Teal code cells in every state, separated feature groups | `test_feature_groups_and_teal_code_blocks`: nine cells, gaps 7/7/2/2/5/2/2/7, active cell keeps teal; `test_cycle_blocks_stay_inside_available_pixels`: bounded disjoint cells at 1/20/120/280 pixels. |
 | Same measured identity in task menu and below the bar | `test_menu_payload_retains_substep_identity`: active parser 3.2 segment; `test_numbered_caption_is_painted_below_bar`: exact UTF-8 caption and existing below-bar text baseline through mock X11. |
 
 Each pytest case receives an isolated temporary project. These read-only public

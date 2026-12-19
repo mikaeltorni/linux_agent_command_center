@@ -48,7 +48,7 @@ def test_investigation_leads_workflow_display(tmp_path, monkeypatch):
         ("Write code", "pending"), ("Write code", "pending"), ("Write code", "pending"),
         ("Write documentation", "pending"),
     ]
-    assert host.workflow.spec.rectangles(280)[0][2] == (255, 198, 79)
+    assert host.workflow.spec.rectangles(280)[0][2] == (151, 196, 111)
 
     source = source.replace("in_progress", "complete").replace("| pending | Scope", "| in_progress | Scope")
     plan.write_text(source)

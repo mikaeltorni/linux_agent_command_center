@@ -1081,8 +1081,9 @@ class WorkflowProgressSpec:
         """Lay out measured segments or one neutral startup strip.
 
         Parameters: self - progress specification; width - available bar pixels;
-            now - animation time in seconds, or None for full-intensity colors.
-        Returns: disjoint offsets, widths and colors within the bar.
+            now - animation time in seconds, or None for steady phase colors.
+        Returns: disjoint offsets, widths and colors within the bar; every step
+            keeps its phase hue and only the active step lightens toward white.
         """
         print(f"self={object.__repr__(self)} width={width} now={now}")
         if self.awaiting_plan:
@@ -1093,17 +1094,20 @@ class WorkflowProgressSpec:
         palette = ((92, 168, 255), (174, 129, 255), (55, 211, 190), (238, 171, 87))
         if any(phase == INVESTIGATE_PHASE for phase, _ in self.tasks):
             palette = ((151, 196, 111), *palette)
-        active_rgb = (92, 168, 255) if self.interaction_mode == 'question' else workflow_indicator_rgb(now)
+        question = self.interaction_mode == 'question'
         segments = []
         for index, (phase, phase_status) in enumerate(self.tasks):
+            base = palette[index % len(palette)]
             steps = [s for s in self.microsteps if s.phase == phase and s.status != "skipped"]
             actions = ([(s.status, s.feature) for s in steps]
                        if steps and (phase_status != "skipped" or phase in self.unreported)
                        else [(phase_status, "")])
             for status, feature in actions:
-                color = palette[index % len(palette)] if status == "complete" else (
-                    active_rgb if status == "in_progress" else (
-                        (72, 77, 89) if status == "skipped" else (48, 52, 64)))
+                # Every step keeps its phase hue in every status; only the
+                # active step flashes toward white, never to another hue.
+                color = base if status == "complete" else (
+                    (92, 168, 255) if question and status == "in_progress" else (
+                        workflow_active_flash_rgb(base, now) if status == "in_progress" else workflow_dim_rgb(base)))
                 segments.append((phase, feature, color))
         count = len(segments)
         if not count or width <= 0:
@@ -1205,6 +1209,36 @@ def workflow_indicator_rgb(now: float | None) -> tuple[int, int, int]:
     # pixels directly so the caption and completed blocks remain steady.
     result = tuple(round(bg + (fg - bg) * alpha)
                    for bg, fg in zip(BANNER_BG_RGB, (255, 198, 79)))
+    print(result)
+    return result
+
+
+def workflow_active_flash_rgb(base: tuple[int, int, int], now: float | None) -> tuple[int, int, int]:
+    """Flash a phase color briefly toward white on the shared three-second wave.
+
+    Parameters: base - the phase's steady RGB; now - animation time in seconds, or None for no flash.
+    Returns: the phase RGB lightened toward white while its step is in progress.
+    """
+    print(f"base={base} now={now}")
+    from math import cos, tau
+
+    if now is None:
+        result = base
+    else:
+        wave = (1 + cos(tau * (now % 3.0) / 3.0)) / 2
+        result = tuple(round(channel + (255 - channel) * 0.85 * wave) for channel in base)
+    print(result)
+    return result
+
+
+def workflow_dim_rgb(base: tuple[int, int, int], alpha: float = 0.35) -> tuple[int, int, int]:
+    """Dim a phase color toward the banner background without changing its hue.
+
+    Parameters: base - the phase's steady RGB; alpha - retained intensity from 0 to 1.
+    Returns: the phase RGB blended toward the banner background for pending or skipped steps.
+    """
+    print(f"base={base} alpha={alpha}")
+    result = tuple(round(bg + (channel - bg) * alpha) for bg, channel in zip(BANNER_BG_RGB, base))
     print(result)
     return result
 

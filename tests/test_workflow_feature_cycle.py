@@ -144,7 +144,7 @@ def test_feature_groups_and_teal_code_blocks(tmp_path):
     progress = read_workflow_progress(cycle_plan(tmp_path, stage='3.3'))
     rectangles = WorkflowProgressSpec(progress.tasks, progress.microsteps).rectangles(280)
     assert len(rectangles) == 9
-    assert [r[2] for r in rectangles[2:5]] == [(55, 211, 190), (55, 211, 190), (255, 198, 79)]
+    assert [r[2] for r in rectangles[2:5]] == [(55, 211, 190), (55, 211, 190), (55, 211, 190)]
     assert [rectangles[i + 1][0] - rectangles[i][0] - rectangles[i][1] for i in range(8)] == [7, 7, 2, 2, 5, 2, 2, 7]
     assert rectangles[-1][0] + rectangles[-1][1] == 280
     print(None)
