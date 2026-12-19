@@ -2,6 +2,7 @@
 
 from contextlib import closing
 from datetime import datetime, timezone
+import re
 import sqlite3
 
 from acc_runtime_history import opencode_session_database
@@ -45,21 +46,66 @@ def interval(row, now):
     return result
 
 
-def native_turn(reg, now):
-    """Read the current native interval independently of plugin and pane activity.
-    Parameters: reg - exact registered launch; now - publisher observation.
-    Returns: interval or None for legacy, unavailable or unbound sessions.
+def session_row(reg, query):
+    """Read one session-scoped row without creating or waiting on a missing store.
+    Parameters: reg - ACC launch record; query - SQL taking one native ID.
+    Returns: first selected row or None.
     """
-    print(f"reg={object.__repr__(reg)} now={now}")
+    print(f"reg={object.__repr__(reg)} query={query}")
     identity = session_id(reg)
     result = None
     if identity:
         path = opencode_session_database((reg.get("launch_env") or {}).get("XDG_DATA_HOME") or "")
         try:
             with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True, timeout=0.05)) as db:
-                row = db.execute("SELECT time_busy, time_idle FROM session_v2 WHERE id=?", (identity,)).fetchone()
-                result = interval(row, now)
+                result = db.execute(query, (identity,)).fetchone()
         except (OSError, sqlite3.Error, ValueError):
             pass
+    print(object.__repr__(result))
+    return result
+
+
+def native_turn(reg, now):
+    """Read the current native interval independently of plugin and pane activity.
+    Parameters: reg - exact registered launch; now - publisher observation.
+    Returns: interval or None for legacy, unavailable or unbound sessions.
+    """
+    print(f"reg={object.__repr__(reg)} now={now}")
+    row = session_row(reg, "SELECT time_busy, time_idle FROM session_v2 WHERE id=?")
+    result = interval(row, now)
+    print(result)
+    return result
+
+
+def goal_objective(reg):
+    """Extract the latest native goal introduced during this busy interval.
+    Parameters: reg - ACC launch record.
+    Returns: unwrapped objective or empty text without a current goal.
+    """
+    print(f"reg={object.__repr__(reg)}")
+    row = session_row(reg, """
+        SELECT json_extract(m.data, '$.text')
+        FROM session_v2 s JOIN session_message m ON m.session_id=s.id
+        WHERE s.id=? AND (s.time_idle IS NULL OR s.time_busy > s.time_idle)
+          AND m.time_created >= s.time_busy AND m.type='synthetic'
+          AND json_valid(m.data) AND json_extract(m.data, '$.metadata.source')='goal'
+        ORDER BY m.time_created DESC LIMIT 1
+    """)
+    text = row[0] if row and isinstance(row[0], str) else ""
+    body, closing_tag, _ = text.partition("<untrusted_objective>")[2].partition("</untrusted_objective>")
+    result = body.strip() if closing_tag else ""
+    print(f"objective_length={len(result)}")
+    return result
+
+
+def active_goal(reg, pane, running):
+    """Recognize the live OpenCode goal footer or its native message during redraws.
+    Parameters: reg - ACC launch; pane - visible screen; running - active task evidence.
+    Returns: whether this task is pursuing a goal.
+    """
+    print(f"reg={object.__repr__(reg)} pane_length={len(pane)} running={running}")
+    footer = "\n".join(pane.rstrip().splitlines()[-3:])
+    result = running and bool(re.search(r"esc interrupt.*◎\s+goal(?:\s+·|\s*$)", footer)
+                              or goal_objective(reg))
     print(result)
     return result

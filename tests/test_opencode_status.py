@@ -75,3 +75,39 @@ def test_native_clock_survives_redraw_restart_and_stops_at_idle(native):
     db.commit()
     assert sample(reg, 1010, "", activity).run_started_at == START + timedelta(seconds=1000)
     print(None)
+
+
+def test_goal_in_snapshot_and_taskbar(native):
+    """Show only the current native objective, even while the footer redraws.
+    Parameters: native - isolated OpenCode database and launch.
+    Returns: None.
+    """
+    print(f"native={native}")
+    import json
+    from acc_model_status_bar import build_model_status_payload
+
+    db, reg = native
+    db.execute("CREATE TABLE session_message(session_id TEXT, time_created INTEGER, type TEXT, data TEXT)")
+    for session, offset, objective in [
+        ("ses_main", -5000, "Previous"), ("ses_main", 9, "Repair clocks"), ("ses_peer", 3010, "Other"),
+    ]:
+        data = {"metadata": {"source": "goal", "goalID": objective},
+                "text": f"Instructions\n<untrusted_objective>\n{objective}\n</untrusted_objective>"}
+        db.execute("INSERT INTO session_message VALUES (?, ?, 'synthetic', ?)",
+                   (session, BUSY + offset, json.dumps(data)))
+    db.commit()
+    for pane in ["esc interrupt     ◎ goal · 94.0K (47%)  ctrl+p commands", ""]:
+        row = sample(reg, 900, pane, {})
+        assert row.goal_active, pane
+        now = START + timedelta(seconds=900)
+        payload = build_model_status_payload([row.as_dict(now=now)], [reg], now=now)
+        agent = payload["providers"][0]["agents"][0]
+        assert agent["goal_active"] and agent["session_context"] == {"kind": "goal", "text": "Repair clocks"}
+    db.execute("UPDATE session_v2 SET time_idle=?", (BUSY + 901000,))
+    db.commit()
+    assert not sample(reg, 905, "", {}).goal_active
+    db.execute("UPDATE session_v2 SET time_busy=?", (BUSY + 910000,))
+    db.commit()
+    assert not sample(reg, 920, "discussion of ◎ goal", {}).goal_active
+    assert sample(reg, 921, "esc interrupt   ◎ goal · 1K", {}).goal_active
+    print(None)

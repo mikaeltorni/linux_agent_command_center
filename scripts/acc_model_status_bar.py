@@ -563,7 +563,8 @@ def _session_context_presentation(
     env = env if isinstance(env, dict) else {}
     default_home = Path.home() / ".codex" if kind in {"codex", "qwen", "openrouter", "nvidia", "api"} else ""
     home = str(env.get("CODEX_HOME") or default_home).strip()
-    objective = ""
+    from opencode_status import goal_objective
+    objective = goal_objective(registry_entry) if kind == "opencode" and goal_active else ""
     goal_known = False
     if runtime_id and home and kind in {"codex", "qwen", "openrouter", "nvidia", "api", "grok"}:
         database = Path(home).expanduser() / "goals_1.sqlite"
