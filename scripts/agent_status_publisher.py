@@ -76,6 +76,7 @@ from agent_phase_resolve import (
     require_task_start,
     strip_live_text_box_draft,
 )
+from opencode_status import native_turn
 from agent_run_start import (
     resolve_display_run_started_at, resolve_paused_run_clock, resolve_run_started_at,
     run_phase_is_active,
@@ -1307,6 +1308,13 @@ def build_agent_status_entries(
         last_activity = observed_activity or reference
         active_turn = bool(agent.get("active_turn")) if isinstance(agent, dict) else False
         native_state = None
+        opencode_turn = native_turn(reg, reference) if kind == "opencode" else None
+        if opencode_turn:
+            start, end = opencode_turn
+            active_turn = end is None
+            agent = {**(agent or {}), "kind": kind, "active_turn": active_turn,
+                     "active_started_at": start.isoformat(),
+                     "active_completed_at": end.isoformat() if end else None}
         if kind == "antigravity" and agent:
             sample = read_launch_status(
                 state_dir or default_state_dir(), str(agent.get("token") or ""), include_finish=True,
@@ -1392,6 +1400,11 @@ def build_agent_status_entries(
             elif kind == "vibe" and hook_just_ended:
                 decision = LifecycleDecision(PHASE_DONE, "completed-hook")
         if decision.phase not in {PHASE_INTERRUPTED, PHASE_STOPPED}:
+            if opencode_turn and decision.phase in {PHASE_RUNNING, PHASE_DONE, PHASE_DRAFT}:
+                if active_turn:
+                    decision = LifecycleDecision(PHASE_RUNNING, "opencode-native-turn")
+                elif decision.phase == PHASE_RUNNING:
+                    decision = LifecycleDecision(PHASE_DONE, "opencode-native-end")
             if native_state in ANTIGRAVITY_WORKING:
                 decision = LifecycleDecision(PHASE_RUNNING, "antigravity-native-turn")
             elif native_state in {"idle", "error"} and decision.phase == PHASE_RUNNING:
@@ -2754,7 +2767,7 @@ def publish_agent_status_tick(
         remember_finished_cli_windows(entries, state_dir=base)
     except OSError as exc:
         logger.warning("finished CLI window record failed: %s", exc)
-    print(snapshot)
+    print(object.__repr__(snapshot))
     return snapshot
 
 
