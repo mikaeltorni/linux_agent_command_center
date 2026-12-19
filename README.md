@@ -1714,7 +1714,9 @@ Use `--` if a literal prompt must start with an option-looking word.
   Each owner needs three independently completed workflows on matching
   harness/model/effort selectors; project matching follows the existing fallback.
   Multiple actions of the same owner in one workflow contribute one median
-  duration, and the stage forecast uses the upper quartile of these task votes.
+  duration. The stage forecast sums the typical (median) cost of each remaining
+  action; the upper quartile and maximum measured costs describe the
+  conservative historical spread reported as the estimate's upper bound.
   Missing stage history uses the average-action rate. Fast tests therefore do
   not imply that measured implementation work has become equally cheap.
 
@@ -1782,7 +1784,7 @@ Use `--` if a literal prompt must start with an option-looking word.
   correction uses the upper quartile of those votes to favor a more conservative
   completion estimate. This empirical preference does not guarantee 75% coverage.
   Whole-task and microstep forecast errors keep separate units. Stage forecasts
-  learn conservative costs directly; they do not apply an additional average-step
+  learn typical costs directly; they do not apply an additional average-step
   correction that would mix cheap delivery with expensive implementation. Their
   predictions and outcomes still enter the forecast audit trail.
   Correction is normalized by the original historical rate,
@@ -1838,6 +1840,28 @@ Use `--` if a literal prompt must start with an option-looking word.
   display cleanup changes only labels, preserving learning, tail renewal and
   structured status/confidence/sample counts.
 
+  The [December 19 recorded-forecast audit](tests/estimate_accuracy_2026-12-19.md)
+  scored 1,733 usable forecast outcomes over 458 completed tasks from the live
+  local history. Displayed forecasts were systematically long: median
+  predicted/actual was 1.47 overall (1.53 for stage forecasts) and 70% of
+  forecasts overestimated remaining work, because the stage path summed
+  per-owner upper quartiles that compound across a multi-action plan. Point
+  forecasts now use typical per-stage medians while the reported upper bound
+  keeps the quartile spread. Replaying 939 verified stage progress points
+  reduced median relative error from 62% to 40% and moved median
+  predicted/actual from 1.53 to 0.91. Forecasts recorded before the repair stay
+  in the database; the audit script reports them alongside the replay.
+
+  `scripts/evaluate_task_estimation.py` re-scores recorded forecasts read-only
+  and prints the cohort metrics and the stage replay, as text or JSON:
+
+  ```bash
+  python3 scripts/evaluate_task_estimation.py \
+    --state-dir ~/.local/state/codex-agent-tracker
+  python3 scripts/evaluate_task_estimation.py --json \
+    --state-dir ~/.local/state/codex-agent-tracker
+  ```
+
   Estimation regression checks, legacy-history checks, consumer checks and
   isolated installation checks use the existing test environment:
 
@@ -1848,6 +1872,7 @@ Use `--` if a literal prompt must start with an option-looking word.
     .venv/bin/python -m pytest \
     tests/test_task_backfill_windows.py \
     tests/test_quiet_task_estimates.py tests/test_stage_task_estimation.py \
+    tests/test_evaluate_task_estimation.py \
     tests/test_estimate_accuracy.py tests/test_workflow_feature_estimates.py \
     tests/test_adaptive_task_estimation.py tests/test_reasoning_effort_estimation.py \
     tests/test_task_time_estimation.py tests/test_timer_estimates.py \
@@ -1862,10 +1887,13 @@ Use `--` if a literal prompt must start with an option-looking word.
   The stage regressions replay independently measured 30-second tests,
   300-second implementation, 60-second delivery and 30-second documentation.
   They verify a 420-second initial forecast, 390 seconds after tests, and
-  810 seconds for a held-out two-feature plan. They also reject unknown timing,
-  prevent repeated features from becoming independent votes, preserve pause
-  handling, and exercise publisher/panel integration. A partial-profile
-  regression changed from 325 seconds to the independently required 390.
+  810 seconds for a held-out two-feature plan. Variable implementation
+  durations (300, 600 and 1500 seconds) forecast the typical median 600
+  (720 seconds initial) while the upper bound still covers the upper-quartile
+  sum (at least 1170 seconds). They also reject unknown timing, prevent
+  repeated features from becoming independent votes, preserve pause handling,
+  and exercise publisher/panel integration. The evaluator checks cover forecast
+  outcome metrics, stage replay, read-only access and clean JSON output.
   These checks prove the implemented rules, not improved accuracy on future
   real sessions; fresh displayed-forecast outcomes are still needed for that.
 

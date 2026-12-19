@@ -144,17 +144,16 @@ def _matching_cohort(rows: list, project: str, kind: str, model: str,
 
 
 def _adaptive_remaining(rates: list[float], remaining: int, done: int,
-                        spent: float, active: float | None, *, conservative: bool = False) -> dict[str, Any]:
+                        spent: float, active: float | None) -> dict[str, Any]:
     """Combine measured pace with the residual time of a surviving action.
 
     Parameters: rates - historical seconds per action; remaining - unfinished actions;
         done - finished actions; spent - active time in the current action;
-        active - trustworthy cumulative active time, or None;
-        conservative - use upper-quartile measured stage costs instead of median action averages.
-    Returns: baseline remaining duration, spread, pace and tail evidence.
+        active - trustworthy cumulative active time, or None.
+    Returns: typical remaining duration, historical spread, pace and tail evidence.
     """
-    print(f"rates={rates} remaining={remaining} done={done} spent={spent} active={active} conservative={conservative}")
-    unit_rate = quantiles(rates, n=4, method='inclusive')[2] if conservative else median(rates)
+    print(f"rates={rates} remaining={remaining} done={done} spent={spent} active={active}")
+    unit_rate = median(rates)
     # Two historical actions temper noisy early throughput. Current progress
     # gradually earns more weight; elapsed idle time never reaches this input.
     completed_active = max(0, active - spent) if active is not None else 0
@@ -169,19 +168,15 @@ def _adaptive_remaining(rates: list[float], remaining: int, done: int,
         censored_rate = (2 * unit_rate + completed_active + spent) / (3 + known_done)
         pace = max(pace, censored_rate / unit_rate)
         scaled = [value * pace for value in rates]
-    rate = quantiles(scaled, n=4, method='inclusive')[2] if conservative else median(scaled)
+    rate = median(scaled)
     lower, _, upper = quantiles(scaled, n=4, method='inclusive')
-    if conservative:
-        upper = max(scaled)
     residual = rate - spent
     tail = False
     if residual <= 0:
         survivors = [value - spent for value in scaled if value > spent]
         if len(survivors) >= MIN_SAMPLES:
-            residual = quantiles(survivors, n=4, method='inclusive')[2] if conservative else median(survivors)
+            residual = median(survivors)
             low_residual, _, high_residual = quantiles(survivors, n=4, method='inclusive')
-            if conservative:
-                high_residual = max(survivors)
         else:
             # There is insufficient tail evidence to promise an imminent finish.
             # Renew by a measured typical action and expose the uncertainty.
@@ -228,10 +223,12 @@ def _stage_remaining(actions: list[dict[str, Any]], profiles: dict[str, list[flo
     Parameters: actions - ordered timing owners and statuses; profiles - sufficient independent stage cohorts;
         fallback - historical average action rates; spent - active time in the current action;
         active - observed active span, or None; completed - actions completed in that span.
-    Returns: weighted residual, historical spread, pace and per-action forecast metadata.
+    Returns: typical residual, conservative historical spread, pace and per-action forecast metadata.
     """
     print(f"actions={actions} profiles={profiles} fallback={fallback} spent={spent} active={active} completed={completed}")
-    targets = [quantiles(profiles[action['owner']], n=4, method='inclusive')[2]
+    # Summing per-owner upper quartiles compounds pessimism across actions;
+    # the typical cost is the point forecast and the spread carries the risk.
+    targets = [median(profiles[action['owner']])
                if action['owner'] in profiles else median(fallback) for action in actions]
     observed = [(action['owner'], target) for action, target in zip(actions, targets)
                 if action['status'] == 'complete']
@@ -246,7 +243,7 @@ def _stage_remaining(actions: list[dict[str, Any]], profiles: dict[str, list[flo
                if action['status'] in {'pending', 'in_progress'}]
     first = pending[0][0]
     current = _adaptive_remaining([rate * pace for rate in profiles.get(first['owner'], fallback)],
-                                  1, 0, spent, None, conservative=first['owner'] in profiles)
+                                  1, 0, spent, None)
     predictions = []
     lower, upper = 0.0, 0.0
     for index, (action, target) in enumerate(pending):
@@ -554,9 +551,9 @@ class TaskTimeHistory:
                                          max(current_step_seconds, 0), observed_active_seconds)
         history_kind = 'workflow stages' if use_stages else 'task totals' if per_task else 'microsteps'
         if use_stages:
-            # Each owner already learns its conservative cost from completed
-            # actions. A scalar average-action correction mixes cheap delivery
-            # with expensive implementation and would learn those costs twice.
+            # Each owner already learns its typical cost from completed actions.
+            # A scalar average-action correction mixes cheap delivery with
+            # expensive implementation and would learn those costs twice.
             correction, count = 1.0, 0
         else:
             correction, count = self._calibration(project=project, kind=kind, model=model,
