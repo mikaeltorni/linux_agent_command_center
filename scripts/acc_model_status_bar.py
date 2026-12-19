@@ -519,7 +519,7 @@ def _refresh_payload_workflows(
         plans to refresh; refresh_prompt - reread the transcript at a workflow notification.
     Returns: True when a matched session's display fields changed.
     """
-    print(f"payload={object.__repr__(payload)} registry_rows={registry_rows} refresh_prompt={refresh_prompt}")
+    print(f"payload={object.__repr__(payload)} registry_rows={object.__repr__(registry_rows)} refresh_prompt={refresh_prompt}")
     registry = {str(row.get("id") or ""): row for row in registry_rows if row.get("id")}
     observed_at = parse_iso_instant(payload.get("lifecycle_observed_at") or payload.get("updated_at"))
     changed = False
@@ -602,7 +602,7 @@ def _session_context_presentation(
         preview = " ".join(f"{marker} {prompt}".split())[:240]
         context = {"kind": "goal" if is_goal else "prompt", "text": preview} if preview else None
         result = {"goal_active": is_goal or (context is None and goal_active), "session_context": context}
-        print(result)
+        print(object.__repr__(result))
         return result
     from session_prompt_history import compact_context_images
     context = None
@@ -629,7 +629,7 @@ def _session_context_presentation(
             elif not (latest.startswith("/goal ") and goal_known):
                 context = {"kind": "prompt", "text": " ".join(compact_context_images(latest).split())[:240]}
     result = {"goal_active": goal_active, "session_context": context}
-    print(result)
+    print(object.__repr__(result))
     return result
 
 
@@ -955,7 +955,7 @@ def build_model_status_payload(
         total_running,
         live_clocks,
     )
-    print(payload)
+    print(object.__repr__(payload))
     return payload
 
 
@@ -1015,7 +1015,7 @@ def write_model_status_payload(
         registry_rows - owning sessions for a final UI-only freshness check.
     Returns: written taskbar document path.
     """
-    print(f"payload={object.__repr__(payload)} path={path} registry_rows={registry_rows}")
+    print(f"payload={object.__repr__(payload)} path={path} registry_rows={object.__repr__(registry_rows)}")
     target = path or payload_path()
     with _model_payload_lock(target):
         if registry_rows is not None:

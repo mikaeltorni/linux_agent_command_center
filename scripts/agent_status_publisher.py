@@ -2754,7 +2754,7 @@ def publish_agent_status_tick(
         remember_finished_cli_windows(entries, state_dir=base)
     except OSError as exc:
         logger.warning("finished CLI window record failed: %s", exc)
-    print(snapshot)
+    print(object.__repr__(snapshot))
     return snapshot
 
 
