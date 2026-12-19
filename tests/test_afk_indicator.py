@@ -5706,3 +5706,38 @@ def test_hotkey_takes_and_releases_real_x11_focus(monkeypatch, tmp_path):
         finally:
             server.terminate()
     print(None)
+
+
+def test_dashboard_pins_questions_while_other_cards_page(monkeypatch):
+    """Keep the live question clickable above every page with six usage rows.
+
+    Parameters: monkeypatch - controlled page clock, quota rows and icons.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch}")
+    from unittest.mock import MagicMock
+
+    module = _load_afk_module("afk_pinned_questions")
+    monkeypatch.setattr(module, "provider_icon", lambda *args: None)
+    monkeypatch.setattr(module, "codex_limit_lines", lambda *args: [("Account", "#fff", [])] * 6)
+    monkeypatch.setattr(module.tkfont, "Font", lambda **kwargs: MagicMock(measure=lambda text: len(text) * 7))
+    question = {"title": "Select a name", "kind": "antigravity", "workspace": 5,
+                "phase": "ATTN", "phase_reason": "awaiting-user-answer"}
+    tasks = [{"title": f"Running {i}", "phase": "RUNNING"} for i in range(12)]
+    snapshot = {"entries": tasks + [question], "daily_activity": {"daily": {"runtime": {"total": 60}}}}
+    seen = set()
+    positions = set()
+    for tick in range(0, 40, 8):
+        monkeypatch.setattr(module.time, "monotonic", lambda: tick)
+        canvas = MagicMock()
+        cards = module.draw_dashboard(canvas, snapshot, (3456, 1944))
+        assert len(cards) > 1 and cards[0][4] is question, tick
+        positions.add(cards[0][:4])
+        footer_top = next(call.args[1] for call in canvas.create_text.call_args_list
+                          if call.kwargs.get("text", "").startswith("STARS GAINED"))
+        for _, top, _, bottom, row in cards[1:]:
+            assert cards[0][3] < top < bottom <= footer_top
+            seen.add(row["title"])
+    assert len(positions) == 1
+    assert seen == {task["title"] for task in tasks}
+    print(None)
