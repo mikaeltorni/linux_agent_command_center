@@ -375,6 +375,8 @@ GLOBAL_ENVIRONMENT: dict[str, str] = {
     "CODEX_AGENT_TRACKER_STATE_DIR": "state root for notes, queue, and the session registry (default ~/.local/state/codex-agent-tracker)",
     "AGENT_COMMAND_CENTER_STATE_DIR": "preferred name for the state root; falls back to CODEX_AGENT_TRACKER_STATE_DIR",
     "AGENT_COMMAND_CENTER_DIR": "repository checkout the installed wrappers and service run from",
+    "OPENROUTER_API_KEY": "optional OpenRouter API key for AI window naming, task categorization/logo tinting, workflow summaries, and oa/openr; checked dynamically from the private project .env on every attempt (when absent, no API calls are made, sessions use agent-kind names such as (codex), and the taskbar logo stays default white)",
+    "ACC_OPENROUTER_ENV_FILE": "private project .env path checked dynamically for optional OPENROUTER_API_KEY (baked to the primary checkout .env during install)",
     "AGENT_COMMAND_CENTER_TMUX_SESSION": "tmux session name that hosts the monitor and agent panes (default agent_command_center)",
     "CODEX_AGENT_TRACKER_TMUX_SESSION": "legacy tmux session name honored by older wrappers (default codex_agents)",
     "AGENT_COMMAND_CENTER_TMUX_KEEPALIVE_SECONDS": "interval of the tmux keepalive loop (default 10)",

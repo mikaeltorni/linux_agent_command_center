@@ -15,29 +15,32 @@ from pathlib import Path
 from agent_workflow_status import (
     STAGE_LABELS, _plan_path, read_workflow_progress, workflow_feature_numbers, workflow_phase_order,
 )
+from openrouter_key import openrouter_subprocess_env
 
 
 def summarize_code_action(action: str, project: str) -> str:
-    """Ask the goal-summary owner for one short code-action description.
+    """Ask the goal-summary owner for one short code-action description when OpenRouter is configured.
 
     Parameters: action - code row's description; project - launch project directory.
-    Returns: a short label, or an empty string if generation is unavailable.
+    Returns: a short label, or an empty string if generation is unavailable or OpenRouter is unconfigured.
     """
     print(f'action={action} project={project}')
     disabled = os.environ.get('AGENT_COMMAND_CENTER_USE_EXTERNAL_KITTY_DESCRIPTION', '1').strip().lower()
     command = shutil.which('kitty-terminal-description')
     label = ''
     if command and disabled not in {'0', 'false', 'no', 'off'}:
-        try:
-            response = subprocess.run(
-                [command, 'describe', '--prompt', action, '--project-path', project, '--json'],
-                capture_output=True, text=True, check=False, timeout=15,
-            )
-            payload = json.loads(response.stdout) if response.returncode == 0 else {}
-            if isinstance(payload, dict) and payload.get('status') == 'ok' and isinstance(payload.get('label'), str):
-                label = ' '.join(''.join(c for c in payload['label'] if c.isprintable()).split())[:64]
-        except (OSError, ValueError, subprocess.SubprocessError):
-            pass
+        configured, child_env = openrouter_subprocess_env()
+        if configured:
+            try:
+                response = subprocess.run(
+                    [command, 'describe', '--prompt', action, '--project-path', project, '--json'],
+                    capture_output=True, text=True, check=False, timeout=15, env=child_env,
+                )
+                payload = json.loads(response.stdout) if response.returncode == 0 else {}
+                if isinstance(payload, dict) and payload.get('status') == 'ok' and isinstance(payload.get('label'), str):
+                    label = ' '.join(''.join(c for c in payload['label'] if c.isprintable()).split())[:64]
+            except (OSError, ValueError, subprocess.SubprocessError):
+                pass
     print(label)
     return label
 
