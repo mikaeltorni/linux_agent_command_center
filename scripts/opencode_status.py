@@ -1,12 +1,47 @@
-"""Read exact OpenCode v2 session intervals for ACC's status publisher."""
+"""Resolve native OpenCode sessions for ACC recovery and status publishing."""
 
 from contextlib import closing
 from datetime import datetime, timezone
+from pathlib import Path
 import re
 import sqlite3
 import subprocess
+import sys
 
 from acc_runtime_history import opencode_session_database
+
+
+def restore_options(command):
+    """Separate an OpenCode launch selector from reusable arguments.
+
+    Parameters: command - saved OpenCode argv including any startup prompt.
+    Returns: cleaned arguments and selected ID, or empty arguments on invalid selectors.
+    """
+    print(f"command={object.__repr__(command)}", file=sys.stderr)
+    args = list(command[:1])
+    selected = ""
+    tokens = iter(command[1:])
+    for arg in tokens:
+        if arg == "--":
+            break
+        if arg == "--prompt":
+            next(tokens, None)
+            continue
+        if arg in ("--continue", "-c", "--fork") or arg.startswith(("--continue=", "--fork=", "--prompt=")):
+            continue
+        if arg in ("--session", "-s"):
+            value = next(tokens, "")
+        elif arg.startswith(("--session=", "-s=")):
+            value = arg.partition("=")[2]
+        else:
+            args.append(arg)
+            continue
+        if not value or value.startswith("-") or selected and value != selected:
+            print(([], ""), file=sys.stderr)
+            return [], ""
+        selected = value
+    print((object.__repr__(args), selected), file=sys.stderr)
+    return args, selected
 
 
 def session_id(reg):
@@ -14,20 +49,78 @@ def session_id(reg):
     Parameters: reg - ACC OpenCode registry record.
     Returns: native session identifier or empty string.
     """
-    print(f"reg={object.__repr__(reg)}")
+    print(f"reg={object.__repr__(reg)}", file=sys.stderr)
     result = str(reg.get("runtime_session_id") or reg.get("opencode_hook_session_id") or "").strip()
     if not result:
-        args = reg.get("launch_command") or []
-        for index, arg in enumerate(args):
-            if arg == "--":
-                break
-            if arg in ("--session", "-s") and index + 1 < len(args):
-                result = str(args[index + 1])
-                break
-            if isinstance(arg, str) and arg.startswith("--session="):
-                result = arg.partition("=")[2]
-                break
-    print(result)
+        _, result = restore_options(reg.get("launch_command") or [])
+    print(result, file=sys.stderr)
+    return result
+
+
+def project_session_id(project_path, *, data_home="", since_epoch=None, exclude_ids=None, exact=""):
+    """Find an eligible root conversation across both native database generations.
+
+    Parameters: project_path - launch directory; data_home - saved XDG root; exact - required ID
+        or empty for newest; since_epoch - optional launch time; exclude_ids - prior claims.
+    Returns: matching native ID, or empty when no eligible row can be verified.
+    """
+    print(f"project_path={project_path} data_home={data_home} exact={exact} since_epoch={since_epoch} "
+          f"exclude_ids={exclude_ids}", file=sys.stderr)
+    path = opencode_session_database(data_home)
+    blocked = {str(item or "").strip() for item in (exclude_ids or set())}
+    rows = []
+    try:
+        directory = str(Path(project_path).resolve())
+        with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True, timeout=1)) as db:
+            for table in ("session_v2", "session"):
+                columns = {row[1] for row in db.execute(f"PRAGMA table_info({table})")}
+                if not columns:
+                    continue
+                updated = "time_updated" if "time_updated" in columns else "time_created"
+                query = f"SELECT {updated}, time_created, id FROM {table} WHERE directory = ?"
+                params = [directory]
+                if "parent_id" in columns:
+                    query += " AND parent_id IS NULL"
+                if exact:
+                    query += " AND id = ?"
+                    params.append(exact)
+                if since_epoch is not None:
+                    # Native and ACC creation timestamps can differ by up to two seconds.
+                    query += " AND time_created >= ?"
+                    params.append(int(since_epoch * 1000) - 2000)
+                rows.extend(db.execute(query, params))
+                if exact and rows:
+                    break
+        eligible = (row for row in rows if row[2] and row[2] not in blocked)
+        result = max(eligible, default=(0, 0, ""))[2]
+    except (OSError, sqlite3.Error, TypeError, ValueError):
+        result = ""
+    print(result, file=sys.stderr)
+    return result
+
+
+def valid_session(entry, identity, created_at):
+    """Check a native binding against the launch, project and saved database.
+
+    Parameters: entry - ACC bookmark; identity - candidate ID; created_at - ACC launch epoch or None.
+    Returns: whether the exact native conversation can be restored.
+    """
+    print(f"entry={object.__repr__(entry)} identity={identity} created_at={created_at}", file=sys.stderr)
+    args, selected = restore_options(entry.get("launch_command") or [])
+    hook = entry.get("opencode_hook_session_id")
+    bound = hook or selected
+    # ACC creates a goal before taking its pre-launch snapshot. That exact
+    # selection (or a witnessed hook) is stronger evidence than launch time.
+    if not args or not entry.get("project_path") or (bound and identity != bound):
+        print(False, file=sys.stderr)
+        return False
+    env = entry.get("launch_env") or {}
+    result = project_session_id(
+        entry["project_path"], data_home=env.get("XDG_DATA_HOME") or "", exact=identity,
+        since_epoch=None if bound else created_at,
+        exclude_ids=None if bound else {entry.get("pre_launch_runtime_session_id")},
+    ) == identity
+    print(result, file=sys.stderr)
     return result
 
 

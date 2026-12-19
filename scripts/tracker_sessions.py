@@ -1075,7 +1075,7 @@ def build_restore_command(
     Returns: native resume argv with any requested continuation prompt.
     """
     print(f"entry={object.__repr__(entry)} runtime_session_id={runtime_session_id} "
-          f"resume_path={resume_path} continuation_prompt={continuation_prompt}", file=sys.stderr)
+          f"resume_path={resume_path} continuation_prompt=<redacted>", file=sys.stderr)
     kind = str(entry.get("kind") or "")
     raw_launch_command = list(entry.get("launch_command") or [])
     launch_command = _repair_launch_command_order(raw_launch_command)
@@ -1093,6 +1093,10 @@ def build_restore_command(
         launch_command, selected_id = claude_resume_options(launch_command)
     elif kind == "antigravity":
         launch_command, selected_id = antigravity_restore_options(launch_command)
+    elif kind == "opencode":
+        from opencode_status import restore_options
+
+        launch_command, selected_id = restore_options(launch_command)
     observed_model = str(entry.get("observed_model") or "").strip()
     if observed_model and kind != "vibe":
         model_id = _canonical_observed_model(kind, observed_model)
@@ -1136,12 +1140,7 @@ def build_restore_command(
     elif continuation_prompt and kind == "opencode":
         # OpenCode 1.x full-screen resume drops the startup prompt. Remove
         # renderer opt-outs so the dispatcher can apply its usual mini mode.
-        command = _strip_flag_values(command, frozenset({"--session", "-s"}))
-        command = [
-            arg for arg in command
-            if arg not in {"--no-mini", "--continue", "-c", "--fork"}
-            and not arg.startswith(("--mini=false", "--session=", "-s=", "--continue=", "--fork="))
-        ]
+        command = [arg for arg in command if arg != "--no-mini" and not arg.startswith("--mini=false")]
     if kind == "grok":
         if runtime_id:
             command.extend(["--resume", runtime_id])
@@ -1192,7 +1191,7 @@ def build_restore_command(
             elif kind == "antigravity":
                 command.append("--prompt-interactive")
             command.append(continuation_prompt)
-    print(command, file=sys.stderr)
+    print(object.__repr__(command), file=sys.stderr)
     return command
 
 
@@ -3720,7 +3719,7 @@ def restore_session(
         return False
     runtime_id = override_id
     validated_stored_id = False
-    if not override_id and (kind in {"cline", "claude"} or kind == "antigravity" and not stored_id):
+    if not override_id and (kind in {"cline", "claude"} or kind in {"antigravity", "opencode"} and not stored_id):
         explicit_id = _explicit_resume_id(kind, list(entry.get("launch_command") or []))
         if explicit_id:
             validated_stored_id = runtime_id_validator is not None and runtime_id_validator(entry, explicit_id)
@@ -3731,7 +3730,8 @@ def restore_session(
             runtime_id = explicit_id
             if runtime_id != stored_id:
                 entry = update_runtime_session_id(
-                    session_id, runtime_id, root=root, require_unclaimed=kind == "antigravity",
+                    session_id, runtime_id, root=root, require_unclaimed=kind in {"antigravity", "opencode"},
+                    preserve_existing=kind == "opencode",
                 )
                 if entry is None:
                     print(False, file=sys.stderr)
@@ -3755,7 +3755,7 @@ def restore_session(
                 stored_id,
                 session_id,
             )
-    if not runtime_id and entry.get("kind") == "opencode" and entry.get("opencode_hook_session_id"):
+    if not runtime_id and kind == "opencode" and (stored_id or entry.get("opencode_hook_session_id")):
         logger.warning("session restore could not validate the native OpenCode session id=%s", session_id)
         print(False)
         return False
@@ -4015,7 +4015,14 @@ def claimed_runtime_session_ids(
     exclude_session_id: str = "",
     root: Path | None = None,
 ) -> set[str]:
-    """Return runtime session ids already bound to other registry rows in one project."""
+    """Collect native conversations bound to other bookmarks in the project.
+
+    Parameters: project_path - original directory; kind - harness; exclude_session_id -
+        current ACC bookmark; root - optional registry directory.
+    Returns: native IDs claimed by other bookmarks.
+    """
+    print(f"project_path={project_path} kind={kind} exclude_session_id={exclude_session_id} root={root}",
+          file=sys.stderr)
     wanted = _normalize_project_path(project_path)
     claimed: set[str] = set()
     for row in list_sessions(root=root):
@@ -4025,14 +4032,20 @@ def claimed_runtime_session_ids(
             continue
         if _normalize_project_path(str(row.get("project_path") or "")) != wanted:
             continue
-        runtime_id = str(row.get("runtime_session_id") or "").strip()
+        if kind == "opencode":
+            from opencode_status import session_id
+
+            runtime_id = session_id(row)
+        else:
+            runtime_id = str(row.get("runtime_session_id") or "").strip()
         if runtime_id:
             claimed.add(runtime_id)
+    print(claimed, file=sys.stderr)
     return claimed
 
 
 def _explicit_resume_id(kind: str, command: list[str]) -> str:
-    """Read the exact conversation selected by a Cline, Claude or Antigravity launch.
+    """Read the exact conversation selected by a Cline, Claude, Antigravity or OpenCode launch.
 
     Parameters: kind - provider; command - saved native argv.
     Returns: explicit conversation ID or an empty string.
@@ -4043,6 +4056,10 @@ def _explicit_resume_id(kind: str, command: list[str]) -> str:
         result = options.get("--id", "")
     elif kind == "antigravity":
         _, result = antigravity_restore_options(command)
+    elif kind == "opencode":
+        from opencode_status import restore_options
+
+        _, result = restore_options(command)
     else:
         _, result = claude_resume_options(command)
     print(result, file=sys.stderr)
@@ -5205,7 +5222,11 @@ def wrap_launch_in_tmux(
     Parameters: kind - runtime; project_path - working directory; project_name - display name; env - launch environment; command - native arguments; summary - session title; tracker_executable - dispatcher path; copy_prompt - original prompt; pre_launch_runtime_session_id - previous native id; log_fn - optional logger; root - optional registry root.
     Returns: attach or launch status; successful in-place attachment replaces the process.
     """
-    print(f"kind={kind} project_path={project_path} project_name={project_name} env={ {k: '<redacted>' if any(t in k.upper() for t in ('KEY', 'TOKEN', 'SECRET', 'PASSWORD', 'CREDENTIAL', 'AUTH')) else v for k, v in env.items()} } command={command} summary={summary} tracker_executable={tracker_executable} copy_prompt={copy_prompt} pre_launch_runtime_session_id={pre_launch_runtime_session_id} log_fn={log_fn} root={root}", file=sys.stderr)
+    print(f"kind={kind} project_path={project_path} project_name={project_name} "
+          f"env={object.__repr__(env)} command={object.__repr__(command)} summary=<redacted> "
+          f"tracker_executable={tracker_executable} copy_prompt=<redacted> "
+          f"pre_launch_runtime_session_id={pre_launch_runtime_session_id} log_fn={log_fn} root={root}",
+          file=sys.stderr)
     _log = log_fn or (lambda _message: None)
     if not shutil.which("tmux"):
         _log("sessions enabled but tmux missing; falling back to direct exec")
@@ -5230,7 +5251,7 @@ def wrap_launch_in_tmux(
 
     env["ACC_WORKFLOW_FILE"] = str(session_workflow_path(session_id, Path(project_path), root))
     logger.info("workflow file assigned session=%s project=%s", session_id, project_path)
-    runtime_session_id = _explicit_resume_id(kind, command) if kind in {"cline", "claude"} else ""
+    runtime_session_id = _explicit_resume_id(kind, command) if kind in {"cline", "claude", "opencode"} else ""
     if runtime_session_id:
         wrapped_command = command
     else:
@@ -5253,10 +5274,7 @@ def wrap_launch_in_tmux(
         pre_launch_runtime_session_id=pre_launch_runtime_session_id,
         root=root,
     )
-    _log(
-        f"tmux new-session -d -s {tmux_name} -c {project_path} "
-        f"bash -lc {shlex.quote(build_persistent_shell_command(inner))}"
-    )
+    _log(f"tmux new-session -d -s {tmux_name} -c {project_path} kind={kind}")
     rc = create_tmux_agent_session(tmux_name, project_path, inner)
     if rc == 0 and not runtime_session_id and kind != "antigravity":
         spawn_detached_runtime_session_id_capture(
