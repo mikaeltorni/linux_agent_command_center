@@ -29,7 +29,8 @@ def antigravity_question_picker(pane_text: str) -> bool:
     tail = "\n".join(pane_text.rstrip().splitlines()[-4:])
     result = bool(
         re.search(r"^\s*Question\s+\d+/\d+:", pane_text, re.MULTILINE)
-        and re.search(r"Navigate\s*·\s*enter Select\s*·\s*esc Skip\s*$", tail, re.MULTILINE | re.IGNORECASE)
+        and re.search(r"Navigate\s*·\s*enter Select\s*·\s*esc Skip(?:\s*·\s*ctrl\+r Review)?\s*$",
+                      tail, re.MULTILINE | re.IGNORECASE)
     )
     print(result, file=sys.stderr)
     return result
