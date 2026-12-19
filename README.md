@@ -448,7 +448,14 @@ With speech enabled, tracked `aa` and `ag` sessions announce each completed
 turn once. If the tracker is busy, the finish announcement can arrive after
 the terminal shows the turn as done.
 
-Antigravity announcements use Kokoro `af_alloy` by default. Change its
+When Antigravity opens its question picker, ACC pauses the run timer and
+shows **INPUT** on the bottom taskbar in **Awaiting answers**. Click the
+tile to answer in the terminal. With speech enabled, ACC announces the
+request once using the same clarification voice and mute settings as Vibe.
+The indicator clears when the picker closes and work resumes. Run
+`acc model-status --json` to see `ATTN` with reason `awaiting-user-answer`.
+
+Antigravity completion announcements use Kokoro `af_alloy` by default. Change its
 `antigravity` entry in `~/.config/agent-tts/voices.json` to choose another voice.
 
 Use `aa -i "Describe this screenshot"` to attach a PNG or JPEG from the desktop
