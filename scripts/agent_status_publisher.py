@@ -2922,11 +2922,33 @@ def background_status_publisher(
                 logger.warning("task time calibration unavailable: %s", exc)
             stop.wait(60.0)
 
+    def refresh_opencode_free() -> None:
+        """Republish the local OpenCode free-tier reading for the taskbar poller.
+
+        The agentic-cli-status poller embeds ``opencode_free.json`` as
+        ``clis.opencode_free``; recomputing it from the local opencode.db here
+        keeps the bar current without any network use or quota consumption.
+        Parameters: none.
+        Returns: None.
+        """
+        print("parameters=none")
+        while not stop.is_set():
+            try:
+                import opencode_free_usage
+                opencode_free_usage.publish_reading(opencode_free_usage.compute_reading())
+            except Exception as exc:  # best-effort display boundary
+                print(f"opencode free usage publish failed: {exc}")
+            stop.wait(15.0)
+        print(None)
+
     calibration = threading.Thread(target=calibrate, name="acc-task-time-calibration", daemon=True)
     calibration.start()
     rates_worker = threading.Thread(target=_refresh_harness_rates, args=(stop, rate_state),
                                     name="acc-harness-rate-collector", daemon=True)
     rates_worker.start()
+    free_worker = threading.Thread(target=refresh_opencode_free,
+                                   name="acc-opencode-free-usage", daemon=True)
+    free_worker.start()
     worker = threading.Thread(target=run, name="acc-status-publisher", daemon=True)
     starts_worker = threading.Thread(target=observe_starts, name="acc-workflow-starts", daemon=True)
     starts_worker.start()
@@ -2942,4 +2964,5 @@ def background_status_publisher(
         effort_worker.join(timeout=0.2)
         calibration.join(timeout=0.2)
         rates_worker.join(timeout=0.2)
+        free_worker.join(timeout=0.2)
     print(None)

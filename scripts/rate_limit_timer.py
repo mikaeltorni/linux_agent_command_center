@@ -103,8 +103,10 @@ KIND_IDENTITY_TAGS: dict[str, str] = {
 
 # Window labels the terminal banner may show, most meaningful first. The user
 # contract is "only the next 5h/weekly timer"; ``day``/``month`` are a fallback
-# for CLIs (OpenRouter) that publish no rolling/weekly window at all.
-PRIMARY_LABELS: tuple[str, ...] = ("5h", "rolling", "week")
+# for CLIs (OpenRouter) that publish no rolling/weekly window at all. ``24h``
+# is the OpenCode free tier's daily window (the 5h rolling window belongs to
+# the paid OpenCode Go plan).
+PRIMARY_LABELS: tuple[str, ...] = ("5h", "rolling", "week", "24h")
 FALLBACK_LABELS: tuple[str, ...] = ("day", "month")
 
 # Short display tag per poller window label.
@@ -112,6 +114,7 @@ WINDOW_TAGS: dict[str, str] = {
     "5h": "5h",
     "rolling": "5h",
     "week": "weekly",
+    "24h": "24h",
     "day": "daily",
     "month": "monthly",
 }
@@ -650,6 +653,8 @@ def available_cli_instances(
     if isinstance(clis, Mapping):
         for kind, cli in KIND_TO_CLI.items():
             snapshot = clis.get(cli)
+            if kind == "opencode":
+                snapshot = opencode_free_entry(clis) or snapshot
             if not isinstance(snapshot, Mapping) or snapshot.get("enabled") is not True:
                 continue
             accounts = snapshot.get("instances") if kind == "codex" else None
@@ -807,6 +812,27 @@ def provider_handoff_quota_exhausted(
     return result
 
 
+def opencode_free_entry(clis: Any) -> Mapping[str, Any] | None:
+    """Return the verified free-tier OpenCode entry when free tier is active.
+
+    When the subscription-era opencode_go segment is superseded because the
+    account is on the free tier, terminal banners must read the local
+    opencode_free reading instead of the stale workspace-page scrape.
+
+    Parameters: clis - the poller document's ``clis`` object.
+    Returns: the opencode_free entry when it is available and free-tier, else None.
+    """
+    print(f"clis={object.__repr__(clis)}")
+    free = clis.get("opencode_free") if isinstance(clis, Mapping) else None
+    if (isinstance(free, Mapping) and free.get("available") is True
+            and free.get("free_tier") is True and not free.get("stale")
+            and isinstance(free.get("windows"), (list, tuple)) and len(free["windows"]) > 0):
+        print(free.get("source"))
+        return free
+    print(None)
+    return None
+
+
 def timer_for_kind(
     kind: str,
     *,
@@ -830,7 +856,12 @@ def timer_for_kind(
         print(None)
         return None
     document = status if status is not None else read_status()
-    entry = (document.get("clis") or {}).get(cli) if document else None
+    clis = (document.get("clis") or {}) if document else {}
+    entry = clis.get(cli)
+    if kind == "opencode":
+        # Free tier detected: the custom local reading wins over the
+        # subscription-era opencode_go segment.
+        entry = opencode_free_entry(clis) or entry
     if not isinstance(entry, Mapping) or entry.get("enabled") is False:
         print(None)
         return None
@@ -911,6 +942,8 @@ def provider_quota_exhausted(
     cli = KIND_TO_CLI.get(kind)
     clis = status.get("clis")
     entry = clis.get(cli) if cli and isinstance(clis, Mapping) else None
+    if kind == "opencode" and isinstance(clis, Mapping):
+        entry = opencode_free_entry(clis) or entry
     if not isinstance(entry, Mapping) or entry.get("enabled") is False or entry.get("stale"):
         print(False)
         return False
