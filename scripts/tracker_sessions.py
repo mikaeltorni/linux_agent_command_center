@@ -48,6 +48,7 @@ from acc_workspace_placement import (
 )
 from acc_session_monitors import read_monitor_layout, remember_session_monitors, saved_monitor_target
 from acc_window_icons import ensure_provider_window_icon, window_can_attach_in_place
+from openrouter_key import fallback_session_label
 from rate_limit_timer import gradient_rgb
 from session_worktree import (
     latest_codex_effort_checkpoint,
@@ -262,11 +263,14 @@ def resolve_summary_label(
 ) -> str:
     """Resolve a session label without exposing an unsummarized prompt.
 
+    Returns the cached AI label when available; otherwise returns ``Task`` when
+    OpenRouter is configured or ``(<kind>)`` when OpenRouter is not configured.
+
     Parameters: project_path - launch project; kind - agent kind; feature_key - session scope; raw_prompt - original prompt; root - optional state directory.
-    Returns: cached AI label or a neutral placeholder.
+    Returns: cached AI label, neutral placeholder, or agent-kind fallback label.
     """
     print(f"project_path={project_path} kind={kind} feature_key={feature_key} raw_prompt={raw_prompt} root={root}", file=sys.stderr)
-    result = read_feature_label(project_path, feature_key, root=root) or TITLE_PENDING_SUMMARY
+    result = read_feature_label(project_path, feature_key, root=root) or fallback_session_label(kind)
     print(result, file=sys.stderr)
     return result
 

@@ -201,6 +201,7 @@ preinstall_agent_command_center_runtime() {
   run_as_target install -D -m 0644 "$SCRIPT_DIR/scripts/acc_logging_utils.py" "$bin_dir/acc_logging_utils.py"
   run_as_target install -D -m 0644 "$SCRIPT_DIR/scripts/acc_window_icons.py" "$bin_dir/acc_window_icons.py"
   run_as_target install -D -m 0644 "$SCRIPT_DIR/scripts/tracker_project_context.py" "$bin_dir/tracker_project_context.py"
+  run_as_target install -D -m 0644 "$SCRIPT_DIR/scripts/openrouter_key.py" "$bin_dir/openrouter_key.py"
   run_as_target install -D -m 0644 "$SCRIPT_DIR/scripts/tracker_formatting.py" "$bin_dir/tracker_formatting.py"
   run_as_target install -D -m 0644 "$SCRIPT_DIR/scripts/tracker_research.py" "$bin_dir/tracker_research.py"
   run_as_target install -D -m 0644 "$SCRIPT_DIR/scripts/session_worktree.py" "$bin_dir/session_worktree.py"

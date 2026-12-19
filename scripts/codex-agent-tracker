@@ -146,6 +146,11 @@ from agent_status_publisher import (
     rate_limit_speech_text,
     read_status_snapshot,
 )
+from openrouter_key import (
+    fallback_session_label,
+    has_openrouter_api_key,
+    openrouter_subprocess_env,
+)
 from tracker_sessions import (
     live_wrapped_sessions,
     BOOT_CONTINUATION_PROMPT,
@@ -3000,14 +3005,18 @@ def kitty_description_executable() -> str | None:
 
 
 def external_kitty_description(prompt: str, project_path: str = "") -> dict[str, str] | None:
-    """Ask the standalone title helper, retrying an explicit throttle once.
+    """Ask the standalone title helper when OpenRouter is configured, retrying an explicit throttle once.
 
     Parameters: prompt - task text; project_path - launch project for title context.
-    Returns: parsed helper metadata, or None when the helper is unavailable or invalid.
+    Returns: parsed helper metadata, or None when OpenRouter is unconfigured or the helper is unavailable/invalid.
     """
     print(f"prompt={prompt} project_path={project_path}", file=sys.stderr)
     command = kitty_description_executable()
     if not command:
+        print(None, file=sys.stderr)
+        return None
+    configured, child_env = openrouter_subprocess_env()
+    if not configured:
         print(None, file=sys.stderr)
         return None
     for attempt in range(2):
@@ -3019,6 +3028,7 @@ def external_kitty_description(prompt: str, project_path: str = "") -> dict[str,
                 text=True,
                 timeout=15,
                 check=False,
+                env=child_env,
             )
         except (OSError, subprocess.TimeoutExpired) as exc:
             append_log(f"kitty description external failed: {exc}")
@@ -7152,18 +7162,21 @@ def summarized_prompt_title(
     project_path: str = "",
     codex_home: str = "",
     feature_key: str = "",
+    kind: str = "",
 ) -> str:
-    """Return the supplied title or a waited-for OpenRouter prompt summary.
+    """Return the supplied title, a cached/OpenRouter prompt summary, or the fallback title.
 
     A nonempty trailing ``-t`` value is scoped to the active command and used
     directly, while the normal path keeps the visible terminal title and finish
-    announcement aligned through the shared summary cache.
+    announcement aligned through the shared summary cache. When OpenRouter is
+    not configured, skips summarization and categorization and falls back to the
+    agent kind label (for example ``(codex)``).
 
-    Parameters: prompt - user's task text; project_path - project used for Git title context; codex_home - config dir for billing warnings; feature_key - stable runtime session id for matching the finish announcement.
+    Parameters: prompt - user's task text; project_path - project used for Git title context; codex_home - config dir for billing warnings; feature_key - stable runtime session id for matching the finish announcement; kind - optional runtime agent kind for unconfigured fallback naming.
     Returns: terminal title text to set.
     """
     print(
-        f"prompt={prompt} project_path={project_path} codex_home={codex_home} feature_key={feature_key}",
+        f"prompt={prompt} project_path={project_path} codex_home={codex_home} feature_key={feature_key} kind={kind}",
         file=sys.stderr,
     )
     title_override = PROMPT_TITLE_OVERRIDE_CONTEXT.get().strip()
@@ -7184,7 +7197,7 @@ def summarized_prompt_title(
         print(result, file=sys.stderr)
         return result
     task = normalize_task_description(prompt)
-    fallback = build_window_title(TITLE_PENDING_SUMMARY, project_path)
+    fallback = build_window_title(fallback_session_label(kind), project_path)
     if not task:
         print(fallback, file=sys.stderr)
         return fallback
@@ -7200,6 +7213,9 @@ def summarized_prompt_title(
             result = build_window_title(stored, project_path)
             print(result, file=sys.stderr)
             return result
+    if not has_openrouter_api_key():
+        print(fallback, file=sys.stderr)
+        return fallback
     external = external_kitty_description(task, project_path)
     if external and (external.get("title") or external.get("label")):
         status = external.get("status", "")
@@ -7247,12 +7263,18 @@ def set_launch_prompt_title(kind: str, prompt: str, project_path: str) -> None:
     wrapped = should_wrap_agent_launch(kind, transfer_receiver) and shutil.which("tmux")
     label = read_project_feature_label(project_path, feature_key)
     if not wrapped:
-        set_terminal_prompt_title(build_window_title(label or TITLE_PENDING_SUMMARY, project_path))
-    if not label and normalize_task_description(prompt) and kitty_description_executable():
+        set_terminal_prompt_title(build_window_title(label or fallback_session_label(kind), project_path))
+    if (
+        not label
+        and normalize_task_description(prompt)
+        and kitty_description_executable()
+        and has_openrouter_api_key()
+    ):
         worker_env = dict(os.environ)
         command = [
             _tracker_executable_path(), "title", f"--prompt={prompt}",
             "--project-path", project_path, "--feature-key", feature_key,
+            "--kind", kind,
         ]
         if wrapped:
             worker_env.pop("KITTY_WINDOW_ID", None)
@@ -7487,7 +7509,11 @@ def cmd_title(args) -> int:
         if scope is not None:
             fcntl.flock(scope.fileno(), fcntl.LOCK_EX)
         title = summarized_prompt_title(
-            args.prompt or "", project_path, args.codex_home or "", feature_key,
+            args.prompt or "",
+            project_path,
+            args.codex_home or "",
+            feature_key,
+            kind=getattr(args, "kind", "") or "",
         )
     owner_pid, _, owner_start = os.environ.get("ACC_LAUNCH_TITLE_OWNER", "").partition(":")
     if not owner_pid or (owner_pid.isdecimal() and owner_start not in {"", "0"}
@@ -11876,6 +11902,7 @@ def _build_parser():
     title.add_argument("--kitty-pid", default="")
     title.add_argument("--terminal-device", default="")
     title.add_argument("--feature-key", default="")
+    title.add_argument("--kind", default="")
     title.set_defaults(func=cmd_title)
 
     silent = EnvironmentCommands(sub).add("silent", "mute or unmute ACC announcements", cmd_silent, aliases=("sil",))

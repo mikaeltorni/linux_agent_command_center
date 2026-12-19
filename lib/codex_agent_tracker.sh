@@ -185,6 +185,7 @@ configure_codex_agent_tracker() {
   run_as_target install -D -m 0644 "$scripts_source/acc_logging_utils.py" "$bin_dir/acc_logging_utils.py"
   run_as_target install -D -m 0644 "$scripts_source/acc_window_icons.py" "$bin_dir/acc_window_icons.py"
   run_as_target install -D -m 0644 "$scripts_source/tracker_project_context.py" "$bin_dir/tracker_project_context.py"
+  run_as_target install -D -m 0644 "$scripts_source/openrouter_key.py" "$bin_dir/openrouter_key.py"
   run_as_target install -D -m 0644 "$scripts_source/tracker_formatting.py" "$bin_dir/tracker_formatting.py"
   run_as_target install -D -m 0644 "$scripts_source/tracker_research.py" "$bin_dir/tracker_research.py"
   run_as_target install -D -m 0644 "$scripts_source/session_worktree.py" "$bin_dir/session_worktree.py"
@@ -598,8 +599,16 @@ EOF
     [ -n "$existing_restore" ] && sessions_restore_export="$existing_restore"
   fi
 
+  local acc_openrouter_env_file
+  if declare -F acc_project_env_file >/dev/null 2>&1; then
+    acc_openrouter_env_file="$(acc_project_env_file "$acc_dir")"
+  else
+    acc_openrouter_env_file="${acc_dir}/.env"
+  fi
+
   # Environment file with exports and shell functions
   run_as_target tee "$env_file" >/dev/null <<EOF
+export ACC_OPENROUTER_ENV_FILE="${acc_openrouter_env_file}"
 export CODEX_AGENT_TRACKER_TMUX_SESSION="${CODEX_AGENT_TRACKER_TMUX_SESSION}"
 export CODEX_AGENT_TRACKER_SERVICE_NAME="${CODEX_AGENT_TRACKER_SERVICE_NAME}"
 export CODEX_AGENT_TRACKER_STATUS_COMMAND="codex-agents-status"
