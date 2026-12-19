@@ -2949,6 +2949,30 @@ def background_status_publisher(
     free_worker = threading.Thread(target=refresh_opencode_free,
                                    name="acc-opencode-free-usage", daemon=True)
     free_worker.start()
+
+    def run_opencode_free_continue() -> None:
+        """Auto-continue opencode panes once the free-tier daily reset passes.
+
+        OpenCode has no native auto-continue for the free limit (unlike
+        Codex's "Resuming in …"), so this watcher dismisses the free-limit
+        dialog and re-sends the session's last prompt after the reset.
+        Parameters: none.
+        Returns: None.
+        """
+        print("parameters=none")
+        import opencode_free_continue
+        while not stop.is_set():
+            try:
+                if opencode_free_continue.enabled():
+                    opencode_free_continue.run_once()
+            except Exception as exc:  # best-effort watcher boundary
+                print(f"opencode free-continue pass failed: {exc}")
+            stop.wait(5.0)
+        print(None)
+
+    continue_worker = threading.Thread(target=run_opencode_free_continue,
+                                       name="acc-opencode-free-continue", daemon=True)
+    continue_worker.start()
     worker = threading.Thread(target=run, name="acc-status-publisher", daemon=True)
     starts_worker = threading.Thread(target=observe_starts, name="acc-workflow-starts", daemon=True)
     starts_worker.start()
@@ -2965,4 +2989,5 @@ def background_status_publisher(
         calibration.join(timeout=0.2)
         rates_worker.join(timeout=0.2)
         free_worker.join(timeout=0.2)
+        continue_worker.join(timeout=0.2)
     print(None)
