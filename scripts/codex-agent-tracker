@@ -1876,17 +1876,22 @@ def cmd_sessions_worktrees(args) -> int:
 def cmd_sessions_rename(args) -> int:
     """Rename one registered summary using parsed command arguments.
 
-    Parameters: args - parsed session_id and summary operands.
-    Returns: zero on success, one on a rejected rename.
+    Parameters: args - parsed session_id and summary operands plus the optional
+        --category pick; without it the AI classifies the new title with the
+        session's prompt history.
+    Returns: zero on success, one on a rejected rename; on success stdout
+        carries ``category=`` and ``category_source=`` lines for the UIs.
     """
     print(f"args={args}")
     from summary_rename import rename_summary
     try:
-        rename_summary(args.session_id, args.summary)
+        result = rename_summary(args.session_id, args.summary, category=args.category or None)
     except (ValueError, OSError) as error:
         print(str(error), file=sys.stderr)
         print(1)
         return 1
+    print(f"category={result.get('category', '')}")
+    print(f"category_source={result.get('category_source', '')}")
     print(0)
     return 0
 
@@ -11902,6 +11907,11 @@ def _build_parser():
     sessions_rename = sessions_sub.add_parser("rename", help="replace a session's AI summary")
     sessions_rename.add_argument("session_id", help="stable ACC session id")
     sessions_rename.add_argument("summary", help="replacement summary; quote multiword text")
+    sessions_rename.add_argument(
+        "--category", default="",
+        help="explicit task category (feature, bugfix, docs, query, config, refactor, test, prompt, other); "
+             "without it the AI picks one from the new title and the session's prompt history",
+    )
     sessions_rename.set_defaults(func=cmd_sessions_rename)
     sessions_list = sessions_sub.add_parser("list", help="list recorded sessions")
     sessions_list.add_argument("--plain", action="store_true", help="machine-readable TSV rows")

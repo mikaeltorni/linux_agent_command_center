@@ -30,9 +30,29 @@ def test_rename_parser_and_dispatch():
     print('parameters=none')
     module = load_dispatcher()
     args = module._build_parser().parse_args(['sessions', 'rename', 'session-one', 'New summary'])
-    with patch('summary_rename.rename_summary', return_value={'id': 'session-one', 'summary': 'New summary', 'tmux_name': 'acc-one'}) as rename:
+    with patch('summary_rename.rename_summary', return_value={'id': 'session-one', 'summary': 'New summary', 'tmux_name': 'acc-one', 'category': 'feature', 'category_source': 'ai'}) as rename:
         assert args.func(args) == 0
-    rename.assert_called_once_with('session-one', 'New summary')
+    rename.assert_called_once_with('session-one', 'New summary', category=None)
+    print(None)
+
+
+def test_rename_category_flag_and_stdout(capsys):
+    """Forward --category and print the resolved category for the UIs.
+
+    Parameters: capsys - pytest stdout capture.
+    Returns: None.
+    """
+    print('parameters=none')
+    module = load_dispatcher()
+    args = module._build_parser().parse_args(
+        ['sessions', 'rename', '--category', 'bugfix', '--', 'session-one', 'Fix crash'])
+    assert args.category == 'bugfix'
+    with patch('summary_rename.rename_summary', return_value={'id': 'session-one', 'summary': 'Fix crash', 'tmux_name': 'acc-one', 'category': 'bugfix', 'category_source': 'manual'}) as rename:
+        assert args.func(args) == 0
+    rename.assert_called_once_with('session-one', 'Fix crash', category='bugfix')
+    out = capsys.readouterr().out
+    assert 'category=bugfix' in out
+    assert 'category_source=manual' in out
     print(None)
 
 
@@ -63,4 +83,6 @@ def test_rename_help_has_form_and_example():
     help_text = render_reference(module._build_parser(), module.AGENT_TYPES, topic='sessions')
     assert 'rename' in help_text
     assert 'New summary' in help_text
+    assert '--category' in help_text
+    assert 'bugfix' in help_text
     print(None)

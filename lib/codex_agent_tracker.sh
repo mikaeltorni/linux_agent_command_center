@@ -232,6 +232,7 @@ configure_codex_agent_tracker() {
   run_as_target install -D -m 0644 "$scripts_source/kitty_outline.py" "$bin_dir/kitty_outline.py"
   run_as_target install -D -m 0644 "$scripts_source/kitty_session_title.py" "$bin_dir/kitty_session_title.py"
   run_as_target install -D -m 0644 "$scripts_source/summary_rename.py" "$bin_dir/summary_rename.py"
+  run_as_target install -D -m 0644 "$scripts_source/task_category.py" "$bin_dir/task_category.py"
   run_as_target install -D -m 0644 "$scripts_source/summary_inline_x11.py" "$bin_dir/summary_inline_x11.py"
   run_as_target install -D -m 0644 "$scripts_source/kitty_outline_helper.py" "$bin_dir/kitty_outline_helper.py"
   run_as_target install -D -m 0644 "$scripts_source/acc_cli_windows.py" "$bin_dir/acc_cli_windows.py"
