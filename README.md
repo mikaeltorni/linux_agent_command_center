@@ -3784,11 +3784,12 @@ ACC also provides a dashboard with published agent statuses as color-coded cards
 Antigravity sessions appear in the working agents view while the native CLI
 reports an active turn. A pending Antigravity tool approval appears in
 **Awaiting answers**.
-Each card has a workspace badge in its top-right corner, such as `W4` or `W5`,
-using the bottom taskbar's colors. Unassigned sessions show a gray `W?` and
-sort last.
-Cards follow workspace order within each group and can share a row across
-workspaces. Sessions that need a reply flash in an **Awaiting answers** group
+Each card shows its task category in its top-right corner, such as `bugfix`,
+colored with the same category palette that tints the bottom taskbar logo
+(green `feature`, red `bugfix`, blue `docs`, and so on). Uncategorized
+sessions show no badge.
+Cards still follow workspace order within each group and can share a row
+across workspaces. Sessions that need a reply flash in an **Awaiting answers** group
 above the running sessions, with vertical space between the groups. Sessions
 with a future auto-continue deadline sit below running sessions and show a
 countdown such as `-4:12`. Sessions blocked by model capacity also appear below
