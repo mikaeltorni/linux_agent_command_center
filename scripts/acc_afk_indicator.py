@@ -1854,7 +1854,8 @@ def task_category_badge(row):
 
     Uses the same category data as the bottom taskbar logo tint: the row's
     category name and its category_color, falling back to the shared
-    TASK_COLORS palette when the published color is missing or invalid.
+    TASK_COLORS palette when the published color is missing or invalid. The
+    badge text is the category in ALL CAPS.
 
     Parameters: row - published agent session row.
     Returns: (badge text, #rrggbb color) pair; empty text when uncategorized.
@@ -1866,7 +1867,7 @@ def task_category_badge(row):
         result = ("", "")
     else:
         resolved = color if re.fullmatch(r"[0-9a-fA-F]{6}", color) else TASK_COLORS[category]
-        result = (category, f"#{resolved}")
+        result = (category.upper(), f"#{resolved}")
     print(result)
     return result
 

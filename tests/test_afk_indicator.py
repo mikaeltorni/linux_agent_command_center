@@ -504,7 +504,7 @@ def test_watcher_draws_category_badges_on_agent_cards(monkeypatch, tmp_path):
     for workspace_label in ("W4", "W5", "W9", "W?"):
         assert workspace_label not in labels
     for title, category, _, expected_color in sessions[:3]:
-        badge = labels[category]
+        badge = labels[category.upper()]
         name = labels[title]
         assert badge.kwargs["anchor"] == "ne"
         assert badge.kwargs["fill"] == expected_color
@@ -812,7 +812,7 @@ def test_workspace_cards_fit_the_primary_display(monkeypatch, tmp_path):
     assert max(call.args[3] for call in cards) <= 1944
     titles = [call for call in canvas.create_text.call_args_list if call.kwargs.get("text", "").startswith("A long agent")]
     badges = [call for call in canvas.create_text.call_args_list
-              if call.kwargs.get("anchor") == "ne" and call.kwargs.get("text") in categories]
+              if call.kwargs.get("anchor") == "ne" and call.kwargs.get("text") in {c.upper() for c in categories}]
     assert len(titles) == len(badges) == len(cards)
     for title, badge, card in zip(titles, badges, cards):
         assert title.kwargs["text"].endswith("…")
@@ -2965,7 +2965,7 @@ def test_afk_header_reclaims_space_below_clock(monkeypatch):
         {"phase": "RUNNING", "workspace": 1, "category": "feature", "category_color": "4ade80"}]})
     panel = next(call for call in canvas.create_rectangle.call_args_list if call.kwargs.get("fill") == "#101f2d")
     separator = next(call for call in canvas.create_line.call_args_list if call.kwargs.get("fill") == "#2b4053")
-    badge = next(call for call in canvas.create_text.call_args_list if call.kwargs.get("text") == "feature")
+    badge = next(call for call in canvas.create_text.call_args_list if call.kwargs.get("text") == "FEATURE")
     footer = next(call for call in canvas.create_text.call_args_list if call.kwargs.get("text") == "STARS GAINED  /  STARS LOST  /  COMMITS  /  TOKENS")
     assert separator.args[1] == 80
     assert panel.args[1] == 97
