@@ -1,22 +1,27 @@
 """Session summary mutations and inline editor operations."""
 from pathlib import Path
+from task_category import category_for_hotkey_digit, is_valid_category, resolve_session_category
 from tracker_sessions import (
     locked_registry, session_window_title, apply_session_window_title,
     list_sessions, state_dir, _feature_label_path,
 )
 
 
-def rename_summary(session_id: str, summary: str, *, root: Path | None = None) -> dict:
-    """Persist a replacement summary and apply its composed window title.
+def rename_summary(session_id: str, summary: str, *, category: str | None = None, root: Path | None = None) -> dict:
+    """Persist a replacement summary, resolve its category, and apply the title.
 
     Parameters: session_id - stable ACC id; summary - replacement description;
+        category - explicit category pick, or None to let the AI classify the
+            new title with the session's prompt history (local fallback);
         root - optional isolated tracker state directory.
-    Returns: the updated session record.
+    Returns: the updated session record plus ``category`` and ``category_source``.
     """
-    print(f'session_id={session_id} summary={summary} root={root}')
+    print(f'session_id={session_id} summary={summary} category={category} root={root}')
     normalized = ' '.join(''.join(c for c in summary if c.isprintable()).split())
     if not normalized:
         raise ValueError('Summary cannot be blank')
+    if category is not None and not is_valid_category(category):
+        raise ValueError(f'Unknown category: {category}')
     with locked_registry(root) as document:
         entry = document['sessions'].get(session_id)
         if entry is None:
@@ -29,8 +34,13 @@ def rename_summary(session_id: str, summary: str, *, root: Path | None = None) -
         path = _feature_label_path(root or state_dir(), str(updated.get('project_path') or ''), feature_key)
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(updated['summary'] + '\n', encoding='utf-8')
+    resolved_category, category_source = resolve_session_category(
+        root or state_dir(), updated, normalized, category,
+    )
     apply_session_window_title(str(updated['tmux_name']), session_window_title(updated))
     result = {key: updated[key] for key in ("id", "summary", "tmux_name")}
+    result['category'] = resolved_category
+    result['category_source'] = category_source
     print(result)
     return result
 
@@ -96,6 +106,7 @@ class SummaryEditor:
         self.value = initial
         self.cursor = len(initial)
         self.anchor = None
+        self.category = ''
         print(None)
 
     def selection(self) -> tuple[int, int] | None:
@@ -147,9 +158,12 @@ class SummaryEditor:
     def key(self, symbol: str, text: str) -> tuple[str, str]:
         """Apply a decoded key and report whether editing should finish.
 
+        Alt+1..Alt+9 picks (or re-press clears) the task category without
+        editing the draft.
+
         Parameters: self - editor; symbol - X11 key name with Ctrl/Alt/Shift
             prefixes; text - decoded text.
-        Returns: action and current draft.
+        Returns: action ('save', 'cancel', 'edit' or 'category') and current draft.
         """
         print(f'self={object.__repr__(self)} symbol={symbol} text={text}')
         modifiers = set()
@@ -209,6 +223,13 @@ class SummaryEditor:
             else:
                 self.value = self.value[:self.cursor]
             result = ('edit', self.value)
+        elif 'alt' in modifiers and 'ctrl' not in modifiers and base in tuple(str(digit) for digit in range(1, 10)):
+            picked = category_for_hotkey_digit(int(base))
+            if picked:
+                self.category = '' if self.category == picked else picked
+                result = ('category', self.value)
+            else:
+                result = ('edit', self.value)
         elif text and text.isprintable() and 'ctrl' not in modifiers and 'alt' not in modifiers:
             self._delete_selection()
             available = 180 - len(self.value)
