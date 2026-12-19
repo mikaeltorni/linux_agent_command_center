@@ -2205,14 +2205,22 @@ In `model-status --json`, `lifecycle_observed_at` records when the tracker
 observed the terminal states. `updated_at` also advances on workflow-only
 updates, such as when a new prompt resets the taskbar progress.
 
-For Codex panes on the visible auto-continue screen, `model-status` shows a
-negative countdown such as `-4:01:42` until the queued turn resumes. Its JSON
-row carries `queued_reset_at`, derived from Codex's pane countdown so workspace
+When Codex, Local/Qwen, API, OpenRouter or NVIDIA shows a live footer such as
+`◦ Resuming in 16m 18s • esc to interrupt`, ACC pauses the run timer even if
+the auto-continue banner has scrolled away. The AFK dashboard, terminal and
+`acc model-status` show a negative countdown such as `-16:18`. The session
+leaves the running count until work resumes. Elapsed time excludes the
+observed wait. Older countdowns above newer output and text typed into the
+composer do not start a wait. OpenCode and other terminals keep their own
+activity and provider signals.
+
+Run `acc model-status --json` to inspect `run_active` and `queued_reset_at`.
+ACC derives the deadline from Codex's pane countdown so workspace
 limits remain accurate even when the account-wide usage window differs. ACC
 keeps the earliest deadline observed while a detached pane's countdown is
 frozen and uses the rate-limit poller's reset when it closely agrees. A session
 queued while its account window was exhausted has no pane countdown of its own
-yet, so the account window's reset deadline is published instead; credit
+yet, so ACC publishes the account window's reset deadline. Credit
 blocks have no reset deadline and stay countdown-free. ACC
 publishes this status for sessions without a Linux Keyboard Workflows note as well.
 
