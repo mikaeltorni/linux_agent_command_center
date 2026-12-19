@@ -44,6 +44,8 @@ def category_notice_text(category: str, source: str, picked: str) -> str:
         result = 'Category: none'
     elif source == 'manual' and picked:
         result = f'Category: {category} ({hotkey_for_category(picked)})'
+    elif source == 'title':
+        result = f'Category: {category} (named in the new title)'
     else:
         result = f'Category: {category} (AI picked from the new title and session context)'
     print(result)

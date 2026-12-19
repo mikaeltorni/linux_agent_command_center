@@ -712,6 +712,45 @@ def test_idle_row_plain_render_keeps_phase_word():
     assert "RUNNING" not in plain.split("\n", 1)[-1]
 
 
+def test_publish_task_rename_pushes_title_and_category_immediately(tmp_path):
+    """Update the owning payload row in place right after a rename.
+
+    Parameters: tmp_path - isolated tracker state.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path}")
+    from acc_model_status_bar import publish_task_rename
+    from agent_activity_age import TASK_COLORS
+
+    registry = {"id": "renamed", "kind": "codex", "tmux_name": "acc-renamed",
+                "project_path": str(tmp_path), "summary": "Old summary", "launch_env": {}}
+    other = {"id": "other", "kind": "codex", "tmux_name": "acc-other",
+             "project_path": str(tmp_path), "summary": "Other task", "launch_env": {}}
+    rows = [{"kind": "codex", "phase": "DONE", "tmux_name": "acc-renamed"},
+            {"kind": "codex", "phase": "DONE", "tmux_name": "acc-other"}]
+    publish_model_status(rows, [registry, other], now=NOW, state_dir=tmp_path, harness_rates=[])
+    target = payload_path(tmp_path)
+    before = read_model_status_payload(target)
+    agents = {a["session_id"]: a for p in before["providers"] for a in p["agents"]}
+    assert "category" not in agents["renamed"]
+
+    updated = {**registry, "summary": "largest bugfix ever"}
+    assert publish_task_rename(updated, category="bugfix", state_dir=tmp_path)
+    after = read_model_status_payload(target)
+    agents = {a["session_id"]: a for p in after["providers"] for a in p["agents"]}
+    assert agents["renamed"]["category"] == "bugfix"
+    assert agents["renamed"]["category_color"] == TASK_COLORS["bugfix"]
+    assert "largest bugfix ever" in agents["renamed"]["title"]
+    assert "category" not in agents["other"]
+    assert after["updated_at"] != before["updated_at"]
+
+    # Unknown sessions and missing payloads are no-ops.
+    assert not publish_task_rename({"id": "ghost", "tmux_name": "acc-ghost", "kind": "codex"},
+                                   category="docs", state_dir=tmp_path)
+    assert not publish_task_rename(updated, category="bugfix", state_dir=tmp_path / "empty")
+    print(None)
+
+
 @pytest.mark.parametrize(("request_offset", "expected_phase", "expected_running"), [
     (-3600, "DONE", 0),
     (1, "RUNNING", 1),
