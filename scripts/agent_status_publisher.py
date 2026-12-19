@@ -290,19 +290,27 @@ def queued_reset_at(pane_text: str, *, now: datetime) -> datetime | None:
 
     The pane itself owns this deadline. Its workspace limit can differ from the
     account-wide 5h window published by the rate-limit poller.
+
+    Parameters: pane_text - terminal capture; now - observation time.
+    Returns: the future resume time or None without a positive countdown.
     """
+    print(f"pane_text=<redacted> now={now}")
     tail = "\n".join(pane_text.splitlines()[-32:])
     if "Auto-continue is enabled" not in tail:
+        print(None)
         return None
     matches = list(_AUTO_CONTINUE_RE.finditer(tail))
     if not matches:
+        print(None)
         return None
     parts = _DURATION_PART_RE.findall(matches[-1].group(1))
     seconds = sum(
         int(value) * {"d": 86400, "h": 3600, "m": 60, "s": 1}[unit]
         for value, unit in parts
     )
-    return now + timedelta(seconds=seconds) if seconds > 0 else None
+    result = now + timedelta(seconds=seconds) if seconds > 0 else None
+    print(result)
+    return result
 
 
 
