@@ -151,6 +151,7 @@ from openrouter_key import (
     has_openrouter_api_key,
     openrouter_subprocess_env,
 )
+from opencode_status import project_session_id as latest_opencode_session_id
 from tracker_sessions import (
     live_wrapped_sessions,
     BOOT_CONTINUATION_PROMPT,
@@ -4191,63 +4192,6 @@ def latest_grok_session_id(
     return ""
 
 
-def latest_opencode_session_id(
-    project_path: str,
-    *,
-    data_home: str = "",
-    since_epoch: float | None = None,
-    exclude_ids: set[str] | None = None,
-) -> str:
-    """Return the newest eligible OpenCode conversation in one project.
-
-    Parameters: project_path - original working directory; data_home - saved XDG data directory;
-        since_epoch - earliest launch time;
-        exclude_ids - native IDs already observed or claimed.
-    Returns: native conversation ID or an empty string when lookup fails.
-    """
-    print(f"project_path={project_path} data_home={data_home} since_epoch={since_epoch} exclude_ids={exclude_ids}", file=sys.stderr)
-    import sqlite3
-
-    from acc_runtime_history import opencode_session_database
-
-    db_path = opencode_session_database(data_home)
-    if not db_path.is_file():
-        print("", file=sys.stderr)
-        return ""
-    wanted = ""
-    try:
-        wanted = str(Path(project_path).resolve())
-    except OSError:
-        wanted = str(project_path or "").strip()
-    blocked = {str(item or "").strip() for item in (exclude_ids or set()) if str(item or "").strip()}
-    since_ms = int(since_epoch * 1000) if since_epoch is not None else None
-    try:
-        with sqlite3.connect(db_path) as connection:
-            rows = connection.execute(
-                """
-                SELECT id, time_created
-                FROM session
-                WHERE directory = ?
-                ORDER BY time_updated DESC, time_created DESC
-                """,
-                (wanted,),
-            ).fetchall()
-    except sqlite3.Error as exc:
-        append_log(f"opencode session lookup failed project={project_path} error={exc}")
-        print("", file=sys.stderr)
-        return ""
-    for session_id, created_ms in rows:
-        runtime_id = str(session_id or "").strip()
-        if not runtime_id or runtime_id in blocked:
-            continue
-        if since_ms is not None and int(created_ms or 0) < since_ms - 2000:
-            continue
-        print(runtime_id, file=sys.stderr)
-        return runtime_id
-    print("", file=sys.stderr)
-    return ""
-
-
 def latest_claude_session_id(project_path: str) -> str:
     """Return the newest Claude session id for one project."""
     wanted = ""
@@ -4481,14 +4425,19 @@ def runtime_session_id_exists(entry: dict, session_id: str) -> bool:
         result = saved_conversation_exists(Path.home(), runtime_id)
         print(result, file=sys.stderr)
         return result
-    bound_opencode_id = kind == "opencode" and runtime_id == entry.get("opencode_hook_session_id")
+    if kind == "opencode":
+        from opencode_status import valid_session
+
+        result = valid_session(entry, runtime_id, _entry_created_at_epoch(entry))
+        print(result, file=sys.stderr)
+        return result
     options = {}
     explicit_claude_id = ""
     if kind == "cline":
         _, options = cline_storage_options(list(entry.get("launch_command") or []))
     elif kind == "claude":
         _, explicit_claude_id = claude_resume_options(list(entry.get("launch_command") or []))
-    if (not bound_opencode_id and runtime_id not in {options.get("--id"), explicit_claude_id}
+    if (runtime_id not in {options.get("--id"), explicit_claude_id}
             and runtime_id == str(entry.get("pre_launch_runtime_session_id") or "").strip()):
         print(False, file=sys.stderr)
         return False
@@ -4575,42 +4524,6 @@ def runtime_session_id_exists(entry: dict, session_id: str) -> bool:
         result = any(str(item.get("sessionId") or "") == runtime_id for item in entries if isinstance(item, dict))
         print(result, file=sys.stderr)
         return result
-    if kind == "opencode":
-        import sqlite3
-
-        from acc_runtime_history import opencode_session_database
-
-        wanted = ""
-        try:
-            wanted = str(Path(project_path).resolve())
-        except OSError:
-            wanted = project_path
-        db_path = opencode_session_database(launch_env.get("XDG_DATA_HOME") or "")
-        if not db_path.is_file():
-            print(False, file=sys.stderr)
-            return False
-        try:
-            with sqlite3.connect(db_path) as connection:
-                row = connection.execute(
-                    "SELECT time_created FROM session WHERE id = ? AND directory = ?",
-                    (runtime_id, wanted),
-                ).fetchone()
-        except sqlite3.Error:
-            print(False, file=sys.stderr)
-            return False
-        if not row:
-            print(False, file=sys.stderr)
-            return False
-        if bound_opencode_id or created_at is None:
-            print(True, file=sys.stderr)
-            return True
-        try:
-            result = (int(row[0]) / 1000.0) >= created_at - 2.0
-            print(result, file=sys.stderr)
-            return result
-        except (TypeError, ValueError, OSError):
-            print(False, file=sys.stderr)
-            return False
     if kind in {"codex", "qwen", "openrouter", "nvidia", "api"}:
         root = session_root_for_kind(kind, codex_home)
         if not root.is_dir():

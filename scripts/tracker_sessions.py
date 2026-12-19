@@ -1093,6 +1093,10 @@ def build_restore_command(
         launch_command, selected_id = claude_resume_options(launch_command)
     elif kind == "antigravity":
         launch_command, selected_id = antigravity_restore_options(launch_command)
+    elif kind == "opencode":
+        from opencode_status import restore_options
+
+        launch_command, selected_id = restore_options(launch_command)
     observed_model = str(entry.get("observed_model") or "").strip()
     if observed_model and kind != "vibe":
         model_id = _canonical_observed_model(kind, observed_model)
@@ -1136,12 +1140,7 @@ def build_restore_command(
     elif continuation_prompt and kind == "opencode":
         # OpenCode 1.x full-screen resume drops the startup prompt. Remove
         # renderer opt-outs so the dispatcher can apply its usual mini mode.
-        command = _strip_flag_values(command, frozenset({"--session", "-s"}))
-        command = [
-            arg for arg in command
-            if arg not in {"--no-mini", "--continue", "-c", "--fork"}
-            and not arg.startswith(("--mini=false", "--session=", "-s=", "--continue=", "--fork="))
-        ]
+        command = [arg for arg in command if arg != "--no-mini" and not arg.startswith("--mini=false")]
     if kind == "grok":
         if runtime_id:
             command.extend(["--resume", runtime_id])
@@ -3720,7 +3719,7 @@ def restore_session(
         return False
     runtime_id = override_id
     validated_stored_id = False
-    if not override_id and (kind in {"cline", "claude"} or kind == "antigravity" and not stored_id):
+    if not override_id and (kind in {"cline", "claude"} or kind in {"antigravity", "opencode"} and not stored_id):
         explicit_id = _explicit_resume_id(kind, list(entry.get("launch_command") or []))
         if explicit_id:
             validated_stored_id = runtime_id_validator is not None and runtime_id_validator(entry, explicit_id)
@@ -3731,7 +3730,8 @@ def restore_session(
             runtime_id = explicit_id
             if runtime_id != stored_id:
                 entry = update_runtime_session_id(
-                    session_id, runtime_id, root=root, require_unclaimed=kind == "antigravity",
+                    session_id, runtime_id, root=root, require_unclaimed=kind in {"antigravity", "opencode"},
+                    preserve_existing=kind == "opencode",
                 )
                 if entry is None:
                     print(False, file=sys.stderr)
@@ -3755,7 +3755,7 @@ def restore_session(
                 stored_id,
                 session_id,
             )
-    if not runtime_id and entry.get("kind") == "opencode" and entry.get("opencode_hook_session_id"):
+    if not runtime_id and kind == "opencode" and (stored_id or entry.get("opencode_hook_session_id")):
         logger.warning("session restore could not validate the native OpenCode session id=%s", session_id)
         print(False)
         return False
@@ -4032,7 +4032,12 @@ def claimed_runtime_session_ids(
             continue
         if _normalize_project_path(str(row.get("project_path") or "")) != wanted:
             continue
-        runtime_id = str(row.get("runtime_session_id") or "").strip()
+        if kind == "opencode":
+            from opencode_status import session_id
+
+            runtime_id = session_id(row)
+        else:
+            runtime_id = str(row.get("runtime_session_id") or "").strip()
         if runtime_id:
             claimed.add(runtime_id)
     print(claimed, file=sys.stderr)
@@ -4040,7 +4045,7 @@ def claimed_runtime_session_ids(
 
 
 def _explicit_resume_id(kind: str, command: list[str]) -> str:
-    """Read the exact conversation selected by a Cline, Claude or Antigravity launch.
+    """Read the exact conversation selected by a Cline, Claude, Antigravity or OpenCode launch.
 
     Parameters: kind - provider; command - saved native argv.
     Returns: explicit conversation ID or an empty string.
@@ -4051,6 +4056,10 @@ def _explicit_resume_id(kind: str, command: list[str]) -> str:
         result = options.get("--id", "")
     elif kind == "antigravity":
         _, result = antigravity_restore_options(command)
+    elif kind == "opencode":
+        from opencode_status import restore_options
+
+        _, result = restore_options(command)
     else:
         _, result = claude_resume_options(command)
     print(result, file=sys.stderr)
@@ -5242,7 +5251,7 @@ def wrap_launch_in_tmux(
 
     env["ACC_WORKFLOW_FILE"] = str(session_workflow_path(session_id, Path(project_path), root))
     logger.info("workflow file assigned session=%s project=%s", session_id, project_path)
-    runtime_session_id = _explicit_resume_id(kind, command) if kind in {"cline", "claude"} else ""
+    runtime_session_id = _explicit_resume_id(kind, command) if kind in {"cline", "claude", "opencode"} else ""
     if runtime_session_id:
         wrapped_command = command
     else:
