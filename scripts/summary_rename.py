@@ -38,6 +38,13 @@ def rename_summary(session_id: str, summary: str, *, category: str | None = None
         root or state_dir(), updated, normalized, category,
     )
     apply_session_window_title(str(updated['tmux_name']), session_window_title(updated))
+    try:
+        # Push the new title/category into the taskbar payload at once instead
+        # of waiting for the next publisher tick (best effort; the tick follows).
+        from acc_model_status_bar import publish_task_rename
+        publish_task_rename(updated, category=resolved_category, state_dir=root or state_dir())
+    except Exception as exc:  # noqa: BLE001 - UI push must never break a rename
+        print(f'taskbar rename push skipped: {exc}')
     result = {key: updated[key] for key in ("id", "summary", "tmux_name")}
     result['category'] = resolved_category
     result['category_source'] = category_source

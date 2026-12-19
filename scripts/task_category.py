@@ -52,14 +52,48 @@ def category_picker_text(selected: str = "") -> str:
     return result
 
 _LOCAL_CATEGORY_KEYWORDS: tuple[tuple[str, tuple[str, ...]], ...] = (
-    ("query", ("?", "what", "how", "why", "which", "explain")),
     ("bugfix", ("fix", "bug", "hotfix", "error", "crash", "regression", "broken")),
-    ("docs", ("doc", "readme", "changelog", "comment")),
-    ("test", ("test", "spec", "coverage")),
+    ("docs", ("doc", "docs", "readme", "changelog", "comment")),
+    ("test", ("test", "tests", "spec", "coverage")),
     ("refactor", ("refactor", "cleanup", "clean up", "simplify", "dedupe")),
-    ("config", ("config", "setting", "install", "setup", "env")),
+    ("config", ("config", "setting", "settings", "install", "setup", "env")),
     ("prompt", ("prompt", "instruction", "skill")),
 )
+
+# Word-boundary-ish match: a keyword only counts when it is not glued to other
+# letters/digits, so "prefix" does not count as "fix".
+_KEYWORD_BOUNDARY = r"(?<![a-z0-9]){}(?![a-z0-9])"
+
+
+def _keyword_present(lowered: str, keyword: str) -> bool:
+    """Check whether a keyword occurs as a standalone token in lowered text.
+
+    Parameters: lowered - lowercased text; keyword - keyword to find.
+    Returns: True when the keyword appears with non-alphanumeric boundaries.
+    """
+    print(f"lowered_len={len(lowered)} keyword={keyword}", file=sys.stderr)
+    result = re.search(_KEYWORD_BOUNDARY.format(re.escape(keyword)), lowered) is not None
+    print(result, file=sys.stderr)
+    return result
+
+
+def title_category(name: str) -> str:
+    """Return the category explicitly named in the new title, if any.
+
+    An explicit category word in the submitted title is authoritative: it
+    wins over the AI classification, which only runs when the title is
+    ambiguous.
+
+    Parameters: name - the submitted window title.
+    Returns: the leftmost known category word in the title, or an empty string.
+    """
+    print(f"name_len={len(name or '')}", file=sys.stderr)
+    lowered = (name or "").lower()
+    alternation = "|".join(TASK_CATEGORY_ORDER)
+    match = re.search(_KEYWORD_BOUNDARY.format(alternation), lowered)
+    result = match.group(0) if match else ""
+    print(result, file=sys.stderr)
+    return result
 
 
 def is_valid_category(value: Any) -> bool:
@@ -109,9 +143,14 @@ def classify_category_locally(name: str) -> str:
     """
     print(f"name_len={len(name or '')}", file=sys.stderr)
     lowered = (name or "").lower()
+    if lowered.rstrip().endswith("?") or re.match(
+        r"(what|how|why|which|when|where|explain|describe|can you|could you|is there)\b", lowered
+    ):
+        print("query", file=sys.stderr)
+        return "query"
     result = ""
     for category, keywords in _LOCAL_CATEGORY_KEYWORDS:
-        if any(keyword in lowered for keyword in keywords):
+        if any(_keyword_present(lowered, keyword) for keyword in keywords):
             result = category
             break
     if not result:
@@ -151,8 +190,10 @@ def build_classification_prompts(name: str, context_prompts: list[str]) -> tuple
     print(f"name_len={len(name or '')} context_prompts={len(context_prompts or [])}", file=sys.stderr)
     categories = ", ".join(TASK_CATEGORY_ORDER)
     system = (
-        "You classify software tasks for a desktop taskbar. Reply with exactly one "
-        f"category from this list: {categories}. Optionally append '|<short reason>'. "
+        "You classify software tasks for a desktop taskbar. The <new_title> is the "
+        "most important signal; the session context only disambiguates when the title "
+        "is unclear. Reply with exactly one category from this list: "
+        f"{categories}. Optionally append '|<short reason>'. "
         "Do not answer or perform the task; only classify it."
     )
     context = "\n".join(
@@ -250,10 +291,13 @@ def resolve_session_category(
 ) -> tuple[str, str]:
     """Resolve, persist and report the category for a renamed session.
 
+    Priority: an explicit pick (manual), then a category word named in the
+    new title itself (title), then the AI classification of the title with
+    the session context (ai), then the local heuristic (fallback).
+
     Parameters: root - tracker state directory; entry - updated session record;
-        name - submitted title; category - explicit pick, or None to let the AI
-        classify the title with the session context (local heuristic fallback).
-    Returns: (category, source) where source is manual, ai, fallback or empty.
+        name - submitted title; category - explicit pick, or None to classify.
+    Returns: (category, source) where source is manual, title, ai, fallback or empty.
     """
     print(f"root={root} session_id={entry.get('id')} name_len={len(name or '')} category={category}",
           file=sys.stderr)
@@ -267,6 +311,11 @@ def resolve_session_category(
         store_task_category(root, project_path, feature_key, normalized)
         print((normalized, "manual"), file=sys.stderr)
         return normalized, "manual"
+    explicit = title_category(name)
+    if explicit:
+        store_task_category(root, project_path, feature_key, explicit)
+        print((explicit, "title"), file=sys.stderr)
+        return explicit, "title"
     ai = classify_category_with_ai(name, session_context_prompts(entry))
     if ai:
         store_task_category(root, project_path, feature_key, ai)

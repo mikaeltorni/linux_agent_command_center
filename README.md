@@ -2674,12 +2674,16 @@ acc help sessions
 summaries and unknown ids are rejected. Summaries are limited to 180 characters.
 `--category` accepts one of `feature`, `bugfix`, `docs`, `query`, `config`,
 `refactor`, `test`, `prompt`, `other` (the F2 editors map them to Alt+1..Alt+9).
-Without `--category` a custom prompt classifies the new title together with the
-session's recent prompts through the `kitty-terminal-description generate-json`
-helper (a local keyword fallback covers offline runs). On success the command
-prints `category=` and `category_source=` (`manual`, `ai` or `fallback`) on
-stdout so the taskbar popup and the console banner can flash the choice; the
-category is stored beside the session's feature label for the status bar.
+Without `--category`, a category word named in the new title wins (so
+"largest bugfix ever" is a bugfix); otherwise a custom prompt classifies the
+new title together with the session's recent prompts through the
+`kitty-terminal-description generate-json` helper (a local keyword fallback
+covers offline runs). On success the command prints `category=` and
+`category_source=` (`manual`, `title`, `ai` or `fallback`) on stdout so the
+taskbar popup and the console banner can flash the choice, pushes the new
+title and category into the taskbar payload immediately (the periodic
+publisher would otherwise pick it up on its next tick), and stores the
+category beside the session's feature label for the status bar.
 
 `agent-command-center sessions worktrees` prints every repository identity
 together with its linked worktree name and path for the focused Kitty window's
