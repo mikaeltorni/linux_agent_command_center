@@ -227,3 +227,39 @@ def test_all_shared_console_parameters_show_in_rctrl_tooltip(capsys, command: st
     ):
         assert expected in guide, f"{command} missing {expected} in kitty-guide:\n{guide}"
     print(None)
+
+
+@pytest.mark.parametrize("command", ("va", "vx", "va2", "vx3"))
+def test_vibe_kitty_guide_shows_models_only_at_top_not_repeated_in_options(capsys, command: str) -> None:
+    """Ensure VA/VX tooltips show model flags only under Models at top and never under Options.
+
+    Parameters: capsys - pytest stdout/stderr capture fixture; command - Vibe launcher spelling.
+    Returns: None.
+    """
+    print(f"capsys={capsys} command={command}")
+    capsys.readouterr()
+    assert tracker.main(["kitty-guide", "--command", command]) == 0
+    guide = capsys.readouterr().out
+    assert "Models & reasoning efforts" in guide
+    assert "\nOptions\n" in guide
+    models_section, options_section = guide.split("\nOptions\n", 1)
+    for flag in ("-ml4", "-53", "-53f"):
+        assert flag in models_section, f"{command} missing {flag} in top models section"
+        assert flag not in options_section, f"{command} repeated {flag} in bottom Options section:\n{guide}"
+    print(None)
+
+
+@pytest.mark.parametrize("command", ("aa", "ag"))
+def test_antigravity_kitty_guide_omits_bogus_effort_none(capsys, command: str) -> None:
+    """Ensure AA/AG Reasoning line never emits a broken '-effort None' token.
+
+    Parameters: capsys - pytest stdout/stderr capture fixture; command - Antigravity launcher spelling.
+    Returns: None.
+    """
+    print(f"capsys={capsys} command={command}")
+    capsys.readouterr()
+    assert tracker.main(["kitty-guide", "--command", command]) == 0
+    guide = capsys.readouterr().out
+    assert "-effort None" not in guide
+    assert "-l low" in guide and "-xh xhigh" in guide
+    print(None)

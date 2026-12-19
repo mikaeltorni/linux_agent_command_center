@@ -112,7 +112,7 @@ HARNESS_FAMILIES: tuple[HarnessFamily, ...] = (
         commands=(HarnessCommand("aa", "launch Antigravity interactively"), HarnessCommand("ag", "alias for aa")),
     ),
     HarnessFamily(
-        kind="vibe", title="Mistral Vibe",
+        kind="vibe", title="Mistral Vibe", model_catalog="vibe",
         summary="Native Vibe; sign in on first launch. va1/vx1, va2/vx2 and up to va9/vx9 start independent sessions sharing the same Vibe login. Thinking flags alone (-l/-m/-h) apply to the default model -ml4; use -ml4 with -l/-m/-h, or -53 / -53f with -l/-h/-max, to pick another model. For example: va -l fix tests or vx2 -53f -max fix tests. Select other aliases with --model or VIBE_ACTIVE_MODEL. Goal mode sends 'Goal:' text, which ACC tracks as the session's active goal (goal indicator and purple run timer); Vibe has no Codex native goal state. -ns disables native skills for the launch; global AGENTS.md remains active. Attach images with repeatable --image FILE or -i/--image-clipboard; ACC sends them as @-mentions and declares supports_images on the model overlay, so vision-capable models (-ml4, -53f) receive the images natively.",
         commands=(HarnessCommand("va", "launch Vibe interactively without the startup update prompt (run vibe update separately)"), HarnessCommand("vx", "alias for va")),
     ),
@@ -450,6 +450,7 @@ FLAG_DOCS: dict[str, str] = {
     "-nm": "night mode: append DO NOT ASK ANY QUESTIONS overnight instruction to the end of the prompt",
     "-sg": "run as a supergoal across repos; optional REPO argument",
     "--model": "exact upstream model id passed to the runtime",
+    "--effort": "explicit reasoning effort tier",
     "-t": "override the AI-generated window title (trailing after PROMPT)",
     "-pers": "enable Codex Persistent mode with GPT-6.3 Astra instead of a fixed reasoning tier",
     "-r": "recurse into sibling repositories",
@@ -597,8 +598,14 @@ def _flag_rows(
     for action in subparser._actions:
         if not action.option_strings or _is_help_action(action):
             continue
+        if action.dest == "model" and isinstance(action, argparse._StoreConstAction):
+            continue
         joined = "/".join(action.option_strings)
-        if action.dest in _EFFORT_DESTS and action.option_strings[0] not in FLAG_DOCS:
+        if (
+            action.dest in _EFFORT_DESTS
+            and isinstance(action, argparse._StoreConstAction)
+            and action.option_strings[0] not in FLAG_DOCS
+        ):
             default = subparser.get_default(action.dest)
             const = getattr(action, "const", None)
             marker = " (default)" if const is not None and const == default else ""
@@ -639,7 +646,12 @@ def _render_command(name: str, role: str, subparser: argparse.ArgumentParser) ->
     lines.extend(_render_rows("options:", options))
     lines.extend(_render_rows("effort:", efforts))
 
-    catalog_kind = subparser.get_default("model_catalog") or MODEL_FLAG_COMMAND_KINDS.get(name, "")
+    family = _family_for_command(name)
+    catalog_kind = (
+        subparser.get_default("model_catalog")
+        or MODEL_FLAG_COMMAND_KINDS.get(name, "")
+        or (family.model_catalog if family is not None else "")
+    )
     if catalog_kind:
         rows = [
             (f"-{spec.flag}", f"{spec.label} ({spec.model})".strip())
@@ -953,9 +965,6 @@ def _render_active_models() -> list[str]:
             ids = sorted(number for kind, number in accounts.values() if kind == "codex")
             if ids:
                 lines.append("  Accounts: " + ", ".join(f"ca{number}/cx{number}" for number in ids))
-        if family.kind == "vibe":
-            for flag, title, _, _, tiers, _ in VIBE_MODELS:
-                lines.append(f"  {flag:<24} {title}  [{', '.join(tiers)}]")
         for spec in model_specs(family.model_catalog) if family.model_catalog else ():
             tiers = supported_efforts(family.kind, spec.model)
             flags = ", ".join(f"-{flag}" for flag in (spec.flag, *spec.aliases))
