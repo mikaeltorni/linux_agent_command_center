@@ -496,6 +496,9 @@ settings='{"agentMode":"accept-edits","toolPermission":"always-proceed","allowNo
 if [[ -n "${CODEX_AGENT_RUN_ID:-}" ]] && "$HOME/.local/bin/antigravity_status.py" --configure-hooks; then
   export ACC_ANTIGRAVITY_RUN_ID="$CODEX_AGENT_RUN_ID"
 fi
+# Native private mode: keep the signed-in email and plan tier out of the
+# session header. Set AGY_CLI_HIDE_ACCOUNT_INFO=0 to show them again.
+export AGY_CLI_HIDE_ACCOUNT_INFO="${AGY_CLI_HIDE_ACCOUNT_INFO:-1}"
 exec "$binary" --settings "$settings" "$@"
 ANTIGRAVITY_WRAPPER
   run_as_target chmod +x "$bin_dir/antigravity-acc"

@@ -438,6 +438,12 @@ Every ACC launch also passes `showFeedbackSurvey: false` for the session, so
 Antigravity's "How's the CLI experience so far?" feedback prompt never appears
 in ACC-tracked sessions.
 
+ACC launches also set `AGY_CLI_HIDE_ACCOUNT_INFO=1` for the session, so the
+header at the top of an Antigravity session never shows your signed-in email
+or plan tier — Antigravity's built-in private mode for recordings and screen
+sharing. Export `AGY_CLI_HIDE_ACCOUNT_INFO=0` before launching to show them
+again for one run.
+
 With speech enabled, tracked `aa` and `ag` sessions announce each completed
 turn once. If the tracker is busy, the finish announcement can arrive after
 the terminal shows the turn as done.

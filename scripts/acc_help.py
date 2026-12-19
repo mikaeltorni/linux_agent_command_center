@@ -108,7 +108,7 @@ class HarnessFamily:
 HARNESS_FAMILIES: tuple[HarnessFamily, ...] = (
     HarnessFamily(
         kind="antigravity", title="Google Antigravity", model_catalog="antigravity",
-        summary="Launch the managed Antigravity CLI with native permission review and ACC workflow tracking. Default model: Gemini 4 Neon (Medium). Fresh prompts create an In Progress note for login recovery. Use aa -nn PROMPT or ag -nn PROMPT to skip registration. Use aa -i PROMPT to attach the clipboard image, or repeat --image FILE to attach local images. The terminal must be interactive.",
+        summary="Launch the managed Antigravity CLI with native permission review and ACC workflow tracking. Default model: Gemini 4 Neon (Medium). Fresh prompts create an In Progress note for login recovery. Use aa -nn PROMPT or ag -nn PROMPT to skip registration. Use aa -i PROMPT to attach the clipboard image, or repeat --image FILE to attach local images. The terminal must be interactive. The session header never shows your account email or plan tier (native AGY_CLI_HIDE_ACCOUNT_INFO private mode; export AGY_CLI_HIDE_ACCOUNT_INFO=0 to show them).",
         commands=(HarnessCommand("aa", "launch Antigravity interactively"), HarnessCommand("ag", "alias for aa")),
     ),
     HarnessFamily(
