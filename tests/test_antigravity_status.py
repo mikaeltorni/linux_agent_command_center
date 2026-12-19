@@ -228,7 +228,7 @@ def test_native_antigravity_lifecycle_reaches_working_and_question_cards(tmp_pat
     monkeypatch.setenv("HOME", str(tmp_path))
     root = tmp_path / "tracker"
     monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(root))
-    monkeypatch.setattr(publisher, "announce_vibe_question", lambda *args: None)
+    monkeypatch.setattr(publisher, "announce_terminal_question", lambda *args: None)
     monkeypatch.setattr(afk, "provider_icon", lambda *args: None)
     monkeypatch.setattr(afk.tkfont, "Font", lambda **kwargs: MagicMock(measure=lambda text: len(text) * 7))
     now = datetime.now(timezone.utc)

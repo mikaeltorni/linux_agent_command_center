@@ -50,7 +50,9 @@ from agent_activity_age import (
 )
 from agent_note_tags import note_tags_for_entries
 from agent_task_estimation import TaskTimeHistory, attach_task_estimates, task_time_dimensions
-from antigravity_status import ACTIVE as ANTIGRAVITY_WORKING, antigravity_footer_model, read_launch_status
+from antigravity_status import (
+    ACTIVE as ANTIGRAVITY_WORKING, antigravity_footer_model, antigravity_question_picker, read_launch_status,
+)
 from tracker_sessions import read_task_category, save_observed_reasoning_efforts
 from agent_workflow_status import assigned_workflow_path
 from agent_phase_resolve import (
@@ -129,7 +131,7 @@ logger = get_logger(__name__)
 SNAPSHOT_FILENAME = "agent_status_snapshot.json"
 READINESS_FIELDS = (
     "ready_completed_at", "ready_run_seen", "ready_footer_last",
-    "display_run_started_at", "awaiting_user_answer", "run_clock",
+    "display_run_started_at", "awaiting_user_answer", "native_review", "run_clock",
     "rate_wait_active", "queued_reset_at", "model_at_capacity",
 )
 AWAITING_USER_ANSWER = "awaiting-user-answer"
@@ -151,16 +153,22 @@ _NATIVE_QUESTION_STATUS = re.compile(
 )
 
 
-def pane_awaits_answer(kind: str, pane_text: str, previous: bool) -> bool:
+def pane_awaits_answer(
+    kind: str, pane_text: str, previous: bool, native_state: str | None = None,
+) -> bool:
     """Detect terminal-local question controls or retain the last successful capture.
 
     Parameters: kind - harness kind; pane_text - captured pane and nearby output;
-        previous - preceding question state used if capture is missing.
+        previous - preceding pane wait if capture is missing; native_state - latest launch status.
     Returns: whether this terminal is blocked on a user response.
     """
-    print(f"kind={kind} pane_text={object.__repr__(pane_text)} previous={previous}")
-    if not pane_text.strip():
+    print(f"kind={kind} pane_text=<redacted> previous={previous} native_state={native_state}")
+    if native_state in {"reviewing", "idle", "error"}:
+        result = native_state == "reviewing"
+    elif not pane_text.strip():
         result = previous
+    elif kind == "antigravity" and antigravity_question_picker(pane_text):
+        result = True
     elif kind == "vibe":
         result = bool(_VIBE_INPUT_LINE.search(pane_text) and _VIBE_QUESTION_CHROME.search(pane_text))
     else:
@@ -1266,7 +1274,7 @@ def build_agent_status_entries(
             note_id = _note_id_from_registry(reg)
         kind = str((agent or {}).get("kind") or reg.get("kind") or "").strip()
         pane_sample = (capture_pane_tail(tmux_name, line_count=0)
-                       if kind == "vibe" and capture_pane is None else capture(tmux_name))
+                       if kind in {"vibe", "antigravity"} and capture_pane is None else capture(tmux_name))
         pane_text = pane_sample or ""
         reset_at = (
             queued_reset_at(pane_text, now=reference)
@@ -1458,11 +1466,14 @@ def build_agent_status_entries(
             ).phase
             reset_at = None
             pane_store[tmux_name].pop("queued_reset_at", None)
-        awaiting_answer = (
-            native_state == "reviewing"
-            if native_state in ANTIGRAVITY_WORKING | {"reviewing", "idle", "error"}
-            else pane_awaits_answer(kind, pane_text, bool(previous_pane.get("awaiting_user_answer")))
+        # A resumed native review clears even without a capture. A pane-only
+        # question can stay open while native status keeps reporting working.
+        awaiting_answer = pane_awaits_answer(
+            kind, pane_text,
+            bool(previous_pane.get("awaiting_user_answer") and not previous_pane.get("native_review")),
+            native_state,
         )
+        pane_store[tmux_name]["native_review"] = native_state == "reviewing"
         pane_store[tmux_name]["awaiting_user_answer"] = awaiting_answer
         native_input_wait = (kind == "opencode" and active_turn
                              and bool((agent or {}).get("opencode_input_requests")))
@@ -2504,7 +2515,7 @@ def announce_zero_running_agents(state_dir: Path, completion_message: str = "", 
     print(None)
 
 
-def announce_vibe_question(registry_entry: dict[str, Any], state_dir: Path) -> None:
+def announce_terminal_question(registry_entry: dict[str, Any], state_dir: Path) -> None:
     """Queue shared clarification speech with the asking terminal as its context.
 
     Parameters: registry_entry - asking session's metadata; state_dir - tracker
@@ -2545,6 +2556,24 @@ def announce_vibe_question(registry_entry: dict[str, Any], state_dir: Path) -> N
             )
         except OSError:
             pass
+    print(None)
+
+
+def announce_new_questions(registry_rows, previous_questions, quiet, pane_store, snapshot, base):
+    """Speak once when a supported terminal starts waiting for an answer.
+
+    Parameters: registry_rows - tracked sessions; previous_questions - already waiting names;
+        quiet - muted names; pane_store - current waits; snapshot - published rows; base - tracker state path.
+    Returns: None.
+    """
+    print(f"registry_rows={object.__repr__(registry_rows)} previous_questions={previous_questions} quiet={quiet} "
+          f"pane_store={object.__repr__(pane_store)} snapshot={object.__repr__(snapshot)} base={base}")
+    for session in registry_rows:
+        name = session.get("tmux_name")
+        if (session.get("kind") in {"vibe", "antigravity"} and name not in previous_questions and name not in quiet
+                and pane_store.get(name, {}).get("awaiting_user_answer")
+                and snapshot["by_tmux"].get(name, {}).get("phase_reason") == AWAITING_USER_ANSWER):
+            announce_terminal_question(session, base)
     print(None)
 
 
@@ -2755,12 +2784,7 @@ def publish_agent_status_tick(
     if not announce_finished_transition(state, snapshot, base, completion_text, guard_tracker_write=guard_tracker_write):
         snapshot["completion_claim_deferred"] = True
     write_status_snapshot(snapshot, path=snapshot_path(base))
-    for session in registry_rows:
-        name = session.get("tmux_name")
-        if (session.get("kind") == "vibe" and name not in previous_questions and name not in quiet
-                and pane_store.get(name, {}).get("awaiting_user_answer")
-                and snapshot["by_tmux"].get(name, {}).get("phase_reason") == AWAITING_USER_ANSWER):
-            announce_vibe_question(session, base)
+    announce_new_questions(registry_rows, previous_questions, quiet, pane_store, snapshot, base)
     publish_model_status_bar(entries, registry_rows, now=reference, state_dir=base,
                              harness_rates=harness_rates)
     if apply_outlines:

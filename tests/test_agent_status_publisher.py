@@ -4312,7 +4312,7 @@ def test_vibe_completed_reply_does_not_create_an_answer_wait(tmp_path, monkeypat
     state_dir = tmp_path / "state"
     monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(state_dir))
     monkeypatch.setattr(publisher, "list_acc_tmux_session_starts", lambda: {})
-    monkeypatch.setattr(publisher, "announce_vibe_question", MagicMock())
+    monkeypatch.setattr(publisher, "announce_terminal_question", MagicMock())
     monkeypatch.setattr(publisher, "announce_finished_transition", MagicMock())
     vibe_home = tmp_path / "vibe"
     native = vibe_home / "logs/session/unified/native"
@@ -4393,7 +4393,7 @@ def test_vibe_completed_reply_does_not_create_an_answer_wait(tmp_path, monkeypat
             row, display = tick(now + timedelta(seconds=1))
             host._refresh_workflow()
     assert plan.read_text() == original
-    publisher.announce_vibe_question.assert_not_called()
+    publisher.announce_terminal_question.assert_not_called()
     print(None)
 
 
@@ -4529,13 +4529,29 @@ def test_vibe_native_spinner_keeps_quiet_turn_on_afk_display(tmp_path, monkeypat
     print(None)
 
 
-def test_vibe_question_picker_publishes_attention_and_speaks_once(tmp_path, monkeypatch):
-    """Publish and speak for the terminal blocked at Vibe's question picker.
+VIBE_PICKER = (
+    "■ Asking 2 questions\n\n"
+    "⠋⠁ User input required… (39m25s Esc/Ctrl+C to interrupt)\n"
+    "┌──────────────────────────────────────────────┐\n"
+    "│ Which interface would you prefer?            │\n"
+    "│ Enter select  Esc cancel                     │\n"
+    "└──────────────────────────────────────────────┘\n"
+)
+ANTIGRAVITY_PICKER = (
+    "Question\n──────────\nQuestion 1/1: Which name should be used when the key is\n"
+    "not configured?\n\n> 1. (Recommended) Task\n  2. Project\n  3. Prompt\n  4. Agent\n  5. Write-in...\n\n"
+    "  ↑/↓ Navigate · enter Select · esc Skip\nesc to cancel           accept-edits · Gemini Neon · medium\n"
+)
 
-    Parameters: tmp_path - isolated tracker state; monkeypatch - command and environment fixture.
+
+@pytest.mark.parametrize("kind", ["vibe", "antigravity"])
+def test_question_picker_publishes_attention_and_speaks_once(tmp_path, monkeypatch, kind):
+    """Publish and speak for the terminal blocked at a native question picker.
+
+    Parameters: tmp_path - isolated tracker state; monkeypatch - command and environment fixture; kind - harness under test.
     Returns: None.
     """
-    print(f"tmp_path={tmp_path} monkeypatch={monkeypatch}")
+    print(f"tmp_path={tmp_path} monkeypatch={monkeypatch} kind={kind}")
     monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
     monkeypatch.setenv("CLAUDE_CLARIFY_VOICE", "test-voice")
     monkeypatch.setenv("TMUX", "/tmp/example/default,100,1")
@@ -4547,27 +4563,22 @@ def test_vibe_question_picker_publishes_attention_and_speaks_once(tmp_path, monk
         publisher.subprocess.CompletedProcess([], 1, stdout=""),
     ])
     monkeypatch.setattr(publisher, "subprocess", MagicMock(wraps=publisher.subprocess, Popen=spawn, run=pane_lookup))
-    names = ["acc-vibe-question", "acc-vibe-sibling"]
+    names = [f"acc-{kind}-question", f"acc-{kind}-sibling"]
+    question = VIBE_PICKER if kind == "vibe" else ANTIGRAVITY_PICKER
+    if kind == "antigravity":
+        monkeypatch.setattr(publisher, "read_launch_status", lambda *args, **kwargs: {"state": "working"})
     now = _now()
     project = str(tmp_path)
     registry = [
-        {"id": name, "kind": "vibe", "tmux_name": name, "project_name": "Sample",
+        {"id": name, "kind": kind, "tmux_name": name, "project_name": "Sample",
          "project_path": project, "launch_env": {"CODEX_AGENT_FEATURE_KEY": name}}
         for name in names
     ]
     state = {"agents": {
-        name: {"token": name, "kind": "vibe", "feature_key": name, "active_turn": True,
+        name: {"token": name, "kind": kind, "feature_key": name, "active_turn": True,
                "active_started_at": now.isoformat()}
         for name in names
     }}
-    question = (
-        "■ Asking 2 questions\n\n"
-        "⠋⠁ User input required… (39m25s Esc/Ctrl+C to interrupt)\n"
-        "┌──────────────────────────────────────────────┐\n"
-        "│ Which interface would you prefer?            │\n"
-        "│ Enter select  Esc cancel                     │\n"
-        "└──────────────────────────────────────────────┘\n"
-    )
     work = "• Working (42s • esc to interrupt)\n"
     activity = {}
     cases = [
@@ -4578,6 +4589,7 @@ def test_vibe_question_picker_publishes_attention_and_speaks_once(tmp_path, monk
         (question, PHASE_ATTN, 1, True),
         (work, PHASE_RUNNING, 1, False),
         (question, PHASE_ATTN, 2, False),
+        (work + "Question 1/1: Continue?", PHASE_RUNNING, 2, False),
     ]
     for seconds, (pane, phase, speech_count, restart) in enumerate(cases):
         if restart:
@@ -4593,11 +4605,28 @@ def test_vibe_question_picker_publishes_attention_and_speaks_once(tmp_path, monk
         assert waiting["active_turn"] is True
         assert snapshot["by_tmux"][names[1]]["phase"] == PHASE_RUNNING
         assert spawn.call_count == speech_count
+        bar = json.loads((tmp_path / "model_status_bar.json").read_text())
+        provider = next(group for group in bar["providers"] if group["kind"] == kind)
+        tiles = {tile["tmux_name"]: tile for tile in provider["agents"]}
+        assert tiles[names[0]]["phase"] == phase
+        assert tiles[names[1]]["phase"] == PHASE_RUNNING
         if phase == PHASE_ATTN:
+            assert tiles[names[0]]["phase_reason"] == "awaiting-user-answer"
             assert waiting["phase_reason"] == "awaiting-user-answer"
             assert waiting["run_active"] is False
+    assert_question_speech(spawn, pane_lookup, names[0], project)
+    print(None)
+
+
+def assert_question_speech(spawn, pane_lookup, name, project):
+    """Check both clarification calls and their exact workspace context.
+
+    Parameters: spawn - speech mock; pane_lookup - tmux mock; name - asking session; project - expected path.
+    Returns: None.
+    """
+    print(f"spawn={spawn} pane_lookup={pane_lookup} name={name} project={project}")
     assert [call.args[0] for call in pane_lookup.call_args_list] == [
-        ["tmux", "display-message", "-p", "-t", "=acc-vibe-question:", "#{pane_id}"],
+        ["tmux", "display-message", "-p", "-t", f"={name}:", "#{pane_id}"],
     ] * 2
     for call, pane in zip(spawn.call_args_list, ("%37", "")):
         assert call.kwargs["env"].get("TMUX_PANE", "") == pane
@@ -4661,7 +4690,7 @@ def test_terminal_clock_freezes_through_question_and_resumes_without_wait(tmp_pa
     from kitty_outline import build_frame_age_line
     from kitty_outline_helper import OutlineHelperApp
 
-    monkeypatch.setattr(publisher, "announce_vibe_question", MagicMock())
+    monkeypatch.setattr(publisher, "announce_terminal_question", MagicMock())
     now = _now()
     name = f"acc-{kind}-question-clock"
     rows = [{"id": name, "kind": kind, "tmux_name": name,
