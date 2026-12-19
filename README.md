@@ -2528,10 +2528,25 @@ updates the window title and the linked Linux Keyboard Workflows In Progress ent
 preserving the task text and worktree identity. In Notes, **F2** edits the AI
 summary only for a selected In Progress task with a registered ACC session.
 
+While the inline editor is open, the banner shows the changeable task
+categories with their hotkeys directly below the rename line —
+**Alt+1 feature**, **Alt+2 bugfix**, **Alt+3 docs**, **Alt+4 query**,
+**Alt+5 config**, **Alt+6 refactor**, **Alt+7 test**, **Alt+8 prompt**,
+**Alt+9 other** (pressing the same Alt+number again clears the pick) — plus a
+note that when none is selected the AI picks the category automatically from
+the new title and this session's prompt history. After **Enter** saves, the
+chosen category flashes for a moment at the window's top-left corner, e.g.
+`Category: bugfix (Alt+2)` or `Category: feature (AI picked from the new
+title and session context)`.
+
 From the GNOME ACC taskbar, hover a registered agent's instance tile and
 press **F2**. The title becomes an editable field in the same hover card,
-with the current title selected. Type the new title and press **Enter** to
-save, or **Esc** to cancel.
+with the current title selected. Below the field the reconfiguring component
+lists the same nine categories with their **Alt+1..Alt+9** hotkeys and a hint
+that the AI picks one from the new title and the session context when none is
+selected. Type the new title, optionally press an Alt+number, then **Enter**
+to save, or **Esc** to cancel. The chosen category — manual or AI — flashes
+briefly at the top-left of the hover card.
 
 Hold **Super** over the tile to show the full first and latest user prompts
 from console history above the normal details. A one-prompt session shows its
@@ -2573,12 +2588,20 @@ was created.
 The same operation is available from the shared CLI:
 
 ```bash
-acc sessions rename SESSION_ID "New summary"
+acc sessions rename [--category CATEGORY] SESSION_ID "New summary"
 acc help sessions
 ```
 
 `SESSION_ID` is the stable ACC session id; quote multi-word summaries. Blank
 summaries and unknown ids are rejected. Summaries are limited to 180 characters.
+`--category` accepts one of `feature`, `bugfix`, `docs`, `query`, `config`,
+`refactor`, `test`, `prompt`, `other` (the F2 editors map them to Alt+1..Alt+9).
+Without `--category` a custom prompt classifies the new title together with the
+session's recent prompts through the `kitty-terminal-description generate-json`
+helper (a local keyword fallback covers offline runs). On success the command
+prints `category=` and `category_source=` (`manual`, `ai` or `fallback`) on
+stdout so the taskbar popup and the console banner can flash the choice; the
+category is stored beside the session's feature label for the status bar.
 
 `agent-command-center sessions worktrees` prints every repository identity
 together with its linked worktree name and path for the focused Kitty window's
