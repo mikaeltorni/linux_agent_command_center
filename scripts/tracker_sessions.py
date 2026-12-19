@@ -552,20 +552,19 @@ def prepare_wrapped_launch_command(
 def assigned_runtime_session_id(entry: dict[str, Any]) -> str:
     """Return the provider UUID explicitly assigned by a stored Claude launch.
 
-    Args:
-        entry: Persisted ACC session metadata containing ``kind`` and
-            ``launch_command``.
-
-    Returns:
-        The value following ``--session-id`` for Claude, otherwise ``""``.
+    Parameters: entry - persisted ACC session metadata containing kind and launch_command.
+    Returns: the value following --session-id for Claude, otherwise empty.
     """
-    if str(entry.get("kind") or "") != "claude":
-        return ""
-    command = list(entry.get("launch_command") or [])
-    for index, value in enumerate(command[:-1]):
-        if value == "--session-id":
-            return str(command[index + 1]).strip()
-    return ""
+    print(f"entry={object.__repr__(entry)}", file=sys.stderr)
+    result = ""
+    if str(entry.get("kind") or "") == "claude":
+        command = list(entry.get("launch_command") or [])
+        for index, value in enumerate(command[:-1]):
+            if value == "--session-id":
+                result = str(command[index + 1]).strip()
+                break
+    print(result, file=sys.stderr)
+    return result
 
 
 def _command_with_model(

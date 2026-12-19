@@ -119,7 +119,7 @@ def compact_context_images(text):
     Parameters: text - goal or prompt text containing optional image references.
     Returns: readable text with adjacent image references grouped in order.
     """
-    print(f"text={text}")
+    print(f"text=<redacted length={len(text)}>")
     pattern = re.compile(
         r"(?i)\bimage\s+file:\s*(?:file://)?(?:/|~/)[^\s]*?\.(?:png|jpe?g|gif|webp|bmp)(?=\s|$|[A-Za-z])"
         r"|<image\b[^>]*>.*?</image\s*>"
@@ -146,7 +146,7 @@ def compact_context_images(text):
         tail = " " + tail
     parts.append(tail)
     result = "".join(parts)
-    print(result)
+    print(f"result=<redacted length={len(result)}>")
     return result
 
 
@@ -236,7 +236,7 @@ def _clean_history_prompt(text: str, kind: str) -> str:
     Parameters: text - extracted transcript or launch text; kind - native harness.
     Returns: user text with internal formatting intact, or empty for an automatic turn.
     """
-    print(f"text_length={len(text)} kind={kind}", file=sys.stderr)
+    print(f"text=<redacted length={len(text)}> kind={kind}", file=sys.stderr)
     text = text.strip()
     if kind == "cline" and (match := _CLINE_USER_INPUT.fullmatch(text)):
         text = match[1].strip()
@@ -254,7 +254,7 @@ def _clean_history_prompt(text: str, kind: str) -> str:
     if (text == BOOT_CONTINUATION_PROMPT or _is_codex_internal_content(text)
             or (kind == "grok" and text.startswith("<system-reminder>") and text.endswith("</system-reminder>"))):
         text = ""
-    print(f"text_length={len(text)}", file=sys.stderr)
+    print(f"text=<redacted length={len(text)}> kind={kind}", file=sys.stderr)
     return text
 
 
@@ -299,11 +299,18 @@ def _user_prompt(record: dict[str, Any], kind: str) -> str:
 
 
 def _transcript_files(entry: dict[str, Any]) -> list[Path]:
-    """Locate only transcript files tied to the row's recorded runtime id."""
+    """Locate only transcript files tied to the row's recorded runtime id.
+
+    Parameters: entry - ACC registry row with kind, runtime id and launch env.
+    Returns: provider transcript paths for that exact runtime id, possibly empty.
+    """
+    print(f"entry={object.__repr__(entry)}", file=sys.stderr)
     kind = str(entry.get("kind") or "")
     runtime_id = str(entry.get("runtime_session_id") or "").strip()
+    result: list[Path] = []
     if not runtime_id or not all(char.isalnum() or char in "-_" for char in runtime_id):
-        return []
+        print(result, file=sys.stderr)
+        return result
     env = entry.get("launch_env") or {}
     if not isinstance(env, dict):
         env = {}
@@ -314,9 +321,9 @@ def _transcript_files(entry: dict[str, Any]) -> list[Path]:
             for path in _session_files(runtime_id, home)
             if path.stem.endswith(f"-{runtime_id}")
         ]
-        return list(reversed(files))
-    if kind == "claude":
-        return _claude_session_files(
+        result = list(reversed(files))
+    elif kind == "claude":
+        result = _claude_session_files(
             runtime_id,
             str(
                 env.get("CLAUDE_CONFIG_DIR")
@@ -324,17 +331,18 @@ def _transcript_files(entry: dict[str, Any]) -> list[Path]:
                 or ""
             ),
         )
-    if kind == "grok":
-        return _grok_session_files(
+    elif kind == "grok":
+        result = _grok_session_files(
             runtime_id,
             str(env.get("GROK_HOME") or env.get("CODEX_HOME") or ""),
         )
-    if kind == "vibe":
-        return _vibe_session_files(
+    elif kind == "vibe":
+        result = _vibe_session_files(
             runtime_id,
             str(env.get("VIBE_HOME") or env.get("CODEX_HOME") or ""),
         )
-    return []
+    print(result, file=sys.stderr)
+    return result
 
 
 def _cline_prompts(runtime_id: str, env: dict[str, Any]) -> list[str]:
@@ -358,14 +366,21 @@ def _cline_prompts(runtime_id: str, env: dict[str, Any]) -> list[str]:
 
 
 def _opencode_prompts(runtime_id: str, env: dict[str, Any]) -> list[str]:
-    """Read user text parts from OpenCode's native SQLite session store."""
+    """Read user text parts from OpenCode's native SQLite session store.
+
+    Parameters: runtime_id - exact OpenCode runtime session identifier;
+        env - launch environment locating XDG_DATA_HOME/opencode/opencode.db.
+    Returns: chronological user prompt texts from legacy message/part rows.
+    """
+    print(f"runtime_id={runtime_id} env_keys={sorted(env) if isinstance(env, dict) else type(env).__name__}", file=sys.stderr)
     data_home = Path(
         str(env.get("XDG_DATA_HOME") or Path.home() / ".local/share")
     ).expanduser()
     path = data_home / "opencode" / "opencode.db"
-    if not path.is_file():
-        return []
     prompts: list[str] = []
+    if not path.is_file():
+        print(prompts, file=sys.stderr)
+        return prompts
     try:
         with sqlite3.connect(f"{path.as_uri()}?mode=ro", uri=True) as database:
             rows = database.execute(
@@ -395,18 +410,27 @@ def _opencode_prompts(runtime_id: str, env: dict[str, Any]) -> list[str]:
                 prompts.append("\n".join(current_parts))
     except (OSError, sqlite3.Error) as exc:
         logger.warning("opencode prompt history read failed id=%s error=%s", runtime_id, exc)
+    print(f"prompts=<redacted count={len(prompts)}>", file=sys.stderr)
     return prompts
 
 
 def _opencode_conversation(
     runtime_id: str, env: dict[str, Any], *, include_metadata: bool = False,
 ) -> list[dict[str, str]]:
-    """Read both human and assistant text from one OpenCode SQLite session."""
+    """Read both human and assistant text from one OpenCode SQLite session.
+
+    Parameters: runtime_id - exact OpenCode runtime session identifier;
+        env - launch environment locating XDG_DATA_HOME/opencode/opencode.db;
+        include_metadata - retain per-message timestamps when recorded.
+    Returns: chronological user and agent turns from legacy message/part rows.
+    """
+    print(f"runtime_id={runtime_id} env_keys={sorted(env) if isinstance(env, dict) else type(env).__name__} include_metadata={include_metadata}", file=sys.stderr)
     data_home = Path(str(env.get("XDG_DATA_HOME") or Path.home() / ".local/share")).expanduser()
     path = data_home / "opencode" / "opencode.db"
-    if not path.is_file():
-        return []
     turns: list[dict[str, str]] = []
+    if not path.is_file():
+        print(turns, file=sys.stderr)
+        return turns
     try:
         with sqlite3.connect(f"{path.as_uri()}?mode=ro", uri=True) as database:
             rows = database.execute(
@@ -438,6 +462,7 @@ def _opencode_conversation(
                     current_id = message_id
     except (OSError, sqlite3.Error) as error:
         logger.warning("opencode conversation read failed id=%s error=%s", runtime_id, error)
+    print(f"turns=<redacted count={len(turns)}>", file=sys.stderr)
     return turns
 
 
@@ -577,7 +602,7 @@ def prompts_for_session(entry: dict[str, Any]) -> list[str]:
         "prompt history read session=%s kind=%s prompts=%s",
         entry.get("id") or "(unknown)", kind, len(prompts),
     )
-    print(f"prompts={len(prompts)}", file=sys.stderr)
+    print(f"prompts=<redacted count={len(prompts)}>", file=sys.stderr)
     return prompts
 
 
@@ -1171,7 +1196,7 @@ def conversation_for_session(
     if initial and (first_user is None or first_user["text"] != initial):
         turns.insert(0, {"role": "user", "text": initial})
     logger.info("conversation read session=%s kind=%s turns=%d", entry.get("id") or "(unknown)", kind, len(turns))
-    print(f"turns={len(turns)}", file=sys.stderr)
+    print(f"turns=<redacted count={len(turns)}>", file=sys.stderr)
     return turns
 
 
