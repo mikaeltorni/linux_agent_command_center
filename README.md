@@ -993,6 +993,37 @@ project stay separate. When the native interval is unavailable, ACC falls back
 to its existing hook and terminal observations. Inspect the published values
 with `acc model-status --json` (`run_started_at`, `goal_active`, `session_context`).
 
+**OpenCode free-tier tracking.** Without an OpenCode Go subscription, OpenCode
+serves free models (`opencode/*-free`) under a **daily (24h) request limit** —
+not the paid Go 5-hour rolling window (paid Go: 20% of the per-model monthly
+allowance per 5h, 50% weekly, 100% monthly). The TUI's "You've used today's
+free messages. They reset at …" reset epoch is stored locally in
+`~/.local/share/opencode/opencode.db` on every `provider.free-limit` error as
+`retryAfterMs`. The tracker recomputes this every 15 s in
+`scripts/opencode_free_usage.py` and publishes
+`~/.local/state/agentic-cli-status/opencode_free.json`, which the
+`agentic-cli-status` poller shows as the **`OC` taskbar segment**: `~NN`
+(estimated percent of the daily request cap left, scaled to ~tokens from the
+previous 24h window) plus the reset clock, with the details menu listing the
+window kind (`daily-24h` vs the paid `rolling-5h`), requests used/cap, tokens
+this/previous window and the ~tokens-left estimate. When free tier is detected
+(recent `opencode/*-free` usage and no recent `opencode-go` session), the
+subscription-era `opencode_go` segment is superseded, and ACC terminal banners
+read the free reading via `rate_limit_timer` (`24h` window label). The daily
+request cap defaults to 200 (`OPENCODE_FREE_DAILY_REQUEST_CAP` to override).
+
+**Free-limit auto-continue.** OpenCode has no native auto-continue for the
+free limit (unlike Codex's "Resuming in …", which ACC already tracks as
+`queued_reset_at`). `scripts/opencode_free_continue.py` watches
+`acc-opencode-*` panes; when one shows the "Free limit reached" dialog and the
+daily reset has passed, it dismisses the dialog (Escape) and re-sends the
+session's last user prompt from `opencode.db` with Enter. Each (pane, reset)
+pair fires once (dedup in `opencode_free_continue.json` in the tracker state
+dir). It runs as a thread of the tracker service; set
+`ACC_OPENCODE_FREE_AUTOCONTINUE=0` to disable. Standalone:
+`python3 scripts/opencode_free_usage.py --json` and
+`python3 scripts/opencode_free_continue.py [--watch] [--dry-run]`.
+
 Local, Cline and OpenCode use configured-model aliases; add named models to
 their catalog to expose additional combined selectors automatically. Free
 OpenCode models (`opencode/deepseek-v4.1-flash-free` and other `opencode/*-free`
