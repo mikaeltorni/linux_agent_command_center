@@ -613,6 +613,20 @@ def test_antigravity_help_documents_native_initial_images():
     print(None)
 
 
+def test_antigravity_help_documents_hidden_account_header():
+    """Document the header private mode on both Antigravity aliases.
+
+    Parameters: none.
+    Returns: None.
+    """
+    print("parameters=none")
+    for topic in ("aa", "ag"):
+        help_text = " ".join(_reference(topic).split())
+        assert "AGY_CLI_HIDE_ACCOUNT_INFO" in help_text, topic
+        assert "account email" in help_text, topic
+    print(None)
+
+
 @pytest.mark.parametrize("command", ["aa", "ag"])
 def test_antigravity_default(monkeypatch, command):
     """Check default launches and help for each alias.
