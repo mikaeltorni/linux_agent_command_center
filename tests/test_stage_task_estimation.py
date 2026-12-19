@@ -287,8 +287,8 @@ def test_sparse_stage_cohort_stays_low_confidence_with_large_total_history(tmp_p
     print(None)
 
 
-def test_variable_stage_costs_use_conservative_independent_evidence(tmp_path):
-    """Favor the upper quartile of independent implementation durations.
+def test_variable_stage_costs_use_typical_point_forecast_and_conservative_bounds(tmp_path):
+    """Use the typical independent implementation duration for the point forecast.
 
     Parameters: tmp_path - independent timing database.
     Returns: None.
@@ -296,13 +296,17 @@ def test_variable_stage_costs_use_conservative_independent_evidence(tmp_path):
     print(f'tmp_path={tmp_path}')
     history = TaskTimeHistory(tmp_path)
     seed(history)
-    for duration in (300, 600, 900):
+    for duration in (300, 600, 1500):
         train_stages(history, tasks=1, code_seconds=duration)
     result = predict(history)
-    assert result['remaining_seconds'] == 870  # test30 + implementation Q3=750 + delivery60 + docs30
+    assert result['remaining_seconds'] == 720  # test30 + typical implementation median600 + delivery60 + docs30
     assert result['stage_sample_counts']['Write code/3.2'] == 3
-    assert result['feature_estimates']['F1']['remaining_seconds'] == 840
-    assert result['lower_seconds'] <= 870 <= result['upper_seconds']
+    assert result['action_estimates'][1]['owner'] == 'Write code/3.2'
+    assert result['action_estimates'][1]['seconds'] == 600
+    assert result['feature_estimates']['F1']['remaining_seconds'] == 690
+    assert result['lower_seconds'] <= 720
+    # The uncertainty envelope still covers the slower upper-quartile sum: test30 + Q3 1050 + delivery60 + docs30.
+    assert result['upper_seconds'] >= 1170
     print(None)
 
 
