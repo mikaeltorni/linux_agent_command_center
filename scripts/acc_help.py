@@ -450,6 +450,7 @@ FLAG_DOCS: dict[str, str] = {
     "-nm": "night mode: append DO NOT ASK ANY QUESTIONS overnight instruction to the end of the prompt",
     "-sg": "run as a supergoal across repos; optional REPO argument",
     "--model": "exact upstream model id passed to the runtime",
+    "-t": "override the AI-generated window title (trailing after PROMPT)",
     "-pers": "enable Codex Persistent mode with GPT-6.3 Astra instead of a fixed reasoning tier",
     "-r": "recurse into sibling repositories",
     "--session-id": "resume one specific runtime session id",
@@ -607,6 +608,8 @@ def _flag_rows(
             continue
         doc = FLAG_DOCS.get(action.option_strings[0], "") or (action.help or "")
         options.append((_option_label(action), doc))
+    if getattr(subparser, "acc_trailing_title", False):
+        options.append(("-t TITLE", FLAG_DOCS["-t"]))
     _reference_result = options, efforts
     print(_reference_result, file=sys.stderr)
     return _reference_result

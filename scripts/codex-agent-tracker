@@ -3249,14 +3249,34 @@ def apply_codex_instance_arg(args) -> None:
     print(None, file=sys.stderr)
 
 
-def _normalize_goal_argv(argv: list[str]) -> list[str]:
+def _normalize_goal_argv(argv: list[str], parser=None) -> list[str]:
     """Normalize optional supergoal operands before dispatch parsing.
 
-    Parameters: argv - command and raw arguments.
+    Parameters: argv - command and raw arguments; parser - optional live root parser.
     Returns: arguments with omitted supergoal operands made explicit.
     """
-    print(f"argv={argv}", file=sys.stderr)
-    if not argv or argv[0] not in {"va", "vx", "ca", "cap", "cr", "ka", "qa", "qr", "oa", "na", "nr"}:
+    print(f"argv={argv} parser={parser}", file=sys.stderr)
+    if not argv:
+        print(argv, file=sys.stderr)
+        return argv
+    supports_supergoal = False
+    if parser is not None:
+        subparsers = next(
+            (action for action in parser._actions if isinstance(action, argparse._SubParsersAction)),
+            None,
+        )
+        command_parser = subparsers.choices.get(argv[0]) if subparsers is not None else None
+        supports_supergoal = bool(
+            command_parser is not None and "-sg" in command_parser._option_string_actions
+        )
+    else:
+        supports_supergoal = argv[0] in {
+            "va", "vx", "ca", "cx", "aa", "ag", "cap", "cr", "cra", "cac",
+            "cca", "ccr", "ccc", "cla", "clr", "clac", "ga", "gr", "gra", "gac",
+            "ka", "qa", "qr", "qra", "qac", "oa", "ora", "oac", "na", "nr", "nra", "nac",
+            "oca", "ocr", "ocac",
+        }
+    if not supports_supergoal:
         print(argv, file=sys.stderr)
         return argv
 
@@ -8834,7 +8854,20 @@ def cmd_launch_antigravity(args) -> int:
     """
     print(f"args={args}", file=sys.stderr)
     raw_prompt = " ".join(args.prompt).strip()
-    prompt = prefix_goal(raw_prompt) if raw_prompt and should_prefix_goal(args) else raw_prompt
+    supergoal_repo, supergoal_requested = _supergoal_args(args)
+    if not raw_prompt and supergoal_requested:
+        print(fetch_supergoal_research(supergoal_repo))
+        print(0, file=sys.stderr)
+        return 0
+    prompt = (
+        prefix_goal(raw_prompt)
+        if raw_prompt and should_prefix_goal(args, supergoal_requested)
+        else raw_prompt
+    )
+    research = fetch_supergoal_research(supergoal_repo) if raw_prompt and supergoal_requested else ""
+    if research:
+        search_target = supergoal_repo or "the default repository"
+        prompt = f"{prompt}\n\nSearch results for `{search_target}`:\n{research}\n"
     prompt = apply_night_mode_prompt(prompt, getattr(args, "night_mode", False))
     try:
         model, effort = antigravity_selection(args.model, args.reasoning_effort)
@@ -9050,16 +9083,27 @@ def cmd_launch_cline(args) -> int:
     project_path = resolve_project_root()
     commit_mode = getattr(args, "commit_mode", False)
     raw_prompt = prompt_from_args_or_stdin(args.prompt, allow_empty=commit_mode)
+    supergoal_repo, supergoal_requested = _supergoal_args(args)
+    if not raw_prompt and supergoal_requested:
+        print(fetch_supergoal_research(supergoal_repo))
+        print(0, file=sys.stderr)
+        return 0
     if not raw_prompt and not commit_mode:
         print("cla requires a prompt.", file=sys.stderr)
         print(2, file=sys.stderr)
         return 2
+    prompt = raw_prompt
+    if (getattr(args, "goal", False) or supergoal_requested) and not getattr(args, "no_goal", False):
+        prompt = prefix_goal(prompt)
+    research = fetch_supergoal_research(supergoal_repo) if raw_prompt and supergoal_requested else ""
+    if research:
+        search_target = supergoal_repo or "the default repository"
+        prompt = f"{prompt}\n\nSearch results for `{search_target}`:\n{research}\n"
     if commit_mode:
         set_terminal_prompt_title(build_window_title(raw_prompt, project_path))
-        prompt = apply_claude_commit_skill(raw_prompt)
+        prompt = apply_claude_commit_skill(prompt)
     else:
         set_launch_prompt_title("cline", raw_prompt, project_path)
-        prompt = raw_prompt
     prompt = apply_night_mode_prompt(prompt, getattr(args, "night_mode", False))
     kwargs = {}
     if commit_mode:
@@ -9420,6 +9464,11 @@ def _launch_opencode_from_args(args, *, resume: bool = False) -> int:
     project_path = resolve_project_root()
     commit_mode = getattr(args, "commit_mode", False)
     raw_prompt = prompt_from_args_or_stdin(args.prompt, allow_empty=commit_mode)
+    supergoal_repo, supergoal_requested = _supergoal_args(args)
+    if not raw_prompt and supergoal_requested:
+        print(fetch_supergoal_research(supergoal_repo))
+        print(0, file=sys.stderr)
+        return 0
     if not raw_prompt and not commit_mode and not resume:
         print("oca requires a prompt.", file=sys.stderr)
         print(2, file=sys.stderr)
@@ -9431,7 +9480,11 @@ def _launch_opencode_from_args(args, *, resume: bool = False) -> int:
         print(policy_error, file=sys.stderr)
         print(2, file=sys.stderr)
         return 2
-    prompt = prefix_goal(raw_prompt) if should_prefix_goal(args) else raw_prompt
+    prompt = prefix_goal(raw_prompt) if should_prefix_goal(args, supergoal_requested) else raw_prompt
+    research = fetch_supergoal_research(supergoal_repo) if raw_prompt and supergoal_requested else ""
+    if research:
+        search_target = supergoal_repo or "the default repository"
+        prompt = f"{prompt}\n\nSearch results for `{search_target}`:\n{research}\n"
     if commit_mode:
         set_terminal_prompt_title(build_window_title(raw_prompt, project_path))
         prompt = apply_commit_skill(prompt)
@@ -9524,12 +9577,22 @@ def cmd_launch_grok(args) -> int:
     project_path = resolve_project_root()
     commit_mode = getattr(args, "commit_mode", False)
     raw_prompt = prompt_from_args_or_stdin(args.prompt, allow_empty=commit_mode)
+    supergoal_repo, supergoal_requested = _supergoal_args(args)
+    if not raw_prompt and supergoal_requested:
+        print(fetch_supergoal_research(supergoal_repo))
+        _selector_result = 0
+        print(_selector_result, file=sys.stderr)
+        return _selector_result
     if not raw_prompt and not commit_mode:
         print("ga requires a prompt.", file=sys.stderr)
         _selector_result = 2
         print(_selector_result, file=sys.stderr)
         return _selector_result
-    prompt = prefix_goal(raw_prompt) if should_prefix_goal(args) else raw_prompt
+    prompt = prefix_goal(raw_prompt) if should_prefix_goal(args, supergoal_requested) else raw_prompt
+    research = fetch_supergoal_research(supergoal_repo) if raw_prompt and supergoal_requested else ""
+    if research:
+        search_target = supergoal_repo or "the default repository"
+        prompt = f"{prompt}\n\nSearch results for `{search_target}`:\n{research}\n"
     if commit_mode:
         set_terminal_prompt_title(build_window_title(raw_prompt, project_path))
         prompt = apply_claude_commit_skill(prompt)
@@ -9589,9 +9652,19 @@ def cmd_resume_grok(args) -> int:
         print(_selector_result, file=sys.stderr)
         return _selector_result
     prompt = prompt_from_args_or_stdin(args.prompt) or ""
+    supergoal_repo, supergoal_requested = _supergoal_args(args)
+    if not prompt and supergoal_requested:
+        print(fetch_supergoal_research(supergoal_repo))
+        _selector_result = 0
+        print(_selector_result, file=sys.stderr)
+        return _selector_result
     if prompt:
-        if should_prefix_goal(args):
+        if should_prefix_goal(args, supergoal_requested):
             prompt = prefix_goal(prompt)
+        research = fetch_supergoal_research(supergoal_repo) if supergoal_requested else ""
+        if research:
+            search_target = supergoal_repo or "the default repository"
+            prompt = f"{prompt}\n\nSearch results for `{search_target}`:\n{research}\n"
         prompt = apply_night_mode_prompt(prompt, getattr(args, "night_mode", False))
     model = args.model or default_model_for_kind("grok") or None
     if model and not args.model:
@@ -9737,6 +9810,17 @@ def cmd_resume_cline(args) -> int:
     """
     project_path = resolve_project_root()
     prompt = "" if not args.prompt and sys.stdin.isatty() else (prompt_from_args_or_stdin(args.prompt) or "")
+    supergoal_repo, supergoal_requested = _supergoal_args(args)
+    if not prompt and supergoal_requested:
+        print(fetch_supergoal_research(supergoal_repo))
+        return 0
+    if prompt:
+        if (getattr(args, "goal", False) or supergoal_requested) and not getattr(args, "no_goal", False):
+            prompt = prefix_goal(prompt)
+        research = fetch_supergoal_research(supergoal_repo) if supergoal_requested else ""
+        if research:
+            search_target = supergoal_repo or "the default repository"
+            prompt = f"{prompt}\n\nSearch results for `{search_target}`:\n{research}\n"
     session_id = args.session_id
     if not session_id and not prompt and sys.stdin.isatty():
         sessions = cline_project_sessions(project_path)
@@ -9879,6 +9963,17 @@ def cmd_resume_claude(args) -> int:
     print(f"args={args}", file=sys.stderr)
     project_path = resolve_project_root()
     prompt = "" if not args.prompt and sys.stdin.isatty() else (prompt_from_args_or_stdin(args.prompt) or "")
+    supergoal_repo, supergoal_requested = _supergoal_args(args)
+    if not prompt and supergoal_requested:
+        print(fetch_supergoal_research(supergoal_repo))
+        return 0
+    if prompt:
+        if (getattr(args, "goal", False) or supergoal_requested) and not getattr(args, "no_goal", False):
+            prompt = prefix_goal(prompt)
+        research = fetch_supergoal_research(supergoal_repo) if supergoal_requested else ""
+        if research:
+            search_target = supergoal_repo or "the default repository"
+            prompt = f"{prompt}\n\nSearch results for `{search_target}`:\n{research}\n"
     supergoal_repo, supergoal_requested = _supergoal_args(args)
     if not prompt and supergoal_requested:
         print(fetch_supergoal_research(supergoal_repo))
@@ -11553,6 +11648,7 @@ def _complete_harness_selector_parsers(subparsers) -> None:
                 parser.add_argument("--model", default="")
             if command not in {"ccra", "clra"}:
                 _add_night_mode_flag(parser)
+                _add_supergoal_flag(parser)
             destination = profile.effort_destination
             if not any(action.dest == destination for action in parser._actions):
                 if destination == "opencode_variant":
@@ -11564,6 +11660,10 @@ def _complete_harness_selector_parsers(subparsers) -> None:
     for command in ("va", "cap"):
         if command in subparsers.choices:
             _add_night_mode_flag(subparsers.choices[command])
+            _add_supergoal_flag(subparsers.choices[command])
+    for command in ("ca", "cx", "aa", "ag", "va", "vx", "cca", "cla", "ga", "oa", "na", "qa", "oca", "ocr"):
+        if command in subparsers.choices:
+            subparsers.choices[command].acc_trailing_title = True
     print(None, file=sys.stderr)
 
 
@@ -11590,6 +11690,18 @@ def apply_night_mode_prompt(prompt: str, enabled: bool) -> str:
     result = prompt + NIGHT_MODE_PROMPT_SUFFIX
     print(f"result_len={len(result)}", file=sys.stderr)
     return result
+
+
+def _add_supergoal_flag(parser) -> None:
+    """Register the shared -sg/--supergoal option on a prompt-capable parser.
+
+    Parameters: parser - launcher subparser receiving the supergoal option.
+    Returns: None.
+    """
+    print(f"parser={parser}", file=sys.stderr)
+    if "-sg" not in parser._option_string_actions:
+        parser.add_argument("-sg", "--supergoal", dest="supergoal_repo", default="")
+    print(None, file=sys.stderr)
 
 
 def _add_night_mode_flag(parser) -> None:
@@ -12320,7 +12432,8 @@ def _build_parser():
     parser_cla = sub.add_parser("cla", add_help=False)
     parser_cla.add_argument("--help", action="help")
     _add_image_flags(parser_cla)
-    _add_no_skills_flag(parser_cla)
+    _add_goal_flags(parser_cla)
+    _add_note_flags(parser_cla)
     parser_cla.add_argument("--model", default="")
     _add_reasoning_effort_flags(parser_cla, default="medium")
     parser_cla.add_argument("prompt", nargs=argparse.REMAINDER)
@@ -12328,7 +12441,8 @@ def _build_parser():
 
     parser_clr = sub.add_parser("clr", add_help=False)
     parser_clr.add_argument("--help", action="help")
-    _add_no_skills_flag(parser_clr)
+    _add_goal_flags(parser_clr)
+    _add_note_flags(parser_clr)
     parser_clr.add_argument("--id", dest="session_id", default="")
     parser_clr.add_argument("--model", default="")
     _add_reasoning_effort_flags(parser_clr, default="medium")
@@ -12464,7 +12578,8 @@ def _build_parser():
 
     parser_commit_cline = sub.add_parser("clac", add_help=False)
     parser_commit_cline.add_argument("--help", action="help")
-    _add_no_skills_flag(parser_commit_cline)
+    _add_goal_flags(parser_commit_cline, commit=True)
+    _add_note_flags(parser_commit_cline)
     parser_commit_cline.add_argument("--model", default="")
     _add_reasoning_effort_flags(parser_commit_cline, default="medium")
     parser_commit_cline.add_argument("prompt", nargs=argparse.REMAINDER)
@@ -12673,7 +12788,7 @@ def parse_args(argv=None):
     )
     parsed_argv = _normalize_vibe_instance_argv(parsed_argv)
     parsed_argv = _normalize_model_argv(parsed_argv, parser)
-    parsed_argv = _normalize_goal_argv(parsed_argv)
+    parsed_argv = _normalize_goal_argv(parsed_argv, parser)
     args = parser.parse_args(parsed_argv)
     if args.command == "cac" and args.model is None and args.reasoning_effort != PERSISTENT_EFFORT:
         args.model = COMMIT_DEFAULT_MODELS["codex"]
@@ -12682,6 +12797,7 @@ def parse_args(argv=None):
         and isinstance(args.prompt, list)
         and args.func in (
             cmd_launch_codex,
+            cmd_launch_antigravity,
             cmd_launch_vibe,
             cmd_launch_claude,
             cmd_launch_cline,

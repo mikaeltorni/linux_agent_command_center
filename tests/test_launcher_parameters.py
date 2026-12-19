@@ -144,3 +144,86 @@ def test_night_mode_flag_appears_in_kitty_guide_and_help(capsys) -> None:
         assert "-nm/--night-mode" in guide, command
         assert "overnight" in guide.lower() or "questions" in guide.lower(), command
     print(None)
+
+
+@pytest.mark.parametrize("command", ("aa", "ag"))
+def test_antigravity_supports_trailing_title_override(command: str) -> None:
+    """Allow trailing -t TITLE override on Antigravity launcher commands.
+
+    Parameters: command - Antigravity launcher alias.
+    Returns: None.
+    """
+    print(f"command={command}")
+    args = tracker.parse_args([command, "ship", "the", "fix", "-t", "Custom", "Title"])
+    assert args.prompt == ["ship", "the", "fix"]
+    assert args.title_override == "Custom Title"
+    print(None)
+
+
+@pytest.mark.parametrize("command", ("aa", "ag", "ga", "gr", "gra", "gac", "oca", "ocr", "ocac", "cla", "clr", "clac", "cx"))
+def test_supergoal_flag_works_across_previously_missing_commands(command: str) -> None:
+    """Accept -sg/--supergoal with optional repo on every harness launcher/resume command.
+
+    Parameters: command - console front-end command previously missing -sg normalization or registration.
+    Returns: None.
+    """
+    print(f"command={command}")
+    with_prompt = tracker.parse_args([command, "-sg", "investigate", "startup"])
+    assert with_prompt.supergoal_repo == tracker.SUPERGOAL_DEFAULT_PROMPT_TOKEN
+    assert with_prompt.prompt == ["investigate", "startup"]
+
+    with_repo = tracker.parse_args([command, "-sg", "owner/my_repo", "investigate", "startup"])
+    assert with_repo.supergoal_repo == "owner/my_repo"
+    assert with_repo.prompt == ["investigate", "startup"]
+    print(None)
+
+
+def test_cline_supports_goal_and_no_note_flags_while_preserving_default_prompt(monkeypatch) -> None:
+    """Support -g, -ng, -nn, and -sg on cla while keeping bare cla prompts unprefixed.
+
+    Parameters: monkeypatch - pytest monkeypatch fixture.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch}")
+    dispatched: list[tuple[str, str | None]] = []
+    monkeypatch.setattr(tracker, "set_launch_prompt_title", lambda *args, **kwargs: None)
+    monkeypatch.setattr(tracker, "resolve_project_root", lambda cwd=None: str(ROOT))
+    monkeypatch.setattr(
+        tracker,
+        "launch_agent",
+        lambda kind, prompt, **kwargs: dispatched.append((prompt, kwargs.get("note_text"))) or 0,
+    )
+    assert tracker.main(["cla", "plain", "task"]) == 0
+    assert tracker.main(["cla", "-g", "-nn", "goal", "task"]) == 0
+    assert dispatched == [
+        ("plain task", "plain task"),
+        ("/goal goal task", None),
+    ]
+    print(None)
+
+
+@pytest.mark.parametrize("command", ("ca", "cx", "aa", "ag", "va", "vx", "cca", "cla", "ga", "oa", "na", "qa", "oca"))
+def test_all_shared_console_parameters_show_in_rctrl_tooltip(capsys, command: str) -> None:
+    """Verify every fresh console launcher shows all shared parameters in RCTRL kitty-guide tooltips.
+
+    Parameters: capsys - pytest stdout/stderr capture fixture; command - fresh console launcher.
+    Returns: None.
+    """
+    print(f"capsys={capsys} command={command}")
+    capsys.readouterr()
+    assert tracker.main(["kitty-guide", "--command", command]) == 0
+    guide = capsys.readouterr().out
+    for expected in (
+        "--image",
+        "-i/--image-clipboard",
+        "-g/--goal",
+        "-ng/--no-goal",
+        "-ns",
+        "-nn",
+        "-nm/--night-mode",
+        "-sg/--supergoal",
+        "--model",
+        "-t TITLE",
+    ):
+        assert expected in guide, f"{command} missing {expected} in kitty-guide:\n{guide}"
+    print(None)
