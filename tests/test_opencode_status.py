@@ -111,3 +111,64 @@ def test_goal_in_snapshot_and_taskbar(native):
     assert not sample(reg, 920, "discussion of ◎ goal", {}).goal_active
     assert sample(reg, 921, "esc interrupt   ◎ goal · 1K", {}).goal_active
     print(None)
+
+
+def test_tmux_timer_ticks_between_polls_and_restores_status(native, tmp_path, monkeypatch):
+    """Render a goal clock on a private tmux server and preserve its previous status.
+    Parameters: native - isolated session; tmp_path - state root; monkeypatch - environment isolation.
+    Returns: None.
+    """
+    print(f"native={native} tmp_path={tmp_path} monkeypatch={monkeypatch}")
+    import re
+    import subprocess
+    import time
+    from agent_status_publisher import publish_agent_status_tick
+
+    db, reg = native
+    monkeypatch.delenv("TMUX", raising=False)
+    monkeypatch.setenv("TMUX_TMPDIR", str(tmp_path))
+    tmux = lambda *args: subprocess.check_output(["tmux", *args], text=True).strip()
+    name = reg["tmux_name"]
+    before = int(time.time()) - 3661
+    db.execute("UPDATE session_v2 SET time_busy=?", (before * 1000,))
+    db.commit()
+    activity = {}
+    poll = lambda pane="esc interrupt   ◎ goal · 1K": publish_agent_status_tick(
+        {"agents": {}}, [reg], capture_pane=lambda _: pane,
+        state_dir=tmp_path, activity_state=activity, rate_limit_status={}, harness_rates=[],
+        apply_outlines=False, persist_effort=False,
+    )
+    tmux("-f", "/dev/null", "new-session", "-d", "-s", name, "sleep 60")
+    try:
+        tmux("set", "-t", name, "status-right", "custom")
+        tmux("set", "-t", name, "status-interval", "9")
+        tmux("new-session", "-d", "-s", "peer", "sleep 60")
+        original = tmux("show", "-Avt", "peer", "status-right")
+        poll()
+        assert tmux("show", "-vt", name, "status-interval") == "1"
+        assert int(tmux("show", "-Avt", name, "status-right-length")) >= 56
+        for _ in range(2):
+            low = int(time.time()) - before
+            shown = tmux("display", "-pt", name, "#{T:status-right}")
+            match = re.fullmatch(r"Goal (\d+):(\d\d):(\d\d) +custom", shown)
+            assert match, shown
+            h, m, s = map(int, match.groups())
+            assert low <= h * 3600 + m * 60 + s <= int(time.time()) - before
+            time.sleep(1.05)
+        activity.clear()
+        poll()
+        assert tmux("display", "-pt", name, "#{T:status-right}").count("Goal") == 1
+        poll("Waiting for user input")
+        assert tmux("display", "-pt", name, "#{T:status-right}").startswith("Paused 1:01:")
+        poll("esc interrupt")
+        assert tmux("display", "-pt", name, "#{T:status-right}").startswith("Run 1:01:")
+        db.execute("UPDATE session_v2 SET time_idle=?", (int(time.time() * 1000),))
+        db.commit()
+        poll()
+        assert tmux("show", "-vt", name, "status-right") == "custom"
+        assert tmux("show", "-vt", name, "status-interval") == "9"
+        assert tmux("show", "-vt", name, "status-right-length") == ""
+        assert tmux("show", "-Avt", "peer", "status-right") == original
+    finally:
+        tmux("kill-server")
+    print(None)
