@@ -1568,7 +1568,9 @@ Use `--` if a literal prompt must start with an option-looking word.
   For ACC agent terminals using X11 (including XWayland), a slim segmented
   progress bar sits beneath the window controls at the upper right, with the
   current phase below it. Completed blocks use green, blue, purple, teal and amber
-  phase colors. The current action is gold and remaining actions are charcoal.
+  phase colors in every state: the current action keeps its phase color and only
+  flashes toward white on the three-second cycle, and remaining actions show the
+  same phase hue dimmed toward the bar background.
   Wider gaps separate phases, medium gaps separate features, and each feature's
   3.1 tests, 3.2 code and 3.3 commit actions get separate cells. The caption
   identifies the current numbered substep, for example
@@ -2002,8 +2004,9 @@ Use `--` if a literal prompt must start with an option-looking word.
 
   The optional ACC taskbar menu uses the same plan to put colored segments
   behind each task's text, matching the terminal workflow bar. Completed
-  actions use their phase color, the active action is gold, and pending actions
-  are charcoal; wider gaps separate phases. Legacy plans show one block per
+  actions use their phase color in every state, the active action flashes toward
+  white without changing hue, and pending actions keep the phase hue dimmed;
+  wider gaps separate phases. Legacy plans show one block per
   phase. `agent-command-center model-status --json` exposes the measured
   `workflow.segments` alongside completed/total actions and fraction. Numbered
   code segments also carry `feature` and `stage` for the same measured identity.

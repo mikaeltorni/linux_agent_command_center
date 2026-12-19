@@ -994,8 +994,8 @@ def test_afk_workflow_bar_matches_terminal_segments(monkeypatch, tmp_path):
     module.watch()
     rectangles = canvas.create_rectangle.call_args_list
     fills = {call.kwargs.get("fill") for call in rectangles}
-    assert {"#5ca8ff", "#ae81ff", "#ffc64f", "#303440"}.issubset(fills), fills
-    bars = [call for call in rectangles if call.kwargs.get("fill") in {"#5ca8ff", "#ae81ff", "#ffc64f", "#303440"}]
+    assert {"#5ca8ff", "#ae81ff", "#37d3be", "#605241"}.issubset(fills), fills
+    bars = [call for call in rectangles if call.kwargs.get("fill") in {"#5ca8ff", "#ae81ff", "#37d3be", "#605241"}]
     assert all(call.args[3] - call.args[1] >= 8 for call in bars)
     print(None)
 
@@ -1057,7 +1057,7 @@ def test_afk_bar_distinguishes_phase_and_feature_boundaries(monkeypatch, tmp_pat
         {"phase":"Write documentation", "status":"pending"}]}
     (tmp_path / "model_status_bar.json").write_text(json.dumps({"providers":[{"agents":[{"tmux_name":"running", "workflow":workflow}]}]}))
     module.watch()
-    bars = [call for call in canvas.create_rectangle.call_args_list if call.kwargs.get("fill") in {"#37d3be", "#ffc64f", "#303440"}]
+    bars = [call for call in canvas.create_rectangle.call_args_list if call.kwargs.get("fill") in {"#37d3be", "#206065", "#605241"}]
     gaps = [bars[index + 1].args[0] - bars[index].args[2] for index in range(len(bars) - 1)]
     assert len(bars) == 4 and gaps[0] < gaps[1] < gaps[2], gaps
     print(None)

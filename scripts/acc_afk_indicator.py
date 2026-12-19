@@ -642,11 +642,52 @@ def session_progress(row):
     return result
 
 
+def _hex_rgb(value: str) -> tuple[int, int, int]:
+    """Convert a #rrggbb string to RGB bytes.
+
+    Parameters: value - hex color string.
+    Returns: red, green and blue bytes.
+    """
+    print(f"value={value}")
+    result = tuple(int(value[i:i + 2], 16) for i in (1, 3, 5))
+    print(result)
+    return result
+
+
+def _rgb_hex(rgb: tuple[int, int, int]) -> str:
+    """Format RGB bytes as a #rrggbb string.
+
+    Parameters: rgb - red, green and blue bytes.
+    Returns: the hex color string.
+    """
+    print(f"rgb={rgb}")
+    result = "#{:02x}{:02x}{:02x}".format(*rgb)
+    print(result)
+    return result
+
+
+def workflow_dim_hex(base: str, alpha: float = 0.35, background: str = "#142235") -> str:
+    """Dim a phase color toward the card background without changing its hue.
+
+    Parameters: base - the phase's steady hex color; alpha - retained intensity from 0 to 1;
+        background - card background hex the dimming blends toward.
+    Returns: the dimmed hex color for pending or skipped segments.
+    """
+    print(f"base={base} alpha={alpha} background={background}")
+    bg = _hex_rgb(background)
+    fg = _hex_rgb(base)
+    result = _rgb_hex(tuple(round(channel + (fg_channel - channel) * alpha)
+                            for channel, fg_channel in zip(bg, fg)))
+    print(result)
+    return result
+
+
 def workflow_segments(workflow, width):
     """Lay out workflow blocks using the command-window phase palette.
 
     Parameters: workflow - published workflow metadata; width - available bar width.
-    Returns: list of start, end and color tuples for the available segments.
+    Returns: list of start, end and color tuples for the available segments;
+        every segment keeps its phase hue in every status.
     """
     print(f"workflow={workflow} width={width}")
     phases = {"Investigate": "#97c46f", "Establish worktree": "#5ca8ff", "Plan": "#ae81ff",
@@ -665,7 +706,11 @@ def workflow_segments(workflow, width):
         question = isinstance(workflow.get("interaction"), dict) and workflow["interaction"].get("mode") == "question"
         for index, item in enumerate(rows):
             status = item.get("status")
-            color = phases.get(item.get("phase"), "#303440") if status == "complete" else ("#5ca8ff" if question else "#ffc64f") if status == "in_progress" else "#484d59" if status == "skipped" else "#303440"
+            base = phases.get(item.get("phase"), "#303440")
+            # Every step keeps its phase hue in every status; the active step
+            # keeps the full phase color instead of switching to gold.
+            color = "#5ca8ff" if question and status == "in_progress" else (
+                base if status in ("complete", "in_progress") else workflow_dim_hex(base))
             start = usable * index / len(rows) + inset
             end = usable * (index + 1) / len(rows) + inset
             result.append((start, end, color))

@@ -149,7 +149,7 @@ def test_code_microsteps_expand_between_phase_boundaries(tmp_path):
     assert len(rects) == 7  # plan, worktree, four actionable code steps, docs
     assert [r[2] for r in rects] == [
         (92, 168, 255), (174, 129, 255), (55, 211, 190), (55, 211, 190),
-        (255, 198, 79), (48, 52, 64), (48, 52, 64),
+        (55, 211, 190), (32, 87, 82), (96, 73, 46),
     ]
     gaps = [rects[i + 1][0] - rects[i][0] - rects[i][1] for i in range(6)]
     assert gaps == [7, 7, 2, 2, 2, 7]

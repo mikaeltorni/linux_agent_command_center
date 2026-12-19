@@ -1164,8 +1164,8 @@ def test_workflow_progress_colors_completed_active_and_pending_phases(tmp_path):
     assert [item[1] for item in rectangles] == [64, 65, 65, 65]
     assert rectangles[0][2] == (92, 168, 255)
     assert rectangles[1][2] == (174, 129, 255)
-    assert rectangles[2][2] == (255, 198, 79)
-    assert rectangles[3][2] == (48, 52, 64)
+    assert rectangles[2][2] == (55, 211, 190)  # active step keeps its phase hue
+    assert rectangles[3][2] == (96, 73, 46)  # pending docs keeps its hue, dimmed
     assert "[" not in spec.text()
 
 def test_workflow_bar_has_compact_height_instead_of_a_checklist():
