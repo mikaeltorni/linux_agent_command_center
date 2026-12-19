@@ -199,25 +199,99 @@ def failover_targets_by_outline_id(
     registry_rows: list[Mapping[str, Any]],
     *,
     status: Mapping[str, Any] | None = None,
+    now: float | None = None,
 ) -> dict[str, int | str]:
     """Map console badges to their account schedule, including explicit Off.
 
-    Parameters: registry_rows - current session registry rows; status - optional poller snapshot.
-    Returns: outline ids mapped to scheduled targets, omitting disabled routes.
+    Redirects away from a 5h-failover-limited Codex destination to another
+    available Codex instance when one exists, or omits the badge target when
+    no alternative is available.
+
+    Parameters: registry_rows - current session registry rows; status - optional poller snapshot;
+        now - optional reference epoch for five-hour reserve checks.
+    Returns: outline ids mapped to scheduled or redirected targets, omitting disabled routes.
     """
-    print(f"registry_rows={object.__repr__(registry_rows)} status={object.__repr__(status)}")
+    print(f"registry_rows={object.__repr__(registry_rows)} status={object.__repr__(status)} now={now}")
     document = read_status() if status is None else status
-    eligible = set(available_cli_instances(document))
+    moment = time.time() if now is None else now
+    candidates = available_cli_instances(document)
+    eligible = set(candidates)
+    blocked = {
+        tag for tag, (kind, instance) in candidates.items()
+        if instance_blocked(instance, document, now=moment, kind=kind)
+    }
+    preferred = target_cli_tag(preferred_codex_instance())
+    preferred = preferred if preferred in eligible else ""
+    codex_cli = (document.get("clis") or {}).get("codex") if isinstance(document, Mapping) else None
     result: dict[str, int | str] = {}
     for row in registry_rows:
         if not isinstance(row, Mapping):
             continue
         current = current_cli_tag(row)
-        target, _, _ = _taskbar_schedule(row, current, document, eligible)
+        target, allow_5h, _ = _taskbar_schedule(row, current, document, eligible)
         if target and current:
+            target_tag = target_cli_tag(target)
+            if target_tag in candidates and candidates[target_tag][0] == "codex" and isinstance(codex_cli, Mapping):
+                receiver = instance_entry(codex_cli, candidates[target_tag][1])
+                low_route = allow_5h and current.startswith("CX")
+                if (low_route or receiver.get("failover_on_5h") is True) and low_five_hour(
+                    receiver, moment, incoming=True
+                ):
+                    redirect = _redirect_from_5h_limited_target(
+                        current, target_tag, low_route, candidates, eligible - blocked,
+                        preferred, document, moment,
+                    )
+                    if not redirect:
+                        continue
+                    target = candidates[redirect][1] if current.startswith("CX") else redirect
             outline_id = outline_id_for_row(row)
             if outline_id:
                 result[outline_id] = target
+    print(result)
+    return result
+
+
+def _redirect_from_5h_limited_target(
+    current: str,
+    target_tag: str,
+    low_route: bool,
+    candidates: Mapping[str, tuple[str, int]],
+    ready: set[str],
+    preferred: str,
+    quota: Mapping[str, Any],
+    now: float,
+) -> str:
+    """Choose another available Codex instance when the scheduled target hits its 5h failover limit.
+
+    Parameters: current - source badge; target_tag - 5h-limited scheduled Codex badge;
+        low_route - whether the source enables 5h routing; candidates - verified logins;
+        ready - eligible non-blocked badges; preferred - preferred Codex badge or empty;
+        quota - poller snapshot; now - reference epoch.
+    Returns: the redirected Codex badge, or an empty string when no peer is available.
+    """
+    print(
+        f"current={current} target_tag={target_tag} low_route={low_route} "
+        f"candidates={candidates} ready={ready} preferred={preferred} "
+        f"quota={object.__repr__(quota)} now={now}"
+    )
+    codex_cli = (quota.get("clis") or {}).get("codex") or {}
+    peers = []
+    for tag in ready:
+        if tag in {current, target_tag}:
+            continue
+        kind, instance = candidates[tag]
+        if kind != "codex":
+            continue
+        peer = instance_entry(codex_cli, instance)
+        if (low_route or peer.get("failover_on_5h") is True) and low_five_hour(peer, now, incoming=True):
+            continue
+        peers.append((instance, tag))
+    result = ""
+    if peers:
+        if preferred and any(tag == preferred for _, tag in peers):
+            result = preferred
+        else:
+            result = min(peers)[1]
     print(result)
     return result
 
@@ -695,7 +769,12 @@ def auto_failover_once(
             if (low_route or receiver.get("failover_on_5h") is True) and low_five_hour(
                 receiver, moment, incoming=True
             ):
-                continue
+                destination = _redirect_from_5h_limited_target(
+                    current, destination, low_route, candidates, eligible - blocked,
+                    preferred, document, moment,
+                )
+                if not destination:
+                    continue
         queued_until = (queued_resets or {}).get(tmux_name, 0)
         if not low_route and not destination and queued_until > moment:
             sources = candidates

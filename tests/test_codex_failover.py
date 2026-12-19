@@ -1356,3 +1356,71 @@ def test_tick_switches_only_running_cx2_turns(state, monkeypatch, used, early, t
         native.assert_not_called()
     assert sessions.list_sessions(root=state) == before
     print(None)
+
+
+def test_protected_5h_target_redirects_to_available_peer(state):
+    """Redirect automatically when a scheduled Codex target hits its 5h failover limit.
+
+    Parameters: state - isolated registry root.
+    Returns: None.
+    """
+    print(f"state={state}")
+    row_cx1 = _codex_row(state, instance=1, tmux_name="acc-cx1", note_id="note-cx1")
+    row_cx3 = _codex_row(state, instance=3, tmux_name="acc-cx3", note_id="note-cx3")
+    # CX1 -> CX2 and CX3 -> CX2 while CX2 is at 97% used with failover_on_5h=True.
+    accounts = [
+        dict(id=1, available=True, authenticated=True, failover_target=2, failover_on_5h=False,
+             windows=[dict(label="5h", used_percent=100, resets_at=2000)]),
+        dict(id=2, available=True, authenticated=True, failover_target=1, failover_on_5h=True,
+             windows=[dict(label="5h", used_percent=97, resets_at=2000)]),
+        dict(id=3, available=True, authenticated=True, failover_target=2, failover_on_5h=False,
+             windows=[dict(label="5h", used_percent=40, resets_at=2000)]),
+    ]
+    quota = {"clis": {"codex": {"enabled": True, "instances": accounts}}}
+    move = MagicMock(return_value=0)
+    result = codex_failover.auto_failover_once(
+        [row_cx1], quota=quota, now=1000, root=state,
+        tmux_has_session=lambda name: True, retarget_fn=move,
+    )
+    assert result == [dict(session_id=row_cx1["id"], from_instance=1, to_instance=3, status=0)]
+    move.assert_called_once_with(row_cx1["id"], 3)
+    assert codex_failover.failover_targets_by_outline_id([row_cx1], status=quota, now=1000) == {"note-cx1": 3}
+
+    # CX3 exhausted targeting 5h-limited CX2 redirects to available CX1.
+    accounts[0]["windows"][0]["used_percent"] = 40
+    accounts[2]["windows"][0]["used_percent"] = 100
+    move.reset_mock()
+    result_cx3 = codex_failover.auto_failover_once(
+        [row_cx3], quota=quota, now=1000, root=state,
+        tmux_has_session=lambda name: True, retarget_fn=move,
+    )
+    assert result_cx3 == [dict(session_id=row_cx3["id"], from_instance=3, to_instance=1, status=0)]
+    move.assert_called_once_with(row_cx3["id"], 1)
+
+    # Priority preference chooses the preferred peer (CX4 over CX3) when both are available.
+    accounts[0]["windows"][0]["used_percent"] = 100
+    accounts[2]["windows"][0]["used_percent"] = 40
+    accounts.append(
+        dict(id=4, available=True, authenticated=True, failover_target=0, failover_on_5h=False,
+             windows=[dict(label="5h", used_percent=40, resets_at=2000)])
+    )
+    (state / "codex-priority").write_text("4\n", encoding="utf-8")
+    move.reset_mock()
+    result_prio = codex_failover.auto_failover_once(
+        [row_cx1], quota=quota, now=1000, root=state,
+        tmux_has_session=lambda name: True, retarget_fn=move,
+    )
+    assert result_prio == [dict(session_id=row_cx1["id"], from_instance=1, to_instance=4, status=0)]
+
+    # When no peer is available (all peers 5h-limited or blocked), do not redirect.
+    accounts[2]["failover_on_5h"] = True
+    accounts[2]["windows"][0]["used_percent"] = 96
+    accounts[3]["windows"][0]["used_percent"] = 100
+    move.reset_mock()
+    assert codex_failover.auto_failover_once(
+        [row_cx1], quota=quota, now=1000, root=state,
+        tmux_has_session=lambda name: True, retarget_fn=move,
+    ) == []
+    move.assert_not_called()
+    assert codex_failover.failover_targets_by_outline_id([row_cx1], status=quota, now=1000) == {}
+    print(None)
