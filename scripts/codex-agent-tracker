@@ -4469,7 +4469,7 @@ def runtime_session_id_exists(entry: dict, session_id: str) -> bool:
     Parameters: entry - session registry row; session_id - upstream identifier.
     Returns: whether the exact session can be safely selected for restore.
     """
-    print(f"entry={ {key: ('<redacted>' if key == 'launch_env' else value) for key, value in entry.items()} } session_id={session_id}", file=sys.stderr)
+    print(f"entry={object.__repr__(entry)} session_id={session_id}", file=sys.stderr)
     runtime_id = str(session_id or "").strip()
     if not runtime_id:
         print(False, file=sys.stderr)

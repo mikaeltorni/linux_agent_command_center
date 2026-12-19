@@ -1075,7 +1075,7 @@ def build_restore_command(
     Returns: native resume argv with any requested continuation prompt.
     """
     print(f"entry={object.__repr__(entry)} runtime_session_id={runtime_session_id} "
-          f"resume_path={resume_path} continuation_prompt={continuation_prompt}", file=sys.stderr)
+          f"resume_path={resume_path} continuation_prompt=<redacted>", file=sys.stderr)
     kind = str(entry.get("kind") or "")
     raw_launch_command = list(entry.get("launch_command") or [])
     launch_command = _repair_launch_command_order(raw_launch_command)
@@ -1192,7 +1192,7 @@ def build_restore_command(
             elif kind == "antigravity":
                 command.append("--prompt-interactive")
             command.append(continuation_prompt)
-    print(command, file=sys.stderr)
+    print(object.__repr__(command), file=sys.stderr)
     return command
 
 
@@ -4015,7 +4015,14 @@ def claimed_runtime_session_ids(
     exclude_session_id: str = "",
     root: Path | None = None,
 ) -> set[str]:
-    """Return runtime session ids already bound to other registry rows in one project."""
+    """Collect native conversations bound to other bookmarks in the project.
+
+    Parameters: project_path - original directory; kind - harness; exclude_session_id -
+        current ACC bookmark; root - optional registry directory.
+    Returns: native IDs claimed by other bookmarks.
+    """
+    print(f"project_path={project_path} kind={kind} exclude_session_id={exclude_session_id} root={root}",
+          file=sys.stderr)
     wanted = _normalize_project_path(project_path)
     claimed: set[str] = set()
     for row in list_sessions(root=root):
@@ -4028,6 +4035,7 @@ def claimed_runtime_session_ids(
         runtime_id = str(row.get("runtime_session_id") or "").strip()
         if runtime_id:
             claimed.add(runtime_id)
+    print(claimed, file=sys.stderr)
     return claimed
 
 
@@ -5205,7 +5213,11 @@ def wrap_launch_in_tmux(
     Parameters: kind - runtime; project_path - working directory; project_name - display name; env - launch environment; command - native arguments; summary - session title; tracker_executable - dispatcher path; copy_prompt - original prompt; pre_launch_runtime_session_id - previous native id; log_fn - optional logger; root - optional registry root.
     Returns: attach or launch status; successful in-place attachment replaces the process.
     """
-    print(f"kind={kind} project_path={project_path} project_name={project_name} env={ {k: '<redacted>' if any(t in k.upper() for t in ('KEY', 'TOKEN', 'SECRET', 'PASSWORD', 'CREDENTIAL', 'AUTH')) else v for k, v in env.items()} } command={command} summary={summary} tracker_executable={tracker_executable} copy_prompt={copy_prompt} pre_launch_runtime_session_id={pre_launch_runtime_session_id} log_fn={log_fn} root={root}", file=sys.stderr)
+    print(f"kind={kind} project_path={project_path} project_name={project_name} "
+          f"env={object.__repr__(env)} command={object.__repr__(command)} summary=<redacted> "
+          f"tracker_executable={tracker_executable} copy_prompt=<redacted> "
+          f"pre_launch_runtime_session_id={pre_launch_runtime_session_id} log_fn={log_fn} root={root}",
+          file=sys.stderr)
     _log = log_fn or (lambda _message: None)
     if not shutil.which("tmux"):
         _log("sessions enabled but tmux missing; falling back to direct exec")
@@ -5253,10 +5265,7 @@ def wrap_launch_in_tmux(
         pre_launch_runtime_session_id=pre_launch_runtime_session_id,
         root=root,
     )
-    _log(
-        f"tmux new-session -d -s {tmux_name} -c {project_path} "
-        f"bash -lc {shlex.quote(build_persistent_shell_command(inner))}"
-    )
+    _log(f"tmux new-session -d -s {tmux_name} -c {project_path} kind={kind}")
     rc = create_tmux_agent_session(tmux_name, project_path, inner)
     if rc == 0 and not runtime_session_id and kind != "antigravity":
         spawn_detached_runtime_session_id_capture(
