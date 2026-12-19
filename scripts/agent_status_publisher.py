@@ -76,7 +76,7 @@ from agent_phase_resolve import (
     require_task_start,
     strip_live_text_box_draft,
 )
-from opencode_status import native_turn
+from opencode_status import active_goal, native_turn
 from agent_run_start import (
     resolve_display_run_started_at, resolve_paused_run_clock, resolve_run_started_at,
     run_phase_is_active,
@@ -1694,6 +1694,9 @@ def build_agent_status_entries(
                 goal_active=(
                     pane_has_active_goal(pane_text)
                     or native_goal_active
+                    or (kind == "opencode" and active_goal(
+                        reg, pane_text, active_turn or run_phase_is_active(decision.phase),
+                    ))
                     or vibe_goal_active
                 ),
                 queued_reset_at=reset_at,
