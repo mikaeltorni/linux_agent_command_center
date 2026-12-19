@@ -1,6 +1,6 @@
 """Contracts for OpenCode launchers in Agent Command Center."""
 
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from pathlib import Path
 import importlib.util
 
@@ -77,6 +77,19 @@ def test_build_opencode_config_content_encodes_model_and_variant() -> None:
     print(None)
 
 
+def isolate_plain_launch(module, monkeypatch, tmp_path):
+    """Use a plain prompt without updating live Notes or native model state.
+
+    Parameters: module - dispatcher; monkeypatch - test overrides; tmp_path - isolated state root.
+    Returns: None.
+    """
+    print(f"module={module} monkeypatch={monkeypatch} tmp_path={tmp_path}")
+    monkeypatch.setattr(module, "goal_default_enabled", lambda: False)
+    monkeypatch.setattr(module, "attach_phrase_automation_linkage", lambda *args, **kwargs: None)
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
+    print(None)
+
+
 def test_opencode_variant_flags_d_l_h_m_and_default_high(monkeypatch, tmp_path) -> None:
     """Map -d=default, -l=low, -h=high (and default), -m=max into OPENCODE_CONFIG_CONTENT.
 
@@ -88,7 +101,7 @@ def test_opencode_variant_flags_d_l_h_m_and_default_high(monkeypatch, tmp_path) 
     module = load_tracker()
     monkeypatch.setattr(module, "resolve_project_root", lambda cwd=None: str(tmp_path))
     monkeypatch.setattr(module, "verify_public_repository", lambda _path: (True, "acme/repo"))
-    monkeypatch.setattr(module, "should_prefix_goal", lambda _args: False)
+    isolate_plain_launch(module, monkeypatch, tmp_path)
     monkeypatch.setattr(module, "summarized_prompt_title", lambda *_args, **_kwargs: "title")
     monkeypatch.setattr(module, "set_terminal_prompt_title", lambda *_args, **_kwargs: None)
     monkeypatch.setattr(module, "launch_feature_key", lambda: "feature")
@@ -133,23 +146,25 @@ def test_opencode_variant_flags_d_l_h_m_and_default_high(monkeypatch, tmp_path) 
     print(None)
 
 
-def test_cmd_launch_opencode_wraps_through_exec_agent_command(monkeypatch) -> None:
+def test_cmd_launch_opencode_wraps_through_exec_agent_command(monkeypatch, tmp_path) -> None:
+    """Verify that OpenCode launch reaches the shared execution path.
+
+    Parameters: monkeypatch - test overrides; tmp_path - isolated native state root.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch} tmp_path={tmp_path}")
     module = load_tracker()
     wrapped: dict[str, object] = {}
 
     monkeypatch.setattr(module, "resolve_project_root", lambda cwd=None: "/repo")
     monkeypatch.setattr(module, "verify_public_repository", lambda _path: (True, "acme/repo"))
     monkeypatch.setattr(module, "prompt_from_args_or_stdin", lambda _prompt, allow_empty=False: "hi")
-    monkeypatch.setattr(module, "should_prefix_goal", lambda _args: False)
+    isolate_plain_launch(module, monkeypatch, tmp_path)
     monkeypatch.setattr(module, "inject_programming_instructions", lambda prompt, _path, **kwargs: prompt)
     monkeypatch.setattr(module, "summarized_prompt_title", lambda *_args, **_kwargs: "title")
     monkeypatch.setattr(module, "set_terminal_prompt_title", lambda *_args, **_kwargs: None)
     monkeypatch.setattr(module, "launch_feature_key", lambda: "feature")
-    @contextmanager
-    def fake_locked_state():
-        yield {}
-
-    monkeypatch.setattr(module, "locked_state", fake_locked_state)
+    monkeypatch.setattr(module, "locked_state", lambda: nullcontext({}))
     monkeypatch.setattr(module, "active_project_instance_number", lambda *_args, **_kwargs: 1)
     monkeypatch.setattr(
         module,
@@ -165,6 +180,7 @@ def test_cmd_launch_opencode_wraps_through_exec_agent_command(monkeypatch) -> No
     assert wrapped["kind"] == "opencode"
     assert wrapped["project_path"] == "/repo"
     assert "--prompt" in wrapped["command"]
+    print(None)
 
 
 def test_cmd_launch_opencode_preserves_prompt_with_selected_skill(monkeypatch, tmp_path) -> None:
@@ -191,16 +207,12 @@ def test_cmd_launch_opencode_preserves_prompt_with_selected_skill(monkeypatch, t
     monkeypatch.setattr(module, "resolve_project_root", lambda cwd=None: "/repo")
     monkeypatch.setattr(module, "verify_public_repository", lambda _path: (True, "acme/repo"))
     monkeypatch.setattr(module, "prompt_from_args_or_stdin", lambda _prompt, allow_empty=False: "fix it")
-    monkeypatch.setattr(module, "should_prefix_goal", lambda _args: False)
+    isolate_plain_launch(module, monkeypatch, tmp_path)
     monkeypatch.setattr(module, "summarized_prompt_title", lambda *_args, **_kwargs: "title")
     monkeypatch.setattr(module, "set_terminal_prompt_title", lambda *_args, **_kwargs: None)
     monkeypatch.setattr(module, "launch_feature_key", lambda: "feature")
 
-    @contextmanager
-    def fake_locked_state():
-        yield {}
-
-    monkeypatch.setattr(module, "locked_state", fake_locked_state)
+    monkeypatch.setattr(module, "locked_state", lambda: nullcontext({}))
     monkeypatch.setattr(module, "active_project_instance_number", lambda *_args, **_kwargs: 1)
     monkeypatch.setattr(
         module,
@@ -271,7 +283,7 @@ def test_deepseek_flash_allows_verified_public_github_repo(monkeypatch, tmp_path
 
     monkeypatch.setattr(module.subprocess, "run", fake_run)
     monkeypatch.setattr(module, "resolve_project_root", lambda cwd=None: str(tmp_path))
-    monkeypatch.setattr(module, "should_prefix_goal", lambda _args: False)
+    isolate_plain_launch(module, monkeypatch, tmp_path)
     monkeypatch.setattr(module, "summarized_prompt_title", lambda *_args, **_kwargs: "title")
     monkeypatch.setattr(module, "set_terminal_prompt_title", lambda *_args, **_kwargs: None)
     monkeypatch.setattr(module, "launch_feature_key", lambda: "feature")
@@ -495,12 +507,11 @@ def test_opencode_launch_syncs_state_model_json_variant(monkeypatch, tmp_path) -
         json.dumps({"recent": [{"providerID": "opencode-go", "modelID": "glm-5.2"}], "variant": {"opencode/deepseek-v4.1-flash-free": "high"}}),
         encoding="utf-8",
     )
-    monkeypatch.setenv("XDG_STATE_HOME", str(state_home))
     monkeypatch.delenv("OPENCODE_MODEL", raising=False)
     monkeypatch.delenv("OPENCODE_VARIANT", raising=False)
     monkeypatch.setattr(module, "resolve_project_root", lambda cwd=None: str(tmp_path))
     monkeypatch.setattr(module, "verify_public_repository", lambda _path: (True, "acme/repo"))
-    monkeypatch.setattr(module, "should_prefix_goal", lambda _args: False)
+    isolate_plain_launch(module, monkeypatch, state_home)
     monkeypatch.setattr(module, "summarized_prompt_title", lambda *_args, **_kwargs: "title")
     monkeypatch.setattr(module, "set_terminal_prompt_title", lambda *_args, **_kwargs: None)
     monkeypatch.setattr(module, "launch_feature_key", lambda: "feature")
