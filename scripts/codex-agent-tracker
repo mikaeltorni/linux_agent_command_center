@@ -62,6 +62,12 @@ from agent_model_catalog import (
     pronounce_decimal_points,
     supported_efforts,
 )
+from agent_parameter_catalog import (
+    NIGHT_MODE_PROMPT_SUFFIX,
+    TRAILING_TITLE_COMMANDS,
+    apply_night_mode_prompt,
+    register_parameter,
+)
 from tracker_project_context import (
     completion_message_for_project,
     default_project_root,
@@ -11490,32 +11496,32 @@ def apply_image_inputs(
 
 
 def _add_image_flags(parser) -> None:
-    """Register local-file and clipboard image options on a launcher parser."""
-    parser.add_argument(
+    """Register local-file and clipboard image options on a launcher parser.
+
+    Parameters: parser - launcher subparser receiving image options.
+    Returns: None.
+    """
+    print(f"parser={parser}", file=sys.stderr)
+    register_parameter(
+        parser,
         "--image",
-        dest="images",
         action="append",
         type=existing_image_path,
         default=[],
-        metavar="FILE",
-        help="attach a local image (repeatable)",
     )
-    parser.add_argument(
-        "-i",
-        "--image-clipboard",
-        action="store_true",
-        help="attach a PNG or JPEG image from the desktop clipboard",
-    )
+    register_parameter(parser, "-i", action="store_true")
+    print(None, file=sys.stderr)
 
 
 def _add_no_skills_flag(parser) -> None:
-    """Register the per-launch switch for bypassing ACC skill injection."""
-    parser.add_argument(
-        "-ns",
-        dest="no_skills",
-        action="store_true",
-        help="skip ACC-selected skill instructions for this run",
-    )
+    """Register the per-launch switch for bypassing ACC skill injection.
+
+    Parameters: parser - launcher subparser receiving the -ns flag.
+    Returns: None.
+    """
+    print(f"parser={parser}", file=sys.stderr)
+    register_parameter(parser, "-ns", action="store_true")
+    print(None, file=sys.stderr)
 
 
 def _add_goal_flags(
@@ -11523,28 +11529,19 @@ def _add_goal_flags(
 ) -> None:
     """Register the mutually exclusive ``-g``/``-ng`` goal toggle on a parser.
 
-    Auto-``/goal`` is on by default (see :func:`goal_default_enabled`); ``-g``
-    forces it on for one run and ``-ng`` forces it off. The two cannot be
-    combined. The shared helper also registers ``-ns`` unless disabled for a
-    non-launch surface such as ``cap``.
-
-    Args:
-        parser: Launcher parser receiving the goal and optional skill flags.
-        commit: Whether the help text should mention commit mode.
-        include_no_skills: Whether to register the ``-ns`` option.
+    Parameters: parser - launcher parser receiving goal and optional skill flags;
+        commit - whether the help text should mention commit mode;
+        include_no_skills - whether to register the -ns option.
+    Returns: None.
     """
+    print(f"parser={parser} commit={commit} include_no_skills={include_no_skills}", file=sys.stderr)
     suffix = " before applying the commit skill" if commit else ""
     group = parser.add_mutually_exclusive_group()
-    group.add_argument(
-        "-g", "--goal", dest="goal", action="store_true",
-        help=f"prefix the prompt with /goal{suffix}",
-    )
-    group.add_argument(
-        "-ng", "--no-goal", dest="no_goal", action="store_true",
-        help="do not prefix the prompt with /goal for this run",
-    )
+    register_parameter(group, "-g", action="store_true", help=f"prefix the prompt with /goal{suffix}")
+    register_parameter(group, "-ng", action="store_true")
     if include_no_skills:
         _add_no_skills_flag(parser)
+    print(None, file=sys.stderr)
 
 
 def _add_reasoning_effort_flags(
@@ -11575,13 +11572,7 @@ def _add_reasoning_effort_flags(
             help=f"use {effort.name} reasoning effort",
         )
     if include_persistent:
-        group.add_argument(
-            "-pers",
-            dest="reasoning_effort",
-            action="store_const",
-            const=PERSISTENT_EFFORT,
-            help="use Persistent mode with GPT-6.3 Astra",
-        )
+        register_parameter(group, "-pers", action="store_const", const=PERSISTENT_EFFORT)
     parser.set_defaults(reasoning_effort=default)
     print(None, file=sys.stderr)
 
@@ -11661,35 +11652,10 @@ def _complete_harness_selector_parsers(subparsers) -> None:
         if command in subparsers.choices:
             _add_night_mode_flag(subparsers.choices[command])
             _add_supergoal_flag(subparsers.choices[command])
-    for command in ("ca", "cx", "aa", "ag", "va", "vx", "cca", "cla", "ga", "oa", "na", "qa", "oca", "ocr"):
+    for command in TRAILING_TITLE_COMMANDS:
         if command in subparsers.choices:
             subparsers.choices[command].acc_trailing_title = True
     print(None, file=sys.stderr)
-
-
-NIGHT_MODE_PROMPT_SUFFIX = (
-    "\n\n"
-    "DO NOT ASK ANY QUESTIONS. We are running this overnight and it should be done by the morning."
-)
-
-
-def apply_night_mode_prompt(prompt: str, enabled: bool) -> str:
-    """Append the overnight no-questions instruction once at the end of a prompt.
-
-    Parameters: prompt - prepared task prompt; enabled - whether night mode is active.
-    Returns: prompt ending with NIGHT_MODE_PROMPT_SUFFIX when enabled and nonempty.
-    """
-    print(f"prompt_len={len(prompt or '')} enabled={enabled}", file=sys.stderr)
-    if not enabled or not prompt or not prompt.strip():
-        print(f"result_len={len(prompt or '')}", file=sys.stderr)
-        return prompt
-    marker = NIGHT_MODE_PROMPT_SUFFIX.strip()
-    if prompt.rstrip().endswith(marker):
-        print(f"result_len={len(prompt)}", file=sys.stderr)
-        return prompt
-    result = prompt + NIGHT_MODE_PROMPT_SUFFIX
-    print(f"result_len={len(result)}", file=sys.stderr)
-    return result
 
 
 def _add_supergoal_flag(parser) -> None:
@@ -11700,7 +11666,7 @@ def _add_supergoal_flag(parser) -> None:
     """
     print(f"parser={parser}", file=sys.stderr)
     if "-sg" not in parser._option_string_actions:
-        parser.add_argument("-sg", "--supergoal", dest="supergoal_repo", default="")
+        register_parameter(parser, "-sg", default="")
     print(None, file=sys.stderr)
 
 
@@ -11712,32 +11678,18 @@ def _add_night_mode_flag(parser) -> None:
     """
     print(f"parser={parser}", file=sys.stderr)
     if "-nm" not in parser._option_string_actions:
-        parser.add_argument(
-            "-nm",
-            "--night-mode",
-            dest="night_mode",
-            action="store_true",
-            help="append the overnight no-questions instruction to the end of the prompt",
-        )
+        register_parameter(parser, "-nm", action="store_true")
     print(None, file=sys.stderr)
 
 
 def _add_note_flags(parser) -> None:
     """Register the shared ``-nn`` Phrase Automation opt-out.
 
-    Terminal launches normally register the raw prompt as a Phrase Automation
-    in-progress note (see :func:`attach_phrase_automation_linkage`). Passing
-    ``-nn`` suppresses that registration for a single command-line run, so the
-    agent starts without ever appearing in the notes system.
-
     Parameters: parser - launcher subparser receiving the flag.
     Returns: None.
     """
     print(f"parser={parser}", file=sys.stderr)
-    parser.add_argument(
-        "-nn", dest="no_note", action="store_true",
-        help="do not add this run to the phrase automation notes system",
-    )
+    register_parameter(parser, "-nn", action="store_true")
     print(None, file=sys.stderr)
 
 

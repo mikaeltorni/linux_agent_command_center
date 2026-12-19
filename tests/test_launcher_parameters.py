@@ -263,3 +263,46 @@ def test_antigravity_kitty_guide_omits_bogus_effort_none(capsys, command: str) -
     assert "-effort None" not in guide
     assert "-l low" in guide and "-xh xhigh" in guide
     print(None)
+
+
+def test_parameter_spec_catalog_owns_descriptions_and_feeds_tooltips_automatically(monkeypatch, capsys) -> None:
+    """Verify ParameterSpec catalog entries automatically drive RCTRL kitty-guide tooltips.
+
+    Parameters: monkeypatch - pytest monkeypatch fixture; capsys - pytest capture fixture.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch} capsys={capsys}")
+    import agent_parameter_catalog
+
+    specs = agent_parameter_catalog.parameter_specs()
+    assert specs
+    assert all(isinstance(spec, agent_parameter_catalog.ParameterSpec) for spec in specs)
+    assert all(spec.flags and spec.description for spec in specs)
+    nm_spec = agent_parameter_catalog.parameter_spec_for_flag("-nm")
+    assert nm_spec is not None and "--night-mode" in nm_spec.flags
+
+    # Updating or adding a ParameterSpec in the catalog automatically updates tooltips.
+    custom_nm = agent_parameter_catalog.ParameterSpec(
+        flags=("-nm", "--night-mode"),
+        dest="night_mode",
+        description="dynamic catalog night-mode description",
+    )
+    custom_trailing = agent_parameter_catalog.ParameterSpec(
+        flags=("-dz",),
+        dest="dynamic_extra",
+        metavar="TAG",
+        description="dynamic catalog trailing tag",
+        trailing=True,
+        commands=("ca",),
+    )
+    updated_specs = tuple(
+        custom_nm if spec.primary_flag == "-nm" else spec for spec in specs
+    ) + (custom_trailing,)
+    monkeypatch.setattr(agent_parameter_catalog, "PARAMETER_SPECS", updated_specs)
+    capsys.readouterr()
+    assert tracker.main(["kitty-guide", "--command", "ca"]) == 0
+    guide = capsys.readouterr().out
+    assert "dynamic catalog night-mode description" in guide
+    assert "-dz TAG" in guide
+    assert "dynamic catalog trailing tag" in guide
+    print(None)

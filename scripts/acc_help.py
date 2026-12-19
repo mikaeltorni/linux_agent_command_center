@@ -39,6 +39,7 @@ import sys
 from dataclasses import dataclass, field
 
 try:
+    import agent_parameter_catalog
     from active_harnesses import available_harnesses, read_current_harness_status
     from tracker_sessions import live_wrapped_sessions
     from rate_limit_timer import available_cli_instances
@@ -59,6 +60,7 @@ try:
         resolve_model_flag,
     )
 except ModuleNotFoundError:  # Imported as part of the ``scripts`` package.
+    from scripts import agent_parameter_catalog
     from scripts.active_harnesses import available_harnesses, read_current_harness_status
     from scripts.tracker_sessions import live_wrapped_sessions
     from scripts.rate_limit_timer import available_cli_instances
@@ -438,25 +440,8 @@ for _pp_harness in ("CA", "CCA", "CLA", "QA", "OA", "NA", "OCA", "GA"):
     )
 
 
-# Human descriptions for the shared front-end flags. Keyed by the primary option
-# string as registered on the dispatcher subparsers.
-FLAG_DOCS: dict[str, str] = {
-    "--image": "attach an image file to the prompt (repeatable)",
-    "-i": "attach a clipboard PNG or JPEG image to the launch; Codex runtimes show it after prompt text on the same line",
-    "-g": "force the default /goal prefix on",
-    "-ng": "force the default /goal prefix off",
-    "-ns": "skip ACC-selected skill instructions for this run",
-    "-nn": "do not create a Phrase Automation note for this launch",
-    "-nm": "night mode: append DO NOT ASK ANY QUESTIONS overnight instruction to the end of the prompt",
-    "-sg": "run as a supergoal across repos; optional REPO argument",
-    "--model": "exact upstream model id passed to the runtime",
-    "--effort": "explicit reasoning effort tier",
-    "-t": "override the AI-generated window title (trailing after PROMPT)",
-    "-pers": "enable Codex Persistent mode with GPT-6.3 Astra instead of a fixed reasoning tier",
-    "-r": "recurse into sibling repositories",
-    "--session-id": "resume one specific runtime session id",
-    "--id": "registry id of the session to act on",
-}
+# Derived from agent_parameter_catalog.PARAMETER_SPECS for callers importing FLAG_DOCS directly.
+FLAG_DOCS: dict[str, str] = agent_parameter_catalog.flag_docs_map()
 
 _EFFORT_DESTS = frozenset({"reasoning_effort", "opencode_variant"})
 
@@ -586,37 +571,47 @@ def _render_rows(
 
 def _flag_rows(
     subparser: argparse.ArgumentParser,
+    command_name: str = "",
 ) -> tuple[list[tuple[str, str]], list[tuple[str, str]]]:
     """Split one command's options into ordinary flags and effort selectors.
 
-    Parameters: subparser - harness argument parser.
-    Returns: option and effort reference rows.
+    Parameters: subparser - harness argument parser; command_name - optional base launcher command.
+    Returns: option and effort reference rows derived from live ParameterSpec entries.
     """
-    print(f"subparser={subparser}", file=sys.stderr)
+    print(f"subparser={subparser} command_name={command_name}", file=sys.stderr)
     options: list[tuple[str, str]] = []
     efforts: list[tuple[str, str]] = []
+    seen_labels: set[str] = set()
     for action in subparser._actions:
         if not action.option_strings or _is_help_action(action):
             continue
         if action.dest == "model" and isinstance(action, argparse._StoreConstAction):
             continue
-        joined = "/".join(action.option_strings)
+        spec = agent_parameter_catalog.parameter_spec_for_flag(action.option_strings[0])
         if (
             action.dest in _EFFORT_DESTS
             and isinstance(action, argparse._StoreConstAction)
-            and action.option_strings[0] not in FLAG_DOCS
+            and spec is None
         ):
             default = subparser.get_default(action.dest)
             const = getattr(action, "const", None)
             marker = " (default)" if const is not None and const == default else ""
-            note = next((spec.description for spec in effort_specs() if spec.name == str(const)), "")
+            note = next((item.description for item in effort_specs() if item.name == str(const)), "")
             description = f"{const}{marker}" + (f" — {note}" if note else "")
             efforts.extend((option, description) for option in action.option_strings)
             continue
-        doc = FLAG_DOCS.get(action.option_strings[0], "") or (action.help or "")
-        options.append((_option_label(action), doc))
-    if getattr(subparser, "acc_trailing_title", False):
-        options.append(("-t TITLE", FLAG_DOCS["-t"]))
+        label = spec.label if spec is not None else _option_label(action)
+        doc = spec.description if spec is not None else (action.help or "")
+        options.append((label, doc))
+        seen_labels.add(label)
+    trailing_specs = agent_parameter_catalog.trailing_parameter_specs_for_command(
+        command_name,
+        allow_trailing_title=bool(getattr(subparser, "acc_trailing_title", False)),
+    )
+    for spec in trailing_specs:
+        if spec.label not in seen_labels:
+            options.append((spec.label, spec.description))
+            seen_labels.add(spec.label)
     _reference_result = options, efforts
     print(_reference_result, file=sys.stderr)
     return _reference_result
@@ -642,7 +637,7 @@ def _render_command(name: str, role: str, subparser: argparse.ArgumentParser) ->
         )
         lines.extend(_wrap("prompt:", [f"PROMPT... (multi-word; {note})"]))
 
-    options, efforts = _flag_rows(subparser)
+    options, efforts = _flag_rows(subparser, command_name=name)
     lines.extend(_render_rows("options:", options))
     lines.extend(_render_rows("effort:", efforts))
 
@@ -879,7 +874,7 @@ def _render_common_flags(subparsers: dict[str, argparse.ArgumentParser]) -> list
     total = len(commands)
     seen: dict[str, tuple[str, int]] = {}
     for name in commands:
-        options, _ = _flag_rows(subparsers[name])
+        options, _ = _flag_rows(subparsers[name], command_name=name)
         for label, doc in options:
             previous = seen.get(label)
             seen[label] = (doc or (previous[0] if previous else ""), (previous[1] if previous else 0) + 1)
@@ -1331,7 +1326,7 @@ def render_kitty_command_guide(
             )
             lines.append(f"  Shorthand: -<model><effort> (e.g. -{example_alias}{example_suffix})")
 
-    options, efforts = _flag_rows(subparser)
+    options, efforts = _flag_rows(subparser, command_name=base_command)
     if efforts:
         seen_tiers: list[str] = []
         effort_parts: list[str] = []
