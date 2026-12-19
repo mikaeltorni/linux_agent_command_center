@@ -8761,6 +8761,7 @@ def prepare_codex_prompt(args, *, allow_empty: bool = False) -> tuple[str, str, 
     if research:
         search_target = supergoal_repo or "the default repository"
         prompt = f"{prompt}\n\nSearch results for `{search_target}`:\n{research}\n"
+    prompt = apply_night_mode_prompt(prompt, getattr(args, "night_mode", False))
     return raw_prompt, prompt, False
 
 
@@ -8834,6 +8835,7 @@ def cmd_launch_antigravity(args) -> int:
     print(f"args={args}", file=sys.stderr)
     raw_prompt = " ".join(args.prompt).strip()
     prompt = prefix_goal(raw_prompt) if raw_prompt and should_prefix_goal(args) else raw_prompt
+    prompt = apply_night_mode_prompt(prompt, getattr(args, "night_mode", False))
     try:
         model, effort = antigravity_selection(args.model, args.reasoning_effort)
     except ValueError as error:
@@ -9010,6 +9012,7 @@ def cmd_launch_claude(args) -> int:
     if research:
         target = supergoal_repo or "the default repository"
         prompt = f"{prompt}\n\nSearch results for `{target}`:\n{research}\n"
+    prompt = apply_night_mode_prompt(prompt, getattr(args, "night_mode", False))
     if commit_mode:
         # Commit flows speak an explicit "commit complete" message, so keep the
         # raw prompt as the title rather than spending an OpenRouter call.
@@ -9057,6 +9060,7 @@ def cmd_launch_cline(args) -> int:
     else:
         set_launch_prompt_title("cline", raw_prompt, project_path)
         prompt = raw_prompt
+    prompt = apply_night_mode_prompt(prompt, getattr(args, "night_mode", False))
     kwargs = {}
     if commit_mode:
         kwargs["completion_message"] = completion_message_for_project(
@@ -9433,6 +9437,7 @@ def _launch_opencode_from_args(args, *, resume: bool = False) -> int:
         prompt = apply_commit_skill(prompt)
     elif raw_prompt:
         set_launch_prompt_title("opencode", raw_prompt, project_path)
+    prompt = apply_night_mode_prompt(prompt, getattr(args, "night_mode", False))
     project_name = human_project_name(project_path)
     with locked_state() as state:
         instance = active_project_instance_number(state, project_path, "opencode")
@@ -9530,6 +9535,7 @@ def cmd_launch_grok(args) -> int:
         prompt = apply_claude_commit_skill(prompt)
     else:
         set_launch_prompt_title("grok", raw_prompt, project_path)
+    prompt = apply_night_mode_prompt(prompt, getattr(args, "night_mode", False))
     kwargs = {}
     if commit_mode:
         kwargs["completion_message"] = completion_message_for_project(human_project_name(project_path))
@@ -9586,6 +9592,7 @@ def cmd_resume_grok(args) -> int:
     if prompt:
         if should_prefix_goal(args):
             prompt = prefix_goal(prompt)
+        prompt = apply_night_mode_prompt(prompt, getattr(args, "night_mode", False))
     model = args.model or default_model_for_kind("grok") or None
     if model and not args.model:
         append_log(f"grok model selected from GROK_CODEX_MODEL model={model}")
@@ -9754,6 +9761,7 @@ def cmd_resume_cline(args) -> int:
     if not session_id:
         print("clr found no Cline session for this repo; pass --id <session-id>.", file=sys.stderr)
         return 2
+    prompt = apply_night_mode_prompt(prompt, getattr(args, "night_mode", False))
     return launch_agent(
         "cline",
         prompt,
@@ -9847,6 +9855,7 @@ def cmd_resume_codex(args) -> int:
     if research:
         search_target = supergoal_repo or "the default repository"
         prompt = f"{prompt}\n\nSearch results for `{search_target}`:\n{research}\n"
+    prompt = apply_night_mode_prompt(prompt, getattr(args, "night_mode", False))
 
     _selector_result = launch_agent(
         kind,
@@ -9895,6 +9904,7 @@ def cmd_resume_claude(args) -> int:
     if research:
         target = supergoal_repo or "the default repository"
         prompt = f"{prompt}\n\nSearch results for `{target}`:\n{research}\n"
+    prompt = apply_night_mode_prompt(prompt, getattr(args, "night_mode", False))
     _selector_result = launch_agent(
         "claude",
         prompt,
@@ -10148,6 +10158,7 @@ def cmd_queue_qwen(args) -> int:
         set_launch_prompt_title("qwen", raw_prompt, project_path)
     if commit_mode:
         prompt = apply_commit_skill(prompt)
+    prompt = apply_night_mode_prompt(prompt, getattr(args, "night_mode", False))
     kwargs = {}
     if commit_mode:
         kwargs["completion_message"] = completion_message_for_project(project_name)
@@ -10211,6 +10222,7 @@ def cmd_resume_qwen(args) -> int:
     if research:
         search_target = supergoal_repo or "the default repository"
         prompt = f"{prompt}\n\nSearch results for `{search_target}`:\n{research}\n"
+    prompt = apply_night_mode_prompt(prompt, getattr(args, "night_mode", False))
     # Try direct launch first (like cr does for codex); fall back to queue if no slot.
     with locked_state() as state:
         clean_stale_agents(state)
@@ -11539,6 +11551,8 @@ def _complete_harness_selector_parsers(subparsers) -> None:
             parser.set_defaults(model_catalog=profile.catalog)
             if "--model" not in parser._option_string_actions:
                 parser.add_argument("--model", default="")
+            if command not in {"ccra", "clra"}:
+                _add_night_mode_flag(parser)
             destination = profile.effort_destination
             if not any(action.dest == destination for action in parser._actions):
                 if destination == "opencode_variant":
@@ -11547,6 +11561,52 @@ def _complete_harness_selector_parsers(subparsers) -> None:
                     _add_reasoning_effort_flags(parser, default=parser.get_default(destination))
             if destination not in parser._defaults:
                 parser.set_defaults(**{destination: None})
+    for command in ("va", "cap"):
+        if command in subparsers.choices:
+            _add_night_mode_flag(subparsers.choices[command])
+    print(None, file=sys.stderr)
+
+
+NIGHT_MODE_PROMPT_SUFFIX = (
+    "\n\n"
+    "DO NOT ASK ANY QUESTIONS. We are running this overnight and it should be done by the morning."
+)
+
+
+def apply_night_mode_prompt(prompt: str, enabled: bool) -> str:
+    """Append the overnight no-questions instruction once at the end of a prompt.
+
+    Parameters: prompt - prepared task prompt; enabled - whether night mode is active.
+    Returns: prompt ending with NIGHT_MODE_PROMPT_SUFFIX when enabled and nonempty.
+    """
+    print(f"prompt_len={len(prompt or '')} enabled={enabled}", file=sys.stderr)
+    if not enabled or not prompt or not prompt.strip():
+        print(f"result_len={len(prompt or '')}", file=sys.stderr)
+        return prompt
+    marker = NIGHT_MODE_PROMPT_SUFFIX.strip()
+    if prompt.rstrip().endswith(marker):
+        print(f"result_len={len(prompt)}", file=sys.stderr)
+        return prompt
+    result = prompt + NIGHT_MODE_PROMPT_SUFFIX
+    print(f"result_len={len(result)}", file=sys.stderr)
+    return result
+
+
+def _add_night_mode_flag(parser) -> None:
+    """Register the shared -nm/--night-mode switch on a prompt-capable parser.
+
+    Parameters: parser - launcher subparser receiving the night-mode flag.
+    Returns: None.
+    """
+    print(f"parser={parser}", file=sys.stderr)
+    if "-nm" not in parser._option_string_actions:
+        parser.add_argument(
+            "-nm",
+            "--night-mode",
+            dest="night_mode",
+            action="store_true",
+            help="append the overnight no-questions instruction to the end of the prompt",
+        )
     print(None, file=sys.stderr)
 
 

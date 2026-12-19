@@ -447,6 +447,7 @@ FLAG_DOCS: dict[str, str] = {
     "-ng": "force the default /goal prefix off",
     "-ns": "skip ACC-selected skill instructions for this run",
     "-nn": "do not create a Phrase Automation note for this launch",
+    "-nm": "night mode: append DO NOT ASK ANY QUESTIONS overnight instruction to the end of the prompt",
     "-sg": "run as a supergoal across repos; optional REPO argument",
     "--model": "exact upstream model id passed to the runtime",
     "-pers": "enable Codex Persistent mode with GPT-6.3 Astra instead of a fixed reasoning tier",
