@@ -3784,7 +3784,7 @@ ACC also provides a dashboard with published agent statuses as color-coded cards
 Antigravity sessions appear in the working agents view while the native CLI
 reports an active turn. A pending Antigravity tool approval appears in
 **Awaiting answers**.
-Each card shows its task category in its top-right corner, such as `bugfix`,
+Each card shows its task category in ALL CAPS in its top-right corner, such as `BUGFIX`,
 colored with the same category palette that tints the bottom taskbar logo
 (green `feature`, red `bugfix`, blue `docs`, and so on). Uncategorized
 sessions show no badge.
