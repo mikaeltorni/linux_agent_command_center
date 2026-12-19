@@ -180,6 +180,42 @@ def stale_pane_message(pane_text: str) -> str | None:
     return _first_matching_line(pane_text, _STOPPED_PANE_PATTERNS)
 
 
+_RESUME_COUNTDOWN = re.compile(
+    r"(?P<spinner>[◦•]\s+)?Resuming in\s+(?P<duration>(?:\d+\s*[dhms]\s*)+)"
+    r"(?P<hint>[•·]\s*esc to interrupt)?"
+)
+
+
+def codex_resume_seconds(pane_text: str) -> int | None:
+    """Parse the current Codex retry footer, including older banner-backed waits.
+
+    Parameters: pane_text - terminal capture including the composer and status lines.
+    Returns: remaining seconds, or None without a confirmed live countdown.
+    """
+    print("pane_text=<redacted>")
+    if "Resuming in" not in (pane_text or ""):
+        print(None)
+        return None
+    tail = pane_text.rstrip().splitlines()[-32:]
+    # Codex can replace the quota banner with a tip below the live spinner.
+    body = "\n".join(line for line in tail if not line.lstrip().startswith("└ Tip:"))
+    candidate = _last_line_before_text_box(body) or ""
+    match = _RESUME_COUNTDOWN.fullmatch(candidate)
+    if not match or not (
+        (match["spinner"] and match["hint"]) or "Auto-continue is enabled" in body
+    ):
+        print(None)
+        return None
+    units = {"d": 86400, "h": 3600, "m": 60, "s": 1}
+    parts = re.findall(r"(\d+)\s*([dhms])", match["duration"])
+    try:
+        result = sum(int(value) * units[unit] for value, unit in parts)
+    except ValueError:
+        result = None
+    print(result)
+    return result
+
+
 def pane_model_at_capacity(pane_text: str) -> bool:
     """Recognize the current model capacity banner above the composer.
 
