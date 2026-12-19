@@ -179,3 +179,77 @@ def test_rate_outline_color():
     for limited in (False, True):
         assert resolve_outline_color(None, "RATE", rate_limited=limited).rgb == expected
     print(None)
+
+
+def test_live_resume_footer_pauses_and_releases_native_turn():
+    """Track a bannerless goal retry across displays, redraws and resumed work.
+
+    Parameters: none.
+    Returns: None.
+    """
+    print("parameters=none")
+    from acc_afk_indicator import dashboard_entries
+    from acc_model_status_bar import build_model_status_payload, format_agent_phase_label
+    from agent_activity_age import activity_ages_for_entries
+
+    start = datetime.now(timezone.utc).replace(microsecond=0)
+    name = "acc-codex-retry"
+    agent = {"token": name, "kind": "codex", "feature_key": name, "active_turn": True,
+             "active_turn_id": "turn", "active_started_at": start.isoformat()}
+    registry = [{"id": name, "kind": "codex", "tmux_name": name,
+                 "launch_env": {"CODEX_AGENT_FEATURE_KEY": name}}]
+    activity = {}
+    work = "• Working (2m • esc to interrupt)"
+    wait = "◦ Resuming in 21m 38s • esc to interrupt"
+    chrome = ("\n  └ Tip: Use /status to see the current model, approvals, token usage, and more."
+              "\n\n› Ask Codex to do anything\n\n  GPT-6.3-Astra medium · Context 77% left"
+              "\n  ← for agents · ? for shortcuts     Pursuing goal (10m) · ⚠ 5 warnings · f2 to view")
+    for seconds, pane, remaining, label in [
+        (110, work, None, "1:50"),
+        (120, wait + chrome, 1298, "-21:38"),
+        (121, "• Resuming in 21m 37s • esc to interrupt" + chrome + "\n" * 40, 1297, "-21:37"),
+        (122, None, 1296, "-21:36"),
+        (150, "Auto-continue is enabled\n" + wait + "\n" + work, None, "2:00"),
+        (160, work, None, "2:10"),
+    ]:
+        now = start + timedelta(seconds=seconds)
+        entry = build_agent_status_entries(
+            {"agents": {name: agent}}, registry, now=now, capture_pane=lambda _: pane,
+            tmux_has_session=lambda _: True, tmux_session_starts=lambda: {},
+            rate_limit_status={}, activity_state=activity,
+        )[0]
+        row = entry.as_dict(now=now)
+        assert entry.phase == ("RUNNING" if remaining is None else "RATE"), seconds
+        assert row["run_active"] is (remaining is None)
+        assert dashboard_entries({"entries": [row]}, now) == [(row, remaining)]
+        assert activity_ages_for_entries([row])[name].text(now.timestamp()) == label
+        payload = build_model_status_payload([row], registry, now=now)
+        assert format_agent_phase_label(payload["providers"][0]["agents"][0], now=now) == label
+        if remaining is not None:
+            assert entry.phase_reason == "auto-continue-reset"
+            assert entry.run_started_at is None and row["paused_elapsed_seconds"] == 120
+        else:
+            assert entry.task_started_at == start and entry.queued_reset_at is None
+    print(None)
+
+
+@pytest.mark.parametrize("pane", [
+    "› ◦ Resuming in 20m • esc to interrupt",
+    "◦ Resuming in 20m • esc to interrupt\n• New output\n› ",
+    "◦ Resuming in 20m • esc to interrupt\n─ Worked for 1m ─\n› ",
+    "◦ Resuming in 20m broken • esc to interrupt",
+    "◦ Resuming in 9999999999d • esc to interrupt",
+    "◦ Resuming in 0s • esc to interrupt",
+    "Auto-continue is enabled\nResuming in 10s\n› earlier prompt\n› ",
+])
+def test_unconfirmed_resume_has_no_deadline(pane):
+    """Reject draft, stale and malformed countdowns during failover rechecks.
+
+    Parameters: pane - synthetic terminal capture.
+    Returns: None.
+    """
+    print("pane=<redacted>")
+    from agent_status_publisher import queued_reset_at
+
+    assert queued_reset_at(pane, now=datetime(2026, 12, 19, tzinfo=timezone.utc)) is None
+    print(None)

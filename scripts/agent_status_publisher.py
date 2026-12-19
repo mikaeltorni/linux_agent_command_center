@@ -106,6 +106,7 @@ from rate_limit_timer import (
 from stale_pane_monitor import (
     _agents_by_feature_key,
     capture_pane_tail,
+    codex_resume_seconds,
     list_acc_tmux_session_starts,
     list_live_acc_tmux_names,
     stale_pane_message,
@@ -186,8 +187,6 @@ def pane_awaits_answer(
 ATTENTION_PULSES_FILENAME = "attention_pulses.json"
 DEFAULT_ATTENTION_TTL_SECONDS = 120.0
 _RUNTIME_STARTED_AT = datetime.now(timezone.utc).isoformat()
-_AUTO_CONTINUE_RE = re.compile(r"Resuming in\s+((?:(?:\d+)\s*[dhms]\s*)+)")
-_DURATION_PART_RE = re.compile(r"(\d+)\s*([dhms])")
 
 
 def _parse_grok_goal_clock(goal_state: Any) -> tuple[bool, datetime | None]:
@@ -290,19 +289,18 @@ def queued_reset_at(pane_text: str, *, now: datetime) -> datetime | None:
 
     The pane itself owns this deadline. Its workspace limit can differ from the
     account-wide 5h window published by the rate-limit poller.
+
+    Parameters: pane_text - terminal capture; now - observation time.
+    Returns: the future resume time or None without a positive countdown.
     """
-    tail = "\n".join(pane_text.splitlines()[-32:])
-    if "Auto-continue is enabled" not in tail:
-        return None
-    matches = list(_AUTO_CONTINUE_RE.finditer(tail))
-    if not matches:
-        return None
-    parts = _DURATION_PART_RE.findall(matches[-1].group(1))
-    seconds = sum(
-        int(value) * {"d": 86400, "h": 3600, "m": 60, "s": 1}[unit]
-        for value, unit in parts
-    )
-    return now + timedelta(seconds=seconds) if seconds > 0 else None
+    print(f"pane_text=<redacted> now={now}")
+    seconds = codex_resume_seconds(pane_text)
+    try:
+        result = now + timedelta(seconds=seconds) if seconds else None
+    except OverflowError:
+        result = None
+    print(result)
+    return result
 
 
 
