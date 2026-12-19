@@ -1274,11 +1274,7 @@ def build_agent_status_entries(
         pane_sample = (capture_pane_tail(tmux_name, line_count=0)
                        if kind in {"vibe", "antigravity"} and capture_pane is None else capture(tmux_name))
         pane_text = pane_sample or ""
-        reset_at = (
-            queued_reset_at(pane_text, now=reference)
-            if str(reg.get("kind") or (agent or {}).get("kind") or "") == "codex"
-            else None
-        )
+        reset_at = queued_reset_at(pane_text, now=reference) if kind in CODEX_TRANSCRIPT_KINDS else None
         pane_store = _pane_activity if activity_state is None else activity_state
         previous_pane = pane_store.get(tmux_name) or {}
         previous_footer_elapsed = previous_pane.get("footer_elapsed_seconds")
