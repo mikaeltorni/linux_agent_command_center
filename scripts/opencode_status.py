@@ -4,6 +4,7 @@ from contextlib import closing
 from datetime import datetime, timezone
 import re
 import sqlite3
+import subprocess
 
 from acc_runtime_history import opencode_session_database
 
@@ -109,3 +110,105 @@ def active_goal(reg, pane, running):
                               or goal_objective(reg))
     print(result)
     return result
+
+
+def clock_format(entry):
+    """Build a tmux expression evaluated each second without spawning a shell.
+    Parameters: entry - published lifecycle entry with the pause-adjusted start.
+    Returns: clock prefix or empty text while idle.
+    """
+    print(f"entry={object.__repr__(entry)}")
+    result = ""
+    if entry.paused_elapsed_seconds is not None:
+        from agent_activity_age import format_run_timer
+        result = f"Paused {format_run_timer(entry.paused_elapsed_seconds)}  "
+    elif entry.run_started_at is not None and entry.phase == "RUNNING":
+        elapsed = "#{e|-:%s," + str(int(entry.run_started_at.timestamp())) + "}"
+        minutes = "#{e|/:" + elapsed + ",60}"
+        hours = "#{e|/:" + minutes + ",60}"
+        minute = "#{=-2:0#{e|m:" + minutes + ",60}}"
+        second = "#{=-2:0#{e|m:" + elapsed + ",60}}"
+        label = "Goal" if entry.goal_active else "Run"
+        result = f"{label} {hours}:{minute}:{second}  "
+    print(result)
+    return result
+
+
+_CLOCK_PREFIX = "#{T:@acc-clock}"
+
+
+def install_clock(name, clock):
+    """Set a session-local prefix, preserving original options across monitor restarts.
+    Parameters: name - exact registered tmux session; clock - trusted timer format or empty.
+    Returns: None.
+    """
+    print(f"name={name} clock={clock}")
+    tmux = lambda *args: subprocess.check_output(
+        ["tmux", *args], text=True, timeout=1, stderr=subprocess.DEVNULL,
+    ).removesuffix("\n")
+    identity = tmux("display", "-pt", name, "#{session_name} #{session_id}")
+    if not identity.startswith(name + " $"):
+        raise ValueError("tmux session no longer matches")
+    target = identity.split()[-1]
+    local = lambda key: tmux("show", "-vqt", target, key)
+    right = local("status-right")
+    if clock:
+        if not right.startswith(_CLOCK_PREFIX):
+            # A missing local option must return to inheritance on completion.
+            interval = local("status-interval")
+            length = local("status-right-length")
+            width = int(tmux("show", "-Avt", target, "status-right-length"))
+            custom = tmux("show", "-qt", target, "status-right")
+            tmux("set", "-t", target, "@acc-prior-interval", interval or "inherit",
+                 ";", "set", "-t", target, "@acc-prior-right", "local" if custom else "inherit",
+                 ";", "set", "-t", target, "@acc-prior-length", length or "inherit",
+                 ";", "set", "-t", target, "status-interval", "1",
+                 ";", "set", "-Ft", target, "status-right", "##{T:@acc-clock}#{status-right}")
+            if width < 56:
+                tmux("set", "-t", target, "status-right-length", "56")
+        tmux("set", "-t", target, "@acc-clock", clock)
+    elif local("@acc-prior-interval"):
+        if right.startswith(_CLOCK_PREFIX):
+            if local("@acc-prior-right") == "local":
+                tmux("set", "-t", target, "status-right", right.removeprefix(_CLOCK_PREFIX))
+            else:
+                tmux("set", "-ut", target, "status-right")
+        for option, saved, applied in (("status-interval", "@acc-prior-interval", "1"),
+                                       ("status-right-length", "@acc-prior-length", "56")):
+            prior = local(saved)
+            if local(option) == applied:
+                if prior == "inherit":
+                    tmux("set", "-ut", target, option)
+                elif prior:
+                    tmux("set", "-t", target, option, prior)
+            tmux("set", "-ut", target, saved)
+        for option in ("@acc-clock", "@acc-prior-right"):
+            tmux("set", "-ut", target, option)
+    print(None)
+
+
+_applied = {}
+
+
+def sync_terminal_clocks(entries):
+    """Apply changed OpenCode timers only to live ACC terminals.
+    Parameters: entries - current publisher entries.
+    Returns: None.
+    """
+    print(f"entries={object.__repr__(entries)}")
+    current = {}
+    for entry in entries:
+        name = entry.tmux_name
+        if entry.kind != "opencode" or not name.startswith("acc-opencode-"):
+            continue
+        clock = clock_format(entry)
+        key = (entry.session_started_at, clock)
+        if _applied.get(name) != key:
+            try:
+                install_clock(name, clock)
+            except (OSError, ValueError, subprocess.SubprocessError):
+                continue
+        current[name] = key
+    _applied.clear()
+    _applied.update(current)
+    print(None)

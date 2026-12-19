@@ -76,7 +76,7 @@ from agent_phase_resolve import (
     require_task_start,
     strip_live_text_box_draft,
 )
-from opencode_status import active_goal, native_turn
+from opencode_status import active_goal, native_turn, sync_terminal_clocks
 from agent_run_start import (
     resolve_display_run_started_at, resolve_paused_run_clock, resolve_run_started_at,
     run_phase_is_active,
@@ -2699,6 +2699,7 @@ def publish_agent_status_tick(
     except Exception as exc:  # pragma: no cover - defensive boundary
         logger.warning("CLI auto failover failed: %s", exc)
     log_phase_transitions(entries)
+    sync_terminal_clocks(entries)
     snapshot = build_status_snapshot(entries, now=reference)
     snapshot["codex_weekly_restricted"] = {
         str(instance): reset for instance, reset in
