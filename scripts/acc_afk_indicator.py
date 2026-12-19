@@ -1889,13 +1889,72 @@ def focus_agent_argv(row):
     return result
 
 
+QUESTION_HEADING = "AWAITING ANSWERS"
+CARD_HEIGHT = 155
+CARD_GAP = 20
+SECTION_HEADING_HEIGHT = 24
+
+
+def dashboard_sections(rows):
+    """Group workspace-sorted cards so questions precede work and quota waits.
+
+    Parameters: rows - visible session rows with optional countdowns.
+    Returns: ordered nonempty sections with their headings.
+    """
+    print(f"rows=<redacted> count={len(rows)}")
+    cards = sorted(
+        ((workspace_number(row), row, wait) for row, wait in rows),
+        key=lambda card: (card[0] == 0, card[0]),
+    )
+    questions, running, waiting = [], [], []
+    for card in cards:
+        workspace, row, wait_seconds = card
+        if awaiting_answer(row):
+            questions.append(card)
+        elif wait_seconds is not None or row.get("model_at_capacity") is True:
+            waiting.append(card)
+        else:
+            running.append(card)
+    sections = [(label, group) for label, group in (
+        (QUESTION_HEADING, questions), ("RUNNING AGENTS" if questions else "", running), ("", waiting)
+    ) if group]
+    print([(label, len(group)) for label, group in sections])
+    return sections
+
+
+def dashboard_grid(width, height, scale, sections, header_height, footer_height):
+    """Fit the question group and at least one full row of cycling cards.
+
+    Parameters: width - viewport width; height - viewport height; scale - preferred zoom;
+        sections - ordered card groups; header_height - unscaled usage area; footer_height - unscaled activity area.
+    Returns: fitted scale and maximum number of columns.
+    """
+    print(f"width={width} height={height} scale={scale} sections=<redacted> "
+          f"header_height={header_height} footer_height={footer_height}")
+    margin = int(48 * scale)
+    max_columns = min(5, max([1, *(len(group) for _, group in sections)]),
+                      max(1, int((width - 2 * margin) // (300 * scale))))
+    if sections and sections[0][0] == QUESTION_HEADING:
+        question_rows = math.ceil(len(sections[0][1]) / max_columns)
+        # Each card row includes its gap. Reserve both headings and the
+        # section break when other sessions need room below the questions.
+        stride = CARD_HEIGHT + CARD_GAP
+        required = header_height + footer_height + SECTION_HEADING_HEIGHT + question_rows * stride
+        if len(sections) > 1:
+            required += (len(sections) - 1) * CARD_GAP + SECTION_HEADING_HEIGHT + stride
+        scale = min(scale, height / required)
+    result = scale, max_columns
+    print(result)
+    return result
+
+
 def draw_dashboard(canvas, snapshot, viewport=None):
     """Draw active cards above waiting cards, ordered by workspace within each group.
 
     Parameters: canvas - Tk drawing surface; snapshot - published agent status document; viewport - target pixel dimensions when supplied by the window.
     Returns: list of (x0, y0, x1, y1, row) hit boxes for the drawn agent cards.
     """
-    print(f"canvas={canvas} snapshot={snapshot} viewport={viewport}")
+    print(f"canvas={canvas} snapshot=<redacted> viewport={viewport}")
     canvas.delete("all")
     if "_afk_frame_images" in canvas.__dict__:
         canvas._afk_frame_images.clear()
@@ -1904,18 +1963,6 @@ def draw_dashboard(canvas, snapshot, viewport=None):
     now = datetime.now(timezone.utc)
     rows = dashboard_entries(snapshot, now)
     scale = max(0.1, min(2.0, max(1.0, width / 1600), width / 800, height / 600))
-    palette = {"RUNNING": "#42e68b", "DONE": "#58d9aa", "WAITING": "#f5c451", "STOPPED": "#ff7185", "ERROR": "#ff7185", "DRAFT": "#a78bfa"}
-    canvas.create_rectangle(0, 0, width, 7, fill="#5ee5af", outline="")
-    title = snapshot.get("spotify_title")
-    heading = str(title) if title else "No song playing"
-    heading_x = 90 * scale if title else 48 * scale
-    if title:
-        draw_music_note(canvas, 48 * scale, 31 * scale, scale)
-    canvas.create_text(heading_x, 26 * scale, anchor="nw", text=fit_card_text(canvas, heading, width - heading_x - 352 * scale, int(28 * scale), True), fill="#f4f8ff", font=("Sans", int(28 * scale), "bold"))
-    canvas.create_text(width - 48 * scale, 24 * scale, anchor="ne", text=datetime.now().astimezone().strftime("%H:%M:%S"), fill="#f4f8ff", font=("Sans", int(30 * scale), "bold"))
-    canvas.create_line(48 * scale, 80 * scale, width - 48 * scale, 80 * scale, fill="#2b4053", width=2)
-    if not rows:
-        canvas.create_text(width // 2, height // 2, text="No agents to display", fill="#95a8bd", font=("Sans", 24))
     codex_status = snapshot.get("codex_status", {})
     status_clis = codex_status.get("clis", {}) if isinstance(codex_status, dict) else {}
     codex = status_clis.get("codex", {}) if isinstance(status_clis, dict) else {}
@@ -1946,9 +1993,28 @@ def draw_dashboard(canvas, snapshot, viewport=None):
     ]
     other_limit_lines = [line for line in other_limit_lines if line is not None]
     limit_lines.extend(other_limit_lines)
-    rate_top = 97 * scale
     row_stride = 26
     limit_rows = sum(max(1, (len(windows) + 1) // 2) for _, _, windows in limit_lines)
+    activity = snapshot.get("daily_activity") or {}
+    daily = activity.get("daily") if isinstance(activity, dict) else None
+    runtime = daily.get("runtime") if isinstance(daily, dict) else None
+    footer_height = 300 if isinstance(runtime, dict) and runtime else 230
+    sections = dashboard_sections(rows)
+    header_height = 162 + row_stride * limit_rows
+    scale, max_columns = dashboard_grid(width, height, scale, sections, header_height, footer_height)
+    palette = {"RUNNING": "#42e68b", "DONE": "#58d9aa", "WAITING": "#f5c451", "STOPPED": "#ff7185", "ERROR": "#ff7185", "DRAFT": "#a78bfa"}
+    canvas.create_rectangle(0, 0, width, 7, fill="#5ee5af", outline="")
+    title = snapshot.get("spotify_title")
+    heading = str(title) if title else "No song playing"
+    heading_x = 90 * scale if title else 48 * scale
+    if title:
+        draw_music_note(canvas, 48 * scale, 31 * scale, scale)
+    canvas.create_text(heading_x, 26 * scale, anchor="nw", text=fit_card_text(canvas, heading, width - heading_x - 352 * scale, int(28 * scale), True), fill="#f4f8ff", font=("Sans", int(28 * scale), "bold"))
+    canvas.create_text(width - 48 * scale, 24 * scale, anchor="ne", text=datetime.now().astimezone().strftime("%H:%M:%S"), fill="#f4f8ff", font=("Sans", int(30 * scale), "bold"))
+    canvas.create_line(48 * scale, 80 * scale, width - 48 * scale, 80 * scale, fill="#2b4053", width=2)
+    if not rows:
+        canvas.create_text(width // 2, height // 2, text="No agents to display", fill="#95a8bd", font=("Sans", 24))
+    rate_top = 97 * scale
     rate_bottom = (134 + row_stride * limit_rows) * scale
     canvas.create_rectangle(48 * scale, rate_top, width - 48 * scale, rate_bottom, fill="#101f2d", outline="#294455", width=2)
     canvas.create_rectangle(48 * scale, rate_top, 53 * scale, rate_bottom, fill="#5ee5af", outline="")
@@ -1974,35 +2040,13 @@ def draw_dashboard(canvas, snapshot, viewport=None):
                 rate_room = max(1, x + detail_width - rate_x)
                 canvas.create_text(rate_x, window_y, anchor="nw", text=fit_card_text(canvas, fitted_detail, rate_room, detail_size), fill=line_color, font=("Sans", detail_size), width=rate_room)
         limit_row += max(1, (len(windows) + 1) // 2)
-    gap, margin, top = int(20 * scale), int(48 * scale), int((162 + row_stride * limit_rows) * scale)
-    card_height = int(155 * scale)
-    cards = sorted(
-        ((workspace_number(row), row, wait) for row, wait in rows),
-        key=lambda card: (card[0] == 0, card[0]),
-    )
-    questions, running, waiting = [], [], []
-    for card in cards:
-        workspace, row, wait_seconds = card
-        if awaiting_answer(row):
-            questions.append(card)
-        elif wait_seconds is not None or row.get("model_at_capacity") is True:
-            waiting.append(card)
-        else:
-            running.append(card)
-    sections = [(label, group) for label, group in (
-        ("AWAITING ANSWERS", questions), ("RUNNING AGENTS" if questions else "", running), ("", waiting)
-    ) if group]
+    gap, margin, top = int(CARD_GAP * scale), int(48 * scale), int(header_height * scale)
+    card_height = int(CARD_HEIGHT * scale)
     header_background = canvas.create_rectangle(0, 0, width, top, fill=bg, outline="")
     canvas.tag_lower(header_background)
-    activity = snapshot.get("daily_activity") or {}
-    daily = activity.get("daily") if isinstance(activity, dict) else None
-    runtime = daily.get("runtime") if isinstance(daily, dict) else None
-    footer_height = 300 if isinstance(runtime, dict) and runtime else 230
     footer_top = max(0, height - footer_height * scale)
-    max_columns = min(5, max([1, *(len(group) for _, group in sections)]),
-                      max(1, int((width - 2 * margin) // (300 * scale))))
     card_stride = card_height + gap
-    heading_height = 24 * scale
+    heading_height = SECTION_HEADING_HEIGHT * scale
     cards_bottom = top
     for columns in range(1, max_columns + 1):
         section_tops = []
@@ -2017,8 +2061,7 @@ def draw_dashboard(canvas, snapshot, viewport=None):
     badge_size = int(11 * scale)
     frame_time = time.monotonic()
     question_color = "#ffc456" if int(frame_time) % 2 == 0 else "#b88132"
-    pin_questions = bool(questions and len(sections) > 1
-                         and cards_bottom > footer_top and section_tops[1] + card_stride <= footer_top)
+    pin_questions = len(sections) > 1 and sections[0][0] == QUESTION_HEADING
     if pin_questions:
         canvas.create_rectangle(0, top, width, section_tops[1], fill=bg, outline="")
     scroll_top = section_tops[1] if pin_questions else top
@@ -2036,7 +2079,7 @@ def draw_dashboard(canvas, snapshot, viewport=None):
         for index, card in enumerate(group):
             layout.append((card, label, index, group_top))
     for ((workspace, row, wait_seconds), label, index, group_top) in layout:
-        asking = label == "AWAITING ANSWERS"
+        asking = label == QUESTION_HEADING
         queued = wait_seconds is not None
         model_at_capacity = row.get("model_at_capacity") is True
         scrolled = overflow and not (pin_questions and asking)
@@ -2166,7 +2209,7 @@ def draw_dashboard(canvas, snapshot, viewport=None):
     draw_daily_activity(canvas, activity, footer_top, width, scale, presence=snapshot.get("presence"))
     canvas.configure(scrollregion=(0, 0, width, height))
     canvas._afk_card_regions = regions
-    print(regions)
+    print(f"regions=<redacted> count={len(regions)}")
     return regions
 
 
