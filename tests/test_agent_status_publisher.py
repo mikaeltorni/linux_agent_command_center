@@ -4588,7 +4588,7 @@ def test_question_picker_publishes_attention_and_speaks_once(tmp_path, monkeypat
         (None, PHASE_ATTN, 1, False),
         (question, PHASE_ATTN, 1, True),
         (work, PHASE_RUNNING, 1, False),
-        (question, PHASE_ATTN, 2, False),
+        (question.replace("esc Skip", "esc Skip · ctrl+r Review"), PHASE_ATTN, 2, False),
         (work + "Question 1/1: Continue?", PHASE_RUNNING, 2, False),
     ]
     for seconds, (pane, phase, speech_count, restart) in enumerate(cases):
