@@ -592,7 +592,7 @@ The standalone installer:
   `agent_model_catalog.py`, `acc_help.py`, and tracker helper modules to
   `~/.local/bin`. (OpenRouter summarization is no longer bundled here — it lives
   in `linux_kitty_terminal_description` and is reached through its CLI.)
-- Installs the linked [`linux_kitty_terminal_description`](https://github.com/mikaeltorni/linux_kitty_terminal_description) repository through its recommended (default-on) `kitty_titles` component — cloning it on demand into `~/projects/linux_kitty_terminal_description` and transferring `OPENROUTER_API_KEY` from this repo's `.env` into that tool's private env file. Deselecting the component leaves the tracker working with a neutral task title.
+- Installs the linked [`linux_kitty_terminal_description`](https://github.com/mikaeltorni/linux_kitty_terminal_description) repository through its recommended (default-on) `kitty_titles` component — cloning it on demand into `~/projects/linux_kitty_terminal_description` and transferring `OPENROUTER_API_KEY` from this repo's `.env` into that tool's private env file when present. Both the component and the OpenRouter key are **optional**: without `OPENROUTER_API_KEY`, ACC makes no OpenRouter API calls, skips AI naming and categorization, names sessions with the agent kind (such as `(codex)` or `(claude)`), and keeps the taskbar logo in its default white color.
 - Creates `agent-command-center-tmux.service` as a systemd user service.
 - Optional graphical-login startup for `acc s` is off by default. Select
   `bash install.sh --select agent_tracker,rate_limit_startup` to install and
@@ -651,6 +651,40 @@ The standalone installer:
 - Writes `~/.config/codex-agent-tracker/env` and appends a `.bashrc` source hook.
 - Removes retired `codex1..codex10` and `qwen1..qwen10` wrappers, and generates optional numbered API wrappers `api1..api10`.
 - Installs the linked [`linux_codex_claude_code_tts_announcements`](https://github.com/mikaeltorni/linux_codex_claude_code_tts_announcements) repository through its optional `tts_announcements` component (off until selected), providing the `agent-tts` speech engine the tracker delegates to plus the notify hooks.
+
+### Optional OpenRouter setup
+
+An OpenRouter API key (`OPENROUTER_API_KEY`) is **optional**. It enables:
+
+- AI window and session naming (`kitty_titles` / `linux_kitty_terminal_description`)
+- Automatic task categorization and category-colored taskbar logos / idle clocks
+- Workflow code-action summaries
+- The optional `oa` / `openr` OpenRouter Codex agent
+
+If you do not want to configure or pay for OpenRouter, leave `OPENROUTER_API_KEY`
+unset (or skip creating `.env`):
+
+- ACC checks `.env` on every window-naming attempt and skips all OpenRouter API
+  calls and helper subprocesses when no key is configured, avoiding extra
+  overhead.
+- Window naming and task categorization are disabled.
+- Sessions and windows are named with the agent kind (for example `(codex)` or
+  `(claude)`).
+- No task category is stored, so the taskbar provider logo stays in its default
+  white color.
+
+You can add (or remove) the key at any time without reinstalling or restarting
+ACC:
+
+```bash
+install -m 0600 /dev/null ~/projects/linux_agent_command_center/.env
+printf 'OPENROUTER_API_KEY=sk-or-your-key-here\n' >> ~/projects/linux_agent_command_center/.env
+```
+
+Replace the path above with your primary ACC checkout path if cloned elsewhere.
+`.env` is listed in `.gitignore` and must stay private outside version control.
+As soon as `OPENROUTER_API_KEY` is present in `.env`, the next window-naming
+attempt picks it up automatically.
 
 TTS can be selected in the installer menu or installed explicitly:
 
@@ -2528,7 +2562,7 @@ Agent launches do not modify project `AGENTS.md` files or plugin caches.
 
 `lib/codex_agent_tracker.sh` is the shared installation boundary. The standalone installer calls `configure_codex_agent_tracker()` from this file, which keeps service generation and shell-helper creation single-sourced.
 
-Kitty prompt-title generation lives in the sibling [`linux_kitty_terminal_description`](https://github.com/mikaeltorni/linux_kitty_terminal_description) repository. ACC installs and uses it when available, copies `OPENROUTER_API_KEY` from this repository's `.env` to `~/.config/linux-kitty-terminal-description/openrouter.env`, and uses the neutral title `Task` if the command is absent or summarization fails. The title monitor promotes a session-scoped summary while preserving a manually chosen title. The original prompt remains available for copying. Successful initialization titles are cached for the runtime session and reused by finish TTS; session scoping prevents concurrent agents in the same project from crossing their announcements.
+Kitty prompt-title generation lives in the sibling [`linux_kitty_terminal_description`](https://github.com/mikaeltorni/linux_kitty_terminal_description) repository. ACC installs and uses it when available, checks `OPENROUTER_API_KEY` dynamically from this repository's private `.env` (or `OPENROUTER_API_KEY` / `OPENROUTER_ENV_FILE` / `~/.config/linux-kitty-terminal-description/openrouter.env`) on every attempt, and skips calling the helper or API when no key is configured. Without `OPENROUTER_API_KEY`, categorization is disabled (keeping the taskbar logo default white) and sessions/windows are named with the agent kind (such as `(codex)` or `(claude)`). When `OPENROUTER_API_KEY` is configured, ACC uses the neutral title `Task` while a summary is pending or if summarization fails. Adding `OPENROUTER_API_KEY` to `.env` later enables naming and categorization on the next attempt without restarting. The title monitor promotes a session-scoped summary while preserving a manually chosen title. The original prompt remains available for copying. Successful initialization titles are cached for the runtime session and reused by finish TTS; session scoping prevents concurrent agents in the same project from crossing their announcements.
 
 Launchers start the agent while automatic titles resolve in the background.
 The terminal shows `Task` while a summary is pending.
@@ -2728,6 +2762,8 @@ Common environment overrides:
 | `GROK_TTS_VOICE` | `af_kore` | Grok launch metadata voice override (energetic female; distinct from Local/Qwen `af_heart`) |
 | `GROK_CODEX_MODEL` | `grok-4.6` (when unset) | Exact Grok model forwarded by `ga`, resume aliases, and bare `grok` when no model flag overrides it |
 | `NVIDIA_CODEX_MODEL` | `deepseek-ai/deepseek-v4-pro` | NVIDIA Codex (`na`/`nvi`) model on the NVIDIA build API |
+| `OPENROUTER_API_KEY` | — | Optional OpenRouter API key (read dynamically from this repo's private `.env` or environment on every naming attempt; when unset, no API calls are made, sessions use agent-kind names such as `(codex)`, and the taskbar logo stays default white) |
+| `ACC_OPENROUTER_ENV_FILE` | `<primary checkout>/.env` | Private `.env` path checked dynamically on every window-naming attempt for optional `OPENROUTER_API_KEY` |
 | `NVIDIA_API_KEY` | — | NVIDIA build API key (from this repo's `.env` or the environment) |
 | `NVIDIA_CODEX_TTS_VOICE` | `af_sarah` | NVIDIA agent launch metadata voice override |
 
