@@ -449,7 +449,7 @@ turn once. If the tracker is busy, the finish announcement can arrive after
 the terminal shows the turn as done.
 
 When Antigravity opens its question picker, ACC pauses the run timer and
-shows **INPUT** on the bottom taskbar in **Awaiting answers**. Click the
+shows **INPUT** above the bottom taskbar in **Awaiting answers**. Click the
 tile to answer in the terminal. With speech enabled, ACC announces the
 request once using the same clarification voice and mute settings as Vibe.
 The indicator clears when the picker closes and work resumes. Run
@@ -3766,7 +3766,7 @@ slightly green-shifted background shade, so the two triggers stay distinguishabl
 The dashboard stays hidden while ACC has the monitors in standby.
 Vibe sessions with a live activity spinner stay visible during quiet generation
 and long tool calls. Cards wrap into wider rows when space permits. Crowded
-displays cycle cards above the pinned activity grid.
+displays keep **Awaiting answers** visible and cycle the remaining cards below it, above the activity grid. The dashboard scales down when needed to fit both groups.
 When the automatic dashboard is visible, playback and volume keys continue
 controlling media and ordinary keyboard or pointer activity dismisses it.
 On X11, display standby uses DPMS through `xset`, and media-key detection
