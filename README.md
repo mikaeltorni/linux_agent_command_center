@@ -1012,6 +1012,19 @@ the existing session. In a wrapped tmux launch, ACC checks the full OpenCode
 editor twice and sends Enter once if the original goal is still waiting unchanged.
 An empty or edited draft is left alone.
 
+**Reopening OpenCode after a reboot.** Keep the linked note in **In Progress**
+and off the bench. At login, Linux Keyboard Workflows reopens the saved
+conversation even when bulk restore is off. ACC records the native ID when
+`oca` creates a goal. For older bookmarks it can recover the ID from the
+saved `--session` argument. ACC checks the original project and OpenCode
+database and skips missing or conflicting conversations at login.
+
+To reopen a window yourself, find the ACC ID with `acc sessions list --plain`
+and run `acc sessions attach SESSION_ID`. Optional `acc sessions restore`
+recreates detached panes for the configured harnesses. Reopening a rate-limited
+goal preserves its history without resubmitting the original prompt or
+resetting the provider's limit.
+
 In ACC's wrapped OpenCode terminals, the bottom-right tmux status line shows
 `Goal 0:12:34` for a goal or `Run 0:12:34` for ordinary work. It updates every
 second. A detected input or quota wait shows `Paused` with the elapsed time.
