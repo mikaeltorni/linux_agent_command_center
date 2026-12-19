@@ -1186,7 +1186,10 @@ Use `--` if a literal prompt must start with an option-looking word.
   The usage bar keeps the account visible with a red line through it.
   Running Codex consoles keep their top-left `CXn` identity badge even when
   their account is restricted, while restricted failover destinations stay
-  hidden.
+  hidden. When a scheduled Codex failover destination has reached its 5h
+  failover reserve, ACC automatically redirects to another available Codex
+  instance (preferring the priority account, else the lowest available ID)
+  when one exists, or holds if no peer is available.
   At the weekly reset, the account becomes selectable again. CX1 is exempt
   from the weekly floor by default.
   ACC routes opted-in live panes on a restricted account and fresh bare
