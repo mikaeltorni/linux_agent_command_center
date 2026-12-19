@@ -1895,7 +1895,7 @@ def draw_dashboard(canvas, snapshot, viewport=None):
     Parameters: canvas - Tk drawing surface; snapshot - published agent status document; viewport - target pixel dimensions when supplied by the window.
     Returns: list of (x0, y0, x1, y1, row) hit boxes for the drawn agent cards.
     """
-    print(f"canvas={canvas} snapshot={snapshot} viewport={viewport}")
+    print(f"canvas={canvas} snapshot=<redacted> viewport={viewport}")
     canvas.delete("all")
     if "_afk_frame_images" in canvas.__dict__:
         canvas._afk_frame_images.clear()
@@ -2166,7 +2166,7 @@ def draw_dashboard(canvas, snapshot, viewport=None):
     draw_daily_activity(canvas, activity, footer_top, width, scale, presence=snapshot.get("presence"))
     canvas.configure(scrollregion=(0, 0, width, height))
     canvas._afk_card_regions = regions
-    print(regions)
+    print(f"regions=<redacted> count={len(regions)}")
     return regions
 
 
