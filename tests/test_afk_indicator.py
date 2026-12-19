@@ -455,8 +455,12 @@ def test_watcher_draws_detailed_agent_cards(monkeypatch, tmp_path):
     print(None)
 
 
-def test_watcher_draws_workspace_badges_on_agent_cards(monkeypatch, tmp_path):
-    """Draw workspace badges from taskbar metadata on the matching cards.
+def test_watcher_draws_category_badges_on_agent_cards(monkeypatch, tmp_path):
+    """Draw the task category in its category color at each card's top-right corner.
+
+    The badge uses the same category data as the bottom taskbar logo tint and
+    never shows the old workspace label. An invalid published color falls back
+    to the shared palette, and an uncategorized card gets no badge.
 
     Parameters: monkeypatch - isolated desktop probes; tmp_path - isolated tracker state.
     Returns: None.
@@ -464,7 +468,7 @@ def test_watcher_draws_workspace_badges_on_agent_cards(monkeypatch, tmp_path):
     print(f"monkeypatch={monkeypatch} tmp_path={tmp_path}")
     import importlib.util
     from unittest.mock import MagicMock
-    spec = importlib.util.spec_from_file_location("afk_workspaces", SCRIPT)
+    spec = importlib.util.spec_from_file_location("afk_categories", SCRIPT)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     monkeypatch.setattr(module, "spotify_playback_title", lambda *args, **kwargs: None)
@@ -477,32 +481,36 @@ def test_watcher_draws_workspace_badges_on_agent_cards(monkeypatch, tmp_path):
     monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
     sessions = [
-        ("Build feature", 4, "W4", "#8997fb"),
-        ("Review changes", 5, "W5", "#9792fb"),
-        ("Check result", 9, "W9", "#c084fc"),
-        ("Unassigned task", None, "W?", "#9a9996"),
+        ("Build feature", "feature", "4ade80", "#4ade80"),
+        ("Fix crash", "bugfix", "f87171", "#f87171"),
+        ("Tune config", "config", "bogus", "#fbbf24"),
+        ("Uncategorized task", None, None, None),
     ]
     (tmp_path / "agent_status_snapshot.json").write_text(json.dumps({"entries": [
         {"tmux_name": f"acc-{index}", "phase": "RUNNING", "kind": "codex"}
         for index in range(len(sessions))
     ]}))
     (tmp_path / "model_status_bar.json").write_text(json.dumps({"providers": [{"agents": [
-        {"tmux_name": f"acc-{index}", "workspace": workspace, "title": title,
-         "model": "gpt-test", "branch": "feat/demo"}
-        for index, (title, workspace, _, _) in enumerate(sessions)
+        {"tmux_name": f"acc-{index}", "workspace": 5, "title": title,
+         "model": "gpt-test", "branch": "feat/demo",
+         **({"category": category, "category_color": color} if category else {})}
+        for index, (title, category, color, _) in enumerate(sessions)
     ]}]}))
     module.watch()
     calls = canvas.create_text.call_args_list
     labels = {call.kwargs.get("text"): call for call in calls}
-    assert "WORKSPACE 4" not in labels and "UNASSIGNED WORKSPACE" not in labels
+    assert "WORKSPACE 5" not in labels and "UNASSIGNED WORKSPACE" not in labels
     assert "1 ACTIVE" not in labels
-    for title, _, label, color in sessions:
-        badge = labels[label]
+    for workspace_label in ("W4", "W5", "W9", "W?"):
+        assert workspace_label not in labels
+    for title, category, _, expected_color in sessions[:3]:
+        badge = labels[category]
         name = labels[title]
         assert badge.kwargs["anchor"] == "ne"
-        assert badge.kwargs["fill"] == color
+        assert badge.kwargs["fill"] == expected_color
         assert badge.args[1] == name.args[1]
         assert badge.args[0] > name.args[0] + name.kwargs["width"]
+    assert "Uncategorized task" in labels
     assert any("gpt-test" in label and "feat/demo" in label for label in labels)
     print(None)
 
@@ -769,7 +777,7 @@ def test_watcher_tracks_primary_monitor_changes(monkeypatch, tmp_path):
 
 
 def test_workspace_cards_fit_the_primary_display(monkeypatch, tmp_path):
-    """Fit long titles beside their workspace badges within the window.
+    """Fit long titles beside their category badges within the window.
 
     Parameters: monkeypatch - isolated desktop probes; tmp_path - isolated state directory.
     Returns: None.
@@ -790,7 +798,12 @@ def test_workspace_cards_fit_the_primary_display(monkeypatch, tmp_path):
     monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
     agents = [{"tmux_name": f"agent-{i}", "phase": "RUNNING", "kind": "codex"} for i in range(10)]
-    bar = [{"tmux_name": f"agent-{i}", "workspace": 4 if i < 3 else 5 if i < 8 else 0, "title": "A long agent task name that must not overlap the status line"} for i in range(10)]
+    categories = ["feature", "bugfix", "docs", "config", "query", "refactor", "test", "prompt", "other", "feature"]
+    palette = {"feature": "4ade80", "bugfix": "f87171", "docs": "60a5fa", "query": "22d3ee", "config": "fbbf24",
+               "refactor": "c084fc", "test": "f472b6", "prompt": "2dd4bf", "other": "cbd5e1"}
+    bar = [{"tmux_name": f"agent-{i}", "workspace": 4 if i < 3 else 5 if i < 8 else 0,
+            "title": "A long agent task name that must not overlap the status line",
+            "category": categories[i], "category_color": palette[categories[i]]} for i in range(10)]
     (tmp_path / "agent_status_snapshot.json").write_text(json.dumps({"entries": agents}))
     (tmp_path / "model_status_bar.json").write_text(json.dumps({"providers": [{"agents": bar}]}))
     module.watch()
@@ -798,7 +811,8 @@ def test_workspace_cards_fit_the_primary_display(monkeypatch, tmp_path):
     assert len(cards) == 10
     assert max(call.args[3] for call in cards) <= 1944
     titles = [call for call in canvas.create_text.call_args_list if call.kwargs.get("text", "").startswith("A long agent")]
-    badges = [call for call in canvas.create_text.call_args_list if call.kwargs.get("text") in {"W4", "W5", "W?"}]
+    badges = [call for call in canvas.create_text.call_args_list
+              if call.kwargs.get("anchor") == "ne" and call.kwargs.get("text") in categories]
     assert len(titles) == len(badges) == len(cards)
     for title, badge, card in zip(titles, badges, cards):
         assert title.kwargs["text"].endswith("…")
@@ -864,7 +878,7 @@ def test_watcher_shows_only_running_sessions(monkeypatch, tmp_path):
     (tmp_path / "model_status_bar.json").write_text(json.dumps({"providers": [{"agents": [{"tmux_name": "active-work", "title": "Active work"}]}]}))
     module.watch()
     texts = " ".join(str(call.kwargs.get("text", "")) for call in canvas.create_text.call_args_list)
-    assert "Active work" in texts and "W?" in texts
+    assert "Active work" in texts and "W?" not in texts
     assert "AGENTS TRACKED" not in texts
     assert any(call.kwargs.get("anchor") == "ne" and ":" in str(call.kwargs.get("text", "")) for call in canvas.create_text.call_args_list)
     for excluded in ("finished-work", "stopped-work", "waiting-work", "unknown-work"):
@@ -2947,14 +2961,16 @@ def test_afk_header_reclaims_space_below_clock(monkeypatch):
     canvas.winfo_width.return_value = 1600
     canvas.winfo_height.return_value = 900
     monkeypatch.setattr(module, "provider_icon", lambda *args: None)
-    module.draw_dashboard(canvas, {"spotify_title": "Artist - Song", "entries": [{"phase": "RUNNING", "workspace": 1}]})
+    module.draw_dashboard(canvas, {"spotify_title": "Artist - Song", "entries": [
+        {"phase": "RUNNING", "workspace": 1, "category": "feature", "category_color": "4ade80"}]})
     panel = next(call for call in canvas.create_rectangle.call_args_list if call.kwargs.get("fill") == "#101f2d")
     separator = next(call for call in canvas.create_line.call_args_list if call.kwargs.get("fill") == "#2b4053")
-    workspace = next(call for call in canvas.create_text.call_args_list if call.kwargs.get("text") == "W1")
+    badge = next(call for call in canvas.create_text.call_args_list if call.kwargs.get("text") == "feature")
     footer = next(call for call in canvas.create_text.call_args_list if call.kwargs.get("text") == "STARS GAINED  /  STARS LOST  /  COMMITS  /  TOKENS")
     assert separator.args[1] == 80
     assert panel.args[1] == 97
-    assert workspace.args[1] == 200
+    assert badge.args[1] == 200
+    assert badge.kwargs["fill"] == "#4ade80"
     assert footer.args[1] == 670
     print(None)
 

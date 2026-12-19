@@ -23,7 +23,7 @@ from typing import NamedTuple
 from datetime import date, datetime, timedelta, timezone
 
 from acc_daily_runtime import runtime_cell
-from agent_activity_age import format_run_timer
+from agent_activity_age import TASK_COLORS, format_run_timer
 from agent_run_start import parse_iso_instant, run_phase_is_active
 from agent_model_catalog import display_model
 from agent_task_estimation import task_time_dimensions
@@ -1836,13 +1836,6 @@ def draw_music_note(canvas, x, y, scale):
     print(None)
 
 
-# Match the bottom taskbar's panelWorkspaceColor gradient from W1 through W8.
-WORKSPACE_BADGE_COLORS = (
-    "#60a5fa", "#6ea0fa", "#7b9cfb", "#8997fb",
-    "#9792fb", "#a58dfb", "#b289fc", "#c084fc",
-)
-
-
 def workspace_number(row):
     """Read a valid workspace number or the sentinel for an unassigned card.
 
@@ -1852,6 +1845,28 @@ def workspace_number(row):
     print(f"row={row}")
     workspace = row.get("workspace")
     result = workspace if isinstance(workspace, int) and not isinstance(workspace, bool) and workspace > 0 else 0
+    print(result)
+    return result
+
+
+def task_category_badge(row):
+    """Resolve the top-right card badge from the published task category.
+
+    Uses the same category data as the bottom taskbar logo tint: the row's
+    category name and its category_color, falling back to the shared
+    TASK_COLORS palette when the published color is missing or invalid.
+
+    Parameters: row - published agent session row.
+    Returns: (badge text, #rrggbb color) pair; empty text when uncategorized.
+    """
+    print(f"row={row}")
+    category = str(row.get("category") or "").strip().lower()
+    color = str(row.get("category_color") or "").strip()
+    if category not in TASK_COLORS:
+        result = ("", "")
+    else:
+        resolved = color if re.fullmatch(r"[0-9a-fA-F]{6}", color) else TASK_COLORS[category]
+        result = (category, f"#{resolved}")
     print(result)
     return result
 
@@ -2078,7 +2093,7 @@ def draw_dashboard(canvas, snapshot, viewport=None):
     for (label, group), group_top in zip(sections, section_tops):
         for index, card in enumerate(group):
             layout.append((card, label, index, group_top))
-    for ((workspace, row, wait_seconds), label, index, group_top) in layout:
+    for ((_workspace, row, wait_seconds), label, index, group_top) in layout:
         asking = label == QUESTION_HEADING
         queued = wait_seconds is not None
         model_at_capacity = row.get("model_at_capacity") is True
@@ -2094,9 +2109,8 @@ def draw_dashboard(canvas, snapshot, viewport=None):
                                font=("Sans", badge_size, "bold"))
         x = margin + (index % columns) * (card_width + gap)
         regions.append((x, y, x + card_width, y + card_height, row))
-        badge = f"W{workspace}" if workspace else "W?"
-        badge_color = WORKSPACE_BADGE_COLORS[min(workspace, len(WORKSPACE_BADGE_COLORS)) - 1] if workspace else "#9a9996"
-        badge_width = measure_card_text(canvas, badge, badge_size, True)
+        badge, badge_color = task_category_badge(row)
+        badge_width = measure_card_text(canvas, badge, badge_size, True) if badge else 0
         phase = str(row.get("phase") or "UNKNOWN").upper()
         color = question_color if asking else "#f5c451" if queued else palette.get(phase, "#8ca3bb")
         if model_at_capacity:
@@ -2144,8 +2158,9 @@ def draw_dashboard(canvas, snapshot, viewport=None):
         canvas.create_text(x + title_inset, y + 12 * scale, anchor="nw",
                            text=fit_card_text(canvas, title, title_width, title_size, True),
                            fill="#f2f7ff", font=("Sans", title_size, "bold"), width=title_width)
-        canvas.create_text(x + card_width - 20 * scale, y + 12 * scale, anchor="ne",
-                           text=badge, fill=badge_color, font=("Sans", badge_size, "bold"))
+        if badge:
+            canvas.create_text(x + card_width - 20 * scale, y + 12 * scale, anchor="ne",
+                               text=badge, fill=badge_color, font=("Sans", badge_size, "bold"))
         status_size = int(12 * scale)
         status_width = card_width - 40 * scale
         if model_at_capacity:
