@@ -10,10 +10,9 @@ at …") and waits for the user. The same reset epoch is stored locally in
 added to the message time (see opencode_free_usage).
 
 This module fills that gap: it watches ACC's ``acc-opencode-*`` tmux panes;
-when one shows the free-limit dialog and the daily reset has passed, it
-dismisses the dialog (Escape) and re-sends the session's last user prompt
-(read from opencode.db) with Enter, so the interrupted turn continues
-automatically. Each (pane, reset) pair is sent at most once, recorded in
+when the session's own retry deadline passes and the limit is visible, it
+submits the matching composer draft or restores the last prompt to an empty
+composer. Other drafts are left alone. Each (pane, reset) pair is sent at most once, recorded in
 ``<tracker state>/opencode_free_continue.json``. Set
 ``ACC_OPENCODE_FREE_AUTOCONTINUE=0`` to disable the in-tracker watcher.
 
@@ -39,9 +38,10 @@ from pathlib import Path
 from typing import Any, Callable
 
 import opencode_free_usage as ofu
+from opencode_status import free_limit_state, session_id
 
 FREE_LIMIT_DIALOG_RE = re.compile(
-    r"Free limit reached|You've used today's free messages", re.IGNORECASE
+    r"Free (?:usage )?limit reached|You['’]ve used today's free messages", re.IGNORECASE
 )
 STATE_FILENAME = "opencode_free_continue.json"
 ENABLE_ENV = "ACC_OPENCODE_FREE_AUTOCONTINUE"
@@ -138,7 +138,7 @@ def pane_shows_free_limit(pane_text: str | None) -> bool:
     Parameters: pane_text - captured pane tail or None.
     Returns: True when the free-limit dialog is visible.
     """
-    print("pane=<redacted>")
+    print(f"pane_text={None if pane_text is None else len(pane_text)}")
     result = bool(pane_text) and bool(FREE_LIMIT_DIALOG_RE.search(pane_text or ""))
     print(result)
     return result
@@ -211,24 +211,24 @@ def last_user_prompt(db_path: Path, session_id: str) -> str:
     return result
 
 
-def send_continue(tmux_name: str, prompt: str) -> bool:
+def send_continue(tmux_name: str, prompt: str | None) -> bool:
     """Dismiss the free-limit dialog and re-send the prompt in the pane.
-    Parameters: tmux_name - tmux session target; prompt - text to re-send.
+    Parameters: tmux_name - tmux session target; prompt - text to re-send or None to submit a matching draft.
     Returns: True when tmux accepted every key.
     """
-    print(f"tmux_name={tmux_name} prompt_length={len(prompt)}")
-    if not prompt.strip():
+    print(f"tmux_name={tmux_name} prompt={None if prompt is None else len(prompt)}")
+    if prompt is not None and not prompt.strip():
         print(False)
         return False
     target = f"={tmux_name}:0.0"
-    steps = [
+    steps = [["tmux", "send-keys", "-t", target, "Enter"]] if prompt is None else [
         ["tmux", "send-keys", "-t", target, "Escape"],
         ["tmux", "send-keys", "-t", target, "-l", prompt],
         ["tmux", "send-keys", "-t", target, "Enter"],
     ]
     try:
         for step in steps:
-            subprocess.run(step, check=False, capture_output=True, timeout=2)
+            subprocess.run(step, check=True, capture_output=True, timeout=2)
             time.sleep(0.3)
     except (OSError, subprocess.SubprocessError):
         print(False)
@@ -237,17 +237,39 @@ def send_continue(tmux_name: str, prompt: str) -> bool:
     return True
 
 
-def session_id_for(row: dict[str, Any]) -> str:
-    """Resolve the native opencode session id of a registry row.
-    Parameters: row - ACC registry row.
-    Returns: native session id or empty string; falls back to the pre-launch id.
+def composer_text(pane: str) -> str:
+    """Read the OpenCode composer above the mode/model footer, excluding history.
+    Parameters: pane - captured OpenCode screen.
+    Returns: visible draft or empty text.
     """
-    print(f"row_keys={sorted(row)}")
-    from opencode_status import session_id
-    result = session_id(row)
-    if not result:
-        result = str(row.get("pre_launch_runtime_session_id") or "").strip()
-    print(f"session_length={len(result)}")
+    print(f"pane={len(pane)}")
+    draft = []
+    for line in reversed(pane.splitlines()):
+        line = line.strip()
+        if line.startswith("┃") and " · " in line and not draft:
+            draft.append("")
+        elif draft:
+            if not line.startswith("┃"):
+                break
+            draft.append(line[1:].strip())
+    result = "\n".join(reversed(draft)).strip()
+    print(f"draft_length={len(result)}")
+    return result
+
+
+def due_reset(row, db, reading, now):
+    """Use the exact error deadline, reserving shared reset data for legacy schemas.
+    Parameters: row - launch binding; db - native path; reading - shared usage; now - epoch seconds.
+    Returns: due reset epoch or None if no attempt is due.
+    """
+    print(f"row={object.__repr__(row)} db={db} reading={object.__repr__(reading)} now={now}")
+    state, deadline = free_limit_state(row, db)
+    result = None
+    if state == "legacy":
+        result = current_reset(reading, now)
+    elif deadline and 0 <= now - deadline.timestamp() <= ofu.WINDOW_SECONDS:
+        result = deadline.timestamp()
+    print(result)
     return result
 
 
@@ -288,33 +310,33 @@ def run_once(
     reading: dict[str, Any] | None = None,
     capture: Callable[[str], str | None] = capture_pane_tail,
     exists: Callable[[str], bool] = pane_exists,
-    sender: Callable[[str, str], bool] = send_continue,
+    sender: Callable[[str, str | None], bool] = send_continue,
     dry_run: bool = False,
 ) -> list[dict[str, Any]]:
     """Run one watch pass over blocked OpenCode panes.
 
     Parameters: now - epoch seconds override; db_path/state_dir - overrides;
         reading - preloaded opencode_free.json content; capture/exists/sender -
-        injectable tmux probes; dry_run - report without sending keys.
+        injectable tmux probes (sender receives None for a matching draft); dry_run - report without sending keys.
     Returns: list of action records {tmux_name, resets_at, sent, dry_run}.
     """
+    print(f"now={now} db_path={db_path} state_dir={state_dir} reading={object.__repr__(reading)} "
+          f"capture={capture} exists={exists} sender={sender} dry_run={dry_run}")
     now_s = time.time() if now is None else float(now)
-    print(f"now={now_s} db_path={db_path} state_dir={state_dir} dry_run={dry_run}")
     if reading is None:
         try:
             reading = json.loads(ofu.reading_path().read_text())
         except (OSError, ValueError):
             reading = {}
-    resets_at = current_reset(reading, now_s)
     actions: list[dict[str, Any]] = []
-    if resets_at is None:
-        print(actions)
-        return actions
-    db = db_path or ofu.opencode_db_path()
     state = load_state(state_dir)
     for row in opencode_pane_entries(registry_rows(state_dir)):
         name = str(row.get("tmux_name") or "")
         if not exists(name):
+            continue
+        db = db_path or ofu.opencode_db_path((row.get("launch_env") or {}).get("XDG_DATA_HOME"))
+        resets_at = due_reset(row, db, reading, now_s)
+        if resets_at is None:
             continue
         pane = capture(name)
         if not pane_shows_free_limit(pane):
@@ -322,8 +344,11 @@ def run_once(
         record = state.get(name) if isinstance(state.get(name), dict) else {}
         if record.get("resets_at") == int(resets_at) and record.get("sent_at"):
             continue  # already continued for this reset
-        prompt = last_user_prompt(db, session_id_for(row))
-        sent = False if dry_run else bool(prompt) and sender(name, prompt)
+        prompt = last_user_prompt(db, session_id(row))
+        draft = composer_text(pane)
+        if draft and draft != prompt.strip():
+            continue
+        sent = not dry_run and bool(prompt) and sender(name, None if draft else prompt)
         actions.append({
             "tmux_name": name,
             "resets_at": int(resets_at),
@@ -333,8 +358,7 @@ def run_once(
         })
         if sent:
             state[name] = {"resets_at": int(resets_at), "sent_at": now_s}
-    if any(action.get("sent") for action in actions):
-        save_state(state, state_dir)
+            save_state(state, state_dir)
     print(actions)
     return actions
 

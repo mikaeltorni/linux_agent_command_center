@@ -172,3 +172,105 @@ def test_tmux_timer_ticks_between_polls_and_restores_status(native, tmp_path, mo
     finally:
         tmux("kill-server")
     print(None)
+
+
+def test_free_limit_peers_and_retry(native, tmp_path, monkeypatch):
+    """Match borders, tiles and automatic attempts to each last native result.
+    Parameters: native - isolated sessions; tmp_path - tracker root; monkeypatch - tmux isolation.
+    Returns: None.
+    """
+    print(f"native={object.__repr__(native)} tmp_path={tmp_path} monkeypatch={monkeypatch}")
+    import json
+    import subprocess
+    from acc_model_status_bar import build_model_status_payload, format_agent_phase_label
+    from opencode_free_continue import run_once
+    from rate_limit_timer import terminal_banners_for_entries
+
+    monkeypatch.delenv("ACC_OPENCODE_FREE_AUTOCONTINUE", raising=False)
+    db, reg = native
+    db.execute("CREATE TABLE session_message(session_id TEXT, time_created INTEGER, type TEXT, data TEXT)")
+    db.execute("UPDATE session_v2 SET time_idle=?", (BUSY + 5000,))
+    db.execute("INSERT INTO session_v2 VALUES ('ses_compact', ?, ?)", (BUSY, BUSY + 5000))
+    now = START + timedelta(seconds=10)
+    epoch = now.timestamp()
+    status = {"clis": {"opencode_free": {"available": True, "free_tier": True,
+              "windows": [{"label": "24h", "used_percent": 100, "resets_at": epoch + 7200}]}}}
+    rows, panes = [], {}
+    for key, delay in [('main', None), ('peer', 65), ('compact', 95)]:
+        name = f"acc-opencode-{key}"
+        identity = f"ses_{key}"
+        rows.append(dict(reg, id=key, tmux_name=name, runtime_session_id=identity))
+        panes[name] = ("Free usage limit reached." if key == 'compact' else
+                       "You've used today's free messages. They reset at 2:40 PM.")
+        db.execute("INSERT INTO session_message VALUES (?, ?, 'user', ?)",
+                   (identity, BUSY + 4000, '{"text":"continue"}'))
+        data = {"outcome": "success"} if delay is None else {
+            "outcome": "failed", "error": {"type": "provider.free-limit", "retryAfterMs": delay * 1000}}
+        db.execute("INSERT INTO session_message VALUES (?, ?, 'idle', ?)",
+                   (identity, BUSY + 5000, json.dumps(data)))
+    db.commit()
+    entries = build_agent_status_entries(
+        {"agents": {}}, rows, now=now, capture_pane=panes.get, tmux_has_session=lambda _: True,
+        tmux_session_starts=lambda: {}, activity_state={}, rate_limit_status=status,
+    )
+    published = [entry.as_dict(now=now) for entry in entries]
+    payload = build_model_status_payload(published, rows, now=now)
+    tiles = {agent["tmux_name"]: agent for agent in payload["providers"][0]["agents"]}
+    for poll in [status, {}]:
+        banners = terminal_banners_for_entries(published, status=poll, now=epoch)
+        for key, seconds in [('main', 0), ('peer', 60), ('compact', 90)]:
+            name = f"acc-opencode-{key}"
+            tile, banner = tiles[name], banners[name]
+            assert banner.limited is bool(seconds), key
+            assert banner.deadline == (epoch + seconds if seconds else 0), key
+            assert tile["phase"] == ("RATE" if seconds else "DONE"), key
+            assert format_agent_phase_label(tile, now=now) == {
+                0: "DONE", 60: "-1:00", 90: "-1:30"}[seconds], key
+
+    (tmp_path / "sessions").mkdir()
+    (tmp_path / "sessions/registry.json").write_text(json.dumps({"sessions": dict(enumerate(rows))}))
+    calls = []
+    monkeypatch.setattr("opencode_free_continue.time.sleep", lambda _: None)
+    monkeypatch.setattr("opencode_free_continue.subprocess.run",
+                        lambda args, **kw: calls.append(args) or subprocess.CompletedProcess(args, 0))
+    panes["acc-opencode-peer"] += "\n  ┃\n  ┃  continue\n  ┃\n  ┃  Build auto · Free"
+    for offset, expected in [(59, []), (60, ["acc-opencode-peer"]), (65, []),
+                             (90, []), (95, ["acc-opencode-compact"])]:
+        panes["acc-opencode-compact"] = "Free usage limit reached."
+        if offset == 90:
+            panes["acc-opencode-compact"] += "\n  ┃  private draft\n  ┃  Build auto · Free"
+        actions = run_once(now=epoch + offset, state_dir=tmp_path, reading={"resets_at": epoch + 7200},
+                           capture=panes.get, exists=lambda _: True)
+        assert [action["tmux_name"] for action in actions if action["sent"]] == expected, offset
+    assert [args[-1] for args in calls] == ["Enter", "Escape", "continue", "Enter"]
+    print(None)
+
+
+def test_free_limit_lifecycle(native, monkeypatch):
+    """Clear old errors on resumed work and avoid promising unavailable attempts.
+    Parameters: native - isolated session; monkeypatch - watcher setting.
+    Returns: None.
+    """
+    print(f"native={object.__repr__(native)} monkeypatch={monkeypatch}")
+    db, reg = native
+    db.execute("CREATE TABLE session_message(session_id TEXT, time_created INTEGER, type TEXT, data TEXT)")
+    db.execute("UPDATE session_v2 SET time_idle=?", (BUSY + 1000,))
+    db.execute("INSERT INTO session_message VALUES ('ses_main', ?, 'idle', ?)",
+               (BUSY + 1000, '{"error":{"type":"provider.free-limit","retryAfterMs":60000}}'))
+    db.commit()
+    activity = {}
+    monkeypatch.setenv("ACC_OPENCODE_FREE_AUTOCONTINUE", "0")
+    disabled = sample(reg, 2, "", activity)
+    assert disabled.phase == "RATE" and disabled.queued_reset_at is None
+    monkeypatch.delenv("ACC_OPENCODE_FREE_AUTOCONTINUE")
+    assert sample(reg, 3, "", activity).queued_reset_at == START + timedelta(seconds=61)
+    db.execute("UPDATE session_v2 SET time_busy=?", (BUSY + 4000,))
+    db.commit()
+    running = sample(reg, 5, "esc interrupt", activity)
+    assert running.phase == "RUNNING" and not running.provider_exhausted and not running.queued_reset_at
+    db.execute("UPDATE session_v2 SET time_idle=?", (BUSY + 6000,))
+    db.execute("INSERT INTO session_message VALUES ('ses_main', ?, 'idle', '{}')", (BUSY + 6000,))
+    db.commit()
+    done = sample(reg, 7, "Free limit reached", activity)
+    assert done.phase == "DONE" and not done.provider_exhausted and not done.queued_reset_at
+    print(None)

@@ -305,3 +305,67 @@ def sync_terminal_clocks(entries):
     _applied.clear()
     _applied.update(current)
     print(None)
+
+
+def retry_deadline(created, delay):
+    """Validate the native millisecond fields before scheduling an attempt.
+    Parameters: created - error epoch in ms; delay - provider retryAfterMs.
+    Returns: UTC deadline or None when the provider supplied no usable time.
+    """
+    print(f"created={created} delay={delay if type(delay) is int else type(delay).__name__}")
+    result = None
+    if type(created) is int and type(delay) is int and created > 0 and delay >= 0:
+        try:
+            result = datetime.fromtimestamp((created + delay) / 1000, timezone.utc)
+        except (OverflowError, OSError, ValueError):
+            pass
+    print(result)
+    return result
+
+
+def free_limit_state(reg, db_path=None):
+    """Read only the bound conversation's latest idle result, ignoring older errors.
+    Parameters: reg - ACC launch record; db_path - optional native database override.
+    Returns: clear, legacy or blocked state and optional native deadline.
+    """
+    print(f"reg={object.__repr__(reg)} db_path={db_path}")
+    identity = session_id(reg)
+    path = db_path or opencode_session_database((reg.get("launch_env") or {}).get("XDG_DATA_HOME") or "")
+    result = ("clear", None)
+    if identity:
+        try:
+            with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True, timeout=0.05)) as db:
+                row = db.execute("""
+                    SELECT m.type, m.time_created, json_extract(m.data,'$.error.type'),
+                           json_extract(m.data,'$.error.retryAfterMs')
+                    FROM session_message m JOIN session_v2 s ON s.id=m.session_id
+                    WHERE m.session_id=? AND s.time_idle >= s.time_busy AND m.time_created >= s.time_busy
+                    ORDER BY m.time_created DESC, m.rowid DESC LIMIT 1
+                """, (identity,)).fetchone()
+                if row and row[0] == "idle" and row[2] == "provider.free-limit":
+                    result = ("blocked", retry_deadline(row[1], row[3]))
+        except sqlite3.OperationalError as exc:
+            if "no such column: s.time_" in str(exc):
+                result = ("legacy", None)
+        except (OSError, sqlite3.Error, ValueError):
+            pass
+    print(result)
+    return result
+
+
+def session_wait(reg, decision, now, exhausted, reset_at):
+    """Apply a native free-limit result even when the idle hook looks completed.
+    Parameters: reg - launch binding; decision - ordinary lifecycle; now - publisher UTC time;
+        exhausted - account block; reset_at - account deadline.
+    Returns: lifecycle, queued retry time and window block flag.
+    """
+    print(f"reg={object.__repr__(reg)} decision={decision} now={now} exhausted={exhausted} reset_at={reset_at}")
+    from agent_phase_resolve import LifecycleDecision
+    from opencode_free_continue import enabled
+    state, deadline = free_limit_state(reg)
+    if state == "blocked" and decision.phase not in {"STOPPED", "INTERRUPTED", "ATTN"}:
+        decision = LifecycleDecision("RATE", "opencode-free-limit")
+        reset_at = deadline if deadline and deadline > now and enabled() else None
+        exhausted = True
+    print((decision, reset_at, exhausted))
+    return decision, reset_at, exhausted
