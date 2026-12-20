@@ -2,7 +2,8 @@
 
 The category set and its order come from ``TASK_COLORS`` in
 ``agent_activity_age.py``; that order defines the Alt+1..Alt+9 hotkeys in the
-rename editors (taskbar hover popup and the console inline banner). When the
+rename editors (taskbar hover popup and the console inline banner) — the
+first nine categories. When the
 user does not pick one, a custom prompt sent to the standalone
 ``kitty-terminal-description generate-json`` helper classifies the new title
 together with the session's recent prompts; a deterministic local heuristic
@@ -22,9 +23,14 @@ from typing import Any
 from agent_activity_age import TASK_COLORS
 from tracker_sessions import store_task_category
 
-# Alt+1..Alt+9 in the rename editors map to this order. TASK_COLORS in
-# agent_activity_age.py stays the single source of the category set and colors.
+# Alt+1..Alt+9 in the rename editors map to the first nine entries of this
+# order; later entries (currently "performance") have no Alt+number.
+# TASK_COLORS in agent_activity_age.py stays the single source of the
+# category set and colors.
 TASK_CATEGORY_ORDER: tuple[str, ...] = tuple(TASK_COLORS)
+
+# Rename-editor hotkey slots: Alt+1..Alt+9 only.
+TASK_CATEGORY_HOTKEY_SLOTS = 9
 
 CATEGORY_AI_TIMEOUT_SECONDS = 20
 CATEGORY_CONTEXT_PROMPTS = 6
@@ -39,13 +45,16 @@ CATEGORY_AI_HINT = "No Alt+number: AI picks the category from the new title and 
 def category_picker_text(selected: str = "") -> str:
     """Render the Alt+1..9 category row shown below the rename component.
 
+    Categories beyond the ninth hotkey slot render as a bare name, since no
+    Alt+number maps to them.
+
     Parameters: selected - currently picked category, or empty for none.
-    Returns: one line such as ``Alt+1 feature  [Alt+2 bugfix]  ...``.
+    Returns: one line such as ``Alt+1 feature  [Alt+2 bugfix]  ...  performance``.
     """
     print(f"selected={selected}", file=sys.stderr)
     parts = []
     for index, name in enumerate(TASK_CATEGORY_ORDER):
-        label = f"Alt+{index + 1} {name}"
+        label = f"Alt+{index + 1} {name}" if index < TASK_CATEGORY_HOTKEY_SLOTS else name
         parts.append(f"[{label}]" if name == selected else label)
     result = "  ".join(parts)
     print(result, file=sys.stderr)
@@ -58,6 +67,8 @@ _LOCAL_CATEGORY_KEYWORDS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("refactor", ("refactor", "cleanup", "clean up", "simplify", "dedupe")),
     ("config", ("config", "setting", "settings", "install", "setup", "env")),
     ("prompt", ("prompt", "instruction", "skill")),
+    ("performance", ("performance", "perf", "speed", "latency", "throughput",
+                     "optimize", "optimise", "faster", "slow")),
 )
 
 # Word-boundary-ish match: a keyword only counts when it is not glued to other
@@ -111,11 +122,18 @@ def is_valid_category(value: Any) -> bool:
 def category_for_hotkey_digit(digit: int) -> str:
     """Map an Alt+number digit to its category in the rename editors.
 
+    Only Alt+1..Alt+9 exist, so digits past the ninth slot never resolve,
+    even when the category set has more entries.
+
     Parameters: digit - 1-based digit from Alt+1 through Alt+9.
     Returns: the category name, or an empty string outside the range.
     """
     print(f"digit={digit}", file=sys.stderr)
-    result = TASK_CATEGORY_ORDER[digit - 1] if 1 <= digit <= len(TASK_CATEGORY_ORDER) else ""
+    result = (
+        TASK_CATEGORY_ORDER[digit - 1]
+        if 1 <= digit <= min(TASK_CATEGORY_HOTKEY_SLOTS, len(TASK_CATEGORY_ORDER))
+        else ""
+    )
     print(result, file=sys.stderr)
     return result
 
@@ -124,13 +142,16 @@ def hotkey_for_category(category: str) -> str:
     """Return the Alt+number label shown next to a category in the editors.
 
     Parameters: category - known category name.
-    Returns: text such as ``Alt+2``, or an empty string for unknown categories.
+    Returns: text such as ``Alt+2``, or an empty string for unknown categories
+        and for categories beyond the ninth Alt+number slot.
     """
     print(f"category={category}", file=sys.stderr)
     normalized = category.strip().lower()
     result = ""
     if normalized in TASK_CATEGORY_ORDER:
-        result = f"Alt+{TASK_CATEGORY_ORDER.index(normalized) + 1}"
+        index = TASK_CATEGORY_ORDER.index(normalized)
+        if index < TASK_CATEGORY_HOTKEY_SLOTS:
+            result = f"Alt+{index + 1}"
     print(result, file=sys.stderr)
     return result
 

@@ -134,9 +134,10 @@ def test_workspace_cards_fit_the_primary_display(monkeypatch, tmp_path):
     monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
     agents = [{"tmux_name": f"agent-{i}", "phase": "RUNNING", "kind": "codex"} for i in range(10)]
-    categories = ["feature", "bugfix", "docs", "config", "query", "refactor", "test", "prompt", "other", "feature"]
+    categories = ["feature", "bugfix", "docs", "config", "query", "refactor", "test", "prompt", "other", "performance"]
     palette = {"feature": "4ade80", "bugfix": "f87171", "docs": "60a5fa", "query": "22d3ee", "config": "fbbf24",
-               "refactor": "c084fc", "test": "f472b6", "prompt": "2dd4bf", "other": "cbd5e1"}
+               "refactor": "c084fc", "test": "f472b6", "prompt": "2dd4bf", "other": "cbd5e1",
+               "performance": "38bdf8"}
     bar = [{"tmux_name": f"agent-{i}", "workspace": 4 if i < 3 else 5 if i < 8 else 0,
             "title": "A long agent task name that must not overlap the status line",
             "category": categories[i], "category_color": palette[categories[i]]} for i in range(10)]
