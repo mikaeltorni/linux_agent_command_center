@@ -219,7 +219,7 @@ HARNESS_FAMILIES: tuple[HarnessFamily, ...] = (
 # ``agent-command-center <name>`` that is not a launcher belongs here.
 MANAGEMENT_COMMANDS: dict[str, str] = {
     "save": "save encrypted consoles on one mounted USB stick. Automatic backups run on mount. Keep transfer.key on the source computer.",
-    "load": "restore an encrypted console save from one mounted USB stick using the source recovery code. Existing sessions are preserved.",
+    "load": "restore an encrypted console save from one mounted USB stick using the source recovery code. Choose by number, newest first (one save loads automatically). Existing sessions are preserved.",
     "help": "print this reference; pass a command or runtime to narrow it",
     "kitty-guide": "print a compact models, reasoning-efforts, and parameters tooltip for the ACC launcher command currently typed in a Kitty window (--pid PID, --text TEXT, or --command CMD)",
     "status": "print the tracked agent table",

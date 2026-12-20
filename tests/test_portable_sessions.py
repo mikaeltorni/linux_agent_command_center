@@ -226,3 +226,39 @@ def test_console_roundtrip(dispatcher, console, monkeypatch, capsys):
     with sqlite3.connect(db) as local:
         assert local.execute("SELECT data FROM message").fetchall() == [("hello",)]
     print(None, file=sys.stderr)
+
+
+def test_pick_snapshot(dispatcher, console, monkeypatch, capsys):
+    """Select a historical save by UTC order, ignoring filesystem timestamps.
+    Parameters: dispatcher - ACC module, console - fixture state, monkeypatch - inputs, capsys - terminal.
+    Returns: None
+    """
+    print(f"dispatcher={dispatcher} console={console} monkeypatch={monkeypatch} capsys={capsys}", file=sys.stderr)
+    import portable_usb
+
+    root, registry = console
+    drive = root / "stick"
+    drive.mkdir()
+    monkeypatch.setattr(portable_usb, "mounted", lambda: {(drive, "1")})
+    monkeypatch.setattr(portable_usb, "mount_id", lambda path: "1")
+    rows = json.loads(registry.read_text())["sessions"]
+    for title in ("older", "newer"):
+        registry.write_text(json.dumps({"sessions": {"codex": dict(rows["codex"], summary=title)}}))
+        assert dispatcher.main(["save"]) == 0
+    older, newer = sorted(drive.glob("*.acc"))
+    older.touch()
+    (drive / "ACC-fake.acc").write_text("ignore")
+    registry.write_text('{"sessions": {}}')
+    for answer in ("", "x", "0", "3", "2"):
+        capsys.readouterr()
+        monkeypatch.setattr("builtins.input", lambda prompt: answer)
+        assert dispatcher.main(["load"]) == (0 if answer == "2" else 1), answer
+        text = capsys.readouterr().out
+        assert text.index(newer.name) < text.index(older.name)
+        assert "ACC-fake" not in text
+        local = json.loads(registry.read_text())["sessions"]
+        if answer == "2":
+            assert local["codex"]["summary"] == "older"
+        else:
+            assert local == {}
+    print(None, file=sys.stderr)
