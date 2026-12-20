@@ -218,6 +218,8 @@ HARNESS_FAMILIES: tuple[HarnessFamily, ...] = (
 # Non-harness dispatcher subcommands. Everything reachable as
 # ``agent-command-center <name>`` that is not a launcher belongs here.
 MANAGEMENT_COMMANDS: dict[str, str] = {
+    "save": "save encrypted consoles on one mounted USB stick. Automatic backups run on mount. Keep transfer.key on the source computer.",
+    "load": "restore an encrypted console save from one mounted USB stick using the source recovery code. Existing sessions are preserved.",
     "help": "print this reference; pass a command or runtime to narrow it",
     "kitty-guide": "print a compact models, reasoning-efforts, and parameters tooltip for the ACC launcher command currently typed in a Kitty window (--pid PID, --text TEXT, or --command CMD)",
     "status": "print the tracked agent table",
@@ -300,6 +302,8 @@ INACTIVE_WRAPPERS: dict[str, str] = {
 
 # Examples complement parser-derived operands and nested options.
 MANAGEMENT_EXAMPLES: dict[str, tuple[str, ...]] = {
+    "save": ("acc save",),
+    "load": ("acc load",),
     "kitty-guide": (
         "acc kitty-guide --pid 12345                 inspect Kitty PID 12345 and print launcher options if typing an ACC command",
         "acc kitty-guide --command cx1               print the compact tooltip for cx1 from live parameter configuration",
