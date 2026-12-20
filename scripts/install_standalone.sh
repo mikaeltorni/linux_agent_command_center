@@ -249,6 +249,20 @@ preinstall_agent_command_center_runtime() {
   run_as_target install -D -m 0644 "$SCRIPT_DIR/scripts/kitty_outline_helper.py" "$bin_dir/kitty_outline_helper.py"
   run_as_target install -D -m 0644 "$SCRIPT_DIR/scripts/acc_cli_windows.py" "$bin_dir/acc_cli_windows.py"
   run_as_target install -D -m 0644 "$SCRIPT_DIR/scripts/worktree_transfer.py" "$bin_dir/worktree_transfer.py"
+  # Install the focused sibling modules that the script facades above exec at
+  # runtime (each facade loads its <name>_* helpers from its own directory).
+  for _acc_sibling in "$SCRIPT_DIR/scripts"/tracker_sessions_*.py "$SCRIPT_DIR/scripts"/kitty_outline_*.py \
+      "$SCRIPT_DIR/scripts"/acc_afk_*.py "$SCRIPT_DIR/scripts"/agent_status_publisher_*.py \
+      "$SCRIPT_DIR/scripts"/programming_prompts_*.py "$SCRIPT_DIR/scripts"/session_worktree_*.py \
+      "$SCRIPT_DIR/scripts"/codex_account_instances_*.py "$SCRIPT_DIR/scripts"/session_prompt_history_*.py \
+      "$SCRIPT_DIR/scripts"/agent_workflow_status_*.py "$SCRIPT_DIR/scripts"/acc_help_*.py \
+      "$SCRIPT_DIR/scripts"/acc_model_status_bar_*.py "$SCRIPT_DIR/scripts"/acc_workspace_placement_*.py \
+      "$SCRIPT_DIR/scripts"/acc_token_usage_*.py "$SCRIPT_DIR/scripts"/rate_limit_timer_*.py \
+      "$SCRIPT_DIR/scripts"/acc_cli_windows_*.py "$SCRIPT_DIR/scripts"/agent_phase_resolve_*.py \
+      "$SCRIPT_DIR/scripts"/acc_rate_limit_windows_*.py "$SCRIPT_DIR/scripts"/cat_*.py; do
+    [ -e "$_acc_sibling" ] || continue
+    run_as_target install -D -m 0644 "$_acc_sibling" "$bin_dir/${_acc_sibling##*/}" || return 1
+  done
   run_as_target env HOME="$TARGET_HOME" python3 "$bin_dir/acc_window_icons.py" --install-all
   printf '0\n'
 }

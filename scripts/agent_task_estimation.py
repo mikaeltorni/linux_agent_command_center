@@ -6,6 +6,7 @@ Historical transcript scanning runs separately from the lifecycle publisher.
 """
 
 from __future__ import annotations
+import sys
 
 import hashlib
 import json
@@ -495,6 +496,21 @@ class TaskTimeHistory:
                  observed_completed_steps: int | None = None) -> dict[str, Any]:
         """Forecast remaining active work from history, measured pace and residual errors.
 
+        Thin wrapper delegating to _estimate_impl.
+        Parameters: self, progress, project, kind, model, effort, current_step_seconds, observed_active_seconds, observed_completed_steps.
+        Returns: the _estimate_impl result.
+        """
+        print(f"self={self}, progress={progress}, project={project}, kind={kind}, model={model}, effort={effort}, current_step_seconds={current_step_seconds}, observed_active_seconds={observed_active_seconds}, observed_completed_steps={observed_completed_steps}", file=sys.stderr)
+        _result = self._estimate_impl(progress, project=project, kind=kind, model=model, effort=effort, current_step_seconds=current_step_seconds, observed_active_seconds=observed_active_seconds, observed_completed_steps=observed_completed_steps)
+        print(_result, file=sys.stderr)
+        return _result
+
+    def _estimate_impl(self, progress: WorkflowProgress, *, project: str = '', kind: str = '',
+                 model: str = '', effort: str = '', current_step_seconds: float = 0,
+                 observed_active_seconds: float | None = None,
+                 observed_completed_steps: int | None = None) -> dict[str, Any]:
+        """Forecast remaining active work from history, measured pace and residual errors.
+
         Parameters: self - store instance; progress - structured workflow; project - project;
             kind - harness; model - model identity; effort - reasoning effort;
             current_step_seconds - current action's active time;
@@ -582,6 +598,20 @@ class TaskTimeHistory:
         return result
 
     def observe(self, session: str, progress: WorkflowProgress, *, working: bool,
+                now: datetime, project: str = '', kind: str = '', model: str = '', effort: str = '', sample_id: str = '',
+                run_started_at: datetime | None = None) -> dict[str, Any]:
+        """Learn completed outcomes and stage costs only from trustworthy observed intervals.
+
+        Thin wrapper delegating to _observe_impl.
+        Parameters: self, session, progress, working, now, project, kind, model, effort, sample_id, run_started_at.
+        Returns: the _observe_impl result.
+        """
+        print(f"self={self}, session={session}, progress={progress}, working={working}, now={now}, project={project}, kind={kind}, model={model}, effort={effort}, sample_id={sample_id}, run_started_at={run_started_at}", file=sys.stderr)
+        _result = self._observe_impl(session, progress, working=working, now=now, project=project, kind=kind, model=model, effort=effort, sample_id=sample_id, run_started_at=run_started_at)
+        print(_result, file=sys.stderr)
+        return _result
+
+    def _observe_impl(self, session: str, progress: WorkflowProgress, *, working: bool,
                 now: datetime, project: str = '', kind: str = '', model: str = '', effort: str = '', sample_id: str = '',
                 run_started_at: datetime | None = None) -> dict[str, Any]:
         """Learn completed outcomes and stage costs only from trustworthy observed intervals.

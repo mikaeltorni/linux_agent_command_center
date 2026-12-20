@@ -23,6 +23,7 @@ Usage:
         reasoning_effort="high",
     )
 """
+import sys
 
 try:
     from acc_logging_utils import get_logger, log_leveled
@@ -52,6 +53,26 @@ def validate_count(count: int) -> int:
 # ── Wrapper body generation ─────────────────────────────────────────────────
 
 def generate_wrapper_body(
+    index: int,
+    codex_home: str,
+    npm_prefix: str,
+    model: str,
+    local_provider: str,
+    voice: str,
+    reasoning_effort: str,
+) -> str:
+    """Generate the bash script content for a single qwen wrapper.
+
+    Thin wrapper delegating to _generate_wrapper_body_impl.
+    Parameters: index, codex_home, npm_prefix, model, local_provider, voice, reasoning_effort.
+    Returns: the _generate_wrapper_body_impl result.
+    """
+    print(f"index={index}, codex_home={codex_home}, npm_prefix={npm_prefix}, model={model}, local_provider={local_provider}, voice={voice}, reasoning_effort={reasoning_effort}", file=sys.stderr)
+    _result = _generate_wrapper_body_impl(index, codex_home, npm_prefix, model, local_provider, voice, reasoning_effort)
+    print(_result, file=sys.stderr)
+    return _result
+
+def _generate_wrapper_body_impl(
     index: int,
     codex_home: str,
     npm_prefix: str,

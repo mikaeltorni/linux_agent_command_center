@@ -1,5 +1,6 @@
 """Collect ACC's shared, read-only daily workspace activity snapshot."""
 from __future__ import annotations
+import sys
 
 import json
 import os
@@ -163,6 +164,20 @@ def star_actor_days(entries, repositories):
 
 
 def publish_activity_snapshot(
+    registry_path, notes_config_path, token_path, output_path, runner=subprocess.run, *, history_home=None,
+):
+    """Publish rolling local commits and daily activity without changing notes.
+
+    Thin wrapper delegating to _publish_activity_snapshot_impl.
+    Parameters: registry_path, notes_config_path, token_path, output_path, runner, history_home.
+    Returns: the _publish_activity_snapshot_impl result.
+    """
+    print(f"registry_path={registry_path}, notes_config_path={notes_config_path}, token_path={token_path}, output_path={output_path}, runner={runner}, history_home={history_home}", file=sys.stderr)
+    _result = _publish_activity_snapshot_impl(registry_path, notes_config_path, token_path, output_path, runner, history_home=history_home)
+    print(_result, file=sys.stderr)
+    return _result
+
+def _publish_activity_snapshot_impl(
     registry_path, notes_config_path, token_path, output_path, runner=subprocess.run, *, history_home=None,
 ):
     """Publish rolling local commits and daily activity without changing notes.

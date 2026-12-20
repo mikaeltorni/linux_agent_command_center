@@ -294,19 +294,9 @@ nvidia_api_key_notice() {
   msg "      Add a line 'NVIDIA_API_KEY=nvapi-...' to: ${env_file}"
   msg "      (or export NVIDIA_API_KEY in your shell). Until then, ${NVIDIA_CODEX_COMMAND} will refuse to reach NVIDIA."
 }
-
-# write_nvidia_wrapper — Generate the isolated tracked NVIDIA launcher.
-#   Installed under NVIDIA_CODEX_LAUNCHER_COMMAND (not `na`): the user-facing
-#   `na` command is the shared dispatcher front-end (generated in
-#   codex_agent_tracker.sh), which execs this launcher for the `nvidia` kind.
-#   That mirrors the `qa` -> `qwen` split so prompt joining, default `/goal`, and
-#   `-l/-m/-h` reasoning selection are handled once by the dispatcher rather than
-#   duplicated here. Idempotent and non-destructive: only (re)writes the launcher.
-# Native model defaults use config so an explicit CLI --model can override them.
-write_nvidia_wrapper() {
-  local env_file
-  env_file="$(_nvidia_env_file)"
-  run_as_target tee "$TARGET_HOME/.local/bin/$NVIDIA_CODEX_LAUNCHER_COMMAND" >/dev/null <<EOF
+# Emit part 1 of the _write_nvidia_wrapper_emit_launcher heredoc content.
+_shpart__write_nvidia_wrapper_emit_launcher_0() {
+  cat <<ACC_HD__WRITE_NVIDIA_WRAPPER_EMIT_LAUNCHER_0
 #!/usr/bin/env bash
 set -euo pipefail
 
@@ -377,9 +367,21 @@ $(declare -f drain_qwen_terminal_input)
 $(declare -f restore_qwen_terminal)
 $(declare -f sanitize_qwen_followup)
 $(declare -f consume_qwen_escape_sequence)
+ACC_HD__WRITE_NVIDIA_WRAPPER_EMIT_LAUNCHER_0
+}
+
+# Emit part 2 of the _write_nvidia_wrapper_emit_launcher heredoc content.
+_shpart__write_nvidia_wrapper_emit_launcher_1() {
+  cat <<ACC_HD__WRITE_NVIDIA_WRAPPER_EMIT_LAUNCHER_1
 $(declare -f append_qwen_followup_char)
 $(declare -f read_qwen_followup)
 
+ACC_HD__WRITE_NVIDIA_WRAPPER_EMIT_LAUNCHER_1
+}
+
+# Emit part 3 of the _write_nvidia_wrapper_emit_launcher heredoc content.
+_shpart__write_nvidia_wrapper_emit_launcher_2() {
+  cat <<ACC_HD__WRITE_NVIDIA_WRAPPER_EMIT_LAUNCHER_2
 # Restore terminal modes when attached to a TTY.
 restore_terminal_if_tty() {
   if [ -t 2 ]; then
@@ -450,6 +452,12 @@ trap 'status=143; finish_agent_tracking "\$status"; restore_terminal_if_tty; exi
 # Launch the NVIDIA Codex CLI under tracking and wait for it to exit.
 # Runs codex in the foreground (a subshell that clears the INT trap and execs)
 # so the interactive TUI keeps ownership of the terminal, mirroring the Local
+ACC_HD__WRITE_NVIDIA_WRAPPER_EMIT_LAUNCHER_2
+}
+
+# Emit part 4 of the _write_nvidia_wrapper_emit_launcher heredoc content.
+_shpart__write_nvidia_wrapper_emit_launcher_3() {
+  cat <<ACC_HD__WRITE_NVIDIA_WRAPPER_EMIT_LAUNCHER_3
 # Codex wrapper's normal launch path.
 run_nvidia_codex() {
   start_agent_tracking "\$@"
@@ -472,6 +480,12 @@ run_nvidia_codex() {
   return "\$status"
 }
 
+ACC_HD__WRITE_NVIDIA_WRAPPER_EMIT_LAUNCHER_3
+}
+
+# Emit part 5 of the _write_nvidia_wrapper_emit_launcher heredoc content.
+_shpart__write_nvidia_wrapper_emit_launcher_4() {
+  cat <<ACC_HD__WRITE_NVIDIA_WRAPPER_EMIT_LAUNCHER_4
 set +e
 run_nvidia_codex "\$@"
 status=\$?
@@ -482,7 +496,33 @@ if [ "\$status" -eq 0 ]; then
 fi
 restore_terminal_if_tty
 exit "\$status"
-EOF
+ACC_HD__WRITE_NVIDIA_WRAPPER_EMIT_LAUNCHER_4
+}
+
+# Emit the tracked nvidia launcher script via the install tee heredoc.
+_write_nvidia_wrapper_emit_launcher() {
+  {
+    _shpart__write_nvidia_wrapper_emit_launcher_0
+    _shpart__write_nvidia_wrapper_emit_launcher_1
+    _shpart__write_nvidia_wrapper_emit_launcher_2
+    _shpart__write_nvidia_wrapper_emit_launcher_3
+    _shpart__write_nvidia_wrapper_emit_launcher_4
+  } |   run_as_target tee "$TARGET_HOME/.local/bin/$NVIDIA_CODEX_LAUNCHER_COMMAND" >/dev/null
+}
+
+
+# write_nvidia_wrapper — Generate the isolated tracked NVIDIA launcher.
+#   Installed under NVIDIA_CODEX_LAUNCHER_COMMAND (not `na`): the user-facing
+#   `na` command is the shared dispatcher front-end (generated in
+#   codex_agent_tracker.sh), which execs this launcher for the `nvidia` kind.
+#   That mirrors the `qa` -> `qwen` split so prompt joining, default `/goal`, and
+#   `-l/-m/-h` reasoning selection are handled once by the dispatcher rather than
+#   duplicated here. Idempotent and non-destructive: only (re)writes the launcher.
+# Native model defaults use config so an explicit CLI --model can override them.
+write_nvidia_wrapper() {
+  local env_file
+  env_file="$(_nvidia_env_file)"
+  _write_nvidia_wrapper_emit_launcher
   run_as_target chmod +x "$TARGET_HOME/.local/bin/$NVIDIA_CODEX_LAUNCHER_COMMAND"
 }
 

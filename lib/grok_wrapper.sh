@@ -17,19 +17,17 @@ if ! declare -F install_generated_launcher >/dev/null 2>&1; then
   # shellcheck source=/dev/null
   source "${BASH_SOURCE[0]%/*}/generated_launcher.sh"
 fi
+# Emit the tracked grok launcher script via the generated launcher heredoc.
+_install_tracking_grok_wrapper_emit() {
+  {
+    _install_tracking_grok_wrapper_part_0
+    _install_tracking_grok_wrapper_part_1
+  } |   install_generated_launcher "$TARGET_HOME/.local/bin/grok"
+}
 
-# install_tracking_grok_wrapper - generate ~/.local/bin/grok.
-#
-# The launcher routes a bare `grok` through ACC's tracked launch path and then
-# execs the raw Grok binary. It is installed atomically, so an interrupted run
-# can never leave a truncated file shadowing the real CLI on PATH.
-#
-# Parameters: none; TARGET_HOME identifies the installation target.
-# Returns: 0 when installed, or nonzero when the native CLI or installation fails.
-install_tracking_grok_wrapper() {
-  local raw_grok="$TARGET_HOME/.grok/bin/grok"
-  [ -x "$raw_grok" ] || { msg "Raw Grok CLI is unavailable; skipping tracking wrapper"; return 1; }
-  install_generated_launcher "$TARGET_HOME/.local/bin/grok" <<EOF
+# Emit part 1 of the tracked grok launcher heredoc.
+_install_tracking_grok_wrapper_part_0() {
+  cat <<EOF
 #!/usr/bin/env bash
 set -euo pipefail
 # Direct grok use joins ACC's tracked launch path. The marker is set by
@@ -69,6 +67,12 @@ track_lifecycle=0
 if [ -x "\$tracker" ] && [ "\${CODEX_AGENT_SKIP_TRACKER:-0}" != 1 ] \
   && [ "\${AGENT_COMMAND_CENTER_SESSION_RUN:-0}" != 1 ] \
   && [ "\${AGENT_COMMAND_CENTER_RAW_LAUNCH:-0}" != 1 ]; then
+EOF
+}
+
+# Emit part 2 of the tracked grok launcher heredoc.
+_install_tracking_grok_wrapper_part_1() {
+  cat <<ACC_GROK_PART_1
   track_lifecycle=1
   "\$tracker" start --quiet --token "\$agent_run_id" --label "\${CODEX_AGENT_LABEL:-Grok Agent}" --kind grok --pid "\$\$" --cwd "\$PWD" --command "grok \$*" --voice "\$GROK_TTS_VOICE" --codex-home "\${CODEX_HOME:-\$HOME/.grok}" --model-name "\${CODEX_AGENT_MODEL_NAME:-}" --project-path "\${CODEX_AGENT_PROJECT_PATH:-}" --project-name "\${CODEX_AGENT_PROJECT_NAME:-}" --completion-message "\${CODEX_AGENT_COMPLETION_MESSAGE:-}" --instance-number "\${CODEX_AGENT_INSTANCE:-}" --agent-display "\${CODEX_AGENT_DISPLAY:-Grok Agent}" --kitty-window-id "\${KITTY_WINDOW_ID:-}" --terminal-device "\${CODEX_AGENT_TERMINAL_DEVICE:-}" || true
 fi
@@ -107,5 +111,21 @@ if [ "\$grok_extra_args" != "set" ]; then
   set -- --permission-mode bypassPermissions "\$@"
 fi
 "$raw_grok" "\$@"
-EOF
+ACC_GROK_PART_1
+}
+
+
+
+# install_tracking_grok_wrapper - generate ~/.local/bin/grok.
+#
+# The launcher routes a bare `grok` through ACC's tracked launch path and then
+# execs the raw Grok binary. It is installed atomically, so an interrupted run
+# can never leave a truncated file shadowing the real CLI on PATH.
+#
+# Parameters: none; TARGET_HOME identifies the installation target.
+# Returns: 0 when installed, or nonzero when the native CLI or installation fails.
+install_tracking_grok_wrapper() {
+  local raw_grok="$TARGET_HOME/.grok/bin/grok"
+  [ -x "$raw_grok" ] || { msg "Raw Grok CLI is unavailable; skipping tracking wrapper"; return 1; }
+  _install_tracking_grok_wrapper_emit
 }

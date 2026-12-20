@@ -246,6 +246,18 @@ def submitted_prompts(conversation, after, through, offset=0):
 def publish_status(root, conversation, row, token, tracker, *, hook=False, hooks_enabled=False):
     """Record changed samples and forward turn transitions for this ACC launch.
 
+    Thin wrapper delegating to _publish_status_impl.
+    Parameters: root, conversation, row, token, tracker, hook, hooks_enabled.
+    Returns: the _publish_status_impl result.
+    """
+    print(f"root={root}, conversation={conversation}, row={row}, token={token}, tracker={tracker}, hook={hook}, hooks_enabled={hooks_enabled}", file=sys.stderr)
+    _result = _publish_status_impl(root, conversation, row, token, tracker, hook=hook, hooks_enabled=hooks_enabled)
+    print(_result, file=sys.stderr)
+    return _result
+
+def _publish_status_impl(root, conversation, row, token, tracker, *, hook=False, hooks_enabled=False):
+    """Record changed samples and forward turn transitions for this ACC launch.
+
     Parameters: root - tracker state root; conversation - native UUID; row - parsed sample;
         token - ACC launch token; tracker - tracker executable; hook - native lifecycle event;
         hooks_enabled - whether hooks own lifecycle transitions.

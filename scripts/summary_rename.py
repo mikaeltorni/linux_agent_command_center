@@ -1,4 +1,5 @@
 """Session summary mutations and inline editor operations."""
+import sys
 from pathlib import Path
 from task_category import category_for_hotkey_digit, is_valid_category, resolve_session_category
 from tracker_sessions import (
@@ -163,6 +164,18 @@ class SummaryEditor:
         print(None)
 
     def key(self, symbol: str, text: str) -> tuple[str, str]:
+        """Apply a decoded key and report whether editing should finish.
+
+        Thin wrapper delegating to _key_impl.
+        Parameters: self, symbol, text.
+        Returns: the _key_impl result.
+        """
+        print(f"self={self}, symbol={symbol}, text={text}", file=sys.stderr)
+        _result = self._key_impl(symbol, text)
+        print(_result, file=sys.stderr)
+        return _result
+
+    def _key_impl(self, symbol: str, text: str) -> tuple[str, str]:
         """Apply a decoded key and report whether editing should finish.
 
         Alt+1..Alt+9 picks (or re-press clears) the task category without

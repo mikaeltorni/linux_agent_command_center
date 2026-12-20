@@ -14,17 +14,8 @@ command -v acc_hotkey_register >/dev/null 2>&1 || source "$ACC_SESSIONS_LIB_DIR/
 ACC_SESSIONS_KEY_PATH="/org/gnome/settings-daemon/plugins/media-keys/custom-keybindings/acc-agent-sessions/"
 # Kept as the schema name earlier revisions and tests reference.
 ACC_SESSIONS_GSETTINGS_SCHEMA="$ACC_HOTKEYS_GSETTINGS_SCHEMA"
-
-# Enable wrapped launches and register Super+S.
-# Parameters: none. Returns: successful session configuration status.
-configure_agent_sessions() {
-  printf 'parameters=none\n'
-  msg "Configuring agent tmux sessions and Super+S session list"
-
-  local bin_dir="$TARGET_HOME/.local/bin"
-  local config_dir="$TARGET_HOME/.config/codex-agent-tracker"
-  local env_file="$config_dir/env"
-  local scripts_source="${AGENT_COMMAND_CENTER_DIR:-$SCRIPT_DIR}/scripts"
+# Install the agent-session helper scripts and entrypoints.
+_configure_agent_sessions_install_scripts() {
   if [ ! -d "$scripts_source" ]; then
     scripts_source="$SCRIPT_DIR/scripts"
   fi
@@ -81,9 +72,9 @@ exec "${HOME}/.local/bin/agent-command-center" sessions worktrees --gui "$@"
 EOF
   run_as_target chmod +x "$bin_dir/acc-session-worktrees"
 
-  local systemd_dir="$TARGET_HOME/.config/systemd/user"
-  local restore_service="$systemd_dir/acc-agent-sessions-restore.service"
-  local harness_refresh_service="${AGENT_COMMAND_CENTER_HARNESS_REFRESH_SERVICE_NAME:-acc-harness-refresh.service}"
+}
+# Install the agent-session systemd units and enable them.
+_configure_agent_sessions_install_services() {
   run_as_target mkdir -p "$systemd_dir"
 
   if [ -f "$env_file" ]; then
@@ -133,6 +124,27 @@ EOF
     "/bin/bash ${bin_dir}/acc-agent-sessions" \
     || msg "Register Super+S manually, or run acc-agent-sessions directly"
   printf '0\n'
+}
+
+
+
+
+
+# Enable wrapped launches and register Super+S.
+# Parameters: none. Returns: successful session configuration status.
+configure_agent_sessions() {
+  printf 'parameters=none\n'
+  msg "Configuring agent tmux sessions and Super+S session list"
+
+  local bin_dir="$TARGET_HOME/.local/bin"
+  local config_dir="$TARGET_HOME/.config/codex-agent-tracker"
+  local env_file="$config_dir/env"
+  local scripts_source="${AGENT_COMMAND_CENTER_DIR:-$SCRIPT_DIR}/scripts"
+  _configure_agent_sessions_install_scripts
+  local systemd_dir="$TARGET_HOME/.config/systemd/user"
+  local restore_service="$systemd_dir/acc-agent-sessions-restore.service"
+  local harness_refresh_service="${AGENT_COMMAND_CENTER_HARNESS_REFRESH_SERVICE_NAME:-acc-harness-refresh.service}"
+  _configure_agent_sessions_install_services
 }
 
 # detect_agent_sessions — true when session wrapping and the list helper exist.

@@ -19,63 +19,49 @@ install_afk_indicator_program() {
   printf '%s\n' "$status" >&2
   return "$status"
 }
+# Install AFK icons and enable the indicator service.
+_configure_afk_indicator_icons_enable() {
+  run_as_target tee "$unit" >/dev/null <<UNIT
+[Unit]
+Description=ACC AFK agent status indicator
+After=graphical-session.target agent-command-center-tmux.service
+PartOf=graphical-session.target
 
-# configure_afk_indicator — install and enable the indicator.
-# Parameters: none; uses TARGET_HOME and SCRIPT_DIR.
-# Returns: 0 on success, 1 on installation failure.
-configure_afk_indicator() {
-  printf 'parameters=none\n' >&2
-  local bin_dir="$TARGET_HOME/.local/bin"
-  local unit_dir="$TARGET_HOME/.config/systemd/user"
-  local unit="$unit_dir/acc-afk-indicator.service"
-  local python_path
-  python_path="$(command -v python3)"
-  if ! "$python_path" -c 'import tkinter' >/dev/null 2>&1; then
-    if [ "$(id -u)" -eq 0 ]; then
-      apt-get install -y python3-tk || { printf '1\n' >&2; return 1; }
-    else
-      note_sudo_required 'apt install python3-tk'
-      msg 'AFK indicator requires python3-tk before it can start'
-    fi
-  fi
-  if ! "$python_path" -c 'import ctypes; [ctypes.CDLL(name) for name in ("libcairo.so.2", "libpango-1.0.so.0", "libpangocairo-1.0.so.0", "libgobject-2.0.so.0")]' >/dev/null 2>&1; then
-    if [ "$(id -u)" -eq 0 ]; then
-      apt-get install -y libcairo2 libpango-1.0-0 libpangocairo-1.0-0 libglib2.0-0 || { printf '1\n' >&2; return 1; }
-    else
-      note_sudo_required 'apt install libcairo2 libpango-1.0-0 libpangocairo-1.0-0 libglib2.0-0'
-      msg 'AFK indicator requires Cairo and Pango libraries for smooth text'
-    fi
-  fi
-  if ! command -v xinput >/dev/null 2>&1 || ! command -v xmodmap >/dev/null 2>&1 ||
-      ! command -v xset >/dev/null 2>&1; then
-    if [ "$(id -u)" -eq 0 ]; then
-      apt-get install -y xinput x11-xserver-utils || { printf '1\n' >&2; return 1; }
-    else
-      note_sudo_required 'apt install xinput x11-xserver-utils'
-      msg 'AFK media-key detection and display standby on X11 require xinput, xmodmap, and xset'
-    fi
-  fi
-  if ! /usr/bin/python3 -c 'import gi; gi.require_version("Wnck", "3.0")' >/dev/null 2>&1; then
-    if [ "$(id -u)" -eq 0 ]; then
-      apt-get install -y python3-gi gir1.2-wnck-3.0 || { printf '1\n' >&2; return 1; }
-    else
-      note_sudo_required 'apt install python3-gi gir1.2-wnck-3.0'
-      msg 'AFK window recovery requires the Wnck bindings for system Python'
-    fi
-  fi
-  if ! command -v pactl >/dev/null 2>&1; then
-    if [ "$(id -u)" -eq 0 ]; then
-      apt-get install -y pulseaudio-utils || { printf '1\n' >&2; return 1; }
-    else
-      note_sudo_required 'apt install pulseaudio-utils'
-      msg 'The muted AFK timeout requires pactl to read the default output mute state'
-    fi
-  fi
-  run_as_target mkdir -p "$unit_dir" || { printf '1\n' >&2; return 1; }
-  install_afk_indicator_program || { printf '1\n' >&2; return 1; }
-  run_as_target install -D -m 0644 "$SCRIPT_DIR/scripts/acc_afk_hotkey.py" \
-    "$bin_dir/acc_afk_hotkey.py" || { printf '1\n' >&2; return 1; }
+[Service]
+Type=simple
+StandardOutput=null
+StandardError=journal
+Environment="HOME=$TARGET_HOME"
+Environment="PATH=$bin_dir:/usr/local/bin:/usr/bin:/bin"
+ExecStart=$python_path $bin_dir/acc-afk-indicator --watch
+Restart=on-failure
+RestartSec=10
 
+[Install]
+WantedBy=graphical-session.target
+UNIT
+}
+# Write the AFK hotkey binding helper scripts.
+_configure_afk_indicator_bindings() {
+  # The resolver logs entry/exit lines; the binding is the bare accelerator line.
+  binding="$(run_as_target env "ACC_AFK_STATUS_HOTKEY=${ACC_AFK_STATUS_HOTKEY:-}" \
+    "CODEX_AGENT_TRACKER_STATE_DIR=$state_dir" \
+    python3 "$bin_dir/acc_afk_hotkey.py" resolve 2>/dev/null \
+    | grep -E '^(<[^>]+>)+[^<]+$|^[A-Za-z]$' | tail -n 1 || true)"
+  if [ -z "$binding" ]; then
+    # Last-resort fallback when the resolver cannot run; <Super>d is reserved
+    # for the system hide-all-windows hotkey, so use the next closest letter.
+    binding="<Super>f"
+  fi
+  run_as_target env "CODEX_AGENT_TRACKER_STATE_DIR=$state_dir" \
+    python3 "$bin_dir/acc_afk_hotkey.py" persist "$binding" >/dev/null 2>&1 || true
+  acc_hotkey_register "$ACC_AFK_STATUS_KEY_PATH" 'ACC AFK Status' "$binding" \
+    "/bin/bash ${bin_dir}/acc-afk-status" \
+    || msg "Register the AFK status hotkey manually, or run acc-afk-status directly"
+
+}
+# Install the AFK indicator program and systemd unit.
+_configure_afk_indicator_install_unit() {
   # Toggle the watcher’s prepared frame, with standalone fallback.
   run_as_target tee "$bin_dir/acc-afk-status" >/dev/null <<'EOF'
 #!/usr/bin/env bash
@@ -139,46 +125,78 @@ EOF
 
   # Resolve the hotkey: ACC_AFK_STATUS_HOTKEY env override, then the persisted
   # afk_status_hotkey setting, then the closest free <Super><letter> scan.
+}
+
+
+
+
+
+
+
+# configure_afk_indicator — install and enable the indicator.
+# Parameters: none; uses TARGET_HOME and SCRIPT_DIR.
+# Returns: 0 on success, 1 on installation failure.
+configure_afk_indicator() {
+  printf 'parameters=none\n' >&2
+  local bin_dir="$TARGET_HOME/.local/bin"
+  local unit_dir="$TARGET_HOME/.config/systemd/user"
+  local unit="$unit_dir/acc-afk-indicator.service"
+  local python_path
+  python_path="$(command -v python3)"
+  if ! "$python_path" -c 'import tkinter' >/dev/null 2>&1; then
+    if [ "$(id -u)" -eq 0 ]; then
+      apt-get install -y python3-tk || { printf '1\n' >&2; return 1; }
+    else
+      note_sudo_required 'apt install python3-tk'
+      msg 'AFK indicator requires python3-tk before it can start'
+    fi
+  fi
+  if ! "$python_path" -c 'import ctypes; [ctypes.CDLL(name) for name in ("libcairo.so.2", "libpango-1.0.so.0", "libpangocairo-1.0.so.0", "libgobject-2.0.so.0")]' >/dev/null 2>&1; then
+    if [ "$(id -u)" -eq 0 ]; then
+      apt-get install -y libcairo2 libpango-1.0-0 libpangocairo-1.0-0 libglib2.0-0 || { printf '1\n' >&2; return 1; }
+    else
+      note_sudo_required 'apt install libcairo2 libpango-1.0-0 libpangocairo-1.0-0 libglib2.0-0'
+      msg 'AFK indicator requires Cairo and Pango libraries for smooth text'
+    fi
+  fi
+  if ! command -v xinput >/dev/null 2>&1 || ! command -v xmodmap >/dev/null 2>&1 ||
+      ! command -v xset >/dev/null 2>&1; then
+    if [ "$(id -u)" -eq 0 ]; then
+      apt-get install -y xinput x11-xserver-utils || { printf '1\n' >&2; return 1; }
+    else
+      note_sudo_required 'apt install xinput x11-xserver-utils'
+      msg 'AFK media-key detection and display standby on X11 require xinput, xmodmap, and xset'
+    fi
+  fi
+  if ! /usr/bin/python3 -c 'import gi; gi.require_version("Wnck", "3.0")' >/dev/null 2>&1; then
+    if [ "$(id -u)" -eq 0 ]; then
+      apt-get install -y python3-gi gir1.2-wnck-3.0 || { printf '1\n' >&2; return 1; }
+    else
+      note_sudo_required 'apt install python3-gi gir1.2-wnck-3.0'
+      msg 'AFK window recovery requires the Wnck bindings for system Python'
+    fi
+  fi
+  if ! command -v pactl >/dev/null 2>&1; then
+    if [ "$(id -u)" -eq 0 ]; then
+      apt-get install -y pulseaudio-utils || { printf '1\n' >&2; return 1; }
+    else
+      note_sudo_required 'apt install pulseaudio-utils'
+      msg 'The muted AFK timeout requires pactl to read the default output mute state'
+    fi
+  fi
+  run_as_target mkdir -p "$unit_dir" || { printf '1\n' >&2; return 1; }
+  install_afk_indicator_program || { printf '1\n' >&2; return 1; }
+  run_as_target install -D -m 0644 "$SCRIPT_DIR/scripts/acc_afk_hotkey.py" \
+    "$bin_dir/acc_afk_hotkey.py" || { printf '1\n' >&2; return 1; }
+
+  _configure_afk_indicator_install_unit
   local state_dir="$TARGET_HOME/.local/state/codex-agent-tracker"
   local binding
-  # The resolver logs entry/exit lines; the binding is the bare accelerator line.
-  binding="$(run_as_target env "ACC_AFK_STATUS_HOTKEY=${ACC_AFK_STATUS_HOTKEY:-}" \
-    "CODEX_AGENT_TRACKER_STATE_DIR=$state_dir" \
-    python3 "$bin_dir/acc_afk_hotkey.py" resolve 2>/dev/null \
-    | grep -E '^(<[^>]+>)+[^<]+$|^[A-Za-z]$' | tail -n 1 || true)"
-  if [ -z "$binding" ]; then
-    # Last-resort fallback when the resolver cannot run; <Super>d is reserved
-    # for the system hide-all-windows hotkey, so use the next closest letter.
-    binding="<Super>f"
-  fi
-  run_as_target env "CODEX_AGENT_TRACKER_STATE_DIR=$state_dir" \
-    python3 "$bin_dir/acc_afk_hotkey.py" persist "$binding" >/dev/null 2>&1 || true
-  acc_hotkey_register "$ACC_AFK_STATUS_KEY_PATH" 'ACC AFK Status' "$binding" \
-    "/bin/bash ${bin_dir}/acc-afk-status" \
-    || msg "Register the AFK status hotkey manually, or run acc-afk-status directly"
-
+  _configure_afk_indicator_bindings
   local icon_dir="$TARGET_HOME/.local/share/acc-afk-icons"
   run_as_target mkdir -p "$icon_dir" || { printf '1\n' >&2; return 1; }
   run_as_target cp "$SCRIPT_DIR"/assets/afk-icons/*.png "$icon_dir/" || { printf '1\n' >&2; return 1; }
-  run_as_target tee "$unit" >/dev/null <<UNIT
-[Unit]
-Description=ACC AFK agent status indicator
-After=graphical-session.target agent-command-center-tmux.service
-PartOf=graphical-session.target
-
-[Service]
-Type=simple
-StandardOutput=null
-StandardError=journal
-Environment="HOME=$TARGET_HOME"
-Environment="PATH=$bin_dir:/usr/local/bin:/usr/bin:/bin"
-ExecStart=$python_path $bin_dir/acc-afk-indicator --watch
-Restart=on-failure
-RestartSec=10
-
-[Install]
-WantedBy=graphical-session.target
-UNIT
+  _configure_afk_indicator_icons_enable
   run_as_target systemctl --user daemon-reload || { printf '1\n' >&2; return 1; }
   run_as_target systemctl --user enable acc-afk-indicator.service || { printf '1\n' >&2; return 1; }
   if "$python_path" -c 'import tkinter, ctypes; [ctypes.CDLL(name) for name in ("libcairo.so.2", "libpango-1.0.so.0", "libpangocairo-1.0.so.0", "libgobject-2.0.so.0")]' >/dev/null 2>&1; then
