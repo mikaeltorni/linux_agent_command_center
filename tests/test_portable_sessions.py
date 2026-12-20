@@ -138,3 +138,91 @@ def test_usb_insertion(console, monkeypatch):
     usb.poll(seen)
     assert len(list(drive.glob("*.acc"))) == 2
     print(None, file=sys.stderr)
+
+
+@pytest.fixture
+def dispatcher(console):
+    """Load the real dispatcher against an isolated registry.
+    Parameters: console - temporary tracker paths.
+    Returns: dispatcher module.
+    """
+    print(f"console={console}", file=sys.stderr)
+    from importlib.machinery import SourceFileLoader
+    from importlib.util import module_from_spec, spec_from_loader
+    loader = SourceFileLoader("transfer_tracker", str(Path(__file__).resolve().parents[1] / "scripts/codex-agent-tracker"))
+    tracker = module_from_spec(spec_from_loader(loader.name, loader))
+    sys.modules[loader.name] = tracker
+    loader.exec_module(tracker)
+    print(tracker, file=sys.stderr)
+    return tracker
+
+
+@pytest.mark.parametrize("command", ["save", "load"])
+def test_mounted_commands(dispatcher, monkeypatch, capsys, command):
+    """Require a mounted USB stick and expose both operations in help.
+    Parameters: dispatcher - ACC module, monkeypatch - device stub, capsys - output, command - CLI name.
+    Returns: None
+    """
+    print(f"dispatcher={dispatcher} monkeypatch={monkeypatch} capsys={capsys} command={command}", file=sys.stderr)
+    import portable_usb
+    monkeypatch.setattr(portable_usb, "devices", lambda: [])
+    assert dispatcher.main([command]) == 1
+    assert "mounted USB" in capsys.readouterr().err
+    with pytest.raises(SystemExit) as error:
+        dispatcher.main([command, "unexpected"])
+    assert error.value.code == 2
+    for topic in ([], ["env"], [command]):
+        assert dispatcher.main(["help", *topic]) == 0
+        text = capsys.readouterr().out
+        assert command in text and "USB" in text, topic
+    print(None, file=sys.stderr)
+
+
+def test_console_roundtrip(dispatcher, console, monkeypatch, capsys):
+    """Move a single encrypted save to a second user's home and resume by ID.
+    Parameters: dispatcher - ACC module, console - fixture state, monkeypatch - simulated volume, capsys - terminal.
+    Returns: None
+    """
+    print(f"dispatcher={dispatcher} console={console} monkeypatch={monkeypatch} capsys={capsys}", file=sys.stderr)
+    import portable_usb
+    import tracker_sessions
+    import getpass
+
+    root, _ = console
+    drive = root / "stick"
+    drive.mkdir()
+    monkeypatch.setattr(portable_usb, "mounted", lambda: {(drive, "1")})
+    monkeypatch.setattr(portable_usb, "mount_id", lambda path: "1")
+    assert dispatcher.main(["load"]) == 1
+    assert "No ACC saves" in capsys.readouterr().err
+    assert dispatcher.main(["save"]) == 0
+    code = (root / "transfer.key").read_text().strip()
+    assert code not in str(capsys.readouterr())
+    destination = root.parent / "other-user"
+    monkeypatch.setenv("HOME", str(destination))
+    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(destination / "state"))
+    db = destination / ".local/share/opencode/opencode.db"
+    db.parent.mkdir(parents=True)
+    with sqlite3.connect(db) as local:
+        local.executescript("""
+            CREATE TABLE project(id TEXT PRIMARY KEY, worktree TEXT);
+            CREATE TABLE session(id TEXT PRIMARY KEY, project_id TEXT);
+            CREATE TABLE message(id TEXT PRIMARY KEY, session_id TEXT, data TEXT);
+            CREATE TABLE part(id TEXT PRIMARY KEY, session_id TEXT);
+        """)
+    registry = destination / "state/sessions/registry.json"
+    monkeypatch.setattr(getpass, "getpass", lambda prompt: "wrong")
+    assert dispatcher.main(["load"]) == 1
+    assert not registry.exists()
+    monkeypatch.setattr(getpass, "getpass", lambda prompt: code)
+    assert dispatcher.main(["load"]) == 0
+    rows = json.loads(registry.read_text())["sessions"]
+    assert len(rows) == 7
+    row = rows["codex"]
+    assert row["project_path"] == str(destination / "projects/demo")
+    assert row["launch_env"]["CODEX_HOME"] == str(destination / ".codex-account-2")
+    assert tracker_sessions.build_restore_command(row, runtime_session_id="r1")[-2:] == ["resume", "r1"]
+    assert (destination / ".codex-account-2/sessions/2026/rollout-demo-r1.jsonl").read_text() == "demo"
+    with sqlite3.connect(db) as local:
+        assert local.execute("SELECT data FROM message").fetchall() == [("hello",)]
+    print(None, file=sys.stderr)

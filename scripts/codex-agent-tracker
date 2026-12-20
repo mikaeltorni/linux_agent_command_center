@@ -422,6 +422,9 @@ def __build_parser_impl():
 
     from acc_project_commands import add_project_parsers
     add_project_parsers(sub)
+    from portable_cli import transfer
+    EnvironmentCommands(sub).add("save", "save encrypted consoles to a mounted USB stick", transfer)
+    EnvironmentCommands(sub).add("load", "load consoles from a mounted USB stick", transfer)
 
     sub.add_parser("status").set_defaults(func=cmd_status)
     window_wait = _register_window_wait_parser(sub, parser)
