@@ -274,22 +274,22 @@ def test_task_menu_segments_follow_measured_phase_actions(tmp_path):
         {'phase': 'Plan', 'status': 'complete', 'label': 'Plan',
          'description': 'Choose the change, scope and verification checks'},
         {'phase': 'Establish worktree', 'status': 'complete', 'label': 'Establish worktree',
-         'description': 'Create an isolated task checkout for the edits'},
+         'description': 'Create an isolated task checkout'},
         {'phase': 'Write code', 'status': 'in_progress', 'label': 'Write code',
-         'description': 'Write tests, implement each feature, and commit locally'},
+         'description': 'Write tests, implement and commit each feature'},
         {'phase': 'Write documentation', 'status': 'pending', 'label': 'Write documentation',
-         'description': 'Update, verify and commit the project README'},
+         'description': 'Update, verify and commit the README'},
     ]
     p.write_text(PHASES.replace('| complete | isolated |', '| skipped | unused |'))
     assert agent_workflow_payload({'project_path': str(tmp_path)})['segments'] == [
         {'phase': 'Plan', 'status': 'complete', 'label': 'Plan',
          'description': 'Choose the change, scope and verification checks'},
         {'phase': 'Establish worktree', 'status': 'skipped', 'label': 'Establish worktree',
-         'description': 'Create an isolated task checkout for the edits'},
+         'description': 'Create an isolated task checkout'},
         {'phase': 'Write code', 'status': 'in_progress', 'label': 'Write code',
-         'description': 'Write tests, implement each feature, and commit locally'},
+         'description': 'Write tests, implement and commit each feature'},
         {'phase': 'Write documentation', 'status': 'pending', 'label': 'Write documentation',
-         'description': 'Update, verify and commit the project README'},
+         'description': 'Update, verify and commit the README'},
     ]
 
 

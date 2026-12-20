@@ -12,6 +12,7 @@ from kitty_outline_helper import WorkflowProgressSpec
 from test_adaptive_task_estimation import seed
 from test_task_time_estimation import NOW
 from test_workflow_feature_cycle import cycle_plan
+from test_workflow_stage_segments import expected_stage_section
 
 
 @pytest.mark.parametrize('stage,second,feature,remaining', [
@@ -74,7 +75,11 @@ def test_published_feature_estimate_renders_and_refreshes_beside_active_descript
     assert snapshot['workflow_estimates'][str(plan)] == result
     host.set_workflow_project(str(plan))
     spec = host.workflow.update_spec.call_args.args[0]
-    assert spec.text().splitlines()[1:] == ['3 · Improve estimates · ~3m left', '', 'Todo:', '4 · Display estimates']
+    plan_progress = read_workflow_progress(plan)
+    assert spec.text().splitlines()[1:] == [
+        '3 · Improve estimates · ~3m left',
+        *expected_stage_section(plan_progress),
+        '', 'Todo:', '4 · Display estimates']
     cycle_plan(tmp_path, stage='3.2')
     attach_task_estimates(snapshot, [row], state_dir=state, now=NOW + timedelta(seconds=40))
     host._refresh_workflow()

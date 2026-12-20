@@ -20,7 +20,11 @@ from agent_workflow_status import (  # type: ignore
     workflow_phase_order,
     STAGE_LABELS,
 )
-from workflow_stage_segments import PHASE_RGB, workflow_stage_segments  # type: ignore
+from workflow_stage_segments import (  # type: ignore
+    PHASE_RGB,
+    workflow_stage_segments,
+    workflow_stage_text_lines,
+)
 
 try:
     from rate_limit_timer import cli_banner_identity, timer_text  # type: ignore
@@ -313,10 +317,11 @@ class WorkflowProgressSpec:
         return result
 
     def text(self, now: float | None = None, *, details: bool = True) -> str:
-        """Show measured progress with grouped feature descriptions or startup state.
+        """Show measured progress with feature, stage and status descriptions.
 
         Parameters: self - progress specification; now - optional display time;
-            details - whether to include task descriptions, skips, and observed skills.
+            details - whether to include stage copy, task descriptions, skips,
+            and observed skills.
         Returns: the live headline alone or the expanded workflow text.
         """
         print(f"self={object.__repr__(self)} now={now} details={details}")
@@ -331,12 +336,22 @@ class WorkflowProgressSpec:
             caption = f"{label} · {estimate_label}" if label and estimate_label else label
             result = caption
             if details:
-                descriptions = workflow_description_lines(progress, self.code_summaries, self.feature_estimates)
-                if label == 'Complete' and descriptions:
+                feature_lines = workflow_description_lines(progress, self.code_summaries, self.feature_estimates)
+                if label == 'Complete' and feature_lines:
                     caption = ''
                 skip_lines = [wrapped for line in progress.skipped_text.splitlines()
                               for wrapped in textwrap.wrap(line, width=64)]
-                result = "\n".join([caption, *skip_lines, *descriptions]).strip('\n')
+                active_lines, rest = [], list(feature_lines)
+                if rest and rest[0] and rest[0] not in ('Todo:', 'Completed:'):
+                    active_lines = [rest.pop(0)]
+                while rest and not rest[0]:
+                    rest.pop(0)
+                stage_lines = ['', 'Stages:',
+                               *workflow_stage_text_lines(workflow_stage_segments(progress))]
+                combined = [*active_lines, *stage_lines]
+                if rest:
+                    combined.extend(['', *rest])
+                result = "\n".join([caption, *skip_lines, *combined]).strip('\n')
         if details and self.loaded_skills:
             result += '\n\n' + '\n'.join(textwrap.wrap(', '.join(self.loaded_skills), width=64))
         print(result)

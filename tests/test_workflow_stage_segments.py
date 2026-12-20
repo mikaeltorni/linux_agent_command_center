@@ -13,14 +13,43 @@ from kitty_outline_helper import WorkflowProgressSpec
 
 
 STAGE_COPY = {
-    'Investigate': 'Inspect code, logs and the report; reproduce the issue',
+    'Investigate': 'Inspect code and logs; reproduce the issue',
     'Plan': 'Choose the change, scope and verification checks',
-    'Establish worktree': 'Create an isolated task checkout for the edits',
+    'Establish worktree': 'Create an isolated task checkout',
     'Write tests': 'Write or update tests for each feature',
     'Write code': 'Implement each feature and run its checks',
     'Commit': 'Commit and deliver each feature locally',
-    'Write documentation': 'Update, verify and commit the project README',
+    'Write documentation': 'Update, verify and commit the README',
 }
+LEGACY_WRITE_CODE_COPY = 'Write tests, implement and commit each feature'
+STAGE_MARKERS = {
+    'complete': '✓',
+    'in_progress': '▶',
+    'pending': '○',
+    'skipped': '⊘',
+}
+
+
+def expected_stage_section(progress):
+    """Build the expanded panel's stage block from independent expected copy.
+
+    Parameters: progress - measured workflow progress.
+    Returns: blank separator, Stages heading, and one labeled line per stage.
+    """
+    print(f'progress={progress}')
+    from workflow_stage_segments import workflow_stage_segments
+    lines = ['', 'Stages:']
+    for stage in workflow_stage_segments(progress):
+        if stage.stage in ('3.1', '3.2', '3.3'):
+            description = STAGE_COPY[stage.label]
+        elif stage.phase == 'Write code':
+            description = LEGACY_WRITE_CODE_COPY
+        else:
+            description = STAGE_COPY[stage.phase]
+        marker = STAGE_MARKERS[stage.status]
+        lines.append(f'{marker} {stage.label} · {description}')
+    print(lines)
+    return lines
 
 
 def multi_repo_plan(tmp_path, skipped_stage=False):
@@ -242,6 +271,40 @@ def test_unreported_turn_keeps_complete_stage_and_marks_missing_stage_skipped():
     assert [(stage.stage, stage.status) for stage in stages] == [
         ('3.1', 'complete'), ('3.2', 'skipped'), ('', 'skipped'),
     ]
+    print(None)
+
+
+def test_extended_hover_lists_each_stage_description(tmp_path, monkeypatch):
+    """Paint the consolidated stage copy in the expanded workflow panel.
+
+    Parameters: tmp_path - isolated project root; monkeypatch - X11 paint
+        substitutes for the hover host.
+    Returns: None.
+    """
+    print(f'tmp_path={tmp_path} monkeypatch={monkeypatch}')
+    from unittest.mock import MagicMock
+    import kitty_outline_helper as helper
+    path = multi_repo_plan(tmp_path)
+    progress = read_workflow_progress(path)
+    spec = WorkflowProgressSpec(progress.tasks, progress.microsteps)
+    text = spec.text()
+    flattened = ' '.join(text.split())
+    assert 'Stages:' in text.splitlines()
+    for label, description in STAGE_COPY.items():
+        assert f'{label} · {description}' in flattened
+    assert spec.text(details=False) == progress.label
+    display = MagicMock()
+    display.text_extents.side_effect = lambda line: (len(line) * 8, 14, 11)
+    banner = helper.TerminalBannerHost(display, 'hover')
+    banner.spec = spec
+    banner.win = 10
+    banner._ensure_window = MagicMock(return_value=True)
+    banner._paint = MagicMock()
+    monkeypatch.setattr(helper, '_X11', MagicMock())
+    banner.place(100, 200, 700, 4, None, None, now=1)
+    painted = banner._paint.call_args.args[0]
+    assert painted == text
+    assert spec.text() != progress.label
     print(None)
 
 

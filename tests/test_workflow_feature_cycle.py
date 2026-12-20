@@ -7,6 +7,7 @@ import pytest
 from agent_workflow_status import read_workflow_progress
 from acc_model_status_bar import agent_workflow_payload
 from kitty_outline_helper import WorkflowProgressSpec
+from test_workflow_stage_segments import expected_stage_section
 
 
 def cycle_plan(tmp_path, stage='3.2', second=False, name='session'):
@@ -66,7 +67,8 @@ def test_numbered_caption_and_feature_fields(tmp_path, stage, title, done):
     assert progress.phase_counts('Write code') == (done, 6)
     assert progress.counts == (done + 2, 9)
     assert progress.label == f'{stage} {title} · {done} out of 6'
-    assert WorkflowProgressSpec(progress.tasks, progress.microsteps).text() == progress.label
+    assert WorkflowProgressSpec(progress.tasks, progress.microsteps).text().splitlines() == [
+        progress.label, *expected_stage_section(progress)]
     print(None)
 
 
@@ -206,9 +208,9 @@ def test_numbered_caption_is_painted_below_bar(tmp_path, monkeypatch):
     monkeypatch.setattr(helper, '_X11', MagicMock())
     banner.place(100, 200, 800, 4, None, None, now=1)
     display.paint_progress.assert_called_once()
-    args = xft.XftDrawStringUtf8.call_args.args
-    assert args[4] == helper.BANNER_PAD_Y + 11 + 14
-    assert args[5] == '3.2 Write code · 1 out of 6'.encode()
+    first = xft.XftDrawStringUtf8.call_args_list[0].args
+    assert first[4] == helper.BANNER_PAD_Y + 11 + helper.WORKFLOW_TEXT_OFFSET
+    assert first[5] == '3.2 Write code · 1 out of 6'.encode()
     print(None)
 
 
@@ -247,7 +249,8 @@ def test_later_feature_numbers_reach_terminal_and_menu(tmp_path, feature_index, 
     assert progress.label == expected
     assert progress.phase_counts('Write code') == (done, 45)
     spec = WorkflowProgressSpec(progress.tasks, progress.microsteps, estimate_label='~3m left')
-    assert spec.text() == f'{expected} · ~3m left'
+    assert spec.text().splitlines() == [
+        f'{expected} · ~3m left', *expected_stage_section(progress)]
     entry = {'id': 'session', 'project_path': str(tmp_path), 'launch_env': {'ACC_WORKFLOW_FILE': str(path)}}
     payload = agent_workflow_payload(entry)
     assert payload['label'] == expected

@@ -15,6 +15,7 @@ from agent_status_publisher import AgentStatusEntry, apply_outlines_from_entries
 from datetime import datetime, timezone
 from test_workflow_code_summaries import ImmediateExecutor
 from test_workflow_feature_cycle import cycle_plan
+from test_workflow_stage_segments import expected_stage_section
 
 
 class DeferredExecutor:
@@ -72,7 +73,8 @@ def test_caption_omits_internal_feature_identifier(tmp_path, stage, title, secon
     done = (3 if second else 0) + int(stage[-1]) - 1
     expected = f'{major}.{stage[-1]} {title} · {done} out of 6'
     assert progress.label == expected
-    assert helper.WorkflowProgressSpec(progress.tasks, progress.microsteps).text() == expected
+    assert helper.WorkflowProgressSpec(progress.tasks, progress.microsteps).text().splitlines() == [
+        expected, *expected_stage_section(progress)]
     assert [s.feature for s in progress.microsteps if s.stage == '3.2'] == ['F1', 'F2']
     assert path.read_text() == source
     print(None)

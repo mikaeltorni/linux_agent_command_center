@@ -2,21 +2,22 @@
 
 from __future__ import annotations
 
+import textwrap
 from dataclasses import dataclass
 
 from agent_workflow_status import STAGE_LABELS, WorkflowMicrostep, WorkflowProgress
 
 
 STAGE_DESCRIPTIONS = {
-    'Investigate': 'Inspect code, logs and the report; reproduce the issue',
+    'Investigate': 'Inspect code and logs; reproduce the issue',
     'Plan': 'Choose the change, scope and verification checks',
-    'Establish worktree': 'Create an isolated task checkout for the edits',
+    'Establish worktree': 'Create an isolated task checkout',
     '3.1': 'Write or update tests for each feature',
     '3.2': 'Implement each feature and run its checks',
     '3.3': 'Commit and deliver each feature locally',
-    'Write documentation': 'Update, verify and commit the project README',
+    'Write documentation': 'Update, verify and commit the README',
 }
-WRITE_CODE_DESCRIPTION = 'Write tests, implement each feature, and commit locally'
+WRITE_CODE_DESCRIPTION = 'Write tests, implement and commit each feature'
 PHASE_RGB = {
     'Investigate': (151, 196, 111),
     'Plan': (92, 168, 255),
@@ -27,6 +28,12 @@ PHASE_RGB = {
 PHASE_HEX = {
     phase: '#{:02x}{:02x}{:02x}'.format(*rgb)
     for phase, rgb in PHASE_RGB.items()
+}
+STAGE_STATUS_MARKERS = {
+    'complete': '✓',
+    'in_progress': '▶',
+    'pending': '○',
+    'skipped': '⊘',
 }
 
 
@@ -160,3 +167,20 @@ def workflow_stage_payload(stage: WorkflowStage) -> dict:
         result['stage'] = stage.stage
     print(result)
     return result
+
+
+def workflow_stage_text_lines(stages: tuple[WorkflowStage, ...]) -> list[str]:
+    """Format each stage's marker, label and explanatory sentence for panels.
+
+    Parameters: stages - ordered consolidated workflow stages.
+    Returns: lines wrapped to the shared panel width, one marker entry per stage.
+    """
+    print(f'stages={stages}')
+    lines: list[str] = []
+    for stage in stages:
+        marker = STAGE_STATUS_MARKERS.get(stage.status, '○')
+        prefix = f'{marker} {stage.label} · '
+        lines.extend(textwrap.wrap(prefix + stage.description, width=64,
+                                   subsequent_indent='  '))
+    print(lines)
+    return lines

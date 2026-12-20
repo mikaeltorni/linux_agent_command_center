@@ -3,6 +3,7 @@
 import pytest
 from agent_workflow_status import read_workflow_progress, read_workflow_tasks, read_workflow_stage
 from kitty_outline_helper import WorkflowProgressSpec
+from test_workflow_stage_segments import expected_stage_section
 
 PHASES = '''## Tasks
 | Order | Task | Status | Details |
@@ -44,7 +45,9 @@ def test_current_phase_counts_and_caption(tmp_path):
     assert progress.label == 'Write code 2 out of 4'
     assert progress.microsteps[1].action == 'Test quoted | input'
     spec = WorkflowProgressSpec(progress.tasks, progress.microsteps)
-    assert spec.text() == 'Write code 2 out of 4\nSkipped: Unselected helper'
+    assert spec.text().splitlines() == [
+        'Write code 2 out of 4', 'Skipped: Unselected helper',
+        *expected_stage_section(progress)]
     print(None)
 
 
@@ -130,9 +133,10 @@ def test_caption_is_painted_below_the_bar(monkeypatch):
     monkeypatch.setattr(helper, '_X11', MagicMock())
     banner.place(100, 200, 800, 4, None, None, now=1)
     display.paint_progress.assert_called_once()
-    args = xft.XftDrawStringUtf8.call_args.args
-    assert args[4] == helper.BANNER_PAD_Y + 11 + 14
-    assert args[5] == b'Write code'
+    first = xft.XftDrawStringUtf8.call_args_list[0].args
+    assert first[4] == helper.BANNER_PAD_Y + 11 + helper.WORKFLOW_TEXT_OFFSET
+    assert first[5] == b'Write code'
+    assert len(xft.XftDrawStringUtf8.call_args_list) > 1
     assert display.place.call_args.args[1] + display.place.call_args.args[3] == 896
 
 
@@ -154,7 +158,9 @@ def test_code_microsteps_expand_between_phase_boundaries(tmp_path):
     assert gaps == [7, 7, 7]
     assert rects[-1][0] + rects[-1][1] == 280
     assert all(r[1] > 0 for r in rects)
-    assert spec.text() == 'Write code 2 out of 4\nSkipped: Unselected helper'
+    assert spec.text().splitlines() == [
+        'Write code 2 out of 4', 'Skipped: Unselected helper',
+        *expected_stage_section(progress)]
     print(None)
 
 
@@ -188,7 +194,10 @@ def test_microstep_changes_refresh_bar_even_when_caption_is_unchanged(tmp_path, 
     p.write_text((PHASES + MICRO).replace('| in_progress | editing |', '| pending | waiting |'))
     monkeypatch.setattr(helper.time, 'monotonic', lambda: 11)
     host._refresh_workflow()
-    assert host.workflow.spec.text() == 'Write code 2 out of 4\nSkipped: Unselected helper'
+    changed = read_workflow_progress(p)
+    assert host.workflow.spec.text().splitlines() == [
+        'Write code 2 out of 4', 'Skipped: Unselected helper',
+        *expected_stage_section(changed)]
     assert host.workflow.spec.rectangles(280) != before
     print(None)
 

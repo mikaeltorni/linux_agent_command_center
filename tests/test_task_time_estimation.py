@@ -201,10 +201,13 @@ def test_overrun_recalibrates_with_visible_uncertainty(tmp_path):
 
 
 def test_caption_uses_estimate():
+    from test_workflow_stage_segments import expected_stage_section
     plan = progress()
     spec = WorkflowProgressSpec(plan.tasks, plan.microsteps, estimate_label="~6m left")
-    assert spec.text() == "Write code 1 out of 4 · ~6m left"
-    assert WorkflowProgressSpec(plan.tasks, plan.microsteps).text() == "Write code 1 out of 4"
+    assert spec.text().splitlines() == [
+        "Write code 1 out of 4 · ~6m left", *expected_stage_section(plan)]
+    assert WorkflowProgressSpec(plan.tasks, plan.microsteps).text().splitlines() == [
+        "Write code 1 out of 4", *expected_stage_section(plan)]
 
 
 def test_plan_lookup_is_read_only_and_validates_private_path(tmp_path, monkeypatch):

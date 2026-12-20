@@ -14,10 +14,11 @@ import pytest
 import kitty_outline_helper as outline
 import agent_status_publisher as publisher
 import acc_model_status_bar as model
-from agent_workflow_status import read_workflow_request_time, record_workflow_request
+from agent_workflow_status import read_workflow_progress, read_workflow_request_time, record_workflow_request
 import agent_workflow_status as workflow
 from acc_model_status_bar import agent_workflow_payload, build_model_status_payload
 from test_agent_tracker_runtime import load_tracker_module
+from test_workflow_stage_segments import expected_stage_section
 from test_kitty_outline import _host_with_mock_display
 
 
@@ -157,7 +158,8 @@ def test_new_prompt_resets_old_plan_in_menu_and_terminal(session, kind, finished
     clock["poll"] += 1
     host._refresh_workflow()
     assert agent_workflow_payload(row)["label"] == "3.2 Write code · 1 out of 3"
-    assert host.workflow.spec.text() == "3.2 Write code · 1 out of 3"
+    assert host.workflow.spec.text().splitlines() == [
+        "3.2 Write code · 1 out of 3", *expected_stage_section(read_workflow_progress(plan))]
     assert "retained baseline" in plan.read_text()
     assert submit_prompt(tracker, "new", "Implement the follow-up") == 0
     assert agent_workflow_payload(row)["available"] is True
@@ -305,7 +307,8 @@ def test_prompt_resets_ui_before_tracker_lock_is_available(session, monkeypatch,
     other = write_plan(second, "complete", clock["epoch"] - 10)
     host, _ = _host_with_mock_display()
     host.set_workflow_project(str(plan))
-    assert host.workflow.spec.text() == "Complete"
+    assert host.workflow.spec.text().splitlines() == [
+        "Complete", *expected_stage_section(read_workflow_progress(plan))]
     entered = threading.Event()
     release = threading.Event()
     result = []
@@ -372,7 +375,8 @@ def test_prompt_resets_ui_before_tracker_lock_is_available(session, monkeypatch,
         assert agent_workflow_payload(row)["available"] is True
     revised = write_plan(plan, "in_progress", clock["epoch"] + 1)
     host._refresh_workflow()
-    assert host.workflow.spec.text() == "3.2 Write code · 1 out of 3"
+    assert host.workflow.spec.text().splitlines() == [
+        "3.2 Write code · 1 out of 3", *expected_stage_section(read_workflow_progress(plan))]
     assert submit_prompt(tracker, "next", "Fix the display") == 0
     assert agent_workflow_payload(row)["available"] is True
     assert plan.read_text() == revised

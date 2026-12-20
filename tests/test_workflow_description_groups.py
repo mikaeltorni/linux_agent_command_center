@@ -9,6 +9,7 @@ from agent_workflow_status import read_workflow_progress
 from kitty_outline_helper import WorkflowProgressSpec
 from test_workflow_code_summaries import ImmediateExecutor
 from test_workflow_feature_cycle import cycle_plan
+from test_workflow_stage_segments import expected_stage_section
 
 
 @pytest.mark.parametrize('stage,second,expected', [
@@ -39,7 +40,9 @@ def test_current_todo_completed_from_real_code_status(tmp_path, monkeypatch, sta
     rows = reader.read(plan)
     progress = read_workflow_progress(plan)
     spec = WorkflowProgressSpec(progress.tasks, progress.microsteps, estimate_label='~9m left', code_summaries=rows)
-    assert spec.text().splitlines() == [progress.label + ' · ~9m left', *expected]
+    stage_lines = expected_stage_section(progress)
+    grouped = [expected[0], *stage_lines, *expected[1:]] if expected[0] else [*stage_lines, *expected]
+    assert spec.text().splitlines() == [progress.label + ' · ~9m left', *grouped]
     assert spec.text() == spec.text()
     assert reader.read(plan) == rows
     assert generate.call_count == 2
@@ -63,11 +66,13 @@ def test_grouping_updates_without_regenerating_descriptions(tmp_path, monkeypatc
     rows = reader.read(plan)
     progress = read_workflow_progress(plan)
     assert WorkflowProgressSpec(progress.tasks, progress.microsteps, code_summaries=rows).text().splitlines()[1:] == [
-        '4 · Tmux restore binding fix', '', 'Completed:', '3 · Shared terminal classification filter']
+        '4 · Tmux restore binding fix', *expected_stage_section(progress),
+        '', 'Completed:', '3 · Shared terminal classification filter']
     plan.write_text(plan.read_text().replace('in_progress', 'complete').replace('pending', 'complete'))
     rows = reader.read(plan)
     progress = read_workflow_progress(plan)
     assert WorkflowProgressSpec(progress.tasks, progress.microsteps, code_summaries=rows).text().splitlines() == [
+        *expected_stage_section(progress)[1:], '',
         'Completed:', '3 · Shared terminal classification filter',
         '4 · Tmux restore binding fix']
     assert generate.call_count == 2
@@ -84,7 +89,8 @@ def test_unavailable_skipped_and_awaiting_descriptions_preserve_caption(tmp_path
     progress = read_workflow_progress(cycle_plan(tmp_path, stage='3.1'))
     rows = ({'number': '3.2', 'status': 'pending', 'summary': ''},
             {'number': '4.2', 'status': 'skipped', 'summary': 'Skipped feature'})
-    assert WorkflowProgressSpec(progress.tasks, progress.microsteps, code_summaries=rows).text() == progress.label
+    assert '\n'.join([progress.label, *expected_stage_section(progress)]) == (
+        WorkflowProgressSpec(progress.tasks, progress.microsteps, code_summaries=rows).text())
     assert WorkflowProgressSpec(progress.tasks, progress.microsteps, code_summaries=rows,
                                 awaiting_plan=True).text() == 'Awaiting plan'
     print(None)
@@ -109,7 +115,8 @@ def test_whole_description_numbers_preserve_cache_and_multidigit_features(tmp_pa
     reader = summaries.WorkflowCodeSummaries(executor=ImmediateExecutor(), cache_path=tmp_path / 'cache.sqlite3')
     rows = reader.read(plan)
     progress = read_workflow_progress(plan)
-    expected = [progress.label, '17 · Feature 15', '', 'Completed:',
+    expected = [progress.label, '17 · Feature 15', *expected_stage_section(progress),
+                '', 'Completed:',
                 '14 · Feature 12', '15 · Feature 13', '16 · Feature 14', '… 11 earlier completions']
     spec = WorkflowProgressSpec(progress.tasks, progress.microsteps, code_summaries=rows)
     assert spec.text().splitlines() == expected
@@ -136,7 +143,7 @@ def test_current_only_omits_both_empty_groups(tmp_path, monkeypatch):
     rows = reader.read(plan)
     progress = read_workflow_progress(plan)
     text = WorkflowProgressSpec(progress.tasks, progress.microsteps, code_summaries=rows).text()
-    assert text.splitlines() == [progress.label, '3 · Active feature']
+    assert text.splitlines() == [progress.label, '3 · Active feature', *expected_stage_section(progress)]
     assert generate.call_count == 1
     print(None)
 
@@ -155,7 +162,8 @@ def test_screenshot_finished_list_keeps_bar_and_shrinks_panel(tmp_path, monkeypa
     rows = ({'number': '3.2', 'status': 'complete', 'summary': 'Workflow progress cache restore'},
             {'number': '4.2', 'status': 'complete', 'summary': 'Render feature numbers'})
     spec = WorkflowProgressSpec(progress.tasks, progress.microsteps, code_summaries=rows)
-    expected = ['Completed:', '3 · Workflow progress cache restore', '4 · Render feature numbers']
+    expected = [*expected_stage_section(progress)[1:], '',
+                'Completed:', '3 · Workflow progress cache restore', '4 · Render feature numbers']
     assert spec.text().splitlines() == expected
     assert not spec.text().startswith('\n') and not spec.text().endswith('\n')
     display = MagicMock()
@@ -169,11 +177,12 @@ def test_screenshot_finished_list_keeps_bar_and_shrinks_panel(tmp_path, monkeypa
     monkeypatch.setattr(helper, '_XFT', xft)
     monkeypatch.setattr(helper, '_X11', MagicMock())
     banner.place(100, 200, 800, 4, None, None, now=1)
-    assert display.place.call_args.args[4] == 14 + 3 * 14 + 2 * helper.BANNER_PAD_Y
+    assert display.place.call_args.args[4] == 14 + len(expected) * 14 + 2 * helper.BANNER_PAD_Y
     assert [call.args[5] for call in xft.XftDrawStringUtf8.call_args_list] == [s.encode() for s in expected]
     assert len(display.paint_progress.call_args.args[1]) == 6
     # A finished plan without available feature labels still needs its status.
-    assert WorkflowProgressSpec(progress.tasks, progress.microsteps).text() == 'Complete'
+    assert WorkflowProgressSpec(progress.tasks, progress.microsteps).text().splitlines() == [
+        'Complete', *expected_stage_section(progress)]
     print(None)
 
 
@@ -200,7 +209,8 @@ def test_repository_scope_survives_description_group_changes(tmp_path, monkeypat
     rendered = WorkflowProgressSpec(progress.tasks, progress.microsteps, code_summaries=reader.read(plan))
     first_line = f'3 · parser-repo · {first}'
     second_line = f'4 · integration-repo · {next_action}'
-    expected = [second_line, '', 'Completed:', first_line] if second else [first_line, '', 'Todo:', second_line]
+    group = ['', 'Completed:', first_line] if second else ['', 'Todo:', second_line]
+    expected = [second_line if second else first_line, *expected_stage_section(progress), *group]
     assert rendered.text().splitlines()[1:] == expected
     generate.assert_not_called()
     print(None)
@@ -228,7 +238,7 @@ def test_workflow_banner_wraps_long_edit_paths(monkeypatch):
     banner._paint = MagicMock()
     banner.place(100, 200, 410, 4, None, None, now=1)
     lines = banner._paint.call_args.args[0].splitlines()
-    assert ' '.join(lines[1:]) == f'3 · {description}'
+    assert f'3 · {description}' in ' '.join(lines)
     assert len(lines) > 2
     assert all(len(line) * 8 <= 380 for line in lines)
     print(None)
@@ -252,7 +262,7 @@ def test_long_documentation_history_leaves_room_for_pending_actions(tmp_path):
     progress = read_workflow_progress(plan)
     spec = WorkflowProgressSpec(progress.tasks, progress.microsteps)
     assert spec.text().splitlines() == [
-        '3.2 Write code · 1 out of 6',
+        '3.2 Write code · 1 out of 6', *expected_stage_section(progress),
         '', 'Todo:', 'Verify next change 1', 'Verify next change 2', 'Verify next change 3', '… 3 more pending',
         '', 'Completed:', 'Document change 8', 'Document change 9', 'Commit README ×9', '… 7 earlier completions',
     ]
