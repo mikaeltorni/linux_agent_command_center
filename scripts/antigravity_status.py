@@ -1,16 +1,34 @@
 #!/usr/bin/env python3
 """Bridge native Antigravity status updates to ACC turn and usage tracking."""
 
+import os
+import sys
+
+# Antigravity can kill a refresh even during interpreter shutdown. Consume
+# the whole input before acknowledging it, then keep imports, journal locks
+# and tracker calls off the statusline's deadline. Hooks and the synchronous
+# fallback still serialize lifecycle changes before returning to the CLI.
+if __name__ == "__main__" and len(sys.argv) == 1 and os.environ.get("ACC_ANTIGRAVITY_RUN_ID"):
+    import io
+
+    sample = sys.stdin.read()
+    if os.fork():
+        os._exit(0)
+    os.setsid()
+    with open(os.devnull, "r+b") as sink:
+        for fd in (0, 1, 2):
+            os.dup2(sink.fileno(), fd)
+    sys.stdin = io.StringIO(sample)
+    del sample
+
 from datetime import datetime, timezone
 import fcntl
 from functools import lru_cache
 from hashlib import sha256
 import json
-import os
 from pathlib import Path
 import re
 import subprocess
-import sys
 import tempfile
 import time
 from uuid import UUID, uuid4
