@@ -138,7 +138,7 @@ def pane_shows_free_limit(pane_text: str | None) -> bool:
     Parameters: pane_text - captured pane tail or None.
     Returns: True when the free-limit dialog is visible.
     """
-    print("pane=<redacted>")
+    print(f"pane_text={None if pane_text is None else len(pane_text)}")
     result = bool(pane_text) and bool(FREE_LIMIT_DIALOG_RE.search(pane_text or ""))
     print(result)
     return result
@@ -298,8 +298,9 @@ def run_once(
         injectable tmux probes; dry_run - report without sending keys.
     Returns: list of action records {tmux_name, resets_at, sent, dry_run}.
     """
+    print(f"now={now} db_path={db_path} state_dir={state_dir} reading={object.__repr__(reading)} "
+          f"capture={capture} exists={exists} sender={sender} dry_run={dry_run}")
     now_s = time.time() if now is None else float(now)
-    print(f"now={now_s} db_path={db_path} state_dir={state_dir} dry_run={dry_run}")
     if reading is None:
         try:
             reading = json.loads(ofu.reading_path().read_text())
