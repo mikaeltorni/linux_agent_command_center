@@ -444,6 +444,11 @@ or plan tier — Antigravity's built-in private mode for recordings and screen
 sharing. Export `AGY_CLI_HIDE_ACCOUNT_INFO=0` before launching to show them
 again for one run.
 
+When native hooks are active, `aa` and `ag` send status updates to ACC in the
+background. The Antigravity statusline can refresh while the tracker is busy.
+Token counts and question indicators may appear a moment later. Native hooks
+still handle turn starts and stops.
+
 With speech enabled, tracked `aa` and `ag` sessions announce each completed
 turn once. If the tracker is busy, the finish announcement can arrive after
 the terminal shows the turn as done.
