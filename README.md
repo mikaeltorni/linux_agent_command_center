@@ -3489,6 +3489,45 @@ To leave Codex intentionally, enter `/exit`. Other agents keep their own quit
 commands. Ctrl+C works normally in the shell after the agent exits and in
 ordinary terminals outside ACC.
 
+### How do I move console sessions between computers?
+
+Install ACC on both computers with `bash install.sh --select agent_tracker`.
+Connect and mount a USB stick. The enabled `acc-usb-backup.service` checks
+every five seconds and makes an encrypted backup on each newly seen USB
+volume, including volumes present when the service starts. Wait for the
+finished `ACC-….acc` file before ejecting. Backups accumulate until you remove
+them. Inspect failures with `journalctl --user -u acc-usb-backup.service`.
+
+1. On the source, run `acc save` for an immediate extra snapshot. Both commands
+   require exactly one mounted USB volume. See `acc help save`, `acc help load`
+   or `acc help env`.
+2. Keep the recovery code separately. Read it privately on the source with
+   `cat ~/.local/state/codex-agent-tracker/transfer.key`. Losing it prevents
+   recovery. Console histories can contain sensitive text and tool output.
+3. On the destination, prepare the same projects and provider accounts.
+   Initialize OpenCode first if the save includes its database records.
+   Run `acc load`. Choose a number from the newest-first UTC list. A single
+   save is selected automatically. Enter the source recovery code when asked.
+   Only import saves you trust.
+4. Reopen imported sessions from the normal session browser. ACC keeps existing
+   files and session IDs, so loading a later save does not replace local work.
+   Each import keeps the encrypted file as `incoming.acc` and the previous
+   `registry.json` in a private timestamped directory under
+   `~/.local/state/codex-agent-tracker/backups/transfers/`. The tracker state
+   directory follows `CODEX_AGENT_TRACKER_STATE_DIR`.
+
+The export includes ACC console metadata, workflow files and matching native
+history in standard provider locations. It excludes project checkouts, sign-in
+files, Notes documents and running processes. Entries lacking a captured
+runtime ID or native history may have only metadata. Pause active writes for a
+consistent snapshot. Both computers need enough temporary space for the archive.
+
+ACC checks the installed transfer modules against the local checkout and
+checks known upstream session changes without fetching. Compatible code
+differences produce a warning. A stale installation or incompatible format
+stops transfer. Update the older checkout with `git pull --ff-only` when
+appropriate and rerun the installer before retrying.
+
 ### How do I find and reopen a tracked session?
 
 Use `acc sessions list` to see the saved sessions or `acc sessions browse` to
