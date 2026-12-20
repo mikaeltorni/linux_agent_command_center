@@ -8,6 +8,7 @@ import pytest
 
 import acc_model_status_bar as model
 import agent_workflow_status as workflow
+from workflow_stage_segments import STAGE_DESCRIPTIONS, WRITE_CODE_DESCRIPTION
 from test_kitty_outline import _host_with_mock_display
 from test_native_workflow_start import native_event, native_fixture
 from test_workflow_followup_reset import session, submit_prompt, write_plan
@@ -56,7 +57,11 @@ def test_completed_question_reports_unreported_stages(session, tmp_path, plan_ki
     assert progress['label'] == 'Complete'
     assert progress['skipped_text'] == ('Skipped (not reported): Investigate, Plan, Establish worktree, Write code, '
                                        'Write documentation · Turn ended without an updated workflow plan')
-    assert progress['segments'] == [{'phase': name, 'status': 'skipped'} for name in workflow.PHASE_NAMES]
+    assert progress['segments'] == [
+        {'phase': name, 'status': 'skipped', 'label': name,
+         'description': STAGE_DESCRIPTIONS.get(name, WRITE_CODE_DESCRIPTION)}
+        for name in workflow.PHASE_NAMES
+    ]
     assert progress['completed'] == progress['total'] == 0
     host, _ = _host_with_mock_display()
     host.set_workflow_project(str(plan))

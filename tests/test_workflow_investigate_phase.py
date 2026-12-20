@@ -67,7 +67,13 @@ def test_investigation_leads_workflow_display(tmp_path, monkeypatch):
     plan.write_text(source)
     final = agent_workflow_payload(registry)
     assert final["label"] == "4.1 Write tests · 0 out of 3"
-    assert final["segments"][2] == {"phase": "Establish worktree", "status": "skipped"}
-    assert final["segments"][3] == {"phase": "Write code", "status": "pending", "feature": "acc/display", "stage": "3.1"}
+    assert final["segments"][2] == {
+        "phase": "Establish worktree", "status": "skipped",
+        "label": "Establish worktree", "description": "Create an isolated task checkout for the edits",
+    }
+    assert final["segments"][3] == {
+        "phase": "Write code", "status": "pending", "stage": "3.1",
+        "label": "Write tests", "description": "Write or update tests for each feature",
+    }
     assert _ready_code_rows(read_workflow_progress(plan))[0]["number"] == "4.2"
     print(None)

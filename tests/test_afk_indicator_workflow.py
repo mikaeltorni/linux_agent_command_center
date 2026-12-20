@@ -132,7 +132,7 @@ def test_afk_shows_neutral_bar_while_plan_is_unavailable(monkeypatch, tmp_path):
 
 
 def test_afk_bar_distinguishes_phase_and_feature_boundaries(monkeypatch, tmp_path):
-    """Use larger gaps between phases and features than between their steps.
+    """Use larger gaps between phases than between consolidated code stages.
 
     Parameters: monkeypatch - isolated desktop probes; tmp_path - isolated state directory.
     Returns: None.
@@ -154,15 +154,15 @@ def test_afk_bar_distinguishes_phase_and_feature_boundaries(monkeypatch, tmp_pat
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
     (tmp_path / "agent_status_snapshot.json").write_text(json.dumps({"entries":[{"tmux_name":"running", "phase":"RUNNING"}]}))
     workflow = {"available":True, "label":"Write code", "completed":1, "total":4, "segments":[
-        {"phase":"Write code", "feature":"F1", "status":"complete"},
-        {"phase":"Write code", "feature":"F1", "status":"in_progress"},
-        {"phase":"Write code", "feature":"F2", "status":"pending"},
+        {"phase":"Write code", "stage":"3.1", "status":"complete"},
+        {"phase":"Write code", "stage":"3.2", "status":"in_progress"},
+        {"phase":"Write code", "stage":"3.3", "status":"pending"},
         {"phase":"Write documentation", "status":"pending"}]}
     (tmp_path / "model_status_bar.json").write_text(json.dumps({"providers":[{"agents":[{"tmux_name":"running", "workflow":workflow}]}]}))
     module.watch()
     bars = [call for call in canvas.create_rectangle.call_args_list if call.kwargs.get("fill") in {"#37d3be", "#206065", "#605241"}]
     gaps = [bars[index + 1].args[0] - bars[index].args[2] for index in range(len(bars) - 1)]
-    assert len(bars) == 4 and gaps[0] < gaps[1] < gaps[2], gaps
+    assert len(bars) == 4 and gaps == [2, 2, 7], gaps
     print(None)
 
 

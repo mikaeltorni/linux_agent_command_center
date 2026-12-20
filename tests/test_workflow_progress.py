@@ -137,7 +137,7 @@ def test_caption_is_painted_below_the_bar(monkeypatch):
 
 
 def test_code_microsteps_expand_between_phase_boundaries(tmp_path):
-    """Preserve measured progress while displaying explicit skipped actions.
+    """Collapse measured code actions into one equal phase block.
 
     Parameters: tmp_path - isolated workflow project.
     Returns: None.
@@ -146,13 +146,12 @@ def test_code_microsteps_expand_between_phase_boundaries(tmp_path):
     progress = read_workflow_progress(plan(tmp_path))
     spec = WorkflowProgressSpec(progress.tasks, progress.microsteps)
     rects = spec.rectangles(280)
-    assert len(rects) == 7  # plan, worktree, four actionable code steps, docs
+    assert len(rects) == 4  # plan, worktree, consolidated code phase, docs
     assert [r[2] for r in rects] == [
-        (92, 168, 255), (174, 129, 255), (55, 211, 190), (55, 211, 190),
-        (55, 211, 190), (32, 87, 82), (96, 73, 46),
+        (92, 168, 255), (174, 129, 255), (55, 211, 190), (96, 73, 46),
     ]
-    gaps = [rects[i + 1][0] - rects[i][0] - rects[i][1] for i in range(6)]
-    assert gaps == [7, 7, 2, 2, 2, 7]
+    gaps = [rects[i + 1][0] - rects[i][0] - rects[i][1] for i in range(3)]
+    assert gaps == [7, 7, 7]
     assert rects[-1][0] + rects[-1][1] == 280
     assert all(r[1] > 0 for r in rects)
     assert spec.text() == 'Write code 2 out of 4\nSkipped: Unselected helper'
@@ -168,7 +167,7 @@ def test_segments_resize_safely_with_many_actions(tmp_path):
         rects = spec.rectangles(width)
         assert all(left >= 0 and size > 0 and left + size <= width for left, size, _ in rects)
         assert all(rects[i][0] + rects[i][1] <= rects[i + 1][0] for i in range(len(rects) - 1))
-    assert len(spec.rectangles(280)) == 103
+    assert len(spec.rectangles(280)) == 4
 
 
 def test_microstep_changes_refresh_bar_even_when_caption_is_unchanged(tmp_path, monkeypatch):

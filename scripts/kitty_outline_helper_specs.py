@@ -10,7 +10,6 @@ from dataclasses import dataclass, replace
 from functools import cached_property
 from agent_workflow_status import (  # type: ignore
     AWAITING_WORKFLOW_LABEL,
-    INVESTIGATE_PHASE,
     WorkflowTask,
     WorkflowMicrostep,
     WorkflowProgress,
@@ -21,6 +20,7 @@ from agent_workflow_status import (  # type: ignore
     workflow_phase_order,
     STAGE_LABELS,
 )
+from workflow_stage_segments import PHASE_RGB, workflow_stage_segments  # type: ignore
 
 try:
     from rate_limit_timer import cli_banner_identity, timer_text  # type: ignore
@@ -343,12 +343,12 @@ class WorkflowProgressSpec:
         return result
 
     def rectangles(self, width: int, now: float | None = None) -> tuple[tuple[int, int, tuple[int, int, int]], ...]:
-        """Lay out measured segments or one neutral startup strip.
+        """Lay out consolidated equal-width stages or one neutral startup strip.
 
         Parameters: self - progress specification; width - available bar pixels;
             now - animation time in seconds, or None for steady phase colors.
-        Returns: disjoint offsets, widths and colors within the bar; every step
-            keeps its phase hue and only the active step lightens toward white.
+        Returns: disjoint offsets, widths and colors within the bar; each stage
+            keeps its phase hue and only active stages flash toward white.
         """
         print(f"self={object.__repr__(self)} width={width} now={now}")
         if self.awaiting_plan:
@@ -356,30 +356,22 @@ class WorkflowProgressSpec:
             result = ((0, width, color),) if width > 0 else ()
             print(result)
             return result
-        palette = ((92, 168, 255), (174, 129, 255), (55, 211, 190), (238, 171, 87))
-        if any(phase == INVESTIGATE_PHASE for phase, _ in self.tasks):
-            palette = ((151, 196, 111), *palette)
+        progress = self.progress
         question = self.interaction_mode == 'question'
         segments = []
-        for index, (phase, phase_status) in enumerate(self.tasks):
-            base = palette[index % len(palette)]
-            steps = [s for s in self.microsteps if s.phase == phase and s.status != "skipped"]
-            actions = ([(s.status, s.feature) for s in steps]
-                       if steps and (phase_status != "skipped" or phase in self.unreported)
-                       else [(phase_status, "")])
-            for status, feature in actions:
-                # Every step keeps its phase hue in every status; only the
-                # active step flashes toward white, never to another hue.
-                color = base if status == "complete" else (
-                    (92, 168, 255) if question and status == "in_progress" else (
-                        workflow_active_flash_rgb(base, now) if status == "in_progress" else workflow_dim_rgb(base)))
-                segments.append((phase, feature, color))
+        for stage in workflow_stage_segments(progress):
+            base = PHASE_RGB.get(stage.phase, (48, 52, 64))
+            # Every stage keeps its phase hue in every status; only the
+            # active stage flashes toward white, never to another hue.
+            color = base if stage.status == "complete" else (
+                (92, 168, 255) if question and stage.status == "in_progress" else (
+                    workflow_active_flash_rgb(base, now) if stage.status == "in_progress" else workflow_dim_rgb(base)))
+            segments.append((stage.phase, stage.stage, color))
         count = len(segments)
         if not count or width <= 0:
             print(())
             return ()
-        gaps = [7 if segments[i][0] != segments[i + 1][0] else
-                5 if segments[i][1] != segments[i + 1][1] else 2 for i in range(count - 1)]
+        gaps = [7 if segments[i][0] != segments[i + 1][0] else 2 for i in range(count - 1)]
         # Collapse gaps before blocks become too narrow; every pixel remains
         # bounded even when a large plan is shown in a small terminal.
         if width < count * 3 + sum(gaps):

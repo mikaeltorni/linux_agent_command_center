@@ -59,7 +59,11 @@ def test_plan_replaces_awaiting_indicator_before_worktree_creation(tmp_path):
     assert progress["label"] == "Establish worktree"
     assert progress["completed"] == 0
     assert progress["total"] == 4
-    assert progress["segments"][0] == {"phase": "Establish worktree", "status": "pending"}
+    assert progress["segments"][0] == {
+        "phase": "Establish worktree", "status": "pending",
+        "label": "Establish worktree",
+        "description": "Create an isolated task checkout for the edits",
+    }
     assert progress["available"] is True
     assert not (tmp_path / "task-checkout").exists()
     print(None)

@@ -221,6 +221,7 @@ preinstall_agent_command_center_runtime() {
   run_as_target install -D -m 0644 "$SCRIPT_DIR/scripts/agent_work_history.py" "$bin_dir/agent_work_history.py"
   run_as_target install -D -m 0644 "$SCRIPT_DIR/scripts/agent_task_estimation.py" "$bin_dir/agent_task_estimation.py"
   run_as_target install -D -m 0644 "$SCRIPT_DIR/scripts/agent_workflow_status.py" "$bin_dir/agent_workflow_status.py"
+  run_as_target install -D -m 0644 "$SCRIPT_DIR/scripts/workflow_stage_segments.py" "$bin_dir/workflow_stage_segments.py"
   run_as_target install -D -m 0644 "$SCRIPT_DIR/scripts/opencode_status.py" "$bin_dir/opencode_status.py"
   run_as_target install -D -m 0644 "$SCRIPT_DIR/scripts/opencode_free_usage.py" "$bin_dir/opencode_free_usage.py"
   run_as_target install -D -m 0644 "$SCRIPT_DIR/scripts/opencode_free_continue.py" "$bin_dir/opencode_free_continue.py"
