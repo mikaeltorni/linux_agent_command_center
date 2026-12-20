@@ -604,10 +604,10 @@ def _session_context_presentation(
         result = {"goal_active": is_goal or (context is None and goal_active), "session_context": context}
         print(result)
         return result
-    from session_prompt_history import compact_context_images
+    from session_prompt_history import compact_context_preview
     context = None
     if objective.strip():
-        context = {"kind": "goal", "text": " ".join(compact_context_images(objective).split())[:240]}
+        context = {"kind": "goal", "text": compact_context_preview(objective)}
     else:
         from session_prompt_history import prompts_for_session
         cache_key = (kind, runtime_id, home or str(env.get("GROK_HOME") or ""), str(registry_entry.get("copy_prompt") or ""))
@@ -625,9 +625,9 @@ def _session_context_presentation(
             latest = visible[-1]
             goal_prompt = next((item[6:] for item in reversed(visible) if item.startswith("/goal ")), "") if goal_active else ""
             if goal_prompt:
-                context = {"kind": "goal", "text": " ".join(compact_context_images(goal_prompt).split())[:240]}
+                context = {"kind": "goal", "text": compact_context_preview(goal_prompt)}
             elif not (latest.startswith("/goal ") and goal_known):
-                context = {"kind": "prompt", "text": " ".join(compact_context_images(latest).split())[:240]}
+                context = {"kind": "prompt", "text": compact_context_preview(latest)}
     result = {"goal_active": goal_active, "session_context": context}
     print(result)
     return result

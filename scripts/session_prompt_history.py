@@ -32,7 +32,24 @@ from session_worktree import (
     _vibe_json_records,
     _vibe_session_files,
 )
-from tracker_sessions import BOOT_CONTINUATION_PROMPT, ensure_gui_session_env
+from session_prompt_images import (
+    IMAGE_CONTEXT_HEADER,
+    appendix_image_marker,
+    compact_context_images,
+    compact_context_preview,
+    history_prompt_identity,
+    split_image_appendix,
+)
+from session_prompt_opencode import (
+    opencode_conversation as _opencode_conversation,
+    opencode_prompts as _opencode_prompts,
+)
+from session_prompt_text import text_content as _text_content
+from tracker_sessions import (
+    BOOT_CONTINUATION_PROMPT,
+    assigned_runtime_session_id,
+    ensure_gui_session_env,
+)
 
 logger = get_logger(__name__)
 CODEX_TRANSCRIPT_KINDS = frozenset({"codex", "qwen", "openrouter", "nvidia", "api"})
@@ -58,24 +75,6 @@ def _timestamp_text(value: Any) -> str:
 def _metadata_text(value: Any) -> str:
     """Normalize one transcript metadata value to a safe single display line."""
     return " ".join(str(value or "").split())
-
-
-def _text_content(content: Any) -> str:
-    """Return human text parts and ignore image and tool-result blocks."""
-    if isinstance(content, str):
-        return content.strip()
-    if isinstance(content, dict):
-        if content.get("type") in {"text", "input_text", "output_text"}:
-            return str(content.get("text") or "").strip()
-        return ""
-    if not isinstance(content, list):
-        return ""
-    parts = [
-        str(part.get("text") or "")
-        for part in content
-        if isinstance(part, dict) and part.get("type") in {"text", "input_text", "output_text"}
-    ]
-    return "\n".join(part for part in parts if part).strip()
 
 
 _CODEX_LOCAL_IMAGE_TAG = re.compile(r'<image name=\[Image #\d+\] path=".*">', re.DOTALL)
@@ -104,50 +103,6 @@ def _codex_user_text(content: Any) -> str:
     text = _text_content(content)
     print(f"text_length={len(text)}", file=sys.stderr)
     return text
-
-
-def compact_context_images(text):
-    """Replace image attachment references with numbered inline image markers.
-
-    Matches the reference shapes a session context text can carry:
-    ``image file: <path>`` (Codex goal objectives), ``<image …>…</image>``
-    and standalone ``<image …>`` tags (Codex/Vibe image attachments),
-    ``[Image #N]`` placeholders with an optional ``: <path>`` suffix (Codex
-    user-message text and goal objectives), and ``@``-mentions of image files
-    (Vibe prompts).
-
-    Parameters: text - goal or prompt text containing optional image references.
-    Returns: readable text with adjacent image references grouped in order.
-    """
-    print(f"text=<redacted length={len(text)}>")
-    pattern = re.compile(
-        r"(?i)\bimage\s+file:\s*(?:file://)?(?:/|~/)[^\s]*?\.(?:png|jpe?g|gif|webp|bmp)(?=\s|$|[A-Za-z])"
-        r"|<image\b[^>]*>.*?</image\s*>"
-        r"|<image\b[^>]*/?>"
-        r"|\[Image\s+#(\d+)\](?::\s*(?:file://)?(?:/|~/)[^\s]*?\.(?:png|jpe?g|gif|webp|bmp)(?=\s|$|[A-Za-z]))?"
-        r"|@(?:'[^']*?\.(?:png|jpe?g|gif|webp|bmp)'|(?:/|~/)[^\s]*?\.(?:png|jpe?g|gif|webp|bmp)(?=\s|$|[A-Za-z]))"
-    )
-    matches = list(pattern.finditer(text))
-    parts = []
-    previous_end = 0
-    previous_marker = False
-    for count, match in enumerate(matches, 1):
-        number = int(match.group(1)) if match.group(1) else count
-        between = text[previous_end:match.start()]
-        if previous_marker and not between.strip():
-            parts[-1] += f",{number}"
-        else:
-            parts.append(between)
-            parts.append(f"🖼 {number}")
-        previous_end = match.end()
-        previous_marker = True
-    tail = text[previous_end:]
-    if matches and tail and not tail[0].isspace() and tail[0].isalnum():
-        tail = " " + tail
-    parts.append(tail)
-    result = "".join(parts)
-    print(f"result=<redacted length={len(result)}>")
-    return result
 
 
 _CODEX_CONTEXT = re.compile(
@@ -200,10 +155,6 @@ def _is_codex_internal_content(text: str) -> bool:
 
 
 VIBE_GOAL_PREFIX = "Goal: "
-IMAGE_CONTEXT_HEADER = (
-    "The user-provided image attachments below are part of this task. Before solving it, "
-    "inspect every path below with your image or file-reading tool:"
-)
 
 
 # Vibe persists the pre-agent hook result as a separate user text block.
@@ -214,7 +165,6 @@ _WORKFLOW_SUFFIX = re.compile(
     r"[^\n]*`ACC_WORKFLOW_FILE` at startup\.[^\n]*resume its first unfinished action\."
     r"(?: During the turn, [^\n]*)?$"
 )
-_IMAGE_PATH_ENTRY = re.compile(r"""- (?:@(?:'[^'\n]+'|/\S+)|"(?:[^"\\]|\\.)+")""")
 
 
 _CLINE_USER_INPUT = re.compile(r'<user_input mode="(?:act|plan)">(.*)</user_input>', re.DOTALL)
@@ -242,33 +192,19 @@ def _clean_history_prompt(text: str, kind: str) -> str:
         text = match[1].strip()
     text = _WORKFLOW_SUFFIX.sub("", text).rstrip()
     # Only a final list of launch-generated path lines marks an image appendix.
-    prefix = f"{IMAGE_CONTEXT_HEADER}\n"
-    if text.startswith(prefix):
-        before, paths = "", text.removeprefix(prefix)
-    else:
-        before, _, paths = text.rpartition(f"\n\n{prefix}")
-    if paths and all(_IMAGE_PATH_ENTRY.fullmatch(line) for line in paths.splitlines()):
-        text = before.rstrip()
+    text, paths = split_image_appendix(text)
+    marker = appendix_image_marker(paths) if paths and kind == "opencode" else ""
     text = _LEGACY_SKILL_SUFFIX.sub("", text).rstrip()
     text = _LEGACY_SKILL_PREFIX.sub("", text)
+    if marker:
+        text = f"{text} {marker}".strip()
+    if kind == "opencode" and text:
+        compacted = compact_context_images(text)
+        text = compacted
     if (text == BOOT_CONTINUATION_PROMPT or _is_codex_internal_content(text)
             or (kind == "grok" and text.startswith("<system-reminder>") and text.endswith("</system-reminder>"))):
         text = ""
     print(f"text=<redacted length={len(text)}> kind={kind}", file=sys.stderr)
-    return text
-
-
-def _open_code_history_text(part: Any) -> str:
-    """Read an OpenCode text part that the native UI treats as visible.
-
-    Parameters: part - a decoded OpenCode message part.
-    Returns: visible part text or empty for synthetic and ignored parts.
-    """
-    print(f"part_type={type(part).__name__}", file=sys.stderr)
-    text = ""
-    if isinstance(part, dict) and not (part.get("synthetic") or part.get("ignored")):
-        text = _text_content(part)
-    print(f"text_length={len(text)}", file=sys.stderr)
     return text
 
 
@@ -365,107 +301,6 @@ def _cline_prompts(runtime_id: str, env: dict[str, Any]) -> list[str]:
     ]
 
 
-def _opencode_prompts(runtime_id: str, env: dict[str, Any]) -> list[str]:
-    """Read user text parts from OpenCode's native SQLite session store.
-
-    Parameters: runtime_id - exact OpenCode runtime session identifier;
-        env - launch environment locating XDG_DATA_HOME/opencode/opencode.db.
-    Returns: chronological user prompt texts from legacy message/part rows.
-    """
-    print(f"runtime_id={runtime_id} env_keys={sorted(env) if isinstance(env, dict) else type(env).__name__}", file=sys.stderr)
-    data_home = Path(
-        str(env.get("XDG_DATA_HOME") or Path.home() / ".local/share")
-    ).expanduser()
-    path = data_home / "opencode" / "opencode.db"
-    prompts: list[str] = []
-    if not path.is_file():
-        print(prompts, file=sys.stderr)
-        return prompts
-    try:
-        with sqlite3.connect(f"{path.as_uri()}?mode=ro", uri=True) as database:
-            rows = database.execute(
-                "SELECT m.id, m.data, p.data FROM message AS m "
-                "JOIN part AS p ON p.message_id = m.id "
-                "WHERE m.session_id = ? "
-                "ORDER BY m.time_created, m.rowid, p.time_created, p.rowid",
-                (runtime_id,),
-            )
-            current_id = ""
-            current_parts: list[str] = []
-            for message_id, message_data, part_data in rows:
-                if message_id != current_id:
-                    if current_parts:
-                        prompts.append("\n".join(current_parts))
-                    current_id, current_parts = message_id, []
-                try:
-                    message = json.loads(message_data)
-                    part = json.loads(part_data)
-                except (TypeError, json.JSONDecodeError):
-                    continue
-                if isinstance(message, dict) and message.get("role") == "user":
-                    text = _open_code_history_text(part)
-                    if text:
-                        current_parts.append(text)
-            if current_parts:
-                prompts.append("\n".join(current_parts))
-    except (OSError, sqlite3.Error) as exc:
-        logger.warning("opencode prompt history read failed id=%s error=%s", runtime_id, exc)
-    print(f"prompts=<redacted count={len(prompts)}>", file=sys.stderr)
-    return prompts
-
-
-def _opencode_conversation(
-    runtime_id: str, env: dict[str, Any], *, include_metadata: bool = False,
-) -> list[dict[str, str]]:
-    """Read both human and assistant text from one OpenCode SQLite session.
-
-    Parameters: runtime_id - exact OpenCode runtime session identifier;
-        env - launch environment locating XDG_DATA_HOME/opencode/opencode.db;
-        include_metadata - retain per-message timestamps when recorded.
-    Returns: chronological user and agent turns from legacy message/part rows.
-    """
-    print(f"runtime_id={runtime_id} env_keys={sorted(env) if isinstance(env, dict) else type(env).__name__} include_metadata={include_metadata}", file=sys.stderr)
-    data_home = Path(str(env.get("XDG_DATA_HOME") or Path.home() / ".local/share")).expanduser()
-    path = data_home / "opencode" / "opencode.db"
-    turns: list[dict[str, str]] = []
-    if not path.is_file():
-        print(turns, file=sys.stderr)
-        return turns
-    try:
-        with sqlite3.connect(f"{path.as_uri()}?mode=ro", uri=True) as database:
-            rows = database.execute(
-                "SELECT m.id, m.data, p.data, m.time_created FROM message AS m "
-                "JOIN part AS p ON p.message_id = m.id WHERE m.session_id = ? "
-                "ORDER BY m.time_created, m.rowid, p.time_created, p.rowid",
-                (runtime_id,),
-            )
-            current_id = ""
-            for message_id, message_data, part_data, created_at in rows:
-                try:
-                    message = json.loads(message_data)
-                    part = json.loads(part_data)
-                except (TypeError, json.JSONDecodeError):
-                    continue
-                role = message.get("role") if isinstance(message, dict) else None
-                if role not in {"user", "assistant"}:
-                    continue
-                text = _open_code_history_text(part)
-                if not text:
-                    continue
-                if message_id == current_id and turns:
-                    turns[-1]["text"] += "\n" + text
-                else:
-                    turn = {"role": "agent" if role == "assistant" else "user", "text": text}
-                    if include_metadata and (stamp := _timestamp_text(created_at)):
-                        turn["at"] = stamp
-                    turns.append(turn)
-                    current_id = message_id
-    except (OSError, sqlite3.Error) as error:
-        logger.warning("opencode conversation read failed id=%s error=%s", runtime_id, error)
-    print(f"turns=<redacted count={len(turns)}>", file=sys.stderr)
-    return turns
-
-
 def _records(files: Iterable[Path]) -> Iterable[dict[str, Any]]:
     """Stream complete JSONL files without retaining assistant text in memory."""
     for path in files:
@@ -535,6 +370,8 @@ def prompts_for_session(entry: dict[str, Any]) -> list[str]:
     kind = str(entry.get("kind") or "")
     initial = _clean_history_prompt(str(entry.get("copy_prompt") or ""), kind)
     runtime_id = str(entry.get("runtime_session_id") or "").strip()
+    if not runtime_id and kind in {"opencode", "claude"}:
+        runtime_id = assigned_runtime_session_id(entry)
     env = entry.get("launch_env") or {}
     if not isinstance(env, dict):
         env = {}
@@ -596,7 +433,7 @@ def prompts_for_session(entry: dict[str, Any]) -> list[str]:
             if (prompt := _user_prompt(record, kind))
         ]
     prompts = [text for prompt in prompts if (text := _clean_history_prompt(prompt, kind))]
-    if initial and (not prompts or prompts[0] != initial):
+    if initial and (not prompts or history_prompt_identity(prompts[0]) != history_prompt_identity(initial)):
         prompts.insert(0, initial)
     logger.info(
         "prompt history read session=%s kind=%s prompts=%s",
@@ -1119,7 +956,7 @@ def conversation_for_session(
             except (OSError, json.JSONDecodeError) as error:
                 logger.debug("cline conversation unavailable id=%s error=%s", runtime_id, error)
     elif kind == "opencode":
-        runtime_id = str(entry.get("runtime_session_id") or "")
+        runtime_id = str(entry.get("runtime_session_id") or "").strip() or assigned_runtime_session_id(entry)
         env = entry.get("launch_env") or {}
         if runtime_id and isinstance(env, dict):
             turns = _opencode_conversation(runtime_id, env, include_metadata=include_metadata)
@@ -1193,7 +1030,7 @@ def conversation_for_session(
     turns = visible_turns
     initial = _clean_history_prompt(str(entry.get("copy_prompt") or ""), kind)
     first_user = next((turn for turn in turns if turn["role"] == "user"), None)
-    if initial and (first_user is None or first_user["text"] != initial):
+    if initial and (first_user is None or history_prompt_identity(first_user["text"]) != history_prompt_identity(initial)):
         turns.insert(0, {"role": "user", "text": initial})
     logger.info("conversation read session=%s kind=%s turns=%d", entry.get("id") or "(unknown)", kind, len(turns))
     print(f"turns=<redacted count={len(turns)}>", file=sys.stderr)
