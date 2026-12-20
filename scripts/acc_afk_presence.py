@@ -14,7 +14,7 @@ def format_activity_tokens(count):
     Returns: compact token label.
     """
     print(f"count={count}")
-    result = f"{count / 1000000000:.2f}B" if count >= 1000000000 else f"{count / 1000000:.0f}M" if count >= 100000000 else f"{count / 1000000:.1f}M" if count >= 1000000 else f"{count / 1000:.0f}K" if count >= 1000 else str(count)
+    result = (f"{count / 1000000000:.2f}".rstrip("0").rstrip(".") + "B") if count >= 1000000000 else f"{count / 1000000:.0f}M" if count >= 100000000 else (f"{count / 1000000:.1f}".rstrip("0").rstrip(".") + "M") if count >= 1000000 else f"{count / 1000:.0f}K" if count >= 1000 else str(count)
     print(result)
     return result
 
