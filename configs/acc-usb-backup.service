@@ -1,0 +1,14 @@
+[Unit]
+Description=Back up ACC consoles on USB mount
+After=agent-command-center-harness-refresh.service
+
+[Service]
+ExecStart=/usr/bin/python3 %h/.local/bin/portable_usb.py
+Restart=on-failure
+RestartSec=30
+UMask=0077
+Nice=10
+StandardError=null
+
+[Install]
+WantedBy=default.target

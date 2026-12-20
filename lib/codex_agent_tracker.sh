@@ -95,7 +95,7 @@ configure_codex_agent_tracker() {
 
   # libxinerama1 supports monitor-aware badges.
   apt_install tmux \
-    ffmpeg xdotool libglib2.0-bin libxinerama1 xclip libnotify-bin wl-clipboard zenity
+    ffmpeg xdotool libglib2.0-bin libxinerama1 xclip libnotify-bin wl-clipboard zenity gpg util-linux
 
   local bin_dir="$TARGET_HOME/.local/bin"
   local config_dir="$TARGET_HOME/.config/codex-agent-tracker"
@@ -179,6 +179,9 @@ configure_codex_agent_tracker() {
   run_as_target install -D -m 0644 "$scripts_source/agent_model_catalog.py" "$bin_dir/agent_model_catalog.py"
   run_as_target install -D -m 0644 "$scripts_source/agent_parameter_catalog.py" "$bin_dir/agent_parameter_catalog.py"
   run_as_target install -D -m 0644 "$scripts_source/codex_model_definitions.py" "$bin_dir/codex_model_definitions.py"
+  source "$scripts_source/../lib/install_portable_sessions.sh"
+  install_portable_sessions "$scripts_source" || return 1
+  run_as_target install -D -m 0644 "$scripts_source/../configs/acc-usb-backup.service" "$systemd_dir/acc-usb-backup.service" || return 1
   run_as_target install -D -m 0644 "$scripts_source/acc_help.py" "$bin_dir/acc_help.py"
   run_as_target install -D -m 0644 "$scripts_source/active_harnesses.py" "$bin_dir/active_harnesses.py"
   run_as_target install -D -m 0755 "$scripts_source/acc_help_overlay.py" "$bin_dir/acc-help-overlay"
@@ -721,8 +724,10 @@ EOF
   run_as_target systemctl --user disable "$CODEX_AGENT_TRACKER_SERVICE_NAME" >/dev/null 2>&1 || true
   if [ "${ACC_SKIP_SERVICE_START-0}" = "1" ]; then
     run_as_target systemctl --user enable "$AGENT_COMMAND_CENTER_SERVICE_NAME" || true
+    run_as_target systemctl --user enable acc-usb-backup.service || true
   else
     enable_systemd_service "$AGENT_COMMAND_CENTER_SERVICE_NAME"
+    enable_systemd_service acc-usb-backup.service
   fi
   # Optional linger step; invalid ACC_ENABLE_LINGER values fail the install.
   enable_target_user_linger "$TARGET_USER" || return 1

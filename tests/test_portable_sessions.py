@@ -107,3 +107,34 @@ def test_versions(console, capsys):
     with pytest.raises(ValueError, match="Stale"):
         require_current(root)
     print(None, file=sys.stderr)
+
+
+def test_usb_insertion(console, monkeypatch):
+    """Cover mounted USB inheritance, duplicate polling and reattachment.
+    Parameters: console - isolated tracker paths, monkeypatch - simulated device inventory.
+    Returns: None
+    """
+    print(f"console={console} monkeypatch={monkeypatch}", file=sys.stderr)
+    import portable_usb as usb
+
+    root, _ = console
+    drive = root / "stick"
+    drive.mkdir()
+    disk = {"tran": "usb", "children": [{"mountpoints": [None]}]}
+    monkeypatch.setattr(usb, "devices", lambda: [disk])
+    monkeypatch.setattr(usb, "mount_id", lambda path: "1")
+    assert usb.poll(set()) == set()
+    disk["children"][0]["mountpoints"] = [str(drive)]
+    disk["tran"] = "nvme"
+    assert usb.poll(set()) == set()
+    disk["tran"] = "usb"
+    seen = usb.poll(set())
+    assert seen and usb.poll(seen) == seen
+    saves = list(drive.glob("*.acc"))
+    assert len(saves) == 1 and not zipfile.is_zipfile(saves[0])
+    assert not list(drive.glob("*.tmp"))
+    assert (root / "transfer.key").stat().st_mode & 0o777 == 0o600
+    monkeypatch.setattr(usb, "mount_id", lambda path: "2")
+    usb.poll(seen)
+    assert len(list(drive.glob("*.acc"))) == 2
+    print(None, file=sys.stderr)
