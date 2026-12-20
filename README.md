@@ -2676,12 +2676,19 @@ selected session recorded editing. A session can have worktrees in several repos
 With the managed workflow enabled, the agent adds an `## Edited worktrees`
 section to its assigned workflow file after its first project edit and records
 each edited checkout's absolute Git root as a Markdown bullet. Paths can be plain
-text or enclosed in backticks. ACC publishes the latest editing turn’s declared
-paths as `review_worktrees`. A read-only follow-up retains that turn’s scope.
-The published current worktree and terminal title use those declarations when
-available, including when the CLI pane stays in its launch directory.
-Launching from a checkout or reading files
-there leaves the list empty. For Antigravity sessions whose workflow plan omits
+text or enclosed in backticks. Use the linked checkout's root, such as
+`/home/me/projects/.worktrees/app/app_fix-menu`. ACC skips primary checkouts
+and missing paths. A read-only follow-up or a list with no valid linked roots
+keeps the previous editing turn visible.
+
+ACC lists the newest valid turn first in `review_worktrees`. As background Git
+checks finish, ACC appends earlier worktrees from the same session that still
+have unpublished commits. Each checkout appears once. The first path sets the
+current checkout and terminal title even if the CLI stays in its launch directory.
+The ↑ badge counts unique unpublished commits across those paths. Completing
+another step or merging locally does not clear it.
+
+For Antigravity sessions whose workflow plan omits
 `## Edited worktrees`, ACC falls back to linked Git worktrees targeted by
 `edit_file` or `write_file` in that session's transcript (still excluding
 read-only activity and primary checkouts). Other older sessions without
