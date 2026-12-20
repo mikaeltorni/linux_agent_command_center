@@ -1,5 +1,6 @@
 """Mounted USB operations for the shared ACC command dispatcher."""
 import getpass
+import shutil
 import re
 import sqlite3
 import subprocess
@@ -86,10 +87,13 @@ def select_save(volume):
 def unlock(volume, staging):
     """Unlock a USB save using a local or manually supplied recovery code.
     Parameters: volume - mounted drive and mount ID, staging - private temporary directory.
-    Returns: decrypted path.
+    Returns: decrypted path and matching encrypted copy.
     """
     print(f"volume={volume} staging={staging}", file=sys.stderr)
     path = select_save(volume)
+    incoming = Path(staging) / "incoming.acc"
+    portable_usb.require_mount(volume)
+    shutil.copyfile(path, incoming)
     key = tracker_root() / "transfer.key"
     target = Path(staging) / "snapshot.zip"
     for attempt in ("local", "prompt"):
@@ -102,15 +106,15 @@ def unlock(volume, staging):
             result = subprocess.run(
                 ["gpg", "--homedir", staging, "--no-options", "--batch", "--pinentry-mode",
                  "loopback", "--no-symkey-cache", "--passphrase-fd", "0", "--output", "-",
-                 "--decrypt", str(path)], input=code + b"\n", stdout=stream, stderr=subprocess.PIPE,
+                 "--decrypt", str(incoming)], input=code + b"\n", stdout=stream, stderr=subprocess.PIPE,
             )
         if result.returncode == 0:
             break
     else:
         raise ValueError("Incorrect recovery code or damaged save")
     portable_usb.require_mount(volume)
-    print(target, file=sys.stderr)
-    return target
+    print((target, incoming), file=sys.stderr)
+    return target, incoming
 
 
 def load(volume):
@@ -120,8 +124,8 @@ def load(volume):
     """
     print(f"volume={volume}", file=sys.stderr)
     with tempfile.TemporaryDirectory() as staging:
-        target = unlock(volume, staging)
-        count = restore(target)
+        target, incoming = unlock(volume, staging)
+        count = restore(target, incoming)
     print(f"Loaded {count} new consoles. Existing local sessions preserved.")
     print(None, file=sys.stderr)
 
