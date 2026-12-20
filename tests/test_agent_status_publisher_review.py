@@ -220,3 +220,61 @@ def test_antigravity_edited_transcript_populates_review_worktrees_and_unpushed(t
     assert rows_by_tmux["acc-antigravity-edited"]["worktree_unpushed"] == 1
     assert rows_by_tmux["acc-antigravity-readonly"]["worktree_unpushed"] == 0
     print(None)
+
+
+def test_followup_keeps_merged_session_commits_in_titlebar(tmp_path, monkeypatch):
+    """Keep earlier unpublished work visible as the session records further edits.
+
+    Parameters: tmp_path - isolated Git and workflow state; monkeypatch - deterministic tracker caches.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path} monkeypatch={monkeypatch}")
+    from test_worktree_behind import _add_worktree, _commit, _git, _init_repo, _inline_cache
+
+    repo = _init_repo(tmp_path)
+    earlier = _add_worktree(repo, "earlier")
+    _commit(earlier, "original")
+    _git(repo, "merge", "--no-ff", "--no-edit", "feat/earlier")
+    published = _git(repo, "rev-parse", "HEAD")
+    newer = _add_worktree(repo, "newer")
+    _commit(newer, "deployment")
+    _git(repo, "merge", "--no-ff", "--no-edit", "feat/newer")
+    peer = _add_worktree(repo, "peer")
+    _commit(peer, "unrelated")
+    state = tmp_path / "state"
+    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(state))
+    monkeypatch.setattr(publisher, "_worktree_behind_cache", _inline_cache())
+    monkeypatch.setattr(publisher._review_commits_cache, "_thread_factory", lambda work: work())
+    monkeypatch.setattr(publisher._review_commits_cache, "_ttl", 0)
+    plan = state / "workflow" / "tracked.md"
+    plan.parent.mkdir(parents=True)
+    header = "# Workflow\n\n## Edited worktrees\n"
+    plan.with_name("tracked.111.previous.md").write_text(header + f"- {earlier}\n")
+    plan.with_name("tracked.222.previous.md").write_text("# Read-only follow-up\n")
+    plan.with_name("peer.333.previous.md").write_text(header + f"- {peer}\n")
+    launch = {
+        "id": "tracked", "kind": "vibe", "tmux_name": "acc-vibe-tracked",
+        "project_path": str(repo), "launch_env": {"ACC_WORKFLOW_FILE": str(plan)},
+    }
+    for step, declarations, expected, behind in (
+        ("primary only", [repo], [earlier], 3),
+        ("missing checkout", [tmp_path / "gone"], [earlier], 3),
+        ("new edit", [repo, newer], [newer, earlier], 1),
+        ("repeated edit", [newer, newer], [newer, earlier], 1),
+        ("same checkout across turns", [newer, earlier], [earlier, newer], 3),
+        ("published earlier", [newer], [newer], 1),
+    ):
+        if step == "published earlier":
+            _git(repo, "update-ref", "refs/remotes/origin/main", published)
+        plan.write_text(header + "".join(f"- {root}\n" for root in declarations))
+        entry, = publisher.build_agent_status_entries(
+            {"agents": {}}, [launch], tmux_has_session=lambda _: True,
+            capture_pane=lambda _: "", tmux_session_starts=lambda: {},
+        )
+        row, = publisher.worktree_annotated_rows([entry])
+        assert row["review_worktrees"] == list(map(str, expected)), step
+        assert row["worktree_path"] == str(expected[0]), step
+        assert row["worktree_unpushed"] == len(expected), step
+        banner = activity_ages_for_entries([row])["acc-vibe-tracked"]
+        assert banner.text().startswith(f"↑{len(expected)} ↓{behind} · "), step
+    print(None)

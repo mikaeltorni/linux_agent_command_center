@@ -10,8 +10,10 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any, Iterable
 from agent_workflow_status import assigned_workflow_path
+from worktree_behind import WorktreeBehindCache, compute_unpushed_commits
 
-
+# Share the publisher's asynchronous probes so resolving a title never waits for Git.
+review_commits_cache = WorktreeBehindCache(ttl_seconds=5, compute_count=compute_unpushed_commits)
 
 
 @lru_cache(maxsize=1024)
@@ -104,7 +106,7 @@ def _antigravity_edited_worktrees(session_id: str, antigravity_home: str = "") -
 
 
 def workflow_review_worktrees(registry_row: dict[str, Any]) -> tuple[str, ...]:
-    """Find the latest editing turn belonging to the registered session.
+    """Keep the latest valid edits first, then earlier unpublished work from this session.
 
     Checks explicit ``## Edited worktrees`` declarations in the session plan
     and its archives first. For Antigravity sessions whose plan omits that
@@ -112,22 +114,31 @@ def workflow_review_worktrees(registry_row: dict[str, Any]) -> tuple[str, ...]:
     ``write_file`` in the session's own transcript.
 
     Parameters: registry_row - saved ACC session metadata.
-    Returns: exact linked Git worktrees recorded for that turn, if still available.
+    Returns: deduplicated linked checkouts in review order, newest turn first.
     """
     print(f"registry_row=<redacted> id={registry_row.get('id')}", file=sys.stderr)
     plan = assigned_workflow_path(registry_row)
     if plan is not None:
         archives = sorted(plan.parent.glob(f"{plan.stem}.*.previous.md"), reverse=True)
+        latest = ()
+        earlier = set()
         for source in (plan, *archives):
             try:
                 stat = source.stat()
             except OSError:
                 continue
             paths = _declared_review_worktrees(source, (stat.st_ino, stat.st_mtime_ns, stat.st_size))
-            if paths:
-                result = tuple(sorted({path for path in paths if linked_worktree_root(path) == path}))
-                print(result, file=sys.stderr)
-                return result
+            roots = {path for path in paths if linked_worktree_root(path) == path}
+            if latest:
+                earlier.update(roots)
+            elif roots:
+                latest = tuple(sorted(roots))
+        if latest:
+            earlier.difference_update(latest)
+            review_commits_cache.prime(earlier)
+            result = latest + tuple(path for path in sorted(earlier) if review_commits_cache.peek(path))
+            print(result, file=sys.stderr)
+            return result
     if str(registry_row.get("kind") or "").strip().lower() == "antigravity":
         runtime_id = str(registry_row.get("runtime_session_id") or "").strip()
         if runtime_id:

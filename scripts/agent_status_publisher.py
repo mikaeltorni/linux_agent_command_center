@@ -119,10 +119,13 @@ from worktree_activity import newest_change_epochs
 from worktree_behind import WorktreeBehindCache, compute_unpushed_commits
 from session_prompt_history import CODEX_TRANSCRIPT_KINDS, vibe_goal_for_session, vibe_session_effort
 from session_skills import attach_session_skills
-from session_worktree import latest_worktree_for_kind, workflow_review_worktrees
+from session_worktree import (
+    latest_worktree_for_kind,
+    review_commits_cache as _review_commits_cache,
+    workflow_review_worktrees,
+)
 
 _worktree_behind_cache = WorktreeBehindCache()
-_review_commits_cache = WorktreeBehindCache(ttl_seconds=5, compute_count=compute_unpushed_commits)
 _SESSION_WORKTREE_KINDS = frozenset(
     {"antigravity", "api", "claude", "codex", "grok", "nvidia", "openrouter", "qwen", "vibe"}
 )
