@@ -177,6 +177,8 @@ preinstall_agent_command_center_runtime() {
   install_codex_token_counter_dependency || return 1
   local bin_dir="$TARGET_HOME/.local/bin"
   run_as_target mkdir -p "$bin_dir"
+  source "$SCRIPT_DIR/lib/install_portable_sessions.sh"
+  install_portable_sessions "$SCRIPT_DIR/scripts" || return 1
   local vibe_profile="$TARGET_HOME/.local/share/agent-command-center/vibe-chrome"
   run_as_target install -d -m 0700 "$vibe_profile"
   printf '%s\n' "For Vibe token totals, run acc vibe-login and sign in to Mistral in the dedicated Chrome window."
@@ -651,7 +653,7 @@ main() {
     msg "Installing Agent Command Center for $TARGET_USER"
     # Keep the dispatcher available for wrappers even with the tracker off.
     # Its desktop menus use GTK bindings for the system Python.
-    apt_install python3 python3-gi gir1.2-gtk-3.0
+    apt_install python3 python3-gi gir1.2-gtk-3.0 gpg util-linux
     if ! command -v google-chrome >/dev/null && ! command -v google-chrome-stable >/dev/null &&
        ! command -v chromium >/dev/null && ! command -v chromium-browser >/dev/null; then
       apt_install chromium-browser
