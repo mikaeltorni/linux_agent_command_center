@@ -422,7 +422,8 @@ def __register_sessions_parser_impl(sub, parser):
     sessions_rename.add_argument("summary", help="replacement summary; quote multiword text")
     sessions_rename.add_argument(
         "--category", default="",
-        help="explicit task category (feature, bugfix, docs, query, config, refactor, test, prompt, other); "
+        help="explicit task category (feature, bugfix, docs, query, config, refactor, test, prompt, other, performance); "
+             "the F2 rename editors map the first nine to Alt+1..Alt+9; "
              "without it the AI picks one from the new title and the session's prompt history",
     )
     sessions_rename.set_defaults(func=cmd_sessions_rename)

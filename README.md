@@ -2659,7 +2659,10 @@ While the inline editor is open, the banner shows the changeable task
 categories with their hotkeys directly below the rename line —
 **Alt+1 feature**, **Alt+2 bugfix**, **Alt+3 docs**, **Alt+4 query**,
 **Alt+5 config**, **Alt+6 refactor**, **Alt+7 test**, **Alt+8 prompt**,
-**Alt+9 other** (pressing the same Alt+number again clears the pick) — plus a
+**Alt+9 other** (pressing the same Alt+number again clears the pick), plus
+**performance** as a bare tenth entry — only Alt+1..Alt+9 exist, so the tenth
+category has no hotkey and is picked via `--category`, a title word, or the
+AI — plus a
 note that when none is selected the AI picks the category automatically from
 the new title and this session's prompt history. After **Enter** saves, the
 chosen category flashes for a moment at the window's top-left corner, e.g.
@@ -2669,7 +2672,8 @@ title and session context)`.
 From the GNOME ACC taskbar, hover a registered agent's instance tile and
 press **F2**. The title becomes an editable field in the same hover card,
 with the current title selected. Below the field the reconfiguring component
-lists the same nine categories with their **Alt+1..Alt+9** hotkeys and a hint
+lists the same categories with their **Alt+1..Alt+9** hotkeys on the first
+nine and **performance** as a bare tenth entry, plus a hint
 that the AI picks one from the new title and the session context when none is
 selected. Type the new title, optionally press an Alt+number, then **Enter**
 to save, or **Esc** to cancel. The chosen category — manual or AI — flashes
@@ -2729,7 +2733,8 @@ acc help sessions
 `SESSION_ID` is the stable ACC session id; quote multi-word summaries. Blank
 summaries and unknown ids are rejected. Summaries are limited to 180 characters.
 `--category` accepts one of `feature`, `bugfix`, `docs`, `query`, `config`,
-`refactor`, `test`, `prompt`, `other` (the F2 editors map them to Alt+1..Alt+9).
+`refactor`, `test`, `prompt`, `other`, `performance` (the F2 editors map the
+first nine to Alt+1..Alt+9).
 Without `--category`, a category word named in the new title wins (so
 "largest bugfix ever" is a bugfix); otherwise a custom prompt classifies the
 new title together with the session's recent prompts through the
@@ -3885,7 +3890,7 @@ reports an active turn. A pending Antigravity tool approval appears in
 **Awaiting answers**.
 Each card shows its task category in ALL CAPS in its top-right corner, such as `BUGFIX`,
 colored with the same category palette that tints the bottom taskbar logo
-(green `feature`, red `bugfix`, blue `docs`, and so on). Uncategorized
+(green `feature`, red `bugfix`, blue `docs`, sky `performance`, and so on). Uncategorized
 sessions show no badge.
 Cards still follow workspace order within each group and can share a row
 across workspaces. Sessions that need a reply flash in an **Awaiting answers** group

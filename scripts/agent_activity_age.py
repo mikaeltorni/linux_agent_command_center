@@ -58,10 +58,13 @@ from typing import Any, Mapping
 ACTIVITY_AGE_RGB = (0x7D, 0x82, 0x8C)
 
 # Only these palette values can reach the desktop's CSS and AGE protocol.
+# The first nine entries map to Alt+1..Alt+9 in the rename editors; entries
+# beyond the ninth (currently "performance") have no Alt+number hotkey.
 TASK_COLORS = {
     "feature": "4ade80", "bugfix": "f87171", "docs": "60a5fa",
     "query": "22d3ee", "config": "fbbf24", "refactor": "c084fc",
     "test": "f472b6", "prompt": "2dd4bf", "other": "cbd5e1",
+    "performance": "38bdf8",
 }
 
 # Yellow the notes app paints on a RUNNING badge

@@ -85,4 +85,5 @@ def test_rename_help_has_form_and_example():
     assert 'New summary' in help_text
     assert '--category' in help_text
     assert 'bugfix' in help_text
+    assert 'performance' in help_text
     print(None)
