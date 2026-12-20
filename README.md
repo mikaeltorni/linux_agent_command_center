@@ -1055,21 +1055,38 @@ previous 24h window) plus the reset clock, with the details menu listing the
 window kind (`daily-24h` vs the paid `rolling-5h`), requests used/cap, tokens
 this/previous window and the ~tokens-left estimate. When free tier is detected
 (recent `opencode/*-free` usage and no recent `opencode-go` session), the
-subscription-era `opencode_go` segment is superseded, and ACC terminal banners
-read the free reading via `rate_limit_timer` (`24h` window label). The daily
-request cap defaults to 200 (`OPENCODE_FREE_DAILY_REQUEST_CAP` to override).
+subscription-era `opencode_go` segment is superseded. The daily request cap
+defaults to 200 (`OPENCODE_FREE_DAILY_REQUEST_CAP` to override).
 
-**Free-limit auto-continue.** OpenCode has no native auto-continue for the
-free limit (unlike Codex's "Resuming in …", which ACC already tracks as
-`queued_reset_at`). `scripts/opencode_free_continue.py` watches
-`acc-opencode-*` panes; when one shows the "Free limit reached" dialog and the
-daily reset has passed, it dismisses the dialog (Escape) and re-sends the
-session's last user prompt from `opencode.db` with Enter. Each (pane, reset)
-pair fires once (dedup in `opencode_free_continue.json` in the tracker state
-dir). It runs as a thread of the tracker service; set
-`ACC_OPENCODE_FREE_AUTOCONTINUE=0` to disable. Standalone:
-`python3 scripts/opencode_free_usage.py --json` and
-`python3 scripts/opencode_free_continue.py [--watch] [--dry-run]`.
+**Free-limit auto-continue.** ACC checks tracked `oca` sessions every five
+seconds by default. The shared OC usage estimate can reach zero while a
+finished window still shows `DONE`. Only a session whose latest idle result
+reports `provider.free-limit` gets the free-limit border and `RATE` tile.
+The terminal retry countdown and negative taskbar clock use that error's
+timestamp plus its `retryAfterMs`. Another rejection can supply a new deadline.
+Resuming work or completing the turn clears the wait.
+
+When the deadline passes, ACC checks that the limit is still visible, including
+during compaction. It submits a matching draft once or restores the last user
+prompt to an empty composer. A different draft delays the attempt until cleared.
+The tracker records successful sends in `opencode_free_continue.json` per pane
+and reset. Set `ACC_OPENCODE_FREE_AUTOCONTINUE=0` to disable the tracker worker.
+A disabled worker or missing deadline leaves the limit visible without a retry
+countdown.
+
+To inspect due attempts without sending keys, run
+`python3 scripts/opencode_free_continue.py --dry-run`. Standalone forms are
+
+```text
+python3 scripts/opencode_free_continue.py [--dry-run] [--db PATH] [--state-dir DIR]
+python3 scripts/opencode_free_continue.py --watch [--interval SECONDS] [--dry-run]
+python3 scripts/opencode_free_usage.py [--json] [--db PATH] [--state-home DIR] [--watch] [--interval SECONDS]
+```
+
+The standalone continuation command sends due prompts unless given
+`--dry-run`. Use the default tracker worker or one standalone watcher at a time.
+The continuation path overrides apply to single passes. The usage command
+publishes the shared estimate or prints it with `--json`.
 
 Local, Cline and OpenCode use configured-model aliases; add named models to
 their catalog to expose additional combined selectors automatically. Free
