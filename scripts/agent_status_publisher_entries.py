@@ -34,7 +34,7 @@ from agent_phase_resolve import (
     require_task_start,
     strip_live_text_box_draft,
 )
-from opencode_status import active_goal, native_turn, sync_terminal_clocks
+from opencode_status import active_goal, native_turn, session_wait, sync_terminal_clocks
 from agent_run_start import (
     resolve_display_run_started_at, resolve_paused_run_clock, resolve_run_started_at,
     run_phase_is_active,
@@ -48,6 +48,7 @@ from agent_work_history import (
 from rate_limit_timer import (
     codex_weekly_restrictions,
     is_rate_limit_error,
+    uses_session_quota,
     provider_quota_exhausted,
     read_status as read_rate_limit_status,
     terminal_banners_for_entries,
@@ -348,6 +349,7 @@ def _build_agent_status_entries_impl(
                 model=quota_model,
             )
             if rate_limit_status is not None
+            and not uses_session_quota(kind, rate_limit_status)
             else None
         )
         pool = (kind, quota_model if kind == "antigravity" else "")
@@ -367,6 +369,10 @@ def _build_agent_status_entries_impl(
             limit_timer=limit_timer, now=reference,
             native_turn_active=bool(active_turn and (agent or {}).get("active_turn_id")),
         )
+        if kind == "opencode":
+            decision, reset_at, provider_exhausted = session_wait(
+                reg, decision, reference, provider_exhausted, reset_at,
+            )
         limited = decision.phase == "RATE"
         decision = require_task_start(decision, kind=kind, active_turn=active_turn, task_seen=task_seen)
         # Keep the account event for speech, without displaying a countdown

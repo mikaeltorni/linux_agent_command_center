@@ -4,6 +4,7 @@ from __future__ import annotations
 import sys
 
 import time
+from datetime import datetime
 from typing import Any, Mapping
 
 
@@ -31,6 +32,17 @@ def timer_text(prefix: str, deadline: int, now: float | None = None) -> str:
     return f"{prefix} {format_countdown(deadline - moment)}".strip()
 
 
+def uses_session_quota(kind, document):
+    """Keep estimated free usage out of per-window quota decisions.
+    Parameters: kind - ACC runtime; document - current poller snapshot.
+    Returns: whether only a native session result can block this window.
+    """
+    print(f"kind={kind} document={object.__repr__(document)}")
+    result = kind == "opencode" and opencode_free_entry(document.get("clis")) is not None
+    print(result)
+    return result
+
+
 def timers_for_entries(
     entries: Any,
     *,
@@ -38,7 +50,7 @@ def timers_for_entries(
     now: float | None = None,
     include_healthy_codex: bool = False,
 ) -> dict[str, RateLimitTimer]:
-    """Build per-terminal timers from the shared poller snapshot.
+    """Build per-terminal timers from native retry times and the poller snapshot.
 
     Parameters: entries - published agent rows (an Antigravity row's ``model``
         scopes its quota pool); status - optional pre-read poller snapshot; now - optional epoch time; include_healthy_codex - include upcoming resets for unblocked Codex accounts.
@@ -47,9 +59,6 @@ def timers_for_entries(
     """
     print(f"entries={object.__repr__(entries)} status={object.__repr__(status)} now={now} include_healthy_codex={include_healthy_codex}")
     document = status if status is not None else read_status()
-    if not document:
-        print({})
-        return {}
     moment = time.time() if now is None else float(now)
     # Keyed by (kind, account) — keying by kind alone gave every Codex
     # terminal the selected account's banner, so a limit on one ChatGPT login
@@ -66,6 +75,18 @@ def timers_for_entries(
         if not outline_id:
             continue
         kind = str(entry.get("kind") or "").strip().lower()
+        if kind == "opencode" and entry.get("phase_reason") == "opencode-free-limit":
+            try:
+                deadline = datetime.fromisoformat(entry.get("queued_reset_at") or "").timestamp()
+            except (ValueError, TypeError, OverflowError, OSError):
+                deadline = 0
+            timers[outline_id] = RateLimitTimer(
+                "opencode_free", "24h", "retry" if deadline > moment else "limit",
+                math.ceil(deadline) if deadline > moment else 0, gradient_rgb(0), True, 0,
+            )
+            continue
+        if not document or uses_session_quota(kind, document):
+            continue
         instance = str(entry.get("codex_instance") or "").strip()
         model = str(entry.get("model") or "").strip()
         cache_key = (kind, instance, model if kind == "antigravity" else "")
@@ -173,15 +194,7 @@ def _terminal_banners_for_entries_impl(
     rows = list(entries or ())
     moment = time.time() if now is None else now
     document = status if status is not None else read_status()
-    timers = (
-        timers_for_entries(
-            rows,
-            status=document,
-            now=moment,
-        )
-        if document
-        else {}
-    )
+    timers = timers_for_entries(rows, status=document, now=moment)
     restricted = {f"CX{instance}" for instance in codex_weekly_restrictions(document, now=moment)}
     preferred = target_cli_tag(preferred_codex)
     available = available_cli_instances(document) if preferred else {}
