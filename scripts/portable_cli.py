@@ -1,5 +1,6 @@
 """Mounted USB operations for the shared ACC command dispatcher."""
 import getpass
+import re
 import sqlite3
 import subprocess
 import sys
@@ -25,20 +26,61 @@ def require_volume(volumes):
     return result
 
 
+def parse_choice(raw):
+    """Convert the single menu answer into a number.
+    Parameters: raw - terminal choice.
+    Returns: numeric selection.
+    """
+    print(f"raw={raw}", file=sys.stderr)
+    if not raw.strip().isdecimal():
+        raise ValueError("Select a save by number")
+    number = int(raw)
+    print(number, file=sys.stderr)
+    return number
+
+
+def require_choice(number, count):
+    """Reject selections outside the visible menu.
+    Parameters: number - one-based choice, count - displayed save count.
+    Returns: None
+    """
+    print(f"number={number} count={count}", file=sys.stderr)
+    if not 1 <= number <= count:
+        raise ValueError("Select a listed save")
+    print(None, file=sys.stderr)
+
+
 def require_save(volume):
-    """Find a single complete save on the mounted volume.
+    """Discover completed ACC filenames on the selected stick.
     Parameters: volume - mounted drive and mount ID.
-    Returns: selected save path.
+    Returns: newest-first save paths.
     """
     print(f"volume={volume}", file=sys.stderr)
     portable_usb.require_mount(volume)
-    paths = [p for p in volume[0].glob("ACC-*.acc") if p.is_file() and not p.is_symlink()]
+    paths = sorted((p for p in volume[0].glob("ACC-*.acc")
+                    if re.fullmatch(r"ACC-[0-9]{8}T[0-9]{12}Z-[a-f0-9]{8}\.acc", p.name)
+                    and p.is_file() and not p.is_symlink()), reverse=True)
     if not paths:
         raise ValueError("No ACC saves on this USB stick")
-    if len(paths) != 1:
-        raise ValueError("More than one ACC save on this USB stick")
-    print(paths[0], file=sys.stderr)
-    return paths[0]
+    print(paths, file=sys.stderr)
+    return paths
+
+
+def select_save(volume):
+    """Offer the dated list, choosing the sole save automatically.
+    Parameters: volume - mounted drive and mount ID.
+    Returns: selected file.
+    """
+    print(f"volume={volume}", file=sys.stderr)
+    paths = require_save(volume)
+    print("Console saves (UTC, newest first)")
+    for index, path in enumerate(paths, 1):
+        print(f"{index}. {path.name}")
+    number = parse_choice(input("Save number: ")) if len(paths) > 1 else 1
+    require_choice(number, len(paths))
+    result = paths[number - 1]
+    print(result, file=sys.stderr)
+    return result
 
 
 def unlock(volume, staging):
@@ -46,8 +88,8 @@ def unlock(volume, staging):
     Parameters: volume - mounted drive and mount ID, staging - private temporary directory.
     Returns: decrypted path.
     """
-    print(f"volume={volume}", file=sys.stderr)
-    path = require_save(volume)
+    print(f"volume={volume} staging={staging}", file=sys.stderr)
+    path = select_save(volume)
     key = tracker_root() / "transfer.key"
     target = Path(staging) / "snapshot.zip"
     for attempt in ("local", "prompt"):
