@@ -169,18 +169,60 @@ def workflow_stage_payload(stage: WorkflowStage) -> dict:
     return result
 
 
-def workflow_stage_text_lines(stages: tuple[WorkflowStage, ...]) -> list[str]:
+def workflow_payload_stages(segments) -> tuple[WorkflowStage, ...]:
+    """Rebuild consolidated stage records from published workflow metadata.
+
+    Parameters: segments - segment dictionaries published by the status bar payload.
+    Returns: consolidated stages with published copy or catalog fallback copy.
+    """
+    print(f'segments={segments}')
+    items = segments if isinstance(segments, (list, tuple)) else ()
+    result: list[WorkflowStage] = []
+    for item in items:
+        if not isinstance(item, dict):
+            continue
+        stage = str(item.get('stage') or '')
+        phase = str(item.get('phase') or '')
+        label = str(item.get('label') or STAGE_LABELS.get(stage) or phase)
+        description = str(
+            item.get('description') or STAGE_DESCRIPTIONS.get(stage)
+            or STAGE_DESCRIPTIONS.get(phase) or WRITE_CODE_DESCRIPTION
+        )
+        result.append(WorkflowStage(
+            phase=phase, stage=stage, label=label, description=description,
+            status=str(item.get('status') or 'pending'), completed=0, total=0,
+        ))
+    result_tuple = tuple(result)
+    print(result_tuple)
+    return result_tuple
+
+
+def workflow_stage_text_lines(stages: tuple[WorkflowStage, ...], width: int = 64) -> list[str]:
     """Format each stage's marker, label and explanatory sentence for panels.
 
-    Parameters: stages - ordered consolidated workflow stages.
-    Returns: lines wrapped to the shared panel width, one marker entry per stage.
+    Parameters: stages - ordered consolidated workflow stages; width - maximum
+        characters per rendered line.
+    Returns: lines wrapped to the requested width, one marker entry per stage.
     """
-    print(f'stages={stages}')
+    print(f'stages={stages} width={width}')
     lines: list[str] = []
     for stage in stages:
         marker = STAGE_STATUS_MARKERS.get(stage.status, '○')
         prefix = f'{marker} {stage.label} · '
-        lines.extend(textwrap.wrap(prefix + stage.description, width=64,
+        lines.extend(textwrap.wrap(prefix + stage.description, width=max(16, int(width)),
                                    subsequent_indent='  '))
     print(lines)
     return lines
+
+
+def workflow_payload_stage_lines(segments, width: int = 64) -> list[str]:
+    """Format published workflow segments as wrapped stage explanation lines.
+
+    Parameters: segments - segment dictionaries published by the status bar payload;
+        width - maximum characters per rendered line.
+    Returns: wrapped marker, label and description lines for each stage.
+    """
+    print(f'segments={segments} width={width}')
+    result = workflow_stage_text_lines(workflow_payload_stages(segments), width)
+    print(result)
+    return result
