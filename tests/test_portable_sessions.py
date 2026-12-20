@@ -259,6 +259,10 @@ def test_pick_snapshot(dispatcher, console, monkeypatch, capsys):
         local = json.loads(registry.read_text())["sessions"]
         if answer == "2":
             assert local["codex"]["summary"] == "older"
+            backups = list((root / "backups/transfers").glob("*/incoming.acc"))
+            assert len(backups) == 1 and backups[0].read_bytes() == older.read_bytes()
+            assert json.loads(backups[0].with_name("registry.json").read_text()) == {"sessions": {}}
+            assert backups[0].parent.stat().st_mode & 0o777 == 0o700
         else:
             assert local == {}
     print(None, file=sys.stderr)

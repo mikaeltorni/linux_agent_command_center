@@ -5,6 +5,8 @@ import re
 import shutil
 import sqlite3
 import sys
+import tempfile
+from datetime import datetime, timezone
 import zipfile
 from contextlib import closing, nullcontext
 from pathlib import Path
@@ -144,12 +146,36 @@ def import_opencode(db, tables, old):
     print(None, file=sys.stderr)
 
 
-def restore(source):
+def backup_import(root, incoming, registry):
+    """Retain the exact encrypted input and pre-merge registry under a private directory.
+    Parameters: root - tracker state, incoming - verified encrypted file, registry - private local state.
+    Returns: None
+    """
+    print(f"root={root} incoming={incoming} registry=<private>", file=sys.stderr)
+    parent = root / "backups/transfers"
+    parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ-")
+    folder = Path(tempfile.mkdtemp(prefix=stamp, dir=parent))
+    try:
+        shutil.copyfile(incoming, folder / "incoming.acc")
+        (folder / "registry.json").write_text(json.dumps(registry))
+        for path in folder.iterdir():
+            path.chmod(0o600)
+            with path.open("rb") as stream:
+                os.fsync(stream.fileno())
+    except BaseException:
+        shutil.rmtree(folder)
+        raise
+    print(f"Local backup: {folder}")
+    print(None, file=sys.stderr)
+
+
+def restore(source, incoming):
     """Merge validated native files and registry entries without launching a pane.
-    Parameters: source - private decrypted ZIP path.
+    Parameters: source - private decrypted ZIP path, incoming - verified encrypted file.
     Returns: number of added registry entries.
     """
-    print(f"source={source}", file=sys.stderr)
+    print(f"source={source} incoming={incoming}", file=sys.stderr)
     from tracker_sessions import locked_registry
     root = tracker_root()
     with zipfile.ZipFile(source) as archive:
@@ -167,6 +193,7 @@ def restore(source):
                 import_opencode(db, json.loads(archive.read("opencode.json")), manifest["home"])
             try:
                 with locked_registry(root) as registry:
+                    backup_import(root, incoming, registry)
                     current = registry["sessions"]
                     additions = rows.keys() - current.keys()
                     for name, target in paths.items():
