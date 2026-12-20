@@ -685,6 +685,28 @@ def auto_failover_once(
 ) -> list[dict[str, Any]]:
     """Run failover for live consoles with a saved or inherited destination.
 
+    Thin wrapper delegating to _auto_failover_once_impl.
+    Parameters: registry_rows, quota, now, root, tmux_has_session, retarget_fn, queued_resets, still_queued.
+    Returns: the _auto_failover_once_impl result.
+    """
+    print(f"registry_rows={registry_rows}, quota={quota}, now={now}, root={root}, tmux_has_session={tmux_has_session}, retarget_fn={retarget_fn}, queued_resets={queued_resets}, still_queued={still_queued}", file=sys.stderr)
+    _result = _auto_failover_once_impl(registry_rows, quota=quota, now=now, root=root, tmux_has_session=tmux_has_session, retarget_fn=retarget_fn, queued_resets=queued_resets, still_queued=still_queued)
+    print(_result, file=sys.stderr)
+    return _result
+
+def _auto_failover_once_impl(
+    registry_rows: list[Mapping[str, Any]],
+    *,
+    quota: Mapping[str, Any] | None = None,
+    now: float | None = None,
+    root: Path | None = None,
+    tmux_has_session: Callable[[str], bool] | None = None,
+    retarget_fn: Callable[[str, int], int] | None = None,
+    queued_resets: Mapping[str, float] | None = None,
+    still_queued: Callable[[str], bool] | None = None,
+) -> list[dict[str, Any]]:
+    """Run failover for live consoles with a saved or inherited destination.
+
     A published taskbar schedule always wins, including Off. Only older
     pollers without schedule fields need the registry copy of a route.
 

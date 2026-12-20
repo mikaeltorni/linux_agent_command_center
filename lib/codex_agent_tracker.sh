@@ -241,6 +241,20 @@ configure_codex_agent_tracker() {
   run_as_target install -D -m 0644 "$scripts_source/kitty_outline_helper.py" "$bin_dir/kitty_outline_helper.py"
   run_as_target install -D -m 0644 "$scripts_source/acc_cli_windows.py" "$bin_dir/acc_cli_windows.py"
   run_as_target install -D -m 0644 "$scripts_source/worktree_transfer.py" "$bin_dir/worktree_transfer.py"
+  # Install the focused sibling modules that the script facades above exec at
+  # runtime (each facade loads its <name>_* helpers from its own directory).
+  for _acc_sibling in "$scripts_source"/tracker_sessions_*.py "$scripts_source"/kitty_outline_*.py \
+      "$scripts_source"/acc_afk_*.py "$scripts_source"/agent_status_publisher_*.py \
+      "$scripts_source"/programming_prompts_*.py "$scripts_source"/session_worktree_*.py \
+      "$scripts_source"/codex_account_instances_*.py "$scripts_source"/session_prompt_history_*.py \
+      "$scripts_source"/agent_workflow_status_*.py "$scripts_source"/acc_help_*.py \
+      "$scripts_source"/acc_model_status_bar_*.py "$scripts_source"/acc_workspace_placement_*.py \
+      "$scripts_source"/acc_token_usage_*.py "$scripts_source"/rate_limit_timer_*.py \
+      "$scripts_source"/acc_cli_windows_*.py "$scripts_source"/agent_phase_resolve_*.py \
+      "$scripts_source"/acc_rate_limit_windows_*.py "$scripts_source"/cat_*.py; do
+    [ -e "$_acc_sibling" ] || continue
+    run_as_target install -D -m 0644 "$_acc_sibling" "$bin_dir/${_acc_sibling##*/}" || return 1
+  done
   run_as_target env HOME="$TARGET_HOME" python3 "$bin_dir/acc_window_icons.py" --install-all
   # Drop the obsolete Local/Qwen goal-mode helper from earlier installs.
   run_as_target rm -f "$bin_dir/goal_completion.py"

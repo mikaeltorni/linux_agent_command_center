@@ -164,18 +164,9 @@ install_qwen_codex_cli() {
   write_qwen_wrapper
 
 }
-
-# write_qwen_wrapper — Generate the Local/Qwen wrapper script into ~/.local/bin.
-#   Idempotent and non-destructive: it only (re)writes the wrapper and removes
-#   the retired numbered wrappers, so both the full install and the lightweight
-#   refresh path can deploy wrapper changes without touching user state.
-#   Depends on the QWEN_CODEX_* config variables being set by the caller.
-# Native model defaults use config so an explicit CLI --model can override them.
-# Parameters: none; reads launcher, target home, and provider settings from the installer.
-# Returns: the generated launcher installation status.
-write_qwen_wrapper() {
-  printf 'parameters=none\n' >&2
-  run_as_target tee "$TARGET_HOME/.local/bin/$QWEN_CODEX_LAUNCHER_COMMAND" >/dev/null <<EOF
+# Emit part 1 of the _write_qwen_wrapper_emit_launcher heredoc content.
+_shpart__write_qwen_wrapper_emit_launcher_0() {
+  cat <<ACC_HD__WRITE_QWEN_WRAPPER_EMIT_LAUNCHER_0
 #!/usr/bin/env bash
 set -euo pipefail
 
@@ -246,11 +237,23 @@ restore_qwen_terminal_if_tty() {
 # Register the current agent run with the tracker.
 start_agent_tracking() {
   if [ -x "\$tracker" ] && [ "\${CODEX_AGENT_SKIP_TRACKER:-0}" != 1 ]; then
+ACC_HD__WRITE_QWEN_WRAPPER_EMIT_LAUNCHER_0
+}
+
+# Emit part 2 of the _write_qwen_wrapper_emit_launcher heredoc content.
+_shpart__write_qwen_wrapper_emit_launcher_1() {
+  cat <<ACC_HD__WRITE_QWEN_WRAPPER_EMIT_LAUNCHER_1
     "\$tracker" start --quiet --token "\$agent_run_id" --label "\$CODEX_AGENT_LABEL" --kind qwen --pid "\$\$" --cwd "\$PWD" --command "$QWEN_CODEX_LAUNCHER_COMMAND \$*" --voice "\$CODEX__TTS_VOICE" --codex-home "\$CODEX_HOME" --lmstudio-model "\$CODEX_AGENT_LMSTUDIO_MODEL" --project-path "\${CODEX_AGENT_PROJECT_PATH:-}" --project-name "\${CODEX_AGENT_PROJECT_NAME:-}" --instance-number "\${CODEX_AGENT_INSTANCE:-}" --agent-display "\${CODEX_AGENT_DISPLAY:-Local}" --queue-id "\${CODEX_AGENT_QUEUE_ID:-}" --followup-chain "\${CODEX_AGENT_FOLLOWUP_CHAIN:-}" || true
     tracking_active=1
   fi
 }
 
+ACC_HD__WRITE_QWEN_WRAPPER_EMIT_LAUNCHER_1
+}
+
+# Emit part 3 of the _write_qwen_wrapper_emit_launcher heredoc content.
+_shpart__write_qwen_wrapper_emit_launcher_2() {
+  cat <<ACC_HD__WRITE_QWEN_WRAPPER_EMIT_LAUNCHER_2
 # Close the current agent tracker record.
 finish_agent_tracking() {
   local status="\${1:-\$?}"
@@ -321,6 +324,12 @@ is_qwen_direct_followup_resume() {
 
 # Find the session log for a Local session ID.
 find_qwen_session_file() {
+ACC_HD__WRITE_QWEN_WRAPPER_EMIT_LAUNCHER_2
+}
+
+# Emit part 4 of the _write_qwen_wrapper_emit_launcher heredoc content.
+_shpart__write_qwen_wrapper_emit_launcher_3() {
+  cat <<ACC_HD__WRITE_QWEN_WRAPPER_EMIT_LAUNCHER_3
   local session_id="\$1"
   if [ -z "\$session_id" ] || [ ! -d "\$CODEX_HOME/sessions" ]; then
     return 1
@@ -328,6 +337,12 @@ find_qwen_session_file() {
   find "\$CODEX_HOME/sessions" -type f -name "*\$session_id.jsonl" -printf '%T@ %p\n' 2>/dev/null | sort -nr | sed -n '1{s/^[^ ]* //;p;}'
 }
 
+ACC_HD__WRITE_QWEN_WRAPPER_EMIT_LAUNCHER_3
+}
+
+# Emit part 5 of the _write_qwen_wrapper_emit_launcher heredoc content.
+_shpart__write_qwen_wrapper_emit_launcher_4() {
+  cat <<ACC_HD__WRITE_QWEN_WRAPPER_EMIT_LAUNCHER_4
 # Count completed tasks in a Local session log.
 qwen_task_complete_count() {
   local session_file="\$1"
@@ -398,6 +413,12 @@ prompt_for_qwen_followup() {
   local session_id followup selected_session_file
   if ! should_prompt_for_followup "\$@"; then
     return 0
+ACC_HD__WRITE_QWEN_WRAPPER_EMIT_LAUNCHER_4
+}
+
+# Emit part 6 of the _write_qwen_wrapper_emit_launcher heredoc content.
+_shpart__write_qwen_wrapper_emit_launcher_5() {
+  cat <<ACC_HD__WRITE_QWEN_WRAPPER_EMIT_LAUNCHER_5
   fi
   if [ "\${QWEN_CODEX_WAIT_FOR_FOLLOWUP:-1}" != "1" ] || { [ -z "\${CODEX_AGENT_QUEUE_ID:-}" ] && [ "\${CODEX_AGENT_FOLLOWUP_CHAIN:-}" != "1" ]; } || [ ! -t 0 ] || [ ! -t 2 ] || [ ! -x "\$tracker" ]; then
     return 0
@@ -427,6 +448,12 @@ prompt_for_qwen_followup() {
   return 0
 }
 
+ACC_HD__WRITE_QWEN_WRAPPER_EMIT_LAUNCHER_5
+}
+
+# Emit part 7 of the _write_qwen_wrapper_emit_launcher heredoc content.
+_shpart__write_qwen_wrapper_emit_launcher_6() {
+  cat <<ACC_HD__WRITE_QWEN_WRAPPER_EMIT_LAUNCHER_6
 # Return whether a completed run should show follow-up input.
 should_show_qwen_followup_after_status() {
   local status="\$1"
@@ -497,6 +524,12 @@ run_qwen_codex() {
   selected_session_file=""
   marker_file=""
   direct_followup_session_id=""
+ACC_HD__WRITE_QWEN_WRAPPER_EMIT_LAUNCHER_6
+}
+
+# Emit part 8 of the _write_qwen_wrapper_emit_launcher heredoc content.
+_shpart__write_qwen_wrapper_emit_launcher_7() {
+  cat <<ACC_HD__WRITE_QWEN_WRAPPER_EMIT_LAUNCHER_7
   direct_followup_complete_count=0
   qwen_model_arg="\$CODEX_AGENT_QWEN_CONSOLE_MODEL"
   if is_qwen_resume_picker "\$@" && [ "\${CODEX_AGENT_FOLLOWUP_CHAIN:-}" = "1" ] && [ -t 0 ] && [ -t 2 ]; then
@@ -567,6 +600,12 @@ run_qwen_codex() {
     wait "\$child_pid"
     status=\$?
     if [ -n "\$queued_watcher_pid" ]; then
+ACC_HD__WRITE_QWEN_WRAPPER_EMIT_LAUNCHER_7
+}
+
+# Emit part 9 of the _write_qwen_wrapper_emit_launcher heredoc content.
+_shpart__write_qwen_wrapper_emit_launcher_8() {
+  cat <<ACC_HD__WRITE_QWEN_WRAPPER_EMIT_LAUNCHER_8
       kill "\$queued_watcher_pid" 2>/dev/null || true
       wait "\$queued_watcher_pid" 2>/dev/null || true
     fi
@@ -637,6 +676,12 @@ run_qwen_codex() {
     rm -f "\$marker_file"
   fi
   if [ -n "\$selected_session_file" ] && [ -s "\$selected_session_file" ]; then
+ACC_HD__WRITE_QWEN_WRAPPER_EMIT_LAUNCHER_8
+}
+
+# Emit part 10 of the _write_qwen_wrapper_emit_launcher heredoc content.
+_shpart__write_qwen_wrapper_emit_launcher_9() {
+  cat <<ACC_HD__WRITE_QWEN_WRAPPER_EMIT_LAUNCHER_9
     if [ "\$status" -ge 128 ]; then
       status=0
     fi
@@ -645,6 +690,12 @@ run_qwen_codex() {
   return "\$status"
 }
 
+ACC_HD__WRITE_QWEN_WRAPPER_EMIT_LAUNCHER_9
+}
+
+# Emit part 11 of the _write_qwen_wrapper_emit_launcher heredoc content.
+_shpart__write_qwen_wrapper_emit_launcher_10() {
+  cat <<ACC_HD__WRITE_QWEN_WRAPPER_EMIT_LAUNCHER_10
 set +e
 run_qwen_codex "\$@"
 status=\$?
@@ -655,7 +706,38 @@ if should_show_qwen_followup_after_status "\$status"; then
 fi
 restore_qwen_terminal_if_tty
 exit "\$status"
-EOF
+ACC_HD__WRITE_QWEN_WRAPPER_EMIT_LAUNCHER_10
+}
+
+# Emit the tracked qwen launcher script via the install tee heredoc.
+_write_qwen_wrapper_emit_launcher() {
+  {
+    _shpart__write_qwen_wrapper_emit_launcher_0
+    _shpart__write_qwen_wrapper_emit_launcher_1
+    _shpart__write_qwen_wrapper_emit_launcher_2
+    _shpart__write_qwen_wrapper_emit_launcher_3
+    _shpart__write_qwen_wrapper_emit_launcher_4
+    _shpart__write_qwen_wrapper_emit_launcher_5
+    _shpart__write_qwen_wrapper_emit_launcher_6
+    _shpart__write_qwen_wrapper_emit_launcher_7
+    _shpart__write_qwen_wrapper_emit_launcher_8
+    _shpart__write_qwen_wrapper_emit_launcher_9
+    _shpart__write_qwen_wrapper_emit_launcher_10
+  } |   run_as_target tee "$TARGET_HOME/.local/bin/$QWEN_CODEX_LAUNCHER_COMMAND" >/dev/null
+}
+
+
+# write_qwen_wrapper — Generate the Local/Qwen wrapper script into ~/.local/bin.
+#   Idempotent and non-destructive: it only (re)writes the wrapper and removes
+#   the retired numbered wrappers, so both the full install and the lightweight
+#   refresh path can deploy wrapper changes without touching user state.
+#   Depends on the QWEN_CODEX_* config variables being set by the caller.
+# Native model defaults use config so an explicit CLI --model can override them.
+# Parameters: none; reads launcher, target home, and provider settings from the installer.
+# Returns: the generated launcher installation status.
+write_qwen_wrapper() {
+  printf 'parameters=none\n' >&2
+  _write_qwen_wrapper_emit_launcher
   run_as_target chmod +x "$TARGET_HOME/.local/bin/$QWEN_CODEX_LAUNCHER_COMMAND"
 
   local qwen_i

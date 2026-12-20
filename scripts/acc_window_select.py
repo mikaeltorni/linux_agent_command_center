@@ -408,6 +408,23 @@ def main(
 ) -> int:
     """Focus the requested terminal, or list what is currently numbered.
 
+    Thin wrapper delegating to _main_impl.
+    Parameters: argv, which, run.
+    Returns: the _main_impl result.
+    """
+    print(f"argv={argv}, which={which}, run={run}", file=sys.stderr)
+    _result = _main_impl(argv, which=which, run=run)
+    print(_result, file=sys.stderr)
+    return _result
+
+def _main_impl(
+    argv: Sequence[str] | None = None,
+    *,
+    which: Callable[[str], str | None] = shutil.which,
+    run: Callable[..., subprocess.CompletedProcess[str]] = subprocess.run,
+) -> int:
+    """Focus the requested terminal, or list what is currently numbered.
+
     Args:
         argv: Command line arguments (defaults to ``sys.argv[1:]``).
         which: Injectable executable lookup.

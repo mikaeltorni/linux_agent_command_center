@@ -1,6 +1,7 @@
 """Detect blocked agent panes, publish run_phase, and announce STOPPED via agent-tts."""
 
 from __future__ import annotations
+import sys
 
 import hashlib
 import re
@@ -631,6 +632,31 @@ def _mark_agent_run_phase(
 
 
 def update_stopped_agents_from_panes(
+    state: dict[str, Any],
+    registry_rows: list[dict[str, Any]],
+    *,
+    now: datetime | None = None,
+    capture_pane: Callable[[str], str | None] | None = None,
+    tmux_has_session: Callable[[str], bool] | None = None,
+    run_agent_tts: Callable[[list[str]], int] | None = None,
+    agent_tts_available: Callable[[], bool] | None = None,
+    append_log: Callable[[str], None] | None = None,
+    resolve_agent_workspace: Callable[
+        [dict[str, Any], list[dict[str, Any]]], str
+    ] | None = None,
+) -> int:
+    """Combine matched native aborts and live panes into stopped run phases.
+
+    Thin wrapper delegating to _update_stopped_agents_from_panes_impl.
+    Parameters: state, registry_rows, now, capture_pane, tmux_has_session, run_agent_tts, agent_tts_available, append_log, resolve_agent_workspace.
+    Returns: the _update_stopped_agents_from_panes_impl result.
+    """
+    print(f"state={state}, registry_rows={registry_rows}, now={now}, capture_pane={capture_pane}, tmux_has_session={tmux_has_session}, run_agent_tts={run_agent_tts}, agent_tts_available={agent_tts_available}, append_log={append_log}, resolve_agent_workspace={resolve_agent_workspace}", file=sys.stderr)
+    _result = _update_stopped_agents_from_panes_impl(state, registry_rows, now=now, capture_pane=capture_pane, tmux_has_session=tmux_has_session, run_agent_tts=run_agent_tts, agent_tts_available=agent_tts_available, append_log=append_log, resolve_agent_workspace=resolve_agent_workspace)
+    print(_result, file=sys.stderr)
+    return _result
+
+def _update_stopped_agents_from_panes_impl(
     state: dict[str, Any],
     registry_rows: list[dict[str, Any]],
     *,

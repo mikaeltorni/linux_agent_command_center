@@ -150,22 +150,9 @@ openrouter_api_key_notice() {
   msg "      Add a line 'OPENROUTER_API_KEY=sk-or-...' to: ${env_file}"
   msg "      (or export OPENROUTER_API_KEY in your shell). Until then, ${OPENROUTER_CODEX_COMMAND} will refuse to reach OpenRouter."
 }
-
-# write_openrouter_wrapper — Generate the isolated tracked OpenRouter launcher.
-#   Installed under OPENROUTER_CODEX_LAUNCHER_COMMAND (not `oa`): the user-facing
-#   `oa` command is the shared dispatcher front-end (generated in
-#   codex_agent_tracker.sh), which execs this launcher for the `openrouter` kind.
-#   That mirrors the `qa` -> `qwen` split so prompt joining, default `/goal`, and
-#   `-l/-m/-h` reasoning selection are handled once by the dispatcher rather than
-#   duplicated here. Idempotent and non-destructive: only (re)writes the launcher.
-# Native model defaults use config so an explicit CLI --model can override them.
-write_openrouter_wrapper() {
-  local env_file
-  env_file="$(_openrouter_env_file)"
-  if declare -F log >/dev/null 2>&1; then
-    log "info" "Generating tracked OpenRouter launcher with credential file $env_file"
-  fi
-  run_as_target tee "$TARGET_HOME/.local/bin/$OPENROUTER_CODEX_LAUNCHER_COMMAND" >/dev/null <<EOF
+# Emit part 1 of the _write_openrouter_wrapper_emit_launcher heredoc content.
+_shpart__write_openrouter_wrapper_emit_launcher_0() {
+  cat <<ACC_HD__WRITE_OPENROUTER_WRAPPER_EMIT_LAUNCHER_0
 #!/usr/bin/env bash
 set -euo pipefail
 
@@ -236,9 +223,21 @@ $(declare -f read_qwen_followup)
 restore_terminal_if_tty() {
   if [ -t 2 ]; then
     restore_qwen_terminal
+ACC_HD__WRITE_OPENROUTER_WRAPPER_EMIT_LAUNCHER_0
+}
+
+# Emit part 2 of the _write_openrouter_wrapper_emit_launcher heredoc content.
+_shpart__write_openrouter_wrapper_emit_launcher_1() {
+  cat <<ACC_HD__WRITE_OPENROUTER_WRAPPER_EMIT_LAUNCHER_1
   fi
 }
 
+ACC_HD__WRITE_OPENROUTER_WRAPPER_EMIT_LAUNCHER_1
+}
+
+# Emit part 3 of the _write_openrouter_wrapper_emit_launcher heredoc content.
+_shpart__write_openrouter_wrapper_emit_launcher_2() {
+  cat <<ACC_HD__WRITE_OPENROUTER_WRAPPER_EMIT_LAUNCHER_2
 # Register the current OpenRouter agent run with the tracker.
 start_agent_tracking() {
   if [ -x "\$tracker" ] && [ "\${CODEX_AGENT_SKIP_TRACKER:-0}" != 1 ]; then
@@ -309,6 +308,12 @@ run_openrouter_codex() {
   local status
   set +e
   (
+ACC_HD__WRITE_OPENROUTER_WRAPPER_EMIT_LAUNCHER_2
+}
+
+# Emit part 4 of the _write_openrouter_wrapper_emit_launcher heredoc content.
+_shpart__write_openrouter_wrapper_emit_launcher_3() {
+  cat <<ACC_HD__WRITE_OPENROUTER_WRAPPER_EMIT_LAUNCHER_3
     trap - INT
     exec "$OPENROUTER_CODEX_NPM_PREFIX/bin/codex" \\
       -c model_provider="$OPENROUTER_CODEX_PROVIDER" \\
@@ -327,6 +332,12 @@ run_openrouter_codex() {
   return "\$status"
 }
 
+ACC_HD__WRITE_OPENROUTER_WRAPPER_EMIT_LAUNCHER_3
+}
+
+# Emit part 5 of the _write_openrouter_wrapper_emit_launcher heredoc content.
+_shpart__write_openrouter_wrapper_emit_launcher_4() {
+  cat <<ACC_HD__WRITE_OPENROUTER_WRAPPER_EMIT_LAUNCHER_4
 set +e
 run_openrouter_codex "\$@"
 status=\$?
@@ -337,7 +348,36 @@ if [ "\$status" -eq 0 ]; then
 fi
 restore_terminal_if_tty
 exit "\$status"
-EOF
+ACC_HD__WRITE_OPENROUTER_WRAPPER_EMIT_LAUNCHER_4
+}
+
+# Emit the tracked openrouter launcher script via the install tee heredoc.
+_write_openrouter_wrapper_emit_launcher() {
+  {
+    _shpart__write_openrouter_wrapper_emit_launcher_0
+    _shpart__write_openrouter_wrapper_emit_launcher_1
+    _shpart__write_openrouter_wrapper_emit_launcher_2
+    _shpart__write_openrouter_wrapper_emit_launcher_3
+    _shpart__write_openrouter_wrapper_emit_launcher_4
+  } |   run_as_target tee "$TARGET_HOME/.local/bin/$OPENROUTER_CODEX_LAUNCHER_COMMAND" >/dev/null
+}
+
+
+# write_openrouter_wrapper — Generate the isolated tracked OpenRouter launcher.
+#   Installed under OPENROUTER_CODEX_LAUNCHER_COMMAND (not `oa`): the user-facing
+#   `oa` command is the shared dispatcher front-end (generated in
+#   codex_agent_tracker.sh), which execs this launcher for the `openrouter` kind.
+#   That mirrors the `qa` -> `qwen` split so prompt joining, default `/goal`, and
+#   `-l/-m/-h` reasoning selection are handled once by the dispatcher rather than
+#   duplicated here. Idempotent and non-destructive: only (re)writes the launcher.
+# Native model defaults use config so an explicit CLI --model can override them.
+write_openrouter_wrapper() {
+  local env_file
+  env_file="$(_openrouter_env_file)"
+  if declare -F log >/dev/null 2>&1; then
+    log "info" "Generating tracked OpenRouter launcher with credential file $env_file"
+  fi
+  _write_openrouter_wrapper_emit_launcher
   run_as_target chmod +x "$TARGET_HOME/.local/bin/$OPENROUTER_CODEX_LAUNCHER_COMMAND"
 }
 

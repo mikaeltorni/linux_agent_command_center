@@ -152,6 +152,29 @@ def mark_phrase_automation_note_transferred(
 ) -> bool:
     """Mark transfer provenance and optionally retarget note ownership.
 
+    Thin wrapper delegating to _mark_phrase_automation_note_transferred_impl.
+    Parameters: note_id, notes_file, harness, model, effort, codex_instance, worktree, runner, log.
+    Returns: the _mark_phrase_automation_note_transferred_impl result.
+    """
+    print(f"note_id={note_id}, notes_file={notes_file}, harness={harness}, model={model}, effort={effort}, codex_instance={codex_instance}, worktree={worktree}, runner={runner}, log={log}", file=sys.stderr)
+    _result = _mark_phrase_automation_note_transferred_impl(note_id, notes_file=notes_file, harness=harness, model=model, effort=effort, codex_instance=codex_instance, worktree=worktree, runner=runner, log=log)
+    print(_result, file=sys.stderr)
+    return _result
+
+def _mark_phrase_automation_note_transferred_impl(
+    note_id: str,
+    *,
+    notes_file: str = "",
+    harness: str = "",
+    model: str = "",
+    effort: str = "",
+    codex_instance: int | None = None,
+    worktree: str = "",
+    runner: Callable[[list[str]], subprocess.CompletedProcess[str]] | None = None,
+    log: Callable[[str], None] | None = None,
+) -> bool:
+    """Mark transfer provenance and optionally retarget note ownership.
+
     Args:
         note_id: Stable linked in-progress note id.
         notes_file: Exact shared notes document containing the note.
