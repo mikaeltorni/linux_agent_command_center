@@ -114,7 +114,7 @@ def workflow_review_worktrees(registry_row: dict[str, Any]) -> tuple[str, ...]:
     Parameters: registry_row - saved ACC session metadata.
     Returns: exact linked Git worktrees recorded for that turn, if still available.
     """
-    print(f"registry_id={registry_row.get('id')}", file=sys.stderr)
+    print(f"registry_row=<redacted> id={registry_row.get('id')}", file=sys.stderr)
     plan = assigned_workflow_path(registry_row)
     if plan is not None:
         archives = sorted(plan.parent.glob(f"{plan.stem}.*.previous.md"), reverse=True)
