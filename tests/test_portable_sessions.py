@@ -82,3 +82,28 @@ def test_export(console):
     with pytest.raises(FileExistsError):
         export_sessions(target)
     print(None, file=sys.stderr)
+
+
+def test_versions(console, capsys):
+    """Reject future formats and stale installations, flag compatible revisions.
+    Parameters: console - isolated tracker paths, capsys - captured diagnostics.
+    Returns: None
+    """
+    print(f"console={console} capsys={capsys}", file=sys.stderr)
+    from portable_version import require_version, require_current
+
+    root, _ = console
+    target = root / "version.zip"
+    export_sessions(target)
+    with zipfile.ZipFile(target) as archive:
+        manifest = json.loads(archive.read("manifest.json"))
+    assert manifest["format"] == 1 and manifest["revision"]
+    require_version(dict(manifest, revision="different"))
+    assert "pull" in capsys.readouterr().err.lower()
+    with pytest.raises(ValueError, match="pull"):
+        require_version(dict(manifest, format=2))
+    (root / "scripts").mkdir()
+    (root / "scripts/portable_version.py").write_text("newer")
+    with pytest.raises(ValueError, match="Stale"):
+        require_current(root)
+    print(None, file=sys.stderr)

@@ -8,6 +8,8 @@ import zipfile
 from contextlib import closing
 from pathlib import Path
 
+from portable_version import require_version
+
 PROVIDERS = {
     "codex": "codex", "openrouter": "openrouter", "nvidia": "nvidia",
     "qwen": "qwen-local", "claude": "claude", "grok": "grok",
@@ -133,6 +135,7 @@ def export_sessions(target):
     Returns: None
     """
     print(f"target={target}", file=sys.stderr)
+    version = require_version()
     root = tracker_root()
     data = json.loads((root / "sessions/registry.json").read_text())
     require_registry(data)
@@ -140,7 +143,7 @@ def export_sessions(target):
     for key, row in rows.items():
         rows[key] = {field: row[field] for field in FIELDS if field in row}
         rows[key]["launch_env"] = {k: v for k, v in row.get("launch_env", {}).items() if k in ENV_KEYS}
-    manifest = dict(home=str(Path.home()), root=str(root), sessions=rows)
+    manifest = dict(**version, home=str(Path.home()), root=str(root), sessions=rows)
     with open(target, "xb", opener=lambda path, flags: os.open(path, flags, 0o600)) as stream:
         try:
             with zipfile.ZipFile(stream, "w", zipfile.ZIP_DEFLATED, compresslevel=2) as archive:
