@@ -23,6 +23,8 @@ def isolate_display_session(monkeypatch):
     """
     print(f"monkeypatch={monkeypatch}")
     monkeypatch.delenv("XDG_SESSION_TYPE", raising=False)
+    # Simulated input sequences use a ten-second clock. The default-delay test clears this override.
+    monkeypatch.setenv("ACC_AFK_SCREENSAVER_SECONDS", "10")
     print(None)
 
 

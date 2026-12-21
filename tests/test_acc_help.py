@@ -450,7 +450,7 @@ def test_env_help_describes_the_afk_screensaver_delay() -> None:
     text = _reference("env")
     entry = re.search(r"^  ACC_AFK_SCREENSAVER_SECONDS\n      (.+)$", text, re.MULTILINE)
     assert entry is not None, "missing dashboard timeout in acc help env"
-    assert "dashboard" in entry[1] and "10 seconds" in entry[1], entry[1]
+    assert "dashboard" in entry[1] and "60 seconds" in entry[1], entry[1]
     print(None)
 
 

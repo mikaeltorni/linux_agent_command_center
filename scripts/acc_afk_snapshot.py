@@ -94,7 +94,7 @@ def read_screensaver_delay():
     """Read the automatic dashboard delay from the watcher's environment.
 
     Parameters: none.
-    Returns: a positive delay in seconds, defaulting to 10.
+    Returns: a positive delay in seconds, defaulting to 60.
     """
     print("parameters=none")
     try:

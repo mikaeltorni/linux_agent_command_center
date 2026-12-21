@@ -299,7 +299,7 @@ def test_draw_dashboard_paints_the_manual_background_when_requested(monkeypatch)
 
 @pytest.mark.parametrize(
     "configured_delay,expected_delay",
-    [(None, 10), ("15", 15), ("bad", 10), ("0", 10), ("-2", 10)],
+    [(None, 60), ("15", 15), ("bad", 60), ("0", 60), ("-2", 60)],
 )
 def test_afk_screensaver_delay_is_independent_of_standby(monkeypatch, tmp_path, configured_delay, expected_delay):
     """Open and dismiss the status dashboard independently of monitor power.

@@ -373,7 +373,7 @@ GLOBAL_ENVIRONMENT: dict[str, str] = {
     "OPENCODE_CONFIG_DIR": "OpenCode configuration directory override for themes (default XDG config directory/opencode)",
     "ACC_CODEX_WEEKLY_FLOOR_PERCENT": "override the saved weekly remaining percentage floor (0–100; 0 disables it, default off)",
     "ACC_CODEX_WEEKLY_FLOOR_INSTANCES": "comma-separated Codex account IDs covered by the weekly floor (default 2,3)",
-    "ACC_AFK_SCREENSAVER_SECONDS": "idle delay for the automatic AFK status dashboard (default 10 seconds)",
+    "ACC_AFK_SCREENSAVER_SECONDS": "idle delay for the automatic AFK status dashboard (default 60 seconds)",
     "ACC_AFK_STATUS_HOTKEY": "override the AFK status shortcut at installation (for example <Super>y)",
     "ACC_GROK_WRAPPER_RUN_ID": "internal guard preventing a tracked Grok wrapper from re-entering the same run",
     "ACC_HARNESS_REFRESH_ONLY": "internal installer refresh flag; regenerates harnesses without rebuilding native runtimes",
