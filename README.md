@@ -4231,8 +4231,11 @@ The projection shows the time to depletion at the observed rate. If the
 reported percentage pauses after an increase, the poller continues to measure
 the elapsed time and moves the projection later as the observed rate slows.
 Fresh readings with no measured consumption show `Observed rate · 0%/h · no
-depletion`. The display says `estimating` while it needs a fresh measurement
-and `unavailable` when the account reading is stale.
+depletion`. A new run can show `Observed rate · estimating` until the poller
+has two readings from the same reset window. Once measured, the projection
+stays visible between quota readings while the tracker confirms activity.
+If the tracker stops updating for 30 seconds, the projection expires.
+A stale account reading shows `unavailable`.
 Idle accounts still show their allowance and reset countdown. A window with
 0% remaining omits the rate detail. Weekly rate details appear for Pro
 accounts only: [OpenAI's
