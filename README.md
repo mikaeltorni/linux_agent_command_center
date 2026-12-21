@@ -446,8 +446,13 @@ again for one run.
 
 When native hooks are active, `aa` and `ag` send status updates to ACC in the
 background. The Antigravity statusline can refresh while the tracker is busy.
-Token counts and question indicators may appear a moment later. Native hooks
-still handle turn starts and stops.
+Token counts and question indicators may appear a moment later.
+
+If Antigravity reports that a background job is still running (`fullyIdle: false`),
+ACC keeps the current workflow step and timer active between invocations.
+For example, while a test suite runs in the background, the session stays
+**RUNNING** and ACC waits for the final stop before announcing completion.
+Cancellation and errors still end the turn immediately.
 
 In Kitty, the top-right timer follows the native turn in that `aa` or `ag`
 terminal. If you send a follow-up just after a turn finishes, the timer
