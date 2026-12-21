@@ -518,6 +518,8 @@ def test_vibe_skill_selector_installs_and_reports_publicly(tmp_path):
     env = {**os.environ, "HOME": str(home), "ACC_TRACKER_STATE_DIR": str(home / "state"),
            "PROGRAMMING_PROMPTS_DIR": str(prompts), "PYTHONPATH": str(ROOT / "scripts")}
     env.pop("VIBE_HOME", None)
+    env.pop("CLAUDE_CONFIG_DIR", None)
+    env.pop("GROK_HOME", None)
     tracker = str(ROOT / "scripts/codex-agent-tracker")
     enabled = subprocess.run(["python3", tracker, "pp", "enable", "-v2", "-va", "--skill", "v2:testing"], env=env, text=True, capture_output=True)
     assert enabled.returncode == 0, enabled.stderr
@@ -795,6 +797,8 @@ def test_installer_migrates_existing_codex_skills_once(tmp_path, preexisting_vib
            "PROGRAMMING_PROMPTS_DIR": str(prompts)}
     env.pop("VIBE_HOME", None)
     env.pop("CODEX_HOME", None)
+    env.pop("CLAUDE_CONFIG_DIR", None)
+    env.pop("GROK_HOME", None)
     env.pop("ACC_TRACKER_STATE_DIR", None)
     select = subprocess.run([str(command), "pp", "enable", "-v2", "-ca", "--skill", "v2:testing"],
                             env=env, text=True, capture_output=True)

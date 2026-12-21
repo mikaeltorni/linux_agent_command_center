@@ -129,12 +129,14 @@ def _global_policy_summary() -> str:
         workflow_file = os.environ.get("ACC_WORKFLOW_FILE", "").strip()
         wf_ref = f"`{workflow_file}`" if workflow_file else "`$ACC_WORKFLOW_FILE`"
         lines.append(
-            f"- Workflow (`v2:workflow`): selection is the invocation. On turn 1, read {wf_ref}; "
-            "if empty, write and read back the exact 5-row `## Tasks` table "
+            f"- Workflow (`v2:workflow`): selection is the invocation — {wf_ref} is a required deliverable "
+            "on every turn, including read-only questions and brief answers. On turn 1, read "
+            f"{wf_ref}; if empty, write and read back the exact 5-row `## Tasks` table "
             "(`Order | Task | Status | Details` with `Investigate`, `Plan`, `Establish worktree`, "
             "`Write code`, `Write documentation` and statuses `pending`/`in_progress`/`complete`/`skipped`) "
             "and 7-column `## Microsteps` table (`Step | Phase | Feature | Stage | Action | Status | Evidence`) "
-            "with `Investigate` `in_progress` and `Plan` `pending` before project work. Update on each phase change."
+            "with `Investigate` `in_progress` and `Plan` `pending` before project work or answering. "
+            "Update and read back on each phase change and before the final reply (marking inapplicable phases `skipped`)."
         )
     if worktree_enabled:
         lines.append(

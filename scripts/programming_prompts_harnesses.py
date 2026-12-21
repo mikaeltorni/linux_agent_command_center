@@ -5,11 +5,63 @@ from __future__ import annotations
 
 import json
 import os
+import pwd
 import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 
 
+def _process_user_home() -> Path | None:
+    """Return the real OS home directory of the current process user.
+
+    Parameters: none.
+    Returns: resolved Path from the passwd database, or None if unavailable.
+    """
+    print("parameters=none", file=sys.stderr)
+    try:
+        result = Path(pwd.getpwuid(os.getuid()).pw_dir).expanduser().resolve()
+    except (KeyError, OSError):
+        result = None
+    print(result, file=sys.stderr)
+    return result
+
+
+def _env_home_override(home: Path, env_var: str) -> Path | None:
+    """Resolve a harness-home environment override only when safe for *home*.
+
+    When ``HOME`` is redirected to an isolated temporary directory (for
+    example in tests or staged installs), inherited overrides pointing inside
+    the real OS user's home are ignored so isolated runs cannot overwrite live
+    harness instruction files such as ``~/.claude/CLAUDE.md``.
+
+    Parameters: home - target user home being configured; env_var - environment variable name to inspect.
+    Returns: expanded Path when the override applies to *home*, otherwise None.
+    """
+    print(f"home={home} env_var={env_var}", file=sys.stderr)
+    raw = os.environ.get(env_var, "").strip()
+    if not raw:
+        print(None, file=sys.stderr)
+        return None
+    resolved_home = home.expanduser().resolve()
+    if resolved_home != Path.home().expanduser().resolve():
+        print(None, file=sys.stderr)
+        return None
+    candidate = Path(raw).expanduser()
+    resolved_candidate = candidate.resolve()
+    real_home = _process_user_home()
+    if real_home is not None and resolved_home != real_home:
+        if resolved_candidate == real_home or real_home in resolved_candidate.parents:
+            logger.warning(
+                "ignoring inherited %s=%s pointing inside real home %s while targeting isolated home %s",
+                env_var,
+                resolved_candidate,
+                real_home,
+                resolved_home,
+            )
+            print(None, file=sys.stderr)
+            return None
+    print(candidate, file=sys.stderr)
+    return candidate
 
 
 def _codex_account_homes(home: Path) -> tuple[Path, ...]:
@@ -17,12 +69,16 @@ def _codex_account_homes(home: Path) -> tuple[Path, ...]:
 
     Honor the live tracker state override only for the actual user's home;
     explicit temporary homes remain isolated for installer verification.
+
+    Parameters: home - target user's home directory.
+    Returns: deduplicated tuple of extra Codex account home paths.
     """
-    state = home / ".local/state/codex-agent-tracker"
-    if home == Path.home() and os.environ.get("ACC_TRACKER_STATE_DIR"):
-        state = Path(os.environ["ACC_TRACKER_STATE_DIR"])
+    print(f"home={home}", file=sys.stderr)
+    state_override = _env_home_override(home, "ACC_TRACKER_STATE_DIR")
+    state = state_override if state_override is not None else home / ".local/state/codex-agent-tracker"
     registry = state / "codex-instances.json"
     if not registry.is_file():
+        print((), file=sys.stderr)
         return ()
     try:
         data = json.loads(registry.read_text(encoding="utf-8"))
@@ -36,7 +92,9 @@ def _codex_account_homes(home: Path) -> tuple[Path, ...]:
                 raise ValueError("account home must be absolute")
             if path != home / ".codex":
                 homes.append(path)
-        return tuple(dict.fromkeys(homes))
+        result = tuple(dict.fromkeys(homes))
+        print(result, file=sys.stderr)
+        return result
     except (OSError, ValueError, KeyError, TypeError) as exc:
         logger.error("invalid Codex instance registry path=%s error=%s", registry, exc)
         raise ProgrammingPromptError(f"invalid Codex instance registry: {registry}") from exc
@@ -68,8 +126,9 @@ class HarnessSpec:
         Returns: configuration home, honoring VIBE_HOME for the current user.
         """
         print(f"self={self} home={home}", file=sys.stderr)
-        if self.name == "va" and home == Path.home() and os.environ.get("VIBE_HOME"):
-            result = Path(os.environ["VIBE_HOME"]).expanduser()
+        vibe_override = _env_home_override(home, "VIBE_HOME") if self.name == "va" else None
+        if vibe_override is not None:
+            result = vibe_override
         else:
             result = home / self.home_relative
         print(result, file=sys.stderr)
@@ -115,11 +174,14 @@ class HarnessSpec:
         )
         if self.name == "ca":
             paths += tuple(path / "skills" / native_name for path in _codex_account_homes(home))
-        if home == Path.home():
-            if self.name == "cca" and os.environ.get("CLAUDE_CONFIG_DIR"):
-                paths += (Path(os.environ["CLAUDE_CONFIG_DIR"]).expanduser() / "skills" / native_name,)
-            if self.name == "ga" and os.environ.get("GROK_HOME"):
-                paths += (Path(os.environ["GROK_HOME"]).expanduser() / "skills" / native_name,)
+        if self.name == "cca":
+            claude_override = _env_home_override(home, "CLAUDE_CONFIG_DIR")
+            if claude_override is not None:
+                paths += (claude_override / "skills" / native_name,)
+        if self.name == "ga":
+            grok_override = _env_home_override(home, "GROK_HOME")
+            if grok_override is not None:
+                paths += (grok_override / "skills" / native_name,)
         result = tuple(dict.fromkeys(paths))
         print(result, file=sys.stderr)
         return result
@@ -137,13 +199,17 @@ class HarnessSpec:
             paths = tuple(home / relative for relative in self.instruction_files)
         if self.name == "ca":
             paths += tuple(path / "AGENTS.md" for path in _codex_account_homes(home))
-        if home == Path.home():
-            if self.name == "cca" and os.environ.get("CLAUDE_CONFIG_DIR"):
-                paths += (Path(os.environ["CLAUDE_CONFIG_DIR"]).expanduser() / "CLAUDE.md",)
-            if self.name == "ca" and os.environ.get("CODEX_HOME"):
-                paths += (Path(os.environ["CODEX_HOME"]).expanduser() / "AGENTS.md",)
-            if self.name == "ga" and os.environ.get("GROK_HOME"):
-                paths += (Path(os.environ["GROK_HOME"]).expanduser() / "AGENTS.md",)
+            codex_override = _env_home_override(home, "CODEX_HOME")
+            if codex_override is not None:
+                paths += (codex_override / "AGENTS.md",)
+        if self.name == "cca":
+            claude_override = _env_home_override(home, "CLAUDE_CONFIG_DIR")
+            if claude_override is not None:
+                paths += (claude_override / "CLAUDE.md",)
+        if self.name == "ga":
+            grok_override = _env_home_override(home, "GROK_HOME")
+            if grok_override is not None:
+                paths += (grok_override / "AGENTS.md",)
         result = tuple(dict.fromkeys(paths))
         print(result, file=sys.stderr)
         return result
