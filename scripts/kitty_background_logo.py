@@ -1,6 +1,6 @@
 """Faint per-harness Kitty backgrounds tinted by the ACC task category.
 
-Kitty's native centered layout tracks the viewport during a live resize.
+A Kitty resize watcher fits the cached artwork to each new viewport.
 ACC rasterizes a faint logo from assets/afk-icons with GdkPixbuf at display
 resolution and syncs it to the session window tracked by the publisher.
 The standard library handles PNG encoding and the bitmap fallback.
@@ -44,7 +44,8 @@ NEUTRAL_LOGO_COLOR = "e4e7ed"
 DEFAULT_LOGO_OPACITY = 0.16
 DEFAULT_LOGO_FRACTION = 0.5
 DEFAULT_CANVAS_SIZE = (512, 512)
-DEFAULT_LOGO_LAYOUT = "centered"
+DEFAULT_LOGO_LAYOUT = "fit"
+FIT_LOGO_SIZE = (1024, 1024)
 DEFAULT_CACHE_SUBDIR = "kitty-background-logos"
 BACKGROUND_LOGO_ENABLE_ENV = "ACC_KITTY_BACKGROUND_LOGO"
 BACKGROUND_LOGO_OPACITY_ENV = "ACC_KITTY_BACKGROUND_LOGO_OPACITY"

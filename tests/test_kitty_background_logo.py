@@ -14,6 +14,8 @@ from pathlib import Path
 from subprocess import CompletedProcess
 from unittest.mock import MagicMock
 
+import pytest
+
 import kitty_background_logo as logo
 from agent_status_publisher import AgentStatusEntry, apply_outlines_from_entries
 from kitty_outline import DEFAULT_KITTY_LISTEN_ON, KittyOutlineTarget
@@ -269,6 +271,7 @@ def test_build_set_background_image_argv_targets_one_kitty_window(tmp_path: Path
         "id:1",
         str(Path(logo.__file__).resolve().with_name("kitty_background_logo_kitten.py")),
         str(image),
+        "0.5",
     ]
     print(None)
 
@@ -312,17 +315,19 @@ def test_read_platform_window_size_parses_xdotool_shell_output():
     print(None)
 
 
-def test_syncer_applies_updates_and_skips_unchanged_logo(tmp_path: Path):
-    """The syncer applies once, skips an unchanged tick, and reapplies changes.
+@pytest.mark.parametrize("layout", ["fit", "centered"])
+def test_syncer_applies_updates_and_skips_unchanged_logo(tmp_path: Path, layout):
+    """Only fixed pixel backgrounds need a tracker refresh after a resize.
 
-    Parameters: tmp_path - isolated test directory.
+    Parameters: tmp_path - isolated test directory; layout - local fitting or fixed pixels.
     Returns: None.
     """
-    print(f"tmp_path={tmp_path}")
+    print(f"tmp_path={tmp_path} layout={layout}")
     icon_dir = tmp_path / "icons"
     cache_dir = tmp_path / "cache"
     _write_icon(icon_dir, "codex", (220, 233, 238, 255))
-    dimensions = (40, 40)
+    dimensions = (3840, 2160)
+    probes = MagicMock(side_effect=lambda window_id: dimensions)
     calls: list[list[str]] = []
 
     def _run(argv, **kwargs):
@@ -342,7 +347,7 @@ def test_syncer_applies_updates_and_skips_unchanged_logo(tmp_path: Path):
         which=lambda name: "/usr/bin/kitty" if name == "kitty" else None,
         icon_dir=icon_dir,
         cache_dir=cache_dir,
-        window_size=lambda window_id: dimensions,
+        window_size=probes, layout=layout,
         opacity=0.16,
     )
     styles = {"note-1": logo.BackgroundLogoStyle(kind="codex")}
@@ -369,11 +374,14 @@ def test_syncer_applies_updates_and_skips_unchanged_logo(tmp_path: Path):
     assert third != first
     assert len(calls) == 2
     assert calls[1][5:7] == ["--match", "id:2"]
-    dimensions = (41, 79)
+    dimensions = (1272, 257)
     resized = syncer.sync(styles=styles, targets=[_target(window_id="2")])
-    assert resized != third
-    assert len(calls) == 3
-    assert _decode_filter0_rgba_png(Path(calls[-1][-1]).read_bytes())[:2] == dimensions
+    if layout == "fit":
+        assert resized == third and len(calls) == 2
+        probes.assert_not_called()
+    else:
+        assert resized != third and len(calls) == 3
+        assert _decode_filter0_rgba_png(Path(calls[-1][-1]).read_bytes())[:2] == dimensions
 
     cleared = syncer.sync(styles={}, targets=[])
     assert cleared == {}
