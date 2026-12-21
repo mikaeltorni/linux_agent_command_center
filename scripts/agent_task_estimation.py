@@ -44,17 +44,31 @@ def workflow_source(row: dict[str, Any]) -> Path | None:
 
 
 def _identity(progress: WorkflowProgress) -> str:
-    """Fingerprint scope rather than progress, so edits invalidate old timing."""
+    """Fingerprint scope rather than progress, so edits invalidate old timing.
+
+    Parameters: progress - parsed plan containing private action text.
+    Returns: the scope fingerprint.
+    """
+    print("progress=<private workflow>")
     scope = (tuple(name for name, _ in progress.tasks),
              tuple((s.step, s.phase, s.action) for s in progress.microsteps))
-    return hashlib.sha256(repr(scope).encode()).hexdigest()
+    result = hashlib.sha256(repr(scope).encode()).hexdigest()
+    print(result)
+    return result
 
 
 def _finished(progress: WorkflowProgress) -> bool:
-    """Require all enabled phase and action rows to be complete."""
+    """Require all enabled phase and action rows to be complete.
+
+    Parameters: progress - parsed plan with phase and action states.
+    Returns: whether all required work is complete.
+    """
+    print("progress=<private workflow>")
     done, total = progress.counts
-    return bool(total and done == total and progress.tasks
-                and all(status in {'complete', 'skipped'} for _, status in progress.tasks))
+    result = bool(total and done == total and progress.tasks
+                  and all(status in {'complete', 'skipped'} for _, status in progress.tasks))
+    print(result)
+    return result
 
 
 def _seconds_label(seconds: float) -> str:
@@ -70,9 +84,12 @@ def task_time_dimensions(row: dict[str, Any]) -> tuple[str, str]:
     Antigravity folds the effort tier into the ``--model`` slug itself
     (``gemini-4-neon-high``), so an explicit effort flag is absent; the tier is
     split back out of the model value so every harness reports it the same way.
+
+    Parameters: row - registry metadata including optional launch selectors.
+    Returns: the raw model and normalized reasoning effort, empty when unknown.
     """
+    print("row=<private session>", file=sys.stderr)
     kind = str(row.get('kind') or '')
-    print(f"kind={kind} observed_model={row.get('observed_model')} reasoning_effort={row.get('reasoning_effort')}")
     env = row.get('launch_env')
     env = env if isinstance(env, dict) else {}
     model = str(row.get('observed_model') or env.get('ACC_MODEL_NAME') or '').strip()
@@ -149,7 +166,7 @@ def _matching_cohort(rows: list, project: str, kind: str, model: str,
         independent_key - task key for counting independent records, or None.
     Returns: the matching basis and eligible records.
     """
-    print(f"rows={rows} project={project} kind={kind} model={model} effort={effort} independent_key={independent_key}")
+    print(f"rows=<timing records> project={project} kind={kind} model={model} effort={effort} independent_key={independent_key}")
     eligible = [r for r in rows if r['effort'] == effort
                 and (not model or r['model'] == model) and (not kind or r['kind'] == kind)]
     local = [r for r in eligible if r['project'] == project]
@@ -157,7 +174,7 @@ def _matching_cohort(rows: list, project: str, kind: str, model: str,
     local_count = len({r[independent_key] for r in local}) if independent_key else len(local)
     result = (('project/model' + suffix, local) if local_count >= MIN_SAMPLES else
               ('model' + suffix if model else 'harness' if kind else 'all tasks', eligible))
-    print(result)
+    print(f"basis={result[0]} cohort=<timing records> count={len(result[1])}")
     return result
 
 
@@ -216,7 +233,7 @@ def _timing_actions(progress: WorkflowProgress) -> list[dict[str, Any]]:
     Parameters: progress - parsed workflow phases, skips and concrete actions.
     Returns: actionable timing owners and statuses, including unexpanded outer phases.
     """
-    print(f"progress={progress}")
+    print(f"progress=<private workflow>")
     result = []
     for phase, status in progress.tasks:
         if status == 'skipped' and phase not in progress.unreported:
@@ -309,7 +326,7 @@ def _feature_estimates(progress: WorkflowProgress, estimate: dict[str, Any]) -> 
     Parameters: progress - measured plan; estimate - whole-workflow timing and pace.
     Returns: approximate remaining active time for the current feature, or no forecast.
     """
-    print(f"progress={progress} estimate={estimate}")
+    print(f"progress=<private workflow> estimate={estimate}")
     cycles = [step for step in progress.microsteps
               if step.phase == 'Write code' and step.stage in STAGE_LABELS]
     current = workflow_current_code_step(cycles) if progress.stage == 'Write code' else None
@@ -399,7 +416,15 @@ class TaskTimeHistory:
 
     def record_completed(self, key: str, *, seconds: float, units: int,
                          project: str = '', kind: str = '', model: str = '', effort: str = '', per_task: bool = False) -> bool:
-        """Add one unique measured sample; invalid measurements leave history intact."""
+        """Add one unique measured sample, leaving history intact on invalid input.
+
+        Parameters: self - timing store; key - sample identity; seconds - active duration;
+            units - number of actions; project - project path; kind - harness; model - model id;
+            effort - reasoning level; per_task - whether the duration is a legacy task total.
+        Returns: whether a new sample was stored.
+        """
+        print(f"self={self} key={key} seconds={seconds} units={units} project={project} "
+              f"kind={kind} model={model} effort={effort} per_task={per_task}", file=sys.stderr)
         if not key.strip() or not math.isfinite(seconds) or seconds <= 0 or units <= 0:
             raise ValueError('A sample needs an id, positive finite seconds and action count')
         with closing(self._connect()) as db, db:
@@ -411,7 +436,9 @@ class TaskTimeHistory:
             # Keep a bounded recent calibration cohort, not an unbounded task archive.
             db.execute('DELETE FROM samples WHERE sample_key NOT IN '
                        '(SELECT sample_key FROM samples ORDER BY recorded_at DESC LIMIT 2000)')
-            return bool(cursor.rowcount)
+            result = bool(cursor.rowcount)
+            print(result, file=sys.stderr)
+            return result
 
     def _stage_profiles(self, actions: list[dict[str, Any]], *, project: str, kind: str,
                         model: str, effort: str) -> tuple[dict[str, list[float]], dict[str, int]]:
@@ -514,10 +541,14 @@ class TaskTimeHistory:
         """Forecast remaining active work from history, measured pace and residual errors.
 
         Thin wrapper delegating to _estimate_impl.
-        Parameters: self, progress, project, kind, model, effort, current_step_seconds, observed_active_seconds, observed_completed_steps.
+        Parameters: self - timing store; progress - workflow; project - project path;
+            kind - harness; model - model id; effort - reasoning level;
+            current_step_seconds - active time on the current action;
+            observed_active_seconds - measured active span or None;
+            observed_completed_steps - actions completed in that span or None.
         Returns: the _estimate_impl result.
         """
-        print(f"self={self}, progress={progress}, project={project}, kind={kind}, model={model}, effort={effort}, current_step_seconds={current_step_seconds}, observed_active_seconds={observed_active_seconds}, observed_completed_steps={observed_completed_steps}", file=sys.stderr)
+        print(f"self={self}, progress=<private workflow>, project={project}, kind={kind}, model={model}, effort={effort}, current_step_seconds={current_step_seconds}, observed_active_seconds={observed_active_seconds}, observed_completed_steps={observed_completed_steps}", file=sys.stderr)
         _result = self._estimate_impl(progress, project=project, kind=kind, model=model, effort=effort, current_step_seconds=current_step_seconds, observed_active_seconds=observed_active_seconds, observed_completed_steps=observed_completed_steps)
         print(_result, file=sys.stderr)
         return _result
@@ -536,7 +567,7 @@ class TaskTimeHistory:
         Returns: remaining-work estimates using sufficient measured stages or average-action fallback,
             with calibration, uncertainty and current-feature metadata.
         """
-        print(f"self={object.__repr__(self)} progress={progress} project={project} kind={kind} model={model} effort={effort} current_step_seconds={current_step_seconds} observed_active_seconds={observed_active_seconds} observed_completed_steps={observed_completed_steps}")
+        print(f"self={object.__repr__(self)} progress=<private workflow> project={project} kind={kind} model={model} effort={effort} current_step_seconds={current_step_seconds} observed_active_seconds={observed_active_seconds} observed_completed_steps={observed_completed_steps}")
         done, total = progress.counts
         effort = effort.strip().lower()
         base = {'remaining_seconds': None, 'estimated_active_seconds': None,
@@ -620,10 +651,13 @@ class TaskTimeHistory:
         """Learn completed outcomes and stage costs only from trustworthy observed intervals.
 
         Thin wrapper delegating to _observe_impl.
-        Parameters: self, session, progress, working, now, project, kind, model, effort, sample_id, run_started_at.
+        Parameters: self - timing store; session - observation key; progress - workflow;
+            working - active run flag; now - observation time; project - project path;
+            kind - harness; model - model id; effort - reasoning level;
+            sample_id - native task key; run_started_at - run start or None.
         Returns: the _observe_impl result.
         """
-        print(f"self={self}, session={session}, progress={progress}, working={working}, now={now}, project={project}, kind={kind}, model={model}, effort={effort}, sample_id={sample_id}, run_started_at={run_started_at}", file=sys.stderr)
+        print(f"self={self}, session={session}, progress=<private workflow>, working={working}, now={now}, project={project}, kind={kind}, model={model}, effort={effort}, sample_id={sample_id}, run_started_at={run_started_at}", file=sys.stderr)
         _result = self._observe_impl(session, progress, working=working, now=now, project=project, kind=kind, model=model, effort=effort, sample_id=sample_id, run_started_at=run_started_at)
         print(_result, file=sys.stderr)
         return _result
@@ -639,7 +673,7 @@ class TaskTimeHistory:
             sample_id - native task identity; run_started_at - known active-run start, or None.
         Returns: the current stage-aware or fallback estimate and measured active seconds.
         """
-        print(f"self={object.__repr__(self)} session={session} progress={progress} working={working} now={now} project={project} kind={kind} model={model} effort={effort} sample_id={sample_id} run_started_at={run_started_at}")
+        print(f"self={object.__repr__(self)} session={session} progress=<private workflow> working={working} now={now} project={project} kind={kind} model={model} effort={effort} sample_id={sample_id} run_started_at={run_started_at}")
         done, total = progress.counts
         if not session or not total or not progress.microsteps:
             result = self.estimate(progress, project=project, kind=kind, model=model, effort=effort)

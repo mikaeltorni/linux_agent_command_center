@@ -23,7 +23,7 @@ def _vibe_transcript_roots(entry: dict[str, Any], env: dict[str, Any]) -> list[P
     Parameters: entry - ACC registry row for one vibe session; env - its launch_env mapping.
     Returns: absolute session directories named after the runtime id, possibly empty.
     """
-    print(f"entry={object.__repr__(entry)} env={env}")
+    print("entry=<private session> env=<private launch environment>")
     runtime_id = str(entry.get("runtime_session_id") or "").strip()
     if not runtime_id or not all(char.isalnum() or char in "-_" for char in runtime_id):
         print([])
