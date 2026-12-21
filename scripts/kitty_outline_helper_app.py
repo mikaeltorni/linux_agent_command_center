@@ -325,7 +325,7 @@ class OutlineHelperApp:
         """Apply an AGE protocol line to the helper's titlebar state.
 
         Parameters: self - outline helper; parts - tokens from the AGE line,
-            including optional mode, behind count, forecast, and unpushed count.
+            including optional mode, Git counts, forecast and native clock identity.
         Returns: None.
         """
         print(f"self={object.__repr__(self)}, parts={parts}")
@@ -361,7 +361,16 @@ class OutlineHelperApp:
                 unpushed = max(int(parts[9]), 0) if len(parts) > 9 else None
             except ValueError:
                 unpushed = None
+            launch, native_start = "", 0
+            if len(parts) >= 12:
+                try:
+                    launch = base64.b64decode(parts[10], validate=True).decode("utf-8")
+                    native_start = int(parts[11])
+                except (ValueError, UnicodeError):
+                    print(None)
+                    return
             spec = AgeSpec(
+                antigravity_token=launch, native_start=native_start,
                 unpushed=unpushed,
                 estimate_label=estimate_label,
                 behind=behind, since=since, rgb=rgb, running=mode == "run",

@@ -344,34 +344,86 @@ def _publish_status_impl(root, conversation, row, token, tracker, *, hook=False,
             # Status refreshes between submission and PreInvocation must not
             # advance the boundary past the user's history entry.
             row["idle_since"] = row["at"] if stopping or since is None else since
-        sample_path = launch_status_path(root, token)
-        with tempfile.NamedTemporaryFile(mode="w", dir=directory, delete=False) as output:
-            staged = Path(output.name)
-            try:
-                started = (
-                    datetime.fromtimestamp(row["started_at"], timezone.utc).isoformat()
-                    if row["started_at"] is not None else ""
-                )
-                json.dump({"conversation": conversation, "state": row["state"], "started_at": started}, output)
-                output.close()
-                staged.replace(sample_path)
-            finally:
-                staged.unlink(missing_ok=True)
         stream.write((json.dumps(row, separators=(",", ":")) + "\n").encode())
         stream.flush()
-        # Keep lifecycle calls in journal order. The last tracker inherits
-        # the lock so a slow state transaction can finish after the hook
-        # replies, without the next turn overtaking it.
+        _write_launch_status(launch_status_path(root, token), conversation, row)
+        if events:
+            _dispatch_events(stream, path.with_suffix(".dispatch"), events, tracker, token, turn)
+    print(None, file=sys.stderr)
+
+
+def _write_launch_status(sample_path, conversation, row):
+    """Atomically expose the timer sample after its journal entry is readable.
+
+    Parameters: sample_path - launch file; conversation - native UUID; row - sanitized sample.
+    Returns: None.
+    """
+    print(f"sample_path={sample_path} conversation={conversation} row={row}", file=sys.stderr)
+    with tempfile.NamedTemporaryFile(mode="w", dir=sample_path.parent, delete=False) as output:
+        staged = Path(output.name)
+        try:
+            started = (
+                datetime.fromtimestamp(row["started_at"], timezone.utc).isoformat()
+                if row["started_at"] is not None else ""
+            )
+            json.dump({"conversation": conversation, "state": row["state"], "started_at": started}, output)
+            output.close()
+            staged.replace(sample_path)
+        finally:
+            staged.unlink(missing_ok=True)
+    print(None, file=sys.stderr)
+
+
+def _await_predecessor(previous):
+    """Keep ordered delivery alive if the CLI needs its hook response first.
+
+    Parameters: previous - preceding tracker batch's lock file.
+    Returns: True for the worker delivering events, False for a parent replying to the CLI.
+    """
+    print(f"previous={previous}", file=sys.stderr)
+    try:
+        fcntl.flock(previous, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        if __name__ == "__main__":
+            if os.fork():
+                print(False, file=sys.stderr)
+                return False
+            os.setsid()
+            with open(os.devnull, "r+b") as sink:
+                for fd in (0, 1, 2):
+                    os.dup2(sink.fileno(), fd)
+        fcntl.flock(previous, fcntl.LOCK_EX)
+    print(True, file=sys.stderr)
+    return True
+
+
+def _dispatch_events(stream, path, events, tracker, token, turn):
+    """Serialize tracker deliveries without lending the tracker the journal lock.
+
+    Parameters: stream - locked journal; path - delivery lock path; events - ordered tracker arguments;
+        tracker - tracker executable; token - launch identity; turn - native turn identity.
+    Returns: None after forwarding or handing off delivery.
+    """
+    print(f"stream={stream} path={path} events=<redacted> tracker={tracker} token={token} turn={turn}", file=sys.stderr)
+    # Each batch waits on its predecessor's inode. Reserve our place while
+    # still holding the journal, then let later hooks publish immediately.
+    with path.open("a") as previous, tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as current:
+        fcntl.flock(current, fcntl.LOCK_EX)
+        os.replace(current.name, path)
+        fcntl.flock(stream, fcntl.LOCK_UN)
+        if not _await_predecessor(previous):
+            print(None, file=sys.stderr)
+            return
         for event in events:
             process = subprocess.Popen(
                 [str(tracker), *event, "--token", token, "--turn-id", turn],
                 stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                start_new_session=True, pass_fds=(stream.fileno(),),
+                start_new_session=True, pass_fds=(current.fileno(),),
             )
             try:
                 process.wait(timeout=3 if event is events[-1] else None)
             except subprocess.TimeoutExpired:
-                # The sample is already committed and will not be replayed.
+                # The child retains this batch's delivery lock until it exits.
                 pass
     print(None, file=sys.stderr)
 
