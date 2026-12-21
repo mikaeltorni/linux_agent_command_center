@@ -46,6 +46,12 @@ def rename_summary(session_id: str, summary: str, *, category: str | None = None
         publish_task_rename(updated, category=resolved_category, state_dir=root or state_dir())
     except Exception as exc:  # noqa: BLE001 - UI push must never break a rename
         print(f'taskbar rename push skipped: {exc}')
+    try:
+        # Recolor this terminal's logo now; a full publisher tick takes seconds.
+        from kitty_background_logo_push import push_session_logo
+        push_session_logo(updated, category=resolved_category)
+    except Exception as exc:  # noqa: BLE001 - UI push must never break a rename
+        print(f'logo rename push skipped: {exc}')
     result = {key: updated[key] for key in ("id", "summary", "tmux_name")}
     result['category'] = resolved_category
     result['category_source'] = category_source
