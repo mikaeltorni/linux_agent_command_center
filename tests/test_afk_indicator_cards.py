@@ -41,13 +41,15 @@ def test_watcher_draws_detailed_agent_cards(monkeypatch, tmp_path):
     monkeypatch.setattr(module, "idle_milliseconds", lambda: 400000)
     monkeypatch.setenv("ACC_TRACKER_STATE_DIR", str(tmp_path))
     (tmp_path / "agent_status_snapshot.json").write_text(json.dumps({"entries": [
-        {"tmux_name": "acc-alpha", "phase": "RUNNING", "kind": "codex", "project_path": "/work/alpha", "last_activity_ago": "2m"},
-        {"tmux_name": "acc-beta", "phase": "RUNNING", "kind": "grok", "project_path": "/work/beta", "last_activity_ago": "5m"},
+        {"tmux_name": "acc-alpha", "phase": "RUNNING", "kind": "codex", "project_path": "/work/alpha", "branch": "feat/one", "last_activity_ago": "2m"},
+        {"tmux_name": "acc-beta", "phase": "RUNNING", "kind": "grok", "project_path": "/work/beta", "branch": "feat/two", "last_activity_ago": "5m"},
     ]}))
     module.watch()
     texts = " ".join(str(call.kwargs.get("text", "")) for call in canvas.create_text.call_args_list)
-    for expected in ("codex", "alpha", "grok", "beta"):
+    for expected in ("codex", "• feat/one", "grok", "• feat/two"):
         assert expected.lower() in texts.lower(), (expected, texts)
+    for hidden_repo_name in ("alpha", "beta"):
+        assert hidden_repo_name not in texts.lower(), (hidden_repo_name, texts)
     assert canvas.create_rectangle.call_count >= 2
     print(None)
 
@@ -108,7 +110,9 @@ def test_watcher_draws_category_badges_on_agent_cards(monkeypatch, tmp_path):
         assert badge.args[1] == name.args[1]
         assert badge.args[0] > name.args[0] + name.kwargs["width"]
     assert "Uncategorized task" in labels
-    assert any("gpt-test" in label and "feat/demo" in label for label in labels)
+    assert any("gpt-test" in label for label in labels)
+    assert any(label.startswith("\u2022 feat/demo") for label in labels), labels
+    assert not any("gpt-test" in label and "feat/demo" in label for label in labels), labels
     print(None)
 
 
@@ -255,7 +259,7 @@ def test_session_cards_are_compact_and_preserve_details(monkeypatch, tmp_path):
     texts = [str(call.kwargs.get("text", "")) for call in canvas.create_text.call_args_list]
     assert sum("Awaiting plan" in text for text in texts) == 6
     assert sum("Estimating time" in text for text in texts) == 6
-    assert sum("project" in text for text in texts) == 6
+    assert sum("project" in text for text in texts) == 0
     print(None)
 
 
@@ -800,8 +804,10 @@ def test_cards_show_logo_only_for_single_instance_and_model_on_second_row(monkey
     Vibe and OpenCode have one instance each, so their cards draw no text
     badge - just the provider logo. Only a multi-instance Codex card gets
     the bare account number left of the logo, in the CX gradient color. The
-    model/effort/branch line moves to the card's second row (y+39), sharing it
-    with the timer, and never repeats the harness kind word.
+    model/effort line moves to the card's second row (y+39), sharing it
+    with the timer, and never repeats the harness kind word. The worktree
+    tag (`• <branch>`) takes the details row (y+65) on the left, where the
+    repo name used to sit; the repo name itself is never drawn.
 
     Parameters: monkeypatch - controlled icons and font metrics.
     Returns: None.
@@ -839,6 +845,12 @@ def test_cards_show_logo_only_for_single_instance_and_model_on_second_row(monkey
     model = next(call for call in calls if "gpt-test" in str(call.kwargs.get("text", "")))
     assert abs(model.args[1] - (card_y + 39 * scale)) < 1e-6, (model.args, card_y, scale)
     assert model.args[0] == regions[2][0] + 20 * scale, (model.args, regions[2])
+    assert model.kwargs.get("text") == "gpt-test", model.kwargs
+    # The worktree tag replaces the repo name on the details row (y + 65 * scale).
+    branch = next(call for call in calls if str(call.kwargs.get("text", "")).startswith("\u2022 dev"))
+    assert abs(branch.args[1] - (card_y + 65 * scale)) < 1e-6, (branch.args, card_y, scale)
+    assert abs(branch.args[0] - (regions[2][0] + 20 * scale)) < 1e-6, (branch.args, regions[2])
+    assert not any(text in {"vibe", "oc", "cx"} for text in texts), texts
     assert "HIGH" in texts and "MAX" in texts and "MEDIUM" in texts, texts
     assert any("vibe-test-model" in text for text in texts), texts
     assert any(text.startswith("\u2022 master") for text in texts), texts

@@ -301,8 +301,9 @@ def _draw_dashboard_impl(canvas, snapshot, viewport=None):
             title = f"{kind.title()} session"
         max_title = max(12, min(38, int((card_width - 40 * scale) / (14 * scale))))
         title = clip_card_text(title, max_title)
-        project = str(row.get("project_path") or row.get("worktree") or "No project")
-        project = clip_card_text(Path(project).name or project, max_title + 5)
+        branch = str(row.get("branch") or "").strip()
+        # The repo name stays off the card; the worktree tag takes the details row.
+        worktree_label = f"• {branch}" if branch else ""
         if queued:
             hours, remainder = divmod(wait_seconds, 3600)
             minutes, seconds = divmod(remainder, 60)
@@ -312,7 +313,6 @@ def _draw_dashboard_impl(canvas, snapshot, viewport=None):
         else:
             duration = elapsed_run_time(row.get("run_started_at"), now)
         model = str(row.get("model") or "")
-        branch = str(row.get("branch") or "")
         progress_label, fraction, eta = session_progress(row)
         canvas.create_rectangle(x + 4 * scale, y + 5 * scale, x + card_width + 4 * scale, y + card_height + 5 * scale, fill="#071019", outline="")
         canvas.create_rectangle(x, y, x + card_width, y + card_height, fill="#142235", outline="#344d63", width=2)
@@ -380,11 +380,10 @@ def _draw_dashboard_impl(canvas, snapshot, viewport=None):
                 row2_left = measure_card_text(canvas, timer_text, status_size, True) + 10 * scale
         model_x = x + 20 * scale + row2_left
         model_width = max(1, card_width - 40 * scale - row2_left - row2_right)
-        model_text = "  •  ".join(part for part in (model, branch) if part)
+        model_text = model
         effort = str(row.get("reasoning_effort") or "").strip().lower()
         effort_colors = {"minimal": "#70e7a4", "low": "#42e68b", "medium": "#b5dd59", "high": "#ffc64f", "xhigh": "#ff9860", "max": "#f37cbd", "ultra": "#c39bff"}
         if effort in effort_colors:
-            model_text = model
             effort_label = effort.upper()
             effort_width = measure_card_text(canvas, effort_label, int(10 * scale), True)
             gap_width = 8 * scale
@@ -394,11 +393,6 @@ def _draw_dashboard_impl(canvas, snapshot, viewport=None):
             canvas.create_text(model_x, y + 39 * scale, anchor="nw", text=fitted_model, fill="#95a8bd", font=("Sans", int(11 * scale)), width=available_model)
             effort_x = model_x + min(measured_model, available_model) + gap_width
             canvas.create_text(effort_x, y + 39 * scale, anchor="nw", text=effort_label, fill=effort_colors[effort], font=("Sans", int(10 * scale), "bold"))
-            branch_x = effort_x + effort_width + gap_width
-            branch_width = max(0, model_x + model_width - branch_x)
-            if branch and branch_width > 10 * scale:
-                branch_text = fit_card_text(canvas, "• " + branch, branch_width, int(11 * scale))
-                canvas.create_text(branch_x, y + 39 * scale, anchor="nw", text=branch_text, fill="#95a8bd", font=("Sans", int(11 * scale)), width=branch_width)
         else:
             canvas.create_text(model_x, y + 39 * scale, anchor="nw", text=fit_card_text(canvas, model_text, model_width, int(11 * scale)), fill="#95a8bd", font=("Sans", int(11 * scale)), width=model_width)
         left_width = card_width * 0.52 - 20 * scale
@@ -407,7 +401,9 @@ def _draw_dashboard_impl(canvas, snapshot, viewport=None):
             phase_label, separator, count_label = progress_label.partition("  ·  ")
             phase_label = clip_card_text(phase_label, max(8, int(detail_width / (7 * scale))))
             progress_label = phase_label + (" · " + count_label if separator else "")
-        canvas.create_text(x + 20 * scale, y + 65 * scale, anchor="nw", text=fit_card_text(canvas, project, left_width, int(11 * scale)), fill="#d5e2f0", font=("Sans", int(11 * scale)), width=left_width)
+        # The details row leads with the worktree tag where the repo name used to sit.
+        if worktree_label:
+            canvas.create_text(x + 20 * scale, y + 65 * scale, anchor="nw", text=fit_card_text(canvas, worktree_label, left_width, int(11 * scale)), fill="#d5e2f0", font=("Sans", int(11 * scale)), width=left_width)
         canvas.create_text(x + card_width - 20 * scale, y + 65 * scale, anchor="ne", text=fit_card_text(canvas, progress_label, detail_width, int(10 * scale), True), fill="#e1e8ec", font=("Sans", int(10 * scale), "bold"), width=detail_width, justify="right")
         if not queued:
             canvas.create_text(x + card_width - 20 * scale, y + 95 * scale, anchor="ne", text=fit_card_text(canvas, eta, detail_width, int(11 * scale)), fill="#c1d2df", font=("Sans", int(11 * scale)), width=detail_width, justify="right")
