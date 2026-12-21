@@ -102,9 +102,8 @@ def restart_agent_workflow(agent: dict, submitted_at: float, prompt: str = "", d
 def process_session_line(state: dict, path: Path, line: str) -> bool:
     """Process one JSONL session event through its owning lifecycle helpers.
 
-    Thin wrapper delegating to _process_session_line_impl.
-    Parameters: state, path, line.
-    Returns: the _process_session_line_impl result.
+    Parameters: state - mutable tracker state; path - owning rollout; line - raw JSON event.
+    Returns: True when a prompt-start announcement was handled, otherwise False.
     """
     print(f"state={state}, path={path}, line={line}", file=sys.stderr)
     _result = _process_session_line_impl(state, path, line)
@@ -286,9 +285,8 @@ def _process_session_line_impl(state: dict, path: Path, line: str) -> bool:
 def recover_registered_session_turns(state: dict, files: list[Path]) -> None:
     """Recover exact live conversations once per launcher token, without replay.
 
-    Thin wrapper delegating to _recover_registered_session_turns_impl.
-    Parameters: state, files.
-    Returns: the _recover_registered_session_turns_impl result.
+    Parameters: state - mutable tracker state; files - available rollout paths.
+    Returns: None.
     """
     print(f"state={state}, files={files}", file=sys.stderr)
     _result = _recover_registered_session_turns_impl(state, files)

@@ -29,9 +29,13 @@ def build_model_status_payload(
 ) -> dict[str, Any]:
     """Group live agent status rows by provider for the dock indicator.
 
-    Thin wrapper delegating to _build_model_status_payload_impl.
-    Parameters: entries, registry_rows, now, worktree_for, harness_rates, codex_instance_count.
-    Returns: the _build_model_status_payload_impl result.
+    Parameters: entries - lifecycle objects or published snapshot rows;
+        registry_rows - ACC sessions owning display metadata; now - reference
+        clock; worktree_for - optional live pane cwd probe (defaults to the
+        registered project path); harness_rates - optional per-harness token
+        rates; codex_instance_count - registered ChatGPT accounts for CX colors.
+    Returns: A JSON-ready document with ``providers`` (each holding ``agents``),
+        ``harness_rates``, ``total_live``, ``total_running``, and the lifecycle observation time.
     """
     print(f"entries={entries}, registry_rows={registry_rows}, now={now}, worktree_for={worktree_for}, harness_rates={harness_rates}, codex_instance_count={codex_instance_count}", file=sys.stderr)
     _result = _build_model_status_payload_impl(entries, registry_rows, now=now, worktree_for=worktree_for, harness_rates=harness_rates, codex_instance_count=codex_instance_count)

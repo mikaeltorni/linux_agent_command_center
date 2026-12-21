@@ -647,9 +647,11 @@ def update_stopped_agents_from_panes(
 ) -> int:
     """Combine matched native aborts and live panes into stopped run phases.
 
-    Thin wrapper delegating to _update_stopped_agents_from_panes_impl.
-    Parameters: state, registry_rows, now, capture_pane, tmux_has_session, run_agent_tts, agent_tts_available, append_log, resolve_agent_workspace.
-    Returns: the _update_stopped_agents_from_panes_impl result.
+    Parameters: state - mutable tracker snapshot; registry_rows - registered sessions;
+        now - reference clock; capture_pane - pane capture; tmux_has_session - live probe;
+        run_agent_tts - speech delegate; agent_tts_available - speech probe;
+        append_log - existing tracker event sink; resolve_agent_workspace - workspace resolver.
+    Returns: count of successfully announced stopped or interrupted events.
     """
     print(f"state={state}, registry_rows={registry_rows}, now={now}, capture_pane={capture_pane}, tmux_has_session={tmux_has_session}, run_agent_tts={run_agent_tts}, agent_tts_available={agent_tts_available}, append_log={append_log}, resolve_agent_workspace={resolve_agent_workspace}", file=sys.stderr)
     _result = _update_stopped_agents_from_panes_impl(state, registry_rows, now=now, capture_pane=capture_pane, tmux_has_session=tmux_has_session, run_agent_tts=run_agent_tts, agent_tts_available=agent_tts_available, append_log=append_log, resolve_agent_workspace=resolve_agent_workspace)
