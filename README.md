@@ -1447,6 +1447,23 @@ Use `--` if a literal prompt must start with an option-looking word.
 
   Older labels, explicit `-t` titles and unavailable categories retain the
   neutral styling. Active, goal and reset clocks keep their lifecycle colors.
+- Every outlined agent terminal also renders a faint harness logo centered
+  behind its console text, using Kitty's per-window background image. The
+  bundled icons cover Codex, Claude, Cline, Grok, Local/Qwen, OpenRouter,
+  NVIDIA, opencode, Mistral Vibe, Antigravity and API harnesses, with
+  `generic` for unknown kinds. The logo is tinted with the same
+  `TASK_COLORS` task-category color as the panel logo, falling back to
+  neutral `#E4E7ED` when a session has no category. Opacity defaults to
+  `0.16`; set `AGENT_COMMAND_CENTER_KITTY_BACKGROUND_LOGO_OPACITY` to a
+  value in `(0, 1]`, or set `AGENT_COMMAND_CENTER_KITTY_BACKGROUND_LOGO=0`
+  (also `false`, `no`, or `off`) to disable the logos. The status publisher
+  re-renders and reapplies a logo when its harness kind, task category,
+  opacity or window size changes and skips unchanged windows. Generated
+  per-harness, per-category PNGs are cached under
+  `~/.local/state/codex-agent-tracker/kitty-background-logos/`; rendering is
+  standard-library only. Rerun `bash install.sh` after updating to install
+  the renderer modules and copy `assets/afk-icons/*.png` to
+  `~/.local/share/acc-afk-icons`.
 - Every outlined agent terminal also shows a `5m ago` label at the
   **top-right** of its titlebar, in the same style the notes app uses for its
   row ages. It measures when the session's **worktree files last changed** —
@@ -2839,6 +2856,8 @@ Common environment overrides:
 | `ACC_PROJECT_SHORTCUTS_FILE` | `~/projects/linux_keyboard_workflows/default.json` | JSON directory bindings such as `cpa`. Falls back to the former automation registry if the new checkout is absent. |
 | `ACC_CODEX_INSTANCE` | `1` | ChatGPT Codex account instance for `ca`/`cx`/`cr`/`cac` and bare `codex` (`ca2` or `cx2` sets this to 2; `1` is `~/.codex`) |
 | `AGENT_COMMAND_CENTER_USE_EXTERNAL_KITTY_DESCRIPTION` | `1` | use `kitty-terminal-description` for prompt title summaries when installed |
+| `AGENT_COMMAND_CENTER_KITTY_BACKGROUND_LOGO` | `1` | enable faint per-harness background logos in outlined Kitty agent consoles (`0`, `false`, `no`, or `off` disables) |
+| `AGENT_COMMAND_CENTER_KITTY_BACKGROUND_LOGO_OPACITY` | `0.16` | faint logo opacity in `(0, 1]` for Kitty console backgrounds |
 | `PROGRAMMING_PROMPTS_DIR` | `~/projects/programming_prompts` | source tree used by `acc pp`; skills are discovered below the configured family roots |
 | `ACC_WORKFLOW_FILE` | per wrapped session | stable path to the current plan in tracker state, refreshed for idle prompts and updated in place for active follow-ups |
 | `ACC_PP_DEFAULT_SKILLS` | `v2:commits,v2:worktree,v2:workflow,v2:docs,v2:testing,v2:srp,v2:commenting,v2:logging,v2:debug` | evidence-backed V2 policies enabled after provider setup across ACC harnesses; manually selected skills remain intact |
