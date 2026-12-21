@@ -80,6 +80,7 @@ def test_investigation_leads_workflow_display(tmp_path, monkeypatch):
     }
     assert final["segments"][3] == {
         "phase": "Write code", "status": "pending",
+        "steps": {"3.1": "pending", "3.2": "pending", "3.3": "pending"},
         "label": "Write code", "description": "○ Tests · ○ Implementation · ○ Commit",
     }
     assert _ready_code_rows(read_workflow_progress(plan))[0]["number"] == "4.2"

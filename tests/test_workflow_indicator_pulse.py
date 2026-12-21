@@ -22,14 +22,14 @@ def test_active_segment_flashes_toward_white_over_three_seconds(tmp_path, moment
     progress = read_workflow_progress(cycle_plan(tmp_path))
     spec = helper.WorkflowProgressSpec(progress.tasks, progress.microsteps)
     baseline = spec.rectangles(280)
-    assert baseline[2][2] == (55, 211, 190)  # active Write code stays teal at rest
+    assert baseline[3][2] == (55, 211, 190)  # active Write code stays teal at rest
     actual = spec.rectangles(280, now=moment)
     expected = tuple(round(channel + (255 - channel) * 0.85 * wave)
                      for channel in (55, 211, 190))
-    assert actual[2][2] == expected
+    assert actual[3][2] == expected
     assert [r[:2] for r in actual] == [r[:2] for r in baseline]
-    assert actual[:2] == baseline[:2]
-    assert actual[3:] == baseline[3:]
+    assert actual[:3] == baseline[:3]
+    assert actual[4:] == baseline[4:]
     assert spec.text(moment).splitlines() == [
         '3.2 Write code · 1 out of 6', *expected_stage_section(progress)]
     print(None)
@@ -78,7 +78,7 @@ def test_placement_animates_without_remapping_or_repainting_caption(tmp_path, mo
     for moment in (0.25, 0.5, 0.75):
         banner.place(100, 200, 800, 4, None, None, now=moment)
     assert display.paint_progress.call_count == 3
-    assert display.paint_progress.call_args.args[1][2][-1] != initial[2][-1]
+    assert display.paint_progress.call_args.args[1][3][-1] != initial[3][-1]
     display.place.assert_not_called()
     xft.XftDrawStringUtf8.assert_not_called()
     display.paint_progress.reset_mock()

@@ -145,9 +145,9 @@ def test_feature_groups_and_teal_code_blocks(tmp_path):
     print(f'tmp_path={tmp_path}')
     progress = read_workflow_progress(cycle_plan(tmp_path, stage='3.3'))
     rectangles = WorkflowProgressSpec(progress.tasks, progress.microsteps).rectangles(280)
-    assert len(rectangles) == 4
-    assert rectangles[2][2] == (55, 211, 190)
-    assert [rectangles[i + 1][0] - rectangles[i][0] - rectangles[i][1] for i in range(3)] == [7, 7, 7]
+    assert len(rectangles) == 6
+    assert [r[2] for r in rectangles[2:5]] == [(32, 87, 82), (32, 87, 82), (55, 211, 190)]
+    assert [rectangles[i + 1][0] - rectangles[i][0] - rectangles[i][1] for i in range(5)] == [7, 7, 2, 2, 7]
     assert rectangles[-1][0] + rectangles[-1][1] == 280
     print(None)
 
@@ -182,6 +182,7 @@ def test_menu_payload_retains_substep_identity(tmp_path):
     assert (payload['completed'], payload['total'], payload['phase_completed'], payload['phase_total']) == (3, 9, 1, 6)
     assert payload['segments'][2] == {
         'phase': 'Write code', 'status': 'in_progress',
+        'steps': {'3.1': 'pending', '3.2': 'in_progress', '3.3': 'pending'},
         'label': 'Write code', 'description': '○ Tests · ▶ Implementation · ○ Commit',
     }
     print(None)
@@ -261,7 +262,9 @@ def test_later_feature_numbers_reach_terminal_and_menu(tmp_path, feature_index, 
     ]
     description = f'{markers[0]} Tests · {markers[1]} Implementation · {markers[2]} Commit'
     assert code_segments == [{'phase': 'Write code', 'label': 'Write code',
-                              'status': 'in_progress', 'description': description}]
+                              'status': 'in_progress', 'description': description,
+                              'steps': {f'3.{i}': {'✓': 'complete', '○': 'pending', '▶': 'in_progress'}[mark]
+                                        for i, mark in enumerate(markers, 1)}}]
     assert f'▶ Write code · {description}' in spec.text().splitlines()
     assert path.read_text() == source
     # With no active marker, the first pending action keeps the same number.
