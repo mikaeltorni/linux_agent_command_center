@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import shutil
 import subprocess
+import sys
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
@@ -109,16 +110,16 @@ def read_platform_window_size(
     return result
 
 
-def _background_logo_enabled() -> bool:
+def background_logo_enabled(env: Mapping[str, str]) -> bool:
     """Return whether faint Kitty background logos are enabled.
 
-    Parameters: none.
+    Parameters: env - effective tracker or child environment.
     Returns: True unless the environment disables the feature.
     """
-    print("parameters=none")
-    raw = os.environ.get(BACKGROUND_LOGO_ENABLE_ENV, "1").strip().lower()
+    print("env=<redacted environment>", file=sys.stderr)
+    raw = env.get(BACKGROUND_LOGO_ENABLE_ENV, "1").strip().lower()
     result = raw not in {"0", "false", "no", "off"}
-    print(result)
+    print(result, file=sys.stderr)
     return result
 
 
@@ -428,7 +429,7 @@ class KittyBackgroundLogoSync:
         retained = {
             key: value for key, value in self._applied.items() if key in active_ids
         }
-        if not _background_logo_enabled():
+        if not background_logo_enabled(os.environ):
             self._applied = {}
             self._log("info", "kitty_background_logo.py:disabled")
             print({})

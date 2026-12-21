@@ -125,14 +125,14 @@ def _tracker_executable_path() -> str:
 def terminal_history_command(
     kind: str, command: list[str], env: dict[str, str],
 ) -> list[str]:
-    """Apply native scrollback defaults at the final launch/resume boundary.
+    """Apply native terminal defaults at the final launch/resume boundary.
 
     Parameters: kind - runtime kind; command - runtime argv; env - mutable child environment mapping.
-    Returns: updated argv with native scrollback defaults applied where appropriate.
+    Returns: argv after applying native terminal defaults.
     """
-    print(f"kind={kind} command={command} env_keys={sorted(env.keys())}", file=sys.stderr)
+    print(f"kind={kind} command=<redacted argv, {len(command)} items> env_keys={sorted(env.keys())}", file=sys.stderr)
     if not command or _is_informational_agent_command(command):
-        print(command, file=sys.stderr)
+        print(f"<redacted argv, {len(command)} items>", file=sys.stderr)
         return command
     args = command[1:]
     options = args[:args.index("--")] if "--" in args else args
@@ -148,11 +148,14 @@ def terminal_history_command(
         env.setdefault("CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN", "1")
         env.setdefault("CLAUDE_CODE_DISABLE_VIRTUAL_SCROLL", "1")
     elif kind == "opencode":
-        # Normal full-screen OpenCode v2 TUI is the default; keep argv unchanged.
-        print(command, file=sys.stderr)
+        if options[:1] == ["--standalone"]:
+            from cat_opencode_theme import apply_console_theme
+
+            apply_console_theme(env)
+        print(f"<redacted argv, {len(command)} items>", file=sys.stderr)
         return command
     result = [command[0], *defaults, *args]
-    print(result, file=sys.stderr)
+    print(f"<redacted argv, {len(result)} items>", file=sys.stderr)
     return result
 
 
