@@ -1,6 +1,7 @@
 """Remember actual session displays through polling and public reopen paths."""
 
 import subprocess
+import os
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock
@@ -150,6 +151,46 @@ def test_failed_observation_keeps_saved_display(tmp_path, desktop, geometry):
     desktop['geometry'] = geometry
     poll(tmp_path)
     assert sessions.get_session('one', root=tmp_path)['terminal_monitor'] == expected
+    print(None)
+
+
+def test_standby_collapse_keeps_saved_display(tmp_path, monkeypatch, desktop):
+    """Keep the preference while its display is absent, then follow real moves again.
+
+    Parameters: tmp_path - isolated registry; monkeypatch - fake environment; desktop - fake desktop.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path} monkeypatch={monkeypatch} desktop={desktop}")
+    seed_session(tmp_path)
+    poll(tmp_path)
+    assert sessions.get_session("one", root=tmp_path)["terminal_monitor"]["connector"] == "DP-4"
+    desktop["layout"] = display_state(("DP-0",))
+    desktop["geometry"] = "X=10\nY=20\nWIDTH=800\nHEIGHT=600\n"
+    poll(tmp_path)
+    assert sessions.get_session("one", root=tmp_path)["terminal_monitor"]["connector"] == "DP-4"
+    desktop["layout"] = display_state()
+    poll(tmp_path)
+    assert sessions.get_session("one", root=tmp_path)["terminal_monitor"]["connector"] == "DP-0"
+    print(None)
+
+
+@pytest.mark.parametrize("age,connector", [(0, "DP-4"), (3600, "DP-0")])
+def test_pending_window_recovery_keeps_saved_display(tmp_path, monkeypatch, desktop, age, connector):
+    """Ignore displaced windows until recovery ends, but not after an abandoned recovery.
+
+    Parameters: tmp_path - isolated registry; monkeypatch - fake environment; desktop - fake desktop; age - recovery file age; connector - expected display.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path} monkeypatch={monkeypatch} desktop={desktop} age={age} connector={connector}")
+    seed_session(tmp_path)
+    poll(tmp_path)
+    recovery = tmp_path / "afk-window-recovery.json"
+    recovery.write_text("{}")
+    written = recovery.stat().st_mtime - age
+    os.utime(recovery, (written, written))
+    desktop["geometry"] = "X=10\nY=20\nWIDTH=800\nHEIGHT=600\n"
+    poll(tmp_path)
+    assert sessions.get_session("one", root=tmp_path)["terminal_monitor"]["connector"] == connector
     print(None)
 
 
@@ -460,31 +501,28 @@ def test_monitor_poll_reads_attached_clients_once(tmp_path, monkeypatch):
     print(None)
 
 
-def test_startup_reopen_avoids_first_monitor(tmp_path, monkeypatch, desktop):
-    """Keep startup restoration off monitor one without changing the saved identity.
+def test_startup_reopen_without_saved_display_avoids_first_monitor(tmp_path, monkeypatch, desktop):
+    """Keep sessions with no remembered display off monitor one at startup.
 
     Parameters: tmp_path - isolated registry; monkeypatch - isolated effects; desktop - mocked display.
     Returns: None.
     """
     print(f'tmp_path={tmp_path} monkeypatch={monkeypatch} desktop={desktop}')
     seed_session(tmp_path)
-    desktop['geometry'] = 'X=10\nY=20\nWIDTH=800\nHEIGHT=600\n'
-    poll(tmp_path)
     monkeypatch.setenv('KBW_STARTUP_RESTORE', '1')
     monkeypatch.setattr(sessions, 'ensure_session_live', lambda *a, **kw: sessions.get_session('one', root=tmp_path))
-    monkeypatch.setattr(sessions, 'default_placement_monitor', lambda configured: configured or 2)
+    monkeypatch.setattr(sessions, 'default_placement_monitor', lambda configured: configured or 1)
     assert sessions.attach_session_in_new_terminal('one', root=tmp_path, route_monitor=True) == 0
     assert desktop['calls'][0][1]['monitor'] == 2
-    assert sessions.get_session('one', root=tmp_path)['terminal_monitor']['connector'] == 'DP-0'
     print(None)
 
 
 @pytest.mark.parametrize('geometry,expected', [
     ('X=2000\nY=20\nWIDTH=800\nHEIGHT=600\n', 2),
-    ('X=10\nY=20\nWIDTH=800\nHEIGHT=600\n', 2),
+    ('X=10\nY=20\nWIDTH=800\nHEIGHT=600\n', 1),
 ])
-def test_startup_reopen_uses_connected_nonfirst_display(tmp_path, monkeypatch, desktop, geometry, expected):
-    """Keep connected saved displays and fall back when the primary is excluded.
+def test_startup_reopen_returns_to_saved_display(tmp_path, monkeypatch, desktop, geometry, expected):
+    """Return each session to its saved display, including monitor one.
 
     Parameters: tmp_path - isolated registry; monkeypatch - isolated effects; desktop - mocked display;
         geometry - saved terminal rectangle; expected - expected destination monitor.

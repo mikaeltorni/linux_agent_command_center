@@ -103,7 +103,8 @@ def _spawn_terminal_with_command_impl(
         workspace = _transfer_source_workspace(launch_env)
     monitor = saved_monitor if saved_monitor is not None else default_placement_monitor(placement.monitor if placement else None)
     startup_restore = _notes_startup_restore_requested()
-    if startup_restore:
+    # A remembered display wins, even monitor 1. Only guessed displays avoid it.
+    if startup_restore and saved_monitor is None:
         monitor = startup_restore_monitor(monitor)
         if monitor is None:
             print("startup restore skipped: no connected monitor other than monitor 1", file=sys.stderr)

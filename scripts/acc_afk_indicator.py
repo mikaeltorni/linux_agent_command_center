@@ -42,7 +42,7 @@ DASHBOARD_BG_MANUAL = "#0c2422"
 # name, module attribute and CLI entrypoint keeps working unchanged.
 import os as _s_os
 _s_here = _s_os.path.dirname(_s_os.path.realpath(__file__))
-for _s_part in ['acc_afk_snapshot', 'acc_afk_format', 'acc_afk_render_text', 'acc_afk_spotify', 'acc_afk_presence', 'acc_afk_daily', 'acc_afk_cards', 'acc_afk_activity_socket', 'acc_afk_media', 'acc_afk_x11', 'acc_afk_watch', 'acc_afk_main']:
+for _s_part in ['acc_afk_snapshot', 'acc_afk_format', 'acc_afk_render_text', 'acc_afk_spotify', 'acc_afk_presence', 'acc_afk_daily', 'acc_afk_cards', 'acc_afk_activity_socket', 'acc_afk_media', 'acc_afk_x11', 'acc_afk_recovery', 'acc_afk_watch', 'acc_afk_main']:
     _s_path = _s_os.path.join(_s_here, _s_part + '.py')
     with open(_s_path, encoding='utf-8') as _s_fh:
         exec(compile(_s_fh.read(), _s_path, 'exec'), globals())

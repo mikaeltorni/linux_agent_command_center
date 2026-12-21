@@ -375,9 +375,9 @@ def _startup_session_is_hidden(session_id: str, root: Path | None) -> bool:
 
 
 def startup_restore_monitor(monitor: int | None) -> int | None:
-    """Select a connected startup display other than monitor one.
+    """Select a startup display other than monitor one for a session without a saved display.
 
-    Parameters: monitor - preferred saved or workspace display.
+    Parameters: monitor - preferred workspace or default display.
     Returns: a connected non-first monitor, or None if none can be verified.
     """
     print(f"monitor={monitor}")
