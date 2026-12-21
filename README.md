@@ -950,6 +950,8 @@ ca -g "ask the repo /goal question"
 ca "fix upload retries" -t "uPLOAD retry fix"  # uses "UPLOAD retry fix" as the title without AI summarization
 ga --image /tmp/screenshot.png "inspect this screenshot before fixing the issue"
 ca -i "inspect the image I copied"
+cca "review this change"    # Opus 5.6, medium effort
+cca -sonnet "review this change"  # Sonnet 5.6, medium effort
 cca -opus-5 "run with Claude Opus 5"
 cca -sonnet-5 "run with Claude Sonnet 5"
 cca -fable-5 "run with Claude Fable 5"
@@ -1622,7 +1624,10 @@ Use `--` if a literal prompt must start with an option-looking word.
 - `ca -<model>` and `cca -<model>` select an exact upstream model for that
   launch. Run `ca ls` or `cca ls` to print every supported flag and exact
   model ID. Bare `cca -opus`, `-sonnet`, and `-haiku` shorthands always target
-  the current flagship of each tier (Opus 5, Sonnet 5, and Haiku 4.5).
+  Opus 5.6, Sonnet 5.6, and Haiku 4.5 respectively. Fresh `cca` launches use
+  medium effort. With no model flag, `CLAUDE_MODEL` takes precedence over
+  Claude settings, then ACC falls back to Opus 5.6. Use `-opus-5.6` or
+  `-sonnet-5.6` to select the version explicitly and `-h` for high effort.
 - `ga` defaults to Grok 4.6 (`grok-4.6`). `ga -comp` selects Grok Composer
   2.5 (`grok-composer-2.5-fast`). `ga -grok47`, `ga -grok`, and
   `ga -grok-4.7` select Grok 4.7 (`grok-4.7`). `ga -grok46` /
