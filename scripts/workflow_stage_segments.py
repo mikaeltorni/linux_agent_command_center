@@ -92,12 +92,30 @@ def _stage_counts(steps: tuple[WorkflowMicrostep, ...]) -> tuple[int, int]:
     return result
 
 
+def _code_description(phase_status: str, steps: tuple[WorkflowMicrostep, ...], unreported: bool) -> str:
+    """Keep the individual code step markers together on the phase line.
+
+    Parameters: phase_status - outer code status; steps - code actions across features;
+        unreported - whether the outer status reflects a missing final report.
+    Returns: marked step labels in cycle order or the legacy phase description.
+    """
+    print(f'phase_status={phase_status} steps=<{len(steps)} actions> unreported={unreported}')
+    parts = []
+    for stage, label in (('3.1', 'Tests'), ('3.2', 'Implementation'), ('3.3', 'Commit')):
+        group = tuple(step for step in steps if step.stage == stage)
+        if group:
+            status = _stage_status(phase_status, group, unreported)
+            parts.append(f'{STAGE_STATUS_MARKERS[status]} {label}')
+    result = ' · '.join(parts) or WRITE_CODE_DESCRIPTION
+    print(result)
+    return result
+
+
 def workflow_stage_segments(progress: WorkflowProgress) -> tuple[WorkflowStage, ...]:
-    """Collapse repeated setup and repeated code stages into stable display blocks.
+    """Group all measured actions into one equal-width block per phase.
 
     Parameters: progress - measured workflow tasks and microsteps.
-    Returns: one segment per outer setup phase, one per code stage 3.1-3.3, and
-    one for documentation.
+    Returns: ordered phase blocks with counts and inline code step markers.
     """
     print(f'progress=<{len(progress.microsteps)} actions>')
     result: list[WorkflowStage] = []
@@ -108,43 +126,14 @@ def workflow_stage_segments(progress: WorkflowProgress) -> tuple[WorkflowStage, 
         seen.add(phase)
         unreported = phase in progress.unreported
         steps = tuple(step for step in progress.microsteps if step.phase == phase)
-        if phase == 'Write code':
-            staged = tuple(step for step in steps if step.stage in STAGE_LABELS)
-            if staged:
-                for stage in STAGE_LABELS:
-                    group = tuple(step for step in staged if step.stage == stage)
-                    if not group:
-                        continue
-                    completed, total = _stage_counts(group)
-                    result.append(WorkflowStage(
-                        phase=phase, stage=stage, label=STAGE_LABELS[stage],
-                        description=STAGE_DESCRIPTIONS[stage],
-                        status=_stage_status(phase_status, group, unreported),
-                        completed=completed, total=total,
-                    ))
-                unstaged = tuple(step for step in steps if step.stage not in STAGE_LABELS)
-                if unstaged:
-                    completed, total = _stage_counts(unstaged)
-                    result.append(WorkflowStage(
-                        phase=phase, stage='', label=phase, description=WRITE_CODE_DESCRIPTION,
-                        status=_stage_status(phase_status, unstaged, unreported),
-                        completed=completed, total=total,
-                    ))
-            else:
-                completed, total = _stage_counts(steps)
-                result.append(WorkflowStage(
-                    phase=phase, stage='', label=phase, description=WRITE_CODE_DESCRIPTION,
-                    status=_stage_status(phase_status, steps, unreported),
-                    completed=completed, total=total,
-                ))
-        else:
-            completed, total = _stage_counts(steps)
-            result.append(WorkflowStage(
-                phase=phase, stage='', label=phase,
-                description=STAGE_DESCRIPTIONS[phase],
-                status=_stage_status(phase_status, steps, unreported),
-                completed=completed, total=total,
-            ))
+        completed, total = _stage_counts(steps)
+        description = (_code_description(phase_status, steps, unreported)
+                       if phase == 'Write code' else STAGE_DESCRIPTIONS[phase])
+        result.append(WorkflowStage(
+            phase=phase, stage='', label=phase, description=description,
+            status=_stage_status(phase_status, steps, unreported),
+            completed=completed, total=total,
+        ))
     result_tuple = tuple(result)
     print(result_tuple)
     return result_tuple

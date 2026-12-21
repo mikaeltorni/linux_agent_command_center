@@ -49,7 +49,7 @@ def test_investigation_leads_workflow_display(tmp_path, monkeypatch):
     assert payload["label"] == "1 Investigate · 0 out of 1"
     assert [(s["phase"], s["status"]) for s in payload["segments"]] == [
         ("Investigate", "in_progress"), ("Plan", "pending"), ("Establish worktree", "pending"),
-        ("Write code", "pending"), ("Write code", "pending"), ("Write code", "pending"),
+        ("Write code", "pending"),
         ("Write documentation", "pending"),
     ]
     assert host.workflow.spec.rectangles(280)[0][2] == (151, 196, 111)
@@ -79,8 +79,8 @@ def test_investigation_leads_workflow_display(tmp_path, monkeypatch):
         "label": "Establish worktree", "description": "Create an isolated task checkout",
     }
     assert final["segments"][3] == {
-        "phase": "Write code", "status": "pending", "stage": "3.1",
-        "label": "Write tests", "description": "Write or update tests for each feature",
+        "phase": "Write code", "status": "pending",
+        "label": "Write code", "description": "○ Tests · ○ Implementation · ○ Commit",
     }
     assert _ready_code_rows(read_workflow_progress(plan))[0]["number"] == "4.2"
     print(None)

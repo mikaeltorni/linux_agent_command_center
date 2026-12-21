@@ -16,12 +16,9 @@ STAGE_COPY = {
     'Investigate': 'Inspect code and logs; reproduce the issue',
     'Plan': 'Choose the change, scope and verification checks',
     'Establish worktree': 'Create an isolated task checkout',
-    'Write tests': 'Write or update tests for each feature',
-    'Write code': 'Implement each feature and run its checks',
-    'Commit': 'Commit and deliver each feature locally',
+    'Write code': '✓ Tests · ✓ Implementation · ✓ Commit',
     'Write documentation': 'Update, verify and commit the README',
 }
-LEGACY_WRITE_CODE_COPY = 'Write tests, implement and commit each feature'
 STAGE_MARKERS = {
     'complete': '✓',
     'in_progress': '▶',
@@ -37,15 +34,19 @@ def expected_stage_section(progress):
     Returns: blank separator, Stages heading, and one labeled line per stage.
     """
     print(f'progress=<{len(progress.microsteps)} actions>')
-    from workflow_stage_segments import workflow_stage_segments
     lines = ['', 'Stages:']
     for stage in workflow_stage_segments(progress):
-        if stage.stage in ('3.1', '3.2', '3.3'):
-            description = STAGE_COPY[stage.label]
-        elif stage.phase == 'Write code':
-            description = LEGACY_WRITE_CODE_COPY
-        else:
-            description = STAGE_COPY[stage.phase]
+        description = STAGE_COPY[stage.phase]
+        if stage.phase == 'Write code':
+            labels = []
+            for key, name in [('3.1', 'Tests'), ('3.2', 'Implementation'), ('3.3', 'Commit')]:
+                statuses = {row.status for row in progress.microsteps if row.stage == key}
+                if statuses:
+                    symbol = next(mark for status, mark in [('in_progress', '▶'), ('pending', '○'),
+                                                            ('complete', '✓'), ('skipped', '⊘')]
+                                  if status in statuses)
+                    labels.append(f'{symbol} {name}')
+            description = ' · '.join(labels) or 'Write tests, implement and commit each feature'
         marker = STAGE_MARKERS[stage.status]
         lines.append(f'{marker} {stage.label} · {description}')
     print(lines)
@@ -104,7 +105,7 @@ Repair both repositories consistently
 
 
 def test_consolidated_stages_are_equal_width_and_deduplicated(tmp_path):
-    """Collapse duplicate setup phases and repeated coding stages into seven equal bars.
+    """Collapse duplicate setup phases and repeated coding stages into five equal bars.
 
     Parameters: tmp_path - isolated project root.
     Returns: None.
@@ -117,26 +118,24 @@ def test_consolidated_stages_are_equal_width_and_deduplicated(tmp_path):
         ('Investigate', '', 'Investigate'),
         ('Plan', '', 'Plan'),
         ('Establish worktree', '', 'Establish worktree'),
-        ('Write code', '3.1', 'Write tests'),
-        ('Write code', '3.2', 'Write code'),
-        ('Write code', '3.3', 'Commit'),
+        ('Write code', '', 'Write code'),
         ('Write documentation', '', 'Write documentation'),
     ]
-    assert [stage.status for stage in stages] == ['complete'] * 7
+    assert [stage.status for stage in stages] == ['complete'] * 5
     assert [(stage.completed, stage.total) for stage in stages] == [
-        (2, 2), (2, 2), (2, 2), (4, 4), (4, 4), (4, 4), (2, 2),
+        (2, 2), (2, 2), (2, 2), (12, 12), (2, 2),
     ]
     assert {stage.label: stage.description for stage in stages} == STAGE_COPY
     rectangles = WorkflowProgressSpec(progress.tasks, progress.microsteps).rectangles(700)
-    assert len(rectangles) == 7
+    assert len(rectangles) == 5
     assert [color for _, _, color in rectangles] == [
         (151, 196, 111), (92, 168, 255), (174, 129, 255),
-        (55, 211, 190), (55, 211, 190), (55, 211, 190), (238, 171, 87),
+        (55, 211, 190), (238, 171, 87),
     ]
     widths = [width for _, width, _ in rectangles]
     assert max(widths) - min(widths) <= 1
-    assert [rectangles[i + 1][0] - rectangles[i][0] - rectangles[i][1] for i in range(6)] == [
-        7, 7, 7, 2, 2, 7,
+    assert [rectangles[i + 1][0] - rectangles[i][0] - rectangles[i][1] for i in range(4)] == [
+        7, 7, 7, 7,
     ]
     assert rectangles[-1][0] + rectangles[-1][1] == 700
     print(None)
@@ -154,7 +153,7 @@ def test_payload_publishes_stage_copy_and_skipped_coding_stage(tmp_path):
     stages = workflow_stage_segments(progress)
     assert [(stage.stage, stage.status, stage.completed, stage.total) for stage in stages] == [
         ('', 'complete', 2, 2), ('', 'complete', 2, 2), ('', 'complete', 2, 2),
-        ('3.1', 'complete', 4, 4), ('3.2', 'complete', 3, 3), ('3.3', 'complete', 3, 3),
+        ('', 'complete', 10, 10),
         ('', 'complete', 2, 2),
     ]
     entry = {'id': 'stages', 'project_path': str(tmp_path),
@@ -167,15 +166,17 @@ def test_payload_publishes_stage_copy_and_skipped_coding_stage(tmp_path):
          'description': STAGE_COPY['Plan']},
         {'phase': 'Establish worktree', 'status': 'complete', 'label': 'Establish worktree',
          'description': STAGE_COPY['Establish worktree']},
-        {'phase': 'Write code', 'status': 'complete', 'stage': '3.1', 'label': 'Write tests',
-         'description': STAGE_COPY['Write tests']},
-        {'phase': 'Write code', 'status': 'complete', 'stage': '3.2', 'label': 'Write code',
+        {'phase': 'Write code', 'status': 'complete', 'label': 'Write code',
          'description': STAGE_COPY['Write code']},
-        {'phase': 'Write code', 'status': 'complete', 'stage': '3.3', 'label': 'Commit',
-         'description': STAGE_COPY['Commit']},
         {'phase': 'Write documentation', 'status': 'complete', 'label': 'Write documentation',
          'description': STAGE_COPY['Write documentation']},
     ]
+    import acc_afk_indicator as afk
+    bars = afk.workflow_segments({'segments': segments}, 673)
+    assert [end - start for start, end, _ in bars] == [129] * 5
+    lines = afk.card_stage_lines({'workflow': {'segments': segments}}, 673, 1)
+    assert len(lines) == 5
+    assert lines[3] == '✓ Write code · ✓ Tests · ✓ Implementation · ✓ Commit'
     all_skipped_path = tmp_path / 'tmp' / 'workflow' / 'skipped.md'
     all_skipped_path.write_text('''# Workflow
 ## Tasks
@@ -197,14 +198,13 @@ def test_payload_publishes_stage_copy_and_skipped_coding_stage(tmp_path):
     skipped_stages = workflow_stage_segments(skipped)
     assert [(stage.label, stage.status) for stage in skipped_stages] == [
         ('Plan', 'complete'), ('Establish worktree', 'complete'),
-        ('Write tests', 'complete'), ('Write code', 'skipped'), ('Commit', 'skipped'),
+        ('Write code', 'complete'),
         ('Write documentation', 'complete'),
     ]
     skipped_rectangles = WorkflowProgressSpec(skipped.tasks, skipped.microsteps).rectangles(280)
-    assert len(skipped_rectangles) == 6
-    assert [color for _, _, color in skipped_rectangles][3:5] == [
-        (32, 87, 82), (32, 87, 82),
-    ]
+    assert len(skipped_rectangles) == 4
+    assert skipped_rectangles[2][2] == (55, 211, 190)
+    assert skipped_stages[2].description == '✓ Tests · ⊘ Implementation · ⊘ Commit'
     print(None)
 
 
@@ -269,7 +269,7 @@ def test_unreported_turn_keeps_complete_stage_and_marks_missing_stage_skipped():
     )
     stages = workflow_stage_segments(progress)
     assert [(stage.stage, stage.status) for stage in stages] == [
-        ('3.1', 'complete'), ('3.2', 'skipped'), ('', 'skipped'),
+        ('', 'complete'), ('', 'skipped'),
     ]
     print(None)
 
@@ -289,6 +289,7 @@ def test_extended_hover_lists_each_stage_description(tmp_path, monkeypatch):
     spec = WorkflowProgressSpec(progress.tasks, progress.microsteps)
     text = spec.text()
     flattened = ' '.join(text.split())
+    assert text.splitlines().count('✓ Write code · ✓ Tests · ✓ Implementation · ✓ Commit') == 1
     assert 'Stages:' in text.splitlines()
     for label, description in STAGE_COPY.items():
         assert f'{label} · {description}' in flattened
