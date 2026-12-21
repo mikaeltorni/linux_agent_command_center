@@ -332,7 +332,19 @@ def _draw_dashboard_impl(canvas, snapshot, viewport=None):
         icon = provider_icon(canvas, row.get("kind"), scale)
         if icon is not None:
             canvas.create_image(x + 30 * scale, y + 24 * scale, image=icon, anchor="center")
-        title_inset = (50 if icon is not None else 20) * scale
+        # The identity badge sits left of the provider logo: a bare account
+        # number for Codex, a two-letter tag in the provider's own color for a
+        # single-instance harness. The logo already names the harness, so
+        # the model line below no longer repeats the kind word.
+        identity = session_identity_tag(row, instance_count, restricted_codex_tags)
+        if identity is not None:
+            if icon is not None:
+                canvas.create_text(x + 12 * scale, y + 24 * scale, anchor="center",
+                                   text=identity[0], fill=identity[1], font=("Sans", int(12 * scale), "bold"))
+            else:
+                canvas.create_text(x + 20 * scale, y + 12 * scale, anchor="nw",
+                                   text=identity[0], fill=identity[1], font=("Sans", int(12 * scale), "bold"))
+        title_inset = (50 if icon is not None else (44 if identity is not None else 20)) * scale
         title_width = max(1, card_width - title_inset - 28 * scale - badge_width)
         title_size = int(16 * scale)
         canvas.create_text(x + title_inset, y + 12 * scale, anchor="nw",
@@ -362,20 +374,12 @@ def _draw_dashboard_impl(canvas, snapshot, viewport=None):
             phase_label = clip_card_text(phase_label, max(8, int(detail_width / (7 * scale))))
             progress_label = phase_label + (" · " + count_label if separator else "")
         canvas.create_text(x + 20 * scale, y + 65 * scale, anchor="nw", text=fit_card_text(canvas, project, left_width, int(11 * scale)), fill="#d5e2f0", font=("Sans", int(11 * scale)), width=left_width)
-        account_id = row.get("codex_instance")
-        tag = (codex_instance_tag(account_id, instance_count)
-               if kind == "CODEX" and str(account_id) not in restricted_codex_tags else None)
-        if tag:
-            canvas.create_text(x + 20 * scale, y + 90 * scale, anchor="nw", text=tag[0], fill=tag[1], font=("Sans", int(11 * scale), "bold"), width=40 * scale)
-            model_x, model_width = x + 60 * scale, max(1, left_width - 40 * scale)
-            model_text = "  •  ".join(part for part in (model, branch) if part)
-        else:
-            model_x, model_width = x + 20 * scale, left_width
-            model_text = "  •  ".join(part for part in (kind, model, branch) if part)
+        model_x, model_width = x + 20 * scale, left_width
+        model_text = "  •  ".join(part for part in (model, branch) if part)
         effort = str(row.get("reasoning_effort") or "").strip().lower()
         effort_colors = {"minimal": "#70e7a4", "low": "#42e68b", "medium": "#b5dd59", "high": "#ffc64f", "xhigh": "#ff9860", "max": "#f37cbd", "ultra": "#c39bff"}
         if effort in effort_colors:
-            model_text = "  •  ".join(part for part in (("" if tag else kind), model) if part)
+            model_text = model
             effort_label = effort.upper()
             effort_width = measure_card_text(canvas, effort_label, int(10 * scale), True)
             gap_width = 8 * scale

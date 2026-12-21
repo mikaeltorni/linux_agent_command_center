@@ -792,3 +792,49 @@ def test_dashboard_pins_questions_above_all_cards(monkeypatch):
     assert len(positions) == 1
     assert seen == {task["title"] for task in tasks}
     print(None)
+
+
+def test_cards_show_identity_badge_left_of_logo_without_kind_word(monkeypatch):
+    """Draw VB/OC/number badges left of the logo and drop the kind word from the model line.
+
+    Vibe and OpenCode are single-instance harnesses, so their badge is the
+    two-letter tag in the provider's own brand color with no number; a Codex
+    account badge is the bare account number in the CX gradient. The model
+    line keeps only model, effort and branch because the logo names the CLI.
+
+    Parameters: monkeypatch - controlled icons and font metrics.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch}")
+    from unittest.mock import MagicMock
+
+    module = _load_afk_module("afk_identity_badges")
+    monkeypatch.setattr(module, "provider_icon", lambda *args: object())
+    monkeypatch.setattr(module.tkfont, "Font", lambda **kwargs: MagicMock(measure=lambda text: len(text) * 7))
+    rows = [
+        {"title": "Vibe task", "kind": "vibe", "phase": "RUNNING", "model": "vibe-test-model", "reasoning_effort": "high", "branch": "master", "project_path": "/work/vibe"},
+        {"title": "OpenCode task", "kind": "opencode", "phase": "RUNNING", "model": "oc-test-model", "reasoning_effort": "max", "branch": "main", "project_path": "/work/oc"},
+        {"title": "Codex task", "kind": "codex", "phase": "RUNNING", "codex_instance": 2, "model": "gpt-test", "reasoning_effort": "medium", "branch": "dev", "project_path": "/work/cx"},
+    ]
+    snapshot = {"entries": rows, "codex_instance_count": 3,
+                "codex_status": {"clis": {"codex": {"instances": [{"id": index, "windows": []} for index in (1, 2, 3)]}}}}
+    canvas = MagicMock()
+    module.draw_dashboard(canvas, snapshot, (3456, 1944))
+    calls = canvas.create_text.call_args_list
+    images = canvas.create_image.call_args_list
+    texts = [str(call.kwargs.get("text", "")) for call in calls]
+    vb = next(call for call in calls if call.kwargs.get("text") == "VB")
+    oc = next(call for call in calls if call.kwargs.get("text") == "OC")
+    assert vb.kwargs.get("fill") == "#fa500f", vb.kwargs
+    assert oc.kwargs.get("fill") == "#f2c94c", oc.kwargs
+    num = next(call for call in calls if call.kwargs.get("text") == "2")
+    assert num.kwargs.get("fill") == module.codex_instance_tag(2, 3)[1], num.kwargs
+    for badge in (vb, oc, num):
+        assert badge.kwargs.get("anchor") == "center", badge.kwargs
+        assert any(img.args[1] == badge.args[1] and img.args[0] > badge.args[0] for img in images), badge.args
+    assert not any(text.startswith(("VIBE", "OPENCODE")) for text in texts), texts
+    assert "CX2" not in texts and "CX1" not in texts, texts
+    assert "HIGH" in texts and "MAX" in texts and "MEDIUM" in texts, texts
+    assert any("vibe-test-model" in text for text in texts), texts
+    assert any(text.startswith("• master") for text in texts), texts
+    print(None)
