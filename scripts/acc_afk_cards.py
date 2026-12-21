@@ -147,12 +147,12 @@ def draw_dashboard(canvas, snapshot, viewport=None):
     """Draw active cards above waiting cards, ordered by workspace within each group.
 
     Thin wrapper delegating to _draw_dashboard_impl.
-    Parameters: canvas, snapshot, viewport.
-    Returns: the _draw_dashboard_impl result.
+    Parameters: canvas - drawing surface; snapshot - published agent data; viewport - optional pixel dimensions.
+    Returns: card hit boxes and their session rows.
     """
-    print(f"canvas={canvas}, snapshot={snapshot}, viewport={viewport}", file=sys.stderr)
+    print(f"canvas={canvas}, snapshot=<redacted>, viewport={viewport}", file=sys.stderr)
     _result = _draw_dashboard_impl(canvas, snapshot, viewport)
-    print(_result, file=sys.stderr)
+    print(f"regions=<redacted> count={len(_result)}", file=sys.stderr)
     return _result
 
 def _draw_dashboard_impl(canvas, snapshot, viewport=None):
