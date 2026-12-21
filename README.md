@@ -1692,16 +1692,12 @@ Use `--` if a literal prompt must start with an option-looking word.
   and taskbar publication rechecks them before writing. Other sessions remain
   independent. Regression checks:
   `python3 -m pytest tests/test_workflow_turn_plans.py tests/test_native_workflow_start.py -q`.
-  The progress strip consolidates plan rows into one equal-width block per
-  stage: Investigate, Plan, and Establish worktree each get a single block even
-  when a plan spans multiple repositories and repeats setup rows, followed by
-  Write tests (`3.1`), Write code (`3.2`), Commit (`3.3`), and Write
-  documentation. Wider gaps separate phases and narrower gaps separate the
-  three code stages. Skipped actions are excluded from stage counts, so they no
-  longer produce ragged extra blocks; a stage whose actions are all skipped is
-  drawn with a dimmed phase hue. The same consolidated stages are published in
-  `workflow.segments` as `phase`, optional `stage`, `status`, `label`, and
-  `description` for the task menu and AFK dashboard.
+  The progress strip gives each phase one equal-width block. A standard
+  plan has five blocks for Investigate, Plan, Establish worktree, Write code
+  and Write documentation. Repeated setup rows and additional features do
+  not add blocks. Tests (`3.1`), implementation (`3.2`) and commit (`3.3`)
+  share the teal Write code block. Skipped actions do not count toward
+  progress. A phase with only skipped actions appears dimmed.
 
   While a stage is `in_progress`, its phase-colored segment flashes toward
   white on a three-second wave. The overlay animates it automatically; the
@@ -1718,10 +1714,15 @@ Use `--` if a literal prompt must start with an option-looking word.
   ```text
   Stages:
   ✓ Investigate · Inspect code and logs; reproduce the issue
-  ▶ Write code · Implement each feature and run its checks
+  ✓ Plan · Choose the change, scope and verification checks
+  ✓ Establish worktree · Create an isolated task checkout
+  ▶ Write code · ✓ Tests · ▶ Implementation · ○ Commit
   ○ Write documentation · Update, verify and commit the README
   ```
 
+  Each marker on the Write code line summarizes that step across all
+  features. The numbered headline still identifies the current feature
+  and step, for example `4.2 Write code · 1 out of 3`.
   Stage lines wrap to the panel width with a hanging indent for continuation
   lines, while the compact collapsed box shows only the live headline.
 
@@ -2084,12 +2085,13 @@ Use `--` if a literal prompt must start with an option-looking word.
 
   The optional ACC taskbar menu uses the same plan to put colored segments
   behind each task's text, matching the terminal workflow bar. Completed
-  actions use their phase color in every state, the active action flashes toward
-  white without changing hue, and pending actions keep the phase hue dimmed;
-  wider gaps separate phases. Legacy plans show one block per
-  phase. `agent-command-center model-status --json` exposes the measured
-  `workflow.segments` alongside completed/total actions and fraction. Numbered
-  code segments also carry `feature` and `stage` for the same measured identity.
+  phases retain their color, the active phase flashes toward white, and
+  pending phases appear dimmed. Legacy plans keep their original phase order.
+  `agent-command-center model-status --json` exposes one entry per phase in
+  `workflow.segments` with `phase`, `status`, `label` and `description`. The
+  code description includes the individual step markers for numbered plans.
+  Read `workflow.label` for the live caption and `workflow.completed`,
+  `workflow.total` and `workflow.fraction` for action progress.
   The task badge shows a compact count before its live timer, for example `[1/4] 2:05`,
   without the phase name. `workflow.phase_completed` and `workflow.phase_total`
   measure the active phase's actionable microsteps; legacy phase-only plans
@@ -3963,8 +3965,8 @@ provide these tools. The installer reports missing packages.
 Each compact card uses its whole background as a segmented workflow progress
 bar, with the phase and progress details on the right. Muted phase colors and
 a brighter lower edge distinguish completed phases, the current step, and
-pending steps; wider gaps distinguish phases and narrower gaps separate the
-consolidated code stages. An unavailable plan has a neutral background. Below
+pending steps. Code steps share one phase block and a single marked row
+that wraps on narrow cards. An unavailable plan has a neutral background. Below
 its details, every card also lists the published workflow stages with their
 status marker, label, and descriptive text. Cards grow taller to fit those
 wrapped lines, and the dashboard layout and paging use each card's dynamic
