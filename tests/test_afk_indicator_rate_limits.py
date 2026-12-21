@@ -539,7 +539,10 @@ def test_limit_windows_share_each_account_row(monkeypatch, tmp_path):
 
 
 def test_multiple_codex_instances_use_bottom_bar_labels_and_colors(monkeypatch, tmp_path):
-    """Match CX account tags and colors across cards and usage rows.
+    """Match CX account labels in usage rows and bare numbers left of card logos.
+
+    The usage header keeps the ``CXn`` labels; each card shows only the bare
+    account number left of the provider logo, in the same gradient color.
 
     Parameters: monkeypatch - isolated desktop probes; tmp_path - isolated tracker state.
     Returns: None.
@@ -568,9 +571,16 @@ def test_multiple_codex_instances_use_bottom_bar_labels_and_colors(monkeypatch, 
     path.write_text(json.dumps({"clis": {"codex": {"instances": [{"id": i, "windows": [{"label": "5h", "used_percent": 10}]} for i in (1, 2)]}}}))
     module.watch()
     calls = canvas.create_text.call_args_list
+    images = canvas.create_image.call_args_list
     for label, color in (("CX1", "#7ec8ff"), ("CX2", "#a856e8")):
         matches = [call for call in calls if call.kwargs.get("text") == label]
-        assert len(matches) == 2 and all(call.kwargs.get("fill") == color for call in matches), matches
+        assert len(matches) == 1 and all(call.kwargs.get("fill") == color for call in matches), matches
+    for number, color in (("1", "#7ec8ff"), ("2", "#a856e8")):
+        badges = [call for call in calls if call.kwargs.get("text") == number]
+        assert len(badges) == 1 and badges[0].kwargs.get("fill") == color, badges
+        # The bare number sits left of the provider logo on the card's title row.
+        assert badges[0].kwargs.get("anchor") == "center", badges[0].kwargs
+        assert any(img.args[1] == badges[0].args[1] and img.args[0] > badges[0].args[0] for img in images), badges[0].args
     print(None)
 
 
