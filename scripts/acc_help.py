@@ -205,7 +205,7 @@ HARNESS_FAMILIES: tuple[HarnessFamily, ...] = (
         kind="opencode",
         model_catalog="opencode",
         title="OpenCode",
-        summary="Normal OpenCode v2 TUI (--standalone --auto); default model is DeepSeek V4.1 Flash (opencode/deepseek-v4.1-flash-free) at high variant via OPENCODE_CONFIG_CONTENT. Variant flags: -d (default), -l (low), -h (high), -m/-max (max). Free models (-deepseek-flash / -dsf) are restricted to verified public GitHub repositories only.",
+        summary="Normal OpenCode v2 TUI (--standalone --auto) uses the transparent acc-kitty theme for background logos unless a theme is set or AGENT_COMMAND_CENTER_KITTY_BACKGROUND_LOGO=0. The default model is DeepSeek V4.1 Flash (opencode/deepseek-v4.1-flash-free) at high variant via OPENCODE_CONFIG_CONTENT. Variant flags: -d (default), -l (low), -h (high), -m/-max (max). Free models (-deepseek-flash / -dsf) are restricted to verified public GitHub repositories only.",
         commands=(
             HarnessCommand("oca", "launch a fresh OpenCode agent"),
             HarnessCommand("ocr", "resume an OpenCode session for this repo"),
@@ -367,6 +367,10 @@ MANAGEMENT_EXAMPLES: dict[str, tuple[str, ...]] = {
 
 # Cross-cutting environment variables read by the dispatcher and its wrappers.
 GLOBAL_ENVIRONMENT: dict[str, str] = {
+    "AGENT_COMMAND_CENTER_KITTY_BACKGROUND_LOGO": "Kitty harness backgrounds and OpenCode acc-kitty theme (default on, disable with 0, false, no or off)",
+    "AGENT_COMMAND_CENTER_KITTY_BACKGROUND_LOGO_OPACITY": "Kitty logo opacity in (0, 1], default 0.16",
+    "OPENCODE_CLI_CONFIG_CONTENT": "OpenCode v2 CLI JSON overrides. An explicit theme takes precedence over acc-kitty.",
+    "OPENCODE_CONFIG_DIR": "OpenCode configuration directory override for themes (default XDG config directory/opencode)",
     "ACC_CODEX_WEEKLY_FLOOR_PERCENT": "override the saved weekly remaining percentage floor (0–100; 0 disables it, default off)",
     "ACC_CODEX_WEEKLY_FLOOR_INSTANCES": "comma-separated Codex account IDs covered by the weekly floor (default 2,3)",
     "ACC_AFK_SCREENSAVER_SECONDS": "idle delay for the automatic AFK status dashboard (default 10 seconds)",
