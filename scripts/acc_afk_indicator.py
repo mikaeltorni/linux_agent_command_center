@@ -31,7 +31,7 @@ from rate_limit_timer import codex_weekly_restrictions
 from session_prompt_history import compact_context_images, vibe_session_effort, vibe_session_model
 
 
-DEFAULT_SCREENSAVER_SECONDS = 10
+DEFAULT_SCREENSAVER_SECONDS = 60
 
 DASHBOARD_BG = "#0a1421"
 DASHBOARD_BG_MANUAL = "#0c2422"
