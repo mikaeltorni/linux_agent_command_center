@@ -412,12 +412,13 @@ MODEL_CATALOGS: dict[str, tuple[ModelSpec, ...]] = {
             "1M context",
             aliases=("opus5", "claude-opus-5"),
         ),
+        ModelSpec("sonnet-5.6", "claude-sonnet-5-6", "Claude Sonnet 5.6", aliases=("sonnet",)),
         ModelSpec(
             "sonnet-5",
             "sonnet-5[1m]",
             "Claude Sonnet 5",
             "1M context",
-            aliases=("sonnet", "sonnet5", "claude-sonnet-5"),
+            aliases=("sonnet5", "claude-sonnet-5"),
         ),
         ModelSpec(
             "sonnet-4.6",

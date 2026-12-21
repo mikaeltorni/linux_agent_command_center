@@ -767,6 +767,7 @@ def test_kitty_guide_reads_kitty_socket_by_pid(monkeypatch, capsys):
     assert seen == [4242]
     assert "cca" in output and "Claude Code" in output
     assert "Claude Opus 5.6" in output
+    assert "Claude Sonnet 5.6" in output
     assert "-opus-5" in output and "Claude Opus 5" in output
     print(None)
 

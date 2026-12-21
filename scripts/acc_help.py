@@ -138,7 +138,7 @@ HARNESS_FAMILIES: tuple[HarnessFamily, ...] = (
         summary="Claude Code with --dangerously-skip-permissions.",
         model_catalog="claude",
         commands=(
-            HarnessCommand("cca", "launch Claude Code (default Opus 5.6, medium effort)"),
+            HarnessCommand("cca", "launch Claude Code (default Opus 5.6, medium effort). Use -sonnet for Sonnet 5.6 at medium effort"),
             HarnessCommand("ccr", "resume a Claude session for this repo"),
             HarnessCommand("ccra", "resume-picker across every tracked repo"),
             HarnessCommand("ccc", "commit-mode Claude run"),

@@ -51,6 +51,7 @@ def test_catalog_contains_current_exact_model_ids():
         "claude-mythos-preview",
         "claude-opus-5-6",
         "opus[1m]",
+        "claude-sonnet-5-6",
         "sonnet-5[1m]",
         "sonnet-4-6[1m]",
         "claude-haiku-4-5-20251001",
@@ -421,7 +422,7 @@ def test_bare_claude_shorthands_select_current_flagships():
     tracker = load_module("codex_agent_tracker_shorthands", SCRIPTS / "codex-agent-tracker")
 
     assert tracker.parse_args(["cca", "-opus", "fix"]).model == "claude-opus-5-6"
-    assert tracker.parse_args(["cca", "-sonnet", "fix"]).model == "sonnet-5[1m]"
+    assert tracker.parse_args(["cca", "-sonnet", "fix"]).model == "claude-sonnet-5-6"
     assert tracker.parse_args(["cca", "-haiku", "fix"]).model == "claude-haiku-4-5-20251001"
     print(None, file=sys.stderr)
 
