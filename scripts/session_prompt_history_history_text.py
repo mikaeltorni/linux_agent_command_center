@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import sqlite3
 import sys
 from pathlib import Path
@@ -34,6 +35,12 @@ def _open_code_history_text(part: Any) -> str:
     return text
 
 
+_CLAUDE_GOAL_COMMAND = re.compile(
+    r"<command-name>/goal</command-name>\s*<command-message>goal</command-message>"
+    r"\s*<command-args>(.+)</command-args>", re.DOTALL,
+)
+
+
 def _user_prompt(record: dict[str, Any], kind: str) -> str:
     """Extract one real user turn, leaving assistant and tool records out.
 
@@ -52,6 +59,11 @@ def _user_prompt(record: dict[str, Any], kind: str) -> str:
         if record.get("type") == "user" and isinstance(message, dict):
             if message.get("role") == "user" and not record.get("isMeta"):
                 result = _text_content(message.get("content"))
+                if record.get("rowSource") == "local":
+                    if match := _CLAUDE_GOAL_COMMAND.fullmatch(result):
+                        result = f"/goal {match[1]}"
+                    elif result.startswith("<local-command-stdout>Goal set: ") and result.endswith("</local-command-stdout>"):
+                        result = ""
     elif kind == "grok":
         if record.get("role") == "user":
             result = _text_content(record.get("content"))
