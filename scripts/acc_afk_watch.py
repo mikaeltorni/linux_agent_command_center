@@ -54,7 +54,6 @@ def _watch_impl(manual=False):
     visible = False
     closed = False
     state = Path(os.environ.get("ACC_TRACKER_STATE_DIR", Path.home() / ".local/state/codex-agent-tracker"))
-    status_path = state / "agent_status_snapshot.json"
     status_root = Path(os.environ.get("XDG_STATE_HOME", Path.home() / ".local/state"))
 
     requested = manual
@@ -113,13 +112,14 @@ def _watch_impl(manual=False):
     media_pending = None
     pending_reset = None
 
-    def load_dashboard(status):
+    def load_dashboard(sources):
         """Read monitor and dashboard sources without accessing Tk.
 
-        Parameters: status - published agent status document.
+        Parameters: sources - paired dashboard status and taskbar documents.
         Returns: monitor geometry and joined dashboard snapshot.
         """
-        print(f"status={status}")
+        print("sources=<redacted>")
+        status, bar = sources
         monitor = primary_geometry()
         entries = status.get("entries")
         tmux_names = {
@@ -128,14 +128,13 @@ def _watch_impl(manual=False):
             if isinstance(row, dict) and row.get("tmux_name")
         }
         models, efforts = read_session_metadata(state / "sessions/registry.json", tmux_names)
-        bar = read_snapshot(state / "model_status_bar.json")
         snapshot = workspace_snapshot(status, bar, models, efforts)
         snapshot["codex_status"] = read_snapshot(status_root / "agentic-cli-status/status.json")
         snapshot["daily_activity"] = read_snapshot(state / "daily_activity.json")
         snapshot["presence"] = activity_presence_line(state, status, bar, snapshot["daily_activity"], time.time())
         snapshot["spotify_title"] = spotify_playback_title(force=not visible and hotkey is None)
         result = monitor, snapshot
-        print(result)
+        print("result=<redacted dashboard>")
         return result
 
     def prepare_dashboard(monitor, snapshot):
@@ -235,7 +234,7 @@ def _watch_impl(manual=False):
         """
         print("parameters=none")
         if not closed:
-            prepare_dashboard(*load_dashboard(read_snapshot(status_path)))
+            prepare_dashboard(*load_dashboard(dashboard_sources(state)))
             show_dashboard()
             window.after(1000, refresh_manual)
         print(None)
@@ -354,15 +353,15 @@ def _watch_impl(manual=False):
                                 restored_serial = current.serial
                     previous_serial = current.serial if current else None
         show_status = idle_seconds >= screensaver_seconds and not power_saved
-        status = read_snapshot(status_path) if show_status or hotkey is not None else {}
-        automatic = show_status and dashboard_entries(status, datetime.now(timezone.utc))
+        sources = dashboard_sources(state) if show_status or hotkey is not None else ({}, {})
+        automatic = show_status and dashboard_entries(sources[0], datetime.now(timezone.utc))
         if loader is not None:
             if pending_frame is None and not power_saved:
-                pending_frame = loader.submit(load_dashboard, status)
+                pending_frame = loader.submit(load_dashboard, sources)
                 window.after(16, finish_refresh)
         elif automatic or hotkey is not None:
             # Prime the canvas once before accepting hotkeys.
-            prepare_dashboard(*load_dashboard(status))
+            prepare_dashboard(*load_dashboard(sources))
         if requested or automatic:
             show_dashboard()
         elif visible:

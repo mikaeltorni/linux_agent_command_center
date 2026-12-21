@@ -201,22 +201,26 @@ def presence_agents_running(status, bar):
     Parameters: status - agent status snapshot document; bar - model status bar document.
     Returns: (running count, whether a count was published) tuple; waiting RUNNING rows are not counted.
     """
-    print(f"status={status} bar={bar}")
+    print("status=<redacted> bar=<redacted>")
+    entries = status.get("entries") if isinstance(status, dict) else None
     by_note = status.get("by_note_id") if isinstance(status, dict) else None
-    if isinstance(by_note, dict):
+    total = bar.get("total_running") if isinstance(bar, dict) else None
+    if isinstance(by_note, dict) or (isinstance(entries, list) and type(total) is int):
         count = 0
-        for agent in by_note.values():
+        for agent in entries if isinstance(entries, list) else by_note.values():
             if not isinstance(agent, dict):
                 continue
             phase = agent.get("phase")
             if isinstance(phase, str) and phase != "RUNNING":
                 continue
             active = agent.get("run_active") is True or agent.get("active_turn") is True
-            if active or (phase == "RUNNING" and presence_has_estimate(agent)):
+            workflow = agent.get("workflow")
+            interaction = workflow.get("interaction") if isinstance(workflow, dict) else None
+            started = isinstance(interaction, dict) and interaction.get("state") == "active"
+            if active or (phase == "RUNNING" and (started or presence_has_estimate(agent))):
                 count += 1
         result = (count, True)
     else:
-        total = bar.get("total_running") if isinstance(bar, dict) else None
         result = (total, True) if type(total) is int and total >= 0 else (0, False)
     print(result)
     return result

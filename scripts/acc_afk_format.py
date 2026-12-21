@@ -167,3 +167,40 @@ def dashboard_entries(snapshot, now):
                 result.append((row, wait_seconds))
     print(result)
     return result
+
+
+def dashboard_sources(state):
+    """Join current taskbar starts before checking visibility or counting running agents.
+
+    Parameters: state - tracker state directory.
+    Returns: dashboard status and the matching taskbar document.
+    """
+    print(f"state={state}")
+    status = read_snapshot(state / "agent_status_snapshot.json")
+    bar = read_snapshot(state / "model_status_bar.json")
+    observed = parse_iso_instant(bar.get("lifecycle_observed_at") or bar.get("updated_at"))
+    published = parse_iso_instant(status.get("updated_at"))
+    entries = status.get("entries")
+    rows = [row for row in entries if isinstance(row, dict)] if isinstance(entries, list) else []
+    if observed and (not published or observed >= published):
+        # A prompt can update the taskbar before the next tracker tick.
+        # Never let an older frame resurrect a finished session.
+        positions = {row["tmux_name"]: i for i, row in enumerate(rows) if row.get("tmux_name")}
+        for provider in bar.get("providers") or []:
+            agents = provider.get("agents") if isinstance(provider, dict) else None
+            for agent in agents if isinstance(agents, list) else ():
+                name = agent.get("tmux_name") if isinstance(agent, dict) else None
+                if not name or not run_phase_is_active(agent.get("phase")):
+                    continue
+                if name not in positions:
+                    positions[name] = len(rows)
+                    rows.append(agent)
+                else:
+                    index = positions[name]
+                    old = rows[index]
+                    if observed != published or old.get("phase") == "DONE":
+                        rows[index] = {**old, **agent}
+    if rows:
+        status = {**status, "entries": rows}
+    print("result=<redacted dashboard sources>")
+    return status, bar
