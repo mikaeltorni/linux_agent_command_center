@@ -151,11 +151,13 @@ def _configured_opacity(opacity: float | None) -> float:
 class BackgroundLogoStyle:
     """Desired harness logo style for one published status entry.
 
-    Parameters: kind - harness kind name selecting the bundled icon.
+    Parameters: kind - harness kind name selecting the bundled icon;
+        category - task category label selecting the tint from TASK_COLORS.
     Returns: immutable desired-state value for the background logo syncer.
     """
 
     kind: str = "generic"
+    category: str = ""
 
 
 class KittyBackgroundLogoSync:
@@ -263,18 +265,20 @@ class KittyBackgroundLogoSync:
     def _desired_fingerprint(
         self,
         kind: str,
+        color_hex: str,
         opacity: float,
         note_targets: Sequence[KittyOutlineTarget],
     ) -> str:
         """Build the applied-state fingerprint for a style and its targets.
 
         Parameters: self - the background logo syncer; kind - resolved harness kind;
-            opacity - effective opacity; note_targets - targets for one note.
+            color_hex - resolved logo tint hex; opacity - effective opacity;
+            note_targets - targets for one note.
         Returns: stable fingerprint string.
         """
         print(
-            f"self={object.__repr__(self)} kind={kind} opacity={opacity} "
-            f"note_targets={object.__repr__(note_targets)}"
+            f"self={object.__repr__(self)} kind={kind} color_hex={color_hex} "
+            f"opacity={opacity} note_targets={object.__repr__(note_targets)}"
         )
         target_keys = sorted(
             f"{str(target.listen_on).strip()}::"
@@ -283,7 +287,7 @@ class KittyBackgroundLogoSync:
             for target in note_targets
         )
         result = (
-            f"{kind}|opacity={opacity:.4f}|"
+            f"{kind}|color={color_hex}|opacity={opacity:.4f}|"
             f"fraction={self._logo_fraction:.4f}|layout={self._layout}|"
             + "|".join(target_keys)
         )
@@ -340,19 +344,22 @@ class KittyBackgroundLogoSync:
         kitty: str,
         note_id: str,
         kind: str,
+        color_hex: str,
         opacity: float,
         target: KittyOutlineTarget,
     ) -> bool:
         """Render and apply the tinted logo to one Kitty window target.
 
         Parameters: self - the background logo syncer; kitty - Kitty executable;
-            note_id - outline identity; kind - resolved harness kind; opacity - effective opacity;
+            note_id - outline identity; kind - resolved harness kind;
+            color_hex - resolved logo tint hex; opacity - effective opacity;
             target - one resolved Kitty target.
         Returns: True when the remote-control call succeeded.
         """
         print(
             f"self={object.__repr__(self)} kitty={kitty} note_id={note_id} "
-            f"kind={kind} opacity={opacity} target={object.__repr__(target)}"
+            f"kind={kind} color_hex={color_hex} opacity={opacity} "
+            f"target={object.__repr__(target)}"
         )
         window_id = str(getattr(target, "window_id", "") or "").strip()
         try:
@@ -361,7 +368,7 @@ class KittyBackgroundLogoSync:
                 kind,
                 icon_dir=self._icon_dir,
                 cache_dir=self._cache_dir,
-                color_hex=NEUTRAL_LOGO_COLOR,
+                color_hex=color_hex,
                 opacity=opacity,
                 canvas_size=canvas_size,
                 logo_fraction=self._logo_fraction,
@@ -405,10 +412,11 @@ class KittyBackgroundLogoSync:
         styles: Mapping[str, BackgroundLogoStyle] | None,
         targets: Sequence[KittyOutlineTarget] | None,
     ) -> dict[str, str]:
-        """Apply or refresh faint harness logos for the given sessions.
+        """Apply or refresh category-tinted harness logos for the given sessions.
 
         Parameters: self - the background logo syncer; styles - outline note id to
-            desired logo style; targets - resolved Kitty targets for live sessions.
+            desired harness kind and task category; targets - resolved Kitty
+            targets for live sessions.
         Returns: fingerprints of logos successfully applied for live sessions.
         """
         print(
@@ -442,12 +450,15 @@ class KittyBackgroundLogoSync:
                 next_applied.pop(note_id, None)
                 continue
             kind = resolve_logo_kind(getattr(style, "kind", ""))
-            desired = self._desired_fingerprint(kind, opacity, note_targets)
+            color_hex = logo_color_for_category(getattr(style, "category", ""))
+            desired = self._desired_fingerprint(kind, color_hex, opacity, note_targets)
             if next_applied.get(note_id) == desired:
                 continue
             applied_all = True
             for target in note_targets:
-                if not self._apply_target(kitty, note_id, kind, opacity, target):
+                if not self._apply_target(
+                    kitty, note_id, kind, color_hex, opacity, target
+                ):
                     applied_all = False
             if applied_all:
                 next_applied[note_id] = desired
