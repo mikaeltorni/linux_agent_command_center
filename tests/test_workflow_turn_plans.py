@@ -432,3 +432,62 @@ def test_antigravity_timer_between_native_start_and_publisher_tick(antigravity_s
         assert model.format_agent_phase_label(finished, now=now) == "DONE"
         assert not finished["run_active"]
     print(None)
+
+
+def test_antigravity_automatic_work_keeps_one_start(antigravity_session, monkeypatch, tmp_path):
+    """Keep the original start across native pauses and announce real new work.
+
+    Parameters: antigravity_session - isolated native hooks; monkeypatch - speech capture;
+        tmp_path - isolated tracker root.
+    Returns: None.
+    """
+    print(f"antigravity_session=<isolated> monkeypatch={monkeypatch} tmp_path={tmp_path}")
+    from antigravity_status import read_launch_status
+    from agent_status_publisher import build_agent_status_entries
+
+    session_data, send, _ = antigravity_session
+    tracker, state, row, plan, _, clock = session_data
+    row["tmux_name"] = "acc-current"
+    monkeypatch.setenv("ACC_WORKFLOW_FILE", str(plan))
+    monkeypatch.setenv("ACC_TRACKER_STATE_DIR", str(tmp_path))
+    announcements = []
+    monkeypatch.setattr(tracker, "announce_prompt_start_async", lambda agent: announcements.append(agent["token"]))
+    send("PreInvocation")
+    agent = state["agents"]["owned"]
+    original = agent["active_started_at"]
+    active = write_plan(plan, "in_progress", clock["epoch"] + 1)
+    for gap in (34, 9):
+        turn = agent["active_turn_id"]
+        send("Stop")
+        send("idle")
+        clock["epoch"] += gap - 4
+        send("PreInvocation")
+        assert announcements == ["owned"], gap
+        assert agent["active_turn"] and agent["active_turn_id"] != turn
+        assert agent["active_started_at"] == original
+        assert read_launch_status(tmp_path, "owned")["started_at"] == original
+        entry, = build_agent_status_entries(
+            state, [row], state_dir=tmp_path, activity_state={}, rate_limit_status={},
+            now=datetime.fromtimestamp(clock["epoch"] + 1, timezone.utc),
+            capture_pane=lambda _: "esc to cancel", tmux_has_session=lambda _: True,
+            tmux_session_starts=lambda: {},
+        )
+        assert entry.phase == "RUNNING"
+        assert entry.run_started_at.isoformat() == original
+        stale = dict(kind="antigravity", phase="DONE", tmux_name="acc-current",
+                     ready_completed_at=agent["active_completed_at"])
+        preview = model.build_model_status_payload([stale], [row], worktree_for=lambda _: row["project_path"])
+        assert preview["providers"][0]["agents"][0]["run_started_at"] == original
+        assert plan.read_text() == active
+    send("Stop")
+    send("PreInvocation", "A different task")
+    assert announcements == ["owned", "owned"]
+    assert agent["active_started_at"] != original
+    assert read_launch_status(tmp_path, "owned")["started_at"] == agent["active_started_at"]
+    assert plan.read_bytes() == b""
+    write_plan(plan, "complete", clock["epoch"] + 1)
+    send("Stop")
+    send("PreInvocation")
+    assert announcements == ["owned"] * 3
+    assert plan.read_bytes() == b""
+    print(None)

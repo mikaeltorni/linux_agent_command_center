@@ -35,6 +35,7 @@ from uuid import UUID, uuid4
 
 ACTIVE = {"working", "tool_use"}
 OPEN = ACTIVE | {"reviewing"}
+CONTINUATION_PREFIX = "ag-resume-"
 
 
 def antigravity_question_picker(pane_text: str) -> bool:
@@ -273,6 +274,50 @@ def publish_status(root, conversation, row, token, tracker, *, hook=False, hooks
     print(_result, file=sys.stderr)
     return _result
 
+
+def is_antigravity_continuation(kind, turn_id):
+    """Recognize automatic turn IDs created by this bridge.
+
+    Parameters: kind - owning provider; turn_id - native hook identifier.
+    Returns: whether the turn continues the previous task clock.
+    """
+    print(f"kind={kind} turn_id={turn_id}", file=sys.stderr)
+    result = kind == "antigravity" and turn_id.startswith(CONTINUATION_PREFIX)
+    print(result, file=sys.stderr)
+    return result
+
+
+def _invocation_start(previous, at, submitted):
+    """Resume the same unfinished task across automatic native invocations.
+
+    Parameters: previous - preceding same-launch sample; at - new invocation epoch;
+        submitted - whether the user submitted new input.
+    Returns: unique hook identity and the task clock origin.
+    """
+    print(f"previous=<redacted> at={at} submitted={submitted}", file=sys.stderr)
+    turn = uuid4().hex
+    start = at
+    plan = Path(os.environ.get("ACC_WORKFLOW_FILE", ""))
+    prior = previous.get("idle_run_start")
+    if not submitted and prior and plan.is_absolute():
+        from contextlib import redirect_stdout
+        from io import StringIO
+        from agent_workflow_status import read_workflow_progress, read_workflow_request
+
+        # The hook's stdout is a JSON protocol. Only the exact prior turn
+        # can lend its clock to the next invocation in this conversation.
+        with redirect_stdout(StringIO()):
+            request = read_workflow_request(plan)
+            progress = read_workflow_progress(plan)
+        if (request.get("turn_id") == previous.get("idle_turn")
+                and any(status == "in_progress" for _, status in progress.tasks)):
+            turn = CONTINUATION_PREFIX + turn
+            start = prior
+    result = turn, start
+    print(result, file=sys.stderr)
+    return result
+
+
 def _publish_status_impl(root, conversation, row, token, tracker, *, hook=False, hooks_enabled=False):
     """Record changed samples and forward turn transitions for this ACC launch.
 
@@ -326,8 +371,9 @@ def _publish_status_impl(root, conversation, row, token, tracker, *, hook=False,
                 and all(previous.get(key) == row[key] for key in ("state", "total", "cwd"))):
             print(None, file=sys.stderr)
             return
+        start = previous.get("started_at") if same_launch else None
         if starting:
-            turn = uuid4().hex
+            turn, start = _invocation_start(previous if same_launch else {}, row["at"], bool(prompts))
         # The tracker treats additional starts with the same ID as steering.
         # Bound each CLI argument even for large pasted submissions.
         events = [["turn-start", "--prompt=" + text[:16000]] for text in prompts]
@@ -336,11 +382,11 @@ def _publish_status_impl(root, conversation, row, token, tracker, *, hook=False,
         if stopping:
             events.append(["turn-complete", "--status", str(int(row["state"] == "error"))])
         row["turn"] = "" if stopping else turn
-        row["started_at"] = (
-            (previous.get("started_at") if same_launch and previous.get("turn") == turn else None)
-            or row["at"]
-        ) if row["turn"] else None
+        row["started_at"] = (start or row["at"]) if row["turn"] else None
         if not row["turn"]:
+            if same_launch and row["state"] == "idle":
+                row["idle_run_start"] = start or previous.get("idle_run_start")
+                row["idle_turn"] = turn or previous.get("idle_turn")
             # Status refreshes between submission and PreInvocation must not
             # advance the boundary past the user's history entry.
             row["idle_since"] = row["at"] if stopping or since is None else since

@@ -94,8 +94,13 @@ def _workflow_presentation(
         result["phase_reason"] = "workflow-turn"
         if (workflow["available"] and request.get("turn_id") and not request.get("steering")
                 and not workflow.get("task_complete") and not ended):
+            from antigravity_status import is_antigravity_continuation
+
+            origin = requested_at_ns
+            if is_antigravity_continuation(row.get("kind"), request["turn_id"]):
+                origin = request.get("plan_requested_at_ns") or origin
             try:
-                start = datetime.fromtimestamp(requested_at_ns / 1_000_000_000, timezone.utc)
+                start = datetime.fromtimestamp(origin / 1_000_000_000, timezone.utc)
             except (OverflowError, OSError, ValueError):
                 pass
             else:
