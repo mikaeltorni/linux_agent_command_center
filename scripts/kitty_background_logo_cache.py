@@ -47,7 +47,7 @@ def _resolve_icon_path(
     """Locate the bundled icon for one harness kind.
 
     Parameters: kind - harness kind label; icon_dir - optional explicit icon directory.
-    Returns: icon name actually selected and its PNG path.
+    Returns: icon name actually selected and its SVG or fallback PNG path.
     """
     print(f"kind={kind} icon_dir={icon_dir}")
     resolved = resolve_logo_kind(kind)
@@ -62,6 +62,19 @@ def _resolve_icon_path(
             Path.home() / ".local/share/acc-afk-icons",
         ]
     for root in roots:
+        vector = root / f"{resolved}.svg"
+        if vector.is_file():
+            try:
+                import gi
+                gi.require_version("GdkPixbuf", "2.0")
+                from gi.repository import GdkPixbuf
+            except (ImportError, ValueError):
+                pass
+            else:
+                if any(fmt.get_name() == "svg" for fmt in GdkPixbuf.Pixbuf.get_formats()):
+                    result = (resolved, vector)
+                    print(result)
+                    return result
         candidate = root / f"{resolved}.png"
         if candidate.is_file():
             result = (resolved, candidate)
@@ -130,7 +143,7 @@ def ensure_tinted_logo_png(
     target_dir = _resolve_cache_dir(cache_dir)
     target_dir.mkdir(parents=True, exist_ok=True)
     options = (
-        f"|{color}|{opacity_value:.4f}|{size[0]}x{size[1]}|{fraction:.4f}".encode()
+        f"|center-v2|{color}|{opacity_value:.4f}|{size[0]}x{size[1]}|{fraction:.4f}".encode()
     )
     digest = hashlib.sha256(source + options).hexdigest()[:12]
     opacity_token = int(round(opacity_value * 1000))
@@ -141,13 +154,20 @@ def ensure_tinted_logo_png(
     if path.is_file() and path.stat().st_size > 8:
         print(path)
         return path
-    payload = render_background_logo_png(
-        source,
-        color_hex=color,
-        opacity=opacity_value,
-        canvas_size=size,
-        logo_fraction=fraction,
-    )
+    if source_path.suffix == ".svg":
+        mask = _rasterize_svg(source, _logo_side(size, fraction))
+        canvas = _compose_logo_canvas(
+            *mask, rgb=rgb, opacity=opacity_value, canvas_size=size, logo_fraction=fraction
+        )
+        payload = encode_rgba_png(*canvas)
+    else:
+        payload = render_background_logo_png(
+            source,
+            color_hex=color,
+            opacity=opacity_value,
+            canvas_size=size,
+            logo_fraction=fraction,
+        )
     handle_fd, temporary_name = tempfile.mkstemp(
         dir=str(target_dir), prefix=".kitty-bg-", suffix=".png"
     )

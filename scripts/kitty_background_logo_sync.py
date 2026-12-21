@@ -209,6 +209,7 @@ class KittyBackgroundLogoSync:
         self._layout = str(layout or DEFAULT_LOGO_LAYOUT)
         self._logger = logger
         self._applied: dict[str, str] = {}
+        # Geometry is shared only within a single publication.
         self._geometry_cache: dict[int, tuple[int, int]] = {}
         print(None)
 
@@ -283,7 +284,7 @@ class KittyBackgroundLogoSync:
         target_keys = sorted(
             f"{str(target.listen_on).strip()}::"
             f"{str(target.window_id).strip()}::"
-            f"{int(target.platform_window_id or 0)}"
+            f"{int(target.platform_window_id or 0)}:{self._canvas_size(target.platform_window_id)}"
             for target in note_targets
         )
         result = (
@@ -439,6 +440,7 @@ class KittyBackgroundLogoSync:
             self._log("warn", "kitty_background_logo.py:kitty_missing")
             print(retained)
             return dict(retained)
+        self._geometry_cache.clear()
         groups = self._group_targets(targets)
         next_applied = dict(retained)
         for raw_id, style in (styles or {}).items():

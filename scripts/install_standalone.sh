@@ -271,7 +271,7 @@ preinstall_agent_command_center_runtime() {
   run_as_target env HOME="$TARGET_HOME" python3 "$bin_dir/acc_window_icons.py" --install-all
   local bg_logo_icon_dir="$TARGET_HOME/.local/share/acc-afk-icons"
   run_as_target mkdir -p "$bg_logo_icon_dir" || return 1
-  run_as_target cp "$SCRIPT_DIR/assets/afk-icons"/*.png "$bg_logo_icon_dir/" || return 1
+  run_as_target cp "$SCRIPT_DIR/assets/afk-icons"/*.{png,svg} "$bg_logo_icon_dir/" || return 1
   printf '0\n'
 }
 
@@ -659,7 +659,7 @@ main() {
     msg "Installing Agent Command Center for $TARGET_USER"
     # Keep the dispatcher available for wrappers even with the tracker off.
     # Its desktop menus use GTK bindings for the system Python.
-    apt_install python3 python3-gi gir1.2-gtk-3.0 gpg util-linux
+    apt_install python3 python3-gi gir1.2-gtk-3.0 librsvg2-common gpg util-linux
     if ! command -v google-chrome >/dev/null && ! command -v google-chrome-stable >/dev/null &&
        ! command -v chromium >/dev/null && ! command -v chromium-browser >/dev/null; then
       apt_install chromium-browser
