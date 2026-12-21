@@ -3624,9 +3624,24 @@ checks are recorded in [Grok wrapper lifecycle coverage](tests/grok_wrapper_life
 After changes to the wrapper, rerun the installer to regenerate it and restart
 `agent-command-center-tmux.service`.
 
-The pytest session hook suppresses production tracker audio for the duration of
-the run so tests and development commands do not speak live agent
-announcements.
+The pytest session hook mutes tracker announcements and disconnects tests
+from the invoking desktop. It clears inherited window IDs, Kitty control
+settings and display connections so a simulated launch cannot move the
+terminal you are typing in. Normal ACC launches still follow project
+workspace and monitor assignments.
+
+Run the placement isolation checks from the project root with
+
+```bash
+.venv/bin/python -m pytest -q tests/test_test_environment.py tests/test_agent_sessions_create_wrap.py
+```
+
+Tests that start their own Xvfb server can set `DISPLAY` in a fixture.
+For GUI checks that need an existing window manager, set the pytest-only
+`ACC_TEST_X11_DISPLAY` to a disposable X11 display for that command.
+For example, if a private GNOME test session runs on Xvfb display `:199`,
+use `ACC_TEST_X11_DISPLAY=:199 .venv/bin/python -m pytest -q tests/test_help_overlay_window.py`.
+Never point this variable at your working desktop.
 
 After editing `scripts/codex-agent-tracker` or imported runtime modules, update the installed copy and restart the user tracker service:
 
