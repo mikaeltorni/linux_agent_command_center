@@ -1696,8 +1696,11 @@ Use `--` if a literal prompt must start with an option-looking word.
   plan has five blocks for Investigate, Plan, Establish worktree, Write code
   and Write documentation. Repeated setup rows and additional features do
   not add blocks. Tests (`3.1`), implementation (`3.2`) and commit (`3.3`)
-  share the teal Write code block. Skipped actions do not count toward
-  progress. A phase with only skipped actions appears dimmed.
+  share the teal Write code block. Kitty divides that block into three small
+  sections, or two if the plan lists only two steps. The gaps fit inside
+  the phase width. Each section follows its matching text marker, and only
+  the active section pulses. Plans without numbered steps keep a solid
+  block. Skipped actions appear dimmed and do not count toward progress.
 
   While a stage is `in_progress`, its phase-colored segment flashes toward
   white on a three-second wave. The overlay animates it automatically; the
@@ -2090,6 +2093,8 @@ Use `--` if a literal prompt must start with an option-looking word.
   `agent-command-center model-status --json` exposes one entry per phase in
   `workflow.segments` with `phase`, `status`, `label` and `description`. The
   code description includes the individual step markers for numbered plans.
+  Its optional `steps` object maps each measured step ID to its status,
+  for example `{"3.1":"complete","3.2":"in_progress","3.3":"pending"}`.
   Read `workflow.label` for the live caption and `workflow.completed`,
   `workflow.total` and `workflow.fraction` for action progress.
   The task badge shows a compact count before its live timer, for example `[1/4] 2:05`,
@@ -3968,8 +3973,8 @@ provide these tools. The installer reports missing packages.
 Each compact card uses its whole background as a segmented workflow progress
 bar, with the phase and progress details on the right. Muted phase colors and
 a brighter lower edge distinguish completed phases, the current step, and
-pending steps. Code steps share one phase block. An unavailable plan has a
-neutral background. Cards keep a uniform height without listing individual
+pending steps. The card divides the code phase into the same small sections
+as Kitty. An unavailable plan has a neutral background. Cards keep a uniform height without listing individual
 workflow plan lines below their details. Cards show provider logos, the observed or selected
 model, a color-coded reasoning effort beside it, and elapsed running time when
 the run start is known. In-session Codex reasoning changes appear when the
