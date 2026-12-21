@@ -264,10 +264,10 @@ def test_build_set_background_image_argv_targets_one_kitty_window(tmp_path: Path
         "@",
         "--to",
         "unix:@agent-command-center-kitty-42",
-        "set-background-image",
-        "--layout=scaled",
+        "kitten",
         "--match",
         "id:1",
+        str(Path(logo.__file__).resolve().with_name("kitty_background_logo_kitten.py")),
         str(image),
     ]
     print(None)
@@ -353,9 +353,10 @@ def test_syncer_applies_updates_and_skips_unchanged_logo(tmp_path: Path):
     argv = calls[0]
     assert argv[:5] == [
         "/usr/bin/kitty", "@", "--to", "unix:@agent-command-center-kitty-42",
-        "set-background-image",
+        "kitten",
     ]
-    assert argv[5:8] == ["--layout=scaled", "--match", "id:1"]
+    assert argv[5:7] == ["--match", "id:1"]
+    assert Path(argv[7]).is_file()
     image_path = Path(argv[8])
     assert image_path.is_file()
     assert image_path.parent == cache_dir
@@ -367,7 +368,7 @@ def test_syncer_applies_updates_and_skips_unchanged_logo(tmp_path: Path):
     third = syncer.sync(styles=styles, targets=[_target(window_id="2")])
     assert third != first
     assert len(calls) == 2
-    assert calls[1][6:8] == ["--match", "id:2"]
+    assert calls[1][5:7] == ["--match", "id:2"]
     dimensions = (41, 79)
     resized = syncer.sync(styles=styles, targets=[_target(window_id="2")])
     assert resized != third

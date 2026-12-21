@@ -39,17 +39,15 @@ def build_set_background_image_argv(
     layout_name = str(layout or "").strip()
     if not address or not window or not layout_name:
         raise ValueError("listen_on, window_id and layout are required")
-    result = [
-        kitty,
-        "@",
-        "--to",
-        address,
-        "set-background-image",
-        f"--layout={layout_name}",
-        "--match",
-        f"id:{window}",
-        str(image_path),
-    ]
+    result = [kitty, "@", "--to", address]
+    match = ["--match", f"id:{window}"]
+    if layout_name == "centered":
+        # Kitty 0.32 supports centered backgrounds in its renderer but omits
+        # that choice from the set-background-image command line.
+        kitten = Path(__file__).resolve().with_name("kitty_background_logo_kitten.py")
+        result.extend(["kitten", *match, str(kitten), str(Path(image_path).absolute())])
+    else:
+        result.extend(["set-background-image", f"--layout={layout_name}", *match, str(image_path)])
     print(result)
     return result
 
