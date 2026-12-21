@@ -1927,8 +1927,11 @@ Use `--` if a literal prompt must start with an option-looking word.
   duration. The stage forecast sums the typical (median) cost of each remaining
   action; the upper quartile and maximum measured costs describe the
   conservative historical spread reported as the estimate's upper bound.
-  Missing stage history uses the average-action rate. Fast tests therefore do
-  not imply that measured implementation work has become equally cheap.
+  A stage can supply a forecast even when ACC missed the starts of those
+  workflows and has no whole-task samples. For stages without enough matching
+  observations, ACC uses the average-action rate. If only verified stages
+  are available, each observed workflow contributes one typical action cost
+  to that fallback. Fast tests alone cannot lower a measured implementation cost.
 
   Live pace compares completed active time with the measured costs of the
   same observed stages. When any completed owner lacks a sufficient profile,
@@ -1943,9 +1946,16 @@ Use `--` if a literal prompt must start with an option-looking word.
   `$ACC_TRACKER_STATE_DIR/task_time_history.sqlite3`, normally
   `~/.local/state/codex-agent-tracker/task_time_history.sqlite3`. It retains up
   to 2,000 completed samples and 2,000 stage-action records. The database is
-  local ACC state; estimates are
-  never added to `notes.json` or committed to the notes repository. A separate
-  worker imports confirmed native Codex-family turn start/end pairs for each
+  local ACC state. Estimates are never added to `notes.json` or committed to
+  the notes repository. A background worker also imports completed Vibe
+  workflows. The workflow checkpoint must identify the latest completed turn
+  in that same native session. ACC subtracts recorded input waits and clips
+  time to the request and final plan edit. It excludes child sessions and
+  matches the provider model ID and reasoning level recorded by Vibe.
+  For example, the Mistral Large 4 picker alias and its provider ID share
+  timing history, while High and Low keep separate histories.
+
+  The worker imports confirmed native Codex-family turn start/end pairs for each
   completed private plan, bounded by its current prompt checkpoint and final
   plan edit. Without a checkpoint it retains the legacy conversation-launch
   lower bound. Earlier turns in a resumed conversation cannot supply timing or
@@ -2016,9 +2026,14 @@ Use `--` if a literal prompt must start with an option-looking word.
   observed learning, limitations, baseline failures and isolated history replay.
 
   The remaining-time clock pauses while the agent is idle or waiting; rate
-  limits and human review can make actual wall-clock completion later. A sparse
-  history hides the estimate while learning continues; the running/reset clock
-  remains visible. Numeric forecasts show only `~9m left` or `~1h 5m left`,
+  limits and human review can make actual wall-clock completion later.
+  When neither task nor stage history is sufficient, ACC can forecast from
+  active time spent on actions completed during this run. For example, one
+  action taking 60 seconds with three still pending gives `~3m left`. This
+  low-confidence estimate has `history_kind: "live pace"` and resets after
+  a missed active interval. Until ACC has timing evidence, the AFK card
+  shows `~est`. A queued retry keeps its separate reset countdown.
+  Numeric forecasts show only `~9m left` or `~1h 5m left`,
   without learning, overdue or recalibration messages. The timer, workflow
   caption and active feature rows also filter these phrases from legacy labels.
   Missing plans hide estimates, and
@@ -2080,7 +2095,7 @@ Use `--` if a literal prompt must start with an option-looking word.
     ISC_COMPONENT_LIB_DIR="$HOME/projects/linux_installation_scripts_functions" \
     PROGRAMMING_PROMPTS_DIR="$PWD/tmp/pytest-uninstalled-prompts" \
     .venv/bin/python -m pytest \
-    tests/test_task_backfill_windows.py \
+    tests/test_task_backfill_windows.py tests/test_sparse_task_estimation.py \
     tests/test_quiet_task_estimates.py tests/test_stage_task_estimation.py \
     tests/test_evaluate_task_estimation.py \
     tests/test_estimate_accuracy.py tests/test_workflow_feature_estimates.py \
@@ -4080,8 +4095,9 @@ the run start is known. In-session Codex reasoning changes appear when the
 tracker next reads the terminal footer. ACC uses the saved launch effort when
 the footer does not expose a recognizable reasoning label. When multiple Codex
 accounts are registered, their `CX1`, `CX2`, and other tags use the same colors
-as the status bar. Each card also shows an estimated remaining time when ACC has
-enough data; otherwise it says it is estimating. When available, a short active
+as the status bar. A running card shows remaining active work such as
+`~4m left` once ACC has enough timing data. It shows `~est` while learning.
+When available, a short active
 goal or latest human prompt appears below the session details for running,
 rate-limit queued, capacity-blocked, and unanswered-question cards; goal text is
 purple and prompt text is gray, without a separate label. AFK cards replace
