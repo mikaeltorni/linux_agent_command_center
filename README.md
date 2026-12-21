@@ -1468,11 +1468,11 @@ Use `--` if a literal prompt must start with an option-looking word.
   `0.16`; set `ACC_KITTY_BACKGROUND_LOGO_OPACITY` to a
   value in `(0, 1]`, or set `ACC_KITTY_BACKGROUND_LOGO=0`
   (also `false`, `no`, or `off`) to disable the logos. The status publisher
-  re-renders and reapplies a logo when its harness kind, task category,
-  opacity or window size changes and skips unchanged windows.
-  Kitty centers the artwork on every redraw, including while you drag
-  an edge or pause partway through resizing. The next status update
-  refreshes the SVG at half the new shorter side to keep it sharp.
+  sends a cached logo when the window, harness, category or opacity changes.
+  When you press **Super+T** from fullscreen or drag a window edge, Kitty
+  fits the artwork to half the shorter side of the console without waiting
+  for the next tracker update. In a single-window Kitty process, ACC shortens
+  the default resize delay from 100 ms to 10 ms and preserves custom delays.
   The window title bar is outside the console. On Kitty 0.32 the centered
   layout applies to the Kitty process. ACC sets the logo image only on
   the matched window and leaves `kitty.conf` unchanged.
