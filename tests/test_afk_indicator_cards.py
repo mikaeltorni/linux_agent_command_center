@@ -495,7 +495,9 @@ def test_afk_overflowing_cards_are_never_sliced_at_viewport_edges(monkeypatch):
     workflow = {"segments": [{"phase": phase} for phase in (
         "Investigate", "Plan", "Establish worktree", "Write code", "Write documentation")]}
     detailed = [dict(row, workflow=workflow) for row in tasks[:2] + waits]
-    for rows, viewport in [(detailed, (3456, 1944)), (tasks, (1600, 900))]:
+    for rows, viewport, footer_y in [
+        (detailed, (3456, 1944), 1484), (detailed, (1600, 850), 620), (tasks, (1600, 900), 670),
+    ]:
         for tick in (0, 8, 16, 24):
             monkeypatch.setattr(module.time, "monotonic", lambda: tick)
             monkeypatch.setattr(module, "datetime", SimpleNamespace(now=lambda tz=None: start + timedelta(seconds=tick)))
@@ -508,7 +510,7 @@ def test_afk_overflowing_cards_are_never_sliced_at_viewport_edges(monkeypatch):
                 assert texts.count(f"-0:{29 - tick:02d}") == 2, tick
             footer = next(call for call in canvas.create_text.call_args_list
                           if call.kwargs.get("text", "").startswith("STARS GAINED"))
-            assert footer.args[1] == viewport[1] - 230 * (viewport[0] // 1600)
+            assert footer.args[1] == footer_y
             header = next(call for call in canvas.create_rectangle.call_args_list
                           if call.args[:2] == (0, 0) and call.kwargs.get("fill") == "#0a1421")
             for x, y, right, bottom, row in regions:

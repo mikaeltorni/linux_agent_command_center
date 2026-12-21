@@ -172,9 +172,10 @@ def test_payload_publishes_stage_copy_and_skipped_coding_stage(tmp_path):
          'description': STAGE_COPY['Write documentation']},
     ]
     import acc_afk_indicator as afk
+    from workflow_stage_segments import workflow_payload_stage_lines
     bars = afk.workflow_segments({'segments': segments}, 673)
     assert [end - start for start, end, _ in bars] == [129] * 5
-    lines = afk.card_stage_lines({'workflow': {'segments': segments}}, 673, 1)
+    lines = workflow_payload_stage_lines(segments, 113)
     assert len(lines) == 5
     assert lines[3] == '✓ Write code · ✓ Tests · ✓ Implementation · ✓ Commit'
     all_skipped_path = tmp_path / 'tmp' / 'workflow' / 'skipped.md'

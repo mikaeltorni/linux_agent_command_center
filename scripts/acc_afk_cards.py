@@ -118,26 +118,46 @@ def dashboard_sections(rows):
 
 
 def dashboard_grid(width, scale, sections, top, footer_top):
-    """Fit complete workflow cards between the usage and activity panels.
+    """Choose the largest card scale that fits every group on one screen.
 
     Parameters: width - viewport pixels; scale - preferred zoom; sections - grouped cards;
         top - first available pixel; footer_top - start of the fixed activity panel.
-    Returns: card scale, horizontal margin and measured layout for the entire frame.
+    Returns: fitted scale and column count, preferring wider cards on ties.
     """
     print(f"width={width} scale={scale} sections=<redacted> top={top} footer_top={footer_top}")
     largest = max((len(group) for _, group in sections), default=1)
-    while True:
-        margin = int(48 * scale)
-        gap = int(CARD_GAP * scale)
-        columns = min(largest, max(1, int((width - 2 * margin) / (300 * scale))))
-        layout = dashboard_card_layout(width, scale, columns, sections, margin, gap,
-                                       top, footer_top, SECTION_HEADING_HEIGHT * scale)
-        if layout["cards_bottom"] <= footer_top:
+    headings = sum(SECTION_HEADING_HEIGHT for label, _ in sections if label)
+    breaks = max(0, len(sections) - 1) * 2 * CARD_GAP
+    best = (0, 1)
+    for columns in range(1, largest + 1):
+        rows = sum(math.ceil(len(group) / columns) for _, group in sections)
+        required = headings + breaks + rows * CARD_HEIGHT + (rows - len(sections)) * CARD_GAP
+        candidate = min(scale, width / (96 + columns * 300), (footer_top - top) / max(1, required))
+        if candidate > best[0]:
+            best = (candidate, columns)
+        if candidate == scale:
             break
-        # Re-measure after shrinking: more columns can fit and stage text rewraps.
-        scale *= 0.9
-    print(f"scale={scale} margin={margin} layout=<redacted> columns={layout['columns']}")
-    return scale, margin, layout
+    print(best)
+    return best
+
+
+def dashboard_positions(sections, top, scale, columns):
+    """Place each workspace-ordered group below the previous group's last row.
+
+    Parameters: sections - headings and grouped cards; top - starting pixel;
+        scale - fitted zoom; columns - cards per row.
+    Returns: cards with heading, group index, heading position and row position.
+    """
+    print(f"sections=<redacted> top={top} scale={scale} columns={columns}")
+    positions = []
+    stride = int(CARD_HEIGHT * scale) + int(CARD_GAP * scale)
+    for label, group in sections:
+        start = top + (SECTION_HEADING_HEIGHT * scale if label else 0)
+        for index, card in enumerate(group):
+            positions.append((card, label, index, top, start + (index // columns) * stride))
+        top = start + math.ceil(len(group) / columns) * stride + int(CARD_GAP * scale)
+    print(f"positions=<redacted> count={len(positions)}")
+    return positions
 
 
 def draw_dashboard(canvas, snapshot, viewport=None):
@@ -250,17 +270,17 @@ def _draw_dashboard_impl(canvas, snapshot, viewport=None):
     header_background = canvas.create_rectangle(0, 0, width, top, fill=bg, outline="")
     canvas.tag_lower(header_background)
     footer_top = height - footer_height * panel_scale
-    scale, margin, layout = dashboard_grid(width, panel_scale, sections, top, footer_top)
-    card_width = layout['card_width']
-    section_tops = layout['section_tops']
-    card_rows = layout['card_rows']
+    scale, columns = dashboard_grid(width, panel_scale, sections, top, footer_top)
+    margin, gap = int(48 * scale), int(CARD_GAP * scale)
+    card_height = int(CARD_HEIGHT * scale)
+    card_width = min((width - margin * 2 - gap * (columns - 1)) / columns, 900 * scale)
+    card_rows = dashboard_positions(sections, top, scale, columns)
     badge_size = int(11 * scale)
     frame_time = time.monotonic()
     question_color = "#ffc456" if int(frame_time) % 2 == 0 else "#b88132"
     regions = []
-    for (section_index, index, x, y, card_height, row, wait_seconds, stage_lines) in card_rows:
-        label = sections[section_index][0]
-        group_top = section_tops[section_index]
+    for ((_workspace, row, wait_seconds), label, index, group_top, y) in card_rows:
+        x = margin + (index % columns) * (card_width + gap)
         asking = label == QUESTION_HEADING
         queued = wait_seconds is not None
         model_at_capacity = row.get("model_at_capacity") is True
@@ -380,7 +400,6 @@ def _draw_dashboard_impl(canvas, snapshot, viewport=None):
             is_goal = context.get("kind") == "goal"
             context_text = clip_card_text(compact_context_images(context["text"]), max(20, int((card_width - 40 * scale) / (7 * scale))))
             canvas.create_text(x + 20 * scale, y + 121 * scale, anchor="nw", text=fit_card_text(canvas, context_text, card_width - 40 * scale, int(10 * scale)), fill="#c59af4" if is_goal else "#a9bac8", font=("Sans", int(10 * scale)), width=card_width - 40 * scale)
-        draw_card_stage_lines(canvas, x, y, card_width, scale, stage_lines)
     canvas.create_rectangle(0, footer_top, width, height, fill=bg, outline="")
     draw_daily_activity(canvas, activity, footer_top, width, panel_scale, presence=snapshot.get("presence"))
     canvas.configure(scrollregion=(0, 0, width, height))
