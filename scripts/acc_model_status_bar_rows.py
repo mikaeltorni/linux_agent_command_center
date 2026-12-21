@@ -154,7 +154,7 @@ def __agent_row_impl(
     if category in TASK_COLORS:
         result.update(category=category, category_color=TASK_COLORS[category])
     result.update(_workflow_presentation(result, registry_entry, observed_at))
-    if result["phase"] in RUNNING_PHASES:
+    if _session_context_visible(result, observed_at):
         result.update(_session_context_presentation(registry_entry, bool(result["goal_active"])))
     print(object.__repr__(result))
     return result

@@ -291,6 +291,58 @@ def test_afk_card_shows_active_session_context(monkeypatch, tmp_path):
     print(None)
 
 
+def test_afk_queued_rate_limit_card_shows_latest_prompt(monkeypatch, tmp_path):
+    """Render the latest prompt on a rate-limit queued card from published model status.
+
+    Parameters: monkeypatch - isolated desktop probes; tmp_path - isolated tracker state.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch} tmp_path={tmp_path}")
+    import importlib.util
+    from datetime import datetime, timedelta, timezone
+    from unittest.mock import MagicMock
+    from acc_model_status_bar import build_model_status_payload
+
+    spec = importlib.util.spec_from_file_location("afk_queued_context", SCRIPT)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    monkeypatch.setattr(module, "spotify_playback_title", lambda *args, **kwargs: None)
+    canvas = MagicMock()
+    canvas.winfo_width.return_value = 1600
+    canvas.winfo_height.return_value = 900
+    monkeypatch.setattr(module, "tk", MagicMock(Tk=MagicMock(), Canvas=MagicMock(return_value=canvas)))
+    monkeypatch.setattr(module, "primary_geometry", lambda: "1920x1080+0+0")
+    monkeypatch.setattr(module, "idle_milliseconds", lambda: 400000)
+    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
+    now = datetime.now(timezone.utc)
+    reset_at = (now + timedelta(minutes=9, seconds=56)).isoformat()
+    prompt_text = "images are not marked to here across the harnesses"
+    rows = [{
+        "key": "opencode-queued",
+        "kind": "opencode",
+        "phase": "RATE",
+        "phase_reason": "opencode-free-limit",
+        "queued_reset_at": reset_at,
+        "tmux_name": "acc-opencode-queued",
+    }]
+    registry = [{
+        "id": "opencode-queued",
+        "kind": "opencode",
+        "tmux_name": "acc-opencode-queued",
+        "project_path": str(tmp_path),
+        "copy_prompt": prompt_text,
+        "launch_env": {},
+    }]
+    bar_payload = build_model_status_payload(rows, registry, now=now)
+    (tmp_path / "agent_status_snapshot.json").write_text(json.dumps({"entries": rows}))
+    (tmp_path / "model_status_bar.json").write_text(json.dumps(bar_payload))
+    module.watch()
+    texts = [str(call.kwargs.get("text", "")) for call in canvas.create_text.call_args_list]
+    assert any("images are not marked" in text for text in texts), texts
+    print(None)
+
+
 def test_running_cards_show_matching_provider_logos(monkeypatch, tmp_path):
     """Render the bundled Codex, Claude, and Vibe logos beside running card titles.
 
