@@ -549,34 +549,42 @@ def vibe_limit_line(status, now, active=False):
     Parameters: status - taskbar status document; now - current epoch seconds; active - whether a Vibe session is currently running.
     Returns: the Vibe row when a current reading exists, otherwise None.
     """
-    print(f"status={status} now={now} active={active}")
-    result = None
-    for window in current_quota_windows(quota_provider_status(status, "vibe")):
-        label = str(window.get("label") or "month")
-        summary, remaining_percent = quota_window_summary(window, label, now)
-        if summary is not None:
-            if remaining_percent == 0:
-                rate_detail, color = None, "#b6c8d8"
-            else:
-                rate_detail, color = quota_rate_text(window, now, False, active)
-            result = ("Mistral Vibe", "#ffb46d", [(summary, rate_detail, color)])
-            break
+    print(f"status=<quota snapshot> now={now} active={active}")
+    result = provider_limit_line(status, "vibe", now, active)
     print(result)
     return result
 
 
 def antigravity_limit_line(status, now, active=False):
-    """Summarize Antigravity quotas for Gemini and Claude/GPT in one provider row, with rate detail.
+    """Summarize Antigravity's Gemini and Claude/GPT quotas.
 
-    Parameters: status - taskbar status document; now - current epoch seconds; active - whether an Antigravity session is currently running.
-    Returns: the Antigravity quota or refresh status row, or None when the provider is disabled or unknown.
+    Parameters: status - taskbar snapshot; now - epoch seconds; active - whether Antigravity is running.
+    Returns: the quota or refresh row, or None when hidden.
     """
-    print(f"status={status} now={now} active={active}")
-    labels = {"5h": "Gemini 5h", "week": "Gemini week"}
-    account = quota_provider_status(status, "antigravity")
+    print(f"status=<quota snapshot> now={now} active={active}")
+    result = provider_limit_line(status, "antigravity", now, active)
+    print(result)
+    return result
+
+
+def provider_limit_line(status, provider, now, active):
+    """Format current windows and refresh messages for a dashboard provider.
+
+    Parameters: status - taskbar snapshot; provider - poller key; now - epoch seconds; active - whether the provider is running.
+    Returns: a label, color and window list, or None when hidden.
+    """
+    print(f"status=<quota snapshot> provider={provider} now={now} active={active}")
+    name, color_code = {
+        "claude_code": ("CC", "#e89b79"),
+        "vibe": ("Mistral Vibe", "#ffb46d"),
+        "antigravity": ("Antigravity", "#8ab4f8"),
+    }[provider]
+    labels = {"5h": "Gemini 5h", "week": "Gemini week"} if provider == "antigravity" else {}
+    default_label = "month" if provider == "vibe" else "limit"
+    account = quota_provider_status(status, provider)
     pieces = []
     for window in current_quota_windows(account):
-        label = str(window.get("label") or "limit")
+        label = str(window.get("label") or default_label)
         summary, remaining_percent = quota_window_summary(window, labels.get(label, label), now)
         if summary is not None:
             if remaining_percent == 0:
@@ -584,10 +592,12 @@ def antigravity_limit_line(status, now, active=False):
             else:
                 rate_detail, color = quota_rate_text(window, now, False, active)
             pieces.append((summary, rate_detail, color))
-    if not pieces and account.get("enabled") is True:
+            if provider == "vibe":
+                break
+    if not pieces and provider != "vibe" and account.get("enabled") is True:
         message = "Quota unavailable · retrying" if account.get("error") else "Waiting for quota refresh"
         pieces.append((message, None, "#b6c8d8"))
-    result = ("Antigravity", "#8ab4f8", pieces) if pieces else None
+    result = (name, color_code, pieces) if pieces else None
     print(result)
     return result
 

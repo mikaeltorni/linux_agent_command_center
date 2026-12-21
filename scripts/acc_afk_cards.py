@@ -172,6 +172,23 @@ def draw_dashboard(canvas, snapshot, viewport=None):
     print(f"regions=<redacted> count={len(_result)}", file=sys.stderr)
     return _result
 
+def dashboard_provider_lines(status, rows, now):
+    """Match running session kinds to the poller's quota rows in display order.
+
+    Parameters: status - taskbar snapshot; rows - dashboard entries with their ages; now - epoch seconds.
+    Returns: visible non-Codex rows.
+    """
+    print(f"status=<quota snapshot> rows=<redacted> now={now}")
+    active = {str(row.get("kind") or "").lower() for row, _ in rows if run_phase_is_active(row.get("phase"))}
+    lines = []
+    for provider, kind in (("claude_code", "claude"), ("vibe", "vibe"), ("antigravity", "antigravity")):
+        line = provider_limit_line(status, provider, now, kind in active)
+        if line is not None:
+            lines.append(line)
+    print(lines)
+    return lines
+
+
 def _draw_dashboard_impl(canvas, snapshot, viewport=None):
     """Draw active cards above waiting cards, ordered by workspace within each group.
 
@@ -202,20 +219,7 @@ def _draw_dashboard_impl(canvas, snapshot, viewport=None):
     }
     restricted_codex_tags = {str(instance) for instance in codex_weekly_restrictions(codex_status)}
     limit_lines = codex_limit_lines(codex_status, instance_count, active_instances)
-    vibe_active = any(
-        str(row.get("kind") or "").lower() == "vibe" and run_phase_is_active(row.get("phase"))
-        for row, _ in rows
-    )
-    antigravity_active = any(
-        str(row.get("kind") or "").lower() == "antigravity" and run_phase_is_active(row.get("phase"))
-        for row, _ in rows
-    )
-    quota_now = time.time()
-    other_limit_lines = [
-        vibe_limit_line(codex_status, quota_now, vibe_active),
-        antigravity_limit_line(codex_status, quota_now, antigravity_active),
-    ]
-    other_limit_lines = [line for line in other_limit_lines if line is not None]
+    other_limit_lines = dashboard_provider_lines(codex_status, rows, time.time())
     limit_lines.extend(other_limit_lines)
     row_stride = 26
     limit_rows = sum(max(1, (len(windows) + 1) // 2) for _, _, windows in limit_lines)
