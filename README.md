@@ -1464,11 +1464,13 @@ Use `--` if a literal prompt must start with an option-looking word.
   value in `(0, 1]`, or set `AGENT_COMMAND_CENTER_KITTY_BACKGROUND_LOGO=0`
   (also `false`, `no`, or `off`) to disable the logos. The status publisher
   re-renders and reapplies a logo when its harness kind, task category,
-  opacity or window size changes and skips unchanged windows. On the next
-  status update after resizing, ACC measures the Kitty window again and
-  centers the visible artwork on both axes to the nearest pixel. The SVG
-  is rendered at half the shorter side before transparent margins are
-  removed. The window title bar is outside the console.
+  opacity or window size changes and skips unchanged windows.
+  Kitty centers the artwork on every redraw, including while you drag
+  an edge or pause partway through resizing. The next status update
+  refreshes the SVG at half the new shorter side to keep it sharp.
+  The window title bar is outside the console. On Kitty 0.32 the centered
+  layout applies to the Kitty process. ACC sets the logo image only on
+  the matched window and leaves `kitty.conf` unchanged.
   Rerun `bash install.sh` after updating. Both installers copy the SVGs
   and fallback PNGs from `assets/afk-icons/` into
   `~/.local/share/acc-afk-icons/`. Vector rendering uses system Python
