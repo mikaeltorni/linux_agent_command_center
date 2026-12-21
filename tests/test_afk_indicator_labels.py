@@ -309,13 +309,14 @@ def test_afk_effort_remains_visible_with_long_model(monkeypatch):
     canvas.winfo_width.return_value = 900
     canvas.winfo_height.return_value = 900
     snapshot = {"codex_instance_count": 2, "entries": [{"phase": "RUNNING", "kind": "codex", "codex_instance": 1, "model": "A very long model name " * 12, "reasoning_effort": "xhigh"}]}
-    module.draw_dashboard(canvas, snapshot)
+    regions = module.draw_dashboard(canvas, snapshot)
     calls = canvas.create_text.call_args_list
     model = next(call for call in calls if str(call.kwargs.get("text", "")).startswith("A very long"))
     effort = next(call for call in calls if call.kwargs.get("text") == "XHIGH")
     assert model.kwargs["text"].endswith("…")
     assert effort.args[0] >= model.args[0] + len(model.kwargs["text"]) * 8
-    assert effort.args[0] + len("XHIGH") * 8 < 500
+    # The effort stays on the card's second row, inside the card's right edge.
+    assert effort.args[0] + len("XHIGH") * 8 <= regions[0][2], (effort.args, regions[0])
     print(None)
 
 

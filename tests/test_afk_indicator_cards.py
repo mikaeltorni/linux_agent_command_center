@@ -794,13 +794,14 @@ def test_dashboard_pins_questions_above_all_cards(monkeypatch):
     print(None)
 
 
-def test_cards_show_identity_badge_left_of_logo_without_kind_word(monkeypatch):
-    """Draw VB/OC/number badges left of the logo and drop the kind word from the model line.
+def test_cards_show_logo_only_for_single_instance_and_model_on_second_row(monkeypatch):
+    """Show only the logo for single-instance harnesses; codex number left of the logo; model on row 2.
 
-    Vibe and OpenCode are single-instance harnesses, so their badge is the
-    two-letter tag in the provider's own brand color with no number; a Codex
-    account badge is the bare account number in the CX gradient. The model
-    line keeps only model, effort and branch because the logo names the CLI.
+    Vibe and OpenCode have one instance each, so their cards draw no text
+    badge - just the provider logo. Only a multi-instance Codex card gets
+    the bare account number left of the logo, in the CX gradient color. The
+    model/effort/branch line moves to the card's second row (y+39), sharing it
+    with the timer, and never repeats the harness kind word.
 
     Parameters: monkeypatch - controlled icons and font metrics.
     Returns: None.
@@ -808,7 +809,7 @@ def test_cards_show_identity_badge_left_of_logo_without_kind_word(monkeypatch):
     print(f"monkeypatch={monkeypatch}")
     from unittest.mock import MagicMock
 
-    module = _load_afk_module("afk_identity_badges")
+    module = _load_afk_module("afk_logo_only_cards")
     monkeypatch.setattr(module, "provider_icon", lambda *args: object())
     monkeypatch.setattr(module.tkfont, "Font", lambda **kwargs: MagicMock(measure=lambda text: len(text) * 7))
     rows = [
@@ -819,22 +820,26 @@ def test_cards_show_identity_badge_left_of_logo_without_kind_word(monkeypatch):
     snapshot = {"entries": rows, "codex_instance_count": 3,
                 "codex_status": {"clis": {"codex": {"instances": [{"id": index, "windows": []} for index in (1, 2, 3)]}}}}
     canvas = MagicMock()
-    module.draw_dashboard(canvas, snapshot, (3456, 1944))
+    regions = module.draw_dashboard(canvas, snapshot, (3456, 1944))
     calls = canvas.create_text.call_args_list
     images = canvas.create_image.call_args_list
     texts = [str(call.kwargs.get("text", "")) for call in calls]
-    vb = next(call for call in calls if call.kwargs.get("text") == "VB")
-    oc = next(call for call in calls if call.kwargs.get("text") == "OC")
-    assert vb.kwargs.get("fill") == "#fa500f", vb.kwargs
-    assert oc.kwargs.get("fill") == "#f2c94c", oc.kwargs
+    # Single-instance harnesses get no text badge at all.
+    assert "VB" not in texts and "OC" not in texts, texts
+    assert not any(text.startswith(("VIBE", "OPENCODE")) for text in texts), texts
+    # Only the multi-instance Codex card carries the bare account number.
     num = next(call for call in calls if call.kwargs.get("text") == "2")
     assert num.kwargs.get("fill") == module.codex_instance_tag(2, 3)[1], num.kwargs
-    for badge in (vb, oc, num):
-        assert badge.kwargs.get("anchor") == "center", badge.kwargs
-        assert any(img.args[1] == badge.args[1] and img.args[0] > badge.args[0] for img in images), badge.args
-    assert not any(text.startswith(("VIBE", "OPENCODE")) for text in texts), texts
-    assert "CX2" not in texts and "CX1" not in texts, texts
+    assert num.kwargs.get("anchor") == "center", num.kwargs
+    assert any(img.args[1] == num.args[1] and img.args[0] > num.args[0] for img in images), num.args
+    # The model line sits on the card's second row (y + 39 * scale), below the title row.
+    card_y = regions[2][1]
+    title = next(call for call in calls if call.kwargs.get("text") == "Codex task")
+    scale = (title.args[1] - card_y) / 12
+    model = next(call for call in calls if "gpt-test" in str(call.kwargs.get("text", "")))
+    assert abs(model.args[1] - (card_y + 39 * scale)) < 1e-6, (model.args, card_y, scale)
+    assert model.args[0] == regions[2][0] + 20 * scale, (model.args, regions[2])
     assert "HIGH" in texts and "MAX" in texts and "MEDIUM" in texts, texts
     assert any("vibe-test-model" in text for text in texts), texts
-    assert any(text.startswith("• master") for text in texts), texts
+    assert any(text.startswith("\u2022 master") for text in texts), texts
     print(None)

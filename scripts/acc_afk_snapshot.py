@@ -10,8 +10,6 @@ from datetime import date, datetime, timedelta, timezone
 from agent_model_catalog import display_model
 from agent_task_estimation import task_time_dimensions
 from rate_limit_timer import codex_weekly_restrictions
-from rate_limit_timer_errors import KIND_IDENTITY_TAGS
-from acc_window_icons import PROVIDER_ICONS
 from session_prompt_history import compact_context_images, vibe_session_effort, vibe_session_model
 
 
@@ -407,17 +405,15 @@ def codex_instance_tag(instance, count):
 
 
 def session_identity_tag(row, instance_count, restricted_codex_tags):
-    """Resolve the compact identity badge drawn left of a card's provider logo.
+    """Resolve the identity badge drawn left of a card's provider logo.
 
-    Codex keeps its numbered account identity, reduced to the bare number
-    ("1", "2", …) in the same blue-to-purple gradient, because multiple
-    accounts can be live at once. Single-instance harnesses (Vibe, OpenCode)
-    get their two-letter identity tag (``VB``, ``OC``) in their own provider
-    brand color with no number, signalling that there is only one instance.
-    Every other kind returns None so its card shows no badge at all.
+    Only a multi-instance Codex session gets a badge: the bare account number
+    ("1", "2", …) in the same blue-to-purple gradient, because several accounts
+    can be live at once. Single-instance harnesses (Vibe, OpenCode, …) show
+    only their provider logo, so they return None here.
 
     Parameters: row - published agent session row; instance_count - registered Codex account count; restricted_codex_tags - weekly-restricted Codex account ids as strings.
-    Returns: (badge text, #rrggbb color) pair, or None when the row has no badge.
+    Returns: (badge text, #rrggbb color) pair, or None when the card shows only the logo.
     """
     print(f"row={row} instance_count={instance_count} restricted_codex_tags={restricted_codex_tags}")
     result = None
@@ -426,8 +422,6 @@ def session_identity_tag(row, instance_count, restricted_codex_tags):
         tag = codex_instance_tag(row.get("codex_instance"), instance_count)
         if tag is not None and str(row.get("codex_instance")) not in restricted_codex_tags:
             result = (tag[0][2:], tag[1])
-    elif kind in ("vibe", "opencode"):
-        result = (KIND_IDENTITY_TAGS[kind], PROVIDER_ICONS[kind].color)
     print(result)
     return result
 
