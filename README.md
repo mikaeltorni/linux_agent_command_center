@@ -1589,8 +1589,9 @@ Use `--` if a literal prompt must start with an option-looking word.
   ignores opacity changes on these child borders. A completion on
   another workspace waits until its window is visible; restarting the tracker
   preserves confirmed unread completions and already selected ones.
-  The glow requires a native completion event or a final “Worked for” footer
-  after an observed run. Session startup, restoring an idle transcript, and
+  The glow requires a native completion event or a final footer after an
+  observed run: “Worked for” in Codex, or Claude Code's finish line such as
+  “✻ Cooked for 3m 56s · done 1:37 AM”. Session startup, restoring an idle transcript, and
   temporary quiet/redraw gaps cannot trigger it.
   Each completion gets one glow. Selecting the window changes it to a short
   green pulse just inside the teal focus outline, then clears it after eight
@@ -2362,6 +2363,10 @@ If Vibe misses its end hook, ACC checks the saved result for the same session
 and turn once the terminal settles. A confirmed finish restores the original
 completion time so the unread taskbar tile pulses from green to white until
 you focus it. A quiet prompt alone cannot trigger the pulse.
+
+Claude Code tiles pulse the same way. ACC must first see Claude's live spinner,
+then its finish line (for example, `✻ Cooked for 3m 56s · done 1:37 AM`; the verb
+varies). A restored transcript or an interrupted turn does not pulse.
 
 Like Codex, Antigravity shows the elapsed time above a finished taskbar tile
 (for example, `8m ago`). ACC reads the end of the last turn from that launch's
