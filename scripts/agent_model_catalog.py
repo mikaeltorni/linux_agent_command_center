@@ -409,12 +409,13 @@ MODEL_CATALOGS: dict[str, tuple[ModelSpec, ...]] = {
             "Claude Mythos Preview",
             "Project Glasswing invitation only",
         ),
+        ModelSpec("opus-5.6", "claude-opus-5-6", "Claude Opus 5.6", aliases=("opus",)),
         ModelSpec(
             "opus-5",
             "opus[1m]",
             "Claude Opus 5",
             "1M context",
-            aliases=("opus", "opus5", "claude-opus-5"),
+            aliases=("opus5", "claude-opus-5"),
         ),
         ModelSpec(
             "sonnet-5",

@@ -87,9 +87,9 @@ def _register_parser_cca_parser(sub, parser):
     _add_note_flags(parser_cca)
     parser_cca.add_argument("-r", "--recursive", action="store_true", help="run the prompt through Claude's /loop skill")
     parser_cca.add_argument("-sg", "--supergoal", dest="supergoal_repo", default="")
-    parser_cca.add_argument("--model", default="")
+    parser_cca.add_argument("--model", default=default_model_for_kind("claude") or resolve_model_flag("claude", "opus"))
     # Claude Code's --effort additionally accepts max (its highest level).
-    _add_reasoning_effort_flags(parser_cca, default="low", include_max=True)
+    _add_reasoning_effort_flags(parser_cca, default="medium", include_max=True)
     parser_cca.add_argument("prompt", nargs=argparse.REMAINDER)
     parser_cca.set_defaults(func=cmd_launch_claude)
     print(parser_cca, file=sys.stderr)

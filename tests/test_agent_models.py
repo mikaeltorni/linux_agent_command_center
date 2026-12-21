@@ -49,6 +49,7 @@ def test_catalog_contains_current_exact_model_ids():
         "fable[1m]",
         "claude-mythos-5",
         "claude-mythos-preview",
+        "claude-opus-5-6",
         "opus[1m]",
         "sonnet-5[1m]",
         "sonnet-4-6[1m]",
@@ -416,7 +417,7 @@ def test_bare_claude_shorthands_select_current_flagships():
     print("parameters=none", file=sys.stderr)
     tracker = load_module("codex_agent_tracker_shorthands", SCRIPTS / "codex-agent-tracker")
 
-    assert tracker.parse_args(["cca", "-opus", "fix"]).model == "opus[1m]"
+    assert tracker.parse_args(["cca", "-opus", "fix"]).model == "claude-opus-5-6"
     assert tracker.parse_args(["cca", "-sonnet", "fix"]).model == "sonnet-5[1m]"
     assert tracker.parse_args(["cca", "-haiku", "fix"]).model == "claude-haiku-4-5-20251001"
     print(None, file=sys.stderr)
@@ -671,7 +672,7 @@ def test_spoken_model_name_uses_catalog_labels():
     assert catalog.spoken_model_name("claude", "claude-fable-5") == "Fable 5"
     assert catalog.spoken_model_name("claude", "fable") == "Fable 5"
     assert catalog.spoken_model_name("claude", "haiku") == "Haiku 4 point 5"
-    assert catalog.spoken_model_name("claude", "opus") == "Opus 5"
+    assert catalog.spoken_model_name("claude", "opus") == "Opus 5 point 6"
     assert catalog.spoken_model_name("claude", "claude-sonnet-5") == "Sonnet 5"
     assert catalog.spoken_model_name("codex", "gpt-6.1-sol") == "GPT 6 point 1 Sol"
     assert catalog.spoken_model_name("grok", "grok-composer-2.5-fast") == "Grok Composer 2 point 5"
