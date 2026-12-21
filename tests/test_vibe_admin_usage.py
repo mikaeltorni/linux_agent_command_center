@@ -104,7 +104,7 @@ def test_sum_vibe_daily_filters_and_sums_token_groups_per_local_day():
         _group(billing_group="output", value=40, bucket="2026-11-25T11:00:00.000Z"),
         _group(billing_group="cached", value=7, bucket="2026-11-25T11:30:00.000Z"),
         _group(value=1000, bucket="2026-11-24T21:00:00.000Z"),
-        _group(usage_type="usage", value=999, bucket="2026-11-25T10:00:00.000Z"),
+        _group(usage_type="other", value=999, bucket="2026-11-25T10:00:00.000Z"),
         _group(billing_group="calls", value=5, bucket="2026-11-25T10:00:00.000Z"),
         _group(value=-3, bucket="2026-11-25T10:00:00.000Z"),
         _group(value=9, bucket=None),
@@ -115,6 +115,25 @@ def test_sum_vibe_daily_filters_and_sums_token_groups_per_local_day():
     totals = vibe.sum_vibe_daily(groups)
     assert totals == {day25: 147, day24: 1000}
     assert vibe.sum_vibe_daily(None) == {}
+    print(None)
+    return None
+
+
+def test_sum_vibe_daily_counts_subscription_login_rows():
+    """Count Vibe calls billed as ``usage`` after a subscription login, beside older ``vibe`` rows.
+    Parameters: none.
+    Returns: None; asserts both login types add up on the switch day and after it.
+    """
+    print("parameters=none")
+    groups = [
+        _group(usage_type="vibe", billing_group="cached", value=700, bucket="2026-11-24T10:00:00.000Z"),
+        _group(usage_type="usage", billing_group="cached", value=40, bucket="2026-11-24T10:00:00.000Z"),
+        _group(usage_type="usage", billing_group="input", value=20, bucket="2026-11-25T10:00:00.000Z"),
+        _group(usage_type="usage", billing_group="output", value=3, bucket="2026-11-25T10:00:00.000Z"),
+        _group(usage_type="usage", billing_group="calls", value=999, bucket="2026-11-25T10:00:00.000Z"),
+    ]
+    totals = vibe.sum_vibe_daily(groups)
+    assert totals == {YESTERDAY: 740, TODAY: 23}
     print(None)
     return None
 
