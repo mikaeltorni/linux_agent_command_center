@@ -222,3 +222,24 @@ def test_a_vibe_launch_without_goal_mode_keeps_the_yellow_timer(tmp_path):
     assert row["goal_active"] is False
     assert activity_ages_for_entries([row])["acc-vibe-plain"].rgb == RUN_TIMER_RGB
     print(None)
+
+
+def test_goal_sharing_the_custom_statusline_row_is_detected():
+    """Detect the goal glyph beside custom statusline text, but not quoted copies.
+
+    Parameters: none.
+    Returns: None.
+    """
+    print("parameters=none")
+    row = "  Opus 5.6 · medium | 107.2k/1.0M (27%) | +0/-0 | $1.91" + " " * 40 + "◎ /goal active (6m)"
+    rule = "─" * 60
+    footer = "\n  ⏵⏵ bypass permissions on · 1 shell · esc to interrupt\n"
+    assert pane_has_active_goal(f"● Working\n{rule}\n❯ \n{rule}\n{row}{footer}") is True
+    plain = "  Opus 5.6 · medium | $1.91"
+    for label, pane in {
+        "transcript": f"{row}\n{rule}\n❯ \n{rule}\n{plain}{footer}",
+        "draft": f"{rule}\n❯ {row}\n{rule}\n{plain}{footer}",
+        "no input box": f"{row}\n",
+    }.items():
+        assert pane_has_active_goal(pane) is False, label
+    print(None)
