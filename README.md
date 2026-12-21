@@ -449,6 +449,12 @@ background. The Antigravity statusline can refresh while the tracker is busy.
 Token counts and question indicators may appear a moment later. Native hooks
 still handle turn starts and stops.
 
+In Kitty, the top-right timer follows the native turn in that `aa` or `ag`
+terminal. If you send a follow-up just after a turn finishes, the timer
+counts from the new turn’s start even while ACC is processing the previous
+finish. When the turn ends, the label switches back to an age such as
+`4s ago`. Git counts stay beside the clock.
+
 With speech enabled, tracked `aa` and `ag` sessions announce each completed
 turn once. If the tracker is busy, the finish announcement can arrive after
 the terminal shows the turn as done.
