@@ -118,8 +118,10 @@ _TURN_IN_PROGRESS_RES = (
     # "✻ Working… (esc to interrupt)". The ellipsis marks an *ongoing* verb; a
     # finished turn's summary reads "✻ Churned for 14m 28s" — no ellipsis and no
     # parenthesized counter — so it must not match here.
+    # Some builds paint "●" instead, the same glyph as transcript bullets; the
+    # ellipsis plus counter is what separates the live spinner from those.
     re.compile(
-        r"^\s*[✻✽✢✳✶∗*·]\s+\S+…\s*\(\s*(?:\d+\s*[hms]|esc\b)",
+        r"^\s*[✻✽✢✳✶∗*·●]\s+\S+…\s*\(\s*(?:\d+\s*[hms]|esc\b)",
         re.IGNORECASE,
     ),
     # Vibe paints a braille spinner and an elapsed timer inside parentheses.

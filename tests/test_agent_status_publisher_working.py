@@ -39,6 +39,33 @@ def test_claude_spinner_line_marks_a_turn_in_progress():
     assert pane_turn_in_progress(pane) is True
 
 
+def test_claude_filled_circle_spinner_shows_running_afk_session():
+    """A live filled-circle spinner keeps a hookless Claude session on the AFK display.
+
+    Parameters: none.
+    Returns: None.
+    """
+    print("parameters=none")
+    from acc_afk_format import dashboard_entries
+
+    now = _now()
+    pane = _claude_working_pane("● Thundering… (1m 42s · ↓ 10.4k tokens)")
+    phase = resolve_lifecycle_phase(
+        alive=True,
+        active_turn=False,
+        pane_text=pane,
+        last_activity_at=now - timedelta(minutes=9),
+        pane_write_at=now - timedelta(minutes=9),
+        now=now,
+    )
+    assert phase == PHASE_RUNNING
+    row = {"tmux_name": "acc-claude-example", "kind": "claude", "phase": phase}
+    assert [entry for entry, _wait in dashboard_entries({"entries": [row]}, now)] == [row]
+    for text in ("● Reading 1 file… (ctrl+o to expand)", "● Churned for 14m 28s"):
+        assert pane_turn_in_progress(_claude_working_pane(text)) is False, text
+    print(None)
+
+
 def test_claude_finished_turn_summary_is_not_in_progress():
     """``✻ Churned for 14m 28s`` is a completed-turn summary, not a spinner."""
     pane = _claude_working_pane("✻ Churned for 14m 28s")
