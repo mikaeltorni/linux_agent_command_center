@@ -4094,8 +4094,12 @@ scheduled cards visible together, with **Awaiting answers** at the top.
 It adjusts the number of columns and card size to fit the space above the
 activity grid. Scheduled sessions, including OpenCode retries, keep their
 countdowns visible until the scheduled time.
-When the automatic dashboard is visible, playback and volume keys continue
-controlling media and ordinary keyboard or pointer activity dismisses it.
+While the automatic dashboard is visible, it checks for pointer movement
+and keyboard input every 16 ms, independently of the one-second data refresh.
+The first movement or ordinary keypress dismisses it. Playback and volume
+keys keep controlling media without closing the dashboard. A dashboard
+opened with **Super+F** stays open through movement and typing. Press
+**Super+F** again to close it immediately.
 On X11, display standby uses DPMS through `xset`, and media-key detection
 uses `xinput` and `xmodmap`. The `xinput` and `x11-xserver-utils` packages
 provide these tools. The installer reports missing packages.
