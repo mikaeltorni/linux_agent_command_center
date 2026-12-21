@@ -138,3 +138,110 @@ def test_session_start_respects_no_skills_and_missing_managed_policies(tmp_path,
     assert mod.main() == 0
     assert capsys.readouterr().out == ""
     print(None, file=sys.stderr)
+
+
+def test_project_agents_only_emits_pointer_without_duplicating_large_body(tmp_path, monkeypatch, capsys):
+    """Avoid duplicating or overflowing AGENTS.md when Claude Code loads it natively.
+
+    Parameters: tmp_path - temporary directory fixture; monkeypatch - env patch fixture; capsys - output capture fixture.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path} monkeypatch={monkeypatch} capsys={capsys}", file=sys.stderr)
+    mod = _load_module()
+    project = tmp_path / "proj"
+    project.mkdir()
+    agents_md = project / "AGENTS.md"
+    agents_md.write_text("# Repo rules\n" + ("LARGE_BODY_LINE\n" * 2000), encoding="utf-8")
+    claude_dir = tmp_path / "claude"
+    claude_dir.mkdir()
+    monkeypatch.setenv("CLAUDE_PROJECT_DIR", str(project))
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(claude_dir))
+    monkeypatch.delenv("ACC_CLAUDE_FORCE_AGENTS_HOOK", raising=False)
+    monkeypatch.delenv("ACC_CLAUDE_NO_SKILLS", raising=False)
+    capsys.readouterr()
+
+    assert mod.main() == 0
+    out = capsys.readouterr().out
+    assert str(agents_md) in out
+    assert "LARGE_BODY_LINE" not in out
+    assert len(out) < 1000
+    print(None, file=sys.stderr)
+
+
+def test_project_with_claude_md_and_agents_md_injects_agents_body(tmp_path, monkeypatch, capsys):
+    """Inject AGENTS.md via SessionStart when a project also ships CLAUDE.md without @AGENTS.md.
+
+    Parameters: tmp_path - temporary directory fixture; monkeypatch - env patch fixture; capsys - output capture fixture.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path} monkeypatch={monkeypatch} capsys={capsys}", file=sys.stderr)
+    mod = _load_module()
+    for claude_rel in ("CLAUDE.md", ".claude/CLAUDE.md"):
+        project = tmp_path / f"proj_{claude_rel.replace('/', '_')}"
+        project.mkdir(parents=True)
+        claude_file = project / claude_rel
+        claude_file.parent.mkdir(parents=True, exist_ok=True)
+        claude_file.write_text("# Project CLAUDE instructions\n", encoding="utf-8")
+        (project / "AGENTS.md").write_text("# Project AGENTS\nUNIQUE_AGENTS_RULE\n", encoding="utf-8")
+        claude_dir = tmp_path / "claude"
+        claude_dir.mkdir(exist_ok=True)
+        monkeypatch.setenv("CLAUDE_PROJECT_DIR", str(project))
+        monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(claude_dir))
+        monkeypatch.delenv("ACC_CLAUDE_FORCE_AGENTS_HOOK", raising=False)
+        capsys.readouterr()
+
+        assert mod.main() == 0
+        out = capsys.readouterr().out
+        assert "UNIQUE_AGENTS_RULE" in out
+    print(None, file=sys.stderr)
+
+
+def test_project_claude_md_importing_agents_md_does_not_duplicate(tmp_path, monkeypatch, capsys):
+    """Do not duplicate AGENTS.md when project CLAUDE.md already imports @AGENTS.md.
+
+    Parameters: tmp_path - temporary directory fixture; monkeypatch - env patch fixture; capsys - output capture fixture.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path} monkeypatch={monkeypatch} capsys={capsys}", file=sys.stderr)
+    mod = _load_module()
+    project = tmp_path / "proj"
+    project.mkdir()
+    (project / "CLAUDE.md").write_text("See @AGENTS.md for shared rules.\n", encoding="utf-8")
+    agents_md = project / "AGENTS.md"
+    agents_md.write_text("# Project AGENTS\nSHARED_IMPORTED_RULE\n", encoding="utf-8")
+    claude_dir = tmp_path / "claude"
+    claude_dir.mkdir()
+    monkeypatch.setenv("CLAUDE_PROJECT_DIR", str(project))
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(claude_dir))
+    monkeypatch.delenv("ACC_CLAUDE_FORCE_AGENTS_HOOK", raising=False)
+    capsys.readouterr()
+
+    assert mod.main() == 0
+    out = capsys.readouterr().out
+    assert str(agents_md) in out
+    assert "SHARED_IMPORTED_RULE" not in out
+    print(None, file=sys.stderr)
+
+
+def test_force_agents_hook_always_injects_full_agents_body(tmp_path, monkeypatch, capsys):
+    """ACC_CLAUDE_FORCE_AGENTS_HOOK=1 should always inject the full AGENTS.md body.
+
+    Parameters: tmp_path - temporary directory fixture; monkeypatch - env patch fixture; capsys - output capture fixture.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path} monkeypatch={monkeypatch} capsys={capsys}", file=sys.stderr)
+    mod = _load_module()
+    project = tmp_path / "proj"
+    project.mkdir()
+    (project / "AGENTS.md").write_text("# Project AGENTS\nFORCED_AGENTS_RULE\n", encoding="utf-8")
+    claude_dir = tmp_path / "claude"
+    claude_dir.mkdir()
+    monkeypatch.setenv("CLAUDE_PROJECT_DIR", str(project))
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(claude_dir))
+    monkeypatch.setenv("ACC_CLAUDE_FORCE_AGENTS_HOOK", "1")
+    capsys.readouterr()
+
+    assert mod.main() == 0
+    out = capsys.readouterr().out
+    assert "FORCED_AGENTS_RULE" in out
+    print(None, file=sys.stderr)
