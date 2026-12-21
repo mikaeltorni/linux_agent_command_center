@@ -28,7 +28,8 @@ ADMIN_ORIGIN = "https://admin.mistral.ai"
 TIMESERIES_PROC = "usage.costTimeseries"
 DEFAULT_WORKSPACE_ID = "6b685734-9baf-462e-b0d0-4136b5dc5c63"
 VIBE_SOURCE_PREFIX = "vibe-admin://"
-VIBE_USAGE_TYPE = "vibe"
+# API-key logins are billed as "vibe"; subscription (OIDC) logins as "usage".
+VIBE_USAGE_TYPES = frozenset({"vibe", "usage"})
 TOKEN_BILLING_GROUPS = frozenset({"input", "output", "cached"})
 HISTORY_DAYS = 120
 REFRESH_INTERVAL_SECONDS = 300.0
@@ -142,7 +143,7 @@ def sum_vibe_daily(groups: object) -> dict[str, int]:
         for group in groups:
             if not isinstance(group, dict):
                 continue
-            if group.get("usageType") != VIBE_USAGE_TYPE:
+            if group.get("usageType") not in VIBE_USAGE_TYPES:
                 continue
             if group.get("billingGroup") not in TOKEN_BILLING_GROUPS:
                 continue

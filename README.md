@@ -2490,6 +2490,11 @@ closed. You need access to the configured Mistral admin workspace. Set
 to override the default `6b685734-9baf-462e-b0d0-4136b5dc5c63`.
 Set `ACC_VIBE_ADMIN_USAGE=0` to disable collection.
 
+Both Vibe login types are counted. Mistral reports calls made with an API-key
+login as usage type `vibe`, and calls made with a subscription login as `usage`.
+The `usage` type does not name the calling program, so any other billed API
+calls in the same workspace are included in the Vibe total too.
+
 ACC caches input, output and cached Vibe tokens by local date in
 `$ACC_TRACKER_STATE_DIR/vibe_admin_usage.json`. The token collector
 merges the `vibe-admin://` source into `daily_token_usage.json` and publishes
