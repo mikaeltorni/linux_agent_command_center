@@ -37,9 +37,14 @@ def build_model_status_payload(
     Returns: A JSON-ready document with ``providers`` (each holding ``agents``),
         ``harness_rates``, ``total_live``, ``total_running``, and the lifecycle observation time.
     """
-    print(f"entries={entries}, registry_rows={registry_rows}, now={now}, worktree_for={worktree_for}, harness_rates={harness_rates}, codex_instance_count={codex_instance_count}", file=sys.stderr)
+    print(
+        f"entries={object.__repr__(entries)} registry_rows={object.__repr__(registry_rows)} now={now} "
+        f"worktree_for={worktree_for} harness_rates={object.__repr__(harness_rates)} "
+        f"codex_instance_count={codex_instance_count}",
+        file=sys.stderr,
+    )
     _result = _build_model_status_payload_impl(entries, registry_rows, now=now, worktree_for=worktree_for, harness_rates=harness_rates, codex_instance_count=codex_instance_count)
-    print(_result, file=sys.stderr)
+    print(object.__repr__(_result), file=sys.stderr)
     return _result
 
 def _build_model_status_payload_impl(

@@ -593,7 +593,7 @@ def native_interruption_times(state: dict[str, Any]) -> dict[str, datetime]:
     Parameters: state - tracker snapshot with exact lifecycle contexts.
     Returns: launcher tokens mapped to their latest matched native abort instant.
     """
-    print(f"state={state}")
+    print(f"state={object.__repr__(state)}")
     result: dict[str, datetime] = {}
     for context in (state.get("session_context") or {}).values():
         if not isinstance(context, dict) or context.get("workflow_outcome") != "Interrupted":
@@ -653,7 +653,13 @@ def update_stopped_agents_from_panes(
         append_log - existing tracker event sink; resolve_agent_workspace - workspace resolver.
     Returns: count of successfully announced stopped or interrupted events.
     """
-    print(f"state={state}, registry_rows={registry_rows}, now={now}, capture_pane={capture_pane}, tmux_has_session={tmux_has_session}, run_agent_tts={run_agent_tts}, agent_tts_available={agent_tts_available}, append_log={append_log}, resolve_agent_workspace={resolve_agent_workspace}", file=sys.stderr)
+    print(
+        f"state={object.__repr__(state)} registry_rows={object.__repr__(registry_rows)} now={now} "
+        f"capture_pane={capture_pane} tmux_has_session={tmux_has_session} "
+        f"run_agent_tts={run_agent_tts} agent_tts_available={agent_tts_available} "
+        f"append_log={append_log} resolve_agent_workspace={resolve_agent_workspace}",
+        file=sys.stderr,
+    )
     _result = _update_stopped_agents_from_panes_impl(state, registry_rows, now=now, capture_pane=capture_pane, tmux_has_session=tmux_has_session, run_agent_tts=run_agent_tts, agent_tts_available=agent_tts_available, append_log=append_log, resolve_agent_workspace=resolve_agent_workspace)
     print(_result, file=sys.stderr)
     return _result
@@ -684,7 +690,12 @@ def _update_stopped_agents_from_panes_impl(
         append_log - existing tracker event sink; resolve_agent_workspace - workspace resolver.
     Returns: count of successfully announced stopped or interrupted events.
     """
-    print(f"state={state} registry_rows={registry_rows} now={now} capture_pane={capture_pane} tmux_has_session={tmux_has_session} run_agent_tts={run_agent_tts} agent_tts_available={agent_tts_available} append_log={append_log} resolve_agent_workspace={resolve_agent_workspace}")
+    print(
+        f"state={object.__repr__(state)} registry_rows={object.__repr__(registry_rows)} now={now} "
+        f"capture_pane={capture_pane} tmux_has_session={tmux_has_session} "
+        f"run_agent_tts={run_agent_tts} agent_tts_available={agent_tts_available} "
+        f"append_log={append_log} resolve_agent_workspace={resolve_agent_workspace}"
+    )
     reference = now or datetime.now(timezone.utc)
     if reference.tzinfo is None:
         reference = reference.replace(tzinfo=timezone.utc)

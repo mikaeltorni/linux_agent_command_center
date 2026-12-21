@@ -96,9 +96,18 @@ def build_agent_status_entries(
         inactive_done_seconds - shell grace period; tmux_session_starts - terminal start probe.
     Returns: lifecycle rows for live and linked sessions.
     """
-    print(f"state={state}, registry_rows={registry_rows}, now={now}, capture_pane={capture_pane}, tmux_has_session={tmux_has_session}, attention_pulse_at={attention_pulse_at}, activity_state={activity_state}, idle_done_threshold_seconds={idle_done_threshold_seconds}, inactive_done_seconds={inactive_done_seconds}, work_history={work_history}, tmux_session_starts={tmux_session_starts}, rate_limit_status={rate_limit_status}, state_dir={state_dir}", file=sys.stderr)
+    print(
+        f"state={object.__repr__(state)} registry_rows={object.__repr__(registry_rows)} now={now} "
+        f"capture_pane={capture_pane} tmux_has_session={tmux_has_session} "
+        f"attention_pulse_at={attention_pulse_at} activity_state={object.__repr__(activity_state)} "
+        f"idle_done_threshold_seconds={idle_done_threshold_seconds} "
+        f"inactive_done_seconds={inactive_done_seconds} work_history={work_history} "
+        f"tmux_session_starts={tmux_session_starts} "
+        f"rate_limit_status={object.__repr__(rate_limit_status)} state_dir={state_dir}",
+        file=sys.stderr,
+    )
     _result = _build_agent_status_entries_impl(state, registry_rows, now=now, capture_pane=capture_pane, tmux_has_session=tmux_has_session, attention_pulse_at=attention_pulse_at, activity_state=activity_state, idle_done_threshold_seconds=idle_done_threshold_seconds, inactive_done_seconds=inactive_done_seconds, work_history=work_history, tmux_session_starts=tmux_session_starts, rate_limit_status=rate_limit_status, state_dir=state_dir)
-    print(_result, file=sys.stderr)
+    print(object.__repr__(_result), file=sys.stderr)
     return _result
 
 def _build_agent_status_entries_impl(

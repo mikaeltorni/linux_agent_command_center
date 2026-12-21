@@ -105,7 +105,7 @@ def process_session_line(state: dict, path: Path, line: str) -> bool:
     Parameters: state - mutable tracker state; path - owning rollout; line - raw JSON event.
     Returns: True when a prompt-start announcement was handled, otherwise False.
     """
-    print(f"state={state}, path={path}, line={line}", file=sys.stderr)
+    print(f"state={object.__repr__(state)}, path={path}, line=<redacted event>", file=sys.stderr)
     _result = _process_session_line_impl(state, path, line)
     print(_result, file=sys.stderr)
     return _result
@@ -116,7 +116,7 @@ def _process_session_line_impl(state: dict, path: Path, line: str) -> bool:
     Parameters: state - mutable tracker state; path - owning rollout; line - raw JSON event.
     Returns: True when a prompt-start announcement was handled, otherwise False.
     """
-    print(f"state={state} path={path} line={line}")
+    print(f"state={object.__repr__(state)} path={path} line=<redacted event>")
     try:
         item = json.loads(line)
     except Exception:
@@ -288,7 +288,7 @@ def recover_registered_session_turns(state: dict, files: list[Path]) -> None:
     Parameters: state - mutable tracker state; files - available rollout paths.
     Returns: None.
     """
-    print(f"state={state}, files={files}", file=sys.stderr)
+    print(f"state={object.__repr__(state)}, files={object.__repr__(files)}", file=sys.stderr)
     _result = _recover_registered_session_turns_impl(state, files)
     print(_result, file=sys.stderr)
     return _result
