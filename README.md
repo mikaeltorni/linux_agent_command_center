@@ -1468,7 +1468,9 @@ Use `--` if a literal prompt must start with an option-looking word.
   behind its console text, using Kitty's per-window background image. The
   bundled icons cover Codex, Claude, Cline, Grok, Local/Qwen, OpenRouter,
   NVIDIA, OpenCode, Mistral Vibe, Antigravity and API harnesses, with
-  `generic` for unknown kinds. The logo is tinted with the same
+  `generic` for unknown kinds. The Claude mark is a symmetric
+  burst of twelve equal rays, shared by the terminal logo and the window icon.
+  The logo is tinted with the same
   `TASK_COLORS` task-category color as the panel logo, falling back to
   neutral `#E4E7ED` when a session has no category. Opacity defaults to
   `0.16`; set `ACC_KITTY_BACKGROUND_LOGO_OPACITY` to a
