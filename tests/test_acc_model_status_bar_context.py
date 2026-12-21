@@ -482,3 +482,76 @@ def test_vibe_goal_mode_prompt_is_presented_as_an_active_goal():
     assert result == {"goal_active": False,
                       "session_context": {"kind": "prompt", "text": "fix tests"}}
     print(None)
+
+
+def test_active_non_running_cards_publish_session_context(tmp_path):
+    """Publish latest prompt context for queued, capacity-blocked, and question cards.
+
+    Parameters: tmp_path - isolated state directory for payload and workflow refresh checks.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path}")
+    import acc_model_status_bar
+    from datetime import timedelta
+
+    plan = tmp_path / "workflow" / "queued-opencode.md"
+    plan.parent.mkdir(parents=True)
+    plan.write_text("# Workflow\n\n## Tasks\n| Order | Task | Status | Details |\n| --- | --- | --- | --- |\n| 1 | Investigate | complete | Done |\n| 2 | Plan | complete | Done |\n| 3 | Establish worktree | complete | Done |\n| 4 | Write code | in_progress | Working |\n| 5 | Write documentation | pending | Pending |\n", encoding="utf-8")
+    prompt_text = "/goal images are not marked to here across the harnesses."
+    registry = [
+        {
+            "id": "queued-opencode", "kind": "opencode", "tmux_name": "acc-opencode-queued",
+            "project_path": str(tmp_path), "copy_prompt": prompt_text,
+            "launch_env": {"ACC_WORKFLOW_FILE": str(plan)},
+        },
+        {
+            "id": "cap-codex", "kind": "codex", "tmux_name": "acc-codex-cap",
+            "project_path": str(tmp_path), "copy_prompt": "Fix capacity handling",
+            "launch_env": {},
+        },
+        {
+            "id": "attn-codex", "kind": "codex", "tmux_name": "acc-codex-attn",
+            "project_path": str(tmp_path), "copy_prompt": "Clarify migration target",
+            "launch_env": {},
+        },
+        {
+            "id": "expired-rate", "kind": "opencode", "tmux_name": "acc-opencode-expired",
+            "project_path": str(tmp_path), "copy_prompt": "Expired rate limit prompt",
+            "launch_env": {},
+        },
+    ]
+    future_reset = (NOW + timedelta(minutes=10)).isoformat()
+    past_reset = (NOW - timedelta(minutes=1)).isoformat()
+    rows = [
+        {"key": "k1", "kind": "opencode", "phase": "RATE", "phase_reason": "opencode-free-limit",
+         "queued_reset_at": future_reset, "tmux_name": "acc-opencode-queued"},
+        {"key": "k2", "kind": "codex", "phase": "RATE", "model_at_capacity": True,
+         "tmux_name": "acc-codex-cap"},
+        {"key": "k3", "kind": "codex", "phase": "ATTN", "phase_reason": "awaiting-user-answer",
+         "tmux_name": "acc-codex-attn"},
+        {"key": "k4", "kind": "opencode", "phase": "RATE", "phase_reason": "opencode-free-limit",
+         "queued_reset_at": past_reset, "tmux_name": "acc-opencode-expired"},
+    ]
+    payload = publish_model_status(rows, registry, now=NOW, state_dir=tmp_path, harness_rates=[])
+    by_tmux = {
+        agent["tmux_name"]: agent
+        for provider in payload["providers"]
+        for agent in provider["agents"]
+    }
+    assert by_tmux["acc-opencode-queued"]["session_context"] == {"kind": "prompt", "text": prompt_text}
+    assert by_tmux["acc-codex-cap"]["session_context"] == {"kind": "prompt", "text": "Fix capacity handling"}
+    assert by_tmux["acc-codex-attn"]["session_context"] == {"kind": "prompt", "text": "Clarify migration target"}
+    assert not by_tmux["acc-opencode-expired"].get("session_context")
+
+    changed = acc_model_status_bar._refresh_payload_workflows(payload, registry, refresh_prompt=False)
+    refreshed = {
+        agent["tmux_name"]: agent
+        for provider in payload["providers"]
+        for agent in provider["agents"]
+    }
+    assert isinstance(changed, bool)
+    assert refreshed["acc-opencode-queued"]["session_context"] == {"kind": "prompt", "text": prompt_text}
+    assert refreshed["acc-codex-cap"]["session_context"] == {"kind": "prompt", "text": "Fix capacity handling"}
+    assert refreshed["acc-codex-attn"]["session_context"] == {"kind": "prompt", "text": "Clarify migration target"}
+    assert not refreshed["acc-opencode-expired"].get("session_context")
+    print(None)

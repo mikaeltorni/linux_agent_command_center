@@ -7,8 +7,10 @@ import json
 import sqlite3
 import time
 from contextlib import closing, contextmanager
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Iterable
+from agent_run_start import parse_iso_instant
 from agent_workflow_status import (AWAITING_WORKFLOW_LABEL, INVESTIGATE_PHASE, WorkflowProgress,
                                    read_workflow_progress, read_workflow_request_time, workflow_interaction)
 from agent_task_estimation import workflow_source
@@ -18,6 +20,36 @@ from session_worktree import latest_worktree_for_kind, linked_worktrees_for_kind
 
 
 _CONTEXT_PROMPT_CACHE: dict[tuple[str, str, str, str], tuple[float, int, list[str]]] = {}
+
+
+def _session_context_visible(
+    row: dict[str, Any],
+    observed_at: datetime | None = None,
+) -> bool:
+    """Return whether a published session row should include session context.
+
+    Parameters: row - published or partially merged agent row; observed_at - optional UTC snapshot clock.
+    Returns: True for running, future queued-reset, capacity-blocked, or unanswered-question rows.
+    """
+    print(f"row={object.__repr__(row)} observed_at={observed_at}")
+    phase = str(row.get("phase") or "").strip().upper()
+    if phase in RUNNING_PHASES:
+        result = True
+    elif row.get("model_at_capacity") is True:
+        result = True
+    elif phase == "ATTN" and str(row.get("phase_reason") or "").strip() == "awaiting-user-answer":
+        result = True
+    else:
+        reset_at = parse_iso_instant(row.get("queued_reset_at"))
+        if reset_at is not None:
+            reference = observed_at or datetime.now(timezone.utc)
+            if reference.tzinfo is None:
+                reference = reference.replace(tzinfo=timezone.utc)
+            result = reset_at > reference
+        else:
+            result = False
+    print(result)
+    return result
 
 
 def _session_context_presentation(

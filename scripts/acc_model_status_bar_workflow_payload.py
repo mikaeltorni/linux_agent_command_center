@@ -106,7 +106,7 @@ def _refresh_payload_workflows(
             if owner is None:
                 continue
             fields = _workflow_presentation(agent, owner, observed_at)
-            if fields["phase"] in RUNNING_PHASES:
+            if _session_context_visible({**agent, **fields}, observed_at):
                 fields.update(_session_context_presentation(
                     owner, bool(agent.get("goal_active")), refresh_prompt=refresh_prompt,
                 ))
