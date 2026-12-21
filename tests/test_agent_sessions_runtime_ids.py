@@ -27,6 +27,7 @@ from test_agent_sessions_common import (
     _raw_launch_outcome,
     _stub_inplace_placement,
     _stub_spawn_placement,
+    _stub_wrapped_terminal,
     load_tracker_module,
 )
 
@@ -182,39 +183,8 @@ def test_wrap_launch_spawns_detached_runtime_session_capture(monkeypatch, tmp_pa
     monkeypatch.setenv("ACC_TRACKER_STATE_DIR", str(tmp_path))
     monkeypatch.delenv("TMUX", raising=False)
     spawned: list[dict[str, str]] = []
-    live_sessions: set[str] = set()
-
-    def fake_run(argv, check=False, **_kwargs):
-        """Record simulated tmux sessions for the launch check.
-
-        Parameters: argv - private command; check - subprocess error mode; _kwargs - runner options.
-        Returns: successful simulated command result.
-        """
-        print(f"argv=<redacted command> check={check} _kwargs=<redacted options>", file=sys.stderr)
-        if argv[0] == "tmux" and "new-session" in argv:
-            live_sessions.add(argv[argv.index("-s") + 1])
-        class Result:
-            returncode = 0
-            stdout = ""
-
-        print("returncode=0 stdout=", file=sys.stderr)
-        return Result()
-
-    def fake_spawn(**kwargs):
-        """Record the detached capture request.
-
-        Parameters: kwargs - private capture request fields.
-        Returns: None.
-        """
-        print("kwargs=<redacted capture request>", file=sys.stderr)
-        spawned.append(kwargs)
-        print(None, file=sys.stderr)
-
-    monkeypatch.setattr(tracker_sessions.shutil, "which", lambda _name: "/usr/bin/tmux")
-    monkeypatch.setattr(tracker_sessions.subprocess, "run", fake_run)
-    monkeypatch.setattr(tracker_sessions, "tmux_has_session", lambda name: name in live_sessions)
-    monkeypatch.setattr(tracker_sessions, "attach_tmux_session", lambda *_args, **_kwargs: 0)
-    monkeypatch.setattr(tracker_sessions, "spawn_detached_runtime_session_id_capture", fake_spawn)
+    _stub_wrapped_terminal(monkeypatch)
+    monkeypatch.setattr(tracker_sessions, "spawn_detached_runtime_session_id_capture", lambda **kwargs: spawned.append(kwargs))
 
     assert tracker_sessions.wrap_launch_in_tmux(
         kind="codex",

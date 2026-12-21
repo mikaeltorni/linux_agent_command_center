@@ -88,6 +88,28 @@ def _raw_launch_outcome(monkeypatch, kind: str, argv: list[str]) -> dict:
     return outcome
 
 
+def _stub_wrapped_terminal(monkeypatch):
+    """Simulate tmux creation and both terminal routes without touching the desktop.
+
+    Parameters: monkeypatch - pytest patcher for launch collaborators.
+    Returns: list collecting simulated tmux session names.
+    """
+    print(f"monkeypatch={monkeypatch}")
+    launched = []
+    monkeypatch.setattr(tracker_sessions.shutil, "which", lambda _name: "/usr/bin/tmux")
+    monkeypatch.setattr(tracker_sessions, "tmux_has_session", lambda name: name in launched)
+    monkeypatch.setattr(
+        tracker_sessions, "create_tmux_agent_session",
+        lambda name, path, argv: launched.append(name) or 0,
+    )
+    monkeypatch.setattr(tracker_sessions, "apply_session_window_title", lambda *args: None)
+    monkeypatch.setattr(tracker_sessions, "attach_tmux_session", lambda *args, **kwargs: 0)
+    monkeypatch.setattr(tracker_sessions, "attach_session_in_new_terminal", lambda *args, **kwargs: 0)
+    monkeypatch.setattr(tracker_sessions, "close_launching_kitty_window", lambda: False)
+    print(launched)
+    return launched
+
+
 def _stub_spawn_placement(monkeypatch, placement, desktop="1"):
     """Route ``spawn_terminal_with_command`` placement calls into a capture list.
 

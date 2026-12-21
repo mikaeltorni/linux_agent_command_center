@@ -27,6 +27,7 @@ from test_agent_sessions_common import (
     _raw_launch_outcome,
     _stub_inplace_placement,
     _stub_spawn_placement,
+    _stub_wrapped_terminal,
     load_tracker_module,
 )
 
@@ -241,32 +242,9 @@ def test_concurrent_claude_wraps_claim_distinct_runtime_ids_before_launch(
             UUID("22222222-2222-4222-8222-222222222222"),
         ]
     )
-    live_sessions: set[str] = set()
-    launched: list[list[str]] = []
+    launched = _stub_wrapped_terminal(monkeypatch)
     captures: list[str] = []
-
     monkeypatch.setattr(tracker_sessions.uuid, "uuid4", lambda: next(generated))
-    monkeypatch.setattr(tracker_sessions.shutil, "which", lambda _name: "/usr/bin/tmux")
-    monkeypatch.setattr(
-        tracker_sessions,
-        "tmux_has_session",
-        lambda name: name in live_sessions,
-    )
-
-    def fake_create(tmux_name, _project_path, inner_argv):
-        """Record the simulated tmux session and its launch arguments.
-
-        Parameters: tmux_name - pane session; _project_path - working directory; inner_argv - private command.
-        Returns: zero on simulated creation.
-        """
-        print(f"tmux_name={tmux_name} _project_path={_project_path} inner_argv=<redacted command>", file=sys.stderr)
-        live_sessions.add(tmux_name)
-        launched.append(inner_argv)
-        print(0, file=sys.stderr)
-        return 0
-
-    monkeypatch.setattr(tracker_sessions, "create_tmux_agent_session", fake_create)
-    monkeypatch.setattr(tracker_sessions, "attach_tmux_session", lambda *_a, **_k: 0)
     monkeypatch.setattr(
         tracker_sessions,
         "spawn_detached_runtime_session_id_capture",

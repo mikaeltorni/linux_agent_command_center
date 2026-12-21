@@ -1,6 +1,6 @@
 """Shared pytest session hooks.
 
-Mutes real tracker and agent-tts audio for the duration of a test run so
+Disconnects the invoking desktop and mutes real tracker and agent-tts audio for the duration of a test run so
 unmocked code paths that reach the tracker do not speak real announcements.
 """
 
@@ -53,7 +53,7 @@ def _isolated_summary_cache(tmp_path, monkeypatch):
     print(None)
 
 def pytest_sessionstart(session) -> None:
-    """Mute tracker audio for the whole test session.
+    """Detach tests and their child processes from the desktop and mute tracker audio.
 
     Forces both the canonical ``ATTS_NO_AUDIO`` flag and the legacy
     ``ACC_TRACKER_NO_AUDIO`` flag so any delegated or in-process code
@@ -65,6 +65,15 @@ def pytest_sessionstart(session) -> None:
     Returns: None.
     """
     print(f"session={session}", file=sys.stderr)
+    # A missing WINDOWID alone makes placement target the active window.
+    # Empty DISPLAY and an invalid bus also block ensure_gui_session_env's
+    # fallback to desktop :0 and the real session bus. Xvfb fixtures can
+    # still set their own display after session startup.
+    for key in ("WINDOWID", "KITTY_WINDOW_ID", "KITTY_LISTEN_ON", "KITTY_PID",
+                "WAYLAND_DISPLAY", "WAYLAND_SOCKET", "XDG_ACTIVATION_TOKEN", "DESKTOP_STARTUP_ID"):
+        os.environ.pop(key, None)
+    os.environ["DISPLAY"] = os.environ.get("ACC_TEST_X11_DISPLAY", "")
+    os.environ["DBUS_SESSION_BUS_ADDRESS"] = "unix:path=/dev/null"
     os.environ["ATTS_NO_AUDIO"] = "1"
     os.environ["ACC_TRACKER_NO_AUDIO"] = "1"
     os.environ.setdefault("ACC_USE_EXTERNAL_KITTY_DESCRIPTION", "0")
