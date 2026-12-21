@@ -46,10 +46,10 @@ def test_watcher_draws_detailed_agent_cards(monkeypatch, tmp_path):
     ]}))
     module.watch()
     texts = " ".join(str(call.kwargs.get("text", "")) for call in canvas.create_text.call_args_list)
-    for expected in ("codex", "• feat/one", "grok", "• feat/two"):
+    for expected in ("codex", "grok"):
         assert expected.lower() in texts.lower(), (expected, texts)
-    for hidden_repo_name in ("alpha", "beta"):
-        assert hidden_repo_name not in texts.lower(), (hidden_repo_name, texts)
+    for hidden in ("alpha", "beta", "feat/one", "feat/two"):
+        assert hidden not in texts.lower(), (hidden, texts)
     assert canvas.create_rectangle.call_count >= 2
     print(None)
 
@@ -111,8 +111,7 @@ def test_watcher_draws_category_badges_on_agent_cards(monkeypatch, tmp_path):
         assert badge.args[0] > name.args[0] + name.kwargs["width"]
     assert "Uncategorized task" in labels
     assert any("gpt-test" in label for label in labels)
-    assert any(label.startswith("\u2022 feat/demo") for label in labels), labels
-    assert not any("gpt-test" in label and "feat/demo" in label for label in labels), labels
+    assert not any("feat/demo" in label for label in labels), labels
     print(None)
 
 
@@ -806,11 +805,10 @@ def test_cards_show_logo_only_for_single_instance_and_model_on_second_row(monkey
     badge - just the provider logo. Only a multi-instance Codex card gets
     the bare account number left of the logo, in the CX gradient color. The
     model/effort line moves to the card's second row (y+39), sharing it
-    with the timer, and never repeats the harness kind word. The worktree
-    tag (`• <branch>`) takes the details row (y+65) on the left, where the
-    repo name used to sit; the repo name itself is never drawn. The workflow
-    status moves to the next row (y+95) on the left, with the estimate on the
-    right shown as `~est` while still estimating.
+    with the timer, and never repeats the harness kind word. Neither the repo
+    name nor the branch is ever drawn. The workflow status takes the row
+    y+95 on the left, using all the space left of the estimate (shown as
+    `~est` while still estimating) instead of a fixed 52% slice.
 
     Parameters: monkeypatch - controlled icons and font metrics.
     Returns: None.
@@ -849,15 +847,16 @@ def test_cards_show_logo_only_for_single_instance_and_model_on_second_row(monkey
     assert abs(model.args[1] - (card_y + 39 * scale)) < 1e-6, (model.args, card_y, scale)
     assert model.args[0] == regions[2][0] + 20 * scale, (model.args, regions[2])
     assert model.kwargs.get("text") == "gpt-test", model.kwargs
-    # The worktree tag replaces the repo name on the details row (y + 65 * scale).
-    branch = next(call for call in calls if str(call.kwargs.get("text", "")).startswith("\u2022 dev"))
-    assert abs(branch.args[1] - (card_y + 65 * scale)) < 1e-6, (branch.args, card_y, scale)
-    assert abs(branch.args[0] - (regions[2][0] + 20 * scale)) < 1e-6, (branch.args, regions[2])
-    # The workflow status takes the next row (y + 95 * scale) on the left.
+    # The branch is never drawn on the card.
+    assert not any(text.startswith("\u2022") for text in texts), texts
+    # The workflow status takes the next row (y + 95 * scale) on the left, wider
+    # than the old fixed 52% slice so the text is not hidden when there is space.
     status = next(call for call in calls if call.kwargs.get("text") == "Awaiting plan"
                   and abs(call.args[0] - (regions[2][0] + 20 * scale)) < 1e-6
                   and abs(call.args[1] - (card_y + 95 * scale)) < 1e-6)
     assert status.kwargs.get("anchor") == "nw", status.kwargs
+    card_width = regions[2][2] - regions[2][0]
+    assert status.kwargs["width"] > card_width * 0.52 - 20 * scale, (status.kwargs, card_width, scale)
     # The estimate sits on the same row at the right edge, as "~est" while estimating.
     eta = next(call for call in calls if call.kwargs.get("text") == "~est"
                and abs(call.args[0] - (regions[2][2] - 20 * scale)) < 1e-6
@@ -866,5 +865,4 @@ def test_cards_show_logo_only_for_single_instance_and_model_on_second_row(monkey
     assert not any(text in {"vibe", "oc", "cx"} for text in texts), texts
     assert "HIGH" in texts and "MAX" in texts and "MEDIUM" in texts, texts
     assert any("vibe-test-model" in text for text in texts), texts
-    assert any(text.startswith("\u2022 master") for text in texts), texts
     print(None)
