@@ -3104,6 +3104,10 @@ Use the dropdowns or the same shortcuts as Notes inside the menu.
 
 | Keys | Action |
 | --- | --- |
+| `Ctrl+V` | Paste text into the instructions, replacing any selection. |
+| `Ctrl+A`, `Shift+Home` / `Shift+End`, `Shift+←` / `Shift+→`, `Ctrl+Shift+←` / `Ctrl+Shift+→` | Select all, to either end, by character, or by word. |
+| `Ctrl+C` / `Ctrl+X` | Copy or cut the selected text. |
+| `Ctrl+Shift+V` | Attach the PNG or JPEG image on the clipboard. Repeat for more images. |
 | `Alt+K` / `Alt+L` | Select the previous or next model for the highlighted destination. |
 | `Alt+,` / `Alt+.` | Lower or raise reasoning effort by one supported level, stopping at either end. |
 | `Alt+M` / `Alt+E` | Cycle forward through models or effort levels. |
@@ -3111,6 +3115,16 @@ Use the dropdowns or the same shortcuts as Notes inside the menu.
 Switching CX accounts keeps your choices. Changing models keeps a compatible
 effort or selects the new model's default. Models without adjustable reasoning
 show **Not applicable**. These choices apply only to this transfer.
+
+Attached images appear as thumbnails under the instructions; click one to
+remove it. The receiver gets them the same way as `--image` files. If the
+clipboard has no usable image, the menu says why and stays open. Clicking a
+destination or dropdown leaves the text shortcuts working.
+
+To check these keys with real input, run
+`DISPLAY=:N /usr/bin/python3 tests/check_transfer_input.py` on a disposable X
+display such as Xvfb. It needs `xdotool` and `xclip`, and replaces that
+display's clipboard.
 
 For example, press **F6**, type the next step, highlight CX2, choose GPT-6.1
 Sol and Max, then press **Enter** to open the receiver's console.
