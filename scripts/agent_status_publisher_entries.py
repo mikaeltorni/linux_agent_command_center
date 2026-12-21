@@ -539,7 +539,10 @@ def _build_agent_status_entries_impl(
         # an actual end hook or final footer after a proven run earns a glow.
         ready_run_seen = bool(previous_pane.get("ready_run_seen"))
         ready_stamp = _parse_iso(previous_pane.get("ready_completed_at"))
+        # Claude rows record no turn start, so its live spinner proves the run.
         run_proven = observed_codex_footer or (
+            kind == "claude" and decision.reason == "in-flight-footer"
+        ) or (
             active_turn and decision.phase == PHASE_RUNNING
             and _parse_iso(turn_started_at) is not None
         )

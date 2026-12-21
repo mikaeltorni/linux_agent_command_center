@@ -160,3 +160,12 @@ _CODEX_TURN_COMPLETED_RE = re.compile(
     r"\d{1,2}:\d{2}\s*[AP]M|$)",
     re.IGNORECASE,
 )
+# Claude Code ends a turn with "✻ Cooked for 3m 56s · done 1:37 AM" and picks a
+# different verb each time. The glyph, duration and line end separate it from prose.
+_CLAUDE_TURN_COMPLETED_RE = re.compile(
+    r"^\s*[✻✽✢✳✶∗*·]\s+[^\W\d_]+ for\s+(?:\d+\s*[hms]\s*)+"
+    r"(?:·\s*done\s+(?:(?:[A-Za-z]+\s+\d{1,2}|Yesterday|Today)\s+at\s+)?"
+    r"\d{1,2}:\d{2}\s*[AP]M\s*)?$",
+    re.IGNORECASE,
+)
+_TURN_COMPLETED_RES = (_CODEX_TURN_COMPLETED_RE, _CLAUDE_TURN_COMPLETED_RE)

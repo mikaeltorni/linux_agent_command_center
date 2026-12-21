@@ -24,6 +24,18 @@ def _pane_footer_lines(pane_text: str) -> list[str]:
     return result
 
 
+def _is_turn_completed_line(line: str) -> bool:
+    """Return whether one footer line is a Codex or Claude finish marker.
+
+    Parameters: line - one captured terminal line.
+    Returns: True when the line reports a finished turn.
+    """
+    print(f"line={line}")
+    result = any(pattern.search(line) for pattern in _TURN_COMPLETED_RES)
+    print(result)
+    return result
+
+
 def pane_completed_footer(pane_text: str) -> str:
     """Return the latest final footer text, or empty if a newer spinner wins.
 
@@ -36,7 +48,7 @@ def pane_completed_footer(pane_text: str) -> str:
     print(f"pane_text={pane_text}")
     tail = _pane_footer_lines(pane_text)
     for line in reversed(tail):
-        if _CODEX_TURN_COMPLETED_RE.search(line):
+        if _is_turn_completed_line(line):
             result = line.strip()
             print(result)
             return result
@@ -48,8 +60,15 @@ def pane_completed_footer(pane_text: str) -> str:
 
 
 def pane_turn_completed(pane_text: str) -> bool:
-    """Return whether the latest turn marker is Codex's final footer."""
-    return bool(pane_completed_footer(pane_text))
+    """Return whether the latest turn marker is a final footer.
+
+    Parameters: pane_text - raw pane capture with its live footer.
+    Returns: True when a Codex or Claude finish marker is the latest one.
+    """
+    print(f"pane_text={pane_text}")
+    result = bool(pane_completed_footer(pane_text))
+    print(result)
+    return result
 
 
 def pane_turn_in_progress(pane_text: str) -> bool:
@@ -64,7 +83,7 @@ def pane_turn_in_progress(pane_text: str) -> bool:
         stripped = line.rstrip()
         if not stripped:
             continue
-        if _CODEX_TURN_COMPLETED_RE.search(stripped):
+        if _is_turn_completed_line(stripped):
             print(False)
             return False
         if any(pattern.search(stripped) for pattern in _TURN_IN_PROGRESS_RES):
@@ -86,7 +105,7 @@ def codex_footer_elapsed_seconds(pane_text: str) -> int | None:
     print(f"pane_text={pane_text}")
     tail = _pane_footer_lines(pane_text)
     for line in reversed(tail):
-        if _CODEX_TURN_COMPLETED_RE.search(line):
+        if _is_turn_completed_line(line):
             print(None)
             return None
         match = _TURN_IN_PROGRESS_RES[0].search(line.rstrip())
