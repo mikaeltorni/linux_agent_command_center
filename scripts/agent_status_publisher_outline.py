@@ -162,7 +162,7 @@ def _sync_background_logos(
     entries: list[AgentStatusEntry],
     targets: list[Any] | None,
 ) -> None:
-    """Sync faint per-harness background logos for live status entries.
+    """Sync task-category-tinted faint harness logos for live status entries.
 
     Parameters: entries - live status entries with tmux sessions; targets - resolved Kitty targets or None.
     Returns: None.
@@ -174,7 +174,8 @@ def _sync_background_logos(
         if not outline_id:
             continue
         kind = (entry.kind or "").strip() or "generic"
-        styles[outline_id] = BackgroundLogoStyle(kind=kind)
+        category = str(entry.category or "").strip()
+        styles[outline_id] = BackgroundLogoStyle(kind=kind, category=category)
     print(f"styles={styles}")
     try:
         syncer = get_default_background_logo_sync()

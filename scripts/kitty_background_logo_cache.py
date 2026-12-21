@@ -11,6 +11,9 @@ import os
 import tempfile
 from pathlib import Path
 
+from agent_activity_age import TASK_COLORS
+
+
 def resolve_logo_kind(kind: str | None) -> str:
     """Resolve one published harness kind to its bundled AFK icon name.
 
@@ -20,6 +23,19 @@ def resolve_logo_kind(kind: str | None) -> str:
     print(f"kind={kind}")
     normalized = str(kind or "").strip().lower()
     result = normalized if normalized in KNOWN_LOGO_KINDS else "generic"
+    print(result)
+    return result
+
+
+def logo_color_for_category(category: str | None) -> str:
+    """Resolve a task category to its logo tint from the shared task palette.
+
+    Parameters: category - published task category label.
+    Returns: six-digit RGB hex from TASK_COLORS, or the neutral fallback.
+    """
+    print(f"category={category}")
+    normalized = str(category or "").strip().lower()
+    result = TASK_COLORS.get(normalized, NEUTRAL_LOGO_COLOR)
     print(result)
     return result
 
