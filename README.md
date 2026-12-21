@@ -4099,7 +4099,8 @@ Opening the same dashboard manually with the status hotkey paints it in a
 slightly green-shifted background shade, so the two triggers stay distinguishable.
 The dashboard stays hidden while ACC has the monitors in standby.
 Vibe sessions with a live activity spinner stay visible during quiet generation
-and long tool calls. The dashboard keeps all running, waiting and
+and long tool calls. Claude Code sessions do too, including builds that draw the
+spinner as `●`. The dashboard keeps all running, waiting and
 scheduled cards visible together, with **Awaiting answers** at the top.
 It adjusts the number of columns and card size to fit the space above the
 activity grid. Scheduled sessions, including OpenCode retries, keep their
