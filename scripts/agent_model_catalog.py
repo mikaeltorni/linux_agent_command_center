@@ -14,11 +14,6 @@ try:
 except ModuleNotFoundError:
     from scripts.codex_model_definitions import CODEX_ACCOUNT_MODEL_COUNT, CODEX_MODELS, PERSISTENT_EFFORT, PERSISTENT_MODEL
 
-COMMIT_DEFAULT_MODELS = {
-    "codex": "gpt-6-astra",
-    "claude": "claude-haiku-4-5-20251001",
-}
-
 OPENCODE_DEEPSEEK_FLASH_FREE_MODEL = "opencode/deepseek-v4.1-flash-free"
 
 

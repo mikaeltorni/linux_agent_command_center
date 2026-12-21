@@ -9,7 +9,6 @@ from antigravity_images import INITIAL_IMAGES_OPTION, run_with_initial_images
 from codex_model_definitions import PERSISTENT_EFFORT, PERSISTENT_MODEL
 
 from agent_model_catalog import (
-    COMMIT_DEFAULT_MODELS,
     DEFAULT_MODELS,
     DEFAULT_EFFORTS,
     HARNESS_SELECTORS,
