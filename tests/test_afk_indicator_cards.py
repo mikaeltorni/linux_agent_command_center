@@ -470,43 +470,8 @@ def test_daily_activity_is_pinned_for_sparse_and_crowded_sessions(monkeypatch):
     print(None)
 
 
-def test_crowded_afk_cards_cycle_behind_pinned_activity(monkeypatch):
-    """Cycle crowded cards through the viewport while preserving the fixed footer.
-
-    Parameters: monkeypatch - isolated desktop probes and clock.
-    Returns: None.
-    """
-    print(f"monkeypatch={monkeypatch}")
-    import importlib.util
-    from unittest.mock import MagicMock
-    spec = importlib.util.spec_from_file_location("afk_pinned_cycle", SCRIPT)
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    monkeypatch.setattr(module, "provider_icon", lambda *args: None)
-    rows = [{"phase": "RUNNING", "workspace": i + 1, "title": f"Task {i}"} for i in range(40)]
-    pages = []
-    for tick in (0, 8, 16):
-        monkeypatch.setattr(module.time, "monotonic", lambda: tick)
-        canvas = MagicMock()
-        canvas.winfo_width.return_value = 1600
-        canvas.winfo_height.return_value = 900
-        module.draw_dashboard(canvas, {"entries": rows})
-        heading = next(call for call in canvas.create_text.call_args_list if call.kwargs.get("text") == "STARS GAINED  /  STARS LOST  /  COMMITS  /  TOKENS")
-        assert heading.args[1] == 670
-        header = next(call for call in canvas.create_rectangle.call_args_list if call.args[:2] == (0, 0) and call.kwargs.get("fill") == "#0a1421")
-        header_bottom = header.args[3]
-        cards = [call for call in canvas.create_rectangle.call_args_list if call.kwargs.get("fill") == "#142235"]
-        assert cards, "expected cards to be drawn"
-        for call in cards:
-            assert call.args[1] >= header_bottom - 1 and call.args[3] <= 670, call.args
-        titles = {str(call.kwargs.get("text", "")) for call in canvas.create_text.call_args_list if str(call.kwargs.get("text", "")).startswith("Task ")}
-        pages.append(titles)
-    assert pages[0] and pages[0] != pages[2], pages
-    print(None)
-
-
 def test_afk_overflowing_cards_are_never_sliced_at_viewport_edges(monkeypatch):
-    """Draw only whole cards inside the viewport while crowded cards page.
+    """Keep all cards and upcoming timers visible across former page boundaries.
 
     Parameters: monkeypatch - isolated desktop probes and clock.
     Returns: None.
@@ -518,26 +483,37 @@ def test_afk_overflowing_cards_are_never_sliced_at_viewport_edges(monkeypatch):
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     monkeypatch.setattr(module, "provider_icon", lambda *args: None)
-    rows = [{"phase": "RUNNING", "workspace": i + 1, "title": f"Task {i}"} for i in range(40)]
-    pages = []
-    for tick in (0, 8, 16, 24):
-        monkeypatch.setattr(module.time, "monotonic", lambda: tick)
-        canvas = MagicMock()
-        canvas.winfo_width.return_value = 1600
-        canvas.winfo_height.return_value = 900
-        module.draw_dashboard(canvas, {"entries": rows})
-        footer = next(call for call in canvas.create_text.call_args_list if call.kwargs.get("text", "").startswith("STARS GAINED"))
-        footer_top = footer.args[1]
-        header = next(call for call in canvas.create_rectangle.call_args_list if call.args[:2] == (0, 0) and call.kwargs.get("fill") == "#0a1421")
-        header_bottom = header.args[3]
-        cards = [call for call in canvas.create_rectangle.call_args_list if call.kwargs.get("fill") == "#142235"]
-        assert cards, "expected cards to be drawn"
-        for call in cards:
-            assert call.args[1] >= header_bottom - 1, (tick, call.args, header_bottom)
-            assert call.args[3] <= footer_top, (tick, call.args, footer_top)
-        titles = {str(call.kwargs.get("text", "")) for call in canvas.create_text.call_args_list if str(call.kwargs.get("text", "")).startswith("Task ")}
-        pages.append(titles)
-    assert pages[0] and len(set(map(frozenset, pages))) > 1, "expected the visible cards to cycle between pages"
+    from datetime import datetime, timedelta, timezone
+    from types import SimpleNamespace
+
+    start = datetime(2026, 12, 21, tzinfo=timezone.utc)
+    deadline = (start + timedelta(seconds=29)).isoformat()
+    tasks = [{"phase": "RUNNING", "workspace": i + 1, "title": f"Task {i}"} for i in range(40)]
+    waits = [{"kind": kind, "title": kind, "phase": "RATE", "queued_reset_at": deadline}
+             for kind in ("opencode", "codex")]
+    monkeypatch.setattr(module, "codex_limit_lines", lambda *args: [("Account", "#fff", [])] * 6)
+    workflow = {"segments": [{"phase": phase} for phase in (
+        "Investigate", "Plan", "Establish worktree", "Write code", "Write documentation")]}
+    detailed = [dict(row, workflow=workflow) for row in tasks[:2] + waits]
+    for rows, viewport in [(detailed, (3456, 1944)), (tasks, (1600, 900))]:
+        for tick in (0, 8, 16, 24):
+            monkeypatch.setattr(module.time, "monotonic", lambda: tick)
+            monkeypatch.setattr(module, "datetime", SimpleNamespace(now=lambda tz=None: start + timedelta(seconds=tick)))
+            canvas = MagicMock()
+            regions = module.draw_dashboard(canvas, {"entries": rows}, viewport)
+            texts = [call.kwargs.get("text", "") for call in canvas.create_text.call_args_list]
+            assert [box[4] for box in regions] == rows, (viewport, tick, len(regions))
+            assert all(row["title"] in texts for row in rows), (viewport, tick)
+            if rows is detailed:
+                assert texts.count(f"-0:{29 - tick:02d}") == 2, tick
+            footer = next(call for call in canvas.create_text.call_args_list
+                          if call.kwargs.get("text", "").startswith("STARS GAINED"))
+            assert footer.args[1] == viewport[1] - 230 * (viewport[0] // 1600)
+            header = next(call for call in canvas.create_rectangle.call_args_list
+                          if call.args[:2] == (0, 0) and call.kwargs.get("fill") == "#0a1421")
+            for x, y, right, bottom, row in regions:
+                assert 0 <= x < right <= viewport[0], row
+                assert header.args[3] <= y < bottom <= footer.args[1], (tick, row)
     print(None)
 
 
@@ -781,10 +757,10 @@ def test_draw_dashboard_returns_clickable_card_regions(monkeypatch):
     print(None)
 
 
-def test_dashboard_pins_questions_while_other_cards_page(monkeypatch):
-    """Keep the live question clickable above every page with six usage rows.
+def test_dashboard_pins_questions_above_all_cards(monkeypatch):
+    """Keep the live question clickable above every task with six usage rows.
 
-    Parameters: monkeypatch - controlled page clock, quota rows and icons.
+    Parameters: monkeypatch - controlled frame clock, quota rows and icons.
     Returns: None.
     """
     print(f"monkeypatch={monkeypatch}")
@@ -804,7 +780,7 @@ def test_dashboard_pins_questions_while_other_cards_page(monkeypatch):
         monkeypatch.setattr(module.time, "monotonic", lambda: tick)
         canvas = MagicMock()
         cards = module.draw_dashboard(canvas, snapshot, (3456, 1944))
-        assert len(cards) > 1 and cards[0][4] is question, tick
+        assert len(cards) == len(tasks) + 1 and cards[0][4] is question, tick
         positions.add(cards[0][:4])
         footer_top = next(call.args[1] for call in canvas.create_text.call_args_list
                           if call.kwargs.get("text", "").startswith("STARS GAINED"))
