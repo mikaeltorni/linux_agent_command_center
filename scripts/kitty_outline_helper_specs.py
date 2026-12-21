@@ -22,6 +22,7 @@ from agent_workflow_status import (  # type: ignore
 )
 from workflow_stage_segments import (  # type: ignore
     PHASE_RGB,
+    workflow_bar_spans,
     workflow_stage_segments,
     workflow_stage_text_lines,
 )
@@ -358,7 +359,7 @@ class WorkflowProgressSpec:
         return result
 
     def rectangles(self, width: int, now: float | None = None) -> tuple[tuple[int, int, tuple[int, int, int]], ...]:
-        """Lay out consolidated equal-width stages or one neutral startup strip.
+        """Paint measured steps inside equal phase slots or one neutral startup strip.
 
         Parameters: self - progress specification; width - available bar pixels;
             now - animation time in seconds, or None for steady phase colors.
@@ -373,36 +374,14 @@ class WorkflowProgressSpec:
             return result
         progress = self.progress
         question = self.interaction_mode == 'question'
-        segments = []
-        for stage in workflow_stage_segments(progress):
-            base = PHASE_RGB.get(stage.phase, (48, 52, 64))
-            # Every stage keeps its phase hue in every status; only the
-            # active stage flashes toward white, never to another hue.
-            color = base if stage.status == "complete" else (
-                (92, 168, 255) if question and stage.status == "in_progress" else (
-                    workflow_active_flash_rgb(base, now) if stage.status == "in_progress" else workflow_dim_rgb(base)))
-            segments.append((stage.phase, stage.stage, color))
-        count = len(segments)
-        if not count or width <= 0:
-            print(())
-            return ()
-        gaps = [7 if segments[i][0] != segments[i + 1][0] else 2 for i in range(count - 1)]
-        # Collapse gaps before blocks become too narrow; every pixel remains
-        # bounded even when a large plan is shown in a small terminal.
-        if width < count * 3 + sum(gaps):
-            gaps = [min(1, gap) for gap in gaps]
-        if width < count + sum(gaps):
-            gaps = [0 for gap in gaps]
-        usable = width - sum(gaps)
+        segments = workflow_stage_segments(progress)
         rects = []
-        inset = 0
-        for index, (_, _, color) in enumerate(segments):
-            left = usable * index // count + inset
-            right = usable * (index + 1) // count + inset
-            if right > left:
-                rects.append((left, right - left, color))
-            if index < len(gaps):
-                inset += gaps[index]
+        for left, right, phase, status in workflow_bar_spans(segments, width):
+            base = PHASE_RGB.get(phase, (48, 52, 64))
+            color = base if status == "complete" else (
+                (92, 168, 255) if question and status == "in_progress" else (
+                    workflow_active_flash_rgb(base, now) if status == "in_progress" else workflow_dim_rgb(base)))
+            rects.append((left, right - left, color))
         result = tuple(rects)
         print(result)
         return result

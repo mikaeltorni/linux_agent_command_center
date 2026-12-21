@@ -3,7 +3,7 @@
 import math
 from datetime import date, datetime, timedelta, timezone
 from agent_run_start import parse_iso_instant, run_phase_is_active
-from workflow_stage_segments import PHASE_HEX
+from workflow_stage_segments import PHASE_HEX, workflow_bar_spans, workflow_payload_stages
 
 
 
@@ -91,37 +91,22 @@ def workflow_dim_hex(base: str, alpha: float = 0.35, background: str = "#142235"
 
 
 def workflow_segments(workflow, width):
-    """Lay out consolidated workflow stages using the shared phase palette.
+    """Color the shared phase slots and their measured code steps.
 
     Parameters: workflow - published workflow metadata; width - available bar width.
     Returns: list of start, end and color tuples for the available stages;
         every stage keeps its phase hue in every status.
     """
-    print(f"workflow={workflow} width={width}")
-    raw = workflow.get("segments", []) if isinstance(workflow, dict) else []
-    rows = [item for item in raw if isinstance(item, dict)] if isinstance(raw, list) else []
+    print(f"workflow=<redacted> width={width}")
+    data = workflow if isinstance(workflow, dict) else {}
+    segments = workflow_payload_stages(data.get("segments"))
+    question = isinstance(data.get("interaction"), dict) and data["interaction"].get("mode") == "question"
     result = []
-    if rows and width > 0:
-        gaps = [7 if left.get("phase") != right.get("phase") else 2 for left, right in zip(rows, rows[1:])]
-        if width < len(rows) * 3 + sum(gaps):
-            gaps = [min(1, gap) for gap in gaps]
-        if width < len(rows) + sum(gaps):
-            gaps = [0 for gap in gaps]
-        usable = max(0.0, width - sum(gaps))
-        inset = 0.0
-        question = isinstance(workflow.get("interaction"), dict) and workflow["interaction"].get("mode") == "question"
-        for index, item in enumerate(rows):
-            status = item.get("status")
-            base = PHASE_HEX.get(item.get("phase"), "#303440")
-            # Every stage keeps its phase hue in every status; the active
-            # stage keeps the full phase color instead of switching to gold.
-            color = "#5ca8ff" if question and status == "in_progress" else (
-                base if status in ("complete", "in_progress") else workflow_dim_hex(base))
-            start = usable * index / len(rows) + inset
-            end = usable * (index + 1) / len(rows) + inset
-            result.append((start, end, color))
-            if index < len(gaps):
-                inset += gaps[index]
+    for start, end, phase, status in workflow_bar_spans(segments, float(width)):
+        base = PHASE_HEX.get(phase, "#303440")
+        color = "#5ca8ff" if question and status == "in_progress" else (
+            base if status in ("complete", "in_progress") else workflow_dim_hex(base))
+        result.append((start, end, color))
     print(result)
     return result
 

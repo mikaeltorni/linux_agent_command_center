@@ -179,7 +179,7 @@ def test_screenshot_finished_list_keeps_bar_and_shrinks_panel(tmp_path, monkeypa
     banner.place(100, 200, 800, 4, None, None, now=1)
     assert display.place.call_args.args[4] == 14 + len(expected) * 14 + 2 * helper.BANNER_PAD_Y
     assert [call.args[5] for call in xft.XftDrawStringUtf8.call_args_list] == [s.encode() for s in expected]
-    assert len(display.paint_progress.call_args.args[1]) == 4
+    assert len(display.paint_progress.call_args.args[1]) == 6
     # A finished plan without available feature labels still needs its status.
     assert WorkflowProgressSpec(progress.tasks, progress.microsteps).text().splitlines() == [
         'Complete', *expected_stage_section(progress)]
