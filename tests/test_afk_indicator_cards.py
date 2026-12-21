@@ -258,7 +258,8 @@ def test_session_cards_are_compact_and_preserve_details(monkeypatch, tmp_path):
     assert len({call.args[1] for call in cards}) == 2
     texts = [str(call.kwargs.get("text", "")) for call in canvas.create_text.call_args_list]
     assert sum("Awaiting plan" in text for text in texts) == 6
-    assert sum("Estimating time" in text for text in texts) == 6
+    assert sum("Estimating time" in text for text in texts) == 0
+    assert sum("~est" in text for text in texts) == 6
     assert sum("project" in text for text in texts) == 0
     print(None)
 
@@ -807,7 +808,9 @@ def test_cards_show_logo_only_for_single_instance_and_model_on_second_row(monkey
     model/effort line moves to the card's second row (y+39), sharing it
     with the timer, and never repeats the harness kind word. The worktree
     tag (`• <branch>`) takes the details row (y+65) on the left, where the
-    repo name used to sit; the repo name itself is never drawn.
+    repo name used to sit; the repo name itself is never drawn. The workflow
+    status moves to the next row (y+95) on the left, with the estimate on the
+    right shown as `~est` while still estimating.
 
     Parameters: monkeypatch - controlled icons and font metrics.
     Returns: None.
@@ -850,6 +853,16 @@ def test_cards_show_logo_only_for_single_instance_and_model_on_second_row(monkey
     branch = next(call for call in calls if str(call.kwargs.get("text", "")).startswith("\u2022 dev"))
     assert abs(branch.args[1] - (card_y + 65 * scale)) < 1e-6, (branch.args, card_y, scale)
     assert abs(branch.args[0] - (regions[2][0] + 20 * scale)) < 1e-6, (branch.args, regions[2])
+    # The workflow status takes the next row (y + 95 * scale) on the left.
+    status = next(call for call in calls if call.kwargs.get("text") == "Awaiting plan"
+                  and abs(call.args[0] - (regions[2][0] + 20 * scale)) < 1e-6
+                  and abs(call.args[1] - (card_y + 95 * scale)) < 1e-6)
+    assert status.kwargs.get("anchor") == "nw", status.kwargs
+    # The estimate sits on the same row at the right edge, as "~est" while estimating.
+    eta = next(call for call in calls if call.kwargs.get("text") == "~est"
+               and abs(call.args[0] - (regions[2][2] - 20 * scale)) < 1e-6
+               and abs(call.args[1] - (card_y + 95 * scale)) < 1e-6)
+    assert eta.kwargs.get("anchor") == "ne", eta.kwargs
     assert not any(text in {"vibe", "oc", "cx"} for text in texts), texts
     assert "HIGH" in texts and "MAX" in texts and "MEDIUM" in texts, texts
     assert any("vibe-test-model" in text for text in texts), texts

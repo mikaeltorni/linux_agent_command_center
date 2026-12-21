@@ -48,7 +48,7 @@ def test_watcher_shows_workflow_progress_and_estimated_time(monkeypatch, tmp_pat
         {"tmux_name": "acc-two", "workspace": 2, "workflow": {"available": False, "label": "Awaiting plan"}}]}]}))
     module.watch()
     texts = " ".join(str(call.kwargs.get("text", "")) for call in canvas.create_text.call_args_list)
-    for expected in ("Write code", "3 / 8", "12m", "Awaiting plan", "estimating"):
+    for expected in ("Write code", "3 / 8", "12m", "Awaiting plan", "~est"):
         assert expected.lower() in texts.lower(), (expected, texts)
     print(None)
 
@@ -216,9 +216,12 @@ def test_progress_fills_card_and_details_align_right(monkeypatch, tmp_path):
     assert all(call.args[1] == card.args[1] and call.args[3] == card.args[3] for call in fields), fields
     assert fields[0].args[0] == card.args[0] and fields[-1].args[2] == card.args[2], fields
     details = [call for call in canvas.create_text.call_args_list
-               if call.kwargs.get("anchor") == "ne"
-               and ("Write code" in str(call.kwargs.get("text", "")) or "12m" in str(call.kwargs.get("text", "")))]
-    assert len(details) == 2 and all(call.kwargs.get("anchor") == "ne" for call in details), details
+               if call.kwargs.get("anchor") == "ne" and "12m" in str(call.kwargs.get("text", ""))]
+    assert len(details) == 1, details
+    # The workflow status moved to the same row (y+95), left-aligned next to the estimate.
+    status = [call for call in canvas.create_text.call_args_list
+              if call.kwargs.get("anchor") == "nw" and "Write code" in str(call.kwargs.get("text", ""))]
+    assert len(status) == 1 and status[0].args[1] == details[0].args[1], (status, details)
     print(None)
 
 def test_afk_cards_omit_stage_descriptions_and_keep_uniform_height(monkeypatch, tmp_path):
