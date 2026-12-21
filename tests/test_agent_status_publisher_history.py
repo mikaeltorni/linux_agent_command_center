@@ -42,7 +42,7 @@ def test_work_history_survives_a_reboot_and_is_published(
     still publish the two-day-old work instant so the grey label reads
     ``2d ago`` instead of resetting to the restore.
     """
-    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("ACC_TRACKER_STATE_DIR", str(tmp_path))
     worked = _now() - timedelta(days=2, minutes=5)
     registry = [_codex_registry_row()]
     working_state = {
@@ -113,7 +113,7 @@ def test_work_history_survives_a_reboot_and_is_published(
 
 def test_an_idle_terminal_never_writes_the_work_history(tmp_path: Path, monkeypatch):
     """A fleet of idle terminals must cost no history writes at all."""
-    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("ACC_TRACKER_STATE_DIR", str(tmp_path))
     history = WorkHistory.load(state_dir=tmp_path)
     now = _now()
     state = {
@@ -151,7 +151,7 @@ def test_a_restored_window_publishes_its_own_session_start(
     before the session start was published the only instant its row carried was
     the worktree's last file change — hours old on a window opened minutes ago.
     """
-    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("ACC_TRACKER_STATE_DIR", str(tmp_path))
     now = _now()
     opened = now - timedelta(minutes=4)
     monkeypatch.setattr(
@@ -196,7 +196,7 @@ def test_the_session_start_probe_runs_once_for_the_whole_fleet(
     tmp_path: Path, monkeypatch
 ):
     """Efficiency: one tmux call per tick, not one per terminal."""
-    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("ACC_TRACKER_STATE_DIR", str(tmp_path))
     now = _now()
     calls: list[int] = []
 
@@ -223,7 +223,7 @@ def test_the_session_start_probe_runs_once_for_the_whole_fleet(
 
 def test_no_live_terminal_asks_tmux_for_nothing(tmp_path: Path, monkeypatch):
     """A fleet with nothing live must not spawn the probe at all."""
-    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("ACC_TRACKER_STATE_DIR", str(tmp_path))
     calls: list[int] = []
 
     def _probe() -> dict:
@@ -253,7 +253,7 @@ def test_a_restored_transcript_repaint_is_not_recorded_as_work(
     """
     print(f"tmp_path={tmp_path} monkeypatch={monkeypatch}")
     now = _now()
-    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("ACC_TRACKER_STATE_DIR", str(tmp_path))
     now = _now()
     worked = now - timedelta(hours=6)
     opened = now - timedelta(seconds=20)
@@ -326,7 +326,7 @@ def test_a_codex_restore_stays_idle_until_task_start(
     """
     print(f"tmp_path={tmp_path} monkeypatch={monkeypatch}")
     now = _now()
-    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("ACC_TRACKER_STATE_DIR", str(tmp_path))
     now = _now()
     opened = now - timedelta(seconds=20)
     monkeypatch.setattr(
@@ -417,7 +417,7 @@ def test_completed_footer_freezes_work_history_despite_stale_active_hook(tmp_pat
         "active_turn": True, "active_started_at": (now - timedelta(minutes=5)).isoformat(),
     }}}
     registry = [{"id": "session", "kind": "codex", "tmux_name": "acc-finished",
-                 "launch_env": {"CODEX_AGENT_FEATURE_KEY": "fk"}}]
+                 "launch_env": {"ACC_FEATURE_KEY": "fk"}}]
     history = WorkHistory(path=tmp_path / WORK_HISTORY_FILENAME)
     history.observe("acc-finished", working=True, now=now - timedelta(seconds=1))
     activity = {}
@@ -447,7 +447,7 @@ def test_ready_glow_ignores_startup_and_quiet_redraw_until_final_footer(tmp_path
     history = WorkHistory(path=tmp_path / WORK_HISTORY_FILENAME)
     state = {"agents": {"run": {"token": "run", "kind": "codex", "feature_key": "clock",
         "active_turn": False, "active_started_at": ""}}}
-    registry[0]["launch_env"] = {"CODEX_AGENT_FEATURE_KEY": "clock"}
+    registry[0]["launch_env"] = {"ACC_FEATURE_KEY": "clock"}
     activity = {}
     syncer = MagicMock()
 
@@ -498,7 +498,7 @@ def test_native_completion_hook_triggers_glow_without_a_final_footer(tmp_path):
         "active_completed_at": now.isoformat(),
     }}}
     registry = [{"id": "session", "kind": "codex", "tmux_name": "acc-hook",
-                 "launch_env": {"CODEX_AGENT_FEATURE_KEY": "fk"}}]
+                 "launch_env": {"ACC_FEATURE_KEY": "fk"}}]
     entry = build_agent_status_entries(
         state, registry, now=now, capture_pane=lambda _: "› Ask Codex to do anything\n",
         tmux_has_session=lambda _: True, work_history=WorkHistory(path=tmp_path / WORK_HISTORY_FILENAME),
@@ -519,7 +519,7 @@ def test_confirmed_completion_survives_publisher_restart_and_footer_scroll(tmp_p
     registry = [{"id": "session", "kind": "codex", "tmux_name": "acc-durable"}]
     state = {"agents": {"run": {"token": "run", "kind": "codex", "feature_key": "clock",
         "active_turn": False, "active_started_at": ""}}}
-    registry[0]["launch_env"] = {"CODEX_AGENT_FEATURE_KEY": "clock"}
+    registry[0]["launch_env"] = {"ACC_FEATURE_KEY": "clock"}
     activity = {}
     syncer = MagicMock()
 
@@ -570,7 +570,7 @@ def test_confirmed_completion_outlives_stale_active_hook_when_footer_hidden(tmp_
         "active_started_at": (now - timedelta(minutes=5)).isoformat(),
     }}}
     registry = [{"id": "session", "kind": "codex", "tmux_name": "acc-ready",
-                 "launch_env": {"CODEX_AGENT_FEATURE_KEY": "fk"}}]
+                 "launch_env": {"ACC_FEATURE_KEY": "fk"}}]
     activity = {"acc-ready": {"ready_completed_at": now.isoformat()}}
     row = build_agent_status_entries(
         state, registry, now=now + timedelta(seconds=40),

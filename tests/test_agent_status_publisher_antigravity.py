@@ -44,7 +44,7 @@ def test_antigravity_exhausted_model_pool_shows_rate_limited():
     registry = [{
         "id": "ag1", "kind": "antigravity", "tmux_name": "acc-antig0",
         "observed_model": "claude-opus-5-5-medium",
-        "launch_env": {"CODEX_AGENT_MODEL_NAME": "Claude Opus 5.5"},
+        "launch_env": {"ACC_MODEL_NAME": "Claude Opus 5.5"},
     }]
     status = _antigravity_pools_quota(now.timestamp())
     entries = build_agent_status_entries(
@@ -73,7 +73,7 @@ def test_antigravity_gemini_model_keeps_generic_window_budget():
     registry = [{
         "id": "ag2", "kind": "antigravity", "tmux_name": "acc-antig1",
         "observed_model": "gemini-3-pro",
-        "launch_env": {"CODEX_AGENT_MODEL_NAME": "Gemini 3 Pro"},
+        "launch_env": {"ACC_MODEL_NAME": "Gemini 3 Pro"},
     }]
     row = build_agent_status_entries(
         {"agents": {}}, registry, now=now,
@@ -95,7 +95,7 @@ def test_antigravity_rate_limit_uses_launch_env_model_without_observed():
     now = _now()
     registry = [{
         "id": "ag3", "kind": "antigravity", "tmux_name": "acc-antig2",
-        "launch_env": {"CODEX_AGENT_MODEL_NAME": "Claude Opus 5.5"},
+        "launch_env": {"ACC_MODEL_NAME": "Claude Opus 5.5"},
     }]
     row = build_agent_status_entries(
         {"agents": {}}, registry, now=now,
@@ -126,7 +126,7 @@ def test_antigravity_rate_limited_reaches_banner_and_tile_payload(tmp_path, monk
     registry = [{
         "id": "ag1", "kind": "antigravity", "tmux_name": name,
         "observed_model": "claude-opus-5-5-medium",
-        "launch_env": {"CODEX_AGENT_MODEL_NAME": "Claude Opus 5.5"},
+        "launch_env": {"ACC_MODEL_NAME": "Claude Opus 5.5"},
     }]
     syncer = MagicMock()
     history = WorkHistory(path=tmp_path / WORK_HISTORY_FILENAME)
@@ -168,7 +168,7 @@ def test_antigravity_live_pool_follows_footer_through_redraw_and_switch(tmp_path
     opus, neon, sonnet = "Claude Opus 5.5", "Gemini 4 Neon", "Claude Sonnet 5.5"
     session = tracker_sessions.record_session(
         kind="antigravity", tmux_name=name, root=tmp_path, project_path=str(tmp_path),
-        project_name="test", summary="quota", launch_env={"CODEX_AGENT_MODEL_NAME": opus, "CODEX_AGENT_FEATURE_KEY": "ag"},
+        project_name="test", summary="quota", launch_env={"ACC_MODEL_NAME": opus, "ACC_FEATURE_KEY": "ag"},
     )
     now = datetime.now(timezone.utc)
     quota = _antigravity_pools_quota(now.timestamp())
@@ -211,7 +211,7 @@ def test_antigravity_live_pool_follows_footer_through_redraw_and_switch(tmp_path
         assert (banner.limited, banner.deadline) == (blocked, deadline if blocked else 0), pane
         assert (tile["model"], tile["phase"]) == (expected, row["phase"]), pane
         assert transfer.call_count == int(blocked), pane
-        assert "observed_model" not in session and session["launch_env"]["CODEX_AGENT_MODEL_NAME"] == opus
+        assert "observed_model" not in session and session["launch_env"]["ACC_MODEL_NAME"] == opus
     native.return_value = {"state": "idle"}
     transfer.reset_mock()
     publish_agent_status_tick(

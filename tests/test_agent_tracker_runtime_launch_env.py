@@ -42,10 +42,10 @@ def test_agent_metadata_env_uses_codex_agent_display(monkeypatch):
         3,
     )
 
-    assert env["CODEX_AGENT_DISPLAY"] == "Codex Agent"
-    assert env["CODEX_AGENT_LABEL"] == "Example Project instance 3"
+    assert env["ACC_DISPLAY"] == "Codex Agent"
+    assert env["ACC_LABEL"] == "Example Project instance 3"
     assert env["CODEX__TTS_VOICE"] == "af_test"
-    assert "CODEX_AGENT_WORKSPACE" not in env
+    assert "ACC_WORKSPACE" not in env
 
 
 def test_claude_metadata_uses_pxpipe_when_package_is_detected(monkeypatch):
@@ -159,7 +159,7 @@ def test_non_codex_launches_are_tracker_managed(monkeypatch):
         assert start_args.kind == kind
         assert start_args.voice == env["CODEX__TTS_VOICE"]
         assert start_args.project_name == "Repo"
-        assert child_env["CODEX_AGENT_RUN_ID"] == start_args.token
+        assert child_env["ACC_RUN_ID"] == start_args.token
         assert child_env["ATTS_LIFECYCLE_TRACKED"] == "1"
         assert finish_args.token == start_args.token
         assert finish_args.status == 7
@@ -183,7 +183,7 @@ def test_launch_agent_attaches_completion_message_to_runtime_env(monkeypatch):
 
     def fake_agent_metadata_env(*args):
         """Capture the base runtime metadata returned by agent_metadata_env."""
-        return {"CODEX_AGENT_DISPLAY": "Codex Agent"}
+        return {"ACC_DISPLAY": "Codex Agent"}
 
     def fake_exec_agent_command(kind, path, env, command):
         """Capture launch environment without replacing this process."""
@@ -200,7 +200,7 @@ def test_launch_agent_attaches_completion_message_to_runtime_env(monkeypatch):
     )
 
     assert result == 127
-    assert launched_envs[0]["CODEX_AGENT_COMPLETION_MESSAGE"] == "Project X commit complete"
+    assert launched_envs[0]["ACC_COMPLETION_MESSAGE"] == "Project X commit complete"
 
 
 def test_launch_agent_passes_project_metadata_for_qa_and_ca(monkeypatch):
@@ -230,8 +230,8 @@ def test_launch_agent_passes_project_metadata_for_qa_and_ca(monkeypatch):
 
     assert {kind for kind, _env in launches} == {"codex", "qwen"}
     for _kind, launch_env in launches:
-        assert launch_env["CODEX_AGENT_PROJECT_PATH"] == "/repo/example_project"
-        assert launch_env["CODEX_AGENT_PROJECT_NAME"] == "Example Project"
+        assert launch_env["ACC_PROJECT_PATH"] == "/repo/example_project"
+        assert launch_env["ACC_AGENT_PROJECT_NAME"] == "Example Project"
 
 
 def test_launch_agent_places_reasoning_override_before_resume(monkeypatch):

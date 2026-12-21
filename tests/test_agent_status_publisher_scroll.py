@@ -155,7 +155,7 @@ def test_scroll_only_keeps_done_phase_after_idle_seed():
             "kind": "claude",
             "tmux_name": "acc-claude-scroll",
             "launch_env": {
-                "CODEX_AGENT_FEATURE_KEY": "fk-scroll",
+                "ACC_FEATURE_KEY": "fk-scroll",
                 "PHRASE_AUTOMATION_IN_PROGRESS_NOTE_ID": "note-scroll",
             },
         }
@@ -240,7 +240,7 @@ def test_scroll_roundtrip_keeps_done_via_build_entries():
             "kind": "claude",
             "tmux_name": "acc-claude-rt",
             "launch_env": {
-                "CODEX_AGENT_FEATURE_KEY": "fk-rt",
+                "ACC_FEATURE_KEY": "fk-rt",
                 "PHRASE_AUTOMATION_IN_PROGRESS_NOTE_ID": "note-rt",
             },
         }

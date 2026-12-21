@@ -159,7 +159,7 @@ def test_idle_window_appears_and_hides(monkeypatch, tmp_path, capsys):
     monkeypatch.setattr(module, "draw_dashboard", lambda *args: None)
     monkeypatch.setattr(module, "idle_milliseconds", lambda: next(idle))
     monkeypatch.setattr(module, "primary_geometry", lambda: "3840x2160+0+2160")
-    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("ACC_TRACKER_STATE_DIR", str(tmp_path))
     (tmp_path / "agent_status_snapshot.json").write_text(json.dumps({"entries":[{"phase":"RUNNING", "tmux_name":"active"}]}))
     module.watch()
     assert events == ["hide", ("-topmost", True), ("geometry", "3456x1944+192+2268"), "show", ("-alpha", 0.8), "hide"]
@@ -175,7 +175,7 @@ def test_status_contains_published_context(tmp_path):
     """
     print(f"tmp_path={tmp_path}")
     (tmp_path / "agent_status_snapshot.json").write_text(json.dumps({"entries": [{"tmux_name": "acc-one", "phase": "RUNNING", "kind": "codex", "project_path": "/work/project", "last_activity_ago": "2m"}]}))
-    result = subprocess.run([sys.executable, str(SCRIPT)], env={**os.environ, "CODEX_AGENT_TRACKER_STATE_DIR": str(tmp_path)}, capture_output=True, text=True)
+    result = subprocess.run([sys.executable, str(SCRIPT)], env={**os.environ, "ACC_TRACKER_STATE_DIR": str(tmp_path)}, capture_output=True, text=True)
     assert result.returncode == 0, result.stderr
     assert "acc-one: RUNNING · codex · /work/project · 2m" in result.stdout
     print(None)
@@ -214,7 +214,7 @@ def test_watcher_tracks_primary_monitor_changes(monkeypatch, tmp_path):
     monitors = iter(["1920x1080+0+0", "1280x1024+1920+0"])
     monkeypatch.setattr(module, "primary_geometry", lambda: next(monitors))
     monkeypatch.setattr(module, "idle_milliseconds", lambda: 400000)
-    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("ACC_TRACKER_STATE_DIR", str(tmp_path))
     (tmp_path / "agent_status_snapshot.json").write_text(json.dumps({"entries":[{"phase":"RUNNING", "tmux_name":"active"}]}))
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
     module.watch()
@@ -245,7 +245,7 @@ def test_visibility_follows_running_agents_while_idle(monkeypatch, tmp_path):
     monkeypatch.setattr(module, "primary_geometry", lambda: "1920x1080+0+0")
     readings = iter([400000, 400000, 400000, 400000, 0])
     monkeypatch.setattr(module, "idle_milliseconds", lambda: next(readings))
-    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("ACC_TRACKER_STATE_DIR", str(tmp_path))
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
     states = iter(["RUNNING", "DONE", "RUNNING", "RUNNING"])
     (tmp_path / "agent_status_snapshot.json").write_text(json.dumps({"entries":[{"phase":"DONE", "tmux_name":"agent"}]}))
@@ -285,7 +285,7 @@ def test_missing_or_invalid_status_keeps_window_hidden(monkeypatch, tmp_path):
     monkeypatch.setattr(module, "tk", MagicMock(Tk=MagicMock(return_value=window), Canvas=MagicMock()))
     monkeypatch.setattr(module, "primary_geometry", lambda: "1920x1080+0+0")
     monkeypatch.setattr(module, "idle_milliseconds", lambda: 400000)
-    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("ACC_TRACKER_STATE_DIR", str(tmp_path))
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
     module.watch()
     (tmp_path / "agent_status_snapshot.json").write_text("{invalid")
@@ -316,7 +316,7 @@ def test_grabbed_input_resets_idle_until_timeout(monkeypatch, tmp_path):
     monkeypatch.setattr(module, "idle_milliseconds", lambda: 30000)
     monkeypatch.setattr(module, "draw_dashboard", lambda *args: None)
     monkeypatch.setenv("XDG_RUNTIME_DIR", str(tmp_path))
-    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("ACC_TRACKER_STATE_DIR", str(tmp_path))
     (tmp_path / "settings.json").write_text(json.dumps({"afk_timeout_seconds": 10}))
     (tmp_path / "agent_status_snapshot.json").write_text(json.dumps({"entries": [{"phase": "RUNNING"}]}))
     times = iter([0, 5, 12, 21, 32])
@@ -365,7 +365,7 @@ def test_media_activity_does_not_hide_visible_indicator(monkeypatch, tmp_path):
     monkeypatch.setattr(module, "idle_milliseconds", lambda: idle[0])
     monkeypatch.setattr(module, "draw_dashboard", lambda *args: None)
     monkeypatch.setenv("XDG_RUNTIME_DIR", str(tmp_path))
-    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("ACC_TRACKER_STATE_DIR", str(tmp_path))
     (tmp_path / "settings.json").write_text(json.dumps({"afk_timeout_seconds": 10}))
     (tmp_path / "agent_status_snapshot.json").write_text(json.dumps({"entries": [{"phase": "RUNNING"}]}))
     callbacks = []
@@ -410,7 +410,7 @@ def test_media_arriving_during_idle_query_keeps_window_visible(monkeypatch, tmp_
     monkeypatch.setattr(module, "spotify_playback_title", lambda *args, **kwargs: "")
     monkeypatch.setenv("XDG_RUNTIME_DIR", str(tmp_path))
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
-    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("ACC_TRACKER_STATE_DIR", str(tmp_path))
     (tmp_path / "settings.json").write_text(json.dumps({"afk_timeout_seconds": 10}))
     (tmp_path / "agent_status_snapshot.json").write_text(json.dumps({"entries": [{"phase": "RUNNING"}]}))
     calls = []
@@ -457,7 +457,7 @@ def test_delayed_media_notification_does_not_flash_display(monkeypatch, tmp_path
     monkeypatch.setattr(module, "spotify_playback_title", lambda *args, **kwargs: "")
     monkeypatch.setenv("XDG_RUNTIME_DIR", str(tmp_path))
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
-    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("ACC_TRACKER_STATE_DIR", str(tmp_path))
     (tmp_path / "settings.json").write_text(json.dumps({"afk_timeout_seconds": 10}))
     (tmp_path / "agent_status_snapshot.json").write_text(json.dumps({"entries": [{"phase": "RUNNING"}]}))
     values = iter([30000, 0, 250])
@@ -503,7 +503,7 @@ def test_mouse_wakes_after_media_that_did_not_reset_desktop(monkeypatch, tmp_pat
     monkeypatch.setattr(module, "spotify_playback_title", lambda *args, **kwargs: "")
     monkeypatch.setenv("XDG_RUNTIME_DIR", str(tmp_path))
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
-    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("ACC_TRACKER_STATE_DIR", str(tmp_path))
     (tmp_path / "settings.json").write_text(json.dumps({"afk_timeout_seconds": 10}))
     (tmp_path / "agent_status_snapshot.json").write_text(json.dumps({"entries": [{"phase": "RUNNING"}]}))
     now = [100.0]
@@ -557,7 +557,7 @@ def test_media_timestamp_matches_idle_reset_after_poll_delay(monkeypatch, tmp_pa
     monkeypatch.setattr(module, "spotify_playback_title", lambda *args, **kwargs: "")
     monkeypatch.setenv("XDG_RUNTIME_DIR", str(tmp_path))
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
-    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("ACC_TRACKER_STATE_DIR", str(tmp_path))
     (tmp_path / "settings.json").write_text(json.dumps({"afk_timeout_seconds": 10}))
     (tmp_path / "agent_status_snapshot.json").write_text(json.dumps({"entries": [{"phase": "RUNNING"}]}))
     now, idle = [99.0], [30000]
@@ -608,7 +608,7 @@ def test_standalone_desktop_media_does_not_dismiss(monkeypatch, tmp_path):
     monkeypatch.setattr(module, "spotify_playback_title", lambda *args, **kwargs: "")
     monkeypatch.setenv("XDG_RUNTIME_DIR", str(tmp_path))
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
-    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("ACC_TRACKER_STATE_DIR", str(tmp_path))
     (tmp_path / "settings.json").write_text(json.dumps({"afk_timeout_seconds": 10}))
     (tmp_path / "agent_status_snapshot.json").write_text(json.dumps({"entries": [{"phase": "RUNNING"}]}))
     now, idle = [99.0], [30000]
@@ -762,7 +762,7 @@ def test_stale_delayed_media_does_not_mask_mouse_wake(monkeypatch, tmp_path):
     monkeypatch.setattr(module, "spotify_playback_title", lambda *args, **kwargs: "")
     monkeypatch.setenv("XDG_RUNTIME_DIR", str(tmp_path))
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
-    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("ACC_TRACKER_STATE_DIR", str(tmp_path))
     (tmp_path / "settings.json").write_text(json.dumps({"afk_timeout_seconds": 10}))
     (tmp_path / "agent_status_snapshot.json").write_text(json.dumps({"entries": [{"phase": "RUNNING"}]}))
     now, idle = [100.0], [30000]
@@ -823,7 +823,7 @@ def test_afk_wake_restores_reconnected_primary(monkeypatch, tmp_path, outcome):
 
     monkeypatch.setattr(sys, "argv", [str(SCRIPT), "--watch"])
     monkeypatch.setenv("XDG_SESSION_TYPE", "x11")
-    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("ACC_TRACKER_STATE_DIR", str(tmp_path))
     monkeypatch.setattr(module, "tk", SimpleNamespace(Tk=lambda: window, Canvas=lambda *a, **k: _ManualCanvas()))
     monkeypatch.setattr(module, "idle_milliseconds", lambda: idle)
     monkeypatch.setattr(module, "activity_socket", lambda: None)

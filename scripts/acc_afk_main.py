@@ -30,7 +30,7 @@ def main():
         watch()
         print(None)
         return
-    state = Path(os.environ.get("CODEX_AGENT_TRACKER_STATE_DIR", Path.home() / ".local/state/codex-agent-tracker"))
+    state = Path(os.environ.get("ACC_TRACKER_STATE_DIR", Path.home() / ".local/state/codex-agent-tracker"))
     snapshot = read_snapshot(state / "agent_status_snapshot.json")
     result = format_status(snapshot)
     print(result)

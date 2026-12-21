@@ -121,8 +121,8 @@ def test_login_console_waits_for_enter_before_codex_login(isolated_home):
     assert script.events == ["enter-prompt", "codex-login"]
     env = script.envs[0]
     assert env["CODEX_HOME"] == created["home"]
-    assert env["AGENT_COMMAND_CENTER_RAW_LAUNCH"] == "1"
-    assert env["CODEX_AGENT_SKIP_TRACKER"] == "1"
+    assert env["ACC_RAW_LAUNCH"] == "1"
+    assert env["ACC_SKIP_TRACKER"] == "1"
     assert env["ATTS_SUPPRESS_ANNOUNCEMENTS"] == "1"
     print(None)
 

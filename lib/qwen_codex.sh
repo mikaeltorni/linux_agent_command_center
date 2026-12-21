@@ -180,40 +180,40 @@ for acc_arg in "\$@"; do
   case "\$acc_arg" in -h|--help|-V|--version) acc_informational_probe=1; break ;; esac
 done
 if [ "\$acc_informational_probe" = 1 ]; then
-  export CODEX_AGENT_SKIP_TRACKER=1 ATTS_SUPPRESS_ANNOUNCEMENTS=1
-  if [ "\${AGENT_COMMAND_CENTER_RAW_LAUNCH:-0}" != 1 ] && [ -x "\$acc_dispatcher" ]; then
+  export ACC_SKIP_TRACKER=1 ATTS_SUPPRESS_ANNOUNCEMENTS=1
+  if [ "\${ACC_RAW_LAUNCH:-0}" != 1 ] && [ -x "\$acc_dispatcher" ]; then
     exec "\$acc_dispatcher" raw-launch --kind qwen -- "\$0" "\$@"
   fi
 fi
-if [ "\${AGENT_COMMAND_CENTER_SESSION_RUN:-0}" != 1 ] && [ "\${AGENT_COMMAND_CENTER_RAW_LAUNCH:-0}" != 1 ] && [ -x "\$acc_dispatcher" ]; then
+if [ "\${ACC_SESSION_RUN:-0}" != 1 ] && [ "\${ACC_RAW_LAUNCH:-0}" != 1 ] && [ -x "\$acc_dispatcher" ]; then
   exec "\$acc_dispatcher" raw-launch --kind qwen -- "\$0" "\$@"
 fi
 
 export CODEX_HOME="${QWEN_CODEX_HOME}"
-export CODEX_AGENT_LABEL="\${CODEX_AGENT_LABEL:-Local}"
+export ACC_LABEL="\${ACC_LABEL:-Local}"
 export CODEX__TTS_VOICE="\${CODEX__TTS_VOICE:-$QWEN_CODEX_TTS_VOICE}"
 # Record whether the model was pinned by the caller (e.g. the queue worker
 # re-injecting a queued job's model) before the defaults below fill it in. An
 # explicit pin must be honored as-is; only an unpinned interactive launch should
 # follow the live LM Studio selection (see sync_active_lmstudio_model).
-if [ -n "\${CODEX_AGENT_LMSTUDIO_MODEL:-}" ] || [ -n "\${CODEX_AGENT_QWEN_CONSOLE_MODEL:-}" ]; then
-  export CODEX_AGENT_MODEL_EXPLICIT=1
+if [ -n "\${ACC_LMSTUDIO_MODEL:-}" ] || [ -n "\${ACC_QWEN_CONSOLE_MODEL:-}" ]; then
+  export ACC_MODEL_EXPLICIT=1
 else
-  export CODEX_AGENT_MODEL_EXPLICIT=0
+  export ACC_MODEL_EXPLICIT=0
 fi
-export CODEX_AGENT_LMSTUDIO_MODEL="\${CODEX_AGENT_LMSTUDIO_MODEL:-$QWEN_CODEX_LMSTUDIO_MODEL}"
-export CODEX_AGENT_QWEN_CONSOLE_MODEL="\${CODEX_AGENT_QWEN_CONSOLE_MODEL:-$QWEN_CODEX_LMSTUDIO_MODEL}"
+export ACC_LMSTUDIO_MODEL="\${ACC_LMSTUDIO_MODEL:-$QWEN_CODEX_LMSTUDIO_MODEL}"
+export ACC_QWEN_CONSOLE_MODEL="\${ACC_QWEN_CONSOLE_MODEL:-$QWEN_CODEX_LMSTUDIO_MODEL}"
 tracker="\$HOME/.local/bin/codex-agent-tracker"
 agent_run_id="qwen-\$\$-\$(date +%s)-\${RANDOM:-0}"
-# Nested launch guard: CODEX_AGENT_RUN_ID is only ever exported by an agent
+# Nested launch guard: ACC_RUN_ID is only ever exported by an agent
 # wrapper, so finding one already set means this process was spawned from
 # inside a live agent session.  Tracking it would register a second agent
 # under the parent's inherited label/model/project and announce "done" for
 # the parent while it is still working.
-if [ -n "\${CODEX_AGENT_RUN_ID:-}" ]; then
-  export CODEX_AGENT_SKIP_TRACKER=1 ATTS_SUPPRESS_ANNOUNCEMENTS=1
+if [ -n "\${ACC_RUN_ID:-}" ]; then
+  export ACC_SKIP_TRACKER=1 ATTS_SUPPRESS_ANNOUNCEMENTS=1
 fi
-export CODEX_AGENT_RUN_ID="\$agent_run_id"
+export ACC_RUN_ID="\$agent_run_id"
 tracking_active=0
 qwen_picker_handoff_watcher_pid=""
 qwen_direct_followup_watcher_pid=""
@@ -236,14 +236,14 @@ restore_qwen_terminal_if_tty() {
 
 # Register the current agent run with the tracker.
 start_agent_tracking() {
-  if [ -x "\$tracker" ] && [ "\${CODEX_AGENT_SKIP_TRACKER:-0}" != 1 ]; then
+  if [ -x "\$tracker" ] && [ "\${ACC_SKIP_TRACKER:-0}" != 1 ]; then
 ACC_HD__WRITE_QWEN_WRAPPER_EMIT_LAUNCHER_0
 }
 
 # Emit part 2 of the _write_qwen_wrapper_emit_launcher heredoc content.
 _shpart__write_qwen_wrapper_emit_launcher_1() {
   cat <<ACC_HD__WRITE_QWEN_WRAPPER_EMIT_LAUNCHER_1
-    "\$tracker" start --quiet --token "\$agent_run_id" --label "\$CODEX_AGENT_LABEL" --kind qwen --pid "\$\$" --cwd "\$PWD" --command "$QWEN_CODEX_LAUNCHER_COMMAND \$*" --voice "\$CODEX__TTS_VOICE" --codex-home "\$CODEX_HOME" --lmstudio-model "\$CODEX_AGENT_LMSTUDIO_MODEL" --project-path "\${CODEX_AGENT_PROJECT_PATH:-}" --project-name "\${CODEX_AGENT_PROJECT_NAME:-}" --instance-number "\${CODEX_AGENT_INSTANCE:-}" --agent-display "\${CODEX_AGENT_DISPLAY:-Local}" --queue-id "\${CODEX_AGENT_QUEUE_ID:-}" --followup-chain "\${CODEX_AGENT_FOLLOWUP_CHAIN:-}" || true
+    "\$tracker" start --quiet --token "\$agent_run_id" --label "\$ACC_LABEL" --kind qwen --pid "\$\$" --cwd "\$PWD" --command "$QWEN_CODEX_LAUNCHER_COMMAND \$*" --voice "\$CODEX__TTS_VOICE" --codex-home "\$CODEX_HOME" --lmstudio-model "\$ACC_LMSTUDIO_MODEL" --project-path "\${ACC_PROJECT_PATH:-}" --project-name "\${ACC_AGENT_PROJECT_NAME:-}" --instance-number "\${ACC_INSTANCE:-}" --agent-display "\${ACC_DISPLAY:-Local}" --queue-id "\${ACC_QUEUE_ID:-}" --followup-chain "\${ACC_FOLLOWUP_CHAIN:-}" || true
     tracking_active=1
   fi
 }
@@ -319,7 +319,7 @@ start_qwen_picker_handoff_watcher() {
 
 # Return whether arguments resume a direct follow-up.
 is_qwen_direct_followup_resume() {
-  [ "\$#" -ge 3 ] && [ "\$1" = "resume" ] && [ "\${2:-}" != "" ] && [[ "\$2" != -* ]] && [ "\${CODEX_AGENT_FOLLOWUP_CHAIN:-}" = "1" ] && [ -z "\${CODEX_AGENT_QUEUE_ID:-}" ]
+  [ "\$#" -ge 3 ] && [ "\$1" = "resume" ] && [ "\${2:-}" != "" ] && [[ "\$2" != -* ]] && [ "\${ACC_FOLLOWUP_CHAIN:-}" = "1" ] && [ -z "\${ACC_QUEUE_ID:-}" ]
 }
 
 # Find the session log for a Local session ID.
@@ -420,11 +420,11 @@ ACC_HD__WRITE_QWEN_WRAPPER_EMIT_LAUNCHER_4
 _shpart__write_qwen_wrapper_emit_launcher_5() {
   cat <<ACC_HD__WRITE_QWEN_WRAPPER_EMIT_LAUNCHER_5
   fi
-  if [ "\${QWEN_CODEX_WAIT_FOR_FOLLOWUP:-1}" != "1" ] || { [ -z "\${CODEX_AGENT_QUEUE_ID:-}" ] && [ "\${CODEX_AGENT_FOLLOWUP_CHAIN:-}" != "1" ]; } || [ ! -t 0 ] || [ ! -t 2 ] || [ ! -x "\$tracker" ]; then
+  if [ "\${QWEN_CODEX_WAIT_FOR_FOLLOWUP:-1}" != "1" ] || { [ -z "\${ACC_QUEUE_ID:-}" ] && [ "\${ACC_FOLLOWUP_CHAIN:-}" != "1" ]; } || [ ! -t 0 ] || [ ! -t 2 ] || [ ! -x "\$tracker" ]; then
     return 0
   fi
   session_id=""
-  selected_session_file="\${CODEX_AGENT_SELECTED_SESSION_FILE:-}"
+  selected_session_file="\${ACC_SELECTED_SESSION_FILE:-}"
   if [ -n "\$selected_session_file" ] && [ -s "\$selected_session_file" ]; then
     session_id="\$(sed -n '1p' "\$selected_session_file" 2>/dev/null || true)"
   fi
@@ -440,7 +440,7 @@ _shpart__write_qwen_wrapper_emit_launcher_5() {
   if followup="\$(read_qwen_followup)"; then
     restore_qwen_terminal_if_tty
     if [ -n "\$followup" ]; then
-      CODEX_AGENT_FOLLOWUP_CHAIN=1 CODEX_AGENT_QUEUE_ID= exec "\$tracker" qr --session-id "\$session_id" "\$followup"
+      ACC_FOLLOWUP_CHAIN=1 ACC_QUEUE_ID= exec "\$tracker" qr --session-id "\$session_id" "\$followup"
     fi
   else
     restore_qwen_terminal_if_tty
@@ -460,7 +460,7 @@ should_show_qwen_followup_after_status() {
   if [ "\$status" -eq 0 ]; then
     return 0
   fi
-  if [ "\$status" -ge 128 ] && { [ -n "\${CODEX_AGENT_QUEUE_ID:-}" ] || [ "\${CODEX_AGENT_FOLLOWUP_CHAIN:-}" = "1" ]; }; then
+  if [ "\$status" -ge 128 ] && { [ -n "\${ACC_QUEUE_ID:-}" ] || [ "\${ACC_FOLLOWUP_CHAIN:-}" = "1" ]; }; then
     return 0
   fi
   return 1
@@ -493,9 +493,9 @@ ensure_lmstudio_server() {
 # VRAM). The
 # lmstudio-model selector reloads the persisted/default model (evicting any
 # conflict) and prints its API key, so we point Codex at that exact model. An
-# explicit CODEX_AGENT_*_MODEL pin (e.g. a queued job) is left untouched.
+# explicit ACC_*_MODEL pin (e.g. a queued job) is left untouched.
 sync_active_lmstudio_model() {
-  [ "\${CODEX_AGENT_MODEL_EXPLICIT:-0}" = "1" ] && return 0
+  [ "\${ACC_MODEL_EXPLICIT:-0}" = "1" ] && return 0
   local selector="\$HOME/.local/bin/lmstudio-model"
   if [ ! -x "\$selector" ]; then
     selector="\$(command -v lmstudio-model || true)"
@@ -504,8 +504,8 @@ sync_active_lmstudio_model() {
   local resolved
   resolved="\$("\$selector" --restore 2>/dev/null | tail -n1)"
   if [ -n "\$resolved" ]; then
-    export CODEX_AGENT_LMSTUDIO_MODEL="\$resolved"
-    export CODEX_AGENT_QWEN_CONSOLE_MODEL="\$resolved"
+    export ACC_LMSTUDIO_MODEL="\$resolved"
+    export ACC_QWEN_CONSOLE_MODEL="\$resolved"
   fi
 }
 
@@ -531,12 +531,12 @@ ACC_HD__WRITE_QWEN_WRAPPER_EMIT_LAUNCHER_6
 _shpart__write_qwen_wrapper_emit_launcher_7() {
   cat <<ACC_HD__WRITE_QWEN_WRAPPER_EMIT_LAUNCHER_7
   direct_followup_complete_count=0
-  qwen_model_arg="\$CODEX_AGENT_QWEN_CONSOLE_MODEL"
-  if is_qwen_resume_picker "\$@" && [ "\${CODEX_AGENT_FOLLOWUP_CHAIN:-}" = "1" ] && [ -t 0 ] && [ -t 2 ]; then
+  qwen_model_arg="\$ACC_QWEN_CONSOLE_MODEL"
+  if is_qwen_resume_picker "\$@" && [ "\${ACC_FOLLOWUP_CHAIN:-}" = "1" ] && [ -t 0 ] && [ -t 2 ]; then
     selected_session_file="\$(mktemp "\${TMPDIR:-/tmp}/qwen-selected-session.XXXXXX" 2>/dev/null || true)"
     marker_file="\$(mktemp "\${TMPDIR:-/tmp}/qwen-picker-marker.XXXXXX" 2>/dev/null || true)"
     if [ -n "\$selected_session_file" ]; then
-      export CODEX_AGENT_SELECTED_SESSION_FILE="\$selected_session_file"
+      export ACC_SELECTED_SESSION_FILE="\$selected_session_file"
     fi
     if [ -n "\$marker_file" ]; then
       touch "\$marker_file" 2>/dev/null || true
@@ -548,7 +548,7 @@ _shpart__write_qwen_wrapper_emit_launcher_7() {
     direct_followup_complete_count="\$(qwen_task_complete_count "\$direct_followup_session_file")"
   fi
   set +e
-  if [ -z "\$selected_session_file" ] && [ -z "\$direct_followup_session_id" ] && [ -z "\${CODEX_AGENT_QUEUE_ID:-}" ]; then
+  if [ -z "\$selected_session_file" ] && [ -z "\$direct_followup_session_id" ] && [ -z "\${ACC_QUEUE_ID:-}" ]; then
     (
       trap - INT
       exec "$QWEN_CODEX_NPM_PREFIX/bin/codex" \\
@@ -566,12 +566,12 @@ _shpart__write_qwen_wrapper_emit_launcher_7() {
     finish_agent_tracking "\$status"
     return "\$status"
   fi
-  if [ -n "\${CODEX_AGENT_QUEUE_ID:-}" ] && [ -z "\$selected_session_file" ]; then
-    qwen_model_arg="\$CODEX_AGENT_LMSTUDIO_MODEL"
+  if [ -n "\${ACC_QUEUE_ID:-}" ] && [ -z "\$selected_session_file" ]; then
+    qwen_model_arg="\$ACC_LMSTUDIO_MODEL"
     selected_session_file="\$(mktemp "\${TMPDIR:-/tmp}/qwen-selected-session.XXXXXX" 2>/dev/null || true)"
     marker_file="\$(mktemp "\${TMPDIR:-/tmp}/qwen-queue-marker.XXXXXX" 2>/dev/null || true)"
     if [ -n "\$selected_session_file" ]; then
-      export CODEX_AGENT_SELECTED_SESSION_FILE="\$selected_session_file"
+      export ACC_SELECTED_SESSION_FILE="\$selected_session_file"
     fi
     if [ -n "\$marker_file" ]; then
       find "\$CODEX_HOME/sessions" -type f -name '*.jsonl' -print >"\$marker_file" 2>/dev/null || true

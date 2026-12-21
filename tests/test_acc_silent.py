@@ -33,7 +33,7 @@ def _install_fake_agent_tts(home: Path, capture_file: Path) -> Path:
         "from pathlib import Path\n"
         "record = {\n"
         "    'arguments': sys.argv[1:],\n"
-        "    'tracker_state_dir': os.environ.get('CODEX_AGENT_TRACKER_STATE_DIR'),\n"
+        "    'tracker_state_dir': os.environ.get('ACC_TRACKER_STATE_DIR'),\n"
         "    'codex_home': os.environ.get('CODEX_HOME'),\n"
         "    'announce_workspace': os.environ.get('ATTS_ANNOUNCE_WORKSPACE'),\n"
         "}\n"
@@ -65,17 +65,17 @@ def _run_silent_command(
     for name in (
         "ATTS_STATE_DIR",
         "ATTS_ANNOUNCE_WORKSPACE",
-        "AGENT_COMMAND_CENTER_ANNOUNCE_WORKSPACE",
+        "ACC_ANNOUNCE_WORKSPACE",
         "ATTS_SILENT",
         "ACC_SILENT",
-        "CODEX_AGENT_TRACKER_STATE_DIR",
+        "ACC_TRACKER_STATE_DIR",
     ):
         environment.pop(name, None)
     environment["HOME"] = str(home)
     environment["CODEX_HOME"] = str(codex_home)
     environment["ACC_SILENT_CAPTURE"] = str(capture_file)
     environment["ATTS_ANNOUNCE_WORKSPACE"] = "1"
-    environment["AGENT_COMMAND_CENTER_ANNOUNCE_WORKSPACE"] = "1"
+    environment["ACC_ANNOUNCE_WORKSPACE"] = "1"
     result = subprocess.run(
         [str(ACC_ENTRYPOINT), "silent", *action_args],
         check=False,

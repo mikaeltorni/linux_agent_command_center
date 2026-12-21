@@ -38,7 +38,7 @@ def test_afk_watcher_displays_codex_rate_status(monkeypatch, tmp_path):
     monkeypatch.setattr(module, "tk", MagicMock(Tk=MagicMock(), Canvas=MagicMock(return_value=canvas)))
     monkeypatch.setattr(module, "primary_geometry", lambda: "1920x1080+0+0")
     monkeypatch.setattr(module, "idle_milliseconds", lambda: 400000)
-    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path / "tracker"))
+    monkeypatch.setenv("ACC_TRACKER_STATE_DIR", str(tmp_path / "tracker"))
     (tmp_path / "tracker").mkdir()
     (tmp_path / "tracker/agent_status_snapshot.json").write_text(json.dumps({"entries":[{"phase":"RUNNING", "tmux_name":"active"}]}))
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
@@ -76,7 +76,7 @@ def test_afk_shows_observed_rate_for_each_running_codex_account(monkeypatch, tmp
     monkeypatch.setattr(module, "spotify_playback_title", lambda *args, **kwargs: None)
     monkeypatch.setattr(module, "activity_socket", lambda: None)
     monkeypatch.setattr(module, "start_desktop_media_monitor", lambda: None)
-    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("ACC_TRACKER_STATE_DIR", str(tmp_path))
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
     now = 1795600987
     monkeypatch.setattr(module.time, "time", lambda: now)
@@ -163,7 +163,7 @@ def test_afk_estimated_rate_time_shares_each_instance_row(monkeypatch, tmp_path)
     monkeypatch.setattr(module, "spotify_playback_title", lambda *args, **kwargs: None)
     monkeypatch.setattr(module, "activity_socket", lambda: None)
     monkeypatch.setattr(module, "start_desktop_media_monitor", lambda: None)
-    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("ACC_TRACKER_STATE_DIR", str(tmp_path))
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
     (tmp_path / "agent_status_snapshot.json").write_text(json.dumps({"entries": [{"phase": "RUNNING", "kind": "codex"}]}))
     now = 1795600987
@@ -215,7 +215,7 @@ def test_afk_forecasts_are_visible_without_hover(monkeypatch, tmp_path):
     monkeypatch.setattr(module, "tk", MagicMock(Tk=MagicMock(), Canvas=MagicMock(return_value=canvas)))
     monkeypatch.setattr(module, "primary_geometry", lambda: "1920x1080+0+0")
     monkeypatch.setattr(module, "idle_milliseconds", lambda: 400000)
-    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path / "tracker"))
+    monkeypatch.setenv("ACC_TRACKER_STATE_DIR", str(tmp_path / "tracker"))
     (tmp_path / "tracker").mkdir()
     (tmp_path / "tracker/agent_status_snapshot.json").write_text(json.dumps({"entries":[{"phase":"RUNNING", "tmux_name":"active"}]}))
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
@@ -256,7 +256,7 @@ def test_afk_explains_missing_codex_limits(monkeypatch, tmp_path):
     monkeypatch.setattr(module, "tk", MagicMock(Tk=MagicMock(), Canvas=MagicMock(return_value=canvas)))
     monkeypatch.setattr(module, "primary_geometry", lambda: "1920x1080+0+0")
     monkeypatch.setattr(module, "idle_milliseconds", lambda: 400000)
-    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("ACC_TRACKER_STATE_DIR", str(tmp_path))
     (tmp_path / "agent_status_snapshot.json").write_text(json.dumps({"entries":[{"phase":"RUNNING", "tmux_name":"active"}]}))
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
     module.watch()
@@ -285,7 +285,7 @@ def test_limit_forecasts_show_local_time_color_and_reset_difference(monkeypatch,
     monkeypatch.setattr(module, "tk", MagicMock(Tk=MagicMock(), Canvas=MagicMock(return_value=canvas)))
     monkeypatch.setattr(module, "primary_geometry", lambda: "1920x1080+0+0")
     monkeypatch.setattr(module, "idle_milliseconds", lambda: 400000)
-    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("ACC_TRACKER_STATE_DIR", str(tmp_path))
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
     (tmp_path / "agent_status_snapshot.json").write_text(json.dumps({"entries": [{"phase": "RUNNING", "kind": "codex"}]}))
     now = 1794480000
@@ -360,7 +360,7 @@ def test_afk_hides_unmeasured_and_expired_limit_projections(monkeypatch, tmp_pat
     monkeypatch.setattr(module, "tk", MagicMock(Tk=MagicMock(), Canvas=MagicMock(return_value=canvas)))
     monkeypatch.setattr(module, "primary_geometry", lambda: "1920x1080+0+0")
     monkeypatch.setattr(module, "idle_milliseconds", lambda: 400000)
-    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("ACC_TRACKER_STATE_DIR", str(tmp_path))
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
     (tmp_path / "agent_status_snapshot.json").write_text(json.dumps({"entries": [{"phase": "RUNNING"}]}))
     now = 1794480000
@@ -422,7 +422,7 @@ def test_afk_shows_both_reset_times_and_missing_values(monkeypatch, tmp_path):
     monkeypatch.setattr(module, "tk", MagicMock(Tk=MagicMock(), Canvas=MagicMock(return_value=canvas)))
     monkeypatch.setattr(module, "primary_geometry", lambda: "1920x1080+0+0")
     monkeypatch.setattr(module, "idle_milliseconds", lambda: 400000)
-    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("ACC_TRACKER_STATE_DIR", str(tmp_path))
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
     (tmp_path / "agent_status_snapshot.json").write_text(json.dumps({"entries": [{"phase": "RUNNING"}]}))
     now = 1794480000
@@ -517,7 +517,7 @@ def test_limit_windows_share_each_account_row(monkeypatch, tmp_path):
     monkeypatch.setattr(module, "tk", MagicMock(Tk=MagicMock(), Canvas=MagicMock(return_value=canvas)))
     monkeypatch.setattr(module, "primary_geometry", lambda: "1920x1080+0+0")
     monkeypatch.setattr(module, "idle_milliseconds", lambda: 400000)
-    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("ACC_TRACKER_STATE_DIR", str(tmp_path))
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
     (tmp_path / "agent_status_snapshot.json").write_text(json.dumps({"entries": [{"phase": "RUNNING"}]}))
     windows = [{"label": "5h", "used_percent": 10, "resets_at": 1794483600}, {"label": "week", "used_percent": 20, "resets_at": 1794825600}]
@@ -557,7 +557,7 @@ def test_multiple_codex_instances_use_bottom_bar_labels_and_colors(monkeypatch, 
     monkeypatch.setattr(module, "tk", MagicMock(Tk=MagicMock(), Canvas=MagicMock(return_value=canvas)))
     monkeypatch.setattr(module, "primary_geometry", lambda: "1920x1080+0+0")
     monkeypatch.setattr(module, "idle_milliseconds", lambda: 400000)
-    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("ACC_TRACKER_STATE_DIR", str(tmp_path))
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
     rows = [{"tmux_name": f"agent-{i}", "phase": "RUNNING", "kind": "codex"} for i in (1, 2)]
     bar = {"codex_instance_count": 2, "providers": [{"agents": [{"tmux_name": f"agent-{i}", "codex_instance": i} for i in (1, 2)]}]}
@@ -594,7 +594,7 @@ def test_pro_account_displays_weekly_forecast_without_five_hour_window(monkeypat
     monkeypatch.setattr(module, "tk", MagicMock(Tk=MagicMock(), Canvas=MagicMock(return_value=canvas)))
     monkeypatch.setattr(module, "primary_geometry", lambda: "1920x1080+0+0")
     monkeypatch.setattr(module, "idle_milliseconds", lambda: 400000)
-    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("ACC_TRACKER_STATE_DIR", str(tmp_path))
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
     (tmp_path / "agent_status_snapshot.json").write_text(json.dumps({"entries": [{"phase": "RUNNING"}]}))
     now = 1794480000
@@ -632,7 +632,7 @@ def test_weekly_forecast_is_only_shown_for_pro_per_account(monkeypatch, tmp_path
     monkeypatch.setattr(module, "tk", MagicMock(Tk=MagicMock(), Canvas=MagicMock(return_value=canvas)))
     monkeypatch.setattr(module, "primary_geometry", lambda: "1920x1080+0+0")
     monkeypatch.setattr(module, "idle_milliseconds", lambda: 400000)
-    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("ACC_TRACKER_STATE_DIR", str(tmp_path))
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
     (tmp_path / "agent_status_snapshot.json").write_text(json.dumps({"entries": [{"phase": "RUNNING"}]}))
     now = 1794480000
@@ -676,7 +676,7 @@ def test_afk_reset_countdown_ticks_in_real_time(monkeypatch, tmp_path):
     monkeypatch.setattr(module, "primary_geometry", lambda: "1920x1080+0+0")
     monkeypatch.setattr(module, "idle_milliseconds", lambda: 400000)
     monkeypatch.setattr(module, "spotify_playback_title", lambda *args, **kwargs: None)
-    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("ACC_TRACKER_STATE_DIR", str(tmp_path))
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
     now = 1794480000
     clock = [now]
@@ -733,7 +733,7 @@ def test_afk_hides_forecast_when_displayed_remaining_is_zero(monkeypatch, tmp_pa
     monkeypatch.setattr(module, "idle_milliseconds", lambda: 400000)
     monkeypatch.setattr(module, "spotify_playback_title", lambda *args, **kwargs: None)
     monkeypatch.setattr(module.time, "time", lambda: 1794480000)
-    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("ACC_TRACKER_STATE_DIR", str(tmp_path))
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
     (tmp_path / "agent_status_snapshot.json").write_text(json.dumps({"entries": [{"phase": "RUNNING"}]}))
     path = tmp_path / "agentic-cli-status/status.json"

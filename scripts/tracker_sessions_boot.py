@@ -216,8 +216,8 @@ def session_restore_context(
         else project_path
     )
     if restore_path and kind in CODEX_STYLE_RESUME_KINDS:
-        launch_env["CODEX_AGENT_PROJECT_PATH"] = restore_path
-        launch_env["CODEX_AGENT_PROJECT_NAME"] = Path(restore_path).name
+        launch_env["ACC_PROJECT_PATH"] = restore_path
+        launch_env["ACC_AGENT_PROJECT_NAME"] = Path(restore_path).name
         logger.info(
             "session restore pinned to default project session=%s project=%s",
             runtime_id or "(latest)",

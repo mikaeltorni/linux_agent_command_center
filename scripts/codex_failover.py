@@ -47,8 +47,8 @@ def state_root(state_dir: Path | None = None) -> Path:
     """Return the tracker state root, honoring the shared env precedence.
 
     Parameters: state_dir - optional explicit root override (tests).
-    Returns: ``AGENT_COMMAND_CENTER_STATE_DIR``, else
-        ``CODEX_AGENT_TRACKER_STATE_DIR``, else
+    Returns: ``ACC_STATE_DIR``, else
+        ``ACC_TRACKER_STATE_DIR``, else
         ``~/.local/state/codex-agent-tracker``.
     """
     print(f"state_dir={state_dir}")
@@ -57,8 +57,8 @@ def state_root(state_dir: Path | None = None) -> Path:
         print(result)
         return result
     root = (
-        os.environ.get("AGENT_COMMAND_CENTER_STATE_DIR")
-        or os.environ.get("CODEX_AGENT_TRACKER_STATE_DIR")
+        os.environ.get("ACC_STATE_DIR")
+        or os.environ.get("ACC_TRACKER_STATE_DIR")
         or ""
     ).strip()
     result = Path(root) if root else Path.home() / ".local/state/codex-agent-tracker"
@@ -576,8 +576,8 @@ def _transfer_to_cli(session_id: str, kind: str, instance: int, root: Path) -> i
             command, stdin=DEVNULL, check=False, timeout=45,
             env={
                 **os.environ,
-                "AGENT_COMMAND_CENTER_STATE_DIR": str(root),
-                "CODEX_AGENT_TRACKER_STATE_DIR": str(root),
+                "ACC_STATE_DIR": str(root),
+                "ACC_TRACKER_STATE_DIR": str(root),
             },
         ).returncode
     except (OSError, TimeoutExpired):
@@ -827,7 +827,7 @@ def _auto_failover_once_impl(
                 continue
         else:
             env = row.get("launch_env") or {}
-            model = str(row.get("observed_model") or env.get("CODEX_AGENT_MODEL_NAME") or "")
+            model = str(row.get("observed_model") or env.get("ACC_MODEL_NAME") or "")
             if not provider_handoff_quota_exhausted(
                 document, source_kind, source_account, model, moment, allow_5h,
             ):

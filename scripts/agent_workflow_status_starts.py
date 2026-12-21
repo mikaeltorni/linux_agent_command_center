@@ -42,7 +42,7 @@ class NativeWorkflowStarts:
             native = str(row.get('runtime_session_id') or '')
             home = Path(str(env.get('CODEX_HOME') or ''))
             if (row.get('kind') not in {'codex', 'qwen', 'openrouter', 'nvidia', 'api', 'grok'}
-                    or env.get('CODEX_AGENT_FEATURE_KEY') not in features or not home.is_absolute()
+                    or env.get('ACC_FEATURE_KEY') not in features or not home.is_absolute()
                     or not re.fullmatch(r'[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}', native)
                     or workflow_request_source(row) is None):
                 continue

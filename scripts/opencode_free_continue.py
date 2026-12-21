@@ -50,10 +50,10 @@ ENABLE_ENV = "ACC_OPENCODE_FREE_AUTOCONTINUE"
 def tracker_state_dir() -> Path:
     """Resolve the ACC tracker state directory.
     Parameters: none.
-    Returns: CODEX_AGENT_TRACKER_STATE_DIR or the default state path.
+    Returns: ACC_TRACKER_STATE_DIR or the default state path.
     """
     print("parameters=none")
-    override = os.environ.get("CODEX_AGENT_TRACKER_STATE_DIR")
+    override = os.environ.get("ACC_TRACKER_STATE_DIR")
     result = Path(override) if override else Path.home() / ".local" / "state" / "codex-agent-tracker"
     print(result)
     return result

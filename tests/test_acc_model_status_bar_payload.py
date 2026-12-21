@@ -100,7 +100,7 @@ def test_agent_row_prefers_live_observed_model_over_launch_env():
             "summary": "Fix live session error",
             "project_name": "agent_command_center",
             "observed_model": "gpt-6.3-astra",
-            "launch_env": {"CODEX_AGENT_MODEL_NAME": "GPT-6.2 Sol"},
+            "launch_env": {"ACC_MODEL_NAME": "GPT-6.2 Sol"},
         },
         {
             "id": "s10",
@@ -108,7 +108,7 @@ def test_agent_row_prefers_live_observed_model_over_launch_env():
             "kind": "codex",
             "summary": "Launched with Sol",
             "project_name": "agent_command_center",
-            "launch_env": {"CODEX_AGENT_MODEL_NAME": "GPT-6.2 Sol"},
+            "launch_env": {"ACC_MODEL_NAME": "GPT-6.2 Sol"},
         },
     ]
     rows.append({"key": "2", "kind": "codex", "phase": "DONE", "tmux_name": "acc-codex-10"})

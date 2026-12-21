@@ -21,7 +21,7 @@ STUB
 }
 write_stub 1
 awk "/<<'ANTIGRAVITY_WRAPPER'/ { copying=1; next } /^ANTIGRAVITY_WRAPPER$/ { exit } copying" lib/codex_agent_tracker.sh > "$fixture/wrapper"
-env -u CODEX_AGENT_RUN_ID HOME="$fixture" AGENT_COMMAND_CENTER_SESSION_RUN=1 bash "$fixture/wrapper" -i 'check startup'
+env -u ACC_RUN_ID HOME="$fixture" ACC_SESSION_RUN=1 bash "$fixture/wrapper" -i 'check startup'
 # An explicit opt-out value is preserved instead of forced back to 1.
 write_stub 0
-env -u CODEX_AGENT_RUN_ID HOME="$fixture" AGENT_COMMAND_CENTER_SESSION_RUN=1 AGY_CLI_HIDE_ACCOUNT_INFO=0 bash "$fixture/wrapper" -i 'check startup'
+env -u ACC_RUN_ID HOME="$fixture" ACC_SESSION_RUN=1 AGY_CLI_HIDE_ACCOUNT_INFO=0 bash "$fixture/wrapper" -i 'check startup'

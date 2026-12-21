@@ -113,13 +113,13 @@ def test_wrapped_harness_starts_during_title_lookup(tmp_path, harness, executabl
         "TERM": "xterm",
         "DISPLAY": "",
         "XDG_RUNTIME_DIR": str(tmp_path / "xdg-runtime"),
-        "CODEX_AGENT_TRACKER_STATE_DIR": str(state_path),
-        "AGENT_COMMAND_CENTER_SESSIONS": "1",
+        "ACC_TRACKER_STATE_DIR": str(state_path),
+        "ACC_SESSIONS": "1",
         "OPENCODE_VARIANT": "default",
         "OPENROUTER_API_KEY": "offline-title-stub",
         "ATTS_NO_AUDIO": "1",
         "ATTS_SUPPRESS_ANNOUNCEMENTS": "1",
-        "AGENT_COMMAND_CENTER_USE_EXTERNAL_KITTY_DESCRIPTION": "1",
+        "ACC_USE_EXTERNAL_KITTY_DESCRIPTION": "1",
         "PROGRAMMING_PROMPTS_DIR": str(tmp_path / "skills"),
     }
     goal_flags = () if harness == "cla" else ("-ng",)
@@ -144,7 +144,7 @@ def test_wrapped_harness_starts_during_title_lookup(tmp_path, harness, executabl
         entry, = registry["sessions"].values()
         assert workflow and Path(workflow).stem == entry["id"]
         assert not Path(workflow).exists()
-        feature_key = entry["launch_env"]["CODEX_AGENT_FEATURE_KEY"]
+        feature_key = entry["launch_env"]["ACC_FEATURE_KEY"]
         if harness == "ca":
             # Simulate the native prompt hook requesting the same label while
             # the launch worker is still running.

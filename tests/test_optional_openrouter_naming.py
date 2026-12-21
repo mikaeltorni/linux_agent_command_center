@@ -104,7 +104,7 @@ def test_missing_openrouter_key_skips_api_uses_agent_kind_and_white_logo(
         "kind": "codex",
         "project_path": str(tmp_path),
         "tmux_name": "acc-no-key",
-        "launch_env": {"CODEX_AGENT_FEATURE_KEY": "sess-no-key"},
+        "launch_env": {"ACC_FEATURE_KEY": "sess-no-key"},
         "summary": "(codex)",
     }
     entries = agent_status_publisher.build_agent_status_entries(

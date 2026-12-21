@@ -165,8 +165,8 @@ def test_queued_qwen_turn_preserves_selector_model_env(monkeypatch):
         """Capture the would-be exec payload without replacing the test process."""
         launched.append((kind, project_path, env, command))
 
-    monkeypatch.setenv("CODEX_AGENT_LMSTUDIO_MODEL", "qwen3.8-27b")
-    monkeypatch.setenv("AGENT_COMMAND_CENTER_QWEN_HANDOFF_DELAY", "0")
+    monkeypatch.setenv("ACC_LMSTUDIO_MODEL", "qwen3.8-27b")
+    monkeypatch.setenv("ACC_QWEN_HANDOFF_DELAY", "0")
     monkeypatch.setattr(tracker, "resolve_project_root", lambda cwd=None: "/repo")
     monkeypatch.setattr(tracker, "human_project_name", lambda path: "Repo")
     monkeypatch.setattr(tracker, "locked_state", fake_locked_state)
@@ -183,8 +183,8 @@ def test_queued_qwen_turn_preserves_selector_model_env(monkeypatch):
 
     assert result == 127
     assert launched
-    assert launched[0][2]["CODEX_AGENT_LMSTUDIO_MODEL"] == "qwen3.8-27b"
-    assert launched[0][2]["CODEX_AGENT_QUEUE_ID"].startswith("qa-")
+    assert launched[0][2]["ACC_LMSTUDIO_MODEL"] == "qwen3.8-27b"
+    assert launched[0][2]["ACC_QUEUE_ID"].startswith("qa-")
 
 
 def test_queued_qwen_resume_pins_default_project(monkeypatch):
@@ -198,7 +198,7 @@ def test_queued_qwen_resume_pins_default_project(monkeypatch):
         """Provide shared queue state for enqueue and handoff."""
         yield state
 
-    monkeypatch.setenv("AGENT_COMMAND_CENTER_QWEN_HANDOFF_DELAY", "0")
+    monkeypatch.setenv("ACC_QWEN_HANDOFF_DELAY", "0")
     monkeypatch.setattr(tracker, "resolve_resume_project_root", lambda cwd=None: "/repo")
     monkeypatch.setattr(tracker, "human_project_name", lambda path: "Repo")
     monkeypatch.setattr(tracker, "locked_state", fake_locked_state)

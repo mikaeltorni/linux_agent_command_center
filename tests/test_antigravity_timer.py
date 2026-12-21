@@ -26,7 +26,7 @@ def test_followup_published_while_previous_finish_waits(tmp_path):
     print(f"tmp_path={tmp_path}")
     bridge = Path(__file__).resolve().parents[1] / "scripts/antigravity_status.py"
     env = dict(HOME=str(tmp_path), PATH=os.defpath, ACC_ANTIGRAVITY_RUN_ID="native",
-               CODEX_AGENT_TRACKER_STATE_DIR=str(tmp_path))
+               ACC_TRACKER_STATE_DIR=str(tmp_path))
     tracker = tmp_path / ".local/bin/codex-agent-tracker"
     tracker.parent.mkdir(parents=True)
     tracker.write_text('#!/bin/sh\nif [ "$1" = turn-complete ]; then flock "$HOME/gate" true; fi\n'
@@ -48,7 +48,7 @@ def test_followup_published_while_previous_finish_waits(tmp_path):
         assert sample["started_at"] > first
         agent = dict(token="native", kind="antigravity", feature_key="test", active_turn=False)
         session = dict(tmux_name="acc-antigravity-active", kind="antigravity",
-                       launch_env={"CODEX_AGENT_FEATURE_KEY": "test"})
+                       launch_env={"ACC_FEATURE_KEY": "test"})
         row, = build_agent_status_entries(
             {"agents": {"native": agent}}, [session], state_dir=tmp_path, activity_state={},
             capture_pane=lambda _: "> follow-up\nRunning command...\nesc to cancel",
@@ -71,7 +71,7 @@ def test_titlebar_follows_native_turns_between_publisher_frames(tmp_path, monkey
     Returns: None.
     """
     print(f"tmp_path={tmp_path} monkeypatch={monkeypatch}")
-    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("ACC_TRACKER_STATE_DIR", str(tmp_path))
     monkeypatch.setenv("HOME", str(tmp_path))
     monkeypatch.setattr(helper, "_X11", MagicMock())
     now = 1_700_000_027

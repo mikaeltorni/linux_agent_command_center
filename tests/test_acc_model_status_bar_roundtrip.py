@@ -96,7 +96,7 @@ def test_published_menu_identity_selects_exact_window(
         ],
         tmp_path / "outline_window_index.json",
     )
-    monkeypatch.setenv("AGENT_COMMAND_CENTER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("ACC_STATE_DIR", str(tmp_path))
     calls = []
 
     def run(argv, **_kwargs):

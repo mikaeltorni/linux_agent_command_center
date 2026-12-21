@@ -237,7 +237,7 @@ def _description_executable() -> str | None:
     Returns: the executable path, or None when disabled or unavailable.
     """
     print("parameters=none", file=sys.stderr)
-    enabled = os.environ.get("AGENT_COMMAND_CENTER_USE_EXTERNAL_KITTY_DESCRIPTION", "1")
+    enabled = os.environ.get("ACC_USE_EXTERNAL_KITTY_DESCRIPTION", "1")
     result = None if enabled.strip().lower() in {"0", "false", "no", "off"} else shutil.which(
         "kitty-terminal-description"
     )
@@ -323,7 +323,7 @@ def resolve_session_category(
     print(f"root={root} session_id={entry.get('id')} name_len={len(name or '')} category={category}",
           file=sys.stderr)
     env = entry.get("launch_env") or {}
-    feature_key = str(env.get("CODEX_AGENT_FEATURE_KEY") or "") if isinstance(env, dict) else ""
+    feature_key = str(env.get("ACC_FEATURE_KEY") or "") if isinstance(env, dict) else ""
     project_path = str(entry.get("project_path") or "")
     if category is not None:
         normalized = category.strip().lower()

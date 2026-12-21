@@ -28,7 +28,7 @@ def test_history_json_is_clean_for_session_and_window_title(tmp_path):
     entry = {"id": "one", "kind": "codex", "summary": "Example", "project_path": "/tmp/history-project", "runtime_session_id": "thread-1", "launch_env": {"CODEX_HOME": str(home)}}
     entry["launch_env"]["ACC_WORKFLOW_FILE"] = str(state / "workflow" / "one.md")
     registry.write_text(json.dumps({"sessions": {"one": entry}}))
-    env = {**os.environ, "CODEX_AGENT_TRACKER_STATE_DIR": str(state)}
+    env = {**os.environ, "ACC_TRACKER_STATE_DIR": str(state)}
     executable = Path(__file__).resolve().parents[1] / "scripts" / "codex-agent-tracker"
     for selector in (["--session-id", "one"], ["--title", "Example - no worktree"]):
         result = subprocess.run([sys.executable, str(executable), "prompt-history", *selector, "--json"], env=env, text=True, capture_output=True)
@@ -141,7 +141,7 @@ def test_history_json_omits_generated_context_across_harnesses(tmp_path, kind):
     executable = Path(__file__).resolve().parents[1] / "scripts/codex-agent-tracker"
     response = subprocess.run(
         [sys.executable, str(executable), "prompt-history", "--session-id", "test", "--json"],
-        env={**os.environ, "CODEX_AGENT_TRACKER_STATE_DIR": str(state)},
+        env={**os.environ, "ACC_TRACKER_STATE_DIR": str(state)},
         capture_output=True, text=True, check=True,
     )
     data = json.loads(response.stdout)
@@ -180,7 +180,7 @@ def test_history_json_uses_live_title_after_worktree_changes(tmp_path):
     }
     registry.write_text(json.dumps({"sessions": {"registered": entry}}))
     live_title = "Account instance switcher - previous-worktree ·3"
-    env = {**os.environ, "CODEX_AGENT_TRACKER_STATE_DIR": str(state), "TMUX_TMPDIR": str(tmp_path)}
+    env = {**os.environ, "ACC_TRACKER_STATE_DIR": str(state), "TMUX_TMPDIR": str(tmp_path)}
     env.pop("TMUX", None)
     executable = Path(__file__).resolve().parents[1] / "scripts/codex-agent-tracker"
     command = [sys.executable, str(executable), "prompt-history", "--json"]
@@ -267,7 +267,7 @@ def test_codex_history_omits_native_image_wrappers(tmp_path, kind, typed):
     executable = Path(__file__).resolve().parents[1] / "scripts/codex-agent-tracker"
     response = subprocess.run(
         [sys.executable, str(executable), "prompt-history", "--session-id", "test", "--json"],
-        env={**os.environ, "CODEX_AGENT_TRACKER_STATE_DIR": str(state)},
+        env={**os.environ, "ACC_TRACKER_STATE_DIR": str(state)},
         capture_output=True, text=True, check=True,
     )
     data = json.loads(response.stdout)
@@ -333,7 +333,7 @@ def test_codex_history_recovers_user_goal_updates(tmp_path, initial_omitted):
     executable = Path(__file__).resolve().parents[1] / "scripts/codex-agent-tracker"
     response = subprocess.run(
         [sys.executable, str(executable), "prompt-history", "--session-id", "test", "--json"],
-        env={**os.environ, "CODEX_AGENT_TRACKER_STATE_DIR": str(state)},
+        env={**os.environ, "ACC_TRACKER_STATE_DIR": str(state)},
         capture_output=True, text=True, check=True,
     )
     data = json.loads(response.stdout)

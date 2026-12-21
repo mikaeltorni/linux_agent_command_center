@@ -137,7 +137,7 @@ def test_agent_metadata_env_keeps_dotted_model_version(monkeypatch, tmp_path):
 
     env = tracker.agent_metadata_env("codex", "/repo", "Example Project", 1)
 
-    assert env["CODEX_AGENT_MODEL_NAME"] == "GPT 6.3 Astra"
+    assert env["ACC_MODEL_NAME"] == "GPT 6.3 Astra"
     print(None)
 
 

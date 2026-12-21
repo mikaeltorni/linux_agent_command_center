@@ -175,7 +175,7 @@ def _antigravity_has_active_work():
         records = {row.get("feature_key"): row for row in load_state().get("agents", {}).values()
                    if row.get("kind") == "antigravity" and row.get("feature_key")}
         for session in sessions:
-            feature = (session.get("launch_env") or {}).get("CODEX_AGENT_FEATURE_KEY")
+            feature = (session.get("launch_env") or {}).get("ACC_FEATURE_KEY")
             agent = records.get(feature, {})
             started = parse_time(agent.get("started_at"))
             ready = bool(agent.get("active_completed_at")) or (

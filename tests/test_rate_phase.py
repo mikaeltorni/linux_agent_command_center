@@ -27,7 +27,7 @@ def test_provider_phase(pane, agent, expected):
     record = {"kind": "codex", "feature_key": "fk",
               "active_started_at": (now - timedelta(minutes=1)).isoformat(), **agent}
     rows = [{"id": "test", "kind": "codex", "tmux_name": "acc-test",
-             "launch_env": {"CODEX_AGENT_FEATURE_KEY": "fk"}}]
+             "launch_env": {"ACC_FEATURE_KEY": "fk"}}]
     entry = build_agent_status_entries(
         {"agents": {"test": record}}, rows, now=now,
         capture_pane=lambda _: pane, tmux_has_session=lambda _: True,
@@ -194,7 +194,7 @@ def retry_session(kind):
     agent = {"token": name, "kind": kind, "feature_key": name, "active_turn": True,
              "active_turn_id": "turn", "active_started_at": start.isoformat()}
     registry = [{"id": name, "kind": kind, "tmux_name": name,
-                 "launch_env": {"CODEX_AGENT_FEATURE_KEY": name}}]
+                 "launch_env": {"ACC_FEATURE_KEY": name}}]
     result = start, {"agents": {name: agent}}, registry, {}
     print(result)
     return result

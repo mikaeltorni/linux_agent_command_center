@@ -16,14 +16,14 @@ def launch_feature_key() -> str:
     """Return this launcher process's stable feature-label session key.
 
     Minted once per launcher process (``ca``/``cca``/``qa``/resume commands) and
-    exported as ``CODEX_AGENT_FEATURE_KEY`` so the launched agent, its wrapper's
+    exported as ``ACC_FEATURE_KEY`` so the launched agent, its wrapper's
     ``start`` call, and its notify hooks all read back the *same* key. That key
     scopes the stored feature label to this one session, so concurrent launches
     in the same project can no longer overwrite each other's title/finish label
     (a later launch used to clobber the project-wide label and the earlier
     session's finish announcement then spoke the wrong task).
 
-    Always mints fresh instead of trusting an inherited ``CODEX_AGENT_FEATURE_KEY``:
+    Always mints fresh instead of trusting an inherited ``ACC_FEATURE_KEY``:
     an agent launching another agent (e.g. via a shell tool) must not reuse its
     parent's key, or the child's title would replace the parent's spoken label.
 
@@ -33,7 +33,7 @@ def launch_feature_key() -> str:
     global _LAUNCH_FEATURE_KEY
     if not _LAUNCH_FEATURE_KEY:
         _LAUNCH_FEATURE_KEY = f"launch-{os.getpid()}-{time.time_ns()}"
-        os.environ["CODEX_AGENT_FEATURE_KEY"] = _LAUNCH_FEATURE_KEY
+        os.environ["ACC_FEATURE_KEY"] = _LAUNCH_FEATURE_KEY
         append_log(f"minted launch feature key {_LAUNCH_FEATURE_KEY}")
     return _LAUNCH_FEATURE_KEY
 
@@ -71,19 +71,19 @@ def _agent_metadata_env_impl(
     print(f"kind={kind} project_path={project_path} project_name={project_name} instance_number={instance_number} completion_message={completion_message}", file=sys.stderr)
     label = f"{project_name} instance {instance_number}"
     env = {
-        "CODEX_AGENT_LABEL": label,
-        "CODEX_AGENT_PROJECT_PATH": project_path,
-        "CODEX_AGENT_PROJECT_NAME": project_name,
-        "CODEX_AGENT_INSTANCE": str(instance_number),
-        "CODEX_AGENT_DISPLAY": AGENT_TYPES[kind]["display"],
-        "CODEX_AGENT_COMPLETION_MESSAGE": completion_message,
-        "CODEX_AGENT_FEATURE_KEY": launch_feature_key(),
-        "CODEX_AGENT_MODEL_NAME": model_metadata_label(kind, default_model_for_kind(kind)),
+        "ACC_LABEL": label,
+        "ACC_PROJECT_PATH": project_path,
+        "ACC_AGENT_PROJECT_NAME": project_name,
+        "ACC_INSTANCE": str(instance_number),
+        "ACC_DISPLAY": AGENT_TYPES[kind]["display"],
+        "ACC_COMPLETION_MESSAGE": completion_message,
+        "ACC_FEATURE_KEY": launch_feature_key(),
+        "ACC_MODEL_NAME": model_metadata_label(kind, default_model_for_kind(kind)),
         "CODEX_HOME": AGENT_TYPES[kind].get("codex_home", str(Path.home() / ".codex")),
     }
     if os.environ.get(RATE_LIMIT_PROBE_ENV, "").strip().lower() in TRUTHY:
         env[RATE_LIMIT_PROBE_ENV] = "1"
-        env["CODEX_AGENT_SKIP_TRACKER"] = "1"
+        env["ACC_SKIP_TRACKER"] = "1"
         env["ATTS_SUPPRESS_ANNOUNCEMENTS"] = "1"
         append_log("rate-limit probe metadata preserves quiet child settings")
     if kind == "vibe":

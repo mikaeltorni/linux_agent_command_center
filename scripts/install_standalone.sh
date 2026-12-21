@@ -29,17 +29,17 @@ APT_UPDATED=0
 # Internal run marker; this is deliberately not an environment override.
 ACC_TRACKER_RUNTIME_CONFIGURED_THIS_RUN=0
 
-CODEX_AGENT_TRACKER_TMUX_SESSION="${CODEX_AGENT_TRACKER_TMUX_SESSION:-codex_agents}"
-CODEX_AGENT_TRACKER_SERVICE_NAME="${CODEX_AGENT_TRACKER_SERVICE_NAME:-codex-agent-tracker-tmux.service}"
-CODEX_AGENT_TRACKER_COMMAND="${CODEX_AGENT_TRACKER_COMMAND:-codex-agent-tracker}"
-CODEX_AGENT_TRACKER_STATE_DIR="${CODEX_AGENT_TRACKER_STATE_DIR:-$TARGET_HOME/.local/state/codex-agent-tracker}"
-AGENT_COMMAND_CENTER_TMUX_SESSION="${AGENT_COMMAND_CENTER_TMUX_SESSION:-agent_command_center}"
-AGENT_COMMAND_CENTER_SERVICE_NAME="${AGENT_COMMAND_CENTER_SERVICE_NAME:-agent-command-center-tmux.service}"
-AGENT_COMMAND_CENTER_HARNESS_REFRESH_SERVICE_NAME="${AGENT_COMMAND_CENTER_HARNESS_REFRESH_SERVICE_NAME:-acc-harness-refresh.service}"
-AGENT_COMMAND_CENTER_COMMAND="${AGENT_COMMAND_CENTER_COMMAND:-agent-command-center}"
-AGENT_COMMAND_CENTER_STATE_DIR="${AGENT_COMMAND_CENTER_STATE_DIR:-$CODEX_AGENT_TRACKER_STATE_DIR}"
-AGENT_COMMAND_CENTER_QWEN_PARALLELISM="${AGENT_COMMAND_CENTER_QWEN_PARALLELISM:-1}"
-AGENT_COMMAND_CENTER_DIR="${AGENT_COMMAND_CENTER_DIR:-$SCRIPT_DIR}"
+ACC_TRACKER_TMUX_SESSION="${ACC_TRACKER_TMUX_SESSION:-codex_agents}"
+ACC_TRACKER_SERVICE_NAME="${ACC_TRACKER_SERVICE_NAME:-codex-agent-tracker-tmux.service}"
+ACC_TRACKER_COMMAND="${ACC_TRACKER_COMMAND:-codex-agent-tracker}"
+ACC_TRACKER_STATE_DIR="${ACC_TRACKER_STATE_DIR:-$TARGET_HOME/.local/state/codex-agent-tracker}"
+ACC_TMUX_SESSION="${ACC_TMUX_SESSION:-agent_command_center}"
+ACC_SERVICE_NAME="${ACC_SERVICE_NAME:-agent-command-center-tmux.service}"
+ACC_HARNESS_REFRESH_SERVICE_NAME="${ACC_HARNESS_REFRESH_SERVICE_NAME:-acc-harness-refresh.service}"
+ACC_COMMAND="${ACC_COMMAND:-agent-command-center}"
+ACC_STATE_DIR="${ACC_STATE_DIR:-$ACC_TRACKER_STATE_DIR}"
+ACC_QWEN_PARALLELISM="${ACC_QWEN_PARALLELISM:-1}"
+ACC_DIR="${ACC_DIR:-$SCRIPT_DIR}"
 
 # Prefer an explicit override or a prepared neighboring checkout.
 # Parameters: $1 - optional directory override; $2 - owner repository name;
@@ -72,14 +72,14 @@ agent_command_center_apply_target_defaults
 # preserves ACC wrappers; keep the existing opt-in default for this integration.
 TTS_ANNOUNCEMENTS_DIR="${TTS_ANNOUNCEMENTS_DIR:-$TARGET_HOME/projects/linux_codex_claude_code_tts_announcements}"
 TTS_ANNOUNCEMENTS_REPO_URL="${TTS_ANNOUNCEMENTS_REPO_URL:-https://github.com/mikaeltorni/linux_codex_claude_code_tts_announcements.git}"
-AGENT_COMMAND_CENTER_INSTALL_TTS_ANNOUNCEMENTS="${AGENT_COMMAND_CENTER_INSTALL_TTS_ANNOUNCEMENTS:-0}"
+ACC_INSTALL_TTS_ANNOUNCEMENTS="${ACC_INSTALL_TTS_ANNOUNCEMENTS:-0}"
 
 # Linked LM Studio local-agent serving repository. Owns the LM Studio app, the
 # model registry, and the serve service; ACC delegates to it like the TTS engine
 # rather than bundling its own serving implementation.
 LMSTUDIO_LOCAL_AGENTS_DIR="${LMSTUDIO_LOCAL_AGENTS_DIR:-$TARGET_HOME/projects/linux_lmstudio_local_agents}"
 LMSTUDIO_LOCAL_AGENTS_REPO_URL="${LMSTUDIO_LOCAL_AGENTS_REPO_URL:-https://github.com/mikaeltorni/linux_lmstudio_local_agents.git}"
-AGENT_COMMAND_CENTER_INSTALL_LMSTUDIO="${AGENT_COMMAND_CENTER_INSTALL_LMSTUDIO:-0}"
+ACC_INSTALL_LMSTUDIO="${ACC_INSTALL_LMSTUDIO:-0}"
 
 # Linked Kitty prompt-title repository. Owns OpenRouter-summarized terminal
 # titles; ACC's optional kitty_titles component clones it on demand and transfers
@@ -185,7 +185,7 @@ preinstall_agent_command_center_runtime() {
   # The running monitor can re-exec the tracker as soon as its file changes.
   install_acc_entrypoint "$SCRIPT_DIR/scripts/antigravity_images.py" "$bin_dir/antigravity_images.py" 0644 || return 1
   install_acc_entrypoint "$SCRIPT_DIR/scripts/agent-command-center" "$bin_dir/agent-command-center" || return 1
-  install_acc_entrypoint "$SCRIPT_DIR/scripts/codex-agent-tracker" "$bin_dir/$CODEX_AGENT_TRACKER_COMMAND" || return 1
+  install_acc_entrypoint "$SCRIPT_DIR/scripts/codex-agent-tracker" "$bin_dir/$ACC_TRACKER_COMMAND" || return 1
   run_as_target install -D -m 0755 "$SCRIPT_DIR/scripts/claude-auth-token" "$bin_dir/claude-auth-token"
   run_as_target install -D -m 0755 "$ISC_COMPONENT_LIB_DIR/tmux_background_output.py" "$bin_dir/tmux-background-output"
   run_as_target install -D -m 0644 "$SCRIPT_DIR/scripts/programming_prompts.py" "$bin_dir/programming_prompts.py"
@@ -293,8 +293,8 @@ refresh_installed_agent_tracker_runtime() {
   local config_dir="$TARGET_HOME/.config/codex-agent-tracker"
   local systemd_dir="$TARGET_HOME/.config/systemd/user"
   if [[ ! -f "$config_dir/env" \
-        && ! -f "$systemd_dir/$CODEX_AGENT_TRACKER_SERVICE_NAME" \
-        && ! -f "$systemd_dir/$AGENT_COMMAND_CENTER_SERVICE_NAME" ]]; then
+        && ! -f "$systemd_dir/$ACC_TRACKER_SERVICE_NAME" \
+        && ! -f "$systemd_dir/$ACC_SERVICE_NAME" ]]; then
     return 0
   fi
 
@@ -527,8 +527,8 @@ install_tts_announcements() {
   # Parameters: none.
   # Returns: zero when disabled or after successful installation; failure otherwise.
   printf 'parameters=none\n' >&2
-  if [ "$AGENT_COMMAND_CENTER_INSTALL_TTS_ANNOUNCEMENTS" != "1" ]; then
-    msg "Skipping optional linked TTS announcements installer (set AGENT_COMMAND_CENTER_INSTALL_TTS_ANNOUNCEMENTS=1 to run it)"
+  if [ "$ACC_INSTALL_TTS_ANNOUNCEMENTS" != "1" ]; then
+    msg "Skipping optional linked TTS announcements installer (set ACC_INSTALL_TTS_ANNOUNCEMENTS=1 to run it)"
     printf '0\n' >&2
     return 0
   fi
@@ -588,8 +588,8 @@ run_lmstudio_local_agents_installer() {
 # owns the LM Studio app, the model registry, and the serve service. Cloned on
 # demand and skipped gracefully when its installer is unavailable.
 install_lmstudio_local_agents() {
-  if [ "$AGENT_COMMAND_CENTER_INSTALL_LMSTUDIO" != "1" ]; then
-    msg "Skipping optional linked LM Studio local-agents installer (set AGENT_COMMAND_CENTER_INSTALL_LMSTUDIO=1 to run it)"
+  if [ "$ACC_INSTALL_LMSTUDIO" != "1" ]; then
+    msg "Skipping optional linked LM Studio local-agents installer (set ACC_INSTALL_LMSTUDIO=1 to run it)"
     return 0
   fi
   # --default keeps it non-interactive (component_main would otherwise open its
@@ -701,7 +701,7 @@ case "${1:-}" in
     install_global_instruction_tool
     acc_configure_programming_prompts
     run_as_target env DBUS_SESSION_BUS_ADDRESS="$USER_BUS" XDG_RUNTIME_DIR="$RUNTIME_DIR" \
-      systemctl --user restart "$AGENT_COMMAND_CENTER_SERVICE_NAME"
+      systemctl --user restart "$ACC_SERVICE_NAME"
     msg "Global instructions applied; start a fresh agent session to load them."
     exit 0
     ;;

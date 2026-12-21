@@ -371,7 +371,7 @@ def _feature_key_for_registry_entry(entry: dict[str, Any]) -> str:
     launch_env = entry.get("launch_env") or {}
     if not isinstance(launch_env, dict):
         return ""
-    return str(launch_env.get("CODEX_AGENT_FEATURE_KEY") or "").strip()
+    return str(launch_env.get("ACC_FEATURE_KEY") or "").strip()
 
 
 def _agents_by_feature_key(agents: dict[str, Any]) -> dict[str, dict[str, Any]]:

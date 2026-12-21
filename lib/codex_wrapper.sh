@@ -47,29 +47,29 @@ for acc_arg in "\$@"; do
   case "\$acc_arg" in -h|--help|-V|--version) acc_informational_probe=1; break ;; esac
 done
 if [ "\$acc_informational_probe" = 1 ]; then
-  export CODEX_AGENT_SKIP_TRACKER=1 ATTS_SUPPRESS_ANNOUNCEMENTS=1
-  if [ "\${AGENT_COMMAND_CENTER_RAW_LAUNCH:-0}" != 1 ] && [ -x "\$acc_dispatcher" ]; then
+  export ACC_SKIP_TRACKER=1 ATTS_SUPPRESS_ANNOUNCEMENTS=1
+  if [ "\${ACC_RAW_LAUNCH:-0}" != 1 ] && [ -x "\$acc_dispatcher" ]; then
     exec "\$acc_dispatcher" raw-launch --kind codex -- "\$0" "\$@"
   fi
 fi
-if [ "\${AGENT_COMMAND_CENTER_SESSION_RUN:-0}" != 1 ] && [ "\${AGENT_COMMAND_CENTER_RAW_LAUNCH:-0}" != 1 ] && [ -x "\$acc_dispatcher" ]; then
+if [ "\${ACC_SESSION_RUN:-0}" != 1 ] && [ "\${ACC_RAW_LAUNCH:-0}" != 1 ] && [ -x "\$acc_dispatcher" ]; then
   exec "\$acc_dispatcher" raw-launch --kind codex -- "\$0" "\$@"
 fi
 tracker="\$HOME/.local/bin/codex-agent-tracker"
 agent_run_id="codex-\$\$-\$(date +%s)-\${RANDOM:-0}"
 tracking_active=0
-# Nested launch guard: CODEX_AGENT_RUN_ID is only ever exported by an agent
+# Nested launch guard: ACC_RUN_ID is only ever exported by an agent
 # wrapper, so finding one already set means this process was spawned from
 # inside a live agent session.  Tracking it would register a second agent
 # under the parent's inherited label/model/project and announce "done" for
 # the parent while it is still working.
-if [ -n "\${CODEX_AGENT_RUN_ID:-}" ]; then
-  export CODEX_AGENT_SKIP_TRACKER=1 ATTS_SUPPRESS_ANNOUNCEMENTS=1
+if [ -n "\${ACC_RUN_ID:-}" ]; then
+  export ACC_SKIP_TRACKER=1 ATTS_SUPPRESS_ANNOUNCEMENTS=1
 fi
-export CODEX_AGENT_RUN_ID="\$agent_run_id"
+export ACC_RUN_ID="\$agent_run_id"
 export CODEX__TTS_VOICE="\${CODEX__TTS_VOICE:-\${CODEX_TTS_VOICE:-af_aoede}}"
-if [ -x "\$tracker" ] && [ "\${CODEX_AGENT_SKIP_TRACKER:-0}" != 1 ]; then
-  "\$tracker" start --quiet --token "\$agent_run_id" --label "\${CODEX_AGENT_LABEL:-Codex Agent}" --kind codex --pid "\$\$" --cwd "\$PWD" --command "codex \$*" --voice "\$CODEX__TTS_VOICE" --codex-home "\${CODEX_HOME:-\$HOME/.codex}" --model-name "\${CODEX_AGENT_MODEL_NAME:-}" --project-path "\${CODEX_AGENT_PROJECT_PATH:-}" --project-name "\${CODEX_AGENT_PROJECT_NAME:-}" --completion-message "\${CODEX_AGENT_COMPLETION_MESSAGE:-}" --instance-number "\${CODEX_AGENT_INSTANCE:-}" --codex-instance "\${ACC_CODEX_INSTANCE:-}" --agent-display "\${CODEX_AGENT_DISPLAY:-Codex Agent}" --kitty-window-id "\${KITTY_WINDOW_ID:-}" --terminal-device "\${CODEX_AGENT_TERMINAL_DEVICE:-}" || true
+if [ -x "\$tracker" ] && [ "\${ACC_SKIP_TRACKER:-0}" != 1 ]; then
+  "\$tracker" start --quiet --token "\$agent_run_id" --label "\${ACC_LABEL:-Codex Agent}" --kind codex --pid "\$\$" --cwd "\$PWD" --command "codex \$*" --voice "\$CODEX__TTS_VOICE" --codex-home "\${CODEX_HOME:-\$HOME/.codex}" --model-name "\${ACC_MODEL_NAME:-}" --project-path "\${ACC_PROJECT_PATH:-}" --project-name "\${ACC_AGENT_PROJECT_NAME:-}" --completion-message "\${ACC_COMPLETION_MESSAGE:-}" --instance-number "\${ACC_INSTANCE:-}" --codex-instance "\${ACC_CODEX_INSTANCE:-}" --agent-display "\${ACC_DISPLAY:-Codex Agent}" --kitty-window-id "\${KITTY_WINDOW_ID:-}" --terminal-device "\${ACC_TERMINAL_DEVICE:-}" || true
   tracking_active=1
 fi
 # finish - report the raw Codex process exit status without masking it.

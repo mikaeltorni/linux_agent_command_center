@@ -131,7 +131,7 @@ def test_public_launch_retries_only_transient_title_failure(
     titled, calls, launched, workers = [], [], [], []
     run = subprocess.run
     which = tracker.shutil.which
-    monkeypatch.setenv("AGENT_COMMAND_CENTER_USE_EXTERNAL_KITTY_DESCRIPTION", "1")
+    monkeypatch.setenv("ACC_USE_EXTERNAL_KITTY_DESCRIPTION", "1")
     monkeypatch.setattr(tracker.shutil, "which", lambda name: "/fake/description" if name == "kitty-terminal-description" else which(name))
     monkeypatch.setattr(tracker, "resolve_project_root", lambda *args: str(project))
     monkeypatch.setattr(tracker, "apply_codex_instance_arg", lambda args: None)

@@ -22,7 +22,7 @@ import sys
 from importlib.machinery import SourceFileLoader
 from pathlib import Path
 
-keys = ("CODEX_AGENT_RUN_ID", "CODEX_AGENT_SKIP_TRACKER", "ATTS_SUPPRESS_ANNOUNCEMENTS",
+keys = ("ACC_RUN_ID", "ACC_SKIP_TRACKER", "ATTS_SUPPRESS_ANNOUNCEMENTS",
         "ATTS_LIFECYCLE_TRACKED", "ACC_GROK_WRAPPER_RUN_ID")
 report = {key: os.environ.get(key, "") for key in keys}
 report["argv"] = sys.argv[1:]
@@ -38,7 +38,7 @@ speech = []
 tracker.spawn_agent_tts = lambda args, **kwargs: speech.append({"args": args, **kwargs})
 report["registered_tokens"] = list(tracker.load_state().get("agents", {}))
 if os.environ.get("ATTS_SUPPRESS_ANNOUNCEMENTS") != "1":
-    token = os.environ["CODEX_AGENT_RUN_ID"]
+    token = os.environ["ACC_RUN_ID"]
     for turn in ("first", "second"):
         tracker.cmd_turn_start(tracker.parse_args(["turn-start", "--token", token,
             "--turn-id", turn, "--prompt", "Optimize project list loading"]))
@@ -69,11 +69,11 @@ def grok_launcher(tmp_path, monkeypatch):
     native.write_text(NATIVE_PROBE)
     native.chmod(0o755)
     monkeypatch.setenv("HOME", str(home))
-    for key in ("CODEX_AGENT_RUN_ID", "CODEX_AGENT_SKIP_TRACKER", "ATTS_SUPPRESS_ANNOUNCEMENTS",
+    for key in ("ACC_RUN_ID", "ACC_SKIP_TRACKER", "ATTS_SUPPRESS_ANNOUNCEMENTS",
                 "ATTS_LIFECYCLE_TRACKED", "ACC_GROK_WRAPPER_RUN_ID",
-                "AGENT_COMMAND_CENTER_SESSION_RUN", "AGENT_COMMAND_CENTER_RAW_LAUNCH"):
+                "ACC_SESSION_RUN", "ACC_RAW_LAUNCH"):
         monkeypatch.delenv(key, raising=False)
-    monkeypatch.setenv("AGENT_COMMAND_CENTER_LOG_DIR", str(tmp_path / "logs"))
+    monkeypatch.setenv("ACC_LOG_DIR", str(tmp_path / "logs"))
     monkeypatch.setenv("ACC_TEST_TRACKER", str(ROOT / "scripts/codex-agent-tracker"))
     monkeypatch.setenv("ACC_TEST_REPORT", str(home / "report.json"))
     monkeypatch.setenv("ACC_TEST_CHILD_REPORT", str(home / "child.json"))
@@ -111,19 +111,19 @@ def test_acc_grok_hooks_keep_registered_token_and_speak_each_turn(grok_launcher,
     monkeypatch.setattr(tracker, "require_git_project_root", lambda path: None)
     monkeypatch.chdir(grok_launcher)
     if launch_mode == "session":
-        monkeypatch.setenv("AGENT_COMMAND_CENTER_SESSION_RUN", "1")
+        monkeypatch.setenv("ACC_SESSION_RUN", "1")
     env = {"CODEX__TTS_VOICE": "af_kore", "CODEX_HOME": str(grok_launcher / ".grok"),
-           "CODEX_AGENT_LABEL": "Phrase automation instance 1", "CODEX_AGENT_DISPLAY": "Grok Agent",
-           "CODEX_AGENT_PROJECT_NAME": "Phrase automation", "CODEX_AGENT_PROJECT_PATH": str(grok_launcher),
-           "CODEX_AGENT_FEATURE_KEY": "optimize-menu", "CODEX_AGENT_MODEL_NAME": "Grok 4 point 7",
-           "CODEX_AGENT_COMPLETION_MESSAGE": "Optimize project list loading done"}
+           "ACC_LABEL": "Phrase automation instance 1", "ACC_DISPLAY": "Grok Agent",
+           "ACC_AGENT_PROJECT_NAME": "Phrase automation", "ACC_PROJECT_PATH": str(grok_launcher),
+           "ACC_FEATURE_KEY": "optimize-menu", "ACC_MODEL_NAME": "Grok 4 point 7",
+           "ACC_COMPLETION_MESSAGE": "Optimize project list loading done"}
     with pytest.raises(SystemExit) as exit_info:
         tracker.exec_agent_command("grok", str(grok_launcher), env,
             [str(grok_launcher / ".local/bin/grok"), "Optimize project list loading"])
     assert exit_info.value.code == 0
     report = json.loads((grok_launcher / "report.json").read_text())
-    assert report["CODEX_AGENT_RUN_ID"] in report["registered_tokens"]
-    assert report["CODEX_AGENT_SKIP_TRACKER"] == ""
+    assert report["ACC_RUN_ID"] in report["registered_tokens"]
+    assert report["ACC_SKIP_TRACKER"] == ""
     assert report["ATTS_SUPPRESS_ANNOUNCEMENTS"] == ""
     assert report["ACC_GROK_WRAPPER_RUN_ID"] == ""
     assert report["first_stale_active"] is True
@@ -142,9 +142,9 @@ def test_acc_grok_hooks_keep_registered_token_and_speak_each_turn(grok_launcher,
                 == "All agents finished with Optimize project list loading done."
             )
     child = json.loads((grok_launcher / "child.json").read_text())
-    assert child["CODEX_AGENT_SKIP_TRACKER"] == "1"
+    assert child["ACC_SKIP_TRACKER"] == "1"
     assert child["ATTS_SUPPRESS_ANNOUNCEMENTS"] == "1"
-    assert child["CODEX_AGENT_RUN_ID"] != report["CODEX_AGENT_RUN_ID"]
+    assert child["ACC_RUN_ID"] != report["ACC_RUN_ID"]
     print(None)
 
 
@@ -160,7 +160,7 @@ def test_grok_wrapper_preserves_other_lifecycle_boundaries(grok_launcher, mode, 
     env = dict(os.environ)
     args = [str(grok_launcher / ".local/bin/grok"), "nested-probe"]
     if mode in {"nested", "mismatched"}:
-        env.update(CODEX_AGENT_RUN_ID="parent-token", AGENT_COMMAND_CENTER_SESSION_RUN="1")
+        env.update(ACC_RUN_ID="parent-token", ACC_SESSION_RUN="1")
         if mode == "mismatched":
             env["ACC_GROK_WRAPPER_RUN_ID"] = "other-token"
     elif mode == "version":

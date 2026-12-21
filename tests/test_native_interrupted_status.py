@@ -43,7 +43,7 @@ def test_native_abort_keeps_stopped_red_until_a_new_turn(monkeypatch, tmp_path, 
     agent = {'token': 'native', 'kind': 'codex', 'feature_key': 'native', 'active_turn': True,
              'active_turn_id': 'first', 'active_started_at': (NOW-timedelta(minutes=1)).isoformat()}
     rows = [{'id': 'native', 'kind': 'codex', 'tmux_name': 'acc-native',
-             'launch_env': {'CODEX_AGENT_FEATURE_KEY': 'native'}}]
+             'launch_env': {'ACC_FEATURE_KEY': 'native'}}]
     context = {'turn_id': 'first', 'cwd': '/repo', 'lifecycle_agent_token': 'native'}
     state = {'agents': {'native': agent}, 'session_agent_tokens': {str(path): 'native'},
              'session_context': {str(path): context}}
@@ -99,7 +99,7 @@ def test_mismatched_native_end_cannot_change_current_turn(monkeypatch, tmp_path,
     agent = {'token': 'current', 'kind': 'codex', 'feature_key': 'fk', 'active_turn': True,
         'active_turn_id': 'current', 'active_started_at': NOW.isoformat()}
     rows = [{'id': 'current', 'kind': 'codex', 'tmux_name': 'acc-current',
-        'launch_env': {'CODEX_AGENT_FEATURE_KEY': 'fk'}}]
+        'launch_env': {'ACC_FEATURE_KEY': 'fk'}}]
     state = {'agents': {'current': agent}, 'session_agent_tokens': {str(path): 'current'},
         'session_context': {str(path): {'turn_id': 'current', 'last_completed_turn_id': 'old',
             'workflow_outcome': outcome, 'task_completed_at': (NOW-timedelta(minutes=1)).isoformat(),
@@ -133,7 +133,7 @@ def test_scan_duplicate_cannot_replace_native_interruption_owner(reverse):
         'session_context':{'rollout':{'lifecycle_agent_token':'native','turn_id':'turn',
             'last_completed_turn_id':'turn','workflow_outcome':'Interrupted','task_completed_at':NOW.isoformat()}}}
     rows=[{'id':'duplicate','kind':'codex','tmux_name':'acc-duplicate',
-        'launch_env':{'CODEX_AGENT_FEATURE_KEY':'duplicate'}}]
+        'launch_env':{'ACC_FEATURE_KEY':'duplicate'}}]
     calls=[]
     count=update_stopped_agents_from_panes(state,rows,now=NOW,
         capture_pane=lambda _:None,tmux_has_session=lambda _:True,

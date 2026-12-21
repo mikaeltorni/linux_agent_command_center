@@ -54,7 +54,7 @@ def isolated_home(tmp_path, monkeypatch):
     home.mkdir()
     state = tmp_path / "tracker-state"
     monkeypatch.setenv("HOME", str(home))
-    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(state))
+    monkeypatch.setenv("ACC_TRACKER_STATE_DIR", str(state))
     monkeypatch.setenv(INSTANCE_ENV, "1")
     monkeypatch.delenv("CODEX_HOME", raising=False)
     return home

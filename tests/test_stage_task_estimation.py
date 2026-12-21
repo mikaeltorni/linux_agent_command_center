@@ -353,8 +353,8 @@ def test_stage_predictions_flow_through_publisher_and_existing_panel(tmp_path, m
                       for s in measured.microsteps)
     plan.write_text(source)
     row = {'id': 'stage-session', 'tmux_name': 'acc-stages', 'project_path': str(tmp_path), 'kind': 'codex',
-           'launch_env': {'ACC_WORKFLOW_FILE': str(plan), 'CODEX_AGENT_MODEL_NAME': 'model',
-                          'CODEX_AGENT_REASONING_EFFORT': 'high'}}
+           'launch_env': {'ACC_WORKFLOW_FILE': str(plan), 'ACC_MODEL_NAME': 'model',
+                          'ACC_REASONING_EFFORT': 'high'}}
     snapshot = {'entries': [{'tmux_name': 'acc-stages', 'run_active': True}]}
     attach_task_estimates(snapshot, [row], state_dir=state, now=NOW)
     result = snapshot['entries'][0]['task_time_estimate']
@@ -363,7 +363,7 @@ def test_stage_predictions_flow_through_publisher_and_existing_panel(tmp_path, m
     assert result['history_kind'] == 'workflow stages'
     assert snapshot['workflow_estimates'][str(plan)] == result
     import json
-    monkeypatch.setenv('CODEX_AGENT_TRACKER_STATE_DIR', str(state))
+    monkeypatch.setenv('ACC_TRACKER_STATE_DIR', str(state))
     (state / 'agent_status_snapshot.json').write_text(json.dumps(snapshot))
     assert read_plan_estimate(plan) == result
     spec = WorkflowProgressSpec(measured.tasks, measured.microsteps, estimate_label=result['label'],

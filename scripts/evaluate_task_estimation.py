@@ -27,10 +27,10 @@ def default_state_dir() -> Path:
     """Resolve ACC's local tracker state directory.
 
     Parameters: none.
-    Returns: CODEX_AGENT_TRACKER_STATE_DIR or the default state path.
+    Returns: ACC_TRACKER_STATE_DIR or the default state path.
     """
     print("parameters=none", file=sys.stderr)
-    configured = os.environ.get("CODEX_AGENT_TRACKER_STATE_DIR")
+    configured = os.environ.get("ACC_TRACKER_STATE_DIR")
     result = Path(configured) if configured else Path.home() / ".local" / "state" / "codex-agent-tracker"
     print(result, file=sys.stderr)
     return result

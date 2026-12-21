@@ -32,9 +32,9 @@ from test_agent_sessions_common import (
 
 
 def test_sessions_enabled_respects_env(monkeypatch):
-    monkeypatch.delenv("AGENT_COMMAND_CENTER_SESSIONS", raising=False)
+    monkeypatch.delenv("ACC_SESSIONS", raising=False)
     assert tracker_sessions.sessions_enabled() is False
-    monkeypatch.setenv("AGENT_COMMAND_CENTER_SESSIONS", "1")
+    monkeypatch.setenv("ACC_SESSIONS", "1")
     assert tracker_sessions.sessions_enabled() is True
 
 
@@ -45,7 +45,7 @@ def test_restore_on_boot_disabled_by_default(monkeypatch):
     Returns: None.
     """
     print(f"monkeypatch={monkeypatch}")
-    monkeypatch.delenv("AGENT_COMMAND_CENTER_SESSIONS_RESTORE_ON_BOOT", raising=False)
+    monkeypatch.delenv("ACC_SESSIONS_RESTORE_ON_BOOT", raising=False)
     assert tracker_sessions.restore_on_boot_enabled() is False
     print(None)
 
@@ -57,6 +57,6 @@ def test_restore_on_boot_honors_explicit_enable(monkeypatch):
     Returns: None.
     """
     print(f"monkeypatch={monkeypatch}")
-    monkeypatch.setenv("AGENT_COMMAND_CENTER_SESSIONS_RESTORE_ON_BOOT", "1")
+    monkeypatch.setenv("ACC_SESSIONS_RESTORE_ON_BOOT", "1")
     assert tracker_sessions.restore_on_boot_enabled() is True
     print(None)

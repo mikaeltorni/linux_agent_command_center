@@ -26,7 +26,7 @@ def state_dir() -> Path:
     """Return the tracker state directory from the environment."""
     return Path(
         os.environ.get(
-            "CODEX_AGENT_TRACKER_STATE_DIR",
+            "ACC_TRACKER_STATE_DIR",
             Path.home() / ".local/state/codex-agent-tracker",
         )
     )
@@ -34,13 +34,13 @@ def state_dir() -> Path:
 
 def sessions_enabled() -> bool:
     """Return whether fresh launches should be wrapped in dedicated tmux sessions."""
-    raw = os.environ.get("AGENT_COMMAND_CENTER_SESSIONS", "").strip().lower()
+    raw = os.environ.get("ACC_SESSIONS", "").strip().lower()
     return raw in TRUTHY
 
 
 def session_run_active() -> bool:
     """Return whether the current process is executing inside a wrapped session."""
-    return os.environ.get("AGENT_COMMAND_CENTER_SESSION_RUN", "").strip().lower() in TRUTHY
+    return os.environ.get("ACC_SESSION_RUN", "").strip().lower() in TRUTHY
 
 
 def registry_path(root: Path | None = None) -> Path:

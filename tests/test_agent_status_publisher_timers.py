@@ -47,7 +47,7 @@ def test_codex_timer_follows_hooks_through_pane_phase_changes(tmp_path):
         "id": "codex-session",
         "kind": "codex",
         "tmux_name": "acc-codex-run",
-        "launch_env": {"CODEX_AGENT_FEATURE_KEY": "codex-feature"},
+        "launch_env": {"ACC_FEATURE_KEY": "codex-feature"},
     }]
     history = WorkHistory(path=tmp_path / WORK_HISTORY_FILENAME)
     quiet_pane = "Earlier output\n› drafted follow-up\n"
@@ -89,7 +89,7 @@ def test_codex_footer_progress_restores_terminal_and_summary_clocks(tmp_path):
     state = {"agents": {"codex-run": tracked, "scan-run": scan}}
     registry = [{
         "id": "session", "kind": "codex", "tmux_name": "acc-codex-run",
-        "launch_env": {"CODEX_AGENT_FEATURE_KEY": "fk", "PHRASE_AUTOMATION_IN_PROGRESS_NOTE_ID": "note-run"},
+        "launch_env": {"ACC_FEATURE_KEY": "fk", "PHRASE_AUTOMATION_IN_PROGRESS_NOTE_ID": "note-run"},
     }]
     history = WorkHistory(path=tmp_path / WORK_HISTORY_FILENAME)
     activity_state = {}
@@ -157,7 +157,7 @@ def test_codex_resumed_turn_without_start_hook_uses_its_working_counter(tmp_path
     }}}
     registry = [{
         "id": "session", "kind": "codex", "tmux_name": "acc-codex-run",
-        "launch_env": {"CODEX_AGENT_FEATURE_KEY": "fk"},
+        "launch_env": {"ACC_FEATURE_KEY": "fk"},
     }]
     history = WorkHistory(path=tmp_path / WORK_HISTORY_FILENAME)
     activity_state = {}
@@ -205,7 +205,7 @@ def test_codex_finished_turn_does_not_restart_from_stale_footer(tmp_path):
     }}}
     registry = [{
         "id": "session", "kind": "codex", "tmux_name": "acc-codex-run",
-        "launch_env": {"CODEX_AGENT_FEATURE_KEY": "fk"},
+        "launch_env": {"ACC_FEATURE_KEY": "fk"},
     }]
     history = WorkHistory(path=tmp_path / WORK_HISTORY_FILENAME)
     activity_state = {}
@@ -228,7 +228,7 @@ def test_a_registry_only_session_invents_no_run_clock(monkeypatch, tmp_path):
     times the *terminal*, not a run, so it may never answer the run clock.
     """
     now = _now()
-    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("ACC_TRACKER_STATE_DIR", str(tmp_path))
     registry = [
         {
             "id": "sess-orphan",

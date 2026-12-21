@@ -34,7 +34,7 @@ def _register_start_parser(sub, parser):
     start.add_argument("--project-name", default="")
     start.add_argument("--completion-message", default="")
     # Launch session key scoping the stored feature label; wrappers may omit it
-    # because cmd_start falls back to the inherited CODEX_AGENT_FEATURE_KEY.
+    # because cmd_start falls back to the inherited ACC_FEATURE_KEY.
     start.add_argument("--feature-key", default="")
     start.add_argument("--instance-number", default="")
     start.add_argument("--codex-instance", default="")

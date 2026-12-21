@@ -198,7 +198,7 @@ def test_automatic_s_excludes_status_poller_console_only(monkeypatch, tmp_path):
             {"label": "week", "used_percent": 0, "resets_at": now - 1}]}]}}})
     monkeypatch.setattr(tracker, "list_sessions", lambda: [])
     monkeypatch.setattr(tracker, "all_processes", lambda: {123: {"pid": 123, "cmdline": ["/usr/bin/codex-native"]}})
-    monkeypatch.setattr(tracker, "read_environ", lambda _pid: {"CODEX_HOME": home, "TMUX_PANE": "%7", "CODEX_AGENT_SKIP_TRACKER": "1"})
+    monkeypatch.setattr(tracker, "read_environ", lambda _pid: {"CODEX_HOME": home, "TMUX_PANE": "%7", "ACC_SKIP_TRACKER": "1"})
     monkeypatch.setattr(tracker, "_status_poller_panes", lambda: {"%7"}, raising=False)
     assert tracker.main(["s", "--automatic"]) == 0
     assert probes == [(1, str(tmp_path))]
@@ -534,7 +534,7 @@ def test_worker_starts_next_window_after_expiry(monkeypatch, tmp_path, expired_u
     monkeypatch.setattr(tracker, "_status_poller_panes", lambda: set())
     monkeypatch.setattr(tracker, "all_processes", lambda: processes)
     monkeypatch.setattr(tracker, "read_environ", lambda pid: {
-        "CODEX_HOME": homes[pid - 11], "CODEX_AGENT_SKIP_TRACKER": "1",
+        "CODEX_HOME": homes[pid - 11], "ACC_SKIP_TRACKER": "1",
     })
     with pytest.raises(SystemExit) as stopped:
         tracker.main(["_auto-rate-limit-worker"])
@@ -569,7 +569,7 @@ def test_automatic_s_checks_work_in_open_codex_sessions(
         {"id": 1, "timer_home": home, "timer_observed_at": now,
          "timer_windows": [{"label": "5h", "used_percent": 0, "resets_at": None}]},
     ]}}})
-    env = {"CODEX_HOME": home, "ACC_CODEX_INSTANCE": "1", "CODEX_AGENT_FEATURE_KEY": "fixture", "TMUX_PANE": "%1"}
+    env = {"CODEX_HOME": home, "ACC_CODEX_INSTANCE": "1", "ACC_FEATURE_KEY": "fixture", "TMUX_PANE": "%1"}
     monkeypatch.setattr(tracker, "list_sessions", lambda: [
         {"kind": "codex", "tmux_name": "acc-codex-fixture", "launch_env": env},
     ])
@@ -585,7 +585,7 @@ def test_automatic_s_checks_work_in_open_codex_sessions(
         ]},
     })
     monkeypatch.setattr(tracker, "read_environ", lambda pid: {
-        10: env, 11: {**env, "CODEX_AGENT_RUN_ID": "codex-fixture"}, 21: {"CODEX_HOME": home},
+        10: env, 11: {**env, "ACC_RUN_ID": "codex-fixture"}, 21: {"CODEX_HOME": home},
     }[pid])
     agent = {"pid": 10, "kind": "codex", "codex_home": home, "feature_key": "fixture",
              "active_turn": False, "active_completed_at": "2026-11-19T09:00:00+00:00", **agent_changes}
@@ -696,7 +696,7 @@ def test_worker_recovers_native_completion_without_tracker_receipt(monkeypatch, 
     monkeypatch.setattr(Path, "read_text", lambda path, *args, **kwargs: original_read_text(
         fdinfo if path == Path("/proc/11/fdinfo/40") else path, *args, **kwargs
     ))
-    env = {"CODEX_HOME": str(home), "ACC_CODEX_INSTANCE": "1", "CODEX_AGENT_FEATURE_KEY": "fixture"}
+    env = {"CODEX_HOME": str(home), "ACC_CODEX_INSTANCE": "1", "ACC_FEATURE_KEY": "fixture"}
     monkeypatch.setattr(tracker, "list_instances", lambda: [{"id": 1, "home": str(home)}])
     monkeypatch.setattr(tracker, "list_sessions", lambda: [
         {"kind": "codex", "tmux_name": "acc-codex-fixture", "launch_env": env},
@@ -708,7 +708,7 @@ def test_worker_recovers_native_completion_without_tracker_receipt(monkeypatch, 
         11: {"pid": 11, "ppid": 10, "cmdline": ["/opt/codex-native"]},
     })
     monkeypatch.setattr(tracker, "read_environ", lambda pid: (
-        {**env, "CODEX_AGENT_RUN_ID": "codex-fixture"} if pid == 11 else env
+        {**env, "ACC_RUN_ID": "codex-fixture"} if pid == 11 else env
     ))
     agent = {"kind": "codex", "pid": 10, "codex_home": str(home), "feature_key": "fixture",
              "active_turn": evidence == "tracked-active", "active_turn_id": "",
@@ -794,7 +794,7 @@ def test_antigravity_quota_checks_open_idle_session(monkeypatch, tmp_path, activ
     calls = []
     monkeypatch.setattr(tracker, "read_rate_limit_status", lambda: status)
     monkeypatch.setattr(tracker, "live_wrapped_sessions", lambda: [
-        {"kind": "antigravity", "launch_env": {"CODEX_AGENT_FEATURE_KEY": "test"}},
+        {"kind": "antigravity", "launch_env": {"ACC_FEATURE_KEY": "test"}},
     ])
     monkeypatch.setattr(tracker, "load_state", lambda: {"agents": {"test": {
         "kind": "antigravity", "feature_key": "test", "active_turn": active,
@@ -846,7 +846,7 @@ def test_automatic_antigravity_probe_uses_empty_private_agent(monkeypatch, tmp_p
         assert not (home / "AGENTS.md").exists()
         for name in ("XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME", "XDG_STATE_HOME"):
             assert Path(env[name]).is_relative_to(home)
-        assert not {"ACC_WORKFLOW_FILE", "GEMINI_API_KEY", "CODEX_AGENT_RUN_ID"} & env.keys()
+        assert not {"ACC_WORKFLOW_FILE", "GEMINI_API_KEY", "ACC_RUN_ID"} & env.keys()
         definition = home / ".gemini/config/agents/quota-probe/agent.md"
         frontmatter, body = definition.read_text().split("---", 2)[1:]
         assert "tools: []" in frontmatter and "skills: []" in frontmatter and not body.strip()

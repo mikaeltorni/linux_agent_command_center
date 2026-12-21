@@ -14,7 +14,7 @@ from acc_window_index import IndexedWindow, publish_window_index
 
 def seed(tmp_path, monkeypatch, phases=('DONE', 'DONE'), unread=(True, True)):
     """Publish matching taskbar, lifecycle, acknowledgement and window fixtures."""
-    monkeypatch.setenv('AGENT_COMMAND_CENTER_STATE_DIR', str(tmp_path))
+    monkeypatch.setenv('ACC_STATE_DIR', str(tmp_path))
     windows = [IndexedWindow(f'n{i}', i, 100 + i, 0, i * 640, 0, 640, 480)
                for i in range(1, len(phases) + 1)]
     entries = [dict(note_id=f'n{i}', key=f'k{i}', tmux_name=f'acc-{i}', phase=phase)

@@ -25,7 +25,7 @@ def summarize_code_action(action: str, project: str) -> str:
     Returns: a short label, or an empty string if generation is unavailable or OpenRouter is unconfigured.
     """
     print(f'action={action} project={project}')
-    disabled = os.environ.get('AGENT_COMMAND_CENTER_USE_EXTERNAL_KITTY_DESCRIPTION', '1').strip().lower()
+    disabled = os.environ.get('ACC_USE_EXTERNAL_KITTY_DESCRIPTION', '1').strip().lower()
     command = shutil.which('kitty-terminal-description')
     label = ''
     if command and disabled not in {'0', 'false', 'no', 'off'}:
@@ -137,7 +137,7 @@ class WorkflowCodeSummaries:
         progress = read_workflow_progress(path)
         code_rows = _ready_code_rows(progress)
         project = str(path.parent.parent.parent if path.parent.name == 'workflow' else path.parent.parent)
-        state = Path(os.environ.get('CODEX_AGENT_TRACKER_STATE_DIR') or
+        state = Path(os.environ.get('ACC_TRACKER_STATE_DIR') or
                      str(Path(os.environ.get('XDG_STATE_HOME') or Path.home() / '.local' / 'state') / 'codex-agent-tracker'))
         cache = self.cache_path or state / 'workflow-summary-cache.sqlite3'
         rows = []

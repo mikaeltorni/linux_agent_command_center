@@ -30,7 +30,7 @@ def test_dock_payload_uses_dotted_model_version(model):
     """
     print(f"model={model}")
     registry = _registry_rows()
-    registry[-1]["launch_env"] = {"CODEX_AGENT_MODEL_NAME": model}
+    registry[-1]["launch_env"] = {"ACC_MODEL_NAME": model}
     payload = build_model_status_payload(_status_rows(), registry, now=NOW)
     codex = next(provider for provider in payload["providers"] if provider["kind"] == "codex")
     assert codex["agents"][0]["model"] == "GPT-6.2 Sol"

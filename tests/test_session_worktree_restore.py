@@ -63,11 +63,11 @@ def test_session_restore_context_ignores_stale_codex_worktree(tmp_path):
     entry = {
         "kind": "codex",
         "project_path": str(repo),
-        "launch_env": {"CODEX_HOME": str(codex_home), "CODEX_AGENT_PROJECT_NAME": "installation_scripts"},
+        "launch_env": {"CODEX_HOME": str(codex_home), "ACC_AGENT_PROJECT_NAME": "installation_scripts"},
     }
 
     restore_path, restore_env = tracker_sessions.session_restore_context(entry, "session")
 
     assert restore_path == str(repo.resolve())
-    assert restore_env["CODEX_AGENT_PROJECT_PATH"] == str(repo.resolve())
-    assert restore_env["CODEX_AGENT_PROJECT_NAME"] == "installation_scripts"
+    assert restore_env["ACC_PROJECT_PATH"] == str(repo.resolve())
+    assert restore_env["ACC_AGENT_PROJECT_NAME"] == "installation_scripts"

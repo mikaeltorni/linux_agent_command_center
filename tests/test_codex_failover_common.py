@@ -22,8 +22,8 @@ def state(tmp_path, monkeypatch):
     Returns: the isolated state root Path.
     """
     print(f"tmp_path={tmp_path} monkeypatch={monkeypatch}")
-    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
-    monkeypatch.setenv("AGENT_COMMAND_CENTER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("ACC_TRACKER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("ACC_STATE_DIR", str(tmp_path))
     monkeypatch.setenv("HOME", str(tmp_path))
     print(tmp_path)
     return tmp_path
@@ -82,7 +82,7 @@ def _running_inputs(rows, *, active=None):
     registered = []
     for row in rows:
         key = row["id"]
-        env = {**row["launch_env"], "CODEX_AGENT_FEATURE_KEY": key}
+        env = {**row["launch_env"], "ACC_FEATURE_KEY": key}
         registered.append({**row, "launch_env": env})
         if active is None or row["tmux_name"] in active:
             agents[key] = dict(token=key, kind=row["kind"], feature_key=key,

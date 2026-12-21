@@ -80,7 +80,7 @@ def test_build_restore_command_opencode_uses_session_id():
 
 
 def test_should_accept_runtime_session_id_rejects_claimed_and_existing_ids(tmp_path, monkeypatch):
-    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("ACC_TRACKER_STATE_DIR", str(tmp_path))
     tracker_sessions.record_session(
         kind="grok",
         project_path="/repo",
@@ -131,7 +131,7 @@ def test_record_observed_gpt6_repairs_codex_restore_command_without_model_flag(
     tmp_path, monkeypatch
 ):
     """A pane-observed GPT-6 model becomes part of future session restores."""
-    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("ACC_TRACKER_STATE_DIR", str(tmp_path))
     tracker_sessions.record_session(
         kind="codex",
         project_path="/repo",
@@ -181,7 +181,7 @@ def test_record_observed_gpt6_repairs_codex_restore_command_without_model_flag(
 
 def test_record_observed_codex_display_name_uses_model_id(tmp_path, monkeypatch):
     """A pane's display label must never become the Codex API model ID."""
-    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("ACC_TRACKER_STATE_DIR", str(tmp_path))
     tracker_sessions.record_session(
         kind="codex",
         project_path="/repo",
@@ -225,7 +225,7 @@ def test_restore_repairs_legacy_codex_display_name_without_registry_rewrite():
 
 def test_record_observed_model_replaces_stale_claude_model_flag(tmp_path, monkeypatch):
     """A user model switch is reflected in Claude's next restore command."""
-    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("ACC_TRACKER_STATE_DIR", str(tmp_path))
     tracker_sessions.record_session(
         kind="claude",
         project_path="/repo",
@@ -255,7 +255,7 @@ def test_record_observed_model_replaces_stale_claude_model_flag(tmp_path, monkey
 
 def test_record_observed_model_keeps_model_flag_for_opencode(tmp_path, monkeypatch):
     """opencode is a non-codex CLI whose wrapper does not inject a model itself."""
-    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("ACC_TRACKER_STATE_DIR", str(tmp_path))
     tracker_sessions.record_session(
         kind="opencode",
         project_path="/repo",
@@ -310,7 +310,7 @@ def test_launcher_managed_kinds_do_not_duplicate_model_on_restore(
     CLI sees ``--model`` twice and aborts with exit code 2. The observed model is
     still recorded on the entry (so the UI can show it) but not baked into argv.
     """
-    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("ACC_TRACKER_STATE_DIR", str(tmp_path))
     tracker_sessions.record_session(
         kind=kind,
         project_path="/repo",
@@ -398,7 +398,7 @@ def test_build_restore_command_repairs_misplaced_executable():
 
 
 def test_update_runtime_session_id_persists_to_registry(tmp_path, monkeypatch):
-    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("ACC_TRACKER_STATE_DIR", str(tmp_path))
     tracker_sessions.record_session(
         kind="codex",
         project_path="/repo",
@@ -418,7 +418,7 @@ def test_update_runtime_session_id_persists_to_registry(tmp_path, monkeypatch):
 
 
 def test_restore_session_recreates_missing_tmux(monkeypatch, tmp_path):
-    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("ACC_TRACKER_STATE_DIR", str(tmp_path))
     tracker_sessions.record_session(
         kind="grok",
         project_path="/repo",
@@ -457,7 +457,7 @@ def test_restore_session_recreates_missing_tmux(monkeypatch, tmp_path):
 
 
 def test_prune_sessions_aborts_when_no_keep_target(monkeypatch, tmp_path):
-    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("ACC_TRACKER_STATE_DIR", str(tmp_path))
     tracker_sessions.record_session(
         kind="grok",
         project_path="/only",
@@ -476,7 +476,7 @@ def test_prune_sessions_aborts_when_no_keep_target(monkeypatch, tmp_path):
 
 
 def test_prune_sessions_keeps_current_tmux_session(monkeypatch, tmp_path):
-    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("ACC_TRACKER_STATE_DIR", str(tmp_path))
     tracker_sessions.record_session(
         kind="grok",
         project_path="/keep",
@@ -513,7 +513,7 @@ def test_prune_sessions_keeps_current_tmux_session(monkeypatch, tmp_path):
 
 
 def test_attach_restores_gone_session_before_tmux_attach(monkeypatch, tmp_path):
-    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("ACC_TRACKER_STATE_DIR", str(tmp_path))
     tracker_sessions.record_session(
         kind="codex",
         project_path="/repo",
@@ -565,7 +565,7 @@ def test_attach_tmux_session_updates_outer_terminal_title(monkeypatch):
 
 
 def test_restore_all_sessions_only_restores_missing(monkeypatch, tmp_path):
-    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("ACC_TRACKER_STATE_DIR", str(tmp_path))
     tracker_sessions.record_session(
         kind="codex",
         project_path="/a",
@@ -606,7 +606,7 @@ def test_restore_all_sessions_only_restores_missing(monkeypatch, tmp_path):
 
 def test_cmd_sessions_prune_fails_when_no_current_session(monkeypatch, tmp_path):
     tracker = load_tracker_module()
-    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("ACC_TRACKER_STATE_DIR", str(tmp_path))
     tracker_sessions.record_session(
         kind="grok",
         project_path="/only",
@@ -632,8 +632,8 @@ def test_cmd_sessions_restore_noop_when_boot_restore_disabled(monkeypatch, tmp_p
     """
     print(f"monkeypatch={monkeypatch} tmp_path={tmp_path} capsys={capsys}")
     tracker = load_tracker_module()
-    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
-    monkeypatch.setenv("AGENT_COMMAND_CENTER_SESSIONS_RESTORE_ON_BOOT", "0")
+    monkeypatch.setenv("ACC_TRACKER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("ACC_SESSIONS_RESTORE_ON_BOOT", "0")
     tracker_sessions.record_session(
         kind="codex",
         project_path="/repo",

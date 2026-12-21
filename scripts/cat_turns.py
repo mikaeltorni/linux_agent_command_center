@@ -23,7 +23,7 @@ def finish_agent_workflow(agent: dict, completed_at: str, outcome: str = 'Comple
         return False
     for row in list_sessions():
         env = row.get('launch_env') or {}
-        if isinstance(env, dict) and env.get('CODEX_AGENT_FEATURE_KEY') == agent['feature_key']:
+        if isinstance(env, dict) and env.get('ACC_FEATURE_KEY') == agent['feature_key']:
             result = finish_registered_workflow(row, timestamp.timestamp(), STATE_DIR, outcome, live_end=True)
             print(result)
             return result
@@ -85,7 +85,7 @@ def restart_agent_workflow(agent: dict, submitted_at: float, prompt: str = "", d
         return False
     for row in list_sessions():
         env = row.get("launch_env") or {}
-        if not isinstance(env, dict) or env.get("CODEX_AGENT_FEATURE_KEY") != feature_key:
+        if not isinstance(env, dict) or env.get("ACC_FEATURE_KEY") != feature_key:
             continue
         activity = mode or (workflow_prompt_mode(prompt) if prompt else '')
         result = restart_registered_workflow(row, submitted_at, STATE_DIR, continuation, activity,
@@ -314,7 +314,7 @@ def _recover_registered_session_turns_impl(state: dict, files: list[Path]) -> No
     for row in list_sessions():
         runtime_id = row.get("runtime_session_id") or ""
         env = row.get("launch_env") or {}
-        feature_key = env.get("CODEX_AGENT_FEATURE_KEY") or ""
+        feature_key = env.get("ACC_FEATURE_KEY") or ""
         home = env.get("CODEX_HOME") or ""
         if not runtime_id or not feature_key or not home:
             continue

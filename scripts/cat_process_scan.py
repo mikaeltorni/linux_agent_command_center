@@ -139,7 +139,7 @@ def _classify_process_impl(proc: dict) -> dict | None:
     else:
         kind = "codex"
 
-    label = env.get("CODEX_AGENT_LABEL")
+    label = env.get("ACC_LABEL")
     if not label:
         if wrapper_path:
             name = Path(wrapper_path).name
@@ -172,13 +172,13 @@ def _classify_process_impl(proc: dict) -> dict | None:
         "started_at": now(),
         "voice": voice_for_kind(kind, env),
         "codex_home": codex_home_for_kind(kind, env),
-        "lmstudio_model": env.get("CODEX_AGENT_LMSTUDIO_MODEL", ""),
-        "model_name": env.get("CODEX_AGENT_MODEL_NAME", ""),
-        "project_path": env.get("CODEX_AGENT_PROJECT_PATH", ""),
-        "project_name": env.get("CODEX_AGENT_PROJECT_NAME", ""),
-        "instance_number": env.get("CODEX_AGENT_INSTANCE", ""),
-        "agent_display": env.get("CODEX_AGENT_DISPLAY", AGENT_TYPES.get(kind, AGENT_TYPES["codex"])["display"]),
-        "feature_key": env.get("CODEX_AGENT_FEATURE_KEY", ""),
+        "lmstudio_model": env.get("ACC_LMSTUDIO_MODEL", ""),
+        "model_name": env.get("ACC_MODEL_NAME", ""),
+        "project_path": env.get("ACC_PROJECT_PATH", ""),
+        "project_name": env.get("ACC_AGENT_PROJECT_NAME", ""),
+        "instance_number": env.get("ACC_INSTANCE", ""),
+        "agent_display": env.get("ACC_DISPLAY", AGENT_TYPES.get(kind, AGENT_TYPES["codex"])["display"]),
+        "feature_key": env.get("ACC_FEATURE_KEY", ""),
     }
 
 

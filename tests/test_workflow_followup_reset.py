@@ -79,9 +79,9 @@ def session(tmp_path, monkeypatch):
     plan = tmp_path / "tmp/workflow/first.md"
     second = tmp_path / "tmp/workflow/second.md"
     row = {"id": "first", "project_path": str(tmp_path), "launch_env": {
-        "ACC_WORKFLOW_FILE": str(plan), "CODEX_AGENT_FEATURE_KEY": "owned-feature"}}
+        "ACC_WORKFLOW_FILE": str(plan), "ACC_FEATURE_KEY": "owned-feature"}}
     other = {"id": "second", "project_path": str(tmp_path), "launch_env": {
-        "ACC_WORKFLOW_FILE": str(second), "CODEX_AGENT_FEATURE_KEY": "other-feature"}}
+        "ACC_WORKFLOW_FILE": str(second), "ACC_FEATURE_KEY": "other-feature"}}
     agent = {"token": "owned", "kind": "codex", "feature_key": "owned-feature",
              "active_turn": True, "active_turn_id": "old", "project_path": str(tmp_path)}
     state = {"agents": {"owned": agent}, "settings": {}, "qwen_queue": []}

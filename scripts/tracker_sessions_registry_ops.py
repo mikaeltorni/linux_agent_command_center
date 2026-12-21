@@ -573,7 +573,7 @@ def bind_opencode_runtime_session(acc_id: str, feature_key: str, runtime_id: str
         with locked_registry() as data:
             row = data["sessions"].get(acc_id)
             if (row and row.get("kind") == "opencode"
-                    and (row.get("launch_env") or {}).get("CODEX_AGENT_FEATURE_KEY") == feature_key):
+                    and (row.get("launch_env") or {}).get("ACC_FEATURE_KEY") == feature_key):
                 row["runtime_session_id"] = runtime_id
                 row["opencode_hook_session_id"] = runtime_id
     print(None, file=sys.stderr)

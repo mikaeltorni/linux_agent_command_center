@@ -117,7 +117,7 @@ class TaskCategoryTests(unittest.TestCase):
             sessions.record_session(
                 kind='codex', project_path='/tmp/demo', project_name='demo', summary='Original',
                 tmux_name='acc-cat', session_id='cat', root=root,
-                launch_env={'CODEX_AGENT_FEATURE_KEY': feature_key},
+                launch_env={'ACC_FEATURE_KEY': feature_key},
             )
             with patch('summary_rename.apply_session_window_title'):
                 result = rename.rename_summary('cat', 'Fix the login crash', category='bugfix', root=root)
@@ -144,7 +144,7 @@ class TaskCategoryTests(unittest.TestCase):
             sessions.record_session(
                 kind='codex', project_path='/tmp/demo', project_name='demo', summary='Original',
                 tmux_name='acc-ai', session_id='ai', root=root,
-                launch_env={'CODEX_AGENT_FEATURE_KEY': feature_key},
+                launch_env={'ACC_FEATURE_KEY': feature_key},
             )
             helper = Path(directory) / 'fake-kitty'
             helper.write_text('#!/bin/sh\ncat >/dev/null\nprintf \'{"status":"ok","text":"refactor|tidy the parser"}\'\n')
@@ -157,7 +157,7 @@ class TaskCategoryTests(unittest.TestCase):
             self.assertEqual(result['category_source'], 'ai')
             self.assertEqual(sessions.read_task_category(root, '/tmp/demo', feature_key), 'refactor')
             with patch('summary_rename.apply_session_window_title'), \
-                    patch.dict(os.environ, {'AGENT_COMMAND_CENTER_USE_EXTERNAL_KITTY_DESCRIPTION': '0'}):
+                    patch.dict(os.environ, {'ACC_USE_EXTERNAL_KITTY_DESCRIPTION': '0'}):
                 fallback = rename.rename_summary('ai', 'Rework the menu flow', root=root)
             self.assertEqual(fallback['category'], 'other')
             self.assertEqual(fallback['category_source'], 'fallback')
@@ -177,7 +177,7 @@ class TaskCategoryTests(unittest.TestCase):
             sessions.record_session(
                 kind='codex', project_path='/tmp/demo', project_name='demo', summary='Original',
                 tmux_name='acc-title', session_id='title', root=root,
-                launch_env={'CODEX_AGENT_FEATURE_KEY': feature_key},
+                launch_env={'ACC_FEATURE_KEY': feature_key},
             )
             with patch('summary_rename.apply_session_window_title'), \
                     patch('task_category.classify_category_with_ai', return_value='feature') as ai:
@@ -302,7 +302,7 @@ class TaskCategoryTests(unittest.TestCase):
                     patch('summary_inline_x11.decode_key', side_effect=keys), \
                     patch('summary_inline_x11.rename_summary', side_effect=lambda session_id, text, category=None: rename.rename_summary(session_id, text, category=category, root=root)), \
                     patch('summary_rename.apply_session_window_title'), \
-                    patch.dict(os.environ, {'AGENT_COMMAND_CENTER_USE_EXTERNAL_KITTY_DESCRIPTION': '0'}), \
+                    patch.dict(os.environ, {'ACC_USE_EXTERNAL_KITTY_DESCRIPTION': '0'}), \
                     patch('summary_inline_x11.time') as fake_time:
                 fake_time.monotonic.return_value = 1000.0
                 controller.poll({'note': host})

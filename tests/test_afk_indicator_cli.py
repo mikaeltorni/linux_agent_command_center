@@ -30,7 +30,7 @@ def test_status_snapshot_is_visible(tmp_path):
         {"tmux_name": "acc-one", "phase": "RUNNING", "kind": "codex"},
         {"tmux_name": "acc-two", "phase": "DONE", "kind": "grok"},
     ]}))
-    result = subprocess.run([sys.executable, str(SCRIPT)], env={**os.environ, "CODEX_AGENT_TRACKER_STATE_DIR": str(tmp_path)}, capture_output=True, text=True)
+    result = subprocess.run([sys.executable, str(SCRIPT)], env={**os.environ, "ACC_TRACKER_STATE_DIR": str(tmp_path)}, capture_output=True, text=True)
     assert result.returncode == 0, result.stderr
     assert "acc-one" in result.stdout and "RUNNING" in result.stdout
     assert "acc-two" in result.stdout and "DONE" in result.stdout
@@ -44,7 +44,7 @@ def test_missing_snapshot_is_explained(tmp_path):
     Returns: None.
     """
     print(f"tmp_path={tmp_path}")
-    result = subprocess.run([sys.executable, str(SCRIPT)], env={**os.environ, "CODEX_AGENT_TRACKER_STATE_DIR": str(tmp_path)}, capture_output=True, text=True)
+    result = subprocess.run([sys.executable, str(SCRIPT)], env={**os.environ, "ACC_TRACKER_STATE_DIR": str(tmp_path)}, capture_output=True, text=True)
     assert result.returncode == 0, result.stderr
     assert "No agents" in result.stdout
     print(None)
@@ -103,7 +103,7 @@ def test_afk_time_command_and_help(tmp_path):
     """
     print(f"tmp_path={tmp_path}")
     tracker = SCRIPT.parent / "codex-agent-tracker"
-    env = {**os.environ, "CODEX_AGENT_TRACKER_STATE_DIR": str(tmp_path)}
+    env = {**os.environ, "ACC_TRACKER_STATE_DIR": str(tmp_path)}
     for arguments, expected in [(["afk-time"], "300"), (["afk-time", "45"], "45"), (["afk-time"], "45"), (["afk-time", "--clear"], "300"), (["help", "afk-time"], "afk-time")]:
         result = subprocess.run([sys.executable, str(tracker), *arguments], env=env, capture_output=True, text=True)
         assert result.returncode == 0 and expected in result.stdout, (arguments, result.stderr, result.stdout)
@@ -123,7 +123,7 @@ def test_afk_time_muted_override(tmp_path):
     """
     print(f"tmp_path={tmp_path}")
     tracker = SCRIPT.parent / "codex-agent-tracker"
-    env = {**os.environ, "CODEX_AGENT_TRACKER_STATE_DIR": str(tmp_path)}
+    env = {**os.environ, "ACC_TRACKER_STATE_DIR": str(tmp_path)}
     cases = [
         (["afk-time", "10800"], 0, "AFK timeout: 10800 seconds"),
         (["afk-time", "--muted"], 0, "AFK timeout while muted: 10800 seconds"),
@@ -176,7 +176,7 @@ def test_afk_time_does_not_print_unrelated_settings(tmp_path):
     """
     print(f"tmp_path={tmp_path}")
     (tmp_path / "settings.json").write_text(json.dumps({"private_setting": "DO_NOT_EXPOSE", "afk_timeout_seconds": 20}))
-    result = subprocess.run([sys.executable, str(SCRIPT.parent / "codex-agent-tracker"), "afk-time"], env={**os.environ, "CODEX_AGENT_TRACKER_STATE_DIR": str(tmp_path)}, capture_output=True, text=True)
+    result = subprocess.run([sys.executable, str(SCRIPT.parent / "codex-agent-tracker"), "afk-time"], env={**os.environ, "ACC_TRACKER_STATE_DIR": str(tmp_path)}, capture_output=True, text=True)
     assert result.returncode == 0
     assert "20 seconds" in result.stdout
     assert "DO_NOT_EXPOSE" not in result.stdout + result.stderr
@@ -207,7 +207,7 @@ def test_short_afk_command_and_help(tmp_path):
     """
     print(f"tmp_path={tmp_path}")
     tracker = SCRIPT.parent / "codex-agent-tracker"
-    env = {**os.environ, "CODEX_AGENT_TRACKER_STATE_DIR": str(tmp_path)}
+    env = {**os.environ, "ACC_TRACKER_STATE_DIR": str(tmp_path)}
     for args, expected in [(["at", "10"], "10 seconds"), (["afk-time"], "10 seconds"), (["at"], "10 seconds"), (["at", "--clear"], "300 seconds"), (["help", "at"], "AFK"), (["help", "env"], "at")]:
         result = subprocess.run([sys.executable, str(tracker), *args], env=env, capture_output=True, text=True)
         assert result.returncode == 0 and expected in result.stdout, (args, result.stdout, result.stderr)
@@ -232,7 +232,7 @@ def test_setting_shorthands_forward_to_existing_controls(tmp_path):
     tts = bindir / "agent-tts"
     tts.write_text('#!/bin/sh\nprintf "tts:%s\\n" "$*"\n')
     tts.chmod(0o755)
-    env = {**os.environ, "HOME": str(tmp_path), "CODEX_AGENT_TRACKER_STATE_DIR": str(tmp_path / "state")}
+    env = {**os.environ, "HOME": str(tmp_path), "ACC_TRACKER_STATE_DIR": str(tmp_path / "state")}
     for args, expected in [(["sp", "1.5"], "tts:speed 1.5"), (["vol", "80"], "tts:volume 80"), (["sil", "status"], "tts:silent status"), (["gd", "off"], "goal default: off"), (["goal-default"], "goal default: off"), (["gd", "on"], "goal default: on")]:
         result = subprocess.run([sys.executable, str(tracker), *args], env=env, capture_output=True, text=True)
         assert result.returncode == 0 and expected in result.stdout, (args, result.stdout, result.stderr)

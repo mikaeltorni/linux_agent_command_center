@@ -174,7 +174,7 @@ def test_configure_does_not_install_agents_merge_automation():
     source = (ROOT_DIR / "lib" / "codex_agent_tracker.sh").read_text(encoding="utf-8")
 
     assert "activate_agent_instructions.sh" not in source
-    assert "AGENT_COMMAND_CENTER_ACTIVATION_SCRIPT" not in source
+    assert "ACC_ACTIVATION_SCRIPT" not in source
 
 
 def test_configure_does_not_install_bundled_skills():
@@ -215,7 +215,7 @@ def test_agent_sessions_is_default_on_component():
     assert "<Super>s" in source
     assert "tracker_sessions.py" in source
     assert "acc-agent-sessions-restore.service" in source
-    assert "AGENT_COMMAND_CENTER_SESSIONS_RESTORE_ON_BOOT" in source
+    assert "ACC_SESSIONS_RESTORE_ON_BOOT" in source
 
 
 def test_kitty_titles_is_selectable_default_on_component():
@@ -282,20 +282,20 @@ def test_shared_installer_generates_tracker_backed_helpers():
     # would shadow `acc speed` / `acc volume`); they only re-export an ATTS_*
     # override when the operator explicitly set one. The tunables are owned by
     # the agent-tts engine, so the wrappers bake ATTS_ names.
-    assert '"${AGENT_COMMAND_CENTER_TTS_SPEED:-1.5}"' not in tracker_source
-    assert '"${AGENT_COMMAND_CENTER_TTS_VOLUME_PERCENT:-1000}"' not in tracker_source
+    assert '"${ACC_TTS_SPEED:-1.5}"' not in tracker_source
+    assert '"${ACC_TTS_VOLUME_PERCENT:-1000}"' not in tracker_source
     assert 'tts_speed_export="export ATTS_SPEED=' in tracker_source
     assert 'tts_volume_export="export ATTS_VOLUME_PERCENT=' in tracker_source
     assert '${tts_speed_export}' in tracker_source
     assert '${tts_volume_export}' in tracker_source
-    # The legacy AGENT_COMMAND_CENTER_TTS_* operator override is still honored
+    # The legacy ACC_TTS_* operator override is still honored
     # as a fallback source for the baked value.
-    assert "AGENT_COMMAND_CENTER_TTS_SPEED" in tracker_source
-    assert "AGENT_COMMAND_CENTER_TTS_VOLUME_PERCENT" in tracker_source
+    assert "ACC_TTS_SPEED" in tracker_source
+    assert "ACC_TTS_VOLUME_PERCENT" in tracker_source
     # The stale legacy-default (125) handling tied to the tracker state dir is
     # gone — the engine owns volume resolution now.
     assert "125" not in tracker_source
-    assert "unset AGENT_COMMAND_CENTER_TTS_VOLUME_PERCENT" not in tracker_source
+    assert "unset ACC_TTS_VOLUME_PERCENT" not in tracker_source
     assert 'ACC_RUNTIME_ENV_FILE="${config_dir}/env"' in tracker_source
     assert '. "\\$ACC_RUNTIME_ENV_FILE" >/dev/null || true' in tracker_source
     assert "codex-agents-speed() {" in tracker_source

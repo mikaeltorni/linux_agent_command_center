@@ -24,7 +24,7 @@ def test_antigravity_login(monkeypatch, tmp_path, command, flags, prefix):
     monkeypatch.setenv("HOME", str(tmp_path))
     project = tmp_path / "project"
     project.mkdir()
-    monkeypatch.setenv("AGENT_COMMAND_CENTER_SESSIONS", "1")
+    monkeypatch.setenv("ACC_SESSIONS", "1")
     monkeypatch.setenv("TMUX", "test")
     note_key = "PHRASE_AUTOMATION_IN_PROGRESS_NOTE_ID"
     path_key = "PHRASE_AUTOMATION_NOTES_FILE"

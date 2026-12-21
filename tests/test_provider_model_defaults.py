@@ -56,7 +56,7 @@ def test_generated_provider_model_default(tmp_path, provider, writer, command, e
     # An isolated PATH and service substitute prevent provider/server activation.
     env = {
         "HOME": str(home), "PATH": f"{bin_dir}:/usr/bin:/bin",
-        "AGENT_COMMAND_CENTER_RAW_LAUNCH": "1", "CODEX_AGENT_SKIP_TRACKER": "1",
+        "ACC_RAW_LAUNCH": "1", "ACC_SKIP_TRACKER": "1",
         "ATTS_SUPPRESS_ANNOUNCEMENTS": "1", "OPENROUTER_API_KEY": "fixture",
         "NVIDIA_API_KEY": "fixture",
     }

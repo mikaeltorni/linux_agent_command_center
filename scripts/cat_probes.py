@@ -97,8 +97,8 @@ def __spawn_rate_limit_probe_impl(instance_id: int, project_path: str) -> bool:
         f"{ACC_CODEX_INSTANCE_ENV}={instance_id}",
         f"{RATE_LIMIT_PROBE_ENV}=1",
         f"ACC_RATE_LIMIT_CODEX_HOME={private_home}",
-        "AGENT_COMMAND_CENTER_SESSION_RUN=1",
-        "CODEX_AGENT_SKIP_TRACKER=1",
+        "ACC_SESSION_RUN=1",
+        "ACC_SKIP_TRACKER=1",
         "ATTS_SUPPRESS_ANNOUNCEMENTS=1",
         *_rate_limit_probe_argv(),
     ]
@@ -661,14 +661,14 @@ def _codex_account_has_live_instance(account: dict) -> bool:
         parent_program = Path(parent_command[0]).name if parent_command else ""
         if _is_codex_status_reader(
             command[1:] == ["app-server", "--stdio"], parent_program,
-            env.get("TMUX_PANE"), env.get("CODEX_AGENT_SKIP_TRACKER"), poller_panes,
+            env.get("TMUX_PANE"), env.get("ACC_SKIP_TRACKER"), poller_panes,
         ):
             continue
         editor_command = command[-2:] == ["app-server", "--analytics-default-enabled"]
         if _is_idle_codex_editor(pid, command[0], editor_command, parent_pid):
             continue
-        agent = agents.get(env.get("CODEX_AGENT_RUN_ID"))
-        feature = env.get("CODEX_AGENT_FEATURE_KEY") or ""
+        agent = agents.get(env.get("ACC_RUN_ID"))
+        feature = env.get("ACC_FEATURE_KEY") or ""
         # The native child inherits the run token exported by its wrapper.
         # The live wrapper itself appears separately in /proc without that token.
         if parent_pid in processes and _is_idle_tracked_codex(agent, parent_pid, account_home, feature, pid):
@@ -693,7 +693,7 @@ def _codex_account_has_live_instance(account: dict) -> bool:
         home = str(env.get("CODEX_HOME") or "")
         ident = str(env.get(ACC_CODEX_INSTANCE_ENV) or "")
         if (home and str(Path(home).expanduser().resolve()) == account_home) or ident == account_id or (not home and not ident):
-            if env.get("CODEX_AGENT_FEATURE_KEY") not in idle_features:
+            if env.get("ACC_FEATURE_KEY") not in idle_features:
                 print(True, file=sys.stderr)
                 return True
     print(False, file=sys.stderr)

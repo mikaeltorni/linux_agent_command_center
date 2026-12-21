@@ -124,7 +124,7 @@ def test_close_transfer_source_refuses_unmarked_or_self_source(monkeypatch, tmp_
 
 def test_close_transfer_source_cli_reports_success(monkeypatch, tmp_path, capsys):
     tracker = load_tracker_module()
-    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("ACC_TRACKER_STATE_DIR", str(tmp_path))
     monkeypatch.setattr(tracker, "close_transfer_source", lambda **_kwargs: (True, "closed"))
     args = tracker.parse_args(["sessions", "close-transfer-source"])
     assert tracker.run_cli(args) == 0
@@ -142,7 +142,7 @@ def test_transfer_source_close_does_not_announce_old_agent_finish(monkeypatch):
         }},
         "qwen_queue": [],
     }
-    source = {"id": "old-source", "launch_env": {"CODEX_AGENT_FEATURE_KEY": "launch-old-wall"}}
+    source = {"id": "old-source", "launch_env": {"ACC_FEATURE_KEY": "launch-old-wall"}}
     monkeypatch.setattr(tracker, "locked_state", lambda: nullcontext(state))
     monkeypatch.setattr(tracker, "clean_stale_agents", lambda _state: [])
     monkeypatch.setattr(tracker, "maybe_capture_wrapped_runtime_session_id", lambda *_args: None)

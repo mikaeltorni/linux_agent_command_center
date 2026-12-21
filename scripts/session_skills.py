@@ -40,7 +40,7 @@ def _storage(state_dir: Path | None) -> Path:
     Returns: skill observation directory.
     """
     print(f'state_dir={state_dir}')
-    result = (state_dir or Path(os.environ.get('CODEX_AGENT_TRACKER_STATE_DIR',
+    result = (state_dir or Path(os.environ.get('ACC_TRACKER_STATE_DIR',
               str(Path.home() / '.local/state/codex-agent-tracker')))) / 'session-skills'
     print(result)
     return result

@@ -150,7 +150,7 @@ def test_watch_recovers_exact_account_turn_without_replaying_history(monkeypatch
     monkeypatch.setattr(tracker, "list_session_files", lambda: [path])
     monkeypatch.setattr(tracker, "list_sessions", lambda: [{
         "kind": "codex", "runtime_session_id": "thread-a",
-        "launch_env": {"CODEX_HOME": str(home), "CODEX_AGENT_FEATURE_KEY": "feature-a"},
+        "launch_env": {"CODEX_HOME": str(home), "ACC_FEATURE_KEY": "feature-a"},
     }])
     monkeypatch.setattr(tracker, "append_log", lambda _: None)
     monkeypatch.setattr(tracker, "refresh_agent_window_title", lambda *_: pytest.fail("history title replay"))
@@ -203,7 +203,7 @@ def test_reopened_historical_unfinished_turn_does_not_restart_timer(monkeypatch,
     state = {"agents": {"restored": agent}}
     monkeypatch.setattr(tracker, "list_sessions", lambda: [{
         "kind": "codex", "runtime_session_id": "thread-old",
-        "launch_env": {"CODEX_HOME": str(tmp_path), "CODEX_AGENT_FEATURE_KEY": "fk"},
+        "launch_env": {"CODEX_HOME": str(tmp_path), "ACC_FEATURE_KEY": "fk"},
     }])
     monkeypatch.setattr(tracker, "append_log", lambda _: None)
     tracker.recover_registered_session_turns(state, [path])
@@ -228,7 +228,7 @@ def test_foreign_account_rollout_cannot_end_another_project_turn(monkeypatch, tm
     monkeypatch.setattr(tracker, "list_sessions", lambda: [{
         "kind": "codex", "runtime_session_id": thread,
         "launch_env": {"CODEX_HOME": str(tmp_path / ".codex-account-2"),
-                       "CODEX_AGENT_FEATURE_KEY": "shortcut-key"},
+                       "ACC_FEATURE_KEY": "shortcut-key"},
     }])
     monkeypatch.setattr(tracker, "append_log", lambda _: None)
     monkeypatch.setattr(tracker, "update_all_finished_announcement", lambda *_: None)
@@ -272,7 +272,7 @@ def test_registered_task_starts_before_delayed_turn_context(monkeypatch, tmp_pat
             "last_completed_turn_id": "previous"}}
     registry = {"id": "navigation", "kind": "codex", "tmux_name": "acc-navigation",
                 "runtime_session_id": thread,
-                "launch_env": {"CODEX_HOME": str(home), "CODEX_AGENT_FEATURE_KEY": "fk"}}
+                "launch_env": {"CODEX_HOME": str(home), "ACC_FEATURE_KEY": "fk"}}
     monkeypatch.setattr(tracker, "list_sessions", lambda: [registry])
     monkeypatch.setattr(tracker, "append_log", lambda _: None)
     monkeypatch.setattr(tracker, "refresh_agent_window_title", lambda *_: None)
@@ -337,7 +337,7 @@ def test_startup_waits_for_exact_registry_identity_then_recovers(monkeypatch, tm
     assert sibling["active_turn_id"] == "sibling-turn"
     assert sibling["active_started_at"] == "keep"
     rows.append({"kind": "codex", "runtime_session_id": thread,
-                 "launch_env": {"CODEX_HOME": str(home), "CODEX_AGENT_FEATURE_KEY": "fk"}})
+                 "launch_env": {"CODEX_HOME": str(home), "ACC_FEATURE_KEY": "fk"}})
     tracker.recover_registered_session_turns(state, [path])
     assert agent["active_turn"] is True
     assert agent["active_turn_id"] == "new"

@@ -33,7 +33,7 @@ def test_watch_and_hook_announce_one_start_for_same_turn(tmp_path, monkeypatch, 
     monkeypatch.setattr(tracker, "list_session_files", lambda: [rollout])
     monkeypatch.setattr(tracker, "list_sessions", lambda: [
         {"kind": kind, "runtime_session_id": thread, "launch_env": {
-            "CODEX_HOME": str(provider_home), "CODEX_AGENT_FEATURE_KEY": "launch-one",
+            "CODEX_HOME": str(provider_home), "ACC_FEATURE_KEY": "launch-one",
         }}
     ])
     monkeypatch.setattr(tracker, "initialize_session_watch", lambda *_: None)
@@ -42,7 +42,7 @@ def test_watch_and_hook_announce_one_start_for_same_turn(tmp_path, monkeypatch, 
                  "process_pending_qwen_interrupts", "announce_rate_limits_once",
                  "update_stopped_agents_from_panes", "publish_agent_status_tick", "_maybe_rescan_live_titles"):
         monkeypatch.setattr(tracker, name, lambda *args, **kwargs: 0)
-    monkeypatch.setenv("CODEX_AGENT_FEATURE_KEY", "launch-one")
+    monkeypatch.setenv("ACC_FEATURE_KEY", "launch-one")
     monkeypatch.setattr(tracker, "append_log", lambda *_: None)
     monkeypatch.setattr(tracker, "read_environ", lambda _: {})
     monkeypatch.setattr(tracker, "reset_prompt_workflow", lambda *_: False)
@@ -87,7 +87,7 @@ def test_direct_hook_dedup_distinguishes_accounts_and_conversations(tmp_path, mo
     monkeypatch.setattr(tracker, "run_agent_tts", lambda argv: calls.append(argv) or 0)
     monkeypatch.setattr(tracker, "append_log", lambda *_: None)
     monkeypatch.setenv("ACC_ANNOUNCE_DEDUP_SECONDS", "300")
-    monkeypatch.delenv("CODEX_AGENT_RUN_ID", raising=False)
+    monkeypatch.delenv("ACC_RUN_ID", raising=False)
     for home, thread in (("primary", "session-a"), ("primary", "session-a"),
                          ("secondary", "session-a"), ("secondary", "session-b")):
         announcement = tracker.parse_args(["announce", "--event", "start", "--voice", "af_bella",

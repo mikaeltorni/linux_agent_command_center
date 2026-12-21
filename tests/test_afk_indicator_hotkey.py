@@ -48,7 +48,7 @@ def test_status_hotkey_reuses_preloaded_watcher(monkeypatch, tmp_path):
     monkeypatch.setattr(module, "spotify_playback_title", lambda **kw: "Song")
     monkeypatch.setattr(module, "draw_dashboard", lambda _, snapshot, size: frames.append(snapshot))
     monkeypatch.setenv("HOME", str(tmp_path))
-    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("ACC_TRACKER_STATE_DIR", str(tmp_path))
     monkeypatch.setenv("XDG_RUNTIME_DIR", str(tmp_path))
     state = tmp_path / "agent_status_snapshot.json"
     state.write_text('{"entries":[{"tmux_name":"acc-one","phase":"RUNNING"}]}')
@@ -132,7 +132,7 @@ def test_hotkey_takes_and_releases_real_x11_focus(monkeypatch, tmp_path):
     monkeypatch.setenv("HOME", str(tmp_path))
     monkeypatch.setenv("XDG_RUNTIME_DIR", str(tmp_path))
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
-    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("ACC_TRACKER_STATE_DIR", str(tmp_path))
     monkeypatch.setattr(module, "idle_milliseconds", lambda: 0)
     monkeypatch.setattr(module, "start_desktop_media_monitor", lambda: None)
     monkeypatch.setattr(module, "spotify_playback_title", lambda **kw: None)

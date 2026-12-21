@@ -64,7 +64,7 @@ def test_provider_window_colors(tmp_path, monkeypatch, peer, pink):
     registry = [dict(id=name, tmux_name=name, kind="vibe" if name == "acc-vibe" else "codex",
                      launch_env={} if name == "acc-vibe" else {"ACC_CODEX_INSTANCE": "2"})
                 for name in panes]
-    registry[1]["launch_env"]["CODEX_AGENT_FEATURE_KEY"] = "finished"
+    registry[1]["launch_env"]["ACC_FEATURE_KEY"] = "finished"
     tracker = {"agents": {"finished": dict(kind="codex", token="finished", feature_key="finished",
                                           active_turn=False, active_completed_at=now.isoformat())}}
     syncer = MagicMock()

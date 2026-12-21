@@ -26,8 +26,8 @@ def desktop(monkeypatch, tmp_path):
         monkeypatch.delenv(key, raising=False)
     monkeypatch.setenv("HOME", str(tmp_path))
     monkeypatch.setenv("TMUX", "test")
-    monkeypatch.setenv("AGENT_COMMAND_CENTER_SESSIONS", "1")
-    monkeypatch.setenv("AGENT_COMMAND_CENTER_SESSIONS_RESTORE_ON_BOOT", "0")
+    monkeypatch.setenv("ACC_SESSIONS", "1")
+    monkeypatch.setenv("ACC_SESSIONS_RESTORE_ON_BOOT", "0")
     tracker = load_tracker_module()
     live = set()
     create = Mock(side_effect=lambda name, *_: live.add(name) or 0)
@@ -109,7 +109,7 @@ def test_open_saved_conversation(desktop, monkeypatch, tmp_path, mode, options, 
                                 session_id="other", runtime_session_id="ses_first")
         live.add("acc-opencode-other")
     if mode == "bulk":
-        monkeypatch.setenv("AGENT_COMMAND_CENTER_SESSIONS_RESTORE_ON_BOOT", "opencode")
+        monkeypatch.setenv("ACC_SESSIONS_RESTORE_ON_BOOT", "opencode")
         assert tracker.main(["sessions", "restore"]) == 0
     else:
         if mode != "attach":

@@ -108,7 +108,7 @@ def test_an_idle_grok_pane_is_not_in_progress():
 def test_a_working_grok_terminal_publishes_a_running_run_clock(monkeypatch, tmp_path):
     """End to end: the Grok terminal an untracked harness left unlinked ticks."""
     now = _now()
-    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("ACC_TRACKER_STATE_DIR", str(tmp_path))
     registry = [
         {
             "id": "sess-grok",

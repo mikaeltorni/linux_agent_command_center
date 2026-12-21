@@ -41,7 +41,7 @@ def test_goal_hooks_stay_silent_until_goal_completed(tmp_path, monkeypatch, pend
                  session_completion_pending_hook=pending, session_completion_turn_id='turn-1')
     state = {'agents': {'run': agent}}
     rows = [dict(kind='codex', runtime_session_id='goal-thread',
-                 launch_env={'CODEX_AGENT_FEATURE_KEY':'launch-key', 'CODEX_HOME':str(home)})]
+                 launch_env={'ACC_FEATURE_KEY':'launch-key', 'CODEX_HOME':str(home)})]
     speech, workflows = [], []
 
     @contextmanager
@@ -112,7 +112,7 @@ def test_first_hook_uses_native_thread_before_registry_binding(tmp_path, monkeyp
         yield state
         print(None)
 
-    monkeypatch.setenv('CODEX_AGENT_RUN_ID', 'first')
+    monkeypatch.setenv('ACC_RUN_ID', 'first')
     monkeypatch.setenv('CODEX_THREAD_ID', 'goal-thread')
     monkeypatch.setattr(tracker, 'locked_state', locked)
     monkeypatch.setattr(tracker, 'list_sessions', lambda: [])

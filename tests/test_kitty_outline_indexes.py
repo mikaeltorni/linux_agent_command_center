@@ -19,7 +19,7 @@ from test_kitty_outline_common import (
 
 def test_apply_indexes_numbers_each_workspace_from_live_samples(tmp_path, monkeypatch):
     """The helper renumbers badges per workspace from the geometry it polled."""
-    monkeypatch.setenv("AGENT_COMMAND_CENTER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("ACC_STATE_DIR", str(tmp_path))
     app = object.__new__(OutlineHelperApp)
     app._index_map = {}
     app._published_index_signature = ()
@@ -49,7 +49,7 @@ def test_apply_indexes_numbers_each_workspace_from_live_samples(tmp_path, monkey
 
 def test_apply_indexes_clears_the_badge_for_unmeasurable_frames(tmp_path, monkeypatch):
     """A frame without geometry shows no number instead of a stale one."""
-    monkeypatch.setenv("AGENT_COMMAND_CENTER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("ACC_STATE_DIR", str(tmp_path))
     app = object.__new__(OutlineHelperApp)
     app._index_map = {}
     app._published_index_signature = ()
@@ -67,7 +67,7 @@ def test_apply_indexes_clears_the_badge_for_unmeasurable_frames(tmp_path, monkey
 
 def test_apply_indexes_publishes_the_numbering_for_the_focus_hotkeys(tmp_path, monkeypatch):
     """Ctrl+Super+N reads the same numbers the badges show, per workspace."""
-    monkeypatch.setenv("AGENT_COMMAND_CENTER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("ACC_STATE_DIR", str(tmp_path))
     app = object.__new__(OutlineHelperApp)
     app._index_map = {}
     app._published_index_signature = ()
@@ -99,7 +99,7 @@ def test_apply_indexes_numbers_the_left_stack_before_the_right_monitor(tmp_path,
     on the top-left head, but higher than the bottom-left head's — only the
     layout can put them in the order the operator sees.
     """
-    monkeypatch.setenv("AGENT_COMMAND_CENTER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("ACC_STATE_DIR", str(tmp_path))
     app = object.__new__(OutlineHelperApp)
     app._index_map = {}
     app._published_index_signature = ()
@@ -134,7 +134,7 @@ def test_apply_indexes_numbers_the_left_stack_before_the_right_monitor(tmp_path,
 
 def test_apply_indexes_without_a_layout_keeps_one_global_grid(tmp_path, monkeypatch):
     """No Xinerama means no monitor ranks, not a broken numbering."""
-    monkeypatch.setenv("AGENT_COMMAND_CENTER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("ACC_STATE_DIR", str(tmp_path))
     app = object.__new__(OutlineHelperApp)
     app._index_map = {}
     app._published_index_signature = ()
@@ -158,7 +158,7 @@ def test_apply_indexes_without_a_layout_keeps_one_global_grid(tmp_path, monkeypa
 
 def test_apply_indexes_rewrites_the_published_file_only_on_change(tmp_path, monkeypatch):
     """The poll runs at refresh rate; an unchanged numbering must not rewrite."""
-    monkeypatch.setenv("AGENT_COMMAND_CENTER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("ACC_STATE_DIR", str(tmp_path))
     app = object.__new__(OutlineHelperApp)
     app._index_map = {}
     app._published_index_signature = ()

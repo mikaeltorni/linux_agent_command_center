@@ -533,7 +533,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Scrape Vibe tokens from the Mistral admin usage page")
     parser.add_argument("--refresh", action="store_true", help="run the scrape now (every 5 minutes, 15 after failure, unless --force)")
     parser.add_argument("--force", action="store_true", help="bypass the refresh interval")
-    parser.add_argument("--state-dir", default=os.environ.get("CODEX_AGENT_TRACKER_STATE_DIR") or str(Path.home() / ".local/state/codex-agent-tracker"))
+    parser.add_argument("--state-dir", default=os.environ.get("ACC_TRACKER_STATE_DIR") or str(Path.home() / ".local/state/codex-agent-tracker"))
     parser.add_argument("--days-back", type=int, default=HISTORY_DAYS)
     args = parser.parse_args(argv)
     state_dir = Path(args.state_dir)

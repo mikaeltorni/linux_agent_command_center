@@ -158,8 +158,8 @@ def test_status_bridge_emits_lifecycle_and_drops_account_fields(tmp_path, monkey
     from uuid import uuid4
 
     monkeypatch.setenv("HOME", str(tmp_path))
-    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path / "tracker"))
-    monkeypatch.setenv("CODEX_AGENT_RUN_ID", "test-token")
+    monkeypatch.setenv("ACC_TRACKER_STATE_DIR", str(tmp_path / "tracker"))
+    monkeypatch.setenv("ACC_RUN_ID", "test-token")
     tracker = tmp_path / ".local/bin/codex-agent-tracker"
     tracker.parent.mkdir(parents=True)
     tracker.write_text('#!/bin/sh\nprintf "%s\\n" "$1" >> "$HOME/events"\n')
@@ -191,7 +191,7 @@ def test_native_hooks_track_turn_when_status_is_initializing(tmp_path, monkeypat
     from uuid import uuid4
 
     monkeypatch.setenv("HOME", str(tmp_path))
-    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path / "tracker"))
+    monkeypatch.setenv("ACC_TRACKER_STATE_DIR", str(tmp_path / "tracker"))
     monkeypatch.setenv("ACC_ANTIGRAVITY_RUN_ID", "test-token")
     tracker = tmp_path / ".local/bin/codex-agent-tracker"
     tracker.parent.mkdir(parents=True)
@@ -244,7 +244,7 @@ def test_native_antigravity_lifecycle_reaches_working_and_question_cards(tmp_pat
 
     monkeypatch.setenv("HOME", str(tmp_path))
     root = tmp_path / "tracker"
-    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(root))
+    monkeypatch.setenv("ACC_TRACKER_STATE_DIR", str(root))
     monkeypatch.setattr(publisher, "announce_terminal_question", lambda *args: None)
     monkeypatch.setattr(afk, "provider_icon", lambda *args: None)
     monkeypatch.setattr(afk.tkfont, "Font", lambda **kwargs: MagicMock(measure=lambda text: len(text) * 7))
@@ -260,7 +260,7 @@ def test_native_antigravity_lifecycle_reaches_working_and_question_cards(tmp_pat
         }
         registry.append({
             "tmux_name": f"acc-antigravity-{name}", "kind": "antigravity", "project_path": "/repo",
-            "launch_env": {"CODEX_AGENT_FEATURE_KEY": name},
+            "launch_env": {"ACC_FEATURE_KEY": name},
         })
     monkeypatch.setenv("ACC_ANTIGRAVITY_RUN_ID", "antigravity-active")
     activity = {}
@@ -315,7 +315,7 @@ def test_native_antigravity_callback_binds_exact_acc_bookmark(tmp_path, monkeypa
 
     root = tmp_path / "tracker"
     monkeypatch.setenv("HOME", str(tmp_path))
-    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(root))
+    monkeypatch.setenv("ACC_TRACKER_STATE_DIR", str(root))
     monkeypatch.setenv("ACC_ANTIGRAVITY_SESSION_ID", "own")
     monkeypatch.setenv("ACC_ANTIGRAVITY_RUN_ID", "antigravity-test")
     for session in ("own", "other"):
@@ -350,7 +350,7 @@ def test_taskbar_age_after_antigravity_turn_between_polls(tmp_path, monkeypatch)
 
     root = tmp_path / "tracker"
     monkeypatch.setenv("HOME", str(tmp_path))
-    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(root))
+    monkeypatch.setenv("ACC_TRACKER_STATE_DIR", str(root))
     monkeypatch.setenv("ACC_ANTIGRAVITY_RUN_ID", "ag")
     bridge = Path(__file__).resolve().parents[1] / "scripts/antigravity_status.py"
     conversation = str(uuid4())
@@ -370,7 +370,7 @@ def test_taskbar_age_after_antigravity_turn_between_polls(tmp_path, monkeypatch)
     for key, kind in (("ag", "antigravity"), ("other", "antigravity"), ("cx", "codex")):
         agents[key] = {"kind": kind, "token": key, "feature_key": key, "active_turn": False}
         registry.append({"id": key, "kind": kind, "tmux_name": f"acc-{key}", "project_path": "/repo",
-                         "launch_env": {"CODEX_AGENT_FEATURE_KEY": key}})
+                         "launch_env": {"ACC_FEATURE_KEY": key}})
     agents["cx"]["active_completed_at"] = stop.isoformat()
     hint = "Accept-edits mode: file edits auto-approved (shift+tab to cycle)"
     for minutes, body, phase in ((15, hint, "DONE"), (16, "real draft", "DRAFT")):
@@ -412,7 +412,7 @@ def test_stop_announces_once_after_tracker_contention(tmp_path):
     engine.write_text('#!/bin/sh\necho "$@" >> "$HOME/speech"\n')
     engine.chmod(0o700)
     env = dict(HOME=str(tmp_path), PATH=os.defpath, ACC_ANTIGRAVITY_RUN_ID="native",
-               CODEX_AGENT_TRACKER_STATE_DIR=str(tmp_path), AGENT_COMMAND_CENTER_LOG_DIR=str(tmp_path))
+               ACC_TRACKER_STATE_DIR=str(tmp_path), ACC_LOG_DIR=str(tmp_path))
     state = tmp_path / "state.json"
     agent = dict(token="native", kind="antigravity", voice="af_alloy", label="Google Antigravity",
                  project_name="Widget", active_turn=False)
@@ -461,7 +461,7 @@ def test_statusline_returns_while_journal_locked(tmp_path):
 
     bridge = Path(__file__).resolve().parents[1] / "scripts/antigravity_status.py"
     env = dict(HOME=str(tmp_path), PATH=os.defpath, ACC_ANTIGRAVITY_RUN_ID="native",
-               CODEX_AGENT_TRACKER_STATE_DIR=str(tmp_path))
+               ACC_TRACKER_STATE_DIR=str(tmp_path))
     conversation = str(uuid4())
     tracker = tmp_path / ".local/bin/codex-agent-tracker"
     tracker.parent.mkdir(parents=True)

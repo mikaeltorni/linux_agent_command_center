@@ -39,12 +39,12 @@ for acc_arg in "\$@"; do
   case "\$acc_arg" in -h|--help|-V|--version) acc_informational_probe=1; break ;; esac
 done
 if [ "\$acc_informational_probe" = 1 ]; then
-  export CODEX_AGENT_SKIP_TRACKER=1 ATTS_SUPPRESS_ANNOUNCEMENTS=1
-  if [ "\${AGENT_COMMAND_CENTER_RAW_LAUNCH:-0}" != 1 ] && [ -x "\$acc_dispatcher" ]; then
+  export ACC_SKIP_TRACKER=1 ATTS_SUPPRESS_ANNOUNCEMENTS=1
+  if [ "\${ACC_RAW_LAUNCH:-0}" != 1 ] && [ -x "\$acc_dispatcher" ]; then
     exec "\$acc_dispatcher" raw-launch --kind grok -- "\$0" "\$@"
   fi
 fi
-if [ "\${AGENT_COMMAND_CENTER_SESSION_RUN:-0}" != 1 ] && [ "\${AGENT_COMMAND_CENTER_RAW_LAUNCH:-0}" != 1 ] && [ -x "\$acc_dispatcher" ]; then
+if [ "\${ACC_SESSION_RUN:-0}" != 1 ] && [ "\${ACC_RAW_LAUNCH:-0}" != 1 ] && [ -x "\$acc_dispatcher" ]; then
   exec "\$acc_dispatcher" raw-launch --kind grok -- "\$0" "\$@"
 fi
 tracker="\$HOME/.local/bin/codex-agent-tracker"
@@ -54,19 +54,19 @@ agent_run_id="grok-\$\$-\$(date +%s)-\${RANDOM:-0}"
 # Consume the marker before the native CLI runs: a nested Grok must still be
 # suppressed even when it inherits SESSION_RUN or RAW_LAUNCH from its parent.
 if [ -n "\${ACC_GROK_WRAPPER_RUN_ID:-}" ] \
-  && [ "\${ACC_GROK_WRAPPER_RUN_ID:-}" = "\${CODEX_AGENT_RUN_ID:-}" ]; then
-  agent_run_id="\$CODEX_AGENT_RUN_ID"
-elif [ -n "\${CODEX_AGENT_RUN_ID:-}" ]; then
-  export CODEX_AGENT_SKIP_TRACKER=1 ATTS_SUPPRESS_ANNOUNCEMENTS=1
+  && [ "\${ACC_GROK_WRAPPER_RUN_ID:-}" = "\${ACC_RUN_ID:-}" ]; then
+  agent_run_id="\$ACC_RUN_ID"
+elif [ -n "\${ACC_RUN_ID:-}" ]; then
+  export ACC_SKIP_TRACKER=1 ATTS_SUPPRESS_ANNOUNCEMENTS=1
 fi
 unset ACC_GROK_WRAPPER_RUN_ID
-export CODEX_AGENT_RUN_ID="\$agent_run_id"
+export ACC_RUN_ID="\$agent_run_id"
 export GROK_TTS_VOICE="\${GROK_TTS_VOICE:-\${CODEX__TTS_VOICE:-af_kore}}"
 export CODEX__TTS_VOICE="\$GROK_TTS_VOICE"
 track_lifecycle=0
-if [ -x "\$tracker" ] && [ "\${CODEX_AGENT_SKIP_TRACKER:-0}" != 1 ] \
-  && [ "\${AGENT_COMMAND_CENTER_SESSION_RUN:-0}" != 1 ] \
-  && [ "\${AGENT_COMMAND_CENTER_RAW_LAUNCH:-0}" != 1 ]; then
+if [ -x "\$tracker" ] && [ "\${ACC_SKIP_TRACKER:-0}" != 1 ] \
+  && [ "\${ACC_SESSION_RUN:-0}" != 1 ] \
+  && [ "\${ACC_RAW_LAUNCH:-0}" != 1 ]; then
 EOF
 }
 
@@ -74,7 +74,7 @@ EOF
 _install_tracking_grok_wrapper_part_1() {
   cat <<ACC_GROK_PART_1
   track_lifecycle=1
-  "\$tracker" start --quiet --token "\$agent_run_id" --label "\${CODEX_AGENT_LABEL:-Grok Agent}" --kind grok --pid "\$\$" --cwd "\$PWD" --command "grok \$*" --voice "\$GROK_TTS_VOICE" --codex-home "\${CODEX_HOME:-\$HOME/.grok}" --model-name "\${CODEX_AGENT_MODEL_NAME:-}" --project-path "\${CODEX_AGENT_PROJECT_PATH:-}" --project-name "\${CODEX_AGENT_PROJECT_NAME:-}" --completion-message "\${CODEX_AGENT_COMPLETION_MESSAGE:-}" --instance-number "\${CODEX_AGENT_INSTANCE:-}" --agent-display "\${CODEX_AGENT_DISPLAY:-Grok Agent}" --kitty-window-id "\${KITTY_WINDOW_ID:-}" --terminal-device "\${CODEX_AGENT_TERMINAL_DEVICE:-}" || true
+  "\$tracker" start --quiet --token "\$agent_run_id" --label "\${ACC_LABEL:-Grok Agent}" --kind grok --pid "\$\$" --cwd "\$PWD" --command "grok \$*" --voice "\$GROK_TTS_VOICE" --codex-home "\${CODEX_HOME:-\$HOME/.grok}" --model-name "\${ACC_MODEL_NAME:-}" --project-path "\${ACC_PROJECT_PATH:-}" --project-name "\${ACC_AGENT_PROJECT_NAME:-}" --completion-message "\${ACC_COMPLETION_MESSAGE:-}" --instance-number "\${ACC_INSTANCE:-}" --agent-display "\${ACC_DISPLAY:-Grok Agent}" --kitty-window-id "\${KITTY_WINDOW_ID:-}" --terminal-device "\${ACC_TERMINAL_DEVICE:-}" || true
 fi
 # finish - report the raw Grok process exit status without masking it.
 finish() {

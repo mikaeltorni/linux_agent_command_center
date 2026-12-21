@@ -253,7 +253,7 @@ def test_antigravity_quota_failover(state, monkeypatch, source_kind, destination
     source = sessions.record_session(
         kind=source_kind, project_path=str(state), project_name="test",
         summary="scheduled handoff", tmux_name="acc-quota-handoff",
-        launch_env={"ACC_CODEX_INSTANCE": "1", "CODEX_AGENT_MODEL_NAME": ag_model}, root=state,
+        launch_env={"ACC_CODEX_INSTANCE": "1", "ACC_MODEL_NAME": ag_model}, root=state,
     )
     with sessions.locked_registry(root=state) as rows:
         rows["sessions"][source["id"]]["cli_failover_target"] = destination_tag

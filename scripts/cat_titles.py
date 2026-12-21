@@ -22,7 +22,7 @@ def completion_has_active_goal(feature_key: str, codex_home: str, runtime_id: st
     print(f"feature_key={feature_key} codex_home={codex_home} runtime_id={runtime_id}")
     for row in list_sessions():
         env = row.get("launch_env") or {}
-        if feature_key and env.get("CODEX_AGENT_FEATURE_KEY") == feature_key:
+        if feature_key and env.get("ACC_FEATURE_KEY") == feature_key:
             if row.get("runtime_session_id"):
                 result = codex_thread_has_active_goal(row)
                 print(result)
@@ -61,7 +61,7 @@ def _cmd_announce_impl(args) -> int:
     codex_home = Path(args.codex_home).expanduser()
     feature_key = getattr(args, "feature_key", "") or ""
     explicit_message = (args.completion_message or "").strip()
-    run_token = os.environ.get("CODEX_AGENT_RUN_ID", "")
+    run_token = os.environ.get("ACC_RUN_ID", "")
     if args.event == "finish" and run_token and complete_tracked_turn(
         "", run_token, "", 0, feature_key=feature_key, completion_message=explicit_message,
     ):
@@ -204,7 +204,7 @@ def cmd_silent(args) -> int:
     """Mute or unmute TTS announcements through the shared ACC state.
 
     Supports ``on``, ``off``, ``toggle`` (default), and ``status``. Harness
-    wrappers share ``STATE_DIR`` through ``CODEX_AGENT_TRACKER_STATE_DIR``.
+    wrappers share ``STATE_DIR`` through ``ACC_TRACKER_STATE_DIR``.
     Parameters: args - parsed silent command arguments.
     Returns: the engine exit code, or 0 when the engine is not installed.
     """
@@ -308,17 +308,17 @@ def cmd_lmstudio_status(_args) -> int:
 def inside_tracked_agent_session() -> bool:
     """Report whether this process runs inside a tracked agent's own shell.
 
-    ACC exports ``CODEX_AGENT_LABEL`` into the agent child it starts, and keeps
+    ACC exports ``ACC_LABEL`` into the agent child it starts, and keeps
     that kitty window alive with ``exec bash -l`` after the agent exits. Any
     ``ca``/``cca``/… typed in that surviving shell therefore inherits the
     finished agent's ``PHRASE_AUTOMATION_*`` linkage. A Notes menu launch has
     no inherited label, even though title generation mints and exports its own
-    ``CODEX_AGENT_FEATURE_KEY`` before this check.
+    ``ACC_FEATURE_KEY`` before this check.
 
     Returns:
         ``True`` when the parent agent's label is present in the environment.
     """
-    return bool((os.environ.get("CODEX_AGENT_LABEL") or "").strip())
+    return bool((os.environ.get("ACC_LABEL") or "").strip())
 
 
 def attach_phrase_automation_linkage(

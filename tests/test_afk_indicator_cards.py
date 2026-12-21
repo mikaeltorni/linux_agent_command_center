@@ -39,7 +39,7 @@ def test_watcher_draws_detailed_agent_cards(monkeypatch, tmp_path):
     monkeypatch.setattr(module, "tk", MagicMock(Tk=MagicMock(return_value=window), Canvas=MagicMock(return_value=canvas)))
     monkeypatch.setattr(module, "primary_geometry", lambda: "1920x1080+0+0")
     monkeypatch.setattr(module, "idle_milliseconds", lambda: 400000)
-    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("ACC_TRACKER_STATE_DIR", str(tmp_path))
     (tmp_path / "agent_status_snapshot.json").write_text(json.dumps({"entries": [
         {"tmux_name": "acc-alpha", "phase": "RUNNING", "kind": "codex", "project_path": "/work/alpha", "last_activity_ago": "2m"},
         {"tmux_name": "acc-beta", "phase": "RUNNING", "kind": "grok", "project_path": "/work/beta", "last_activity_ago": "5m"},
@@ -75,7 +75,7 @@ def test_watcher_draws_category_badges_on_agent_cards(monkeypatch, tmp_path):
     monkeypatch.setattr(module, "tk", MagicMock(Tk=MagicMock(), Canvas=MagicMock(return_value=canvas)))
     monkeypatch.setattr(module, "primary_geometry", lambda: "1920x1080+0+0")
     monkeypatch.setattr(module, "idle_milliseconds", lambda: 400000)
-    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("ACC_TRACKER_STATE_DIR", str(tmp_path))
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
     sessions = [
         ("Build feature", "feature", "4ade80", "#4ade80"),
@@ -131,7 +131,7 @@ def test_workspace_cards_fit_the_primary_display(monkeypatch, tmp_path):
     monkeypatch.setattr(module, "tk", MagicMock(Tk=MagicMock(), Canvas=MagicMock(return_value=canvas)))
     monkeypatch.setattr(module, "primary_geometry", lambda: "3840x2160+0+2160")
     monkeypatch.setattr(module, "idle_milliseconds", lambda: 400000)
-    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("ACC_TRACKER_STATE_DIR", str(tmp_path))
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
     agents = [{"tmux_name": f"agent-{i}", "phase": "RUNNING", "kind": "codex"} for i in range(10)]
     categories = ["feature", "bugfix", "docs", "config", "query", "refactor", "test", "prompt", "other", "performance"]
@@ -176,7 +176,7 @@ def test_watcher_shows_only_running_sessions(monkeypatch, tmp_path):
     monkeypatch.setattr(module, "tk", MagicMock(Tk=MagicMock(), Canvas=MagicMock(return_value=canvas)))
     monkeypatch.setattr(module, "primary_geometry", lambda: "1920x1080+0+0")
     monkeypatch.setattr(module, "idle_milliseconds", lambda: 400000)
-    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("ACC_TRACKER_STATE_DIR", str(tmp_path))
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
     (tmp_path / "agent_status_snapshot.json").write_text(json.dumps({"entries": [
         {"tmux_name": "active-work", "phase": "RUNNING", "kind": "codex"},
@@ -216,7 +216,7 @@ def test_watcher_empty_state_when_all_sessions_finished(monkeypatch, tmp_path):
     monkeypatch.setattr(module, "tk", MagicMock(Tk=MagicMock(return_value=window), Canvas=MagicMock(return_value=canvas)))
     monkeypatch.setattr(module, "primary_geometry", lambda: "1920x1080+0+0")
     monkeypatch.setattr(module, "idle_milliseconds", lambda: 400000)
-    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("ACC_TRACKER_STATE_DIR", str(tmp_path))
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
     (tmp_path / "agent_status_snapshot.json").write_text(json.dumps({"entries": [{"tmux_name":"finished-work", "phase":"DONE"}]}))
     module.watch()
@@ -244,7 +244,7 @@ def test_session_cards_are_compact_and_preserve_details(monkeypatch, tmp_path):
     monkeypatch.setattr(module, "tk", MagicMock(Tk=MagicMock(), Canvas=MagicMock(return_value=canvas)))
     monkeypatch.setattr(module, "primary_geometry", lambda: "1778x1000+0+0")
     monkeypatch.setattr(module, "idle_milliseconds", lambda: 400000)
-    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("ACC_TRACKER_STATE_DIR", str(tmp_path))
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
     (tmp_path / "agent_status_snapshot.json").write_text(json.dumps({"entries": [{"tmux_name": f"agent-{i}", "phase": "RUNNING", "kind": "codex", "project_path": "/work/project"} for i in range(6)]}))
     module.watch()
@@ -278,7 +278,7 @@ def test_afk_card_shows_active_session_context(monkeypatch, tmp_path):
     monkeypatch.setattr(module, "tk", MagicMock(Tk=MagicMock(), Canvas=MagicMock(return_value=canvas)))
     monkeypatch.setattr(module, "primary_geometry", lambda: "1920x1080+0+0")
     monkeypatch.setattr(module, "idle_milliseconds", lambda: 400000)
-    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("ACC_TRACKER_STATE_DIR", str(tmp_path))
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
     rows = [{"tmux_name": "running", "phase": "RUNNING"}, {"tmux_name": "done", "phase": "DONE"}]
     agents = [{"tmux_name": "running", "session_context": {"kind": "goal", "text": "Build a useful feature with more details for the future"}}, {"tmux_name": "done", "session_context": {"kind": "prompt", "text": "PRIVATE INACTIVE PROMPT"}}]
@@ -313,7 +313,7 @@ def test_afk_queued_rate_limit_card_shows_latest_prompt(monkeypatch, tmp_path):
     monkeypatch.setattr(module, "tk", MagicMock(Tk=MagicMock(), Canvas=MagicMock(return_value=canvas)))
     monkeypatch.setattr(module, "primary_geometry", lambda: "1920x1080+0+0")
     monkeypatch.setattr(module, "idle_milliseconds", lambda: 400000)
-    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("ACC_TRACKER_STATE_DIR", str(tmp_path))
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
     now = datetime.now(timezone.utc)
     reset_at = (now + timedelta(minutes=9, seconds=56)).isoformat()
@@ -363,7 +363,7 @@ def test_running_cards_show_matching_provider_logos(monkeypatch, tmp_path):
     monkeypatch.setattr(module, "tk", tk)
     monkeypatch.setattr(module, "primary_geometry", lambda: "1920x1080+0+0")
     monkeypatch.setattr(module, "idle_milliseconds", lambda: 400000)
-    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("ACC_TRACKER_STATE_DIR", str(tmp_path))
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
     rows = [{"tmux_name": "one", "phase": "RUNNING", "kind": "codex"}, {"tmux_name": "two", "phase": "RUNNING", "kind": "claude"}, {"tmux_name": "vibe-one", "phase": "RUNNING", "kind": "vibe"}, {"tmux_name": "ag-one", "phase": "RUNNING", "kind": "antigravity"}, {"tmux_name": "done", "phase": "DONE", "kind": "grok"}]
     (tmp_path / "agent_status_snapshot.json").write_text(json.dumps({"entries": rows}))
@@ -400,7 +400,7 @@ def test_long_card_text_stays_inside_its_column(monkeypatch, tmp_path):
     monkeypatch.setattr(module, "primary_geometry", lambda: "1920x1080+0+0")
     monkeypatch.setattr(module, "idle_milliseconds", lambda: 400000)
     monkeypatch.setattr(tkinter.font, "Font", lambda **kwargs: MagicMock(measure=lambda value: len(value) * 12))
-    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("ACC_TRACKER_STATE_DIR", str(tmp_path))
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
     rows = [{"tmux_name": f"agent-{i}", "phase": "RUNNING", "kind": "codex", "project_path": "/work/a-really-long-project-name"} for i in range(5)]
     agents = [{"tmux_name": f"agent-{i}", "title": "A very long title that must fit the card", "branch": "master", "model": "GPT-6.1 Terra"} for i in range(5)]
@@ -434,7 +434,7 @@ def test_internal_session_id_is_not_visible_in_running_cards(monkeypatch, tmp_pa
     monkeypatch.setattr(module, "tk", MagicMock(Tk=MagicMock(), Canvas=MagicMock(return_value=canvas)))
     monkeypatch.setattr(module, "primary_geometry", lambda: "1920x1080+0+0")
     monkeypatch.setattr(module, "idle_milliseconds", lambda: 400000)
-    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("ACC_TRACKER_STATE_DIR", str(tmp_path))
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
     (tmp_path / "agent_status_snapshot.json").write_text(json.dumps({"entries": [{"tmux_name": "acc-codex-123456789", "phase": "RUNNING", "kind": "codex"}]}))
     module.watch()
@@ -696,7 +696,7 @@ def test_afk_watcher_stays_visible_for_an_unanswered_question(monkeypatch, tmp_p
     monkeypatch.setattr(module, "spotify_playback_title", lambda *args, **kwargs: None)
     monkeypatch.setattr(module, "draw_dashboard", draw)
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
-    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("ACC_TRACKER_STATE_DIR", str(tmp_path))
     row = {"kind": "vibe", "phase": "ATTN", "phase_reason": "awaiting-user-answer"}
     path = tmp_path / "agent_status_snapshot.json"
     path.write_text(json.dumps({"entries": [row]}))

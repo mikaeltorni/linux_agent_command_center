@@ -32,7 +32,7 @@ from test_agent_sessions_common import (
 
 
 def test_sessions_list_plain_cli(tmp_path, monkeypatch):
-    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("ACC_TRACKER_STATE_DIR", str(tmp_path))
     tracker_sessions.record_session(
         kind="grok",
         project_path="/seed/repo",
@@ -43,7 +43,7 @@ def test_sessions_list_plain_cli(tmp_path, monkeypatch):
         root=tmp_path,
     )
     env = os.environ.copy()
-    env["CODEX_AGENT_TRACKER_STATE_DIR"] = str(tmp_path)
+    env["ACC_TRACKER_STATE_DIR"] = str(tmp_path)
     result = subprocess.run(
         [sys.executable, str(TRACKER_PATH), "sessions", "list", "--plain"],
         check=False,
@@ -58,7 +58,7 @@ def test_sessions_list_plain_cli(tmp_path, monkeypatch):
 
 
 def test_browse_uses_zenity_overlay_without_tty(monkeypatch, tmp_path):
-    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("ACC_TRACKER_STATE_DIR", str(tmp_path))
     monkeypatch.setenv("DISPLAY", ":0")
     rows = [
         {

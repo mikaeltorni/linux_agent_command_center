@@ -2,7 +2,7 @@
 
 ACC polls the stargazers of every registered project's origin and records
 starred, unstarred and forked events -- including the username of who removed
-a star -- into ``$CODEX_AGENT_TRACKER_STATE_DIR/github_activity.json``.
+a star -- into ``$ACC_TRACKER_STATE_DIR/github_activity.json``.
 phrase_automation and ACC's own activity snapshot both read this document, so
 ACC stays the single source and consumers stay dependent on it.
 """
@@ -354,7 +354,7 @@ def background_github_activity_monitor(registry_path=None, state_dir=None, poll_
     print(f"registry_path={registry_path} state_dir={state_dir} poll_seconds={poll_seconds}")
     home = Path.home()
     config_root = Path(os.environ.get("XDG_CONFIG_HOME", home / ".config"))
-    state = Path(state_dir or os.environ.get("CODEX_AGENT_TRACKER_STATE_DIR", home / ".local/state/codex-agent-tracker"))
+    state = Path(state_dir or os.environ.get("ACC_TRACKER_STATE_DIR", home / ".local/state/codex-agent-tracker"))
     registry = Path(registry_path or os.environ.get("ACC_PROJECTS_FILE", config_root / "agent-command-center/projects.json"))
     notes_config = Path(os.environ.get("PHRASE_AUTOMATION_NOTES_GIT_CONFIG", config_root / "phrase-automation/notes-git.conf"))
     interval = max(float(poll_seconds), 1.0)

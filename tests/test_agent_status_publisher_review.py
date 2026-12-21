@@ -88,7 +88,7 @@ def test_review_targets_follow_only_this_sessions_edited_worktrees(tmp_path, mon
     import subprocess
     import tracker_sessions
 
-    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path / "state"))
+    monkeypatch.setenv("ACC_TRACKER_STATE_DIR", str(tmp_path / "state"))
     roots = []
     for name in ("first", "second", "other"):
         repo, linked = tmp_path / name, tmp_path / f"{name} task"
@@ -242,7 +242,7 @@ def test_followup_keeps_merged_session_commits_in_titlebar(tmp_path, monkeypatch
     peer = _add_worktree(repo, "peer")
     _commit(peer, "unrelated")
     state = tmp_path / "state"
-    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(state))
+    monkeypatch.setenv("ACC_TRACKER_STATE_DIR", str(state))
     monkeypatch.setattr(publisher, "_worktree_behind_cache", _inline_cache())
     monkeypatch.setattr(publisher._review_commits_cache, "_thread_factory", lambda work: work())
     monkeypatch.setattr(publisher._review_commits_cache, "_ttl", 0)

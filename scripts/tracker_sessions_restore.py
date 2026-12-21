@@ -170,7 +170,7 @@ def _restore_session_impl(
             return False
     restore_path, restore_env = session_restore_context(entry, runtime_id)
     if kind == "antigravity":
-        restore_env["CODEX_AGENT_TRACKER_STATE_DIR"] = str(root or state_dir())
+        restore_env["ACC_TRACKER_STATE_DIR"] = str(root or state_dir())
         restore_env["ACC_ANTIGRAVITY_SESSION_ID"] = session_id if runtime_id else ""
     if kind == "vibe":
         vibe_home = vibe_home_at_project(
@@ -577,7 +577,7 @@ def boot_restore_selection() -> frozenset[str]:
         valid list, or an empty set for disabled and unsupported settings.
     """
     print("parameters=none", file=sys.stderr)
-    raw = os.environ.get("AGENT_COMMAND_CENTER_SESSIONS_RESTORE_ON_BOOT", "0").strip().lower()
+    raw = os.environ.get("ACC_SESSIONS_RESTORE_ON_BOOT", "0").strip().lower()
     if raw in TRUTHY:
         result = SESSION_KINDS
     else:

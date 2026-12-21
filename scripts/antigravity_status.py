@@ -462,13 +462,13 @@ def main(arguments):
         return 0
     hook = arguments == ["--hook"]
     hook_token = os.environ.get("ACC_ANTIGRAVITY_RUN_ID")
-    token = hook_token if hook else hook_token or os.environ.get("CODEX_AGENT_RUN_ID")
+    token = hook_token if hook else hook_token or os.environ.get("ACC_RUN_ID")
     try:
         if token:
             payload = json.load(sys.stdin)
             parsed = parse_hook(payload) if hook else parse_status(payload)
             if parsed:
-                state = Path(os.environ.get("CODEX_AGENT_TRACKER_STATE_DIR", home / ".local/state/codex-agent-tracker"))
+                state = Path(os.environ.get("ACC_TRACKER_STATE_DIR", home / ".local/state/codex-agent-tracker"))
                 bind_launch_conversation(state, os.environ.get("ACC_ANTIGRAVITY_SESSION_ID"), parsed[0], token)
                 publish_status(state, *parsed, token, home / ".local/bin/codex-agent-tracker",
                                hook=hook, hooks_enabled=bool(hook_token))

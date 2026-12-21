@@ -321,9 +321,9 @@ def _launch_agent_impl(
         resume=resume,
     )
     if completion_message.strip():
-        env["CODEX_AGENT_COMPLETION_MESSAGE"] = completion_message
+        env["ACC_COMPLETION_MESSAGE"] = completion_message
     if selected_model:
-        env["CODEX_AGENT_MODEL_NAME"] = model_metadata_label(kind, selected_model)
+        env["ACC_MODEL_NAME"] = model_metadata_label(kind, selected_model)
     executable = AGENT_TYPES[kind]["command"]
     runtime_args = AGENT_TYPES[kind].get("args", [])
     if rate_limit_probe:

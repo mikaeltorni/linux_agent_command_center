@@ -32,7 +32,7 @@ def reset_prompt_workflow(agent: dict, turn_id: str, prompt: str, submitted_at: 
     if not prompt and not duplicate and not boot_continuation:
         for row in list_sessions():
             env = row.get("launch_env") or {}
-            if isinstance(env, dict) and env.get("CODEX_AGENT_FEATURE_KEY") == agent.get("feature_key"):
+            if isinstance(env, dict) and env.get("ACC_FEATURE_KEY") == agent.get("feature_key"):
                 source = workflow_request_source(row)
                 retain_plan = source is not None and bool(read_workflow_request(source))
                 break
@@ -65,7 +65,7 @@ def cmd_turn_start(args) -> int:
         return 0
     submitted_at = now()
     preview = load_state().get("agents", {}).get(token) or {}
-    if preview.get("kind") == "opencode" and os.environ.get("CODEX_AGENT_RUN_ID") == token:
+    if preview.get("kind") == "opencode" and os.environ.get("ACC_RUN_ID") == token:
         native_id = os.environ.get("ACC_OPENCODE_RUNTIME_ID", "")
         if native_id:
             bind_opencode_runtime_session(
@@ -191,7 +191,7 @@ def cmd_turn_input(args) -> int:
             else:
                 requests.pop(args.request_id, None)
             entry = get_session(os.environ.get("ACC_OPENCODE_SESSION_ID", ""))
-            if entry and (entry.get("launch_env") or {}).get("CODEX_AGENT_FEATURE_KEY") == agent.get("feature_key"):
+            if entry and (entry.get("launch_env") or {}).get("ACC_FEATURE_KEY") == agent.get("feature_key"):
                 plan = workflow_request_source(entry)
                 if plan is not None:
                     update_workflow_recovery(plan, turn_id=args.turn_id, awaiting_input=bool(requests))
@@ -321,7 +321,7 @@ def _complete_tracked_turn_impl(
             # Stop ends a native turn, including intermediate goal turns. The
             # selected registry account is authoritative after a CX retarget.
             runtime_id = (os.environ.get("CODEX_THREAD_ID", "")
-                          if os.environ.get("CODEX_AGENT_RUN_ID") == completed_agent.get("token") else "")
+                          if os.environ.get("ACC_RUN_ID") == completed_agent.get("token") else "")
             goal_active = completion_has_active_goal(
                 completed_agent.get("feature_key", ""),
                 completed_agent.get("codex_home", ""), runtime_id,

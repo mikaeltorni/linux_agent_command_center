@@ -236,7 +236,7 @@ def track_resumed_turn(entry: dict, runtime_id: str, transcript: Path) -> None:
     Returns: None after forwarding or ignoring the native resume.
     """
     print(f"entry={object.__repr__(entry)} runtime_id={runtime_id} transcript={transcript}", file=sys.stderr)
-    token = os.environ.get("CODEX_AGENT_RUN_ID", "").strip()
+    token = os.environ.get("ACC_RUN_ID", "").strip()
     turn_id = recover_vibe_resumed_turn(entry, runtime_id, transcript, state_dir()) if token else ""
     if turn_id:
         subprocess.run(
@@ -263,7 +263,7 @@ def capture(payload: dict) -> None:
         if event == "notification" and payload.get("notification_type") != "turn_failed":
             print(None, file=sys.stderr)
             return
-        token = os.environ.get("CODEX_AGENT_RUN_ID", "").strip()
+        token = os.environ.get("ACC_RUN_ID", "").strip()
         if token:
             command = [str(Path.home() / ".local/bin/codex-agent-tracker")]
             if event == "pre_agent":

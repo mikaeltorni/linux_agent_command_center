@@ -72,7 +72,7 @@ acc_core() {
 # selectable there; this optional standalone fallback degrades gracefully when
 # the checkout is absent.
 acc_install_lmstudio() {
-  AGENT_COMMAND_CENTER_INSTALL_LMSTUDIO=1 install_lmstudio_local_agents
+  ACC_INSTALL_LMSTUDIO=1 install_lmstudio_local_agents
   _isc_mark_installed "lm_studio" || true
 }
 
@@ -88,7 +88,7 @@ acc_install_lmstudio() {
 acc_configure_programming_prompts() {
   printf 'parameters=none\n' >&2
   install_global_instruction_tool || { printf '1\n' >&2; return 1; }
-  local command_path="$TARGET_HOME/.local/bin/$AGENT_COMMAND_CENTER_COMMAND"
+  local command_path="$TARGET_HOME/.local/bin/$ACC_COMMAND"
   if [[ ! -x "$command_path" ]]; then
     log "error" "Programming-prompt configuration command missing: $command_path"
     printf '1\n' >&2
@@ -196,7 +196,7 @@ acc_postflight() {
 configure_tts_announcements() {
   printf 'parameters=none\n' >&2
   local status=0
-  AGENT_COMMAND_CENTER_INSTALL_TTS_ANNOUNCEMENTS=1 install_tts_announcements || status=$?
+  ACC_INSTALL_TTS_ANNOUNCEMENTS=1 install_tts_announcements || status=$?
   printf '%s\n' "$status" >&2
   return "$status"
 }

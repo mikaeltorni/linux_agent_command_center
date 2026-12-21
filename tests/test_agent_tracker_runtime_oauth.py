@@ -40,13 +40,13 @@ def test_claude_oauth_token_loader_reads_only_a_private_file(monkeypatch, tmp_pa
     monkeypatch.setattr(tracker, "append_log", logs.append)
 
     metadata = {
-        "CODEX_AGENT_PROJECT_NAME": "repo",
+        "ACC_AGENT_PROJECT_NAME": "repo",
         "CLAUDE_CODE_OAUTH_TOKEN_FILE": str(token_file),
     }
     loaded = tracker.load_claude_oauth_token(metadata)
 
     assert metadata == {
-        "CODEX_AGENT_PROJECT_NAME": "repo",
+        "ACC_AGENT_PROJECT_NAME": "repo",
         "CLAUDE_CODE_OAUTH_TOKEN_FILE": str(token_file),
     }
     assert loaded["CLAUDE_CODE_OAUTH_TOKEN"] == "long-lived-token"

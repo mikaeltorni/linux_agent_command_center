@@ -38,7 +38,7 @@ def test_afk_heading_shows_playing_spotify_track(monkeypatch, tmp_path):
     monkeypatch.setattr(module, "primary_geometry", lambda: "1778x1000+0+0")
     monkeypatch.setattr(module, "idle_milliseconds", lambda: 400000)
     monkeypatch.setattr(module, "spotify_playback_title", lambda *args, **kwargs: "Example Song", raising=False)
-    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("ACC_TRACKER_STATE_DIR", str(tmp_path))
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
     (tmp_path / "agent_status_snapshot.json").write_text(json.dumps({"entries": [{"phase": "RUNNING"}]}))
     module.watch()
@@ -94,7 +94,7 @@ def test_afk_heading_shows_no_song_when_spotify_is_idle(monkeypatch, tmp_path):
     monkeypatch.setattr(module, "primary_geometry", lambda: "1920x1080+0+0")
     monkeypatch.setattr(module, "idle_milliseconds", lambda: 400000)
     monkeypatch.setattr(module, "spotify_playback_title", lambda *args, **kwargs: None)
-    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("ACC_TRACKER_STATE_DIR", str(tmp_path))
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
     (tmp_path / "agent_status_snapshot.json").write_text(json.dumps({"entries": [{"phase": "RUNNING"}]}))
     module.watch()
@@ -126,7 +126,7 @@ def test_afk_shows_spotify_artists_and_title_from_mpris(monkeypatch, tmp_path):
     monkeypatch.setattr(module, "primary_geometry", lambda: "1920x1080+0+0")
     monkeypatch.setattr(module, "idle_milliseconds", lambda: 400000)
     monkeypatch.setattr(module, "spotify_playback_title", lambda *args, **kwargs: module.query_spotify_playback())
-    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("ACC_TRACKER_STATE_DIR", str(tmp_path))
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
     (tmp_path / "agent_status_snapshot.json").write_text(json.dumps({"entries": [{"phase": "RUNNING"}]}))
     reply = '''({'PlaybackStatus': <'Playing'>, 'Metadata': <{'xesam:title': <'Big Boss Returns'>, 'xesam:artist': <['Metal Gear Solid', 'Guest Artist']>}>},)'''
@@ -248,7 +248,7 @@ def test_manual_show_first_frame_has_current_song(monkeypatch, tmp_path):
         print(None)
     monkeypatch.setattr(module, "draw_dashboard", draw)
     monkeypatch.setattr(module, "query_spotify_playback", lambda: "Artist - Song")
-    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("ACC_TRACKER_STATE_DIR", str(tmp_path))
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
     (tmp_path / "agent_status_snapshot.json").write_text(json.dumps({"entries": [{"phase": "RUNNING"}]}))
     callbacks = []
@@ -304,7 +304,7 @@ def test_watch_polls_spotify_continuously_and_forces_on_media(monkeypatch, tmp_p
     monkeypatch.setattr(module, "spotify_playback_title", record_title)
     monkeypatch.setenv("XDG_RUNTIME_DIR", str(tmp_path))
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
-    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("ACC_TRACKER_STATE_DIR", str(tmp_path))
     (tmp_path / "settings.json").write_text(json.dumps({"afk_timeout_seconds": 10}))
     (tmp_path / "agent_status_snapshot.json").write_text(json.dumps({"entries": [{"phase": "RUNNING"}]}))
     callbacks = []
@@ -364,7 +364,7 @@ def test_opening_afk_window_forces_spotify_refresh(monkeypatch, tmp_path):
     monkeypatch.setattr(module, "spotify_playback_title", record_title)
     monkeypatch.setenv("XDG_RUNTIME_DIR", str(tmp_path))
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
-    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("ACC_TRACKER_STATE_DIR", str(tmp_path))
     (tmp_path / "settings.json").write_text(json.dumps({"afk_timeout_seconds": 10}))
     (tmp_path / "agent_status_snapshot.json").write_text(json.dumps({"entries": [{"phase": "RUNNING"}]}))
     callbacks = []

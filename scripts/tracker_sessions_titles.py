@@ -455,7 +455,7 @@ def _recover_cached_session_summary(entry: dict[str, Any], root: Path | None) ->
     """
     print(f"entry={entry} root={root}", file=sys.stderr)
     result = entry
-    feature_key = str((entry.get("launch_env") or {}).get("CODEX_AGENT_FEATURE_KEY") or "").strip()
+    feature_key = str((entry.get("launch_env") or {}).get("ACC_FEATURE_KEY") or "").strip()
     if feature_key and _summary_is_fallback(entry):
         label = read_feature_label(str(entry.get("project_path") or ""), feature_key, root=root)
         if label and label != entry.get("summary"):

@@ -19,12 +19,12 @@ def test_codex_project_stays_idle_without_task_start(footer, tmp_path, monkeypat
     Returns: None.
     """
     print(f"footer={footer} tmp_path={tmp_path} monkeypatch={monkeypatch}")
-    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("ACC_TRACKER_STATE_DIR", str(tmp_path))
     now = datetime(2026, 10, 7, 12, 0, tzinfo=timezone.utc)
     state = {"agents": {"clock": {"token": "clock", "kind": "codex", "feature_key": "clock",
         "active_turn": False, "active_started_at": (now - timedelta(days=1)).isoformat()}}}
     registry = [{"id": "clock", "kind": "codex", "tmux_name": "acc-clock",
-        "launch_env": {"CODEX_AGENT_FEATURE_KEY": "clock"}}]
+        "launch_env": {"ACC_FEATURE_KEY": "clock"}}]
     activity = {}
     for seconds in (17, 23):
         pane = (f"• Working ({seconds}s • esc to interrupt)\n› " if footer
@@ -52,12 +52,12 @@ def test_missing_timestamp_starts_a_stable_task_clock(goal, tmp_path, monkeypatc
     Returns: None.
     """
     print(f"goal={goal} tmp_path={tmp_path} monkeypatch={monkeypatch}")
-    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("ACC_TRACKER_STATE_DIR", str(tmp_path))
     now = datetime(2026, 10, 7, 12, 0, tzinfo=timezone.utc)
     state = {"agents": {"clock": {"token": "clock", "kind": "codex", "active_turn": True,
         "feature_key": "clock", "active_started_at": ""}}}
     registry = [{"id": "clock", "kind": "codex", "tmux_name": "acc-clock",
-        "launch_env": {"CODEX_AGENT_FEATURE_KEY": "clock"}}]
+        "launch_env": {"ACC_FEATURE_KEY": "clock"}}]
     activity = {}
     pane = "• Working (17s • esc to interrupt)\n› "
     if goal:
@@ -97,12 +97,12 @@ def test_task_clock_survives_publisher_restart(tmp_path, monkeypatch):
     Returns: None.
     """
     print(f"tmp_path={tmp_path} monkeypatch={monkeypatch}")
-    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("ACC_TRACKER_STATE_DIR", str(tmp_path))
     now = datetime(2026, 10, 7, 12, 0, tzinfo=timezone.utc)
     state = {"agents": {"clock": {"token": "clock", "kind": "codex", "active_turn": True,
         "feature_key": "clock", "active_started_at": ""}}}
     registry = [{"id": "clock", "kind": "codex", "tmux_name": "acc-clock",
-        "launch_env": {"CODEX_AGENT_FEATURE_KEY": "clock"}}]
+        "launch_env": {"ACC_FEATURE_KEY": "clock"}}]
     kwargs = dict(capture_pane=lambda name: "• Working (17s • esc to interrupt)\n› ",
         tmux_has_session=lambda name: True, state_dir=tmp_path,
         apply_outlines=False, rate_limit_status={})
@@ -144,7 +144,7 @@ def test_goal_clock_survives_working_turn_resets(goal_status, tmp_path, monkeypa
     """
     print(f"goal_status={goal_status} tmp_path={tmp_path} monkeypatch={monkeypatch}")
     import sqlite3
-    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path / "tracker"))
+    monkeypatch.setenv("ACC_TRACKER_STATE_DIR", str(tmp_path / "tracker"))
     home = tmp_path / "account"
     home.mkdir()
     now = datetime(2026, 10, 7, 12, 0, tzinfo=timezone.utc)
@@ -158,7 +158,7 @@ def test_goal_clock_survives_working_turn_resets(goal_status, tmp_path, monkeypa
     agent = {"token": "clock", "kind": "codex", "feature_key": "clock", "active_turn": True}
     state = {"agents": {"clock": agent}}
     registry = [{"id": "clock", "kind": "codex", "tmux_name": "acc-clock",
-        "runtime_session_id": "thread", "launch_env": {"CODEX_AGENT_FEATURE_KEY": "clock", "CODEX_HOME": str(home)}}]
+        "runtime_session_id": "thread", "launch_env": {"ACC_FEATURE_KEY": "clock", "CODEX_HOME": str(home)}}]
     activity = {}
     for turn in (now, now + timedelta(seconds=60)):
         with sqlite3.connect(home / "goals_1.sqlite") as db:
@@ -236,7 +236,7 @@ def test_goal_runtime_excludes_shutdown_gap(tmp_path):
         db.execute("CREATE TABLE thread_goals (thread_id TEXT, status TEXT, created_at_ms INTEGER, updated_at_ms INTEGER, time_used_seconds INTEGER)")
         db.execute("INSERT INTO thread_goals VALUES (?, ?, ?, ?, ?)", ("thread", "active", int((now - timedelta(hours=5)).timestamp() * 1000), int((now - timedelta(hours=4)).timestamp() * 1000), 3600))
     state = {"agents": {"clock": {"token": "clock", "kind": "codex", "feature_key": "clock", "active_turn": True, "active_started_at": (now - timedelta(seconds=30)).isoformat()}}}
-    registry = [{"id": "clock", "kind": "codex", "tmux_name": "acc-clock", "runtime_session_id": "thread", "launch_env": {"CODEX_AGENT_FEATURE_KEY": "clock", "CODEX_HOME": str(tmp_path)}}]
+    registry = [{"id": "clock", "kind": "codex", "tmux_name": "acc-clock", "runtime_session_id": "thread", "launch_env": {"ACC_FEATURE_KEY": "clock", "CODEX_HOME": str(tmp_path)}}]
     row = build_agent_status_entries(state, registry, now=now, capture_pane=lambda name: "• Working (30s • esc to interrupt)\n› ", tmux_has_session=lambda name: True, activity_state={})[0]
     assert row.run_started_at == now - timedelta(seconds=3630)
     state["agents"]["clock"]["active_started_at"] = (now - timedelta(hours=5)).isoformat()

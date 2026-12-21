@@ -73,7 +73,7 @@ def watch(monkeypatch, tmp_path):
         Returns: public command result.
         """
         print(f"pane={pane} kind={kind} instance={instance} pid={pid}")
-        env = {"ACC_CODEX_INSTANCE": instance, "CODEX_AGENT_FEATURE_KEY": "fk", "CODEX_HOME": "/isolated/account"}
+        env = {"ACC_CODEX_INSTANCE": instance, "ACC_FEATURE_KEY": "fk", "CODEX_HOME": "/isolated/account"}
         context["rows"] = [{"id": "session", "kind": kind, "tmux_name": "acc-test", "project_path": "/projects/widget", "launch_env": env}]
         # A completion hook belongs to the recovered turn, not the next blocked turn.
         context["state"]["agents"] = {"token": {"token": "token", "kind": kind, "feature_key": "fk", "codex_instance": instance,
@@ -311,7 +311,7 @@ def multi_watch(watch):
             token = f"token-{name}"
             context["rows"].append({"id": token, "kind": kind, "tmux_name": name,
                 "project_path": "/projects/widget", "launch_env": {
-                    "ACC_CODEX_INSTANCE": instance, "CODEX_AGENT_FEATURE_KEY": token,
+                    "ACC_CODEX_INSTANCE": instance, "ACC_FEATURE_KEY": token,
                     "CODEX_HOME": f"/isolated/account-{instance}"}})
             context["state"]["agents"][token] = {"token": token, "kind": kind,
                 "feature_key": token, "codex_instance": instance, "project_name": "widget",
@@ -476,7 +476,7 @@ def test_rate_speech_disables_engine_workspace_only_for_that_call(watch, monkeyp
     tracker, context, run = watch
     calls = []
     monkeypatch.setenv("ATTS_ANNOUNCE_WORKSPACE", "1")
-    monkeypatch.setenv("AGENT_COMMAND_CENTER_ANNOUNCE_WORKSPACE", "1")
+    monkeypatch.setenv("ACC_ANNOUNCE_WORKSPACE", "1")
     monkeypatch.setattr(tracker, "read_environ", lambda pid: {"TMUX": "agent", "TMUX_PANE": "%3"})
     monkeypatch.setattr(tracker.subprocess, "Popen", lambda argv, **kwargs: calls.append((argv, kwargs)))
     monkeypatch.setattr(tracker, "spawn_agent_tts", context["spawn"])
@@ -486,7 +486,7 @@ def test_rate_speech_disables_engine_workspace_only_for_that_call(watch, monkeyp
     argv, options = calls[0]
     assert options["env"]["ATTS_ANNOUNCE_WORKSPACE"] == "0"
     assert "--workspace" not in argv
-    assert options["env"]["CODEX_AGENT_TRACKER_STATE_DIR"] == str(tracker.STATE_DIR)
+    assert options["env"]["ACC_TRACKER_STATE_DIR"] == str(tracker.STATE_DIR)
     run(pane, kind=kind, pid=pid)
     assert len(calls) == 1
     assert tracker.os.environ["ATTS_ANNOUNCE_WORKSPACE"] == "1"

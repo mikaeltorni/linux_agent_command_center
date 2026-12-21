@@ -337,7 +337,7 @@ def test_cli_badge_ignores_x11_clicks(workflow_display, tmp_path, monkeypatch):
     import codex_failover
     import tracker_sessions
 
-    monkeypatch.setenv("AGENT_COMMAND_CENTER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("ACC_STATE_DIR", str(tmp_path))
     monkeypatch.setattr(codex_failover, "available_cli_instances",
                         lambda status=None: {"CX1": ("codex", 1), "CX2": ("codex", 2)})
     row = tracker_sessions.record_session(
@@ -435,7 +435,7 @@ def test_console_overlays_follow_each_windows_hidden_state(workflow_display, tmp
     Returns: None.
     """
     print(f"workflow_display={workflow_display} tmp_path={tmp_path} monkeypatch={monkeypatch}")
-    monkeypatch.setenv("AGENT_COMMAND_CENTER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("ACC_STATE_DIR", str(tmp_path))
     display = workflow_display
     first = display.create_strip((0, 0, 0), 1)
     second = display.create_strip((0, 0, 0), 1)
@@ -514,8 +514,8 @@ def test_console_cx_badges_render_account_priority_and_default_route(workflow_di
     from agent_status_publisher import AgentStatusEntry, apply_outlines_from_entries
     from kitty_outline import build_frame_label_line
 
-    monkeypatch.setenv("AGENT_COMMAND_CENTER_STATE_DIR", str(tmp_path))
-    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("ACC_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("ACC_TRACKER_STATE_DIR", str(tmp_path))
     priority = tmp_path / "codex-priority"
     quota = {"clis": {"codex": {"enabled": True, "instances": [
         {"id": 1, "available": True, "authenticated": True, "failover_target": 2},

@@ -751,8 +751,8 @@ def test_attach_linkage_mints_a_note_inside_an_agent_session_shell(monkeypatch, 
         lambda text, **kwargs: calls.append({"text": text, **kwargs})
         or ("fresh-note", "/notes.json"),
     )
-    monkeypatch.setenv("CODEX_AGENT_LABEL", "Parent agent")
-    monkeypatch.setenv("CODEX_AGENT_FEATURE_KEY", "launch-123-456")
+    monkeypatch.setenv("ACC_LABEL", "Parent agent")
+    monkeypatch.setenv("ACC_FEATURE_KEY", "launch-123-456")
     env = {
         "PHRASE_AUTOMATION_IN_PROGRESS_NOTE_ID": "parent-note",
         "PHRASE_AUTOMATION_NOTES_FILE": "/parent-notes.json",
@@ -783,8 +783,8 @@ def test_attach_linkage_keeps_notes_note_after_minting_launch_feature_key(
         "add_phrase_automation_in_progress_note",
         lambda text, **kwargs: calls.append(text) or ("duplicate", "/notes.json"),
     )
-    monkeypatch.delenv("CODEX_AGENT_LABEL", raising=False)
-    monkeypatch.delenv("CODEX_AGENT_FEATURE_KEY", raising=False)
+    monkeypatch.delenv("ACC_LABEL", raising=False)
+    monkeypatch.delenv("ACC_FEATURE_KEY", raising=False)
     tracker.launch_feature_key()
     env = {
         "PHRASE_AUTOMATION_IN_PROGRESS_NOTE_ID": "scheduled-note",
@@ -813,8 +813,8 @@ def test_attach_linkage_keeps_a_notes_menu_launch_linkage(monkeypatch, tracker):
         "add_phrase_automation_in_progress_note",
         lambda text, **kwargs: calls.append(text) or ("fresh-note", "/notes.json"),
     )
-    monkeypatch.delenv("CODEX_AGENT_FEATURE_KEY", raising=False)
-    monkeypatch.delenv("CODEX_AGENT_LABEL", raising=False)
+    monkeypatch.delenv("ACC_FEATURE_KEY", raising=False)
+    monkeypatch.delenv("ACC_LABEL", raising=False)
     env = {
         "PHRASE_AUTOMATION_IN_PROGRESS_NOTE_ID": "menu-note",
         "PHRASE_AUTOMATION_NOTES_FILE": "/menu-notes.json",

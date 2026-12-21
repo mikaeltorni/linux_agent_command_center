@@ -21,7 +21,7 @@ def test_last_turn_combines_all_agents_finished(monkeypatch, tmp_path, other_act
     Returns: None.
     """
     print(f"monkeypatch={monkeypatch} tmp_path={tmp_path} other_active={other_active} completion_message={completion_message} project_path={project_path}")
-    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("ACC_TRACKER_STATE_DIR", str(tmp_path))
     path = Path(__file__).resolve().parents[1] / "scripts/codex-agent-tracker"
     loader = SourceFileLoader("tracker_all_finished", str(path))
     spec = importlib.util.spec_from_loader(loader.name, loader)
@@ -95,7 +95,7 @@ def test_publisher_leaves_one_announcement_for_the_last_turn(monkeypatch, tmp_pa
     Returns: None.
     """
     print(f"monkeypatch={monkeypatch} tmp_path={tmp_path} hook_timing={hook_timing}")
-    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("ACC_TRACKER_STATE_DIR", str(tmp_path))
     path = Path(__file__).resolve().parents[1] / "scripts/codex-agent-tracker"
     loader = SourceFileLoader("tracker_publisher_first", str(path))
     spec = importlib.util.spec_from_loader(loader.name, loader)
@@ -159,8 +159,8 @@ def test_direct_stop_announcement_uses_tracked_completion(monkeypatch, tmp_path,
     Returns: None.
     """
     print(f"monkeypatch={monkeypatch} tmp_path={tmp_path} ending={ending}")
-    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
-    monkeypatch.setenv("CODEX_AGENT_RUN_ID", "phrase-run" if ending != "untracked" else "unknown")
+    monkeypatch.setenv("ACC_TRACKER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("ACC_RUN_ID", "phrase-run" if ending != "untracked" else "unknown")
     monkeypatch.delenv("ATTS_LIFECYCLE_TRACKED", raising=False)
     path = Path(__file__).resolve().parents[1] / "scripts/codex-agent-tracker"
     loader = SourceFileLoader("tracker_direct_stop", str(path))

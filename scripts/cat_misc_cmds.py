@@ -132,7 +132,7 @@ def cmd_programming_prompts(args) -> int:
 
     ``acc pp enable -ca -cca`` changes only the selected harnesses. When no
     selector flags are supplied, ``ACC_PP_CA``-style environment variables
-    select the operation; ``AGENT_COMMAND_CENTER_PP_*`` is also accepted. With
+    select the operation; ``ACC_PP_*`` is also accepted. With
     no environment selectors, every user-facing harness is updated. Add
     ``-v2`` to target all currently discovered V2 skills, ``--skill
     srp,logging`` to target individual skills, or ``--both`` to select ORIGINAL

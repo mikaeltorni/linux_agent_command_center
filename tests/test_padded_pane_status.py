@@ -131,7 +131,7 @@ def test_waiting_grok_publishes_running_count_and_clock(tmp_path, monkeypatch):
         "id": "padded-grok", "kind": "grok", "tmux_name": "acc-grok-padded",
         "created_at": (NOW - timedelta(minutes=5)).isoformat(),
         "launch_env": {
-            "CODEX_AGENT_FEATURE_KEY": "padded-feature",
+            "ACC_FEATURE_KEY": "padded-feature",
             "PHRASE_AUTOMATION_IN_PROGRESS_NOTE_ID": "padded-note",
         },
     }]

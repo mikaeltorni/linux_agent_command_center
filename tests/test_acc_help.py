@@ -397,7 +397,7 @@ def test_every_effort_flag_is_listed_on_its_own_line() -> None:
 _ENV_SHELL_SOURCES = ("install.sh", "scripts/install_standalone.sh", "lib")
 
 _OVERRIDABLE_ENV = re.compile(
-    r"\$\{((?:AGENT_COMMAND_CENTER|CODEX_AGENT_TRACKER|ACC|ATTS)_[A-Z0-9_]+):-"
+    r"\$\{((?:ACC_TRACKER|ACC|ATTS)_[A-Z0-9_]+):-"
 )
 
 
@@ -594,7 +594,7 @@ def test_sessions_help_documents_pane_only_login_restore():
         reference = " ".join(_reference(topic).split())
         assert "antigravity:SESSION_ID" not in reference, topic
         assert "detached tmux panes" in reference, topic
-        assert "AGENT_COMMAND_CENTER_SESSIONS_RESTORE_ON_BOOT" in reference, topic
+        assert "ACC_SESSIONS_RESTORE_ON_BOOT" in reference, topic
     print(None)
 
 

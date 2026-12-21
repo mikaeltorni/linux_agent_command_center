@@ -84,7 +84,7 @@ def test_launcher_waits_for_the_binary_instead_of_exiting_127(tmp_path: Path) ->
             env={
                 "HOME": str(home),
                 "PATH": "/usr/bin:/bin",
-                "AGENT_COMMAND_CENTER_RAW_LAUNCH": "1",
+                "ACC_RAW_LAUNCH": "1",
             },
         )
     finally:
@@ -112,7 +112,7 @@ def test_launcher_reports_a_genuinely_missing_binary(tmp_path: Path) -> None:
         env={
             "HOME": str(home),
             "PATH": "/usr/bin:/bin",
-            "AGENT_COMMAND_CENTER_RAW_LAUNCH": "1",
+            "ACC_RAW_LAUNCH": "1",
         },
     )
 
@@ -177,7 +177,7 @@ def test_codex_launcher_preserves_full_history_and_argument_boundaries(tmp_path:
         for args in cases:
             result = subprocess.run(
                 [str(home / ".local/bin" / launcher), *args],
-                env={"HOME": str(home), "PATH": "/usr/bin:/bin", "AGENT_COMMAND_CENTER_RAW_LAUNCH": "1"},
+                env={"HOME": str(home), "PATH": "/usr/bin:/bin", "ACC_RAW_LAUNCH": "1"},
                 capture_output=True, check=False,
             )
             assert result.returncode == 0, result.stderr

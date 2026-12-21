@@ -115,7 +115,7 @@ def registry(tmp_path, key="session"):
     os.utime(plan, (finished.timestamp(), finished.timestamp()))
     return {"id": key, "project_path": str(tmp_path / "project"), "kind": "codex",
             "created_at": NOW.isoformat(), "tmux_name": f"acc-codex-{key}",
-            "launch_env": {"ACC_WORKFLOW_FILE": str(plan), "CODEX_AGENT_MODEL_NAME": "model"}}
+            "launch_env": {"ACC_WORKFLOW_FILE": str(plan), "ACC_MODEL_NAME": "model"}}
 
 
 def test_backfill_reads_confirmed_intervals_once(tmp_path):
@@ -216,7 +216,7 @@ def test_plan_lookup_is_read_only_and_validates_private_path(tmp_path, monkeypat
     assert str(workflow_source(row)) == path
     state = tmp_path / "state"
     state.mkdir()
-    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(state))
+    monkeypatch.setenv("ACC_TRACKER_STATE_DIR", str(state))
     snapshot = state / "agent_status_snapshot.json"
     snapshot.write_text(json.dumps({"workflow_estimates": {path: {"label": "~6m left"}}}))
     before = snapshot.read_bytes()
@@ -353,7 +353,7 @@ def test_isolated_installed_estimator_import(tmp_path):
     script = f'''set -euo pipefail
 TARGET_HOME="{tmp_path}"
 SCRIPT_DIR="{root}"
-CODEX_AGENT_TRACKER_COMMAND="codex-agent-tracker"
+ACC_TRACKER_COMMAND="codex-agent-tracker"
 ISC_COMPONENT_LIB_DIR="$SCRIPT_DIR/.installer-support"
 PROGRAMMING_PROMPTS_DIR="$TARGET_HOME/unused-prompts"
 # Run locally. Parameters: command and its arguments. Returns: command status.

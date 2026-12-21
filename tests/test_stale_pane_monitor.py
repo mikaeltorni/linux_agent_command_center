@@ -94,7 +94,7 @@ def test_update_stopped_agents_clears_interrupted_when_banner_leaves_pre_prompt(
     registry = [
         {
             "tmux_name": "acc-codex-hist01",
-            "launch_env": {"CODEX_AGENT_FEATURE_KEY": "feat-hist"},
+            "launch_env": {"ACC_FEATURE_KEY": "feat-hist"},
         }
     ]
     recovered_pane = (
@@ -172,7 +172,7 @@ def test_update_stopped_agents_publishes_phase_and_delegates_tts_once():
     registry = [
         {
             "tmux_name": "acc-grok-demo01",
-            "launch_env": {"CODEX_AGENT_FEATURE_KEY": "feat-abc"},
+            "launch_env": {"ACC_FEATURE_KEY": "feat-abc"},
         }
     ]
     tts_calls: list[list[str]] = []
@@ -227,7 +227,7 @@ def test_update_stopped_agents_rearms_tts_after_pane_recovers():
     registry = [
         {
             "tmux_name": "acc-grok-rearm1",
-            "launch_env": {"CODEX_AGENT_FEATURE_KEY": "feat-rearm"},
+            "launch_env": {"ACC_FEATURE_KEY": "feat-rearm"},
         }
     ]
     pane_text = "Selected model is at capacity"
@@ -274,7 +274,7 @@ def test_update_stopped_agents_reannounces_when_stop_reason_changes():
     registry = [
         {
             "tmux_name": "acc-grok-change1",
-            "launch_env": {"CODEX_AGENT_FEATURE_KEY": "feat-change"},
+            "launch_env": {"ACC_FEATURE_KEY": "feat-change"},
         }
     ]
     pane_text = "Selected model is at capacity"
@@ -312,7 +312,7 @@ def test_update_stopped_agents_capture_failure_does_not_rearm_tts():
     registry = [
         {
             "tmux_name": "acc-grok-capture1",
-            "launch_env": {"CODEX_AGENT_FEATURE_KEY": "feat-capture"},
+            "launch_env": {"ACC_FEATURE_KEY": "feat-capture"},
         }
     ]
     pane_text: str | None = "Selected model is at capacity"
@@ -363,7 +363,7 @@ def test_update_stopped_agents_speaks_model_and_project_like_start_finish():
     registry = [
         {
             "tmux_name": "acc-codex-mk01",
-            "launch_env": {"CODEX_AGENT_FEATURE_KEY": "feat-abc"},
+            "launch_env": {"ACC_FEATURE_KEY": "feat-abc"},
         }
     ]
     tts_calls: list[list[str]] = []
@@ -403,7 +403,7 @@ def test_update_stopped_agents_speech_omits_model_prefix_when_unknown():
     registry = [
         {
             "tmux_name": "acc-codex-demo01",
-            "launch_env": {"CODEX_AGENT_FEATURE_KEY": "feat-abc"},
+            "launch_env": {"ACC_FEATURE_KEY": "feat-abc"},
         }
     ]
     tts_calls: list[list[str]] = []
@@ -446,7 +446,7 @@ def test_update_stopped_agents_passes_resolved_workspace_to_tts():
     registry = [
         {
             "tmux_name": "acc-codex-acc01",
-            "launch_env": {"CODEX_AGENT_FEATURE_KEY": "feat-abc"},
+            "launch_env": {"ACC_FEATURE_KEY": "feat-abc"},
         }
     ]
     tts_calls: list[list[str]] = []
@@ -490,7 +490,7 @@ def test_update_stopped_agents_sends_empty_workspace_when_unresolved():
     registry = [
         {
             "tmux_name": "acc-codex-mk01",
-            "launch_env": {"CODEX_AGENT_FEATURE_KEY": "feat-abc"},
+            "launch_env": {"ACC_FEATURE_KEY": "feat-abc"},
         }
     ]
     tts_calls: list[list[str]] = []
@@ -532,7 +532,7 @@ def test_update_stopped_agents_publishes_interrupted_and_announces_it():
     registry = [
         {
             "tmux_name": "acc-grok-int01",
-            "launch_env": {"CODEX_AGENT_FEATURE_KEY": "feat-int"},
+            "launch_env": {"ACC_FEATURE_KEY": "feat-int"},
         }
     ]
     tts_calls: list[list[str]] = []
@@ -571,7 +571,7 @@ def test_update_stopped_agents_retries_tts_after_failure_without_recording_dedup
     registry = [
         {
             "tmux_name": "acc-grok-fail01",
-            "launch_env": {"CODEX_AGENT_FEATURE_KEY": "feat-fail"},
+            "launch_env": {"ACC_FEATURE_KEY": "feat-fail"},
         }
     ]
     calls = 0
@@ -616,7 +616,7 @@ def test_update_stopped_agents_reannounces_when_already_stopped_but_never_spoken
     registry = [
         {
             "tmux_name": "acc-grok-retry1",
-            "launch_env": {"CODEX_AGENT_FEATURE_KEY": "feat-retry"},
+            "launch_env": {"ACC_FEATURE_KEY": "feat-retry"},
         }
     ]
     tts_calls: list[list[str]] = []
@@ -650,7 +650,7 @@ def test_update_stopped_agents_clears_phase_when_pane_recovers():
     registry = [
         {
             "tmux_name": "acc-grok-clear1",
-            "launch_env": {"CODEX_AGENT_FEATURE_KEY": "feat-clear"},
+            "launch_env": {"ACC_FEATURE_KEY": "feat-clear"},
         }
     ]
 

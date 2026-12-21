@@ -24,12 +24,12 @@ def test_session_exec_shows_logo_without_rewriting_cli_settings(tmp_path, monkey
     for name in ("require_git_project_root", "cmd_start", "cmd_finish", "append_log"):
         monkeypatch.setattr(tracker, name, lambda *_: None)
     monkeypatch.setattr(tracker.os, "chdir", lambda *_: None)
-    monkeypatch.setenv("AGENT_COMMAND_CENTER_SESSION_RUN", "1")
+    monkeypatch.setenv("ACC_SESSION_RUN", "1")
     monkeypatch.delenv("TMUX_PANE", raising=False)
     monkeypatch.delenv("OPENCODE_CONFIG_DIR", raising=False)
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
     monkeypatch.setenv("OPENCODE_CLI_CONFIG_CONTENT", '{"animations":false}')
-    monkeypatch.setenv("AGENT_COMMAND_CENTER_KITTY_BACKGROUND_LOGO", "1")
+    monkeypatch.setenv("ACC_KITTY_BACKGROUND_LOGO", "1")
     config = tmp_path / "opencode" / "cli.json"
     config.parent.mkdir()
     config.write_text('{"tabs":{}}')
@@ -66,7 +66,7 @@ def test_opencode_background_respects_opt_out_and_explicit_settings(tmp_path):
     tracker = load_tracker_module()
     for args, extra, saved in [
         (["run"], {}, "{}"),
-        (["--standalone"], {"AGENT_COMMAND_CENTER_KITTY_BACKGROUND_LOGO": "off"}, "{}"),
+        (["--standalone"], {"ACC_KITTY_BACKGROUND_LOGO": "off"}, "{}"),
         (["--standalone"], {"OPENCODE_CLI_CONFIG_CONTENT": '{"theme":{"name":"custom"}}'}, "{}"),
         (["--standalone"], {}, '{"theme":{"name":"custom"}}'),
         (["--standalone"], {}, "malformed"),

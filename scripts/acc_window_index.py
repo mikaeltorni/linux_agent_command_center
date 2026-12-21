@@ -81,15 +81,15 @@ def window_index_path(state_dir: Path | None = None) -> Path:
 
     Returns:
         ``<state dir>/outline_window_index.json``. The state root follows the
-        tracker's own precedence: ``AGENT_COMMAND_CENTER_STATE_DIR``, then
-        ``CODEX_AGENT_TRACKER_STATE_DIR``, then
+        tracker's own precedence: ``ACC_STATE_DIR``, then
+        ``ACC_TRACKER_STATE_DIR``, then
         ``~/.local/state/codex-agent-tracker``.
     """
     if state_dir is not None:
         return Path(state_dir) / WINDOW_INDEX_FILENAME
     root = (
-        os.environ.get("AGENT_COMMAND_CENTER_STATE_DIR")
-        or os.environ.get("CODEX_AGENT_TRACKER_STATE_DIR")
+        os.environ.get("ACC_STATE_DIR")
+        or os.environ.get("ACC_TRACKER_STATE_DIR")
         or ""
     ).strip()
     base = Path(root) if root else Path.home() / ".local/state/codex-agent-tracker"

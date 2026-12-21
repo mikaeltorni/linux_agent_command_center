@@ -33,7 +33,7 @@ def test_task_colors_follow_session_titles(tmp_path, monkeypatch):
         helper.unlink()
         assert tracker.summarized_prompt_title("Later", str(tmp_path), feature_key=key) == title
         rows.append(dict(id=key, kind="codex", project_path=str(tmp_path), tmux_name=key,
-                         launch_env={"CODEX_AGENT_FEATURE_KEY": key}, summary="Same label"))
+                         launch_env={"ACC_FEATURE_KEY": key}, summary="Same label"))
     entries = build_agent_status_entries({}, rows, state_dir=tmp_path, capture_pane=lambda _: "",
                                          tmux_has_session=lambda _: True, tmux_session_starts=lambda: {})
     panel = build_model_status_payload(entries, rows)

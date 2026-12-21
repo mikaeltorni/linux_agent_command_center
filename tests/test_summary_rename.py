@@ -19,7 +19,7 @@ class SummaryRenameTests(unittest.TestCase):
         Returns: None.
         """
         print(f'self={object.__repr__(self)}')
-        disable = patch.dict(os.environ, {'AGENT_COMMAND_CENTER_USE_EXTERNAL_KITTY_DESCRIPTION': '0'})
+        disable = patch.dict(os.environ, {'ACC_USE_EXTERNAL_KITTY_DESCRIPTION': '0'})
         disable.start()
         self.addCleanup(disable.stop)
         print(None)
@@ -67,8 +67,8 @@ class SummaryRenameTests(unittest.TestCase):
         print(f'self={object.__repr__(self)}')
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            env = {**os.environ, 'CODEX_AGENT_TRACKER_STATE_DIR': directory,
-                   'AGENT_COMMAND_CENTER_USE_EXTERNAL_KITTY_DESCRIPTION': '0'}
+            env = {**os.environ, 'ACC_TRACKER_STATE_DIR': directory,
+                   'ACC_USE_EXTERNAL_KITTY_DESCRIPTION': '0'}
             tracker = Path(rename.__file__).with_name('codex-agent-tracker')
             base = [sys.executable, str(tracker), 'sessions', 'rename']
             command = [*base, '--']
