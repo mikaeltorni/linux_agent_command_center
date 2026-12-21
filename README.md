@@ -3955,8 +3955,11 @@ Opening the same dashboard manually with the status hotkey paints it in a
 slightly green-shifted background shade, so the two triggers stay distinguishable.
 The dashboard stays hidden while ACC has the monitors in standby.
 Vibe sessions with a live activity spinner stay visible during quiet generation
-and long tool calls. Cards wrap into wider rows when space permits. Crowded
-displays keep **Awaiting answers** visible and cycle the remaining cards below it, above the activity grid. The dashboard scales down when needed to fit both groups.
+and long tool calls. The dashboard keeps all running, waiting and
+scheduled cards visible together, with **Awaiting answers** at the top.
+It adjusts the number of columns and card size to fit the space above the
+activity grid. Scheduled sessions, including OpenCode retries, keep their
+countdowns visible until the scheduled time.
 When the automatic dashboard is visible, playback and volume keys continue
 controlling media and ordinary keyboard or pointer activity dismisses it.
 On X11, display standby uses DPMS through `xset`, and media-key detection
@@ -3965,12 +3968,8 @@ provide these tools. The installer reports missing packages.
 Each compact card uses its whole background as a segmented workflow progress
 bar, with the phase and progress details on the right. Muted phase colors and
 a brighter lower edge distinguish completed phases, the current step, and
-pending steps. Code steps share one phase block and a single marked row
-that wraps on narrow cards. An unavailable plan has a neutral background. Below
-its details, every card also lists the published workflow stages with their
-status marker, label, and descriptive text. Cards grow taller to fit those
-wrapped lines, and the dashboard layout and paging use each card's dynamic
-height. Cards show provider logos, the observed or selected
+pending steps. Code steps share one phase block. An unavailable plan has a
+neutral background. Cards show provider logos, the observed or selected
 model, a color-coded reasoning effort beside it, and elapsed running time when
 the run start is known. In-session Codex reasoning changes appear when the
 tracker next reads the terminal footer. ACC uses the saved launch effort when
