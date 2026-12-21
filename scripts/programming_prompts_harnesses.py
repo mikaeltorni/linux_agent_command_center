@@ -17,12 +17,17 @@ def _codex_account_homes(home: Path) -> tuple[Path, ...]:
 
     Honor the live tracker state override only for the actual user's home;
     explicit temporary homes remain isolated for installer verification.
+
+    Parameters: home - target user's home directory.
+    Returns: deduplicated tuple of extra Codex account home paths.
     """
+    print(f"home={home}", file=sys.stderr)
     state = home / ".local/state/codex-agent-tracker"
     if home == Path.home() and os.environ.get("ACC_TRACKER_STATE_DIR"):
         state = Path(os.environ["ACC_TRACKER_STATE_DIR"])
     registry = state / "codex-instances.json"
     if not registry.is_file():
+        print((), file=sys.stderr)
         return ()
     try:
         data = json.loads(registry.read_text(encoding="utf-8"))
@@ -36,7 +41,9 @@ def _codex_account_homes(home: Path) -> tuple[Path, ...]:
                 raise ValueError("account home must be absolute")
             if path != home / ".codex":
                 homes.append(path)
-        return tuple(dict.fromkeys(homes))
+        result = tuple(dict.fromkeys(homes))
+        print(result, file=sys.stderr)
+        return result
     except (OSError, ValueError, KeyError, TypeError) as exc:
         logger.error("invalid Codex instance registry path=%s error=%s", registry, exc)
         raise ProgrammingPromptError(f"invalid Codex instance registry: {registry}") from exc
