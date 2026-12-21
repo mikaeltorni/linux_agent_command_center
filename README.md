@@ -1640,7 +1640,8 @@ Use `--` if a literal prompt must start with an option-looking word.
   The Kitty overlay and taskbar read those updates as they are saved. Questions
   can also show `Question` or `Question answered` without changing measured
   task counts. Left-click anywhere in a Kitty workflow box with details to
-  hide its Todo and Completed lists, skipped stages, and skill names during
+  hide its Stages explanations, Todo and Completed lists, skipped stages, and
+  skill names during
   or after a run. The compact box keeps the live progress strip, current
   headline, any time estimate, and a small down arrow. Click it again to
   reopen the latest details.
@@ -1652,11 +1653,38 @@ Use `--` if a literal prompt must start with an option-looking word.
   and taskbar publication rechecks them before writing. Other sessions remain
   independent. Regression checks:
   `python3 -m pytest tests/test_workflow_turn_plans.py tests/test_native_workflow_start.py -q`.
-  While a stage is `in_progress`, its yellow segment smoothly pulses from
-  100% opacity to 30% and back every three seconds. The overlay animates it
-  automatically; the caption and other segments stay steady. Completed,
-  pending, skipped and initial `Awaiting plan` indicators do not pulse. A
-  follow-up awaiting its plan update uses the active yellow pulse.
+  The progress strip consolidates plan rows into one equal-width block per
+  stage: Investigate, Plan, and Establish worktree each get a single block even
+  when a plan spans multiple repositories and repeats setup rows, followed by
+  Write tests (`3.1`), Write code (`3.2`), Commit (`3.3`), and Write
+  documentation. Wider gaps separate phases and narrower gaps separate the
+  three code stages. Skipped actions are excluded from stage counts, so they no
+  longer produce ragged extra blocks; a stage whose actions are all skipped is
+  drawn with a dimmed phase hue. The same consolidated stages are published in
+  `workflow.segments` as `phase`, optional `stage`, `status`, `label`, and
+  `description` for the task menu and AFK dashboard.
+
+  While a stage is `in_progress`, its phase-colored segment flashes toward
+  white on a three-second wave. The overlay animates it automatically; the
+  caption and other segments stay steady. Completed stages keep the full phase
+  hue, and pending or skipped stages keep a dimmed phase hue. Initial
+  `Awaiting plan` indicators do not pulse. A follow-up awaiting its plan update
+  uses the active pulse.
+
+  The expanded Kitty hover panel includes a `Stages:` section listing each
+  consolidated stage with a status marker (`✓` complete, `▶` in progress, `○`
+  pending, `⊘` skipped), its label, and a short description of what the stage
+  does, for example:
+
+  ```text
+  Stages:
+  ✓ Investigate · Inspect code and logs; reproduce the issue
+  ▶ Write code · Implement each feature and run its checks
+  ○ Write documentation · Update, verify and commit the README
+  ```
+
+  Stage lines wrap to the panel width with a hanging indent for continuation
+  lines, while the compact collapsed box shows only the live headline.
 
   Once the agent has finished writing its plan (the outer `Plan` phase is
   `complete` and each feature has its test, code and commit rows), the panel
@@ -3850,8 +3878,12 @@ provide these tools. The installer reports missing packages.
 Each compact card uses its whole background as a segmented workflow progress
 bar, with the phase and progress details on the right. Muted phase colors and
 a brighter lower edge distinguish completed phases, the current step, and
-pending steps; wider gaps distinguish phases and features. An unavailable plan
-has a neutral background. Cards show provider logos, the observed or selected
+pending steps; wider gaps distinguish phases and narrower gaps separate the
+consolidated code stages. An unavailable plan has a neutral background. Below
+its details, every card also lists the published workflow stages with their
+status marker, label, and descriptive text. Cards grow taller to fit those
+wrapped lines, and the dashboard layout and paging use each card's dynamic
+height. Cards show provider logos, the observed or selected
 model, a color-coded reasoning effort beside it, and elapsed running time when
 the run start is known. In-session Codex reasoning changes appear when the
 tracker next reads the terminal footer. ACC uses the saved launch effort when
