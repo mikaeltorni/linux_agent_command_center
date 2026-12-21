@@ -2421,6 +2421,13 @@ weekly graphs count **all processed tokens**: input (including reused cached
 context) plus output. Codex uses deltas of cumulative `total_tokens`, while
 Grok adds reported prompt tokens to completion and reasoning tokens. Cached
 input is already included in their prompt counters and is counted once.
+Claude totals combine transcripts with the pxpipe call log
+(`~/.pxpipe/events.jsonl`), because Claude Code leaves some side calls out of its
+transcripts and old transcripts may be gone. For each day ACC keeps the transcript
+total and adds only the amount by which the proxy total exceeds it, so shared
+calls count once. The added part has no project. Proxy totals are retained in
+`$ACC_TRACKER_STATE_DIR/pxpipe_token_usage.json`; without pxpipe, only
+transcripts are counted. Live tok/s rates still use transcripts only.
 OpenCode usage appears automatically in the daily hover under `OPENCODE`,
 including DeepSeek sessions. ACC reads `~/.local/share/opencode/opencode.db`
 read-only and counts each assistant message ID once across the legacy
