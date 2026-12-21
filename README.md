@@ -27,10 +27,10 @@ optional [TTS Announcements](https://github.com/mikaeltorni/linux_codex_claude_c
 ## Currently supported harnesses
 
 The harness instances that are currently maintained and actively tested are
-**Codex**, **Google Antigravity**, **Mistral Vibe**, and **OpenCode**.
+**Claude Code**, **Codex**, **Google Antigravity**, **Mistral Vibe**, and
+**OpenCode**.
 
-Contributions are always welcome to broaden this support — for example, making
-sure that harnesses such as **Claude Code** keep working properly too.
+Contributions are always welcome to broaden this support further.
 
 Other harnesses (such as Grok, Qwen/Local, OpenRouter, NVIDIA, Cline, and API)
 are still implemented in the codebase, but they are outdated and might not work
