@@ -815,7 +815,7 @@ def test_afk_dashboard_shows_vibe_monthly_line_like_codex(monkeypatch):
     ({"enabled": True, "error": "Antigravity quota unavailable"}, True, "Quota unavailable · retrying"),
 ])
 def test_afk_dashboard_shows_antigravity_quota_windows(monkeypatch, overrides, visible, status_message):
-    """Render Antigravity's quotas or startup status while keeping its active card independent.
+    """Render CC and Antigravity quotas or startup status alongside an active card.
 
     Parameters: monkeypatch - isolated fonts and clock; overrides - status fields for this case; visible - whether the quota row should be present; status_message - expected replacement for unavailable numbers.
     Returns: None.
@@ -851,10 +851,21 @@ def test_afk_dashboard_shows_antigravity_quota_windows(monkeypatch, overrides, v
     }
     module.draw_dashboard(canvas, {
         "entries": [{"kind": "antigravity", "phase": "RUNNING", "workspace": 1, "title": "Antigravity session"}],
-        "codex_status": {"clis": {"antigravity": antigravity}},
+        "codex_status": {"clis": {
+            "antigravity": antigravity,
+            "claude_code": {
+                "available": True,
+                "windows": [
+                    {"label": "5h", "used_percent": 10, "resets_at": hourly_reset},
+                    {"label": "week", "used_percent": 8, "resets_at": weekly_reset},
+                ],
+                **overrides,
+            },
+        }},
     }, (1920, 1080))
     positions = {call.kwargs["text"]: call.args[:2] for call in canvas.create_text.call_args_list}
     assert "Antigravity session" in positions
+    assert ("CC" in positions) is visible, positions
     assert ("Antigravity" in positions) is visible, positions
     if visible:
         assert "AGENT USAGE  /  CODEX OBSERVED RATE" in positions
@@ -862,6 +873,10 @@ def test_afk_dashboard_shows_antigravity_quota_windows(monkeypatch, overrides, v
         assert status_message in positions, positions
         assert not any("% left" in label for label in positions)
     elif visible:
+        short = f"5h 90% left · 1h0m · reset {hourly_label}"
+        week = f"week 92% left · 4d0h · reset {weekly_label}"
+        assert positions["CC"][1] == positions[short][1] == positions[week][1] < positions["Antigravity"][1]
+        assert positions[short][0] < positions[week][0]
         gemini_short = f"Gemini 5h 80% left · 1h0m · reset {hourly_label}"
         gemini_week = f"Gemini week 60% left · 4d0h · reset {weekly_label}"
         claude_short = f"Claude/GPT 5h 0% left · 1h0m · reset {hourly_label}"
