@@ -1695,8 +1695,11 @@ Use `--` if a literal prompt must start with an option-looking word.
   `~/.gemini/antigravity-cli/history.jsonl` by conversation ID and time.
   For example, submit `/goal Add a search box` after the previous run ends
   to get a fresh plan. Send `Include keyboard navigation` while it runs to
-  add a follow-up to that plan. If ACC finds no matching submission, it
-  treats the invocation as an automatic continuation and keeps the plan.
+  add a follow-up to that plan. When Antigravity resumes an in-progress
+  plan in the same conversation without a new submission, ACC keeps the
+  original clock and skips the repeated “started” announcement. After a
+  confirmed finish with a completed plan, the next invocation archives
+  that plan and resets the count even if no prompt text arrived.
 
   Submitting a follow-up during active work keeps the current file and
   displays `Updating plan` with the existing task counts. ACC records the
@@ -2123,7 +2126,10 @@ Use `--` if a literal prompt must start with an option-looking word.
   Read `workflow.label` for the live caption and `workflow.completed`,
   `workflow.total` and `workflow.fraction` for action progress.
   The task badge shows a compact count before its live timer, for example `[1/4] 2:05`,
-  without the phase name. `workflow.phase_completed` and `workflow.phase_total`
+  without the phase name. If the last tracker snapshot still shows the
+  previous finish, ACC uses the new turn's timestamp once it has measured
+  progress. The next live tracker clock takes precedence.
+  `workflow.phase_completed` and `workflow.phase_total`
   measure the active phase's actionable microsteps; legacy phase-only plans
   use completed/enabled phase counts. Missing, empty or malformed plans show an
   “Awaiting plan” track immediately, even before a worktree exists; they omit
@@ -4103,9 +4109,12 @@ The top-left heading is the same trailing-24h summary line the Discord rich
 presence overlay publishes: `N running | N commits | N tokens | N total
 runtime | Model (effort) as favourite model`. A `RUNNING` session counts as soon
 as ACC reports an active turn or run clock, even while the card says
-**Awaiting plan** or **Estimating time**. A valid time estimate also counts
-for a `RUNNING` session without active flags. Queued and finished sessions
-stay out of the count.
+**Awaiting plan** or **Estimating time**. An active workflow or a valid
+time estimate also counts for a `RUNNING` session without active flags.
+`acc-afk-status` uses the same session list for cards and the running count.
+It includes taskbar starts while the tracker catches up and respects a
+newer finish. Scheduled retries keep their countdown cards and stay out
+of the running count.
 
 The heading aggregates the shared state
 files (`daily_token_usage.json`, `daily_activity.json`,
