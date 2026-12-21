@@ -301,9 +301,7 @@ def _draw_dashboard_impl(canvas, snapshot, viewport=None):
             title = f"{kind.title()} session"
         max_title = max(12, min(38, int((card_width - 40 * scale) / (14 * scale))))
         title = clip_card_text(title, max_title)
-        branch = str(row.get("branch") or "").strip()
-        # The repo name stays off the card; the worktree tag takes the details row.
-        worktree_label = f"• {branch}" if branch else ""
+        # Neither the repo name nor the branch is drawn on the card.
         if queued:
             hours, remainder = divmod(wait_seconds, 3600)
             minutes, seconds = divmod(remainder, 60)
@@ -395,21 +393,22 @@ def _draw_dashboard_impl(canvas, snapshot, viewport=None):
             canvas.create_text(effort_x, y + 39 * scale, anchor="nw", text=effort_label, fill=effort_colors[effort], font=("Sans", int(10 * scale), "bold"))
         else:
             canvas.create_text(model_x, y + 39 * scale, anchor="nw", text=fit_card_text(canvas, model_text, model_width, int(11 * scale)), fill="#95a8bd", font=("Sans", int(11 * scale)), width=model_width)
-        left_width = card_width * 0.52 - 20 * scale
         detail_width = card_width * 0.43 - 20 * scale
+        # The status row carries the workflow status on the left and the remaining-time
+        # estimate on the right; an unknown estimate is just "~est". The status takes
+        # all the space left of the estimate instead of hiding behind an ellipsis.
+        eta_text = "~est" if eta == "Estimating time" else eta
+        fitted_eta = fit_card_text(canvas, eta_text, detail_width, int(11 * scale)) if not queued else ""
+        status_width = card_width - 40 * scale
+        if fitted_eta:
+            status_width = max(1, card_width - 40 * scale - measure_card_text(canvas, fitted_eta, int(11 * scale)) - 10 * scale)
         if card_width < 450 * scale:
             phase_label, separator, count_label = progress_label.partition("  ·  ")
-            phase_label = clip_card_text(phase_label, max(8, int(left_width / (7 * scale))))
+            phase_label = clip_card_text(phase_label, max(8, int(status_width / (7 * scale))))
             progress_label = phase_label + (" · " + count_label if separator else "")
-        # The details row leads with the worktree tag where the repo name used to sit.
-        if worktree_label:
-            canvas.create_text(x + 20 * scale, y + 65 * scale, anchor="nw", text=fit_card_text(canvas, worktree_label, left_width, int(11 * scale)), fill="#d5e2f0", font=("Sans", int(11 * scale)), width=left_width)
-        # The next row carries the workflow status on the left and the remaining-time
-        # estimate on the right; an unknown estimate is just "~est".
-        canvas.create_text(x + 20 * scale, y + 95 * scale, anchor="nw", text=fit_card_text(canvas, progress_label, left_width, int(10 * scale), True), fill="#e1e8ec", font=("Sans", int(10 * scale), "bold"), width=left_width)
+        canvas.create_text(x + 20 * scale, y + 95 * scale, anchor="nw", text=fit_card_text(canvas, progress_label, status_width, int(10 * scale), True), fill="#e1e8ec", font=("Sans", int(10 * scale), "bold"), width=status_width)
         if not queued:
-            eta_text = "~est" if eta == "Estimating time" else eta
-            canvas.create_text(x + card_width - 20 * scale, y + 95 * scale, anchor="ne", text=fit_card_text(canvas, eta_text, detail_width, int(11 * scale)), fill="#c1d2df", font=("Sans", int(11 * scale)), width=detail_width, justify="right")
+            canvas.create_text(x + card_width - 20 * scale, y + 95 * scale, anchor="ne", text=fitted_eta, fill="#c1d2df", font=("Sans", int(11 * scale)), width=detail_width, justify="right")
         context = row.get("session_context")
         if isinstance(context, dict) and isinstance(context.get("text"), str) and context["text"].strip():
             is_goal = context.get("kind") == "goal"
