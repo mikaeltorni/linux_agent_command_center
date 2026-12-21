@@ -125,7 +125,7 @@ from test_afk_indicator_labels import (
     test_afk_shows_reasoning_effort_with_distinct_colors,
     test_afk_shows_queued_resume_but_not_ordinary_idle,
     test_afk_context_uses_color_without_goal_or_prompt_prefix,
-    test_afk_effort_sits_immediately_after_model_before_branch,
+    test_afk_effort_sits_after_model_and_worktree_tag_takes_details_row,
     test_afk_effort_remains_visible_with_long_model,
     test_afk_context_compacts_numbered_image_paths,
     test_afk_shows_current_model_capacity_banner,

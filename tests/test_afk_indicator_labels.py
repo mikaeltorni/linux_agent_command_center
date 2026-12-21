@@ -259,8 +259,8 @@ def test_afk_context_uses_color_without_goal_or_prompt_prefix(monkeypatch, tmp_p
     print(None)
 
 
-def test_afk_effort_sits_immediately_after_model_before_branch(monkeypatch):
-    """Place the colored effort after measured model text and before the branch.
+def test_afk_effort_sits_after_model_and_worktree_tag_takes_details_row(monkeypatch):
+    """Place the colored effort right after the model on row 2; the worktree tag moves to row 3.
 
     Parameters: monkeypatch - isolated font and desktop probes.
     Returns: None.
@@ -278,14 +278,18 @@ def test_afk_effort_sits_immediately_after_model_before_branch(monkeypatch):
     canvas.winfo_width.return_value = 1600
     canvas.winfo_height.return_value = 900
     snapshot = {"codex_instance_count": 2, "entries": [{"phase": "RUNNING", "kind": "codex", "codex_instance": 1, "model": "GPT-6.1 Terra", "reasoning_effort": "high", "branch": "master"}]}
-    module.draw_dashboard(canvas, snapshot)
+    regions = module.draw_dashboard(canvas, snapshot)
     calls = canvas.create_text.call_args_list
     model = next(call for call in calls if call.kwargs.get("text") == "GPT-6.1 Terra")
     effort = next(call for call in calls if call.kwargs.get("text") == "HIGH")
     branch = next(call for call in calls if "master" in str(call.kwargs.get("text", "")))
     assert effort.kwargs["anchor"] == "nw"
     assert 0 < effort.args[0] - (model.args[0] + len("GPT-6.1 Terra") * 8) <= 12
-    assert branch.args[0] > effort.args[0] + len("HIGH") * 8
+    card_x, card_y = regions[0][0], regions[0][1]
+    scale = (model.args[1] - card_y) / 39
+    assert str(branch.kwargs.get("text", "")).startswith("\u2022 master")
+    assert abs(branch.args[1] - (card_y + 65 * scale)) < 1e-6, (branch.args, card_y, scale)
+    assert abs(branch.args[0] - (card_x + 20 * scale)) < 1e-6, (branch.args, card_x, scale)
     assert effort.kwargs["fill"] == "#ffc64f"
     print(None)
 
