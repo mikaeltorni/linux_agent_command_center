@@ -10,14 +10,13 @@ import time
 def reset_prompt_workflow(agent: dict, turn_id: str, prompt: str, submitted_at: str) -> bool:
     """Publish an accepted prompt without requiring the lifecycle write lock.
 
-    Promptless hook turns (automatic continuations) retain the saved plan
-    instead of reserving a fresh one, so the display keeps measured progress.
+    Promptless hooks keep unfinished work, but start fresh after a completed plan.
 
     Parameters: agent - snapshot or locked agent record; turn_id - native turn id;
         prompt - submitted text; submitted_at - hook receipt timestamp.
     Returns: True when this accepted prompt advances its UI checkpoint.
     """
-    print(f"agent={agent} turn_id={turn_id} prompt={prompt} submitted_at={submitted_at}")
+    print(f"agent=<redacted> turn_id={turn_id} prompt=<redacted> submitted_at={submitted_at}")
     duplicate = bool(agent.get("active_turn") and
                      (not turn_id or agent.get("active_turn_id", "") == turn_id))
     timestamp = parse_time(submitted_at)
@@ -25,16 +24,17 @@ def reset_prompt_workflow(agent: dict, turn_id: str, prompt: str, submitted_at: 
         print(False)
         return False
     boot_continuation = agent.get("kind") != "codex" and prompt == BOOT_CONTINUATION_PROMPT
-    # A promptless lifecycle hook (e.g. Antigravity's PreInvocation) is an
-    # automatic turn, not a new user request: once a plan exists, keep it so
-    # the console never drops back to "Investigate · Awaiting plan" mid-work.
     retain_plan = False
     if not prompt and not duplicate and not boot_continuation:
         for row in list_sessions():
             env = row.get("launch_env") or {}
             if isinstance(env, dict) and env.get("ACC_FEATURE_KEY") == agent.get("feature_key"):
                 source = workflow_request_source(row)
-                retain_plan = source is not None and bool(read_workflow_request(source))
+                if source is not None and read_workflow_request(source):
+                    from agent_workflow_status import read_workflow_progress
+
+                    progress = read_workflow_progress(source)
+                    retain_plan = progress.ended != "Complete" or bool(progress.unreported)
                 break
     result = restart_agent_workflow(agent, timestamp.timestamp(), prompt, deduplicate=duplicate, turn_id=turn_id,
                                     new_plan=not duplicate and not boot_continuation, steering=duplicate,
