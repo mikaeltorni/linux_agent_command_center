@@ -3256,9 +3256,12 @@ reopens saved sessions for unbenched **In Progress** tasks, including sessions
 whose tmux panes disappeared. Recovery runs once per boot in the background
 and starts eligible attaches concurrently. Each saved session gets at most one
 window, and startup skips already attached windows. Automatic startup reopening
-avoids GNOME monitor 1. It keeps a remembered connected monitor other than 1
-and uses the primary display or another connected monitor when needed. If no alternative can be verified, the
-window is not reopened automatically. Manual reopening continues to use the
+returns each session to its remembered monitor, including GNOME monitor 1. A
+session whose remembered monitor is missing or unknown avoids monitor 1 and uses
+the primary display or another connected monitor. If no alternative can be
+verified, the window is not reopened automatically. ACC keeps the remembered
+monitor while that display is absent or windows are still being restored after
+standby. Manual reopening also uses the
 remembered monitor. Historical and ambiguous bookmarks are not launched; a
 note without an identifiable saved conversation remains available for explicit
 recovery. When Notes reopens sessions through `acc sessions attach SESSION_ID`
@@ -4075,11 +4078,16 @@ monitors. On GNOME X11, ACC briefly checks the display layout after wake. If the
 same monitors are connected and the primary is still inactive, ACC temporarily
 restores the pre-standby layout, including refresh rates and screen positions.
 On multi-monitor GNOME X11 desktops, `acc-afk-indicator --watch` also remembers
-window positions in memory before standby. For 20 seconds after wake it checks
-for display changes. Once the original monitors and layout are stable again,
-it moves surviving windows that switched screens back to their saved frames.
+window positions before standby and refreshes them every minute while all
+monitors remain connected. After wake it watches for display changes for 20
+seconds, or up to 10 minutes while a monitor is still missing. Once the original
+monitors and layout are stable again, it returns surviving windows that moved,
+resized or changed maximized or fullscreen state to their saved placement.
 Each terminal window is tracked separately, even when several run the same CLI.
-Windows already on their original screen and newly opened windows stay put.
+Unchanged and newly opened windows stay put. The pending positions are kept in
+`afk-window-recovery.json` in the tracker state directory, so a watcher restart
+or a second standby does not lose them. They are discarded after recovery and
+are not reused after a reboot.
 
 Window recovery uses system Python with `python3-gi` and `gir1.2-wnck-3.0`.
 If these are missing, standby still works. Run
