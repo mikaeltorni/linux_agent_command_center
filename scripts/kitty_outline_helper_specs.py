@@ -199,6 +199,8 @@ class AgeSpec:
         estimate_label: ACC local remaining-work forecast shown beside timed tasks.
         waiting_reset: True renders a negative countdown to ``since``.
         paused: True treats ``since`` as a fixed elapsed duration.
+        antigravity_token: Exact launch to follow between status updates, if eligible.
+        native_start: Unadjusted start of the published turn, in epoch seconds.
     """
 
     since: int
@@ -209,6 +211,8 @@ class AgeSpec:
     estimate_label: str = ""
     unpushed: int | None = None
     paused: bool = False
+    antigravity_token: str = ""
+    native_start: int = 0
 
     def text(self, now: float | None = None) -> str:
         """Render a timer or age with a numeric forecast and no diagnostic chatter.

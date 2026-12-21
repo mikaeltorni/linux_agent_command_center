@@ -274,6 +274,8 @@ class ActivityAgeBanner:
         estimate_label: ACC local remaining-work forecast shown beside timed tasks.
         waiting_reset: True counts down to ``since`` with a leading minus sign.
         paused: True treats ``since`` as a fixed elapsed duration.
+        antigravity_token: Exact launch to follow between status updates, if eligible.
+        native_start: Unadjusted start of the published turn, in epoch seconds.
     """
 
     since: int
@@ -284,6 +286,8 @@ class ActivityAgeBanner:
     estimate_label: str = ""
     unpushed: int | None = None
     paused: bool = False
+    antigravity_token: str = ""
+    native_start: int = 0
 
     @classmethod
     def for_run(cls, since: int, *, goal: bool = False) -> "ActivityAgeBanner":
@@ -338,6 +342,7 @@ class ActivityAgeBanner:
         result = (
             f"{int(self.since)}|{r:02x}{g:02x}{b:02x}|{mode}|"
             f"{self.behind or 0}|{self.estimate_label}|{self.unpushed or 0}"
+            f"|{self.antigravity_token}|{self.native_start}"
         )
         print(result)
         return result
@@ -377,6 +382,10 @@ def activity_ages_for_entries(entries: Any) -> dict[str, ActivityAgeBanner]:
             for field in ("behind", "unpushed")
             if type(value := entry.get(f"worktree_{field}")) is int and value > 0
         }
+        if (entry.get("kind") == "antigravity" and entry.get("phase") in {"RUNNING", "DONE", "DRAFT"}
+                and not (banner.paused or banner.waiting_reset)):
+            banner = replace(banner, antigravity_token=str(entry.get("run_token") or ""),
+                             native_start=parse_activity_epoch(entry.get("task_started_at")))
         banner = replace(banner, **counts)
         ages[outline_id] = banner
         ranks[outline_id] = rank

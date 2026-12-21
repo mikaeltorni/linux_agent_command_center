@@ -5,6 +5,7 @@ import sys
 
 import time
 from session_skills import workflow_skill_reads
+from kitty_outline_antigravity import refresh_antigravity_age
 from dataclasses import dataclass, replace
 from kitty_outline import (  # type: ignore
     OUTLINE_OPACITY,
@@ -136,6 +137,7 @@ class OutlineFrameHost:
         Returns: None.
         """
         print(f"self={object.__repr__(self)} age={age}")
+        self._published_age = age
         self.age.update_spec(age)
         print(None)
 
@@ -460,6 +462,9 @@ class OutlineFrameHost:
         self.banner.indent = badge_width + INDEX_BADGE_GAP_X if badge_width else 0
         self.banner.place(x, y, width, thickness, parent, offset)
         self._place_window_id(parent, offset)
+        published = getattr(self, "_published_age", None)
+        if published and published.antigravity_token:
+            self.age.update_spec(refresh_antigravity_age(published))
         age_width = self.age.place(x, y, width, thickness, parent, offset)
         self.tags.reserve = self.age.reserve + age_width + (TAGS_GAP_X if age_width else 0)
         self.tags.place(x, y, width, thickness, parent, offset)

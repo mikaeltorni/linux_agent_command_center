@@ -112,16 +112,19 @@ def build_frame_age_line(note_id: str, age: Any | None) -> str:
     behind = getattr(age, "behind", None) or 0
     unpushed = getattr(age, "unpushed", None) or 0
     estimate_label = getattr(age, "estimate_label", "")
-    if mode != "ago" or behind > 0 or estimate_label or unpushed > 0:
+    launch = getattr(age, "antigravity_token", "")
+    if mode != "ago" or behind > 0 or estimate_label or unpushed > 0 or launch:
         line += f" {mode}"
-    if behind > 0 or estimate_label or unpushed > 0:
+    if behind > 0 or estimate_label or unpushed > 0 or launch:
         line += f" {int(behind)}"
     if estimate_label:
         line += " " + base64.b64encode(estimate_label.encode("utf-8")).decode("ascii")
-    elif unpushed > 0:
+    elif unpushed > 0 or launch:
         line += " -"
-    if unpushed > 0:
+    if unpushed > 0 or launch:
         line += f" {int(unpushed)}"
+    if launch:
+        line += f" {base64.b64encode(launch.encode()).decode()} {age.native_start}"
     print(line)
     return line
 
