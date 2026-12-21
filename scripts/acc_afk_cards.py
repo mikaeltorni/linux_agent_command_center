@@ -117,42 +117,59 @@ def dashboard_sections(rows):
     return sections
 
 
-def dashboard_grid(width, height, scale, sections, header_height, footer_height):
-    """Fit the question group and at least one full row of cycling cards.
+def dashboard_grid(width, scale, sections, top, footer_top):
+    """Choose the largest card scale that fits every group on one screen.
 
-    Parameters: width - viewport width; height - viewport height; scale - preferred zoom;
-        sections - ordered card groups; header_height - unscaled usage area; footer_height - unscaled activity area.
-    Returns: fitted scale and maximum number of columns.
+    Parameters: width - viewport pixels; scale - preferred zoom; sections - grouped cards;
+        top - first available pixel; footer_top - start of the fixed activity panel.
+    Returns: fitted scale and column count, preferring wider cards on ties.
     """
-    print(f"width={width} height={height} scale={scale} sections=<redacted> "
-          f"header_height={header_height} footer_height={footer_height}")
-    margin = int(48 * scale)
-    max_columns = min(5, max([1, *(len(group) for _, group in sections)]),
-                      max(1, int((width - 2 * margin) // (300 * scale))))
-    if sections and sections[0][0] == QUESTION_HEADING:
-        question_rows = math.ceil(len(sections[0][1]) / max_columns)
-        # Each card row includes its gap. Reserve both headings and the
-        # section break when other sessions need room below the questions.
-        stride = CARD_HEIGHT + CARD_GAP
-        required = header_height + footer_height + SECTION_HEADING_HEIGHT + question_rows * stride
-        if len(sections) > 1:
-            required += (len(sections) - 1) * CARD_GAP + SECTION_HEADING_HEIGHT + stride
-        scale = min(scale, height / required)
-    result = scale, max_columns
-    print(result)
-    return result
+    print(f"width={width} scale={scale} sections=<redacted> top={top} footer_top={footer_top}")
+    largest = max((len(group) for _, group in sections), default=1)
+    headings = sum(SECTION_HEADING_HEIGHT for label, _ in sections if label)
+    breaks = max(0, len(sections) - 1) * 2 * CARD_GAP
+    best = (0, 1)
+    for columns in range(1, largest + 1):
+        rows = sum(math.ceil(len(group) / columns) for _, group in sections)
+        required = headings + breaks + rows * CARD_HEIGHT + (rows - len(sections)) * CARD_GAP
+        candidate = min(scale, width / (96 + columns * 300), (footer_top - top) / max(1, required))
+        if candidate > best[0]:
+            best = (candidate, columns)
+        if candidate == scale:
+            break
+    print(best)
+    return best
+
+
+def dashboard_positions(sections, top, scale, columns):
+    """Place each workspace-ordered group below the previous group's last row.
+
+    Parameters: sections - headings and grouped cards; top - starting pixel;
+        scale - fitted zoom; columns - cards per row.
+    Returns: cards with heading, group index, heading position and row position.
+    """
+    print(f"sections=<redacted> top={top} scale={scale} columns={columns}")
+    positions = []
+    stride = int(CARD_HEIGHT * scale) + int(CARD_GAP * scale)
+    for label, group in sections:
+        start = top + (SECTION_HEADING_HEIGHT * scale if label else 0)
+        for index, card in enumerate(group):
+            positions.append((card, label, index, top, start + (index // columns) * stride))
+        top = start + math.ceil(len(group) / columns) * stride + int(CARD_GAP * scale)
+    print(f"positions=<redacted> count={len(positions)}")
+    return positions
 
 
 def draw_dashboard(canvas, snapshot, viewport=None):
     """Draw active cards above waiting cards, ordered by workspace within each group.
 
     Thin wrapper delegating to _draw_dashboard_impl.
-    Parameters: canvas, snapshot, viewport.
-    Returns: the _draw_dashboard_impl result.
+    Parameters: canvas - drawing surface; snapshot - published agent data; viewport - optional pixel dimensions.
+    Returns: card hit boxes and their session rows.
     """
-    print(f"canvas={canvas}, snapshot={snapshot}, viewport={viewport}", file=sys.stderr)
+    print(f"canvas={canvas}, snapshot=<redacted>, viewport={viewport}", file=sys.stderr)
     _result = _draw_dashboard_impl(canvas, snapshot, viewport)
-    print(_result, file=sys.stderr)
+    print(f"regions=<redacted> count={len(_result)}", file=sys.stderr)
     return _result
 
 def _draw_dashboard_impl(canvas, snapshot, viewport=None):
@@ -208,7 +225,9 @@ def _draw_dashboard_impl(canvas, snapshot, viewport=None):
     footer_height = 300 if isinstance(runtime, dict) and runtime else 230
     sections = dashboard_sections(rows)
     header_height = 162 + row_stride * limit_rows
-    scale, max_columns = dashboard_grid(width, height, scale, sections, header_height, footer_height)
+    # Reserve room for cards even on short displays with many quota lines.
+    scale = min(scale, height / (header_height + footer_height + CARD_HEIGHT))
+    panel_scale = scale
     palette = {"RUNNING": "#42e68b", "DONE": "#58d9aa", "WAITING": "#f5c451", "STOPPED": "#ff7185", "ERROR": "#ff7185", "DRAFT": "#a78bfa"}
     canvas.create_rectangle(0, 0, width, 7, fill="#5ee5af", outline="")
     title = snapshot.get("spotify_title")
@@ -247,59 +266,28 @@ def _draw_dashboard_impl(canvas, snapshot, viewport=None):
                 rate_room = max(1, x + detail_width - rate_x)
                 canvas.create_text(rate_x, window_y, anchor="nw", text=fit_card_text(canvas, fitted_detail, rate_room, detail_size), fill=line_color, font=("Sans", detail_size), width=rate_room)
         limit_row += max(1, (len(windows) + 1) // 2)
-    gap, margin, top = int(CARD_GAP * scale), int(48 * scale), int(header_height * scale)
-    card_height = int(CARD_HEIGHT * scale)
+    top = int(header_height * scale)
     header_background = canvas.create_rectangle(0, 0, width, top, fill=bg, outline="")
     canvas.tag_lower(header_background)
-    footer_top = max(0, height - footer_height * scale)
-    card_stride = card_height + gap
-    heading_height = SECTION_HEADING_HEIGHT * scale
-    cards_bottom = top
-    for columns in range(1, max_columns + 1):
-        section_tops = []
-        cards_bottom = top
-        for label, group in sections:
-            section_tops.append(cards_bottom)
-            cards_bottom += (heading_height if label else 0) + math.ceil(len(group) / columns) * card_stride + gap
-        cards_bottom -= 2 * gap if sections else 0
-        if cards_bottom <= footer_top:
-            break
+    footer_top = height - footer_height * panel_scale
+    scale, columns = dashboard_grid(width, panel_scale, sections, top, footer_top)
+    margin, gap = int(48 * scale), int(CARD_GAP * scale)
+    card_height = int(CARD_HEIGHT * scale)
     card_width = min((width - margin * 2 - gap * (columns - 1)) / columns, 900 * scale)
+    card_rows = dashboard_positions(sections, top, scale, columns)
     badge_size = int(11 * scale)
     frame_time = time.monotonic()
     question_color = "#ffc456" if int(frame_time) % 2 == 0 else "#b88132"
-    pin_questions = len(sections) > 1 and sections[0][0] == QUESTION_HEADING
-    if pin_questions:
-        canvas.create_rectangle(0, top, width, section_tops[1], fill=bg, outline="")
-    scroll_top = section_tops[1] if pin_questions else top
-    visible_height = max(1, footer_top - scroll_top)
-    overflow = max(0, cards_bottom - footer_top)
-    # Page by whole card rows so no card is ever sliced at the viewport edges.
-    page_offset = 0
-    if overflow:
-        step = card_stride * max(1, int(visible_height // (2 * card_stride)))
-        pages = math.ceil(overflow / step) + 1
-        page_offset = min(overflow, (int(frame_time // 8) % pages) * step)
-    layout = []
     regions = []
-    for (label, group), group_top in zip(sections, section_tops):
-        for index, card in enumerate(group):
-            layout.append((card, label, index, group_top))
-    for ((_workspace, row, wait_seconds), label, index, group_top) in layout:
+    for ((_workspace, row, wait_seconds), label, index, group_top, y) in card_rows:
+        x = margin + (index % columns) * (card_width + gap)
         asking = label == QUESTION_HEADING
         queued = wait_seconds is not None
         model_at_capacity = row.get("model_at_capacity") is True
-        scrolled = overflow and not (pin_questions and asking)
-        shift = page_offset if scrolled else 0
-        head_y = group_top - shift
-        y = head_y + (heading_height if label else 0) + (index // columns) * card_stride
-        if scrolled and (y < scroll_top or y + card_height > footer_top):
-            continue
-        if index == 0 and label and (not scrolled or scroll_top <= head_y < footer_top):
-            canvas.create_text(margin, head_y, anchor="nw", text=label,
+        if index == 0 and label:
+            canvas.create_text(margin, group_top, anchor="nw", text=label,
                                fill="#ffc456" if asking else "#95a8bd",
                                font=("Sans", badge_size, "bold"))
-        x = margin + (index % columns) * (card_width + gap)
         regions.append((x, y, x + card_width, y + card_height, row))
         badge, badge_color = task_category_badge(row)
         badge_width = measure_card_text(canvas, badge, badge_size, True) if badge else 0
@@ -413,7 +401,7 @@ def _draw_dashboard_impl(canvas, snapshot, viewport=None):
             context_text = clip_card_text(compact_context_images(context["text"]), max(20, int((card_width - 40 * scale) / (7 * scale))))
             canvas.create_text(x + 20 * scale, y + 121 * scale, anchor="nw", text=fit_card_text(canvas, context_text, card_width - 40 * scale, int(10 * scale)), fill="#c59af4" if is_goal else "#a9bac8", font=("Sans", int(10 * scale)), width=card_width - 40 * scale)
     canvas.create_rectangle(0, footer_top, width, height, fill=bg, outline="")
-    draw_daily_activity(canvas, activity, footer_top, width, scale, presence=snapshot.get("presence"))
+    draw_daily_activity(canvas, activity, footer_top, width, panel_scale, presence=snapshot.get("presence"))
     canvas.configure(scrollregion=(0, 0, width, height))
     canvas._afk_card_regions = regions
     print(f"regions=<redacted> count={len(regions)}")

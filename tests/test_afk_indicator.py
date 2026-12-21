@@ -75,7 +75,6 @@ from test_afk_indicator_cards import (
     test_long_card_text_stays_inside_its_column,
     test_internal_session_id_is_not_visible_in_running_cards,
     test_daily_activity_is_pinned_for_sparse_and_crowded_sessions,
-    test_crowded_afk_cards_cycle_behind_pinned_activity,
     test_afk_overflowing_cards_are_never_sliced_at_viewport_edges,
     test_afk_cards_use_available_vertical_space,
     test_workspace_sorted_cards_share_rows,
@@ -84,7 +83,7 @@ from test_afk_indicator_cards import (
     test_afk_watcher_stays_visible_for_an_unanswered_question,
     test_card_at_and_focus_agent_argv,
     test_draw_dashboard_returns_clickable_card_regions,
-    test_dashboard_pins_questions_while_other_cards_page,
+    test_dashboard_pins_questions_above_all_cards,
 )
 from test_afk_indicator_rate_limits import (
     test_afk_watcher_displays_codex_rate_status,
