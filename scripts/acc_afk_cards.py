@@ -332,10 +332,9 @@ def _draw_dashboard_impl(canvas, snapshot, viewport=None):
         icon = provider_icon(canvas, row.get("kind"), scale)
         if icon is not None:
             canvas.create_image(x + 30 * scale, y + 24 * scale, image=icon, anchor="center")
-        # The identity badge sits left of the provider logo: a bare account
-        # number for Codex, a two-letter tag in the provider's own color for a
-        # single-instance harness. The logo already names the harness, so
-        # the model line below no longer repeats the kind word.
+        # Only a multi-instance Codex card draws a badge left of the provider
+        # logo (the bare account number); every other harness shows just the
+        # logo, which already names the CLI.
         identity = session_identity_tag(row, instance_count, restricted_codex_tags)
         if identity is not None:
             if icon is not None:
@@ -355,26 +354,32 @@ def _draw_dashboard_impl(canvas, snapshot, viewport=None):
                                text=badge, fill=badge_color, font=("Sans", badge_size, "bold"))
         status_size = int(12 * scale)
         status_width = card_width - 40 * scale
+        # The second row carries the timer (or capacity notice) on one side
+        # and the model line next to it; both track their reserved widths so
+        # the model text never overlaps them.
+        row2_left = 0.0
+        row2_right = 0.0
         if model_at_capacity:
             notice = "! Model at capacity"
             if duration:
                 status_width -= measure_card_text(canvas, duration, status_size, True) + 10 * scale
+            notice_text = fit_card_text(canvas, notice, status_width, status_size, True)
             canvas.create_text(x + 20 * scale, y + 39 * scale, anchor="nw",
-                               text=fit_card_text(canvas, notice, status_width, status_size, True),
+                               text=notice_text,
                                fill=color, font=("Sans", status_size, "bold"), width=status_width)
+            row2_left = measure_card_text(canvas, notice_text, status_size, True) + 10 * scale
         if duration:
+            timer_text = fit_card_text(canvas, duration, card_width - 40 * scale, status_size, True)
             timer_x = x + card_width - 20 * scale if model_at_capacity else x + 20 * scale
             canvas.create_text(timer_x, y + 39 * scale, anchor="ne" if model_at_capacity else "nw",
-                               text=fit_card_text(canvas, duration, card_width - 40 * scale, status_size, True),
+                               text=timer_text,
                                fill=color, font=("Sans", status_size, "bold"), width=card_width - 40 * scale)
-        left_width = card_width * 0.52 - 20 * scale
-        detail_width = card_width * 0.43 - 20 * scale
-        if card_width < 450 * scale:
-            phase_label, separator, count_label = progress_label.partition("  ·  ")
-            phase_label = clip_card_text(phase_label, max(8, int(detail_width / (7 * scale))))
-            progress_label = phase_label + (" · " + count_label if separator else "")
-        canvas.create_text(x + 20 * scale, y + 65 * scale, anchor="nw", text=fit_card_text(canvas, project, left_width, int(11 * scale)), fill="#d5e2f0", font=("Sans", int(11 * scale)), width=left_width)
-        model_x, model_width = x + 20 * scale, left_width
+            if model_at_capacity:
+                row2_right = measure_card_text(canvas, timer_text, status_size, True) + 10 * scale
+            else:
+                row2_left = measure_card_text(canvas, timer_text, status_size, True) + 10 * scale
+        model_x = x + 20 * scale + row2_left
+        model_width = max(1, card_width - 40 * scale - row2_left - row2_right)
         model_text = "  •  ".join(part for part in (model, branch) if part)
         effort = str(row.get("reasoning_effort") or "").strip().lower()
         effort_colors = {"minimal": "#70e7a4", "low": "#42e68b", "medium": "#b5dd59", "high": "#ffc64f", "xhigh": "#ff9860", "max": "#f37cbd", "ultra": "#c39bff"}
@@ -386,16 +391,23 @@ def _draw_dashboard_impl(canvas, snapshot, viewport=None):
             available_model = max(1, model_width - effort_width - gap_width)
             fitted_model = fit_card_text(canvas, model_text, available_model, int(11 * scale))
             measured_model = measure_card_text(canvas, fitted_model, int(11 * scale))
-            canvas.create_text(model_x, y + 90 * scale, anchor="nw", text=fitted_model, fill="#95a8bd", font=("Sans", int(11 * scale)), width=available_model)
+            canvas.create_text(model_x, y + 39 * scale, anchor="nw", text=fitted_model, fill="#95a8bd", font=("Sans", int(11 * scale)), width=available_model)
             effort_x = model_x + min(measured_model, available_model) + gap_width
-            canvas.create_text(effort_x, y + 90 * scale, anchor="nw", text=effort_label, fill=effort_colors[effort], font=("Sans", int(10 * scale), "bold"))
+            canvas.create_text(effort_x, y + 39 * scale, anchor="nw", text=effort_label, fill=effort_colors[effort], font=("Sans", int(10 * scale), "bold"))
             branch_x = effort_x + effort_width + gap_width
             branch_width = max(0, model_x + model_width - branch_x)
             if branch and branch_width > 10 * scale:
                 branch_text = fit_card_text(canvas, "• " + branch, branch_width, int(11 * scale))
-                canvas.create_text(branch_x, y + 90 * scale, anchor="nw", text=branch_text, fill="#95a8bd", font=("Sans", int(11 * scale)), width=branch_width)
+                canvas.create_text(branch_x, y + 39 * scale, anchor="nw", text=branch_text, fill="#95a8bd", font=("Sans", int(11 * scale)), width=branch_width)
         else:
-            canvas.create_text(model_x, y + 90 * scale, anchor="nw", text=fit_card_text(canvas, model_text, model_width, int(11 * scale)), fill="#95a8bd", font=("Sans", int(11 * scale)), width=model_width)
+            canvas.create_text(model_x, y + 39 * scale, anchor="nw", text=fit_card_text(canvas, model_text, model_width, int(11 * scale)), fill="#95a8bd", font=("Sans", int(11 * scale)), width=model_width)
+        left_width = card_width * 0.52 - 20 * scale
+        detail_width = card_width * 0.43 - 20 * scale
+        if card_width < 450 * scale:
+            phase_label, separator, count_label = progress_label.partition("  ·  ")
+            phase_label = clip_card_text(phase_label, max(8, int(detail_width / (7 * scale))))
+            progress_label = phase_label + (" · " + count_label if separator else "")
+        canvas.create_text(x + 20 * scale, y + 65 * scale, anchor="nw", text=fit_card_text(canvas, project, left_width, int(11 * scale)), fill="#d5e2f0", font=("Sans", int(11 * scale)), width=left_width)
         canvas.create_text(x + card_width - 20 * scale, y + 65 * scale, anchor="ne", text=fit_card_text(canvas, progress_label, detail_width, int(10 * scale), True), fill="#e1e8ec", font=("Sans", int(10 * scale), "bold"), width=detail_width, justify="right")
         if not queued:
             canvas.create_text(x + card_width - 20 * scale, y + 95 * scale, anchor="ne", text=fit_card_text(canvas, eta, detail_width, int(11 * scale)), fill="#c1d2df", font=("Sans", int(11 * scale)), width=detail_width, justify="right")
