@@ -337,13 +337,44 @@ def _run_instance_command_impl(
     return 2
 
 
-def _reload_retargeted_session(session_id: str) -> bool:
-    """Resume the preserved conversation inside the same attached pane."""
-    from tracker_sessions import get_session, reload_session
+def _has_open_turn(entry: dict[str, Any]) -> bool:
+    """Tell whether respawning this Codex pane would cut off unfinished work.
 
-    entry = get_session(session_id) or {}
+    Parameters: entry - registry row already pointing at the destination account.
+    Returns: True for an open native turn that no active goal will resume by itself.
+    """
+    print(f"entry={entry.get('id')}", file=sys.stderr)
+    from agent_status_publisher import codex_thread_has_active_goal
+    from session_worktree import latest_provider_rollout_turn
+
+    home = str((entry.get("launch_env") or {}).get("CODEX_HOME") or "")
+    turn = latest_provider_rollout_turn(str(entry.get("runtime_session_id") or ""), home)
+    result = bool(turn and turn[2] == "task_started" and not codex_thread_has_active_goal(entry))
+    print(result, file=sys.stderr)
+    return result
+
+
+def _reload_retargeted_session(session_id: str) -> bool:
+    """Resume the conversation in its pane, continuing a turn the switch cuts off.
+
+    Parameters: session_id - ACC registry id of the switched session.
+    Returns: whether the conversation was reopened on the destination account.
+    """
+    print(f"session_id={session_id}", file=sys.stderr)
+    import tracker_sessions
+
+    entry = tracker_sessions.get_session(session_id) or {}
     runtime_id = str(entry.get("runtime_session_id") or "")
-    return bool(runtime_id) and reload_session(session_id, runtime_session_id=runtime_id)
+    continue_turn = (
+        entry.get("kind") == "codex"
+        and tracker_sessions.tmux_has_session(str(entry.get("tmux_name") or ""))
+        and _has_open_turn(entry)
+    )
+    result = bool(runtime_id) and tracker_sessions.restore_session(
+        session_id, runtime_session_id=runtime_id, replace_live=True, retry_queued_turn=continue_turn,
+    )
+    print(result, file=sys.stderr)
+    return result
 
 
 def _parse_console_argv(argv: list[str]) -> int:

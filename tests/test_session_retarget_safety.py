@@ -1,6 +1,7 @@
 """Account switches preserve the attached pane and exact conversation."""
 
 import subprocess
+import json
 import os
 import pty
 import shutil
@@ -126,3 +127,61 @@ def test_real_tmux_reload_keeps_attached_client_and_pane(tmp_path, monkeypatch):
             client.wait(timeout=5)
         os.close(master)
         os.close(slave)
+
+
+@pytest.mark.parametrize("event, goal_active, continues", [
+    ("task_started", False, True),
+    ("task_started", True, False),
+    ("task_complete", False, False),
+    ("turn_aborted", False, False),
+])
+def test_retarget_continues_only_an_open_turn(tmp_path, monkeypatch, event, goal_active, continues):
+    """An account switch resumes work it cut off, and leaves settled threads idle.
+
+    Parameters: tmp_path - isolated home; monkeypatch - fixture; event - last native turn event;
+        goal_active - Codex resumes the goal itself; continues - whether a prompt is expected.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path} monkeypatch={monkeypatch} event={event} "
+          f"goal_active={goal_active} continues={continues}")
+    monkeypatch.setenv("HOME", str(tmp_path))
+    create_instance(open_login=False)
+    thread = "01a29ad9-e1ec-7423-b190-150452228cbb"
+    transcript = tmp_path / f".codex/sessions/2026/12/22/rollout-2026-12-22T01-05-00-{thread}.jsonl"
+    transcript.parent.mkdir(parents=True)
+    rows = [("session_meta", {"id": thread}), ("event_msg", {"type": "task_started", "turn_id": "turn-1"})]
+    if event != "task_started":
+        rows.append(("event_msg", {"type": event, "turn_id": "turn-1"}))
+    transcript.write_text("".join(
+        json.dumps({"timestamp": f"2026-12-21T23:13:0{index}.000Z", "type": kind, "payload": payload}) + "\n"
+        for index, (kind, payload) in enumerate(rows)
+    ))
+    entry = sessions.record_session(
+        kind="codex", project_path=str(tmp_path), project_name="test",
+        summary="switch account", tmux_name="acc-codex-test",
+        launch_command=["codex", "--yolo"], launch_env={"CODEX_HOME": str(tmp_path / ".codex")},
+        runtime_session_id=thread,
+    )
+    monkeypatch.setattr("agent_status_publisher.codex_thread_has_active_goal", lambda _entry: goal_active)
+    monkeypatch.setattr(sessions, "tmux_has_session", lambda _name: True)
+    commands = []
+
+    def run(argv, **_kwargs):
+        """Record each command instead of touching a real pane.
+
+        Parameters: argv - command; _kwargs - ignored subprocess options.
+        Returns: a successful process result.
+        """
+        print(f"argv={argv} _kwargs={_kwargs}")
+        commands.append(argv)
+        result = subprocess.CompletedProcess(argv, 0, "", "")
+        print(result)
+        return result
+
+    monkeypatch.setattr(sessions.subprocess, "run", run)
+
+    assert run_instance_command(["retarget", "2", "--session", entry["id"]]) == 0
+    respawn = next(command for command in commands if command[:2] == ["tmux", "respawn-pane"])
+    assert thread in respawn[-1]
+    assert ("Continue the interrupted turn" in respawn[-1]) is continues
+    print(None)
