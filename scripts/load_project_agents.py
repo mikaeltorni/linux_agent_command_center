@@ -33,26 +33,41 @@ logger = get_logger(__name__)
 
 
 def _project_root() -> Path:
-    """Return the project directory Claude Code launched in."""
+    """Return the project directory Claude Code launched in.
+
+    Parameters: none.
+    Returns: expanded Path from CLAUDE_PROJECT_DIR or the current working directory.
+    """
+    print("parameters=none", file=sys.stderr)
     project_dir = os.environ.get("CLAUDE_PROJECT_DIR")
-    return Path(project_dir).expanduser() if project_dir else Path.cwd()
+    result = Path(project_dir).expanduser() if project_dir else Path.cwd()
+    print(result, file=sys.stderr)
+    return result
 
 
 def main() -> int:
-    """Print the project's AGENTS.md with a header, or nothing if absent."""
+    """Print the project's AGENTS.md with a header, or nothing if absent.
+
+    Parameters: none.
+    Returns: process exit code 0.
+    """
+    print("parameters=none", file=sys.stderr)
     agents_file = _project_root() / "AGENTS.md"
     if not agents_file.is_file():
         logger.debug("No AGENTS.md found at %s; nothing to inject", agents_file)
+        print(0, file=sys.stderr)
         return 0
     try:
         body = agents_file.read_text(encoding="utf-8")
     except OSError as exc:
         # A hook must never break a session over an unreadable file.
         logger.warning("Could not read %s: %s", agents_file, exc)
+        print(0, file=sys.stderr)
         return 0
     sys.stdout.write(
         "# AGENTS.md (shared with Codex — single source of truth)\n\n" + body
     )
+    print(0, file=sys.stderr)
     return 0
 
 
