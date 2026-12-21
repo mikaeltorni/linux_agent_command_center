@@ -62,16 +62,34 @@ class _OutlineLoggerAdapter:
     """Adapt stdlib logger to the ``info/warn/error(source, **params)`` facade."""
 
     def info(self, source: str, **params: Any) -> None:
-        """Forward an informational outline event to the module logger."""
+        """Forward an informational outline event to the module logger.
+
+        Parameters: source - event source label; params - structured log metadata.
+        Returns: None.
+        """
+        print(f"self={object.__repr__(self)} source={source} params={params}")
         logger.info("%s %s", source, params)
+        print(None)
 
     def warn(self, source: str, **params: Any) -> None:
-        """Forward an outline warning to the module logger."""
+        """Forward an outline warning to the module logger.
+
+        Parameters: source - event source label; params - structured log metadata.
+        Returns: None.
+        """
+        print(f"self={object.__repr__(self)} source={source} params={params}")
         logger.warning("%s %s", source, params)
+        print(None)
 
     def error(self, source: str, **params: Any) -> None:
-        """Forward an outline error to the module logger."""
+        """Forward an outline error to the module logger.
+
+        Parameters: source - event source label; params - structured log metadata.
+        Returns: None.
+        """
+        print(f"self={object.__repr__(self)} source={source} params={params}")
         logger.error("%s %s", source, params)
+        print(None)
 
 
 @log_call(logger)
