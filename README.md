@@ -2313,6 +2313,11 @@ updates. If its saved state is missing, old completions start acknowledged;
 only a confirmed finish within 30 seconds can create an initial unread mark.
 Saved unread turns continue glowing until selected across Shell reloads.
 
+If Vibe misses its end hook, ACC checks the saved result for the same session
+and turn once the terminal settles. A confirmed finish restores the original
+completion time so the unread taskbar tile pulses from green to white until
+you focus it. A quiet prompt alone cannot trigger the pulse.
+
 Like Codex, Antigravity shows the elapsed time above a finished taskbar tile
 (for example, `8m ago`). ACC reads the end of the last turn from that launch's
 native status history, even if the whole turn happened between tracker polls.
