@@ -115,7 +115,7 @@ def test_a_working_grok_terminal_publishes_a_running_run_clock(monkeypatch, tmp_
             "kind": "grok",
             "tmux_name": "acc-grok-live",
             "created_at": (now - timedelta(days=3)).isoformat(),
-            "launch_env": {"PHRASE_AUTOMATION_IN_PROGRESS_NOTE_ID": "note-grok"},
+            "launch_env": {"KBW_IN_PROGRESS_NOTE_ID": "note-grok"},
         }
     ]
     pane = _grok_working_pane(

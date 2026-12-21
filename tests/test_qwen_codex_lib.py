@@ -212,7 +212,7 @@ def test_qwen_default_auto_compact_limit_leaves_context_headroom():
     assert 'LMSTUDIO_CODING_AGENT_MODEL="qwen3.8-27b"' in defaults
     assert "Qwen3.8-27B-UD-Q3_K_XL.gguf" in defaults
     assert "8c2a45ff85e7674ca185ec8eb6cdeab0e617ed9d8018caed0b64380eb2a67a5e" in defaults
-    assert 'LMSTUDIO_LLM_RUNTIME_ALIAS="llama.cpp-linux-x86_64-nvidia-cuda12-avx2@2.29.1"' in defaults
+    assert 'LMLA_LLM_RUNTIME_ALIAS="llama.cpp-linux-x86_64-nvidia-cuda12-avx2@2.29.1"' in defaults
     assert "releases/download/model-files-v1.0/kokoro-v1.0.onnx" in defaults
     assert "releases/download/model-files-v1.0/voices-v1.0.bin" in defaults
 
@@ -265,7 +265,7 @@ def test_base_qwen_wrapper_preserves_selector_model_env():
                         "QWEN_CODEX_LMSTUDIO_MODEL=qwen3.8-27b",
                         "QWEN_CODEX_LOCAL_PROVIDER=lmstudio",
                         "QWEN_CODEX_REASONING_EFFORT=high",
-                        "LMSTUDIO_USER_SERVICE_NAME=lmstudio-serve.service",
+                        "LMLA_USER_SERVICE_NAME=lmstudio-serve.service",
                         "msg() { :; }",
                         "run_as_target() { \"$@\"; }",
                         "mkdir -p \"$TARGET_HOME/.local/bin\"",
@@ -304,7 +304,7 @@ def test_base_qwen_wrapper_uses_selector_model_only_for_queued_qa():
                         "QWEN_CODEX_LMSTUDIO_MODEL=qwen3.8-27b",
                         "QWEN_CODEX_LOCAL_PROVIDER=lmstudio",
                         "QWEN_CODEX_REASONING_EFFORT=high",
-                        "LMSTUDIO_USER_SERVICE_NAME=lmstudio-serve.service",
+                        "LMLA_USER_SERVICE_NAME=lmstudio-serve.service",
                         "msg() { :; }",
                         "run_as_target() { \"$@\"; }",
                         "mkdir -p \"$TARGET_HOME/.local/bin\"",
@@ -352,7 +352,7 @@ def test_base_qwen_wrapper_syncs_codex_to_resident_lmstudio_model():
                         "QWEN_CODEX_LMSTUDIO_MODEL=qwen3.8-27b",
                         "QWEN_CODEX_LOCAL_PROVIDER=lmstudio",
                         "QWEN_CODEX_REASONING_EFFORT=high",
-                        "LMSTUDIO_USER_SERVICE_NAME=lmstudio-serve.service",
+                        "LMLA_USER_SERVICE_NAME=lmstudio-serve.service",
                         "msg() { :; }",
                         "run_as_target() { \"$@\"; }",
                         "mkdir -p \"$TARGET_HOME/.local/bin\"",
@@ -402,7 +402,7 @@ QWEN_CODEX_TTS_VOICE=af_heart
 QWEN_CODEX_LMSTUDIO_MODEL=qwen3.8-27b
 QWEN_CODEX_LOCAL_PROVIDER=lmstudio
 QWEN_CODEX_REASONING_EFFORT=high
-LMSTUDIO_USER_SERVICE_NAME=lmstudio-serve.service
+LMLA_USER_SERVICE_NAME=lmstudio-serve.service
 run_as_target() { "$@"; }
 write_qwen_wrapper
 """, "generate", str(QWEN_CODEX_LIB)],

@@ -470,7 +470,7 @@ def test_startup_reopen_avoids_first_monitor(tmp_path, monkeypatch, desktop):
     seed_session(tmp_path)
     desktop['geometry'] = 'X=10\nY=20\nWIDTH=800\nHEIGHT=600\n'
     poll(tmp_path)
-    monkeypatch.setenv('PHRASE_AUTOMATION_STARTUP_RESTORE', '1')
+    monkeypatch.setenv('KBW_STARTUP_RESTORE', '1')
     monkeypatch.setattr(sessions, 'ensure_session_live', lambda *a, **kw: sessions.get_session('one', root=tmp_path))
     monkeypatch.setattr(sessions, 'default_placement_monitor', lambda configured: configured or 2)
     assert sessions.attach_session_in_new_terminal('one', root=tmp_path, route_monitor=True) == 0
@@ -494,7 +494,7 @@ def test_startup_reopen_uses_connected_nonfirst_display(tmp_path, monkeypatch, d
     seed_session(tmp_path)
     desktop['geometry'] = geometry
     poll(tmp_path)
-    monkeypatch.setenv('PHRASE_AUTOMATION_STARTUP_RESTORE', '1')
+    monkeypatch.setenv('KBW_STARTUP_RESTORE', '1')
     monkeypatch.setattr(sessions, 'ensure_session_live', lambda *a, **kw: sessions.get_session('one', root=tmp_path))
     assert sessions.attach_session_in_new_terminal('one', root=tmp_path, route_monitor=True) == 0
     assert desktop['calls'][0][1]['monitor'] == expected
@@ -509,7 +509,7 @@ def test_startup_reopen_waits_when_no_other_display(tmp_path, monkeypatch, deskt
     """
     print(f'tmp_path={tmp_path} monkeypatch={monkeypatch} desktop={desktop}')
     seed_session(tmp_path)
-    monkeypatch.setenv('PHRASE_AUTOMATION_STARTUP_RESTORE', '1')
+    monkeypatch.setenv('KBW_STARTUP_RESTORE', '1')
     monkeypatch.setattr(monitors, 'query_display_state', lambda: display_state(order=('DP-0',)))
     monkeypatch.setattr(sessions, 'ensure_session_live', lambda *a, **kw: sessions.get_session('one', root=tmp_path))
     assert sessions.attach_session_in_new_terminal('one', root=tmp_path, route_monitor=True) == 1
@@ -527,7 +527,7 @@ def test_startup_attach_reports_windows_after_placement(tmp_path, monkeypatch, d
     """
     print(f'tmp_path={tmp_path} monkeypatch={monkeypatch} desktop={desktop} capsys={capsys} window_ids={window_ids}')
     seed_session(tmp_path)
-    monkeypatch.setenv('PHRASE_AUTOMATION_STARTUP_RESTORE', '1')
+    monkeypatch.setenv('KBW_STARTUP_RESTORE', '1')
     monkeypatch.setattr(sessions, 'ensure_session_live', lambda *a, **kw: sessions.get_session('one', root=tmp_path))
     place = Mock(side_effect=lambda pid, **kw: kw['ready_windows'].extend(window_ids))
     monkeypatch.setattr(sessions, 'place_terminal_process', place, raising=False)
@@ -557,7 +557,7 @@ def test_hidden_startup_attach_starts_iconified(tmp_path, monkeypatch, desktop, 
           f"startup={startup} ledger={ledger} hidden={hidden}")
     seed_session(tmp_path)
     (tmp_path / 'model-status-hidden-instances.json').write_text(ledger)
-    monkeypatch.setenv('PHRASE_AUTOMATION_STARTUP_RESTORE', '1' if startup else '0')
+    monkeypatch.setenv('KBW_STARTUP_RESTORE', '1' if startup else '0')
     monkeypatch.setattr(sessions, 'ensure_session_live',
                         lambda *a, **kw: sessions.get_session('one', root=tmp_path))
     popen = Mock(return_value=SimpleNamespace(pid=9876))

@@ -349,12 +349,12 @@ def _cmd_transfer_impl(args) -> int:
     # Launch from the chosen worktree so the agent inherits that cwd.
     os.chdir(plan.worktree)
     if detach_missing_notes_bridge:
-        os.environ.pop(PHRASE_AUTOMATION_IN_PROGRESS_NOTE_ID_ENV, None)
-        os.environ.pop(PHRASE_AUTOMATION_NOTES_FILE_ENV, None)
+        os.environ.pop(KBW_IN_PROGRESS_NOTE_ID_ENV, None)
+        os.environ.pop(KBW_NOTES_FILE_ENV, None)
     if plan.note_id:
-        os.environ[PHRASE_AUTOMATION_IN_PROGRESS_NOTE_ID_ENV] = plan.note_id
+        os.environ[KBW_IN_PROGRESS_NOTE_ID_ENV] = plan.note_id
     if plan.notes_file:
-        os.environ[PHRASE_AUTOMATION_NOTES_FILE_ENV] = plan.notes_file
+        os.environ[KBW_NOTES_FILE_ENV] = plan.notes_file
     if session_id:
         os.environ[ACC_TRANSFER_SOURCE_TMUX_ENV] = session_id
     else:

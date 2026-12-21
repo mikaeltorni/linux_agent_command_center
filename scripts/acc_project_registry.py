@@ -196,7 +196,7 @@ def legacy_project_rows(notes_files) -> list[dict]:
     Returns: existing project records, or an empty list.
     """
     print(f"notes_files={notes_files}", file=sys.stderr)
-    explicit = os.environ.get("PHRASE_AUTOMATION_NOTES_FILE")
+    explicit = os.environ.get("KBW_NOTES_FILE")
     candidates = [Path(explicit)] if explicit else notes_files
     for path in candidates:
         try:
@@ -275,7 +275,7 @@ def catalog_source(notes_files) -> str | None:
     Returns: the first existing document, or the first candidate for a fresh installation.
     """
     print(f"notes_files={notes_files}", file=sys.stderr)
-    explicit = os.environ.get("PHRASE_AUTOMATION_NOTES_FILE")
+    explicit = os.environ.get("KBW_NOTES_FILE")
     candidates = [Path(explicit)] if explicit else list(notes_files)
     path = next((Path(path) for path in candidates if Path(path).is_file()), Path(candidates[0]) if candidates else None)
     result = str(path.expanduser().resolve()) if path is not None else None

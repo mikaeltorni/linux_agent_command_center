@@ -223,9 +223,9 @@ def _attach_session_with_restore(session_id: str) -> int:
     terminal-browser attaches spawn an ACC-owned provider window instead.
     """
     linked_to_notes = bool(
-        (os.environ.get(PHRASE_AUTOMATION_NOTES_FILE_ENV) or "").strip()
+        (os.environ.get(KBW_NOTES_FILE_ENV) or "").strip()
         or (
-            os.environ.get(PHRASE_AUTOMATION_IN_PROGRESS_NOTE_ID_ENV) or ""
+            os.environ.get(KBW_IN_PROGRESS_NOTE_ID_ENV) or ""
         ).strip()
     )
     if linked_to_notes:

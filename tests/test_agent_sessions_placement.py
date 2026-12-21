@@ -44,7 +44,7 @@ def test_inplace_attach_moves_the_launching_window_to_the_project(monkeypatch):
     )
 
     tracker_sessions.place_current_window_for_project(
-        "/repo", launch_env={"PHRASE_AUTOMATION_NOTES_FILE": "/notes.json"}
+        "/repo", launch_env={"KBW_NOTES_FILE": "/notes.json"}
     )
 
     assert placed == [("0x4000012", 4, 2, "left")]

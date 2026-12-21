@@ -365,8 +365,8 @@ def test_record_session_reassigns_phrase_automation_note_link(tmp_path, monkeypa
         session_id="old",
         launch_env={
             "ACC_FEATURE_KEY": "feature-old",
-            "PHRASE_AUTOMATION_IN_PROGRESS_NOTE_ID": "note-shared",
-            "PHRASE_AUTOMATION_NOTES_FILE": "/notes/shared.json",
+            "KBW_IN_PROGRESS_NOTE_ID": "note-shared",
+            "KBW_NOTES_FILE": "/notes/shared.json",
             "PRESERVE_UNKNOWN": "yes",
         },
         root=tmp_path,
@@ -381,8 +381,8 @@ def test_record_session_reassigns_phrase_automation_note_link(tmp_path, monkeypa
         session_id="new",
         launch_env={
             "ACC_FEATURE_KEY": "feature-new",
-            "PHRASE_AUTOMATION_IN_PROGRESS_NOTE_ID": "note-shared",
-            "PHRASE_AUTOMATION_NOTES_FILE": "/notes/shared.json",
+            "KBW_IN_PROGRESS_NOTE_ID": "note-shared",
+            "KBW_NOTES_FILE": "/notes/shared.json",
         },
         root=tmp_path,
     )
@@ -397,6 +397,6 @@ def test_record_session_reassigns_phrase_automation_note_link(tmp_path, monkeypa
     }
     assert new is not None
     assert (
-        new["launch_env"]["PHRASE_AUTOMATION_IN_PROGRESS_NOTE_ID"]
+        new["launch_env"]["KBW_IN_PROGRESS_NOTE_ID"]
         == "note-shared"
     )

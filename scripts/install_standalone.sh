@@ -77,8 +77,8 @@ ACC_INSTALL_TTS_ANNOUNCEMENTS="${ACC_INSTALL_TTS_ANNOUNCEMENTS:-0}"
 # Linked LM Studio local-agent serving repository. Owns the LM Studio app, the
 # model registry, and the serve service; ACC delegates to it like the TTS engine
 # rather than bundling its own serving implementation.
-LMSTUDIO_LOCAL_AGENTS_DIR="${LMSTUDIO_LOCAL_AGENTS_DIR:-$TARGET_HOME/projects/linux_lmstudio_local_agents}"
-LMSTUDIO_LOCAL_AGENTS_REPO_URL="${LMSTUDIO_LOCAL_AGENTS_REPO_URL:-https://github.com/mikaeltorni/linux_lmstudio_local_agents.git}"
+ACC_LMSTUDIO_LOCAL_AGENTS_DIR="${ACC_LMSTUDIO_LOCAL_AGENTS_DIR:-$TARGET_HOME/projects/linux_lmstudio_local_agents}"
+ACC_LMSTUDIO_LOCAL_AGENTS_REPO_URL="${ACC_LMSTUDIO_LOCAL_AGENTS_REPO_URL:-https://github.com/mikaeltorni/linux_lmstudio_local_agents.git}"
 ACC_INSTALL_LMSTUDIO="${ACC_INSTALL_LMSTUDIO:-0}"
 
 # Linked Kitty prompt-title repository. Owns OpenRouter-summarized terminal
@@ -559,18 +559,18 @@ install_tts_announcements() {
 
 # run_lmstudio_local_agents_installer - run the linked LM Studio owner repo with
 # explicit component args. The owner repo supports additive model requests via
-# LMSTUDIO_ADD_MODELS, so ACC can select its default models without overwriting
+# LMLA_ADD_MODELS, so ACC can select its default models without overwriting
 # custom models added in that repo's interactive selector.
 run_lmstudio_local_agents_installer() {
   acc_ensure_linked_repository \
     "LM Studio local-agents" \
-    "$LMSTUDIO_LOCAL_AGENTS_DIR" \
-    "$LMSTUDIO_LOCAL_AGENTS_REPO_URL" || {
+    "$ACC_LMSTUDIO_LOCAL_AGENTS_DIR" \
+    "$ACC_LMSTUDIO_LOCAL_AGENTS_REPO_URL" || {
       msg "LM Studio local-agents repository unavailable; skipping linked installer"
       return 0
     }
 
-  if [ -f "$LMSTUDIO_LOCAL_AGENTS_DIR/install.sh" ]; then
+  if [ -f "$ACC_LMSTUDIO_LOCAL_AGENTS_DIR/install.sh" ]; then
     msg "Installing LM Studio local agents..."
     # Run it inheriting ACC's privilege rather than via run_as_target (as the
     # user): this installer needs root for apt (curl/unzip/wget) and self-resolves
@@ -578,9 +578,9 @@ run_lmstudio_local_agents_installer() {
     # per-user serve service. Under the master's single sudo it then completes
     # without deferring its apt step and asking the operator to sudo this repo
     # separately. In sudo-free mode it runs as the user and defers apt as usual.
-    bash "$LMSTUDIO_LOCAL_AGENTS_DIR/install.sh" "$@" || true
+    bash "$ACC_LMSTUDIO_LOCAL_AGENTS_DIR/install.sh" "$@" || true
   else
-    msg "LM Studio local-agents installer not found at '$LMSTUDIO_LOCAL_AGENTS_DIR/install.sh'; skipping"
+    msg "LM Studio local-agents installer not found at '$ACC_LMSTUDIO_LOCAL_AGENTS_DIR/install.sh'; skipping"
   fi
 }
 

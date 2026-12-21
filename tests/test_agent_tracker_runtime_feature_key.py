@@ -59,14 +59,14 @@ def test_agent_metadata_env_exports_the_launch_feature_key(monkeypatch):
 
 def test_agent_metadata_env_persists_phrase_automation_session_link(monkeypatch):
     """Wrapped-session registry metadata keeps the stable in-progress note id."""
-    monkeypatch.setenv("PHRASE_AUTOMATION_IN_PROGRESS_NOTE_ID", "note-42")
-    monkeypatch.setenv("PHRASE_AUTOMATION_NOTES_FILE", "/repo/.notes-session/notes.json")
+    monkeypatch.setenv("KBW_IN_PROGRESS_NOTE_ID", "note-42")
+    monkeypatch.setenv("KBW_NOTES_FILE", "/repo/.notes-session/notes.json")
     tracker = load_tracker_module()
 
     env = tracker.agent_metadata_env("codex", "/repo", "Repo", 1)
 
-    assert env["PHRASE_AUTOMATION_IN_PROGRESS_NOTE_ID"] == "note-42"
-    assert env["PHRASE_AUTOMATION_NOTES_FILE"] == "/repo/.notes-session/notes.json"
+    assert env["KBW_IN_PROGRESS_NOTE_ID"] == "note-42"
+    assert env["KBW_NOTES_FILE"] == "/repo/.notes-session/notes.json"
 
 
 def test_cmd_start_records_the_feature_key_from_the_launch_environment(monkeypatch):

@@ -40,7 +40,7 @@ NOTE_COLLECTIONS = (
 
 # Light text on the shared dark banner fill (same as the workspace number).
 TAGS_RGB = (0xE8, 0xEC, 0xF4)
-NOTES_FILE_ENV = "PHRASE_AUTOMATION_NOTES_FILE"
+NOTES_FILE_ENV = "KBW_NOTES_FILE"
 
 # path -> (mtime, note_id -> ordered display names)
 _NOTES_CACHE: dict[str, tuple[float, dict[str, tuple[str, ...]]]] = {}

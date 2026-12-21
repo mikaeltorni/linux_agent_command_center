@@ -15,7 +15,7 @@ def test_publishes_workspace_and_project_activity_without_touching_notes(tmp_pat
     Returns: None.
     """
     print(f"tmp_path={tmp_path} monkeypatch={monkeypatch}")
-    monkeypatch.delenv("PHRASE_AUTOMATION_NOTES_FILE", raising=False)
+    monkeypatch.delenv("KBW_NOTES_FILE", raising=False)
     project = tmp_path / "project"
     hidden = tmp_path / "hidden"
     notes = tmp_path / "notes"
@@ -82,7 +82,7 @@ def test_acc_state_file_is_the_activity_source_and_same_user_cancels(tmp_path, m
     Returns: None.
     """
     print(f"tmp_path={tmp_path} monkeypatch={monkeypatch}")
-    monkeypatch.delenv("PHRASE_AUTOMATION_NOTES_FILE", raising=False)
+    monkeypatch.delenv("KBW_NOTES_FILE", raising=False)
     project = tmp_path / "project"
     notes = tmp_path / "notes"
     for path in (project, notes):
@@ -249,7 +249,7 @@ def test_afk_and_discord_local_commits(tmp_path, monkeypatch):
     import linux_codex_token_counter as collector
 
     monkeypatch.setenv("HOME", str(tmp_path))
-    monkeypatch.delenv("PHRASE_AUTOMATION_NOTES_FILE", raising=False)
+    monkeypatch.delenv("KBW_NOTES_FILE", raising=False)
     projects = tmp_path / "projects"
     registered = tmp_path / "outside"
     local, hidden, notes = (projects / name for name in ("local", "hidden", "notes"))
@@ -287,7 +287,7 @@ def test_vibe_refresh_reaches_hover_before_next_token_scan(tmp_path, monkeypatch
     """
     print(f"tmp_path={tmp_path} monkeypatch={monkeypatch}")
 
-    monkeypatch.delenv("PHRASE_AUTOMATION_NOTES_FILE", raising=False)
+    monkeypatch.delenv("KBW_NOTES_FILE", raising=False)
     day = "2026-12-16"
     tokens = tmp_path / "daily_token_usage.json"
     cache = tmp_path / "vibe_admin_usage.json"

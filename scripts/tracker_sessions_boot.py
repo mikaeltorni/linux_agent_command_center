@@ -289,8 +289,8 @@ def should_attach_in_new_terminal(
     if transfer_receiver or bool(os.environ.get("TMUX")):
         return True
     linked_to_notes = bool(
-        (launch_env or {}).get(PHRASE_AUTOMATION_NOTES_FILE_ENV)
-        or (launch_env or {}).get(PHRASE_AUTOMATION_IN_PROGRESS_NOTE_ID_ENV)
+        (launch_env or {}).get(KBW_NOTES_FILE_ENV)
+        or (launch_env or {}).get(KBW_IN_PROGRESS_NOTE_ID_ENV)
     )
     if not linked_to_notes:
         return True

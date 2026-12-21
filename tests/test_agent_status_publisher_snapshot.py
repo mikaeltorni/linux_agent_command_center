@@ -78,7 +78,7 @@ def test_build_and_write_snapshot_publishes_phases_for_live_and_done(
             "tmux_name": "acc-codex-live",
             "launch_env": {
                 "ACC_FEATURE_KEY": "fk-live",
-                "PHRASE_AUTOMATION_IN_PROGRESS_NOTE_ID": "note-live",
+                "KBW_IN_PROGRESS_NOTE_ID": "note-live",
             },
         },
         {
@@ -87,7 +87,7 @@ def test_build_and_write_snapshot_publishes_phases_for_live_and_done(
             "tmux_name": "acc-grok-stopped",
             "launch_env": {
                 "ACC_FEATURE_KEY": "fk-stopped",
-                "PHRASE_AUTOMATION_IN_PROGRESS_NOTE_ID": "note-stopped",
+                "KBW_IN_PROGRESS_NOTE_ID": "note-stopped",
             },
         },
     ]
@@ -180,7 +180,7 @@ def test_publish_tick_writes_snapshot_without_outlines(tmp_path: Path, monkeypat
             "tmux_name": "acc-codex-s1",
             "launch_env": {
                 "ACC_FEATURE_KEY": "fk",
-                "PHRASE_AUTOMATION_IN_PROGRESS_NOTE_ID": "n1",
+                "KBW_IN_PROGRESS_NOTE_ID": "n1",
             },
         }
     ]
@@ -238,7 +238,7 @@ def test_publish_tick_records_a_finished_instance_and_skips_a_running_one(
             "tmux_name": "acc-codex-s1",
             "launch_env": {
                 "ACC_FEATURE_KEY": "fk",
-                "PHRASE_AUTOMATION_IN_PROGRESS_NOTE_ID": "n1",
+                "KBW_IN_PROGRESS_NOTE_ID": "n1",
             },
         },
         {
@@ -246,7 +246,7 @@ def test_publish_tick_records_a_finished_instance_and_skips_a_running_one(
             "kind": "grok",
             "tmux_name": "acc-grok-live",
             "created_at": (now - timedelta(days=3)).isoformat(),
-            "launch_env": {"PHRASE_AUTOMATION_IN_PROGRESS_NOTE_ID": "note-grok"},
+            "launch_env": {"KBW_IN_PROGRESS_NOTE_ID": "note-grok"},
         },
     ]
     pane = _grok_working_pane(
@@ -354,7 +354,7 @@ def test_published_rows_carry_the_live_run_start(monkeypatch, tmp_path):
             "last_opened_at": (now - timedelta(minutes=12)).isoformat(),
             "launch_env": {
                 "ACC_FEATURE_KEY": "fk-live",
-                "PHRASE_AUTOMATION_IN_PROGRESS_NOTE_ID": "note-live",
+                "KBW_IN_PROGRESS_NOTE_ID": "note-live",
             },
         }
     ]

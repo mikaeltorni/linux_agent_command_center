@@ -126,13 +126,13 @@ def test_waiting_grok_publishes_running_count_and_clock(tmp_path, monkeypatch):
     import acc_model_status_bar
 
     monkeypatch.setattr(acc_model_status_bar, "_PROJECT_CACHE", {})
-    monkeypatch.delenv("PHRASE_AUTOMATION_NOTES_FILE", raising=False)
+    monkeypatch.delenv("KBW_NOTES_FILE", raising=False)
     registry = [{
         "id": "padded-grok", "kind": "grok", "tmux_name": "acc-grok-padded",
         "created_at": (NOW - timedelta(minutes=5)).isoformat(),
         "launch_env": {
             "ACC_FEATURE_KEY": "padded-feature",
-            "PHRASE_AUTOMATION_IN_PROGRESS_NOTE_ID": "padded-note",
+            "KBW_IN_PROGRESS_NOTE_ID": "padded-note",
         },
     }]
     state = {"agents": {"padded-grok": {

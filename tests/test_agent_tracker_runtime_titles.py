@@ -161,7 +161,7 @@ def test_session_attach_passes_restored_title_to_terminal_setter(monkeypatch):
     """Notes-owned attaches must retitle their existing provider window."""
     tracker = load_tracker_module()
     captured = {}
-    monkeypatch.setenv("PHRASE_AUTOMATION_NOTES_FILE", "/tmp/notes.json")
+    monkeypatch.setenv("KBW_NOTES_FILE", "/tmp/notes.json")
 
     def fake_attach(session_id, **kwargs):
         captured["session_id"] = session_id
@@ -179,8 +179,8 @@ def test_raw_cli_session_attach_spawns_branded_window_and_closes_source(monkeypa
     """A direct shell attach must leave the generic Kitty class behind."""
     tracker = load_tracker_module()
     calls: list[str] = []
-    monkeypatch.delenv("PHRASE_AUTOMATION_NOTES_FILE", raising=False)
-    monkeypatch.delenv("PHRASE_AUTOMATION_IN_PROGRESS_NOTE_ID", raising=False)
+    monkeypatch.delenv("KBW_NOTES_FILE", raising=False)
+    monkeypatch.delenv("KBW_IN_PROGRESS_NOTE_ID", raising=False)
     monkeypatch.delenv("TMUX", raising=False)
     monkeypatch.setattr(
         tracker,

@@ -62,7 +62,7 @@ def session_for_outline(note_id: str, *, root: Path | None = None) -> dict | Non
     print(f'note_id={note_id} root={root}')
     matches = [entry for entry in list_sessions(root=root) if note_id in (
         str(entry.get('id') or ''), str(entry.get('tmux_name') or ''),
-        str((entry.get('launch_env') or {}).get('PHRASE_AUTOMATION_IN_PROGRESS_NOTE_ID') or ''),
+        str((entry.get('launch_env') or {}).get('KBW_IN_PROGRESS_NOTE_ID') or ''),
     )]
     result = ({key: matches[0][key] for key in ('id', 'summary', 'tmux_name')}
               if len(matches) == 1 else None)

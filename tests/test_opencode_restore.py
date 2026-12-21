@@ -21,8 +21,8 @@ def desktop(monkeypatch, tmp_path):
     print(f"monkeypatch={monkeypatch} tmp_path={tmp_path}")
     data = tmp_path / "data"
     (data / "opencode").mkdir(parents=True)
-    for key in ("PHRASE_AUTOMATION_IN_PROGRESS_NOTE_ID", "PHRASE_AUTOMATION_NOTES_FILE",
-                "PHRASE_AUTOMATION_STARTUP_RESTORE"):
+    for key in ("KBW_IN_PROGRESS_NOTE_ID", "KBW_NOTES_FILE",
+                "KBW_STARTUP_RESTORE"):
         monkeypatch.delenv(key, raising=False)
     monkeypatch.setenv("HOME", str(tmp_path))
     monkeypatch.setenv("TMUX", "test")
@@ -95,7 +95,7 @@ def test_open_saved_conversation(desktop, monkeypatch, tmp_path, mode, options, 
     tracker, data, live, create, spawn = desktop
     native_sessions(data, tmp_path, "session" if mode == "legacy" else "session_v2")
     prefix = ["opencode", "--standalone", "--auto"]
-    env = {"XDG_DATA_HOME": str(data), "PHRASE_AUTOMATION_IN_PROGRESS_NOTE_ID": "note",
+    env = {"XDG_DATA_HOME": str(data), "KBW_IN_PROGRESS_NOTE_ID": "note",
            "OPENCODE_MODEL": "opencode/test-free"}
     row = sessions.record_session(
         kind="opencode", project_path=str(tmp_path), project_name="repo", summary="work",
@@ -113,7 +113,7 @@ def test_open_saved_conversation(desktop, monkeypatch, tmp_path, mode, options, 
         assert tracker.main(["sessions", "restore"]) == 0
     else:
         if mode != "attach":
-            monkeypatch.setenv("PHRASE_AUTOMATION_STARTUP_RESTORE", "1")
+            monkeypatch.setenv("KBW_STARTUP_RESTORE", "1")
         assert tracker.main(["sessions", "attach", "goal"]) == (0 if expected else 1)
     if expected:
         create.assert_called_once()
@@ -158,7 +158,7 @@ def test_oca_capture_and_reboot(desktop, monkeypatch, tmp_path, goal):
         tracker.main(["oca", *([] if goal else ["-ng"]), "sample task"])
     assert status.value.code == 0
     row, = sessions.list_sessions()
-    assert row["launch_env"]["PHRASE_AUTOMATION_IN_PROGRESS_NOTE_ID"] == "note"
+    assert row["launch_env"]["KBW_IN_PROGRESS_NOTE_ID"] == "note"
     native_sessions(data, project)
     if goal:
         sessions.spawn_detached_runtime_session_id_capture.assert_not_called()
@@ -170,7 +170,7 @@ def test_oca_capture_and_reboot(desktop, monkeypatch, tmp_path, goal):
     live.clear()
     create.reset_mock()
     spawn.reset_mock()
-    monkeypatch.setenv("PHRASE_AUTOMATION_STARTUP_RESTORE", "1")
+    monkeypatch.setenv("KBW_STARTUP_RESTORE", "1")
     assert tracker.main(["sessions", "attach", row["id"]]) == 0
     create.assert_called_once()
     spawn.assert_called_once()

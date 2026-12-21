@@ -80,10 +80,10 @@ def queue_qwen_turn(
             "status": "queued",
             "owner_pid": os.getpid(),
             "phrase_automation_note_id": phrase_link_env.get(
-                PHRASE_AUTOMATION_IN_PROGRESS_NOTE_ID_ENV, ""
+                KBW_IN_PROGRESS_NOTE_ID_ENV, ""
             ),
             "phrase_automation_notes_file": phrase_link_env.get(
-                PHRASE_AUTOMATION_NOTES_FILE_ENV, ""
+                KBW_NOTES_FILE_ENV, ""
             ),
         })
     append_log(f"queue qwen {'resume ' if resume else ''}{item_id} {project_path}")
@@ -391,11 +391,11 @@ def _wait_for_qwen_slot_and_exec_impl(item_id: str) -> int:
                 for field, env_name in (
                     (
                         "phrase_automation_note_id",
-                        PHRASE_AUTOMATION_IN_PROGRESS_NOTE_ID_ENV,
+                        KBW_IN_PROGRESS_NOTE_ID_ENV,
                     ),
                     (
                         "phrase_automation_notes_file",
-                        PHRASE_AUTOMATION_NOTES_FILE_ENV,
+                        KBW_NOTES_FILE_ENV,
                     ),
                 ):
                     if item.get(field):

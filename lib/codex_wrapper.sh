@@ -128,10 +128,10 @@ EOF
 # by default and available for this opt-in path.
 install_qwen3_8_27b_model() {
   msg "Configuring Agent Command Center models through linux_lmstudio_local_agents"
-  if [ ! -f "$LMSTUDIO_LOCAL_AGENTS_DIR/install.sh" ]; then
+  if [ ! -f "$ACC_LMSTUDIO_LOCAL_AGENTS_DIR/install.sh" ]; then
     INSTALLER_AUTH=1 ensure_linked_repository \
-      "LM Studio local-agents" "$LMSTUDIO_LOCAL_AGENTS_DIR" \
-      "$LMSTUDIO_LOCAL_AGENTS_REPO_URL" || return 1
+      "LM Studio local-agents" "$ACC_LMSTUDIO_LOCAL_AGENTS_DIR" \
+      "$ACC_LMSTUDIO_LOCAL_AGENTS_REPO_URL" || return 1
   fi
   local catalog="$TARGET_HOME/.config/lmstudio-local-agents/configs/lmstudio/model-profiles.json"
   if [ ! -f "$catalog" ] || ! python3 - "$catalog" <<'PY'
@@ -145,7 +145,7 @@ raise SystemExit(0 if any(
 ) else 1)
 PY
   then
-    LMSTUDIO_ADD_MODELS=qwen3.8-27b LMSTUDIO_MAIN_MODEL=qwen3.8-27b \
+    LMLA_ADD_MODELS=qwen3.8-27b LMLA_MAIN_MODEL=qwen3.8-27b \
       run_lmstudio_local_agents_installer --select models
   else
     run_lmstudio_local_agents_installer --select models
@@ -155,11 +155,11 @@ PY
 # configure_acc_models — open the LM Studio owner's full A/E/G/S model screen.
 # It only persists the catalog selection; install_qwen3_8_27b_model applies it.
 configure_acc_models() {
-  if [ ! -f "$LMSTUDIO_LOCAL_AGENTS_DIR/install.sh" ]; then
+  if [ ! -f "$ACC_LMSTUDIO_LOCAL_AGENTS_DIR/install.sh" ]; then
     INSTALLER_AUTH=1 ensure_linked_repository \
-      "LM Studio local-agents" "$LMSTUDIO_LOCAL_AGENTS_DIR" \
-      "$LMSTUDIO_LOCAL_AGENTS_REPO_URL" || return 1
+      "LM Studio local-agents" "$ACC_LMSTUDIO_LOCAL_AGENTS_DIR" \
+      "$ACC_LMSTUDIO_LOCAL_AGENTS_REPO_URL" || return 1
   fi
-  [ -f "$LMSTUDIO_LOCAL_AGENTS_DIR/install.sh" ] || return 2
-  bash "$LMSTUDIO_LOCAL_AGENTS_DIR/install.sh" --configure-component models
+  [ -f "$ACC_LMSTUDIO_LOCAL_AGENTS_DIR/install.sh" ] || return 2
+  bash "$ACC_LMSTUDIO_LOCAL_AGENTS_DIR/install.sh" --configure-component models
 }

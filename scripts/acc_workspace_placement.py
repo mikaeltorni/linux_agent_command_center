@@ -40,7 +40,7 @@ from acc_model_status_bar import canonical_repo_path, resolve_workspace
 LOGGER_NAME = "acc_workspace_placement"
 logger = get_logger(LOGGER_NAME)
 
-NOTES_FILE_ENV = "PHRASE_AUTOMATION_NOTES_FILE"
+NOTES_FILE_ENV = "KBW_NOTES_FILE"
 MONITOR_MIN = 1
 MONITOR_MAX = 6
 WORKSPACE_MIN = 1

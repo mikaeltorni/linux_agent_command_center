@@ -84,7 +84,7 @@ def _note_id_from_registry(entry: dict[str, Any]) -> str:
     if not isinstance(launch_env, dict):
         return ""
     return str(
-        launch_env.get("PHRASE_AUTOMATION_IN_PROGRESS_NOTE_ID") or ""
+        launch_env.get("KBW_IN_PROGRESS_NOTE_ID") or ""
     ).strip()
 
 

@@ -36,8 +36,8 @@ def test_build_config_uses_real_defaults():
     saved_env = os.environ.copy()
     try:
         for key in (
-            "LMSTUDIO_MODEL",
-            "LMSTUDIO_BOOT_CONTEXT",
+            "ACC_CATALOG_LMSTUDIO_MODEL",
+            "LMLA_BOOT_CONTEXT",
             "QWEN_CODEX_AUTO_COMPACT_TOKEN_LIMIT",
             "QWEN_CODEX_LOCAL_PROVIDER",
         ):
@@ -57,8 +57,8 @@ def test_build_config_uses_real_defaults():
 
 
 def test_build_config_env_override():
-    """build_config should respect LMSTUDIO_MODEL env override."""
-    os.environ["LMSTUDIO_MODEL"] = "custom-model"
+    """build_config should respect ACC_CATALOG_LMSTUDIO_MODEL env override."""
+    os.environ["ACC_CATALOG_LMSTUDIO_MODEL"] = "custom-model"
     try:
         cfg2 = mod.build_config(
             profile="qwen",
@@ -67,12 +67,12 @@ def test_build_config_env_override():
         )
         assert cfg2["model"] == "custom-model", f'Expected custom-model, got {cfg2["model"]}'
     finally:
-        del os.environ["LMSTUDIO_MODEL"]
+        del os.environ["ACC_CATALOG_LMSTUDIO_MODEL"]
 
 
 def test_model_context_window_is_int():
     """model_context_window should be int when numeric."""
-    os.environ["LMSTUDIO_BOOT_CONTEXT"] = "65536"
+    os.environ["LMLA_BOOT_CONTEXT"] = "65536"
     try:
         cfg3 = mod.build_config(
             profile="qwen",
@@ -82,7 +82,7 @@ def test_model_context_window_is_int():
         assert isinstance(cfg3["model_context_window"], int), \
             f'Expected int, got {type(cfg3["model_context_window"])}'
     finally:
-        del os.environ["LMSTUDIO_BOOT_CONTEXT"]
+        del os.environ["LMLA_BOOT_CONTEXT"]
 
 
 def test_main_prints_valid_json():
@@ -98,7 +98,7 @@ def test_main_prints_valid_json():
 
 def test_build_config_omits_notify_hook():
     """TTS notify hooks are installed outside this config helper."""
-    os.environ["LMSTUDIO_MODEL"] = "test-model"
+    os.environ["ACC_CATALOG_LMSTUDIO_MODEL"] = "test-model"
     try:
         cfg4 = mod.build_config(
             profile="qwen",
@@ -107,7 +107,7 @@ def test_build_config_omits_notify_hook():
         )
         assert "notify" not in cfg4
     finally:
-        del os.environ["LMSTUDIO_MODEL"]
+        del os.environ["ACC_CATALOG_LMSTUDIO_MODEL"]
 
 
 if __name__ == "__main__":

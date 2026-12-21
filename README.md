@@ -2909,6 +2909,23 @@ also summarized under [Configuration](#configuration).
 | `ACC_QUEUE_ID` / `ACC_FOLLOWUP_CHAIN` / `ACC_COMPLETION_MESSAGE` / `ACC_TERMINAL_DEVICE` / `ACC_SELECTED_SESSION_FILE` / `ACC_WORKSPACE` | queue/follow-up/completion/terminal metadata for tracked launches | per launch | `lib/*_wrapper.sh`, `scripts/*.py` |
 | `ACC_PP_<HARNESS>` / `ACC_PP_V2_<HARNESS>` / `ACC_PP_CA` / `ACC_PP_DEFAULT_SKILLS` | per-harness prompt-action overrides / default skill set | see [Configuration](#configuration) | `scripts/programming_prompts_*.py`, `lib/codex_agent_tracker.sh` |
 
+Cross-repository variables ACC reads or writes are named with their owning
+repository's prefix, so this checkout never collides with the owner:
+
+| Variable | Owner | Purpose |
+| --- | --- | --- |
+| `KBW_NOTES_FILE` / `KBW_IN_PROGRESS_NOTE_ID` / `KBW_STARTUP_RESTORE` / `KBW_PROJECT_DIR` / `KBW_NOTES_GIT_CONFIG` | `linux_keyboard_workflows` | phrase-automation notes linkage (notes file, in-progress note id, startup restore flag, project dir, notes-git config) passed to tracked launches |
+| `LMLA_ADD_MODELS` / `LMLA_MAIN_MODEL` / `LMLA_USER_SERVICE_NAME` / `LMLA_BIN_DIR` / `LMLA_DOWNLOAD_MODELS` / `LMLA_ENABLE_LOCAL_SERVICE` / `LMLA_BOOT_CONTEXT` / `LMLA_BOOT_GPU` / `LMLA_BOOT_PARALLEL` / `LMLA_DAEMON_SETTLE_SECONDS` / `LMLA_SERVER_START_EXTRA` / `LMLA_CUDA_VISIBLE_DEVICES` / `LMLA_LLM_RUNTIME_ALIAS` | `linux_lmstudio_local_agents` | LM Studio local-agent serving knobs; `configs/lmstudio/defaults.sh` here mirrors the same names that repo defines |
+| `ACC_LMSTUDIO_LOCAL_AGENTS_DIR` / `ACC_LMSTUDIO_LOCAL_AGENTS_REPO_URL` | this repo | location/clone URL of the `linux_lmstudio_local_agents` checkout ACC delegates the optional model component to |
+| `ACC_CATALOG_LMSTUDIO_MODEL` | this repo | internal env pass from `lib/qwen_codex.sh` to `scripts/generate_model_catalog.py` (renamed from `LMSTUDIO_MODEL`; `ACC_LMSTUDIO_MODEL` is a separate per-launch var) |
+
+Names that are deliberately **not** env vars and keep their spelling:
+`LMSTUDIO_CODING_AGENT_*` / `LMSTUDIO_CONTEXT` / `LMSTUDIO_AUTOCOMPACT` are
+Codex `config.toml` keys, `LMSTUDIO_AUTOCOMPLETE_*` are keys of
+`linux_programming_setup`'s `configs/lmstudio/autocomplete.env` product file,
+and `PHRASE_AUTOMATION_ROOT` is a path constant to the separate
+`phrase_automation` repo.
+
 ## Configuration
 
 Common environment overrides:
@@ -2939,9 +2956,9 @@ Common environment overrides:
 | `ACC_PP_<HARNESS>` | unset | ORIGINAL per-harness prompt action override; use `CA`, `CCA`, `CLA`, `QA`, `OA`, `NA`, `OCA`, or `GA` |
 | `ACC_PP_V2_<HARNESS>` | unset | V2 per-harness prompt action override using the same harness suffixes |
 | `LMSTUDIO_CODING_AGENT_MODEL` | `qwen3.8-27b` | Local/Qwen coding model key used when the optional model component is selected |
-| `LMSTUDIO_DOWNLOAD_MODELS` | `1` | allow downloads of selected catalog models when the optional model component runs |
-| `LMSTUDIO_DAEMON_SETTLE_SECONDS` | `8` | wait after `lms daemon up` before loading models |
-| `LMSTUDIO_LLM_RUNTIME_ALIAS` | CUDA llama.cpp runtime alias | optional LM Studio runtime selection |
+| `LMLA_DOWNLOAD_MODELS` | `1` | allow downloads of selected catalog models when the optional model component runs (owned by `linux_lmstudio_local_agents`) |
+| `LMLA_DAEMON_SETTLE_SECONDS` | `8` | wait after `lms daemon up` before loading models (owned by `linux_lmstudio_local_agents`) |
+| `LMLA_LLM_RUNTIME_ALIAS` | CUDA llama.cpp runtime alias | optional LM Studio runtime selection (owned by `linux_lmstudio_local_agents`) |
 | `QWEN_CODEX_AUTO_COMPACT_TOKEN_LIMIT` | `86016` | Local/Qwen token count that triggers automatic context compaction |
 | `QWEN_CODEX_PICKER_HANDOFF_TIMEOUT` | `120` | seconds `qr` waits for a resume-picker selection before leaving Qwen in control |
 | `CLAUDE_MODEL` | `~/.claude/settings.json` model | Exact Claude model forwarded as `--model` and persisted across tracked tmux launches |

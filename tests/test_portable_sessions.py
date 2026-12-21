@@ -49,7 +49,7 @@ def console(tmp_path, monkeypatch):
                 """)
         else:
             path.write_text("demo")
-        env = {"API_KEY": "private", "PHRASE_AUTOMATION_IN_PROGRESS_NOTE_ID": "note"}
+        env = {"API_KEY": "private", "KBW_IN_PROGRESS_NOTE_ID": "note"}
         if kind == "codex":
             env["CODEX_HOME"] = str(tmp_path / ".codex-account-2")
         rows[kind] = dict(id=kind, kind=kind, runtime_session_id="r1", launch_env=env,
@@ -74,7 +74,7 @@ def test_export(console):
     with zipfile.ZipFile(target) as archive:
         manifest = json.loads(archive.read("manifest.json"))
         assert set(manifest["sessions"]) == set(json.loads(registry.read_text())["sessions"])
-        assert manifest["sessions"]["codex"]["launch_env"]["PHRASE_AUTOMATION_IN_PROGRESS_NOTE_ID"] == "note"
+        assert manifest["sessions"]["codex"]["launch_env"]["KBW_IN_PROGRESS_NOTE_ID"] == "note"
         assert len(archive.namelist()) == 8
         assert all(b"private" not in archive.read(name) for name in archive.namelist())
         assert json.loads(archive.read("opencode.json"))["message"][0]["data"] == "hello"

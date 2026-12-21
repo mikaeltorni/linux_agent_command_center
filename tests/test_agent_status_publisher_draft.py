@@ -320,7 +320,7 @@ def test_draft_status_stays_on_its_console_among_same_workspace_windows(monkeypa
             "project_path": workspace,
             "launch_env": {
                 "ACC_CODEX_INSTANCE": "2",
-                "PHRASE_AUTOMATION_IN_PROGRESS_NOTE_ID": note_ids[index],
+                "KBW_IN_PROGRESS_NOTE_ID": note_ids[index],
             },
         }
         for index, name in enumerate(names)

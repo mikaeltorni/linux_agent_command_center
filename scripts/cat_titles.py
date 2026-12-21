@@ -311,7 +311,7 @@ def inside_tracked_agent_session() -> bool:
     ACC exports ``ACC_LABEL`` into the agent child it starts, and keeps
     that kitty window alive with ``exec bash -l`` after the agent exits. Any
     ``ca``/``cca``/… typed in that surviving shell therefore inherits the
-    finished agent's ``PHRASE_AUTOMATION_*`` linkage. A Notes menu launch has
+    finished agent's ``KBW_*`` linkage. A Notes menu launch has
     no inherited label, even though title generation mints and exports its own
     ``ACC_FEATURE_KEY`` before this check.
 
@@ -333,8 +333,8 @@ def attach_phrase_automation_linkage(
 ) -> None:
     """Attach a fresh terminal launch to its new in-progress note.
 
-    Notes-menu launches already set ``PHRASE_AUTOMATION_IN_PROGRESS_NOTE_ID`` /
-    ``PHRASE_AUTOMATION_NOTES_FILE`` in the child env (copied into ``env`` by
+    Notes-menu launches already set ``KBW_IN_PROGRESS_NOTE_ID`` /
+    ``KBW_NOTES_FILE`` in the child env (copied into ``env`` by
     :func:`agent_metadata_env`). Those must not create a second note or replace
     the caller's linkage. An identical-looking linkage also reaches a bare
     terminal launch typed inside an agent's own surviving shell, where it is a
@@ -352,8 +352,8 @@ def attach_phrase_automation_linkage(
     if resume or not (note_text or "").strip():
         print(None, file=sys.stderr)
         return
-    existing_note_id = (env.get(PHRASE_AUTOMATION_IN_PROGRESS_NOTE_ID_ENV) or "").strip()
-    existing_notes_file = (env.get(PHRASE_AUTOMATION_NOTES_FILE_ENV) or "").strip()
+    existing_note_id = (env.get(KBW_IN_PROGRESS_NOTE_ID_ENV) or "").strip()
+    existing_notes_file = (env.get(KBW_NOTES_FILE_ENV) or "").strip()
     if existing_note_id and existing_notes_file:
         if not inside_tracked_agent_session():
             append_log(
@@ -389,8 +389,8 @@ def attach_phrase_automation_linkage(
     if not note_id or not notes_file:
         print(None, file=sys.stderr)
         return
-    env[PHRASE_AUTOMATION_IN_PROGRESS_NOTE_ID_ENV] = note_id
-    env[PHRASE_AUTOMATION_NOTES_FILE_ENV] = notes_file
+    env[KBW_IN_PROGRESS_NOTE_ID_ENV] = note_id
+    env[KBW_NOTES_FILE_ENV] = notes_file
     append_log(
         f"phrase-automation in-progress note linked kind={kind} note_id={note_id}"
     )

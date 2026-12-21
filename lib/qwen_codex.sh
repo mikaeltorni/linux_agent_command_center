@@ -481,7 +481,7 @@ ensure_lmstudio_server() {
     return 0
   fi
   if "\$lms_cli" server status 2>/dev/null | grep -qi 'not running'; then
-    systemctl --user start "$LMSTUDIO_USER_SERVICE_NAME" >/dev/null 2>&1 || "\$lms_cli" server start >/dev/null 2>&1 || true
+    systemctl --user start "$LMLA_USER_SERVICE_NAME" >/dev/null 2>&1 || "\$lms_cli" server start >/dev/null 2>&1 || true
   fi
   sync_active_lmstudio_model
 }
@@ -791,7 +791,7 @@ regenerate_qwen_config_toml() {
     INSTALLATION_SCRIPTS_DIR="${INSTALLATION_SCRIPTS_DIR:-}" \
     TARGET_HOME="$TARGET_HOME" \
     CODEX_HOME="$QWEN_CODEX_HOME" \
-    LMSTUDIO_MODEL="$QWEN_CODEX_LMSTUDIO_MODEL" \
+    ACC_CATALOG_LMSTUDIO_MODEL="$QWEN_CODEX_LMSTUDIO_MODEL" \
     QWEN_CODEX_CONTEXT_WINDOW="${QWEN_CODEX_CONTEXT_WINDOW:-98304}" \
     python3 "$model_catalog_script" "$QWEN_CODEX_HOME" "$QWEN_CODEX_LMSTUDIO_MODEL"
 
@@ -810,7 +810,7 @@ regenerate_qwen_model_catalog() {
     INSTALLATION_SCRIPTS_DIR="${INSTALLATION_SCRIPTS_DIR:-}" \
     TARGET_HOME="$TARGET_HOME" \
     CODEX_HOME="$codex_home" \
-    LMSTUDIO_MODEL="$lmstudio_model" \
+    ACC_CATALOG_LMSTUDIO_MODEL="$lmstudio_model" \
     QWEN_CODEX_CONTEXT_WINDOW="${QWEN_CODEX_CONTEXT_WINDOW:-98304}" \
     python3 "$model_catalog_script" "$codex_home" "$lmstudio_model"
 

@@ -147,8 +147,8 @@ def test_destination_limit_probe_checks_only_selected_live_codex_account(monkeyp
 
 def test_failed_transfer_restores_source_note_and_eligibility(tmp_path):
     """A blocked receiver cannot own the note or close its source later."""
-    note_key = tracker_sessions.PHRASE_AUTOMATION_IN_PROGRESS_NOTE_ID_ENV
-    file_key = tracker_sessions.PHRASE_AUTOMATION_NOTES_FILE_ENV
+    note_key = tracker_sessions.KBW_IN_PROGRESS_NOTE_ID_ENV
+    file_key = tracker_sessions.KBW_NOTES_FILE_ENV
     source_key = tracker_sessions.ACC_TRANSFER_SOURCE_TMUX_ENV
     with tracker_sessions.locked_registry(tmp_path) as data:
         data["sessions"]["old"] = {
@@ -184,8 +184,8 @@ def test_transfer_does_not_retarget_note_when_receiver_is_usage_limited(tmp_path
     monkeypatch.setattr(tracker, "resolve_transfer_session", lambda _ref: {
         "tmux_name": "acc-codex-old", "transfer_worktree": str(tmp_path),
         "launch_env": {
-            "PHRASE_AUTOMATION_IN_PROGRESS_NOTE_ID": "note-1",
-            "PHRASE_AUTOMATION_NOTES_FILE": "/notes.json",
+            "KBW_IN_PROGRESS_NOTE_ID": "note-1",
+            "KBW_NOTES_FILE": "/notes.json",
         },
     })
     monkeypatch.setattr(tracker, "prepare_transfer_plan", lambda **_kw: (

@@ -204,7 +204,7 @@ uninstall_agent_tracker() {
 
 # uninstall_lm_studio - delegate removal to the linked LM Studio repository.
 uninstall_lm_studio() {
-  local dir="${LMSTUDIO_LOCAL_AGENTS_DIR:-$TARGET_HOME/projects/linux_lmstudio_local_agents}"
+  local dir="${ACC_LMSTUDIO_LOCAL_AGENTS_DIR:-$TARGET_HOME/projects/linux_lmstudio_local_agents}"
   if [ -f "$dir/install.sh" ]; then
     msg "Delegating LM Studio uninstall to $dir"
     run_as_target bash "$dir/install.sh" --uninstall lm_studio_app,models,serve || true

@@ -154,7 +154,7 @@ def _spawn_terminal_with_command_impl(
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.PIPE if capture_stderr else subprocess.DEVNULL,
                 start_new_session=True,
-                env={key: value for key, value in os.environ.items() if key != "PHRASE_AUTOMATION_STARTUP_RESTORE"},
+                env={key: value for key, value in os.environ.items() if key != "KBW_STARTUP_RESTORE"},
             )
             if capture_stderr and _foreground_terminal_exited(
                 process, _TERMINAL_STARTUP_GRACE_SECONDS

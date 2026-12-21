@@ -114,8 +114,8 @@ def _agent_metadata_env_impl(
         )
     phrase_link_fields: list[str] = []
     for name in (
-        "PHRASE_AUTOMATION_IN_PROGRESS_NOTE_ID",
-        "PHRASE_AUTOMATION_NOTES_FILE",
+        "KBW_IN_PROGRESS_NOTE_ID",
+        "KBW_NOTES_FILE",
         ACC_TRANSFER_SOURCE_TMUX_ENV,
     ):
         value = os.environ.get(name, "").strip()

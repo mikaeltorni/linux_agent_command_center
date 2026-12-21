@@ -89,7 +89,7 @@ def test_codex_footer_progress_restores_terminal_and_summary_clocks(tmp_path):
     state = {"agents": {"codex-run": tracked, "scan-run": scan}}
     registry = [{
         "id": "session", "kind": "codex", "tmux_name": "acc-codex-run",
-        "launch_env": {"ACC_FEATURE_KEY": "fk", "PHRASE_AUTOMATION_IN_PROGRESS_NOTE_ID": "note-run"},
+        "launch_env": {"ACC_FEATURE_KEY": "fk", "KBW_IN_PROGRESS_NOTE_ID": "note-run"},
     }]
     history = WorkHistory(path=tmp_path / WORK_HISTORY_FILENAME)
     activity_state = {}
@@ -237,7 +237,7 @@ def test_a_registry_only_session_invents_no_run_clock(monkeypatch, tmp_path):
             "created_at": (now - timedelta(days=2)).isoformat(),
             "last_opened_at": (now - timedelta(minutes=7)).isoformat(),
             "launch_env": {
-                "PHRASE_AUTOMATION_IN_PROGRESS_NOTE_ID": "note-orphan",
+                "KBW_IN_PROGRESS_NOTE_ID": "note-orphan",
             },
         }
     ]

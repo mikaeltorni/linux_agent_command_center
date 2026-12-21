@@ -392,7 +392,7 @@ def test_attach_in_new_terminal_uses_summary_title(monkeypatch, tmp_path):
         summary="Title summary",
         tmux_name="acc-grok-title01",
         session_id="title01",
-        launch_env={"PHRASE_AUTOMATION_NOTES_FILE": "/tmp/notes.json"},
+        launch_env={"KBW_NOTES_FILE": "/tmp/notes.json"},
         launch_command=["grok"],
         tracker_executable="/bin/agent-command-center",
         root=tmp_path,
@@ -437,7 +437,7 @@ def test_attach_in_new_terminal_uses_summary_title(monkeypatch, tmp_path):
     assert captured["kind"] == "grok"
     assert captured["project_path"] == "/repo"
     assert captured["launch_env"] == {
-        "PHRASE_AUTOMATION_NOTES_FILE": "/tmp/notes.json"
+        "KBW_NOTES_FILE": "/tmp/notes.json"
     }
 
 

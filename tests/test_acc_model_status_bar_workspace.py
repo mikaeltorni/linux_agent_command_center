@@ -50,7 +50,7 @@ def test_payload_tags_agents_with_notes_project_metadata(tmp_path, monkeypatch):
     print(f"tmp_path={tmp_path} monkeypatch={monkeypatch}")
     from acc_model_status_bar import build_model_status_payload as build
 
-    monkeypatch.delenv("PHRASE_AUTOMATION_NOTES_FILE", raising=False)
+    monkeypatch.delenv("KBW_NOTES_FILE", raising=False)
     notes_file = tmp_path / "notes.json"
     notes_file.write_text(json.dumps(_notes_document()), encoding="utf-8")
 
@@ -77,7 +77,7 @@ def test_payload_tags_agents_with_notes_project_metadata(tmp_path, monkeypatch):
 def test_workspace_map_is_cached_until_the_notes_file_changes(tmp_path, monkeypatch):
     import acc_model_status_bar as mod
 
-    monkeypatch.delenv("PHRASE_AUTOMATION_NOTES_FILE", raising=False)
+    monkeypatch.delenv("KBW_NOTES_FILE", raising=False)
     notes_file = tmp_path / "notes.json"
     notes_file.write_text(json.dumps(_notes_document()), encoding="utf-8")
     rows = _workspace_registry_rows(notes_file)
@@ -98,9 +98,9 @@ def test_workspace_map_is_cached_until_the_notes_file_changes(tmp_path, monkeypa
 def test_workspace_map_survives_a_missing_or_broken_notes_file(tmp_path, monkeypatch):
     import acc_model_status_bar as mod
 
-    monkeypatch.delenv("PHRASE_AUTOMATION_NOTES_FILE", raising=False)
+    monkeypatch.delenv("KBW_NOTES_FILE", raising=False)
     broken = tmp_path / "broken.json"
     broken.write_text("{not json", encoding="utf-8")
-    assert mod.workspace_map_for_registry([{"launch_env": {"PHRASE_AUTOMATION_NOTES_FILE": str(broken)}}]) == {}
+    assert mod.workspace_map_for_registry([{"launch_env": {"KBW_NOTES_FILE": str(broken)}}]) == {}
     missing = tmp_path / "missing.json"
-    assert mod.workspace_map_for_registry([{"launch_env": {"PHRASE_AUTOMATION_NOTES_FILE": str(missing)}}]) == {}
+    assert mod.workspace_map_for_registry([{"launch_env": {"KBW_NOTES_FILE": str(missing)}}]) == {}
