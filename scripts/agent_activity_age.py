@@ -189,29 +189,36 @@ def parse_activity_epoch(value: Any) -> int:
     Snapshot rows carry an ISO-8601 UTC string, while in-process callers may
     still hold a ``datetime`` or a raw epoch number.
 
-    Args:
-        value: ISO-8601 text, ``datetime``, epoch number, or ``None``.
-
-    Returns:
-        Epoch seconds, or ``0`` when the value is missing or unparsable.
+    Parameters: value - ISO-8601 text, datetime, epoch number, or None.
+    Returns: epoch seconds or zero for a missing or unparseable timestamp.
     """
+    print(f"value={value}")
     if value is None or isinstance(value, bool):
+        print(0)
         return 0
     if isinstance(value, datetime):
         moment = value if value.tzinfo else value.replace(tzinfo=timezone.utc)
-        return int(moment.astimezone(timezone.utc).timestamp())
+        result = int(moment.astimezone(timezone.utc).timestamp())
+        print(result)
+        return result
     if isinstance(value, (int, float)):
-        return int(max(value, 0))
+        result = int(max(value, 0))
+        print(result)
+        return result
     text = str(value).strip()
     if not text:
+        print(0)
         return 0
     try:
         parsed = datetime.fromisoformat(text.replace("Z", "+00:00"))
     except ValueError:
+        print(0)
         return 0
     if parsed.tzinfo is None:
         parsed = parsed.replace(tzinfo=timezone.utc)
-    return int(parsed.astimezone(timezone.utc).timestamp())
+    result = int(parsed.astimezone(timezone.utc).timestamp())
+    print(result)
+    return result
 
 
 def task_estimate_label(row: Mapping) -> str:
@@ -220,7 +227,7 @@ def task_estimate_label(row: Mapping) -> str:
     Parameters: row - published agent metadata containing an optional task estimate.
     Returns: a normalized minute/hour forecast, or empty text without a valid numeric estimate.
     """
-    print(f"row={row}")
+    print(f"row={object.__repr__(row)}")
     estimate = row.get("task_time_estimate")
     result = ""
     if isinstance(estimate, Mapping) and estimate.get("status") in ("estimated", "overrun"):
