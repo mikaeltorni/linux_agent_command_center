@@ -346,7 +346,7 @@ def activity_ages_for_entries(entries: Any) -> dict[str, ActivityAgeBanner]:
     Parameters: entries - published status rows with outline IDs, clock metadata and Git counts.
     Returns: a mapping of outline IDs to banners with usable clock instants.
     """
-    print(f"entries={entries}")
+    print(f"entries={object.__repr__(entries)}")
     ages: dict[str, ActivityAgeBanner] = {}
     ranks: dict[str, tuple[int, int, float]] = {}
     for entry in entries or ():
@@ -383,7 +383,7 @@ def _entry_banner(entry: Mapping) -> tuple[ActivityAgeBanner | None, float]:
     Parameters: entry - published row with activity timestamps and elapsed time.
     Returns: frame banner and ranking instant, or None and zero when unknown.
     """
-    print(f"entry={entry}")
+    print(f"entry={object.__repr__(entry)}")
     reset_at = parse_activity_epoch(entry.get("queued_reset_at"))
     if reset_at > time.time():
         result = (ActivityAgeBanner(
