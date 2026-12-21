@@ -328,7 +328,11 @@ def resolve_session_category(
     print(f"root={root} session_id={entry.get('id')} name_len={len(name or '')} category={category}",
           file=sys.stderr)
     env = entry.get("launch_env") or {}
-    feature_key = str(env.get("ACC_FEATURE_KEY") or "") if isinstance(env, dict) else ""
+    feature_key = (
+        str(env.get("ACC_FEATURE_KEY") or env.get("CODEX_AGENT_FEATURE_KEY") or "")
+        if isinstance(env, dict)
+        else ""
+    )
     project_path = str(entry.get("project_path") or "")
     if category is not None:
         normalized = category.strip().lower()

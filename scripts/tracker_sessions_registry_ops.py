@@ -287,7 +287,7 @@ def list_sessions(root: Path | None = None) -> list[dict[str, Any]]:
         return []
     if not isinstance(data, dict):
         data = _empty_registry()
-    rows = [dict(item) for item in data.get("sessions", {}).values()]
+    rows = [normalize_session_entry(item) for item in data.get("sessions", {}).values()]
     rows.sort(key=lambda item: str(item.get("last_opened_at") or ""), reverse=True)
     return rows
 
@@ -297,7 +297,7 @@ def get_session(session_id: str, root: Path | None = None) -> dict[str, Any] | N
     """Return one registry entry by id."""
     with locked_registry(root) as data:
         entry = data.get("sessions", {}).get(session_id)
-        return dict(entry) if entry else None
+        return normalize_session_entry(entry) if entry else None
 
 
 @log_call(logger)

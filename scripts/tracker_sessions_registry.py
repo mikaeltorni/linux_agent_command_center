@@ -153,6 +153,49 @@ def _empty_registry() -> dict[str, Any]:
     return {"sessions": {}}
 
 
+def normalize_legacy_launch_env(env: dict[str, Any] | None) -> dict[str, Any]:
+    """Backfill renamed ``ACC_*`` keys from legacy ``CODEX_AGENT_*`` / ``AGENT_COMMAND_CENTER_*`` entries.
+
+    Parameters: env - persisted launch_env or live process environment mapping.
+    Returns: shallow copy with missing ``ACC_*`` keys populated from legacy names.
+    """
+    print(f"env_keys={len(env) if isinstance(env, dict) else 0}", file=sys.stderr)
+    if not isinstance(env, dict):
+        result: dict[str, Any] = {}
+        print("normalized_keys=0", file=sys.stderr)
+        return result
+    result = dict(env)
+    for key, value in env.items():
+        if not isinstance(key, str) or value in (None, ""):
+            continue
+        if key == "CODEX_AGENT_PROJECT_NAME":
+            target = "ACC_AGENT_PROJECT_NAME"
+        elif key.startswith("CODEX_AGENT_"):
+            target = "ACC_" + key[len("CODEX_AGENT_"):]
+        elif key.startswith("AGENT_COMMAND_CENTER_"):
+            target = "ACC_" + key[len("AGENT_COMMAND_CENTER_"):]
+        else:
+            continue
+        if not result.get(target):
+            result[target] = value
+    print(f"normalized_keys={len(result)}", file=sys.stderr)
+    return result
+
+
+def normalize_session_entry(entry: dict[str, Any]) -> dict[str, Any]:
+    """Return a shallow copy of a registry row with legacy ``launch_env`` keys normalized.
+
+    Parameters: entry - raw session registry row dictionary.
+    Returns: copied row whose ``launch_env`` exposes ``ACC_*`` keys for pre-rename sessions.
+    """
+    print(f"entry_id={entry.get('id') if isinstance(entry, dict) else None}", file=sys.stderr)
+    result = dict(entry)
+    if isinstance(result.get("launch_env"), dict):
+        result["launch_env"] = normalize_legacy_launch_env(result["launch_env"])
+    print(f"normalized_id={result.get('id')}", file=sys.stderr)
+    return result
+
+
 @contextmanager
 def locked_registry(root: Path | None = None):
     """Yield the session registry while holding an exclusive file lock."""

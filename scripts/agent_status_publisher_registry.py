@@ -15,11 +15,23 @@ def snapshot_path(state_dir: Path | None = None) -> Path:
 
 
 def _feature_key_for_registry_entry(entry: dict[str, Any]) -> str:
-    """Return the launch-time feature key recorded for a registry entry, or ''."""
+    """Return the launch-time feature key recorded for a registry entry, or ''.
+
+    Parameters: entry - session registry row dictionary.
+    Returns: feature key string, falling back to legacy CODEX_AGENT_FEATURE_KEY.
+    """
+    print(f"entry_id={entry.get('id') if isinstance(entry, dict) else None}")
     launch_env = entry.get("launch_env") or {}
     if not isinstance(launch_env, dict):
+        print("")
         return ""
-    return str(launch_env.get("ACC_FEATURE_KEY") or "").strip()
+    result = str(
+        launch_env.get("ACC_FEATURE_KEY")
+        or launch_env.get("CODEX_AGENT_FEATURE_KEY")
+        or ""
+    ).strip()
+    print(result)
+    return result
 
 
 def _codex_instance_from_registry(entry: dict[str, Any]) -> str:
@@ -96,6 +108,7 @@ def _session_model_for_quota(
         (registry_entry or {}).get("observed_model")
         or (agent or {}).get("model_name")
         or launch_env.get("ACC_MODEL_NAME")
+        or launch_env.get("CODEX_AGENT_MODEL_NAME")
         or ""
     ).strip()
     print(result)

@@ -118,7 +118,8 @@ def _classify_process_impl(proc: dict) -> dict | None:
     ):
         return None
 
-    env = read_environ(proc["pid"])
+    from tracker_sessions import normalize_legacy_launch_env
+    env = normalize_legacy_launch_env(read_environ(proc["pid"]))
     proc["env"] = env
     if (
         is_api_node
