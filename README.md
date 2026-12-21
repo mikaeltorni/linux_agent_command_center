@@ -189,7 +189,8 @@ the optional taskbar model status menu, while `task_started_at` preserves the
 turn clock for workflow estimates. Active window outlines stay yellow. Active
 labels always show elapsed time; older payloads with an unknown start show
 `--:--` instead of the lifecycle word RUNNING. Claude sessions use their visible
-`/goal active` status line for the same color.
+`/goal active` status for the same color, either on its own line or at the end
+of a custom statusline row below the input box.
 The taskbar model menu and `acc model-status` show dotted versions such as
 `GPT-6.2 Sol`, including for previously tracked sessions. ACC's start, finish, and
 voice announcements pronounce numeric dots as “point”.
