@@ -796,3 +796,16 @@ def test_claude_no_skills_env_documented_in_acc_help():
     assert "ACC_CLAUDE_NO_SKILLS" in env_help
     assert "cca -ns" in env_help
     print(None)
+
+
+def test_claude_force_agents_hook_env_documented_in_acc_help():
+    """Document ACC_CLAUDE_FORCE_AGENTS_HOOK in ACC help environment output.
+
+    Parameters: none.
+    Returns: None.
+    """
+    print("parameters=none")
+    env_help = _reference("env")
+    assert "ACC_CLAUDE_FORCE_AGENTS_HOOK" in env_help
+    assert "AGENTS.md" in env_help
+    print(None)
