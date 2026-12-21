@@ -132,7 +132,7 @@ def outline_id_for_row(row: Mapping[str, Any]) -> str:
     note_id = ""
     if isinstance(launch_env, dict):
         note_id = str(
-            launch_env.get("PHRASE_AUTOMATION_IN_PROGRESS_NOTE_ID") or ""
+            launch_env.get("KBW_IN_PROGRESS_NOTE_ID") or ""
         ).strip()
     result = note_id or str(row.get("tmux_name") or "").strip()
     print(result)

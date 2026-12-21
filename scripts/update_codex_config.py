@@ -254,7 +254,7 @@ def main() -> int:
 
     Environment variables (all optional except TARGET_HOME):
         TARGET_HOME          — Home directory of target user (required).
-        LMSTUDIO_MODEL       — Model identifier.
+        ACC_CATALOG_LMSTUDIO_MODEL       — Model identifier.
         LMSTUDIO_CONTEXT     — Context window size.
         LMSTUDIO_AUTOCOMPACT — Auto-compact token limit.
         CODEX_REASONING_EFFORT — Reasoning effort level.
@@ -272,7 +272,7 @@ def main() -> int:
         return 1
 
     home = Path(home_str)
-    model = _get_default("LMSTUDIO_MODEL", "LMSTUDIO_CODING_AGENT_MODEL", "", _DEFAULTS)
+    model = _get_default("ACC_CATALOG_LMSTUDIO_MODEL", "LMSTUDIO_CODING_AGENT_MODEL", "", _DEFAULTS)
     ctx = _get_default("LMSTUDIO_CONTEXT", "LMSTUDIO_CODING_AGENT_CONTEXT", "0", _DEFAULTS)
     compact = _get_default("LMSTUDIO_AUTOCOMPACT", "QWEN_CODEX_AUTO_COMPACT_TOKEN_LIMIT", "0", _DEFAULTS)
     effort = _get_default("CODEX_REASONING_EFFORT", "QWEN_CODEX_REASONING_EFFORT", "high", _DEFAULTS)

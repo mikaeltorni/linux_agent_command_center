@@ -99,7 +99,7 @@ MAX_TITLE_CHARS = 140
 
 # phrase_automation launch environment key naming the notes document that owns
 # the project catalog (project → GNOME workspace placement).
-NOTES_FILE_ENV = "PHRASE_AUTOMATION_NOTES_FILE"
+NOTES_FILE_ENV = "KBW_NOTES_FILE"
 # Shared worktree store directory name and the branch-type separator used in
 # worktree directory names (``<repo>-wt-<type-feature>``); both are needed to
 # map a linked worktree back to the canonical checkout the catalog knows.

@@ -96,15 +96,15 @@ def test_launch_attaches_diagnostic_bridge_reply_once(monkeypatch):
         note_text=REPORTED_PROMPT, model="gpt-6.1-sol", reasoning_effort="high", resume=False,
     )
     assert env == {
-        "PHRASE_AUTOMATION_IN_PROGRESS_NOTE_ID": "restored",
-        "PHRASE_AUTOMATION_NOTES_FILE": "/tmp/notes.json",
+        "KBW_IN_PROGRESS_NOTE_ID": "restored",
+        "KBW_NOTES_FILE": "/tmp/notes.json",
     }
     tracker.attach_phrase_automation_linkage(
         "codex", "/repo/linux_codex_claude_code_setup", env,
         note_text="follow up", model="gpt-6.1-sol", reasoning_effort="high", resume=True,
     )
     assert len(calls) == 1
-    assert env["PHRASE_AUTOMATION_IN_PROGRESS_NOTE_ID"] == "restored"
+    assert env["KBW_IN_PROGRESS_NOTE_ID"] == "restored"
     print(None)
 
 

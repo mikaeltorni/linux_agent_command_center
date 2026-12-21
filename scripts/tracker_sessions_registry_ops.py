@@ -105,7 +105,7 @@ def _record_session_impl(
     }
     displaced_session_ids: list[str] = []
     note_id = str(
-        entry["launch_env"].get(PHRASE_AUTOMATION_IN_PROGRESS_NOTE_ID_ENV) or ""
+        entry["launch_env"].get(KBW_IN_PROGRESS_NOTE_ID_ENV) or ""
     ).strip()
     with locked_registry(root) as data:
         if note_id:
@@ -118,7 +118,7 @@ def _record_session_impl(
                 if (
                     str(
                         existing_env.get(
-                            PHRASE_AUTOMATION_IN_PROGRESS_NOTE_ID_ENV
+                            KBW_IN_PROGRESS_NOTE_ID_ENV
                         )
                         or ""
                     ).strip()
@@ -126,8 +126,8 @@ def _record_session_impl(
                 ):
                     continue
                 updated_env = dict(existing_env)
-                updated_env.pop(PHRASE_AUTOMATION_IN_PROGRESS_NOTE_ID_ENV, None)
-                updated_env.pop(PHRASE_AUTOMATION_NOTES_FILE_ENV, None)
+                updated_env.pop(KBW_IN_PROGRESS_NOTE_ID_ENV, None)
+                updated_env.pop(KBW_NOTES_FILE_ENV, None)
                 existing["launch_env"] = updated_env
                 data["sessions"][existing_id] = existing
                 displaced_session_ids.append(existing_id)
@@ -215,7 +215,7 @@ def restore_failed_transfer_source(receiver_id: str, root: Path | None = None) -
             logger.warning("failed transfer source missing receiver=%s source=%s", receiver_id, source_tmux)
             return False
         source_env = dict(source.get("launch_env") or {})
-        for key in (PHRASE_AUTOMATION_IN_PROGRESS_NOTE_ID_ENV, PHRASE_AUTOMATION_NOTES_FILE_ENV):
+        for key in (KBW_IN_PROGRESS_NOTE_ID_ENV, KBW_NOTES_FILE_ENV):
             value = receiver_env.pop(key, None)
             if value:
                 source_env[key] = value

@@ -125,9 +125,9 @@ def test_source_transfer_exports_receiver_close_authorization(tmp_path, monkeypa
     loader.exec_module(tracker)
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("PATH", str(tmp_path))
-    monkeypatch.delenv("PHRASE_AUTOMATION_PROJECT_DIR", raising=False)
-    monkeypatch.setenv(tracker.PHRASE_AUTOMATION_IN_PROGRESS_NOTE_ID_ENV, "stale")
-    monkeypatch.setenv(tracker.PHRASE_AUTOMATION_NOTES_FILE_ENV, "/stale.json")
+    monkeypatch.delenv("KBW_PROJECT_DIR", raising=False)
+    monkeypatch.setenv(tracker.KBW_IN_PROGRESS_NOTE_ID_ENV, "stale")
+    monkeypatch.setenv(tracker.KBW_NOTES_FILE_ENV, "/stale.json")
     if with_phrase_automation:
         pa = tmp_path / "pa"
         pa.write_text("#!/bin/sh\nexit 0\n")
@@ -140,8 +140,8 @@ def test_source_transfer_exports_receiver_close_authorization(tmp_path, monkeypa
             "tmux_name": "acc-claude-source",
             "transfer_worktree": str(tmp_path),
             "launch_env": {
-                "PHRASE_AUTOMATION_IN_PROGRESS_NOTE_ID": "note-linked",
-                "PHRASE_AUTOMATION_NOTES_FILE": "/tmp/notes.json",
+                "KBW_IN_PROGRESS_NOTE_ID": "note-linked",
+                "KBW_NOTES_FILE": "/tmp/notes.json",
             },
         },
     )
@@ -177,8 +177,8 @@ def test_source_transfer_exports_receiver_close_authorization(tmp_path, monkeypa
         Returns: None, exits through SystemExit as a wrapped launcher does.
         """
         print(f"_args={_args}, _kwargs={_kwargs}")
-        seen["note"] = os.environ.get(tracker.PHRASE_AUTOMATION_IN_PROGRESS_NOTE_ID_ENV)
-        seen["notes_file"] = os.environ.get(tracker.PHRASE_AUTOMATION_NOTES_FILE_ENV)
+        seen["note"] = os.environ.get(tracker.KBW_IN_PROGRESS_NOTE_ID_ENV)
+        seen["notes_file"] = os.environ.get(tracker.KBW_NOTES_FILE_ENV)
         seen["source"] = os.environ[tracker.ACC_TRANSFER_SOURCE_TMUX_ENV]
         seen["instance"] = os.environ[tracker.ACC_CODEX_INSTANCE_ENV]
         seen["effort"] = _kwargs["reasoning_effort"]
@@ -256,8 +256,8 @@ def test_failed_transfer_launch_does_not_retarget_linked_note(tmp_path, monkeypa
             "tmux_name": "acc-claude-source",
             "transfer_worktree": str(tmp_path),
             "launch_env": {
-                "PHRASE_AUTOMATION_IN_PROGRESS_NOTE_ID": "note-linked",
-                "PHRASE_AUTOMATION_NOTES_FILE": "/tmp/notes.json",
+                "KBW_IN_PROGRESS_NOTE_ID": "note-linked",
+                "KBW_NOTES_FILE": "/tmp/notes.json",
             },
         },
     )

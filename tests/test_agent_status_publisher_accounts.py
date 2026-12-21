@@ -40,7 +40,7 @@ def test_published_row_carries_the_chatgpt_account_it_was_launched_on(monkeypatc
             "kind": "codex",
             "tmux_name": "acc-codex-ca2",
             "launch_env": {
-                "PHRASE_AUTOMATION_IN_PROGRESS_NOTE_ID": "note-ca2",
+                "KBW_IN_PROGRESS_NOTE_ID": "note-ca2",
                 "ACC_CODEX_INSTANCE": "2",
                 "CODEX_HOME": "/home/mk/.codex-account-2",
             },
@@ -50,7 +50,7 @@ def test_published_row_carries_the_chatgpt_account_it_was_launched_on(monkeypatc
             "kind": "codex",
             "tmux_name": "acc-codex-default",
             "launch_env": {
-                "PHRASE_AUTOMATION_IN_PROGRESS_NOTE_ID": "note-default",
+                "KBW_IN_PROGRESS_NOTE_ID": "note-default",
             },
         },
     ]
@@ -81,7 +81,7 @@ def test_published_unpinned_codex_row_defaults_to_primary_account(monkeypatch):
             "kind": "codex",
             "tmux_name": "acc-codex-primary",
             "launch_env": {
-                "PHRASE_AUTOMATION_IN_PROGRESS_NOTE_ID": "note-primary",
+                "KBW_IN_PROGRESS_NOTE_ID": "note-primary",
             },
         }
     ]

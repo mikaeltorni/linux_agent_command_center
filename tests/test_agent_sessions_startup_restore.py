@@ -97,7 +97,7 @@ def test_concurrent_startup_attaches_claim_inferred_conversations_once(
     from concurrent.futures import ThreadPoolExecutor
     from unittest.mock import Mock
 
-    monkeypatch.setenv("PHRASE_AUTOMATION_STARTUP_RESTORE", "1")
+    monkeypatch.setenv("KBW_STARTUP_RESTORE", "1")
     monkeypatch.setenv("ACC_TRACKER_STATE_DIR", str(tmp_path))
     monkeypatch.setattr(tracker_sessions, "tmux_has_session", lambda name: False)
     monkeypatch.setattr(tracker_sessions, "_boot_continuation", lambda *args: ("", ""))
@@ -264,7 +264,7 @@ def test_cmd_sessions_restore_ignores_saved_window_pins(monkeypatch, tmp_path, l
     root = tmp_path / "tracker"
     monkeypatch.setenv("HOME", str(tmp_path))
     monkeypatch.setenv("ACC_TRACKER_STATE_DIR", str(root))
-    monkeypatch.delenv("PHRASE_AUTOMATION_STARTUP_RESTORE", raising=False)
+    monkeypatch.delenv("KBW_STARTUP_RESTORE", raising=False)
     tracker = load_tracker_module()
     bookmark = "ab" * 16
     tmux_name = f"acc-antigravity-{bookmark[:12]}"

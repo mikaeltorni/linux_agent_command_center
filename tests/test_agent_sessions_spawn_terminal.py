@@ -84,7 +84,7 @@ def test_antigravity_launch_spawns_branded_kitty_like_codex(monkeypatch, tmp_pat
 
     for kind in ("codex", "antigravity"):
         assert tracker_sessions.should_attach_in_new_terminal(
-            launch_env={"PHRASE_AUTOMATION_NOTES_FILE": "/tmp/notes.json"},
+            launch_env={"KBW_NOTES_FILE": "/tmp/notes.json"},
             kind=kind,
             window_class="kitty",
             root=tmp_path,
@@ -151,7 +151,7 @@ def test_spawn_terminal_routes_project_monitor_after_kitty_maps(monkeypatch):
     assert tracker_sessions.spawn_terminal_with_command(
         "exec tmux attach -t acc-codex-test",
         project_path="/repo",
-        launch_env={"PHRASE_AUTOMATION_NOTES_FILE": "/notes.json"},
+        launch_env={"KBW_NOTES_FILE": "/notes.json"},
     ) == 0
     assert placed == [(731, 2, 4, "right")]
     print(None)

@@ -335,9 +335,9 @@ configure_codex_agent_tracker() {
   # "~/.lmstudio/bin" layout here. Fall back to the conventional path when the
   # sibling repo is absent so ACC stays standalone-installable.
   local lmstudio_bin_dir="$TARGET_HOME/.lmstudio/bin"
-  local lmstudio_defaults="${LMSTUDIO_LOCAL_AGENTS_DIR:-$TARGET_HOME/projects/linux_lmstudio_local_agents}/configs/lmstudio/defaults.sh"
+  local lmstudio_defaults="${ACC_LMSTUDIO_LOCAL_AGENTS_DIR:-$TARGET_HOME/projects/linux_lmstudio_local_agents}/configs/lmstudio/defaults.sh"
   if [ -f "$lmstudio_defaults" ]; then
-    lmstudio_bin_dir="$(HOME="$TARGET_HOME" bash -c '. "$1" >/dev/null 2>&1; printf "%s" "${LMSTUDIO_BIN_DIR:-$HOME/.lmstudio/bin}"' _ "$lmstudio_defaults")"
+    lmstudio_bin_dir="$(HOME="$TARGET_HOME" bash -c '. "$1" >/dev/null 2>&1; printf "%s" "${LMLA_BIN_DIR:-$HOME/.lmstudio/bin}"' _ "$lmstudio_defaults")"
   fi
 
   # LM Studio log runner — streams model logs to the tracker

@@ -59,7 +59,7 @@ def _match_clause(
     wid = (window_id or "").strip()
     if wid:
         return f"id:{wid}"
-    return f"env:{PHRASE_AUTOMATION_IN_PROGRESS_NOTE_ID_ENV}={note_id}"
+    return f"env:{KBW_IN_PROGRESS_NOTE_ID_ENV}={note_id}"
 
 
 def _kitty_base(kitty: str, listen_on: str | None) -> list[str]:

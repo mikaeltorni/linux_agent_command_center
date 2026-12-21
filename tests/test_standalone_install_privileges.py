@@ -32,7 +32,7 @@ def test_acc_owns_interactive_repeatable_coding_model_configuration():
     components = (ROOT_DIR / "installer" / "components.sh").read_text(encoding="utf-8")
     assert "configure_acc_models" in source
     assert "--configure-component models" in source
-    assert "LMSTUDIO_ADD_MODELS=qwen3.8-27b" in source
+    assert "LMLA_ADD_MODELS=qwen3.8-27b" in source
     assert 'p.get("id") == "qwen3.8-27b" and p.get("default_install")' in source
     assert "INSTALLER_AUTH=1 ensure_linked_repository" in source
     assert "A adds URLs/specs" in components
@@ -60,7 +60,7 @@ and block, hanging the whole master run.
 
     assert 'bash "$TTS_ANNOUNCEMENTS_DIR/install.sh" --prepare-speech' in source
     assert "run_lmstudio_local_agents_installer --default" in source
-    assert 'bash "$LMSTUDIO_LOCAL_AGENTS_DIR/install.sh" "$@"' in source
+    assert 'bash "$ACC_LMSTUDIO_LOCAL_AGENTS_DIR/install.sh" "$@"' in source
     print(None)
 
 
@@ -84,7 +84,7 @@ TTS is HOME-based and stays on run_as_target.
     assert '$1 != "custom_coding_model"' in source
     assert 'bash "$CODEX_CLAUDE_SETUP_DIR/install.sh" --select "$selected"' in source
     assert 'run_as_target bash "$CODEX_CLAUDE_SETUP_DIR/install.sh"' not in source
-    assert 'run_as_target bash "$LMSTUDIO_LOCAL_AGENTS_DIR/install.sh"' not in source
+    assert 'run_as_target bash "$ACC_LMSTUDIO_LOCAL_AGENTS_DIR/install.sh"' not in source
     assert 'env CODEX_HOMES="$codex_home" bash "$plugins_installer"' not in source
     # TTS is HOME-based and correctly installs via run_as_target (HOME=target).
     assert 'run_as_target bash "$TTS_ANNOUNCEMENTS_DIR/install.sh" --prepare-speech' in source
@@ -92,12 +92,12 @@ TTS is HOME-based and stays on run_as_target.
 
 
 def test_lmstudio_log_runner_resolves_bin_dir_from_owner():
-    """The generated log runner resolves LMSTUDIO_BIN_DIR from the owning repo's
+    """The generated log runner resolves LMLA_BIN_DIR from the owning repo's
     defaults instead of hardcoding the ~/.lmstudio/bin layout."""
     source = (ROOT_DIR / "lib" / "codex_agent_tracker.sh").read_text(encoding="utf-8")
 
     assert "configs/lmstudio/defaults.sh" in source
-    assert "LMSTUDIO_BIN_DIR" in source
+    assert "LMLA_BIN_DIR" in source
     assert "${lmstudio_bin_dir}/lms" in source
     # The old hardcoded CLI path inside the generated runner must be gone.
     assert 'lms_cli="$TARGET_HOME/.lmstudio/bin/lms"' not in source

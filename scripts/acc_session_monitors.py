@@ -272,7 +272,7 @@ def remember_session_monitors(entries: list[dict], root: Path | None = None) -> 
                     window_id = _environ_from_pid(pid).get('WINDOWID', '')
                     row = monitor_for_window(window_id, layout)
                     if row is None:
-                        note_id = (entry.get('launch_env') or {}).get('PHRASE_AUTOMATION_IN_PROGRESS_NOTE_ID', '')
+                        note_id = (entry.get('launch_env') or {}).get('KBW_IN_PROGRESS_NOTE_ID', '')
                         window = published.get(entry['tmux_name']) or published.get(note_id)
                         if window is not None and (not window_id or str(window.x11_id) == window_id):
                             row = monitor_for_rectangle((window.x, window.y, window.width, window.height), layout)

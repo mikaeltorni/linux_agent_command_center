@@ -39,7 +39,7 @@ def _codex_row(state, instance="1", note_id="", tmux_name="acc-failover-test"):
     print(f"state={state} instance={instance} note_id={note_id} tmux_name={tmux_name}")
     launch_env = {"ACC_CODEX_INSTANCE": str(instance)}
     if note_id:
-        launch_env["PHRASE_AUTOMATION_IN_PROGRESS_NOTE_ID"] = note_id
+        launch_env["KBW_IN_PROGRESS_NOTE_ID"] = note_id
     row = sessions.record_session(
         kind="codex",
         project_path=str(state),

@@ -352,7 +352,7 @@ def _notes_startup_restore_requested() -> bool:
     Returns: whether the current attach is part of Notes login recovery.
     """
     print("parameters=none", file=sys.stderr)
-    requested = os.environ.get("PHRASE_AUTOMATION_STARTUP_RESTORE") == "1"
+    requested = os.environ.get("KBW_STARTUP_RESTORE") == "1"
     print(requested, file=sys.stderr)
     return requested
 

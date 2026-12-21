@@ -906,9 +906,9 @@ def test_open_vibe_transfer_from_session_picker(tmp_path, monkeypatch, opening):
     monkeypatch.setattr(tracker_sessions, "zenity_error", restore_errors.append)
     monkeypatch.setattr(tracker_sessions, "spawn_detached_title_reassert", lambda *args: None)
     monkeypatch.setattr(tracker_sessions, "spawn_terminal_with_command", lambda *args, **kwargs: 0)
-    monkeypatch.delenv("PHRASE_AUTOMATION_STARTUP_RESTORE", raising=False)
+    monkeypatch.delenv("KBW_STARTUP_RESTORE", raising=False)
     if opening == "startup":
-        monkeypatch.setenv("PHRASE_AUTOMATION_STARTUP_RESTORE", "1")
+        monkeypatch.setenv("KBW_STARTUP_RESTORE", "1")
     confirmations = []
     launches = []
     run = subprocess.run

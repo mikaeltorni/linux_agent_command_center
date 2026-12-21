@@ -71,8 +71,8 @@ from tracker_research import (
     resolve_repo_slug,
 )
 from tracker_phrase_automation import (
-    PHRASE_AUTOMATION_IN_PROGRESS_NOTE_ID_ENV,
-    PHRASE_AUTOMATION_NOTES_FILE_ENV,
+    KBW_IN_PROGRESS_NOTE_ID_ENV,
+    KBW_NOTES_FILE_ENV,
     add_phrase_automation_in_progress_note,
     mark_phrase_automation_note_transferred,
     maybe_mark_phrase_automation_note_done,

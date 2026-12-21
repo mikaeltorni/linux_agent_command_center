@@ -296,7 +296,7 @@ def test_standalone_installer_repo_urls_are_allowlisted_and_gated():
     print("parameters=none")
     source = STANDALONE.read_text(encoding="utf-8")
     for name in ("CODEX_CLAUDE_SETUP_REPO_URL", "TTS_ANNOUNCEMENTS_REPO_URL",
-                 "LMSTUDIO_LOCAL_AGENTS_REPO_URL", "KITTY_TERMINAL_DESCRIPTION_REPO_URL",
+                 "ACC_LMSTUDIO_LOCAL_AGENTS_REPO_URL", "KITTY_TERMINAL_DESCRIPTION_REPO_URL",
                  "WINDOW_SELECTION_INDICATOR_REPO_URL"):
         print(f"name={name}")
         line = next(l for l in source.splitlines() if l.startswith(f"{name}="))

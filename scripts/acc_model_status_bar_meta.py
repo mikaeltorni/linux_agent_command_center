@@ -216,7 +216,7 @@ def project_maps_for_registry(
     """Merge project workspace/tag maps from every notes document in use.
 
     Agents launched from phrase_automation carry the notes document they belong
-    to in ``PHRASE_AUTOMATION_NOTES_FILE``; raw launches carry nothing. Merging
+    to in ``KBW_NOTES_FILE``; raw launches carry nothing. Merging
     every distinct document referenced by the registry (plus the ambient
     environment) lets raw-launched agents still resolve a workspace.
 

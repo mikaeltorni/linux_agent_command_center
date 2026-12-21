@@ -26,7 +26,7 @@ def isolate_project_metadata(monkeypatch):
     import acc_model_status_bar
 
     monkeypatch.setattr(acc_model_status_bar, "_PROJECT_CACHE", {})
-    monkeypatch.delenv("PHRASE_AUTOMATION_NOTES_FILE", raising=False)
+    monkeypatch.delenv("KBW_NOTES_FILE", raising=False)
 
 
 def _status_rows() -> list[dict[str, object]]:
@@ -121,13 +121,13 @@ def _workspace_registry_rows(notes_file: Path) -> list[dict[str, object]]:
             "tmux_name": "acc-claude-1",
             "summary": "Add model status bar",
             "project_path": f"/tmp/acc-projects/.worktrees/agent_command_center-wt-feat-model-status-bar",
-            "launch_env": {"PHRASE_AUTOMATION_NOTES_FILE": str(notes_file)},
+            "launch_env": {"KBW_NOTES_FILE": str(notes_file)},
         },
         {
             "id": "s3",
             "tmux_name": "acc-codex-1",
             "summary": "Notes menu",
             "project_path": "/tmp/acc-projects/phrase_automation",
-            "launch_env": {"PHRASE_AUTOMATION_NOTES_FILE": str(notes_file)},
+            "launch_env": {"KBW_NOTES_FILE": str(notes_file)},
         },
     ]

@@ -143,7 +143,7 @@ trust_level = "trusted"
                 encoding="utf-8",
             )
             for key in (
-                "LMSTUDIO_MODEL",
+                "ACC_CATALOG_LMSTUDIO_MODEL",
                 "LMSTUDIO_CONTEXT",
                 "LMSTUDIO_AUTOCOMPACT",
                 "CODEX_LOCAL_PROVIDER",

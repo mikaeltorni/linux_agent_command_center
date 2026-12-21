@@ -47,19 +47,19 @@ def test_raw_cli_uses_new_terminal_but_notes_attach_in_place(monkeypatch, tmp_pa
     monkeypatch.setattr(tracker_sessions, "tmux_has_session", lambda _name: True)
     assert tracker_sessions.should_attach_in_new_terminal(root=tmp_path) is True
     assert tracker_sessions.should_attach_in_new_terminal(
-        launch_env={"PHRASE_AUTOMATION_NOTES_FILE": "/tmp/notes.json"},
+        launch_env={"KBW_NOTES_FILE": "/tmp/notes.json"},
         kind="codex",
         window_class="kitty-agent-ca",
         root=tmp_path,
     ) is False
     assert tracker_sessions.should_attach_in_new_terminal(
-        launch_env={"PHRASE_AUTOMATION_NOTES_FILE": "/tmp/notes.json"},
+        launch_env={"KBW_NOTES_FILE": "/tmp/notes.json"},
         kind="grok",
         window_class="kitty",
         root=tmp_path,
     ) is True
     assert tracker_sessions.should_attach_in_new_terminal(
-        launch_env={"PHRASE_AUTOMATION_NOTES_FILE": "/tmp/notes.json"},
+        launch_env={"KBW_NOTES_FILE": "/tmp/notes.json"},
         kind="grok",
         window_class="kitty-acc-agent-grok",
         root=tmp_path,
@@ -67,7 +67,7 @@ def test_raw_cli_uses_new_terminal_but_notes_attach_in_place(monkeypatch, tmp_pa
     monkeypatch.setenv("TMUX", "/tmp/tmux-0/default,123,0")
     assert tracker_sessions.should_attach_in_new_terminal(root=tmp_path) is True
     assert tracker_sessions.should_attach_in_new_terminal(
-        launch_env={"PHRASE_AUTOMATION_NOTES_FILE": "/tmp/notes.json"},
+        launch_env={"KBW_NOTES_FILE": "/tmp/notes.json"},
         kind="grok",
         window_class="kitty",
         root=tmp_path,
@@ -82,7 +82,7 @@ def test_transfer_receiver_uses_new_terminal_even_when_linked_to_notes(
 
     assert tracker_sessions.should_attach_in_new_terminal(
         launch_env={
-            "PHRASE_AUTOMATION_NOTES_FILE": "/tmp/notes.json",
+            "KBW_NOTES_FILE": "/tmp/notes.json",
             tracker_sessions.ACC_TRANSFER_SOURCE_TMUX_ENV: "acc-claude-source",
         },
         root=tmp_path,
@@ -190,8 +190,8 @@ def test_transfer_wrap_registers_receiver_and_replaces_temporary_menu_window(
         env={
             "ACC_FEATURE_KEY": "transfer-key",
             "ACC_MODEL_NAME": "GPT 5 point 6 Sol",
-            "PHRASE_AUTOMATION_IN_PROGRESS_NOTE_ID": "note-42",
-            "PHRASE_AUTOMATION_NOTES_FILE": "/tmp/notes.json",
+            "KBW_IN_PROGRESS_NOTE_ID": "note-42",
+            "KBW_NOTES_FILE": "/tmp/notes.json",
             tracker_sessions.ACC_TRANSFER_SOURCE_TMUX_ENV: "acc-claude-source",
         },
         command=[

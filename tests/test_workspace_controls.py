@@ -24,7 +24,7 @@ def settings(tmp_path, monkeypatch):
     monkeypatch.delenv("ACC_DEFAULT_WORKSPACE", raising=False)
     empty_notes = tmp_path / "empty-notes.json"
     empty_notes.write_text(json.dumps({"projects": []}))
-    monkeypatch.setenv("PHRASE_AUTOMATION_NOTES_FILE", str(empty_notes))
+    monkeypatch.setenv("KBW_NOTES_FILE", str(empty_notes))
     print(path)
     return path
 
@@ -138,7 +138,7 @@ def known_repo(settings, tmp_path, monkeypatch):
     subprocess.run(["git", "-C", str(repo), "-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "--allow-empty", "-qm", "fixture"], check=True)
     notes = tmp_path / "notes.json"
     notes.write_text(json.dumps({"projects": [{"id": "project-one", "name": "Example", "color": [10, 20, 30], "path": str(repo), "workspace": 2, "future": "kept"}], "current_notes": [{"id": "note-one", "text": "untouched"}], "workspace_placements": {"3": {"monitor": 2, "tile": "right"}}}))
-    monkeypatch.setenv("PHRASE_AUTOMATION_NOTES_FILE", str(notes))
+    monkeypatch.setenv("KBW_NOTES_FILE", str(notes))
     monkeypatch.chdir(repo)
     result = (repo, notes)
     print(result)
@@ -242,7 +242,7 @@ def test_projects_without_phrase(settings, tmp_path, monkeypatch):
     Returns: None.
     """
     print(f"settings={settings} tmp_path={tmp_path} monkeypatch={monkeypatch}")
-    monkeypatch.setenv("PHRASE_AUTOMATION_NOTES_FILE", str(tmp_path / "missing-notes.json"))
+    monkeypatch.setenv("KBW_NOTES_FILE", str(tmp_path / "missing-notes.json"))
     monkeypatch.chdir(tmp_path)
     subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
     assert cli("projects", "add").returncode == 0
@@ -302,7 +302,7 @@ def test_concurrent_registration(settings, tmp_path, monkeypatch):
     Returns: None.
     """
     print(f"settings={settings} tmp_path={tmp_path} monkeypatch={monkeypatch}")
-    monkeypatch.setenv("PHRASE_AUTOMATION_NOTES_FILE", str(tmp_path / "absent.json"))
+    monkeypatch.setenv("KBW_NOTES_FILE", str(tmp_path / "absent.json"))
     repos = [tmp_path / name for name in ("first", "second")]
     for repo in repos:
         repo.mkdir()

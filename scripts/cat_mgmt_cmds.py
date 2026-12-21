@@ -41,9 +41,9 @@ def cmd_start(args) -> int:
             "feature_key": getattr(args, "feature_key", "")
             or os.environ.get("ACC_FEATURE_KEY", ""),
             "phrase_automation_note_id": getattr(args, "phrase_automation_note_id", "")
-            or os.environ.get("PHRASE_AUTOMATION_IN_PROGRESS_NOTE_ID", ""),
+            or os.environ.get("KBW_IN_PROGRESS_NOTE_ID", ""),
             "phrase_automation_notes_file": getattr(args, "phrase_automation_notes_file", "")
-            or os.environ.get("PHRASE_AUTOMATION_NOTES_FILE", ""),
+            or os.environ.get("KBW_NOTES_FILE", ""),
             "codex_instance": getattr(args, "codex_instance", "")
             or os.environ.get(ACC_CODEX_INSTANCE_ENV, ""),
             "task_description": task_description_from_command(args.command),
