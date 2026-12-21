@@ -119,6 +119,32 @@ def test_agent_row_prefers_live_observed_model_over_launch_env():
     print(None)
 
 
+def test_antigravity_slug_row_shows_label_and_effort_badge():
+    """Publish an effort-suffixed antigravity slug as the label plus reasoning effort.
+
+    Parameters: none.
+    Returns: None.
+    """
+    print("parameters=none")
+    rows = [{"key": "1", "kind": "antigravity", "phase": "RUNNING", "tmux_name": "acc-aa-1", "active_turn": True}]
+    registry = [
+        {
+            "id": "s1",
+            "tmux_name": "acc-aa-1",
+            "kind": "antigravity",
+            "summary": "Gemini session",
+            "project_name": "agent_command_center",
+            "observed_model": "gemini-4-neon-high",
+            "launch_env": {},
+        },
+    ]
+    payload = build_model_status_payload(rows, registry, now=NOW)
+    agents = {agent["tmux_name"]: agent for provider in payload["providers"] for agent in provider["agents"]}
+    assert agents["acc-aa-1"]["model"] == "Gemini 4 Neon", agents["acc-aa-1"]["model"]
+    assert agents["acc-aa-1"]["reasoning_effort"] == "high", agents["acc-aa-1"]
+    print(None)
+
+
 def test_agent_row_falls_back_to_project_name_and_registry_path():
     payload = build_model_status_payload(_status_rows(), _registry_rows(), now=NOW)
 

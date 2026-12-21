@@ -7,7 +7,7 @@ import os
 import re
 import subprocess
 from datetime import date, datetime, timedelta, timezone
-from agent_model_catalog import display_model
+from agent_model_catalog import display_model, split_model_effort
 from agent_task_estimation import task_time_dimensions
 from rate_limit_timer import codex_weekly_restrictions
 from session_prompt_history import compact_context_images, vibe_session_effort, vibe_session_model
@@ -242,8 +242,13 @@ def workspace_snapshot(snapshot, bar, models, efforts=None):
     entries = snapshot.get("entries", [])
     result = {"entries": [{**metadata.get(row.get("tmux_name"), {}), **row} for row in entries if isinstance(row, dict)] if isinstance(entries, list) else [], "codex_instance_count": bar.get("codex_instance_count", 1)}
     for row in result["entries"]:
-        row["model"] = display_model(row.get("kind"), models.get(row.get("tmux_name")) or row.get("model"))
-        row["reasoning_effort"] = row.get("reasoning_effort") or (efforts or {}).get(row.get("tmux_name"))
+        raw_model = models.get(row.get("tmux_name")) or row.get("model")
+        row["model"] = display_model(row.get("kind"), raw_model)
+        row["reasoning_effort"] = (
+            row.get("reasoning_effort")
+            or (efforts or {}).get(row.get("tmux_name"))
+            or split_model_effort(row.get("kind"), raw_model)[1]
+        )
     print(result)
     return result
 

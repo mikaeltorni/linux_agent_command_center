@@ -91,6 +91,27 @@ def test_afk_cards_display_gpt_6_3_astra():
     print(None)
 
 
+def test_afk_cards_split_antigravity_slug_into_label_and_effort():
+    """Resolve effort-suffixed antigravity slugs to the label plus effort badge.
+
+    Parameters: none.
+    Returns: None.
+    """
+    print("parameters=none")
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("afk_antigravity_slug", SCRIPT)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    assert module.display_model("antigravity", "gemini-4-neon-high") == "Gemini 4 Neon"
+    snapshot = {"entries": [{"tmux_name": "acc-aa", "phase": "RUNNING", "kind": "antigravity"}]}
+    bar = {"providers": [{"agents": [{"tmux_name": "acc-aa"}]}], "codex_instance_count": 1}
+    result = module.workspace_snapshot(snapshot, bar, {"acc-aa": "gemini-4-neon-high"}, {})
+    entry = result["entries"][0]
+    assert entry["model"] == "Gemini 4 Neon", entry
+    assert entry["reasoning_effort"] == "high", entry
+    print(None)
+
+
 def test_watcher_shows_elapsed_run_time_without_last_activity(monkeypatch, tmp_path):
     """Show running duration without the redundant last activity indicator.
 

@@ -5,7 +5,7 @@ import sys
 
 from datetime import datetime, timezone
 from typing import Any, Callable, Iterable
-from agent_model_catalog import display_model
+from agent_model_catalog import display_model, split_model_effort
 from agent_activity_age import TASK_COLORS, format_run_timer, task_estimate_label
 from agent_run_start import parse_iso_instant
 from rate_limit_timer import window_phase
@@ -148,6 +148,9 @@ def __agent_row_impl(
         from session_prompt_history import vibe_session_effort
 
         effort_source = vibe_session_effort(registry_entry)
+    if not effort_source:
+        # Antigravity folds the effort tier into the model slug (gemini-4-neon-high).
+        _, effort_source = split_model_effort(kind, model_source)
     if effort_source:
         result["reasoning_effort"] = effort_source
     category = str(row.get("category") or "")

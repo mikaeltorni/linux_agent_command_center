@@ -21,6 +21,7 @@ from typing import Any, Callable
 
 from agent_workflow_status import (WorkflowProgress, assigned_workflow_path, read_workflow_progress, read_workflow_request_time,
                                    workflow_current_code_step, STAGE_LABELS)
+from agent_model_catalog import split_model_effort
 
 HISTORY_FILENAME = 'task_time_history.sqlite3'
 MIN_SAMPLES = 3
@@ -64,13 +65,24 @@ def _seconds_label(seconds: float) -> str:
 
 
 def task_time_dimensions(row: dict[str, Any]) -> tuple[str, str]:
-    """Read explicit raw launch selectors; never infer them from prompt text."""
+    """Read explicit raw launch selectors; never infer them from prompt text.
+
+    Antigravity folds the effort tier into the ``--model`` slug itself
+    (``gemini-4-neon-high``), so an explicit effort flag is absent; the tier is
+    split back out of the model value so every harness reports it the same way.
+    """
+    kind = str(row.get('kind') or '')
+    print(f"kind={kind} observed_model={row.get('observed_model')} reasoning_effort={row.get('reasoning_effort')}")
     env = row.get('launch_env')
     env = env if isinstance(env, dict) else {}
     model = str(row.get('observed_model') or env.get('ACC_MODEL_NAME') or '').strip()
     effort = str(row.get('reasoning_effort') or env.get('ACC_REASONING_EFFORT') or '').strip().lower()
     command = row.get('launch_command')
+    command_effort = ''
     if not isinstance(command, list):
+        if not effort and model:
+            _, effort = split_model_effort(kind, model)
+        print(f"model={model} effort={effort}")
         return model, effort
     values = {'-m', '--model', '-c', '--config', '--effort', '--thinking', '--reasoning-effort', '--variant',
               '--id', '--session-id', '--session', '--permission-mode'}
@@ -86,8 +98,10 @@ def task_time_dimensions(row: dict[str, Any]) -> tuple[str, str]:
                 if index >= len(command) or not isinstance(command[index], str) or command[index].startswith('-'):
                     break
                 value = command[index]
-            if flag in {'-m', '--model'} and not row.get('observed_model'):
-                model = value.strip()
+            if flag in {'-m', '--model'}:
+                if not row.get('observed_model'):
+                    model = value.strip()
+                _, command_effort = split_model_effort(kind, value)
             elif flag in {'--effort', '--thinking', '--reasoning-effort', '--variant'}:
                 effort = value.strip().lower()
             elif flag in {'-c', '--config'}:
@@ -97,6 +111,9 @@ def task_time_dimensions(row: dict[str, Any]) -> tuple[str, str]:
         elif not token.startswith('-'):
             break
         index += 1
+    if not effort:
+        effort = command_effort or split_model_effort(kind, model)[1]
+    print(f"model={model} effort={effort}")
     return model, effort
 
 
