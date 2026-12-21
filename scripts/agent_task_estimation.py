@@ -19,12 +19,14 @@ from pathlib import Path
 from statistics import median, quantiles
 from typing import Any, Callable
 
-from agent_workflow_status import (WorkflowProgress, assigned_workflow_path, read_workflow_progress, read_workflow_request_time,
+from agent_workflow_status import (WorkflowProgress, assigned_workflow_path, read_workflow_progress, read_workflow_request,
                                    workflow_current_code_step, STAGE_LABELS)
-from agent_model_catalog import split_model_effort
+from agent_model_catalog import split_model_effort, vibe_model_preset
+from agent_workflow_status_timing import (
+    MIN_SAMPLES, _matching_cohort, live_rate, measured_seconds, stage_profiles, task_rates,
+)
 
 HISTORY_FILENAME = 'task_time_history.sqlite3'
-MIN_SAMPLES = 3
 MAX_OBSERVATION_GAP = 30.0
 
 
@@ -157,32 +159,11 @@ def _historical_dimensions(row: dict[str, Any], started: datetime,
     return next(iter(recorded)) if recorded else task_time_dimensions(row)
 
 
-def _matching_cohort(rows: list, project: str, kind: str, model: str,
-                     effort: str, independent_key: str | None = None) -> tuple[str, list]:
-    """Choose a sufficient project cohort without borrowing known selectors.
-
-    Parameters: rows - measured records; project - project identity; kind - harness;
-        model - model identity; effort - normalized reasoning effort;
-        independent_key - task key for counting independent records, or None.
-    Returns: the matching basis and eligible records.
-    """
-    print(f"rows=<timing records> project={project} kind={kind} model={model} effort={effort} independent_key={independent_key}")
-    eligible = [r for r in rows if r['effort'] == effort
-                and (not model or r['model'] == model) and (not kind or r['kind'] == kind)]
-    local = [r for r in eligible if r['project'] == project]
-    suffix = '/effort' if effort else ''
-    local_count = len({r[independent_key] for r in local}) if independent_key else len(local)
-    result = (('project/model' + suffix, local) if local_count >= MIN_SAMPLES else
-              ('model' + suffix if model else 'harness' if kind else 'all tasks', eligible))
-    print(f"basis={result[0]} cohort=<timing records> count={len(result[1])}")
-    return result
-
-
 def _adaptive_remaining(rates: list[float], remaining: int, done: int,
                         spent: float, active: float | None) -> dict[str, Any]:
     """Combine measured pace with the residual time of a surviving action.
 
-    Parameters: rates - historical seconds per action; remaining - unfinished actions;
+    Parameters: rates - historical or live seconds per action; remaining - unfinished actions;
         done - finished actions; spent - active time in the current action;
         active - trustworthy cumulative active time, or None.
     Returns: typical remaining duration, historical spread, pace and tail evidence.
@@ -204,7 +185,10 @@ def _adaptive_remaining(rates: list[float], remaining: int, done: int,
         pace = max(pace, censored_rate / unit_rate)
         scaled = [value * pace for value in rates]
     rate = median(scaled)
-    lower, _, upper = quantiles(scaled, n=4, method='inclusive')
+    if len(scaled) == 1:  # Current throughput has no historical distribution.
+        lower, upper = 0.0, rate
+    else:
+        lower, _, upper = quantiles(scaled, n=4, method='inclusive')
     residual = rate - spent
     tail = False
     if residual <= 0:
@@ -440,32 +424,6 @@ class TaskTimeHistory:
             print(result, file=sys.stderr)
             return result
 
-    def _stage_profiles(self, actions: list[dict[str, Any]], *, project: str, kind: str,
-                        model: str, effort: str) -> tuple[dict[str, list[float]], dict[str, int]]:
-        """Read stage costs with one vote per independently completed workflow.
-
-        Parameters: self - timing store; actions - parsed stage owners; project - project identity;
-            kind - harness; model - model identity; effort - reasoning selector.
-        Returns: sufficient stage cohorts and independent sample counts for matching owners.
-        """
-        print(f"self={object.__repr__(self)} actions={actions} project={project} kind={kind} model={model} effort={effort}")
-        with closing(self._connect()) as db:
-            rows = list(db.execute('SELECT * FROM stage_samples WHERE verified=1 ORDER BY recorded_at DESC LIMIT 2000'))
-        profiles, counts = {}, {}
-        for owner in dict.fromkeys(action['owner'] for action in actions):
-            _, cohort = _matching_cohort([row for row in rows if row['owner'] == owner],
-                                         project, kind, model, effort, independent_key='task_key')
-            tasks: dict[str, list[float]] = {}
-            for row in cohort:
-                tasks.setdefault(row['task_key'], []).append(row['seconds'])
-            if tasks:
-                counts[owner] = len(tasks)
-            if len(tasks) >= MIN_SAMPLES:
-                profiles[owner] = [median(values) for values in tasks.values()]
-        result = profiles, counts
-        print(result)
-        return result
-
     def _calibration(self, *, project: str, kind: str, model: str, effort: str,
                      bucket: str, unit_rate: float, history_kind: str) -> tuple[float, int]:
         """Learn a conservative residual correction with one vote per completed task.
@@ -564,7 +522,7 @@ class TaskTimeHistory:
             current_step_seconds - current action's active time;
             observed_active_seconds - trustworthy observed active span, or None;
             observed_completed_steps - actions completed in that span, or None.
-        Returns: remaining-work estimates using sufficient measured stages or average-action fallback,
+        Returns: remaining-work estimates from stages, completed tasks or measured live pace,
             with calibration, uncertainty and current-feature metadata.
         """
         print(f"self={object.__repr__(self)} progress=<private workflow> project={project} kind={kind} model={model} effort={effort} current_step_seconds={current_step_seconds} observed_active_seconds={observed_active_seconds} observed_completed_steps={observed_completed_steps}")
@@ -586,38 +544,33 @@ class TaskTimeHistory:
             result = {**base, 'remaining_seconds': 0, 'status': 'complete', 'label': ''}
             print(result)
             return result
-        with closing(self._connect()) as db:
-            rows = list(db.execute('SELECT * FROM samples ORDER BY recorded_at DESC LIMIT 2000'))
-        cohort = []
-        basis = ''
-        partial_count = 0
-        for per_task in (False, True):
-            basis, cohort = _matching_cohort([r for r in rows if bool(r['per_task']) == per_task],
-                                             project, kind, model, effort)
-            partial_count = max(partial_count, len(cohort))
-            if len(cohort) >= MIN_SAMPLES:
-                break
-        if len(cohort) < MIN_SAMPLES:
-            result = {**base, 'status': 'learning', 'sample_count': partial_count,
-                      'label': ''}
-            print(result)
-            return result
-        rates = [r['seconds'] / (total if per_task else r['units']) for r in cohort]
         pace_done = done if observed_completed_steps is None else max(0, observed_completed_steps)
         actions = _timing_actions(progress)
-        profiles, counts = self._stage_profiles(actions, project=project, kind=kind, model=model, effort=effort)
+        with closing(self._connect()) as db:
+            rows = list(db.execute('SELECT * FROM samples ORDER BY recorded_at DESC LIMIT 2000'))
+            stages = list(db.execute('SELECT * FROM stage_samples WHERE verified=1 ORDER BY recorded_at DESC LIMIT 2000'))
+        rates, basis, history_kind, samples = task_rates(rows, total, project, kind, model, effort)
+        profiles, counts, stage_rates = stage_profiles(
+            stages, set(action['owner'] for action in actions), project, kind, model, effort)
         use_stages = bool(profiles) and done < total
+        if not rates and use_stages:
+            rates, basis = stage_rates, 'verified stages'
+        if not rates:
+            rate = live_rate(observed_active_seconds, max(current_step_seconds, 0), pace_done)
+            if rate is None:
+                result = {**base, 'status': 'learning', 'sample_count': samples, 'stage_sample_counts': counts}
+                print(result)
+                return result
+            rates, basis, history_kind = [rate], 'current workflow', 'live pace'
         if use_stages:
+            history_kind = 'workflow stages'
             timing = _stage_remaining(actions, profiles, rates, max(current_step_seconds, 0),
                                       observed_active_seconds, pace_done)
         else:
             timing = _adaptive_remaining(rates, max(total - done, 1), pace_done,
                                          max(current_step_seconds, 0), observed_active_seconds)
-        history_kind = 'workflow stages' if use_stages else 'task totals' if per_task else 'microsteps'
-        if use_stages:
-            # Each owner already learns its typical cost from completed actions.
-            # A scalar average-action correction mixes cheap delivery with
-            # expensive implementation and would learn those costs twice.
+        if use_stages or history_kind == 'live pace':
+            # Neither stage costs nor live throughput use average-action calibration.
             correction, count = 1.0, 0
         else:
             correction, count = self._calibration(project=project, kind=kind, model=model,
@@ -631,12 +584,12 @@ class TaskTimeHistory:
         stage_uncertain = use_stages and any(counts.get(action['owner'], 0) < 10 for action in actions
                                              if action['status'] in {'pending', 'in_progress'})
         # The spread describes historical variability, not a guaranteed interval.
-        result = {**base, **timing, 'sample_count': len(cohort), 'basis': basis,
+        result = {**base, **timing, 'sample_count': samples, 'basis': basis,
                   'history_kind': history_kind, 'stage_sample_counts': counts,
                   'estimated_active_seconds': math.ceil(estimated_total),
                   'calibration_sample_count': count, 'calibration_multiplier': correction,
                   'pace_sample_steps': pace_done if observed_active_seconds is not None else 0,
-                  'confidence': 'low' if timing['tail_exceeded'] or len(cohort) < 10 or stage_uncertain else 'historical',
+                  'confidence': 'low' if timing['tail_exceeded'] or samples < 10 or stage_uncertain else 'historical',
                   'status': 'estimated', 'remaining_seconds': math.ceil(seconds),
                   'lower_seconds': math.floor(max(0, timing['lower_seconds'] * correction)),
                   'upper_seconds': math.ceil(max(seconds, timing['upper_seconds'] * correction)),
@@ -776,21 +729,24 @@ class TaskTimeHistory:
                  stop: Callable[[], bool] = lambda: False) -> int:
         """Import confirmed native work intervals for completed private plans once.
 
+        Vibe requires a matching completed native turn and uses its recorded
+        model, reasoning level and wait-adjusted active intervals.
         Clamp intervals and model/effort contexts to the current submission
         through final plan edit; use conversation creation only without a
         submission checkpoint. Earlier and later conversation work is excluded.
         Legacy shared plans cannot establish historical session ownership.
 
         Parameters: self - timing store; registry - registered sessions;
-            interval_reader - confirmed native interval reader, or None for the existing provider reader;
+            interval_reader - Codex-family interval reader, or None for the native reader;
             stop - cancellation callback checked between session imports.
         Returns: number of newly imported task samples; existing measurements stay unchanged.
             Legacy model/effort labels may still be enriched from confirmed task context.
         """
         # Registry identity avoids exposing native provider launch environments.
         print(f"self={object.__repr__(self)} registry={object.__repr__(registry)} interval_reader={interval_reader} stop={stop}")
+        from session_prompt_history import CODEX_TRANSCRIPT_KINDS, _codex_work_intervals
+        from session_prompt_history_vibe_timing import vibe_task_timing
         if interval_reader is None:
-            from session_prompt_history import _codex_work_intervals
             interval_reader = _codex_work_intervals
         imported = 0
         for row in reversed(registry):
@@ -802,7 +758,8 @@ class TaskTimeHistory:
             progress = read_workflow_progress(source)
             if not _finished(progress):
                 continue
-            if row.get('kind') not in {'codex', 'qwen', 'openrouter', 'nvidia', 'api'}:
+            vibe = row.get('kind') == 'vibe'
+            if not vibe and row.get('kind') not in CODEX_TRANSCRIPT_KINDS:
                 continue
             key = f"history:{row.get('runtime_session_id') or row.get('id')}:{_identity(progress)}"
             with closing(self._connect()) as db:
@@ -814,10 +771,17 @@ class TaskTimeHistory:
                 started = datetime.fromisoformat(str(row.get('created_at') or '').replace('Z', '+00:00'))
                 if started.tzinfo is None:
                     started = started.replace(tzinfo=timezone.utc)
-                requested = read_workflow_request_time(source)
+                request = read_workflow_request(source)
+                requested = request.get('requested_at_ns')
                 if requested:
                     started = max(started, datetime.fromtimestamp(requested / 1_000_000_000, timezone.utc))
-                dimensions = _historical_dimensions(row, started, cutoff)
+                if vibe:
+                    measurement = vibe_task_timing(row, request.get('turn_id', ''))
+                    if measurement is None:
+                        continue
+                    dimensions, intervals = measurement
+                else:
+                    dimensions = _historical_dimensions(row, started, cutoff)
                 if dimensions is None:
                     continue
                 model, effort = dimensions
@@ -826,17 +790,9 @@ class TaskTimeHistory:
                         with closing(self._connect()) as db, db:
                             db.execute('UPDATE samples SET model=?, effort=? WHERE sample_key=?', (model, effort, key))
                     continue
-                intervals = interval_reader(row)
-                # Merge overlapping evidence; restored transcripts can repeat turns.
-                spans = sorted((max(a, started), min(b, cutoff)) for a, b in intervals
-                               if min(b, cutoff) > max(a, started))
-                merged: list[tuple[datetime, datetime]] = []
-                for a, b in spans:
-                    if merged and a <= merged[-1][1]:
-                        merged[-1] = (merged[-1][0], max(b, merged[-1][1]))
-                    else:
-                        merged.append((a, b))
-                seconds = sum((b - a).total_seconds() for a, b in merged)
+                if not vibe:
+                    intervals = interval_reader(row)
+                seconds = measured_seconds(intervals, started, cutoff)
                 if seconds <= 0:
                     continue
                 imported += self.record_completed(key, seconds=seconds, units=progress.counts[1] if progress.microsteps else 1,
@@ -895,6 +851,14 @@ def attach_task_estimates(snapshot: dict[str, Any], registry: list[dict[str, Any
             continue
         scope = _identity(progress)
         model, effort = task_time_dimensions(row)
+        effort = str(status.get('reasoning_effort') or effort).strip().lower()
+        if row.get('kind') == 'vibe':
+            from session_prompt_history import vibe_session_effort, vibe_session_model
+            model = model or vibe_session_model(row)
+            preset = vibe_model_preset(model)
+            if preset:
+                model = preset[3]  # Completed turns store the provider id.
+            effort = effort or vibe_session_effort(row)
         identity = (scope, progress.counts, progress.stage, bool(status.get('run_active')), model, effort)
         saved = cached.get(name)
         if not refresh and saved and saved[0] == identity:
