@@ -6,7 +6,7 @@ from datetime import datetime, timezone
 from typing import Any, Callable, Iterable
 from agent_run_start import parse_iso_instant
 from agent_workflow_status import (AWAITING_WORKFLOW_LABEL, INVESTIGATE_PHASE, WorkflowProgress,
-                                   read_workflow_progress, read_workflow_request_time, workflow_interaction)
+                                   read_workflow_progress, read_workflow_request, workflow_interaction)
 from agent_task_estimation import workflow_source
 from workflow_stage_segments import workflow_stage_payload, workflow_stage_segments
 
@@ -59,18 +59,21 @@ def _workflow_presentation(
         session with its private workflow path; observed_at - lifecycle snapshot time.
     Returns: workflow and completion fields for this display observation.
     """
-    print(f"row={row} registry_entry={registry_entry} observed_at={observed_at}")
+    print(f"row=<redacted> registry_entry=<redacted> observed_at={observed_at}")
     workflow = agent_workflow_payload(registry_entry)
     awaiting_prompt = (not workflow["available"]
                        and workflow["label"] == AWAITING_WORKFLOW_LABEL)
     phase = str(row.get("phase") or "").upper()
     completed_at = parse_iso_instant(row.get("ready_completed_at"))
     source = workflow_source(registry_entry)
-    requested_at_ns = read_workflow_request_time(source) if source is not None else 0
+    request = read_workflow_request(source) if source is not None else {}
+    requested_at_ns = request.get("requested_at_ns", 0)
+    ended = workflow.get("interaction", {}).get("state") == "complete"
+    projected = phase == "RUNNING" and row.get("phase_reason") == "workflow-turn"
     # An idle observation can lack confirmed completion, for example after
     # restoring a terminal. Its timestamp still supersedes older requests.
     done_at = completed_at or observed_at
-    stale_completion = (phase == "DONE" and done_at is not None
+    stale_completion = (phase == "DONE" and not ended and done_at is not None
                         and requested_at_ns > int(done_at.timestamp() * 1_000_000_000))
     result = {
         "phase": "RUNNING" if stale_completion else phase,
@@ -83,7 +86,21 @@ def _workflow_presentation(
                                       and workflow['label'] in {'Complete', 'Interrupted'})) else workflow,
         "task_time_estimate": None if awaiting_prompt else row.get("task_time_estimate"),
     }
-    print(result)
+    # Only a provisional clock belongs to the workflow. A real tracker
+    # start remains authoritative through steering and plan rewrites.
+    if projected and ended:
+        result.update(phase="DONE", phase_reason="workflow-end", run_active=False, run_started_at="")
+    elif stale_completion or projected:
+        result["phase_reason"] = "workflow-turn"
+        if (workflow["available"] and request.get("turn_id") and not request.get("steering")
+                and not workflow.get("task_complete") and not ended):
+            try:
+                start = datetime.fromtimestamp(requested_at_ns / 1_000_000_000, timezone.utc)
+            except (OverflowError, OSError, ValueError):
+                pass
+            else:
+                result.update(run_active=True, run_started_at=start.isoformat())
+    print("result=<redacted workflow presentation>")
     return result
 
 
