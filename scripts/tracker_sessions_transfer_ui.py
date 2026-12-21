@@ -19,6 +19,7 @@ from typing import Any, Callable, Mapping, Sequence
 
 from acc_logging_utils import get_logger, log_call
 from rate_limit_timer import gradient_rgb
+from tracker_sessions_transfer_input import focus_editor_for_shortcut, keep_editor_focus
 
 
 
@@ -279,6 +280,7 @@ def _pick_focused_transfer_destination_impl(
         if modifiers == Gdk.ModifierType.MOD1_MASK and event.keyval in shortcuts:
             step_selector(*shortcuts[event.keyval])
         elif modifiers:
+            focus_editor_for_shortcut(instructions, event.keyval, modifiers)
             handled = False
         elif event.keyval in (Gdk.KEY_Return, Gdk.KEY_KP_Enter):
             window.response(Gtk.ResponseType.OK)
@@ -303,6 +305,7 @@ def _pick_focused_transfer_destination_impl(
     scroll.set_max_content_height(260)
     scroll.add(view)
     instructions = Gtk.Entry()
+    keep_editor_focus(view, (models, efforts))
     guide = Gtk.Box(spacing=12)
     caption = Gtk.Label(label="Instructions (optional)", xalign=0)
     caption.set_mnemonic_widget(instructions)
