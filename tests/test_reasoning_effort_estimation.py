@@ -72,6 +72,26 @@ def test_launch_selectors_supply_dimensions(command, expected):
     assert task_time_dimensions({"launch_command": command}) == expected
 
 
+def test_antigravity_model_slug_supplies_effort_dimension():
+    """Antigravity folds the effort into the --model slug; split it back out.
+
+    Parameters: none.
+    Returns: None.
+    """
+    print("parameters=none")
+    slug = {"kind": "antigravity", "launch_command": ["antigravity-acc", "--model", "gemini-4-neon-high", "-i", "prompt"]}
+    assert task_time_dimensions(slug) == ("gemini-4-neon-high", "high")
+    medium = {"kind": "antigravity", "launch_command": ["antigravity-acc", "--model", "gemini-4-carbon-medium"]}
+    assert task_time_dimensions(medium) == ("gemini-4-carbon-medium", "medium")
+    # An explicit effort flag still wins over the slug suffix.
+    flagged = {"kind": "antigravity", "launch_command": ["antigravity-acc", "--model", "gemini-4-neon-high", "--effort", "low"]}
+    assert task_time_dimensions(flagged) == ("gemini-4-neon-high", "low")
+    # Other harnesses keep their flag-driven effort untouched.
+    codex = {"kind": "codex", "launch_command": ["codex", "-m", "gpt-6.1-terra", "-c", "model_reasoning_effort=low"]}
+    assert task_time_dimensions(codex) == ("gpt-6.1-terra", "low")
+    print(None)
+
+
 def test_effort_metadata_flows_through_live_observation_and_publisher(tmp_path):
     state = tmp_path / "state"
     history = TaskTimeHistory(state)

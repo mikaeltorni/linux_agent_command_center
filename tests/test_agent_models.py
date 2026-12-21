@@ -761,3 +761,31 @@ def test_model_display_labels_never_show_free_marker():
     # Functional matching still uses the raw id with its free marker.
     assert catalog.is_public_repo_only_model("opencode/deepseek-v4.1-flash-free") is True
     print(None, file=sys.stderr)
+
+
+def test_antigravity_effort_suffixed_slugs_resolve_to_label_and_effort():
+    """Effort-suffixed antigravity slugs show the catalog label, not the namestring.
+
+    Antigravity folds the reasoning tier into the native model slug
+    (``gemini-4-neon-high``); display and metadata must split it back out so
+    every harness shows model name plus effort the same way.
+    Parameters: none.
+    Returns: None.
+    """
+    print("parameters=none", file=sys.stderr)
+    catalog = load_module("agent_model_catalog_antigravity_slugs", SCRIPTS / "agent_model_catalog.py")
+    assert catalog.split_model_effort("antigravity", "gemini-4-neon-high") == ("gemini-4-neon-medium", "high")
+    assert catalog.split_model_effort("antigravity", "gemini-4-neon-medium") == ("gemini-4-neon-medium", "medium")
+    assert catalog.split_model_effort("antigravity", "gemini-4-carbon-low") == ("gemini-4-carbon-medium", "low")
+    assert catalog.split_model_effort("antigravity", "gemini-4-hydrogen-xhigh") == ("gemini-4-hydrogen-medium", "xhigh")
+    assert catalog.split_model_effort("codex", "gpt-6.3-astra") == ("gpt-6.3-astra", "")
+    assert catalog.split_model_effort("codex", "unknown/vendor") == ("unknown/vendor", "")
+    assert catalog.display_model("antigravity", "gemini-4-neon-high") == "Gemini 4 Neon"
+    assert catalog.display_model("antigravity", "gemini-4-carbon-low") == "Gemini 4 Carbon"
+    assert catalog.display_model("antigravity", "gemini-4-neon-medium") == "Gemini 4 Neon"
+    assert catalog.display_model("antigravity", "Gemini 4 Neon") == "Gemini 4 Neon"
+    assert catalog.display_model("codex", "gpt-6.3-astra") == "GPT-6.3 Astra"
+    assert catalog.display_model("codex", "unknown/vendor") == "unknown/vendor"
+    assert catalog.model_metadata_label("antigravity", "gemini-4-neon-high") == "Gemini 4 Neon"
+    assert catalog.model_metadata_label("antigravity", "claude-opus-5-5-low") == "Claude Opus 5.5"
+    print(None, file=sys.stderr)
