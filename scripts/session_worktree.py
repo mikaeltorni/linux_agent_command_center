@@ -39,6 +39,7 @@ _TAIL_BYTES = 262_144
 # then only inspects appended transcript tails. The selected linked worktree is
 # sticky until another validated tool target appears or that worktree vanishes.
 _SCANNED_SESSIONS: set[tuple[str, str, str, str]] = set()
+_SCANNED_FILES: dict[tuple[str, str, str, str], set[str]] = {}
 _SESSION_WORKTREES: dict[tuple[str, str, str, str], str] = {}
 _SESSION_ALL_WORKTREES: dict[tuple[str, str, str, str], set[str]] = {}
 

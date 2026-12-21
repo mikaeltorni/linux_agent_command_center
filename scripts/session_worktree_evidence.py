@@ -68,6 +68,47 @@ def _latest_root(last_seen: dict[str, int]) -> str:
     return max(last_seen, key=last_seen.__getitem__)
 
 
+def _scan_provider_files(
+    normalized: str,
+    key: tuple[str, str, str, str],
+    files: list[Path],
+) -> tuple[Counter[str], dict[str, int]]:
+    """Cold-scan new transcript files while refreshing previously scanned files by tail.
+
+    Parameters: normalized - normalized provider kind; key - session cache key;
+        files - ordered transcript files for the session and any owned subagents.
+    Returns: merged (counts, last_seen) evidence across all files.
+    """
+    print(f"normalized={normalized} key={key} file_count={len(files)}", file=sys.stderr)
+    loader = _vibe_json_records if normalized == "vibe" else None
+    tail_only = _scan_tail_only(key) if files else False
+    if not tail_only:
+        _SCANNED_FILES[key] = {str(path) for path in files}
+        result = _provider_worktree_evidence(
+            normalized, files, tail_only=False, loader=loader,
+        )
+        print(result, file=sys.stderr)
+        return result
+    scanned_paths = _SCANNED_FILES.setdefault(key, set())
+    seen_files = [path for path in files if str(path) in scanned_paths]
+    fresh_files = [path for path in files if str(path) not in scanned_paths]
+    counts, last_seen = _provider_worktree_evidence(
+        normalized, seen_files, tail_only=True, loader=loader,
+    )
+    if fresh_files:
+        offset = max(last_seen.values(), default=0)
+        fresh_counts, fresh_seen = _provider_worktree_evidence(
+            normalized, fresh_files, tail_only=False, loader=loader,
+        )
+        counts.update(fresh_counts)
+        for root_path, seq in fresh_seen.items():
+            last_seen[root_path] = offset + seq
+        scanned_paths.update(str(path) for path in fresh_files)
+    result = (counts, last_seen)
+    print(result, file=sys.stderr)
+    return result
+
+
 @log_call(logger)
 def latest_worktree_for_kind(
     kind: str,
@@ -144,12 +185,9 @@ def _latest_worktree_for_kind_impl(
         files = _grok_session_files(session_id, provider_home)
     key = _session_cache_key(normalized, session_id, str(fallback), provider_home)
     # Do not consume the cold full scan while a newly registered provider id
-    # has no transcript file yet.
-    tail_only = _scan_tail_only(key) if files else False
-    counts, last_seen = _provider_worktree_evidence(
-        normalized, files, tail_only=tail_only,
-        loader=_vibe_json_records if normalized == "vibe" else None,
-    )
+    # has no transcript file yet. Newly discovered subagent files after the
+    # first scan still get one complete cold scan before tail-bounded refreshes.
+    counts, last_seen = _scan_provider_files(normalized, key, files)
     minimum_hits = 2 if normalized == "grok" else 1
     _remember_all_worktrees(key, (root for root, hits in counts.items() if hits >= minimum_hits))
     # Claude, Vibe, and Antigravity tool records are sequenced and

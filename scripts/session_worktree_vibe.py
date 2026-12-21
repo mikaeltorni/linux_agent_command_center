@@ -13,37 +13,109 @@ from typing import Any, Iterable
 
 
 
-def _vibe_session_files(session_id: str, vibe_home: str = "") -> list[Path]:
-    """Return Vibe transcript files for ``session_id``, oldest first.
+_VIBE_CHILD_PARENT_CACHE: dict[str, tuple[int, int, tuple[str, ...]]] = {}
 
-    Vibe stores each session under
-    ``$VIBE_HOME/logs/session/unified/<session-id>/`` (default ``~/.vibe``):
-    ``journal/*.jsonl`` segments hold live action records and rotate away, so
-    the persistent ``chunks/*.json`` message files are included as well.
-    Journal segments are numbered and chunk files hash-named, so name order is
-    a stable oldest-first approximation for both.
 
-    Args:
-        session_id: Vibe runtime session id recorded by ACC.
-        vibe_home: Optional Vibe home override (tests / alternate installs).
+def _vibe_child_parents(child_dir: Path) -> tuple[str, ...]:
+    """Read and cache the owning parent/root session ids of one Vibe child-* directory.
 
-    Returns:
-        Journal and chunk file paths ordered by name ascending (oldest first).
+    Parameters: child_dir - Vibe unified child session directory.
+    Returns: tuple of non-empty parentSessionId and rootSessionId strings.
     """
+    print(f"child_dir={child_dir}", file=sys.stderr)
+    current_path = child_dir / "CURRENT"
+    try:
+        stat = current_path.stat()
+    except OSError:
+        result: tuple[str, ...] = ()
+        print(result, file=sys.stderr)
+        return result
+    cache_key = str(child_dir)
+    cached = _VIBE_CHILD_PARENT_CACHE.get(cache_key)
+    if cached is not None and cached[0] == stat.st_mtime_ns and cached[1] == stat.st_size:
+        result = cached[2]
+        print(result, file=sys.stderr)
+        return result
+    parents: list[str] = []
+    try:
+        pointer = json.loads(current_path.read_text(encoding="utf-8"))
+        generation = str(pointer.get("generation") or "")
+        if re.fullmatch(r"[0-9]+", generation):
+            projection = child_dir / "generations" / generation / "projection-state.json"
+            snapshot = json.loads(projection.read_text(encoding="utf-8")).get("snapshot") or {}
+            session_meta = snapshot.get("session") if isinstance(snapshot, dict) else None
+            if isinstance(session_meta, dict):
+                for field in ("parentSessionId", "rootSessionId"):
+                    value = str(session_meta.get(field) or "").strip()
+                    if value and value not in parents:
+                        parents.append(value)
+    except (OSError, UnicodeError, ValueError, TypeError, AttributeError):
+        pass
+    result = tuple(parents)
+    _VIBE_CHILD_PARENT_CACHE[cache_key] = (stat.st_mtime_ns, stat.st_size, result)
+    print(result, file=sys.stderr)
+    return result
+
+
+def _vibe_child_session_dirs(unified_root: Path, session_id: str) -> list[Path]:
+    """Find Vibe child-* subagent directories owned by session_id.
+
+    Parameters: unified_root - Vibe logs/session/unified directory;
+        session_id - parent Vibe runtime session id.
+    Returns: sorted list of child session directories belonging to session_id.
+    """
+    print(f"unified_root={unified_root} session_id={session_id}", file=sys.stderr)
+    matches: list[Path] = []
+    try:
+        for child_dir in sorted(unified_root.glob("child-*")):
+            if child_dir.is_dir() and session_id in _vibe_child_parents(child_dir):
+                matches.append(child_dir)
+    except OSError as exc:
+        logger.warning("vibe child scan failed id=%s: %s", session_id, exc)
+    print(matches, file=sys.stderr)
+    return matches
+
+
+def _vibe_session_files(session_id: str, vibe_home: str = "") -> list[Path]:
+    """Return Vibe transcript files for ``session_id`` and its child subagents, oldest first.
+
+    Parameters: session_id - Vibe runtime session id recorded by ACC;
+        vibe_home - optional Vibe home override (tests / alternate installs).
+    Returns: journal and chunk file paths across the session and owned child-* subagents.
+    """
+    print(f"session_id={session_id} vibe_home={vibe_home}", file=sys.stderr)
     if not session_id:
-        return []
+        result: list[Path] = []
+        print(result, file=sys.stderr)
+        return result
     home = Path(
         vibe_home or os.environ.get("VIBE_HOME") or Path.home() / ".vibe"
     ).expanduser()
-    root = home / "logs" / "session" / "unified" / session_id
-    if not root.is_dir():
-        return []
+    unified_root = home / "logs" / "session" / "unified"
+    root = unified_root / session_id
+    dirs: list[Path] = []
+    if root.is_dir():
+        dirs.append(root)
+    if unified_root.is_dir() and not session_id.startswith("child-"):
+        dirs.extend(_vibe_child_session_dirs(unified_root, session_id))
+    if not dirs:
+        result = []
+        print(result, file=sys.stderr)
+        return result
+    files: list[Path] = []
     try:
-        files = list((root / "journal").glob("*.jsonl")) + list((root / "chunks").glob("*.json"))
-        return sorted(files, key=lambda path: (path.parent.name, path.name))
+        for session_dir in dirs:
+            section = list((session_dir / "journal").glob("*.jsonl")) + list(
+                (session_dir / "chunks").glob("*.json")
+            )
+            files.extend(sorted(section, key=lambda path: (path.parent.name, path.name)))
     except OSError as exc:
         logger.warning("vibe transcript scan failed id=%s: %s", session_id, exc)
-        return []
+        result = []
+        print(result, file=sys.stderr)
+        return result
+    print(files, file=sys.stderr)
+    return files
 
 
 def _vibe_json_records(files: Iterable[Path], *, tail_only: bool) -> Iterable[dict[str, Any]]:
