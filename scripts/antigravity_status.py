@@ -148,7 +148,7 @@ def parse_hook(payload):
     Parameters: payload - decoded hook JSON.
     Returns: conversation and sample, or None for irrelevant events.
     """
-    print(f"event={payload.get('hookEventName')}", file=sys.stderr)
+    print(f"payload=<hook event={payload.get('hookEventName')}>", file=sys.stderr)
     event = payload.get("hookEventName")
     if event == "PreInvocation":
         state = "working"
@@ -169,7 +169,7 @@ def launch_status_path(root, token):
     Parameters: root - tracker state directory; token - exact tracker launch token.
     Returns: the launch-specific sample path alongside the native journals.
     """
-    print(f"root={root} token={token}", file=sys.stderr)
+    print(f"root={root} token=<redacted>", file=sys.stderr)
     path = root / "antigravity" / f"{sha256(token.encode()).hexdigest()}.launch"
     print(path, file=sys.stderr)
     return path
@@ -183,7 +183,7 @@ def finished_turn(path, token, modified_ns):
         modified_ns - journal revision for cache invalidation.
     Returns: ISO start and finish times, or an empty mapping without a confirmed end.
     """
-    print(f"path={path} token={token} modified_ns={modified_ns}", file=sys.stderr)
+    print(f"path={path} token=<redacted> modified_ns={modified_ns}", file=sys.stderr)
     result = {}
     previous = {}
     with path.open("rb") as stream:
@@ -216,7 +216,7 @@ def read_launch_status(root, token, *, include_finish=False):
         include_finish - recover the last completed turn for an idle taskbar tile.
     Returns: a status object, or an empty dict when no valid sample is available.
     """
-    print(f"root={root} token={token} include_finish={include_finish}", file=sys.stderr)
+    print(f"root={root} token=<redacted> include_finish={include_finish}", file=sys.stderr)
     result = {}
     if token:
         try:
@@ -265,11 +265,12 @@ def submitted_prompts(conversation, after, through, offset=0):
 def publish_status(root, conversation, row, token, tracker, *, hook=False, hooks_enabled=False):
     """Record changed samples and forward turn transitions for this ACC launch.
 
-    Thin wrapper delegating to _publish_status_impl.
-    Parameters: root, conversation, row, token, tracker, hook, hooks_enabled.
-    Returns: the _publish_status_impl result.
+    Parameters: root - tracker state directory; conversation - native UUID; row - parsed sample;
+        token - launch identity; tracker - executable; hook - lifecycle event flag;
+        hooks_enabled - whether hooks own lifecycle transitions.
+    Returns: None after processing the sample.
     """
-    print(f"root={root}, conversation={conversation}, row={row}, token={token}, tracker={tracker}, hook={hook}, hooks_enabled={hooks_enabled}", file=sys.stderr)
+    print(f"root={root}, conversation={conversation}, row=<redacted>, token=<redacted>, tracker={tracker}, hook={hook}, hooks_enabled={hooks_enabled}", file=sys.stderr)
     _result = _publish_status_impl(root, conversation, row, token, tracker, hook=hook, hooks_enabled=hooks_enabled)
     print(_result, file=sys.stderr)
     return _result
@@ -326,7 +327,7 @@ def _publish_status_impl(root, conversation, row, token, tracker, *, hook=False,
         hooks_enabled - whether hooks own lifecycle transitions.
     Returns: None after processing the sample.
     """
-    print(f"root={root} conversation={conversation} row={row} token={token} tracker={tracker} hook={hook} hooks_enabled={hooks_enabled}", file=sys.stderr)
+    print(f"root={root} conversation={conversation} row=<redacted> token=<redacted> tracker={tracker} hook={hook} hooks_enabled={hooks_enabled}", file=sys.stderr)
     directory = root / "antigravity"
     directory.mkdir(mode=0o700, parents=True, exist_ok=True)
     path = directory / f"{conversation}.jsonl"
@@ -404,7 +405,7 @@ def _write_launch_status(sample_path, conversation, row):
     Parameters: sample_path - launch file; conversation - native UUID; row - sanitized sample.
     Returns: None.
     """
-    print(f"sample_path={sample_path} conversation={conversation} row={row}", file=sys.stderr)
+    print(f"sample_path={sample_path} conversation={conversation} row=<redacted>", file=sys.stderr)
     with tempfile.NamedTemporaryFile(mode="w", dir=sample_path.parent, delete=False) as output:
         staged = Path(output.name)
         try:
@@ -450,7 +451,7 @@ def _dispatch_events(stream, path, events, tracker, token, turn):
         tracker - tracker executable; token - launch identity; turn - native turn identity.
     Returns: None after forwarding or handing off delivery.
     """
-    print(f"stream={stream} path={path} events=<redacted> tracker={tracker} token={token} turn={turn}", file=sys.stderr)
+    print(f"stream={stream} path={path} events=<redacted> tracker={tracker} token=<redacted> turn={turn}", file=sys.stderr)
     # Each batch waits on its predecessor's inode. Reserve our place while
     # still holding the journal, then let later hooks publish immediately.
     with path.open("a") as previous, tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as current:
@@ -482,7 +483,7 @@ def bind_launch_conversation(root, session_id, conversation, token):
         conversation - parsed native UUID; token - exact launch token.
     Returns: None after recording the identity if the bookmark is eligible.
     """
-    print(f"root={root} session_id={session_id} conversation={conversation} token={token}", file=sys.stderr)
+    print(f"root={root} session_id={session_id} conversation={conversation} token=<redacted>", file=sys.stderr)
     if session_id:
         previous = read_launch_status(root, token)
         if previous.get("conversation") != conversation:

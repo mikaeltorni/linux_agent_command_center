@@ -241,7 +241,7 @@ def antigravity_session(session, tmp_path, monkeypatch):
         monkeypatch - hook input and process isolation.
     Returns: session, event sender and native history file.
     """
-    print(f'session={session} tmp_path={tmp_path} monkeypatch={monkeypatch}')
+    print(f'session=<isolated> tmp_path={tmp_path} monkeypatch={monkeypatch}')
     import io
     import sys
     from types import SimpleNamespace
@@ -263,7 +263,7 @@ def antigravity_session(session, tmp_path, monkeypatch):
         Parameters: command - tracker argv; options - subprocess options.
         Returns: a completed tracker process double.
         """
-        print(f'command={command} options={options}')
+        print(f'command=<redacted> options={options}')
         args = tracker.parse_args(command[1:])
         assert args.func(args) == 0
         process = SimpleNamespace(wait=lambda timeout: 0)
@@ -281,7 +281,7 @@ def antigravity_session(session, tmp_path, monkeypatch):
             conversation - native conversation ID within this launch.
         Returns: None.
         """
-        print(f'event={event} prompt={prompt} conversation={conversation}')
+        print(f'event={event} prompt=<redacted> conversation={conversation}')
         clock['epoch'] += 2
         if prompt:
             with history.open('a') as stream:
@@ -295,7 +295,7 @@ def antigravity_session(session, tmp_path, monkeypatch):
         print(None)
 
     result = session, send, history
-    print(result)
+    print("result=<isolated session, sender and history>")
     return result
 
 
