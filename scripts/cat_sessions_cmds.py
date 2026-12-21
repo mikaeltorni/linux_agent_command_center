@@ -393,15 +393,17 @@ def _launch_transfer_selection(
     codex_instance: int | None,
     model: str | None,
     effort: str | None,
+    image_paths: list[str] | None = None,
 ) -> int:
     """Route receiver/account/model/effort selection through transfer.
 
     Parameters: session_id - source ID; harness - receiver; prompt - instructions;
-        codex_instance - optional account; model - model ID; effort - reasoning tier.
+        codex_instance - optional account; model - model ID; effort - reasoning tier;
+        image_paths - saved images for the receiver.
     Returns: transfer status.
     """
     print(f"session_id={session_id} harness={harness} prompt=<redacted> "
-          f"codex_instance={codex_instance} model={model} effort={effort}", file=sys.stderr)
+          f"codex_instance={codex_instance} model={model} effort={effort} image_paths={image_paths}", file=sys.stderr)
     if HARNESS_TO_KIND.get(harness) == "antigravity":
         model, effort = antigravity_selection(model, effort)
     status = cmd_transfer(
@@ -419,6 +421,7 @@ def _launch_transfer_selection(
             notes_file="",
             note_text="",
             dry_run=False,
+            images=image_paths or [],
         )
     )
     print(status, file=sys.stderr)
@@ -495,15 +498,16 @@ def _show_focused_transfer(source: dict) -> int:
         destinations = _focused_transfer_destinations(str(source.get("kind") or ""))
         choice = pick_focused_transfer_destination(
             f"Transfer {summary}", destinations, _transfer_model_options(), _transfer_effort_options,
+            capture_image=capture_clipboard_image,
         )
         if choice is None:
             print(0, file=sys.stderr)
             return 0
-        harness, instance, prompt, model, effort = choice
+        harness, instance, prompt, model, effort, image_paths = choice
         # A caller's Kitty window is the source, not a disposable menu terminal.
         original_window = os.environ.pop("KITTY_WINDOW_ID", None)
         try:
-            status = _launch_transfer_selection(session_id, harness, prompt, instance, model, effort)
+            status = _launch_transfer_selection(session_id, harness, prompt, instance, model, effort, image_paths)
         finally:
             if original_window is not None:
                 os.environ["KITTY_WINDOW_ID"] = original_window

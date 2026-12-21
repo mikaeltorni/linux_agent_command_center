@@ -182,6 +182,7 @@ def test_source_transfer_exports_receiver_close_authorization(tmp_path, monkeypa
         seen["source"] = os.environ[tracker.ACC_TRANSFER_SOURCE_TMUX_ENV]
         seen["instance"] = os.environ[tracker.ACC_CODEX_INSTANCE_ENV]
         seen["effort"] = _kwargs["reasoning_effort"]
+        seen["images"] = _kwargs["image_paths"]
         raise SystemExit(0)  # The normal wrapped tmux launch path.
 
     monkeypatch.setattr(tracker, "launch_agent", launch)
@@ -212,8 +213,10 @@ def test_source_transfer_exports_receiver_close_authorization(tmp_path, monkeypa
         lambda kind: "gpt-6-astra" if kind == "codex" else "",
     )
     args = tracker.parse_args(["transfer", "--source-session", "source-id", "--codex-instance", "2"])
+    args.images = ["/cache/shot.png"]
     assert tracker.run_cli(args) == 0
     assert seen == {
+        "images": ["/cache/shot.png"],
         "source": "acc-claude-source",
         "note": "note-linked" if with_phrase_automation else None,
         "notes_file": "/tmp/notes.json" if with_phrase_automation else None,
