@@ -30,16 +30,37 @@ def monitor_for(frame, monitors):
     return best
 
 
-def displaced(previous, identity, frame, monitors):
-    """Check that the same client crossed monitors and its destination still exists.
-    Parameters: previous - saved client record; identity - PID and class; frame - current bounds; monitors - screen rectangles.
+def displaced(previous, identity, placement, monitors):
+    """Check that the same client moved, resized or changed state and its display still exists.
+    Parameters: previous - saved client record; identity - PID and class; placement - current frame, maximized and fullscreen; monitors - screen rectangles.
     Returns: whether to return the client to its old position.
     """
-    print(f"previous={previous} identity={identity} frame={frame} monitors={monitors}", file=sys.stderr)
+    print(f"previous={previous} identity={identity} placement={placement} monitors={monitors}", file=sys.stderr)
     result = bool(previous and previous[:2] == identity
-                  and previous[2] in monitors and monitor_for(frame, monitors) != previous[2])
+                  and previous[2] in monitors and previous[3:] != placement)
     print(result, file=sys.stderr)
     return result
+
+
+def restore_window(win, placement):
+    """Return one client to its saved frame and window state.
+    Parameters: win - Wnck window; placement - saved frame, maximized and fullscreen values.
+    Returns: None.
+    """
+    print(f"win={win} placement={placement}", file=sys.stderr)
+    frame, maximized, fullscreen = placement
+    # Mutter ignores geometry requests while either state is active.
+    if win.is_fullscreen():
+        win.set_fullscreen(False)
+    if win.is_maximized():
+        win.unmaximize()
+    mask = Wnck.WindowMoveResizeMask
+    win.set_geometry(Wnck.WindowGravity.STATIC, mask.X | mask.Y | mask.WIDTH | mask.HEIGHT, *frame)
+    if maximized:
+        win.maximize()
+    if fullscreen:
+        win.set_fullscreen(True)
+    print(None, file=sys.stderr)
 
 
 def window_positions(saved):
@@ -61,13 +82,11 @@ def window_positions(saved):
             continue
         xid = str(win.get_xid())
         identity = [win.get_pid(), win.get_class_group_name()]
-        frame = list(win.get_geometry())
+        placement = [list(win.get_geometry()), win.is_maximized(), win.is_fullscreen()]
         if saved is None:
-            records[xid] = [*identity, monitor_for(frame, monitors), frame]
-        elif displaced(saved.get(xid), identity, frame, monitors):
-            mask = Wnck.WindowMoveResizeMask
-            win.set_geometry(Wnck.WindowGravity.STATIC, mask.X | mask.Y | mask.WIDTH | mask.HEIGHT,
-                             *saved[xid][3])
+            records[xid] = [*identity, monitor_for(placement[0], monitors), *placement]
+        elif displaced(saved.get(xid), identity, placement, monitors):
+            restore_window(win, saved[xid][3:])
     display.sync()
     print(records, file=sys.stderr)
     return records

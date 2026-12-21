@@ -97,14 +97,26 @@ def same_display_set(saved, current):
     return result
 
 
-def matching_desktop(saved, current):
-    """Require the original physical displays and coordinate system before moving windows.
-    Parameters: saved - standby layout; current - latest Mutter layout or None.
-    Returns: whether the original desktop is available.
+def complete_desktop(saved, current):
+    """Compare the physical displays and coordinate system with the saved desktop.
+    Parameters: saved - standby layout; current - latest Mutter layout.
+    Returns: whether every saved display is back in its original place.
     """
     print(f"saved={saved} current={current}")
-    result = (same_display_set(saved, current) and bool(current.arguments)
-              and saved.primary == current.primary and saved.positions == current.positions)
+    result = (saved.connected == current.connected and saved.layout_mode == current.layout_mode
+              and bool(current.arguments) and saved.primary == current.primary
+              and saved.positions == current.positions)
+    print(result)
+    return result
+
+
+def matching_desktop(saved, current):
+    """Require a display change that ended on the original desktop before moving windows.
+    Parameters: saved - standby layout; current - latest Mutter layout or None.
+    Returns: whether the original desktop is available again.
+    """
+    print(f"saved={saved} current={current}")
+    result = same_display_set(saved, current) and complete_desktop(saved, current)
     print(result)
     return result
 

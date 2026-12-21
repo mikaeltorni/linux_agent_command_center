@@ -87,12 +87,6 @@ def _watch_impl(manual=False):
     manage_power = not manual and os.environ.get("XDG_SESSION_TYPE") == "x11"
     # None allows a request this idle period, False records a failed request.
     power_saved = None
-    standby_layout = None
-    window_snapshot = ""
-    restored_serial = None
-    wake_deadline = None
-    previous_serial = None
-    attempted_serial = None
     window = tk.Tk()
     window.withdraw()
     window.overrideredirect(True)
@@ -105,6 +99,7 @@ def _watch_impl(manual=False):
     visible = False
     closed = False
     state = Path(os.environ.get("ACC_TRACKER_STATE_DIR", Path.home() / ".local/state/codex-agent-tracker"))
+    recovery = WindowRecovery(state / "afk-window-recovery.json") if manage_power else None
     status_root = Path(os.environ.get("XDG_STATE_HOME", Path.home() / ".local/state"))
 
     requested = manual
@@ -318,8 +313,7 @@ def _watch_impl(manual=False):
         print("parameters=none")
         nonlocal pending_frame, cancel_input
         nonlocal visible, last_captured, previous_idle, idle_offset, media_pending, pending_reset
-        nonlocal power_saved, standby_layout, wake_deadline, previous_serial, attempted_serial
-        nonlocal window_snapshot, restored_serial
+        nonlocal power_saved
         if closed:
             print(None)
             return
@@ -379,39 +373,17 @@ def _watch_impl(manual=False):
             standby_seconds = read_afk_timeout(state / "settings.json")
             standby_due = idle_seconds >= standby_seconds
             if standby_due and power_saved is None:
-                standby_layout = read_x11_display_layout()
-                restored_serial = None
-                window_snapshot = ""
-                if standby_layout and standby_layout.arguments and len(standby_layout.positions) > 1:
-                    window_snapshot = exchange_window_positions("")
-                wake_deadline = None
-                previous_serial = None
-                attempted_serial = None
+                recovery.standby()
                 power_saved = set_x11_display_power(awake=False)
+            elif standby_due and power_saved:
+                recovery.refresh()
             elif not standby_due and (idle is not None or b"activity" in activity):
                 if not power_saved or set_x11_display_power(awake=True):
-                    if power_saved and standby_layout and standby_layout.primary and standby_layout.arguments:
-                        wake_deadline = time.monotonic() + X11_WAKE_CHECK_SECONDS
+                    if power_saved:
+                        recovery.wake()
                     power_saved = None
-
-            if wake_deadline is not None:
-                if time.monotonic() >= wake_deadline:
-                    wake_deadline = None
-                    window_snapshot = ""
-                else:
-                    current = read_x11_display_layout()
-                    # Let Mutter settle for a tick. A second disconnect may follow
-                    # the first recovery, so handle each stable configuration once.
-                    if current and current.serial == previous_serial:
-                        if attempted_serial != current.serial and primary_needs_restore(standby_layout, current):
-                            attempted_serial = current.serial
-                            if restore_x11_display_layout(standby_layout, current) and not window_snapshot:
-                                wake_deadline = None
-                        elif (window_snapshot and restored_serial != current.serial
-                              and matching_desktop(standby_layout, current)):
-                            if exchange_window_positions(window_snapshot):
-                                restored_serial = current.serial
-                    previous_serial = current.serial if current else None
+            if not power_saved:
+                recovery.tick()
         show_status = idle_seconds >= screensaver_seconds and not power_saved
         sources = dashboard_sources(state) if show_status or hotkey is not None else ({}, {})
         automatic = show_status and dashboard_entries(sources[0], datetime.now(timezone.utc))
