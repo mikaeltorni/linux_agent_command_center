@@ -1450,7 +1450,7 @@ Use `--` if a literal prompt must start with an option-looking word.
 - Every outlined agent terminal also renders a faint harness logo centered
   behind its console text, using Kitty's per-window background image. The
   bundled icons cover Codex, Claude, Cline, Grok, Local/Qwen, OpenRouter,
-  NVIDIA, opencode, Mistral Vibe, Antigravity and API harnesses, with
+  NVIDIA, OpenCode, Mistral Vibe, Antigravity and API harnesses, with
   `generic` for unknown kinds. The logo is tinted with the same
   `TASK_COLORS` task-category color as the panel logo, falling back to
   neutral `#E4E7ED` when a session has no category. Opacity defaults to
@@ -1458,12 +1458,29 @@ Use `--` if a literal prompt must start with an option-looking word.
   value in `(0, 1]`, or set `AGENT_COMMAND_CENTER_KITTY_BACKGROUND_LOGO=0`
   (also `false`, `no`, or `off`) to disable the logos. The status publisher
   re-renders and reapplies a logo when its harness kind, task category,
-  opacity or window size changes and skips unchanged windows. Generated
-  per-harness, per-category PNGs are cached under
-  `~/.local/state/codex-agent-tracker/kitty-background-logos/`; rendering is
-  standard-library only. Rerun `bash install.sh` after updating to install
-  the renderer modules and copy `assets/afk-icons/*.png` to
-  `~/.local/share/acc-afk-icons`.
+  opacity or window size changes and skips unchanged windows. On the next
+  status update after resizing, ACC measures the Kitty window again and
+  centers the visible artwork on both axes to the nearest pixel. The SVG
+  is rendered at half the shorter side before transparent margins are
+  removed. The window title bar is outside the console.
+  Rerun `bash install.sh` after updating. Both installers copy the SVGs
+  and fallback PNGs from `assets/afk-icons/` into
+  `~/.local/share/acc-afk-icons/`. Vector rendering uses system Python
+  with GdkPixbuf and librsvg. Without the SVG loader, ACC uses the smaller
+  PNGs. Tinted PNGs are cached in
+  `~/.local/state/codex-agent-tracker/kitty-background-logos/`.
+- OpenCode v2 paints an opaque screen by default. For standalone launches
+  through `oca "review the changes"`, `ocr`, `ocac` and restored sessions,
+  ACC selects the transparent `acc-kitty` theme for the child process.
+  Prompt boxes stay opaque. The theme is available under
+  `~/.config/opencode/themes/acc-kitty.json` by default, respecting
+  `XDG_CONFIG_HOME` and `OPENCODE_CONFIG_DIR`. ACC preserves an explicit
+  theme in `cli.json` or `OPENCODE_CLI_CONFIG_CONTENT`, which can hide the
+  logo. It also leaves settings alone if they cannot be read as JSON.
+  Running OpenCode sessions keep their theme until you select `acc-kitty`
+  with `/themes` or relaunch. Setting
+  `AGENT_COMMAND_CENTER_KITTY_BACKGROUND_LOGO=0` disables the automatic
+  theme selection. See `acc help oca` and `acc help env`.
 - Every outlined agent terminal also shows a `5m ago` label at the
   **top-right** of its titlebar, in the same style the notes app uses for its
   row ages. It measures when the session's **worktree files last changed** —
