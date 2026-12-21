@@ -54,7 +54,7 @@ def test_dashboard_clock_is_large_right_aligned_and_updates(monkeypatch, tmp_pat
     monkeypatch.setattr(module, "tk", MagicMock(Tk=MagicMock(return_value=window), Canvas=MagicMock(return_value=canvas)))
     monkeypatch.setattr(module, "primary_geometry", lambda: "1920x1080+0+0")
     monkeypatch.setattr(module, "idle_milliseconds", lambda: 400000)
-    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("ACC_TRACKER_STATE_DIR", str(tmp_path))
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
     (tmp_path / "agent_status_snapshot.json").write_text(json.dumps({"entries": [{"phase": "RUNNING"}]}))
     callbacks = [True]
@@ -123,7 +123,7 @@ def test_provider_logo_is_centered_on_title_at_multiple_scales(monkeypatch, tmp_
             print(self)
             return self
     monkeypatch.setattr(module, "idle_milliseconds", lambda: 400000)
-    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("ACC_TRACKER_STATE_DIR", str(tmp_path))
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
     (tmp_path / "agent_status_snapshot.json").write_text(json.dumps({"entries": [{"tmux_name": "a", "phase": "RUNNING", "kind": "codex"}]}))
     (tmp_path / "model_status_bar.json").write_text(json.dumps({"providers": [{"agents": [{"tmux_name": "a", "title": "Align this title"}]}]}))

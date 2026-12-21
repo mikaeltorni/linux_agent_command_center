@@ -34,7 +34,7 @@ def test_remove_clears_state_agent_bindings(isolated_home):
     """Remove also clears codex_home/codex_instance in state.json agent records, keeping window numbers."""
     created = create_instance(open_login=False, spawn_terminal=lambda *_a, **_k: 0)
     state_path = _seed_state_agents(
-        Path(os.environ["CODEX_AGENT_TRACKER_STATE_DIR"]), 2, str(created["home"])
+        Path(os.environ["ACC_TRACKER_STATE_DIR"]), 2, str(created["home"])
     )
     remove_instance(2)
     state = json.loads(state_path.read_text(encoding="utf-8"))
@@ -54,7 +54,7 @@ def test_move_rewrites_state_agent_bindings(isolated_home):
     create_instance(open_login=False, spawn_terminal=lambda *_a, **_k: 0)
     third = create_instance(open_login=False, spawn_terminal=lambda *_a, **_k: 0)
     state_path = _seed_state_agents(
-        Path(os.environ["CODEX_AGENT_TRACKER_STATE_DIR"]), 4, str(third["home"])
+        Path(os.environ["ACC_TRACKER_STATE_DIR"]), 4, str(third["home"])
     )
     remove_instance(3)
     move_instance(4, 3)

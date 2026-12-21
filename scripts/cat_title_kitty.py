@@ -151,7 +151,7 @@ def kitty_description_executable() -> str | None:
     Returns: the executable path, or None when disabled or unavailable.
     """
     print("parameters=none", file=sys.stderr)
-    enabled = os.environ.get("AGENT_COMMAND_CENTER_USE_EXTERNAL_KITTY_DESCRIPTION", "1")
+    enabled = os.environ.get("ACC_USE_EXTERNAL_KITTY_DESCRIPTION", "1")
     result = None if enabled.strip().lower() in {"0", "false", "no", "off"} else shutil.which(
         "kitty-terminal-description"
     )

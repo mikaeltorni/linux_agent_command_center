@@ -83,7 +83,7 @@ def cmd_session_exec(args) -> int:
     Returns: error status for invalid input or if native execution returns.
     """
     print(f"args={object.__repr__(args)}", file=sys.stderr)
-    os.environ["AGENT_COMMAND_CENTER_SESSION_RUN"] = "1"
+    os.environ["ACC_SESSION_RUN"] = "1"
     try:
         env = json.loads(args.env_json or "{}")
     except ValueError:

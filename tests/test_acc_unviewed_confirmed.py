@@ -37,7 +37,7 @@ def publish(tmp_path, monkeypatch, ready=OLD, previous=None, worked=None):
     Returns: the numbered terminal.
     """
     print(f'tmp_path={tmp_path!r} monkeypatch={monkeypatch!r} ready={ready!r} previous={previous!r} worked={worked!r}')
-    monkeypatch.setenv('AGENT_COMMAND_CENTER_STATE_DIR', str(tmp_path))
+    monkeypatch.setenv('ACC_STATE_DIR', str(tmp_path))
     window = IndexedWindow('note', 1, 101, 0, 0, 0, 640, 480)
     publish_window_index([window], tmp_path / 'outline_window_index.json')
     agent = dict(key='agent', session_id='session', tmux_name='acc-test',

@@ -113,7 +113,7 @@ def test_two_sequential_wraps_keep_first_session_live(monkeypatch, tmp_path):
     project = tmp_path / "repo"
     project.mkdir()
     state = tmp_path / "tracker"
-    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(state))
+    monkeypatch.setenv("ACC_TRACKER_STATE_DIR", str(state))
     monkeypatch.delenv("TMUX", raising=False)
     created: list[str] = []
     live_sessions: set[str] = set()
@@ -177,7 +177,7 @@ def test_two_sequential_wraps_keep_first_session_live(monkeypatch, tmp_path):
 
 
 def test_notes_wrap_attaches_in_place_even_with_other_live_sessions(monkeypatch, tmp_path, capsys):
-    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("ACC_TRACKER_STATE_DIR", str(tmp_path))
     monkeypatch.delenv("TMUX", raising=False)
     tracker_sessions.record_session(
         kind="codex",
@@ -238,7 +238,7 @@ def test_notes_wrap_attaches_in_place_even_with_other_live_sessions(monkeypatch,
 
 
 def test_prune_greeting_harness_sessions_removes_matching_rows(monkeypatch, tmp_path):
-    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("ACC_TRACKER_STATE_DIR", str(tmp_path))
     tracker_sessions.record_session(
         kind="codex",
         project_path="/home/mk/projects/installation_scripts",
@@ -272,7 +272,7 @@ def test_prune_greeting_harness_sessions_removes_matching_rows(monkeypatch, tmp_
 
 
 def test_wrap_spawn_new_terminal_when_inside_tmux(monkeypatch, tmp_path):
-    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("ACC_TRACKER_STATE_DIR", str(tmp_path))
     monkeypatch.setenv("TMUX", "/tmp/tmux-0/default,123,0")
     live_sessions: set[str] = set()
 
@@ -318,7 +318,7 @@ def test_wrap_spawn_new_terminal_when_inside_tmux(monkeypatch, tmp_path):
 
 
 def test_notes_wrap_attaches_in_place_for_first_session(monkeypatch, tmp_path, capsys):
-    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("ACC_TRACKER_STATE_DIR", str(tmp_path))
     monkeypatch.delenv("TMUX", raising=False)
     live_sessions: set[str] = set()
 
@@ -368,7 +368,7 @@ def test_notes_wrap_attaches_in_place_for_first_session(monkeypatch, tmp_path, c
 
 def test_notes_linked_plain_kitty_wrap_uses_branded_new_terminal(monkeypatch, tmp_path):
     """Command-line ga in a notes project must not keep a generic Kitty icon."""
-    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("ACC_TRACKER_STATE_DIR", str(tmp_path))
     monkeypatch.delenv("TMUX", raising=False)
     live_sessions: set[str] = set()
     routed: list[str] = []

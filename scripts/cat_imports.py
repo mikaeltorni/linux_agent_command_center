@@ -231,10 +231,10 @@ def warning_for_status(status: str) -> "tuple[str, str] | None":
     return message, warning_voice()
 
 
-STATE_DIR = Path(os.environ.get("CODEX_AGENT_TRACKER_STATE_DIR", Path.home() / ".local/state/codex-agent-tracker"))
+STATE_DIR = Path(os.environ.get("ACC_TRACKER_STATE_DIR", Path.home() / ".local/state/codex-agent-tracker"))
 LOG_DIR = Path(
     os.environ.get(
-        "AGENT_COMMAND_CENTER_LOG_DIR",
+        "ACC_LOG_DIR",
         Path.home() / "projects" / "linux_agent_command_center" / ".log",
     )
 )
@@ -243,7 +243,7 @@ LOCK_FILE = STATE_DIR / "state.lock"
 LOG_FILE = LOG_DIR / "events.log"
 RUNTIME_RELOAD_STABLE_POLLS = 3
 TRUTHY = {"1", "true", "yes", "y", "on", "shutdown", "poweroff"}
-DEFAULT_QWEN_PARALLELISM = int(os.environ.get("AGENT_COMMAND_CENTER_QWEN_PARALLELISM", "1"))
+DEFAULT_QWEN_PARALLELISM = int(os.environ.get("ACC_QWEN_PARALLELISM", "1"))
 PXPIPE_PROXY_URL = "http://127.0.0.1:47821"
 PXPIPE_PROXY_HELPER = Path.home() / ".local/bin/acc-pxpipe-proxy"
 PXPIPE_PROXY_SERVICE = "pxpipe-proxy.service"

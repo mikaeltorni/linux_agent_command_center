@@ -30,7 +30,7 @@ def rename_summary(session_id: str, summary: str, *, category: str | None = None
         entry['summary'] = normalized[:180]
         updated = dict(entry)
     env = updated.get('launch_env') or {}
-    feature_key = str(env.get('CODEX_AGENT_FEATURE_KEY') or '')
+    feature_key = str(env.get('ACC_FEATURE_KEY') or '')
     if feature_key:
         path = _feature_label_path(root or state_dir(), str(updated.get('project_path') or ''), feature_key)
         path.parent.mkdir(parents=True, exist_ok=True)

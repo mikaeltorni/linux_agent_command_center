@@ -470,7 +470,7 @@ def test_model_status_json_cli_twice_agrees_on_fixture_rates(tmp_path):
     publish_model_status([], [], now=NOW, state_dir=tmp_path, home=tmp_path)
     scripts = Path(__file__).resolve().parents[1] / "scripts"
     env = os.environ.copy()
-    env["CODEX_AGENT_TRACKER_STATE_DIR"] = str(tmp_path)
+    env["ACC_TRACKER_STATE_DIR"] = str(tmp_path)
     env["HOME"] = str(tmp_path)
     env["PYTHONPATH"] = str(scripts)
     cmd = [sys.executable, str(scripts / "codex-agent-tracker"), "model-status", "--json"]

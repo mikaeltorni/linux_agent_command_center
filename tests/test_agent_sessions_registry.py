@@ -32,7 +32,7 @@ from test_agent_sessions_common import (
 
 
 def test_record_list_and_touch_round_trip(tmp_path, monkeypatch):
-    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("ACC_TRACKER_STATE_DIR", str(tmp_path))
     entry = tracker_sessions.record_session(
         kind="codex",
         project_path="/tmp/demo",
@@ -76,7 +76,7 @@ def test_resolve_summary_label_uses_feature_cache(tmp_path, monkeypatch):
     Returns: None.
     """
     print(f"tmp_path={tmp_path} monkeypatch={monkeypatch}")
-    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("ACC_TRACKER_STATE_DIR", str(tmp_path))
     label_path = tracker_sessions._feature_label_path(tmp_path, "/repo", "launch-1")
     label_path.parent.mkdir(parents=True, exist_ok=True)
     label_path.write_text("Summarized task", encoding="utf-8")
@@ -99,7 +99,7 @@ def test_resolve_summary_label_uses_feature_cache(tmp_path, monkeypatch):
 
 def test_session_summary_label_does_not_expire_with_project_cache(tmp_path, monkeypatch):
     """A keyed session keeps the title chosen when that session was created."""
-    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("ACC_TRACKER_STATE_DIR", str(tmp_path))
     project = "/repo"
     session_path = tracker_sessions._feature_label_path(
         tmp_path, project, "long-running-session"
@@ -127,7 +127,7 @@ def test_resolve_summary_label_strips_goal_prefix_and_never_uses_raw_marker(
     Returns: None.
     """
     print(f"tmp_path={tmp_path} monkeypatch={monkeypatch}")
-    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("ACC_TRACKER_STATE_DIR", str(tmp_path))
     assert tracker_sessions.resolve_summary_label(
         "/repo",
         "codex",
@@ -333,7 +333,7 @@ def test_resolve_transfer_session_by_window_title_accepts_published_truncation(
 
 
 def test_record_session_stores_launch_metadata(tmp_path, monkeypatch):
-    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("ACC_TRACKER_STATE_DIR", str(tmp_path))
     entry = tracker_sessions.record_session(
         kind="codex",
         project_path="/repo",
@@ -341,7 +341,7 @@ def test_record_session_stores_launch_metadata(tmp_path, monkeypatch):
         summary="Task",
         tmux_name="acc-codex-abc",
         session_id="abc",
-        launch_env={"CODEX_AGENT_FEATURE_KEY": "k1"},
+        launch_env={"ACC_FEATURE_KEY": "k1"},
         launch_command=["codex", "fix"],
         tracker_executable="/bin/agent-command-center",
         root=tmp_path,
@@ -350,12 +350,12 @@ def test_record_session_stores_launch_metadata(tmp_path, monkeypatch):
     assert entry["tracker_executable"] == "/bin/agent-command-center"
     stored = tracker_sessions.get_session("abc", root=tmp_path)
     assert stored is not None
-    assert stored["launch_env"]["CODEX_AGENT_FEATURE_KEY"] == "k1"
+    assert stored["launch_env"]["ACC_FEATURE_KEY"] == "k1"
 
 
 def test_record_session_reassigns_phrase_automation_note_link(tmp_path, monkeypatch):
     """A replacement launch owns the direct note link exclusively."""
-    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("ACC_TRACKER_STATE_DIR", str(tmp_path))
     tracker_sessions.record_session(
         kind="codex",
         project_path="/repo/old",
@@ -364,7 +364,7 @@ def test_record_session_reassigns_phrase_automation_note_link(tmp_path, monkeypa
         tmux_name="acc-codex-old",
         session_id="old",
         launch_env={
-            "CODEX_AGENT_FEATURE_KEY": "feature-old",
+            "ACC_FEATURE_KEY": "feature-old",
             "PHRASE_AUTOMATION_IN_PROGRESS_NOTE_ID": "note-shared",
             "PHRASE_AUTOMATION_NOTES_FILE": "/notes/shared.json",
             "PRESERVE_UNKNOWN": "yes",
@@ -380,7 +380,7 @@ def test_record_session_reassigns_phrase_automation_note_link(tmp_path, monkeypa
         tmux_name="acc-codex-new",
         session_id="new",
         launch_env={
-            "CODEX_AGENT_FEATURE_KEY": "feature-new",
+            "ACC_FEATURE_KEY": "feature-new",
             "PHRASE_AUTOMATION_IN_PROGRESS_NOTE_ID": "note-shared",
             "PHRASE_AUTOMATION_NOTES_FILE": "/notes/shared.json",
         },
@@ -392,7 +392,7 @@ def test_record_session_reassigns_phrase_automation_note_link(tmp_path, monkeypa
 
     assert old is not None
     assert old["launch_env"] == {
-        "CODEX_AGENT_FEATURE_KEY": "feature-old",
+        "ACC_FEATURE_KEY": "feature-old",
         "PRESERVE_UNKNOWN": "yes",
     }
     assert new is not None

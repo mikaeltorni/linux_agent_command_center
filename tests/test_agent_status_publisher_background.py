@@ -82,7 +82,7 @@ def test_effort_poll_saves_changes_while_dashboard_tick_is_blocked(tmp_path, mon
     import tracker_sessions
 
     name = "acc-codex-effort-poll"
-    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("ACC_TRACKER_STATE_DIR", str(tmp_path))
     tracker_sessions.record_session(
         kind="codex", project_path=str(tmp_path), project_name="repo", summary="Effort poll",
         tmux_name=name, session_id="poll", launch_command=["codex"], root=tmp_path,

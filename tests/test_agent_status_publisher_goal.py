@@ -102,7 +102,7 @@ def test_prose_mentioning_a_goal_is_not_a_goal_driven_run():
 def test_a_goal_driven_terminal_publishes_the_goal_flag(monkeypatch, tmp_path):
     """End to end: the published row tells consumers to paint the timer purple."""
     now = _now()
-    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("ACC_TRACKER_STATE_DIR", str(tmp_path))
     registry = [
         {
             "id": "sess-goal",

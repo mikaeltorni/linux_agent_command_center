@@ -29,17 +29,17 @@ def cmd_start(args) -> int:
             "voice": args.voice,
             "codex_home": args.codex_home,
             "lmstudio_model": args.lmstudio_model,
-            "model_name": getattr(args, "model_name", "") or os.environ.get("CODEX_AGENT_MODEL_NAME", ""),
+            "model_name": getattr(args, "model_name", "") or os.environ.get("ACC_MODEL_NAME", ""),
             "project_path": args.project_path,
             "project_name": args.project_name,
             "completion_message": getattr(args, "completion_message", "") or "",
-            # The launcher exports CODEX_AGENT_FEATURE_KEY; wrapper `start` CLI
+            # The launcher exports ACC_FEATURE_KEY; wrapper `start` CLI
             # calls inherit it via the environment, in-process starts pass it
             # explicitly. Finish announcements read the session-scoped feature
             # label with this key so concurrent same-project sessions never
             # speak each other's task.
             "feature_key": getattr(args, "feature_key", "")
-            or os.environ.get("CODEX_AGENT_FEATURE_KEY", ""),
+            or os.environ.get("ACC_FEATURE_KEY", ""),
             "phrase_automation_note_id": getattr(args, "phrase_automation_note_id", "")
             or os.environ.get("PHRASE_AUTOMATION_IN_PROGRESS_NOTE_ID", ""),
             "phrase_automation_notes_file": getattr(args, "phrase_automation_notes_file", "")

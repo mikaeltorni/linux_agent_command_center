@@ -341,7 +341,7 @@ def background_activity_publisher():
         print("parameters=none")
         home = Path.home()
         config_root = Path(os.environ.get("XDG_CONFIG_HOME", home / ".config"))
-        state = Path(os.environ.get("CODEX_AGENT_TRACKER_STATE_DIR", home / ".local/state/codex-agent-tracker"))
+        state = Path(os.environ.get("ACC_TRACKER_STATE_DIR", home / ".local/state/codex-agent-tracker"))
         registry = Path(os.environ.get("ACC_PROJECTS_FILE", config_root / "agent-command-center/projects.json"))
         notes_config = Path(os.environ.get("PHRASE_AUTOMATION_NOTES_GIT_CONFIG", home / ".config/phrase-automation/notes-git.conf"))
         while not stop.is_set():

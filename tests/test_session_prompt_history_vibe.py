@@ -202,7 +202,7 @@ def test_vibe_session_effort_prefers_explicit_launch_env(tmp_path):
     entry_flag = {
         "kind": "vibe",
         "runtime_session_id": "vibe-env2",
-        "launch_env": {"VIBE_HOME": str(tmp_path), "CODEX_AGENT_REASONING_EFFORT": "max"},
+        "launch_env": {"VIBE_HOME": str(tmp_path), "ACC_REASONING_EFFORT": "max"},
     }
     assert session_prompt_history.vibe_session_effort(entry_flag) == "max"
     print(None)

@@ -101,7 +101,7 @@ def _resolve_cache_dir(cache_dir: Path | None) -> Path:
     else:
         state_root = Path(
             os.environ.get(
-                "CODEX_AGENT_TRACKER_STATE_DIR",
+                "ACC_TRACKER_STATE_DIR",
                 Path.home() / ".local/state/codex-agent-tracker",
             )
         )

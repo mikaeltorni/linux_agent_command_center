@@ -39,7 +39,7 @@ def vibe_session_model(entry: dict[str, Any]) -> str:
     """
     print(f"entry={object.__repr__(entry)}")
     env = entry.get("launch_env") if isinstance(entry.get("launch_env"), dict) else {}
-    for key in ("VIBE_ACTIVE_MODEL", "CODEX_AGENT_MODEL_NAME"):
+    for key in ("VIBE_ACTIVE_MODEL", "ACC_MODEL_NAME"):
         selected = str(env.get(key) or "").strip()
         if selected:
             print(selected)
@@ -82,7 +82,7 @@ def vibe_session_effort(entry: dict[str, Any]) -> str:
     """
     print(f"entry={object.__repr__(entry)}")
     env = entry.get("launch_env") if isinstance(entry.get("launch_env"), dict) else {}
-    for key in ("CODEX_AGENT_REASONING_EFFORT", "VIBE_REASONING_EFFORT", "VIBE_THINKING"):
+    for key in ("ACC_REASONING_EFFORT", "VIBE_REASONING_EFFORT", "VIBE_THINKING"):
         selected = str(env.get(key) or "").strip()
         if selected:
             result = selected.lower()

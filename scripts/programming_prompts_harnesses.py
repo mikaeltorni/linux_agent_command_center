@@ -19,8 +19,8 @@ def _codex_account_homes(home: Path) -> tuple[Path, ...]:
     explicit temporary homes remain isolated for installer verification.
     """
     state = home / ".local/state/codex-agent-tracker"
-    if home == Path.home() and os.environ.get("CODEX_AGENT_TRACKER_STATE_DIR"):
-        state = Path(os.environ["CODEX_AGENT_TRACKER_STATE_DIR"])
+    if home == Path.home() and os.environ.get("ACC_TRACKER_STATE_DIR"):
+        state = Path(os.environ["ACC_TRACKER_STATE_DIR"])
     registry = state / "codex-instances.json"
     if not registry.is_file():
         return ()

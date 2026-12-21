@@ -34,18 +34,18 @@ def test_launch_feature_key_is_process_stable_and_never_inherited(monkeypatch):
     """One key per launcher process, exported for wrappers and hooks.
 
     A launcher run from inside another tracked agent (e.g. via a shell tool)
-    inherits the parent's CODEX_AGENT_FEATURE_KEY; reusing it would let the
+    inherits the parent's ACC_FEATURE_KEY; reusing it would let the
     child's title replace the parent's spoken finish label, so a fresh key must
     always be minted and re-exported.
     """
-    monkeypatch.setenv("CODEX_AGENT_FEATURE_KEY", "parent-agents-key")
+    monkeypatch.setenv("ACC_FEATURE_KEY", "parent-agents-key")
     tracker = load_tracker_module()
 
     key = tracker.launch_feature_key()
 
     assert key and key != "parent-agents-key"
     assert tracker.launch_feature_key() == key
-    assert os.environ["CODEX_AGENT_FEATURE_KEY"] == key
+    assert os.environ["ACC_FEATURE_KEY"] == key
 
 
 def test_agent_metadata_env_exports_the_launch_feature_key(monkeypatch):
@@ -54,7 +54,7 @@ def test_agent_metadata_env_exports_the_launch_feature_key(monkeypatch):
 
     env = tracker.agent_metadata_env("codex", "/repo", "Repo", 1)
 
-    assert env["CODEX_AGENT_FEATURE_KEY"] == tracker.launch_feature_key()
+    assert env["ACC_FEATURE_KEY"] == tracker.launch_feature_key()
 
 
 def test_agent_metadata_env_persists_phrase_automation_session_link(monkeypatch):
@@ -81,7 +81,7 @@ def test_cmd_start_records_the_feature_key_from_the_launch_environment(monkeypat
 
     monkeypatch.setattr(tracker, "locked_state", fake_locked_state)
     monkeypatch.setattr(tracker, "announce_start_async", lambda *a, **k: None)
-    monkeypatch.setenv("CODEX_AGENT_FEATURE_KEY", "launch-env-key")
+    monkeypatch.setenv("ACC_FEATURE_KEY", "launch-env-key")
 
     tracker.cmd_start(
         argparse.Namespace(

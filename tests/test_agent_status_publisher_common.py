@@ -193,7 +193,7 @@ def _codex_registry_row() -> dict:
         "kind": "codex",
         "tmux_name": "acc-codex-s1",
         "launch_env": {
-            "CODEX_AGENT_FEATURE_KEY": "fk",
+            "ACC_FEATURE_KEY": "fk",
             "PHRASE_AUTOMATION_IN_PROGRESS_NOTE_ID": "n1",
         },
     }

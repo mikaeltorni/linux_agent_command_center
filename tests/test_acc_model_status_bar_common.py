@@ -52,7 +52,7 @@ def _registry_rows() -> list[dict[str, object]]:
             "summary": "Add model status bar",
             "project_name": "agent_command_center",
             "project_path": "/tmp/does-not-exist",
-            "launch_env": {"CODEX_AGENT_MODEL_NAME": "Claude Opus 5", "CODEX_AGENT_INSTANCE": "2"},
+            "launch_env": {"ACC_MODEL_NAME": "Claude Opus 5", "ACC_INSTANCE": "2"},
         },
         {"id": "s3", "tmux_name": "acc-codex-1", "summary": "", "project_name": "phrase_automation"},
     ]

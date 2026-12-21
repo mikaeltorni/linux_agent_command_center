@@ -38,7 +38,7 @@ def test_watcher_uses_actual_model_instead_of_spoken_name(monkeypatch, tmp_path)
     monkeypatch.setattr(module, "tk", MagicMock(Tk=MagicMock(), Canvas=MagicMock(return_value=canvas)))
     monkeypatch.setattr(module, "primary_geometry", lambda: "1920x1080+0+0")
     monkeypatch.setattr(module, "idle_milliseconds", lambda: 400000)
-    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("ACC_TRACKER_STATE_DIR", str(tmp_path))
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
     (tmp_path / "agent_status_snapshot.json").write_text(json.dumps({"entries":[{"tmux_name":"active", "phase":"RUNNING", "kind":"codex"}]}))
     (tmp_path / "model_status_bar.json").write_text(json.dumps({"providers":[{"agents":[{"tmux_name":"active", "model":"GPT 6 point 1 Terra"}]}]}))
@@ -111,7 +111,7 @@ def test_watcher_shows_elapsed_run_time_without_last_activity(monkeypatch, tmp_p
     monkeypatch.setattr(module, "tk", MagicMock(Tk=MagicMock(), Canvas=MagicMock(return_value=canvas)))
     monkeypatch.setattr(module, "primary_geometry", lambda: "1920x1080+0+0")
     monkeypatch.setattr(module, "idle_milliseconds", lambda: 400000)
-    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("ACC_TRACKER_STATE_DIR", str(tmp_path))
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
     started = (datetime.now(timezone.utc) - timedelta(seconds=125)).isoformat()
     (tmp_path / "agent_status_snapshot.json").write_text(json.dumps({"entries":[{"tmux_name":"active", "phase":"RUNNING", "run_started_at":started, "last_activity_ago":"15s ago"}]}))
@@ -162,11 +162,11 @@ def test_afk_shows_reasoning_effort_with_distinct_colors(monkeypatch, tmp_path):
     monkeypatch.setattr(module, "primary_geometry", lambda: "1920x1080+0+0")
     monkeypatch.setattr(module, "idle_milliseconds", lambda: 400000)
     monkeypatch.setattr(module, "spotify_playback_title", lambda *args, **kwargs: None)
-    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("ACC_TRACKER_STATE_DIR", str(tmp_path))
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
     (tmp_path / "agent_status_snapshot.json").write_text(json.dumps({"entries": [{"phase": "RUNNING", "tmux_name": "one", "kind": "codex"}, {"phase": "RUNNING", "tmux_name": "two", "kind": "codex", "reasoning_effort": "xhigh"}]}))
     (tmp_path / "sessions").mkdir()
-    (tmp_path / "sessions/registry.json").write_text(json.dumps({"sessions": {"1": {"tmux_name": "one", "launch_command": ["codex", "-m", "gpt-6.1-terra", "-c", "model_reasoning_effort=low"]}, "2": {"tmux_name": "two", "launch_env": {"CODEX_AGENT_REASONING_EFFORT": "high"}}}}))
+    (tmp_path / "sessions/registry.json").write_text(json.dumps({"sessions": {"1": {"tmux_name": "one", "launch_command": ["codex", "-m", "gpt-6.1-terra", "-c", "model_reasoning_effort=low"]}, "2": {"tmux_name": "two", "launch_env": {"ACC_REASONING_EFFORT": "high"}}}}))
     module.watch()
     calls = canvas.create_text.call_args_list
     low = next(call for call in calls if call.kwargs.get("text") == "LOW")
@@ -200,7 +200,7 @@ def test_afk_shows_queued_resume_but_not_ordinary_idle(monkeypatch, tmp_path):
     monkeypatch.setattr(module, "primary_geometry", lambda: "1778x1000+0+0")
     monkeypatch.setattr(module, "idle_milliseconds", lambda: 400000)
     monkeypatch.setattr(module, "spotify_playback_title", lambda *args, **kwargs: None)
-    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("ACC_TRACKER_STATE_DIR", str(tmp_path))
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
     status = tmp_path / "agent_status_snapshot.json"
     now = datetime.now(timezone.utc)
@@ -246,7 +246,7 @@ def test_afk_context_uses_color_without_goal_or_prompt_prefix(monkeypatch, tmp_p
     monkeypatch.setattr(module, "primary_geometry", lambda: "1920x1080+0+0")
     monkeypatch.setattr(module, "idle_milliseconds", lambda: 400000)
     monkeypatch.setattr(module, "spotify_playback_title", lambda *args, **kwargs: None)
-    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("ACC_TRACKER_STATE_DIR", str(tmp_path))
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
     rows = [{"phase": "RUNNING", "session_context": {"kind": "goal", "text": "Build the feature"}}, {"phase": "RUNNING", "session_context": {"kind": "prompt", "text": "Check the result"}}]
     (tmp_path / "agent_status_snapshot.json").write_text(json.dumps({"entries": rows}))
@@ -338,7 +338,7 @@ def test_afk_context_compacts_numbered_image_paths(monkeypatch, tmp_path):
     monkeypatch.setattr(module, "primary_geometry", lambda: "2400x1200+0+0")
     monkeypatch.setattr(module, "idle_milliseconds", lambda: 400000)
     monkeypatch.setattr(module, "spotify_playback_title", lambda *args, **kwargs: None)
-    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("ACC_TRACKER_STATE_DIR", str(tmp_path))
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
     status = tmp_path / "agent_status_snapshot.json"
     for context, expected in (
@@ -468,7 +468,7 @@ def test_afk_shows_vibe_reasoning_effort_from_session_journal(monkeypatch, tmp_p
     monkeypatch.setattr(module, "primary_geometry", lambda: "1920x1080+0+0")
     monkeypatch.setattr(module, "idle_milliseconds", lambda: 400000)
     monkeypatch.setattr(module, "spotify_playback_title", lambda *args, **kwargs: None)
-    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("ACC_TRACKER_STATE_DIR", str(tmp_path))
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
     (tmp_path / "agent_status_snapshot.json").write_text(json.dumps({"entries": [
         {"phase": "RUNNING", "tmux_name": "acc-vibe-one", "kind": "vibe"},

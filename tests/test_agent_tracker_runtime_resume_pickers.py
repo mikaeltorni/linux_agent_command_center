@@ -47,7 +47,7 @@ def test_qr_without_prompt_launches_cwd_resume_picker(monkeypatch):
         "/repo",
         "resume",
     ]
-    assert launched["env"]["CODEX_AGENT_FOLLOWUP_CHAIN"] == "1"
+    assert launched["env"]["ACC_FOLLOWUP_CHAIN"] == "1"
 
 
 def test_qra_without_prompt_launches_resume_all_picker(monkeypatch):
@@ -67,7 +67,7 @@ def test_qra_without_prompt_launches_resume_all_picker(monkeypatch):
         "resume",
         "--all",
     ]
-    assert launched["env"]["CODEX_AGENT_FOLLOWUP_CHAIN"] == "1"
+    assert launched["env"]["ACC_FOLLOWUP_CHAIN"] == "1"
 
 
 def test_qr_prompt_direct_launch_marks_followup_chain(monkeypatch):
@@ -109,7 +109,7 @@ def test_qr_prompt_direct_launch_marks_followup_chain(monkeypatch):
         "resume",
             "continue",
     ]
-    assert launched["env"]["CODEX_AGENT_FOLLOWUP_CHAIN"] == "1"
+    assert launched["env"]["ACC_FOLLOWUP_CHAIN"] == "1"
 
 
 def test_qr_direct_launch_preserves_prompt_with_native_skill_delivery(monkeypatch, tmp_path):

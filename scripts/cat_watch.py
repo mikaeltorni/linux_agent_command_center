@@ -80,7 +80,7 @@ def bind_native_turn_to_launch(state: dict, path: Path, runtime_id: str) -> bool
         command = row.get("launch_command") or []
         prompt = row.get("copy_prompt")
         if (row.get("kind") != kind or row.get("runtime_session_id") or not home
-                or not env.get("CODEX_AGENT_FEATURE_KEY") or env["CODEX_AGENT_FEATURE_KEY"] not in feature_keys
+                or not env.get("ACC_FEATURE_KEY") or env["ACC_FEATURE_KEY"] not in feature_keys
                 or not prompt or not command or not command[-1].startswith(prompt)
                 or not path.is_relative_to(Path(home).expanduser() / "sessions")):
             continue
@@ -112,7 +112,7 @@ def best_agent_for_session(state: dict, path: Path, cwd: str | None) -> dict:
             home = env.get("CODEX_HOME") or ""
             if (row.get("runtime_session_id") == session_id and home
                     and path.is_relative_to(Path(home).expanduser() / "sessions")):
-                feature_keys.add(env.get("CODEX_AGENT_FEATURE_KEY") or "")
+                feature_keys.add(env.get("ACC_FEATURE_KEY") or "")
         candidates = [a for a in tracked_agents(state)
                       if a.get("feature_key") and a.get("feature_key") in feature_keys]
         if candidates:

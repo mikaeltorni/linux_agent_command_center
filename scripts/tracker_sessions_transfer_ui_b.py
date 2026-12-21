@@ -156,7 +156,7 @@ def _wrap_launch_in_tmux_impl(
         tmux_name = build_tmux_session_name(kind, session_id)
     env = dict(env)
     if kind == "antigravity":
-        env["CODEX_AGENT_TRACKER_STATE_DIR"] = str(root or state_dir())
+        env["ACC_TRACKER_STATE_DIR"] = str(root or state_dir())
         env["ACC_ANTIGRAVITY_SESSION_ID"] = session_id
     if kind == "vibe":
         env["ACC_VIBE_SESSION_ID"] = session_id

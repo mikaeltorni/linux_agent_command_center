@@ -40,8 +40,8 @@ def codex_weekly_floor(state_dir: Path | None = None) -> tuple[float, frozenset[
     """
     print(f"state_dir={state_dir}", file=sys.stderr)
     root = state_dir or Path(
-        os.environ.get("CODEX_AGENT_TRACKER_STATE_DIR")
-        or os.environ.get("AGENT_COMMAND_CENTER_STATE_DIR")
+        os.environ.get("ACC_TRACKER_STATE_DIR")
+        or os.environ.get("ACC_STATE_DIR")
         or Path.home() / ".local/state/codex-agent-tracker"
     )
     try:

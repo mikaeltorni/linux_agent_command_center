@@ -370,7 +370,7 @@ def test_outline_positions_persist_same_display_as_monitor_group(tmp_path, monke
     print(f'tmp_path={tmp_path} monkeypatch={monkeypatch} desktop={desktop}')
     from acc_window_index import IndexedWindow, publish_window_index
     seed_session(tmp_path)
-    monkeypatch.setenv('CODEX_AGENT_TRACKER_STATE_DIR', str(tmp_path))
+    monkeypatch.setenv('ACC_TRACKER_STATE_DIR', str(tmp_path))
     monkeypatch.setattr(sessions, '_environ_from_pid', lambda pid: {})
     rows = [IndexedWindow('acc-one', 1, 321, 4, 2000, 20, 800, 600, monitor=1)]
     assert publish_window_index(rows, path=tmp_path / 'outline_window_index.json')

@@ -39,7 +39,7 @@ def test_question_picker_publishes_attention_and_speaks_once(tmp_path, monkeypat
     Returns: None.
     """
     print(f"tmp_path={tmp_path} monkeypatch={monkeypatch} kind={kind}")
-    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("ACC_TRACKER_STATE_DIR", str(tmp_path))
     monkeypatch.setenv("CLAUDE_CLARIFY_VOICE", "test-voice")
     monkeypatch.setenv("TMUX", "/tmp/example/default,100,1")
     monkeypatch.setenv("TMUX_PANE", "%8")
@@ -58,7 +58,7 @@ def test_question_picker_publishes_attention_and_speaks_once(tmp_path, monkeypat
     project = str(tmp_path)
     registry = [
         {"id": name, "kind": kind, "tmux_name": name, "project_name": "Sample",
-         "project_path": project, "launch_env": {"CODEX_AGENT_FEATURE_KEY": name}}
+         "project_path": project, "launch_env": {"ACC_FEATURE_KEY": name}}
         for name in names
     ]
     state = {"agents": {
@@ -112,7 +112,7 @@ def test_vibe_questions_respect_quiet_launch_and_prevent_false_finish(tmp_path, 
     Returns: None.
     """
     print(f"tmp_path={tmp_path} monkeypatch={monkeypatch}")
-    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("ACC_TRACKER_STATE_DIR", str(tmp_path))
     spawn = MagicMock()
     monkeypatch.setattr(publisher, "subprocess", MagicMock(wraps=publisher.subprocess, Popen=spawn))
     name = "acc-vibe-quiet"
@@ -158,7 +158,7 @@ def test_terminal_clock_freezes_through_question_and_resumes_without_wait(tmp_pa
     now = _now()
     name = f"acc-{kind}-question-clock"
     rows = [{"id": name, "kind": kind, "tmux_name": name,
-             "launch_env": {"CODEX_AGENT_FEATURE_KEY": name}}]
+             "launch_env": {"ACC_FEATURE_KEY": name}}]
     state = {"agents": {name: {
         "token": name, "kind": kind, "feature_key": name, "active_turn": True,
         "active_started_at": now.isoformat(),

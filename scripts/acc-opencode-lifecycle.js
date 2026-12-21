@@ -15,7 +15,7 @@ const answeredEvents = new Set(["question.replied", "question.rejected", "permis
  */
 function createLifecycleRuntime(client) {
   console.error("ACC OpenCode lifecycle client=%s", typeof client)
-  const token = process.env.CODEX_AGENT_RUN_ID ?? ""
+  const token = process.env.ACC_RUN_ID ?? ""
   if (!token.startsWith("opencode-") ||
       /^(1|true|yes|y|on)$/i.test(process.env.ATTS_SUPPRESS_ANNOUNCEMENTS ?? "")) {
     console.error("ACC OpenCode lifecycle hooks=0")
@@ -90,8 +90,8 @@ function createLifecycleRuntime(client) {
       void run(tracker, ["clarify",
         "--voice", process.env.CLAUDE_CLARIFY_VOICE?.trim() || "af_jessica",
         "--codex-home", process.env.CODEX_HOME || join(homedir(), ".config/opencode"),
-        "--project-name", process.env.CODEX_AGENT_PROJECT_NAME || "",
-        "--project-path", process.env.CODEX_AGENT_PROJECT_PATH || process.cwd(),
+        "--project-name", process.env.ACC_AGENT_PROJECT_NAME || "",
+        "--project-path", process.env.ACC_PROJECT_PATH || process.cwd(),
       ], { timeout: 30000 }).catch((error) => console.error("ACC OpenCode clarification failed: %s", error.code))
     }
     const answered = payload.requestID

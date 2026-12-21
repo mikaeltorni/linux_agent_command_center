@@ -30,8 +30,8 @@ def test_cli_parser_accepts_transfer_dry_run(tmp_path: Path, harness: str):
     scripts = Path(__file__).resolve().parents[1] / "scripts"
     tracker = scripts / "codex-agent-tracker"
     env = {**os.environ, "PYTHONPATH": str(scripts),
-           "CODEX_AGENT_TRACKER_STATE_DIR": str(tmp_path),
-           "AGENT_COMMAND_CENTER_STATE_DIR": str(tmp_path)}
+           "ACC_TRACKER_STATE_DIR": str(tmp_path),
+           "ACC_STATE_DIR": str(tmp_path)}
     result = subprocess.run(
         [
             sys.executable,
@@ -363,15 +363,15 @@ def test_source_transfer_discards_inherited_agent_identity(tmp_path, monkeypatch
         tracker, "mark_phrase_automation_note_transferred", lambda *_a, **_k: True
     )
     inherited = {
-        "CODEX_AGENT_RUN_ID": "source-run",
-        "CODEX_AGENT_SKIP_TRACKER": "1",
+        "ACC_RUN_ID": "source-run",
+        "ACC_SKIP_TRACKER": "1",
         "ATTS_SUPPRESS_ANNOUNCEMENTS": "1",
-        "AGENT_COMMAND_CENTER_RAW_LAUNCH": "1",
-        "CODEX_AGENT_MODEL_NAME": "GPT 6 Astra",
-        "CODEX_AGENT_LABEL": "source label",
-        "CODEX_AGENT_PROJECT_PATH": "/source",
-        "CODEX_AGENT_PROJECT_NAME": "Source",
-        "CODEX_AGENT_INSTANCE": "7",
+        "ACC_RAW_LAUNCH": "1",
+        "ACC_MODEL_NAME": "GPT 6 Astra",
+        "ACC_LABEL": "source label",
+        "ACC_PROJECT_PATH": "/source",
+        "ACC_AGENT_PROJECT_NAME": "Source",
+        "ACC_INSTANCE": "7",
     }
     for name, value in inherited.items():
         monkeypatch.setenv(name, value)

@@ -124,8 +124,8 @@ def cmd_raw_launch(args) -> int:
         # lifecycle tracking disabled. Suppression also protects native hooks
         # that may fire while printing diagnostic information.
         env = dict(os.environ)
-        env["AGENT_COMMAND_CENTER_RAW_LAUNCH"] = "1"
-        env["CODEX_AGENT_SKIP_TRACKER"] = "1"
+        env["ACC_RAW_LAUNCH"] = "1"
+        env["ACC_SKIP_TRACKER"] = "1"
         env["ATTS_SUPPRESS_ANNOUNCEMENTS"] = "1"
         append_log(
             f"raw-launch bypassed lifecycle for non-interactive command "
@@ -147,11 +147,11 @@ def cmd_raw_launch(args) -> int:
         selected_model = resolve_codex_default_model(None, env)
         if selected_model:
             command[1:1] = ["-m", selected_model]
-            env["CODEX_AGENT_MODEL_NAME"] = model_metadata_label(kind, selected_model)
+            env["ACC_MODEL_NAME"] = model_metadata_label(kind, selected_model)
     # This is inherited by the native wrapper after session-exec and also makes
     # the direct no-tmux fallback safe: it must execute its runtime, not invoke
     # raw-launch again.
-    env["AGENT_COMMAND_CENTER_RAW_LAUNCH"] = "1"
+    env["ACC_RAW_LAUNCH"] = "1"
     append_log(f"raw-launch kind={kind} command={shell_join(command)}")
     exec_agent_command(kind, project_path, env, command)
     return 127

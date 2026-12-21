@@ -41,7 +41,7 @@ def test_build_and_write_snapshot_publishes_phases_for_live_and_done(
     """
     print(f"tmp_path={tmp_path} monkeypatch={monkeypatch}")
     now = _now()
-    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("ACC_TRACKER_STATE_DIR", str(tmp_path))
     state = {
         "agents": {
             "tok-live": {
@@ -77,7 +77,7 @@ def test_build_and_write_snapshot_publishes_phases_for_live_and_done(
             "kind": "codex",
             "tmux_name": "acc-codex-live",
             "launch_env": {
-                "CODEX_AGENT_FEATURE_KEY": "fk-live",
+                "ACC_FEATURE_KEY": "fk-live",
                 "PHRASE_AUTOMATION_IN_PROGRESS_NOTE_ID": "note-live",
             },
         },
@@ -86,7 +86,7 @@ def test_build_and_write_snapshot_publishes_phases_for_live_and_done(
             "kind": "grok",
             "tmux_name": "acc-grok-stopped",
             "launch_env": {
-                "CODEX_AGENT_FEATURE_KEY": "fk-stopped",
+                "ACC_FEATURE_KEY": "fk-stopped",
                 "PHRASE_AUTOMATION_IN_PROGRESS_NOTE_ID": "note-stopped",
             },
         },
@@ -160,7 +160,7 @@ def test_publish_tick_writes_snapshot_without_outlines(tmp_path: Path, monkeypat
     """
     print(f"tmp_path={tmp_path} monkeypatch={monkeypatch}")
     now = _now()
-    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("ACC_TRACKER_STATE_DIR", str(tmp_path))
     state = {
         "agents": {
             "tok": {
@@ -179,7 +179,7 @@ def test_publish_tick_writes_snapshot_without_outlines(tmp_path: Path, monkeypat
             "kind": "codex",
             "tmux_name": "acc-codex-s1",
             "launch_env": {
-                "CODEX_AGENT_FEATURE_KEY": "fk",
+                "ACC_FEATURE_KEY": "fk",
                 "PHRASE_AUTOMATION_IN_PROGRESS_NOTE_ID": "n1",
             },
         }
@@ -217,7 +217,7 @@ def test_publish_tick_records_a_finished_instance_and_skips_a_running_one(
     env_file.write_text("export ACC_KEEP='stay'\n", encoding="utf-8")
     monkeypatch.setenv("ACC_CLI_WINDOW_ENV_FILE", str(env_file))
     monkeypatch.setenv(DONE_ENV_NAME, "")
-    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("ACC_TRACKER_STATE_DIR", str(tmp_path))
     state = {
         "agents": {
             "tok": {
@@ -237,7 +237,7 @@ def test_publish_tick_records_a_finished_instance_and_skips_a_running_one(
             "kind": "codex",
             "tmux_name": "acc-codex-s1",
             "launch_env": {
-                "CODEX_AGENT_FEATURE_KEY": "fk",
+                "ACC_FEATURE_KEY": "fk",
                 "PHRASE_AUTOMATION_IN_PROGRESS_NOTE_ID": "n1",
             },
         },
@@ -329,7 +329,7 @@ def test_publisher_runtime_metadata_identifies_loaded_source_generation():
 def test_published_rows_carry_the_live_run_start(monkeypatch, tmp_path):
     """Consumers read one published run clock instead of resolving their own."""
     now = _now()
-    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("ACC_TRACKER_STATE_DIR", str(tmp_path))
     state = {
         "agents": {
             "tok-live": {
@@ -353,7 +353,7 @@ def test_published_rows_carry_the_live_run_start(monkeypatch, tmp_path):
             "created_at": (now - timedelta(days=2)).isoformat(),
             "last_opened_at": (now - timedelta(minutes=12)).isoformat(),
             "launch_env": {
-                "CODEX_AGENT_FEATURE_KEY": "fk-live",
+                "ACC_FEATURE_KEY": "fk-live",
                 "PHRASE_AUTOMATION_IN_PROGRESS_NOTE_ID": "note-live",
             },
         }

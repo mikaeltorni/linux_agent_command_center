@@ -38,7 +38,7 @@ def test_codex_auto_continue_publishes_reset_countdown_without_note():
     now = datetime(2026, 9, 27, 10, 0, tzinfo=timezone.utc)
     registry = [{
         "id": "queued", "kind": "codex", "tmux_name": "acc-codex-queued",
-        "summary": "Say hello", "launch_env": {"CODEX_AGENT_INSTANCE": "2"},
+        "summary": "Say hello", "launch_env": {"ACC_INSTANCE": "2"},
     }]
     pane = (
         "Personal usage limit reached (Auto-continue is enabled)\n"
@@ -108,7 +108,7 @@ def test_rate_limit_stops_the_timer_before_the_hook_finalizes(tmp_path):
     }
     registry = [{
         "id": "session", "kind": "codex", "tmux_name": "acc-codex-run",
-        "launch_env": {"CODEX_AGENT_FEATURE_KEY": "fk", "ACC_CODEX_INSTANCE": "2"},
+        "launch_env": {"ACC_FEATURE_KEY": "fk", "ACC_CODEX_INSTANCE": "2"},
     }]
     status = {"clis": {"codex": {"enabled": True, "instances": [
         {"id": 2, "selected": True, "windows": [{
@@ -221,7 +221,7 @@ def test_provider_retry_pauses_runtime_accumulation_and_preserves_quota_countdow
     now = datetime.now(timezone.utc).replace(microsecond=0)
     name = "acc-codex-quota-clock"
     rows = [{"id": name, "kind": "codex", "tmux_name": name,
-             "launch_env": {"CODEX_AGENT_FEATURE_KEY": name}}]
+             "launch_env": {"ACC_FEATURE_KEY": name}}]
     state = {"agents": {name: {
         "token": name, "kind": "codex", "feature_key": name, "active_turn": True,
         "active_started_at": now.isoformat(),

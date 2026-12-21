@@ -27,7 +27,7 @@ def test_startup_waits_for_native_start(tmp_path, monkeypatch, pane):
     agent = {"token": "token", "kind": "codex", "feature_key": "feature", "active_turn": False}
     state = {"agents": {"token": agent}}
     registry = [{"id": "init", "kind": "codex", "tmux_name": "acc-init",
-                 "launch_env": {"CODEX_AGENT_FEATURE_KEY": "feature"}}]
+                 "launch_env": {"ACC_FEATURE_KEY": "feature"}}]
     monkeypatch.setenv("ACC_CLI_WINDOW_ENV_FILE", str(tmp_path / "env"))
     monkeypatch.setenv("ACC_CLI_WINDOW_DONE", "")
     activity = {}

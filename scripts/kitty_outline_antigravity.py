@@ -31,7 +31,7 @@ def refresh_antigravity_age(published):
     Returns: the original clock or a replacement for a native start or finish.
     """
     print(f"published={published}")
-    root = Path(os.environ.get("CODEX_AGENT_TRACKER_STATE_DIR", Path.home() / ".local/state/codex-agent-tracker"))
+    root = Path(os.environ.get("ACC_TRACKER_STATE_DIR", Path.home() / ".local/state/codex-agent-tracker"))
     token = published.antigravity_token
     result = published
     try:

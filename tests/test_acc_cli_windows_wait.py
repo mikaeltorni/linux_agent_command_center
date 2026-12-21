@@ -279,8 +279,8 @@ def test_acc_w_command_continues_only_for_finished_ids(tmp_path):
         encoding="utf-8",
     )
     child_env = os.environ.copy()
-    child_env["CODEX_AGENT_TRACKER_STATE_DIR"] = str(tmp_path)
-    child_env["AGENT_COMMAND_CENTER_STATE_DIR"] = str(tmp_path)
+    child_env["ACC_TRACKER_STATE_DIR"] = str(tmp_path)
+    child_env["ACC_STATE_DIR"] = str(tmp_path)
     child_env["ACC_CLI_WINDOW_ENV_FILE"] = str(env_file)
     child_env.pop("ACC_CLI_WINDOW_DONE", None)
     script = root / "scripts" / "codex-agent-tracker"
@@ -344,8 +344,8 @@ def test_acc_w_command_continues_only_for_finished_ids(tmp_path):
     empty_dir = tmp_path / "empty"
     empty_dir.mkdir()
     empty_env = child_env.copy()
-    empty_env["CODEX_AGENT_TRACKER_STATE_DIR"] = str(empty_dir)
-    empty_env["AGENT_COMMAND_CENTER_STATE_DIR"] = str(empty_dir)
+    empty_env["ACC_TRACKER_STATE_DIR"] = str(empty_dir)
+    empty_env["ACC_STATE_DIR"] = str(empty_dir)
     started = time.monotonic()
     none_at_all = subprocess.run(
         [sys.executable, str(script), "w", "all"],
@@ -407,8 +407,8 @@ def test_acc_w_blocks_following_shell_command_until_all_selected_finish(tmp_path
         {"instance_id": "second", "display_id": 4, "in_progress": True},
     ), cli_window_ids_path(tmp_path))
     env = os.environ.copy()
-    env.update(CODEX_AGENT_TRACKER_STATE_DIR=str(tmp_path),
-               AGENT_COMMAND_CENTER_STATE_DIR=str(tmp_path),
+    env.update(ACC_TRACKER_STATE_DIR=str(tmp_path),
+               ACC_STATE_DIR=str(tmp_path),
                ACC_CLI_WINDOW_ENV_FILE=str(env_file))
     env.pop("ACC_CLI_WINDOW_DONE", None)
     script = Path(__file__).resolve().parent.parent / "scripts" / "codex-agent-tracker"

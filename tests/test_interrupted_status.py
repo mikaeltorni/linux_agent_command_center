@@ -13,7 +13,7 @@ NOTICES = ('⚠ Heads up, you have less than 10% of your weekly limit left. Run 
            '⚠ Heads up, you have less than 25% of your 5h limit left. Run /status for a breakdown.\n')
 PANE = f'{BANNER}\n\n{NOTICES}⚠ weekly limit: 7% left\n\n› c\n\nGPT-6.1-Sol medium · +26 -3\n'
 ROWS = [{'id': 'interrupted', 'kind': 'codex', 'tmux_name': 'acc-interrupted',
-         'launch_env': {'CODEX_AGENT_FEATURE_KEY': 'fk'}}]
+         'launch_env': {'ACC_FEATURE_KEY': 'fk'}}]
 
 
 def published(state, pane, moment=NOW, quota=None, activity=None):

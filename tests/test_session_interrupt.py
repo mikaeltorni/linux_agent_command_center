@@ -76,7 +76,7 @@ finally:
     ])
     master, slave = pty.openpty()
     name = f"acc-{kind}-123456789abc"
-    snapshot = Path(os.environ["CODEX_AGENT_TRACKER_STATE_DIR"]) / "agent_status_snapshot.json"
+    snapshot = Path(os.environ["ACC_TRACKER_STATE_DIR"]) / "agent_status_snapshot.json"
     snapshot.parent.mkdir(exist_ok=True)
     row = {"phase": "RUNNING", "active_turn": True}
     snapshot.write_text(json.dumps({"by_tmux": {name: row, "another": row}}))

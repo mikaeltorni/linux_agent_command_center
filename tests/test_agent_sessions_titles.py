@@ -384,7 +384,7 @@ def test_apply_session_window_title_updates_outer_kitty(monkeypatch):
 
 
 def test_attach_in_new_terminal_uses_summary_title(monkeypatch, tmp_path):
-    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("ACC_TRACKER_STATE_DIR", str(tmp_path))
     tracker_sessions.record_session(
         kind="grok",
         project_path="/repo",

@@ -32,7 +32,7 @@ from test_agent_sessions_common import (
 
 
 def test_restore_session_rejects_resolver_pre_launch_runtime_id(monkeypatch, tmp_path):
-    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("ACC_TRACKER_STATE_DIR", str(tmp_path))
     tracker_sessions.record_session(
         kind="codex",
         project_path="/repo",
@@ -70,7 +70,7 @@ def test_restore_session_rejects_resolver_pre_launch_runtime_id(monkeypatch, tmp
 
 
 def test_restore_session_rejects_stale_runtime_id_and_falls_back(monkeypatch, tmp_path):
-    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("ACC_TRACKER_STATE_DIR", str(tmp_path))
     tracker_sessions.record_session(
         kind="codex",
         project_path="/repo",
@@ -111,8 +111,8 @@ def test_restore_session_rejects_stale_runtime_id_and_falls_back(monkeypatch, tm
 def test_codex_wrapper_start_does_not_persist_pre_launch_runtime_id(monkeypatch, tmp_path):
     """Codex ``tracker start`` must not write the pre-launch latest session id."""
     tracker = load_tracker_module()
-    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
-    monkeypatch.setenv("AGENT_COMMAND_CENTER_SESSION_RUN", "1")
+    monkeypatch.setenv("ACC_TRACKER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("ACC_SESSION_RUN", "1")
     monkeypatch.setenv("TMUX", "/tmp/tmux-0/default,123,0")
     tracker_sessions.record_session(
         kind="codex",
@@ -173,7 +173,7 @@ def test_codex_wrapper_start_does_not_persist_pre_launch_runtime_id(monkeypatch,
 
 
 def test_wrap_launch_spawns_detached_runtime_session_capture(monkeypatch, tmp_path):
-    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("ACC_TRACKER_STATE_DIR", str(tmp_path))
     monkeypatch.delenv("TMUX", raising=False)
     spawned: list[dict[str, str]] = []
     live_sessions: set[str] = set()
@@ -215,7 +215,7 @@ def test_wrap_launch_spawns_detached_runtime_session_capture(monkeypatch, tmp_pa
 
 def test_cmd_capture_runtime_session_id_persists_new_upstream_id(monkeypatch, tmp_path):
     tracker = load_tracker_module()
-    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("ACC_TRACKER_STATE_DIR", str(tmp_path))
     tracker_sessions.record_session(
         kind="codex",
         project_path="/repo",

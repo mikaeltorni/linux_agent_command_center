@@ -66,7 +66,7 @@ def test_remove_clears_session_bindings_and_login_files(isolated_home):
         row = data["sessions"][entry["id"]]
         row["codex_failover_target"] = "2"
         row["cli_failover_target"] = "CX2"
-    login_dir = Path(os.environ["CODEX_AGENT_TRACKER_STATE_DIR"]) / "codex-login"
+    login_dir = Path(os.environ["ACC_TRACKER_STATE_DIR"]) / "codex-login"
     login_dir.mkdir(parents=True, exist_ok=True)
     lock = login_dir / "instance-2.lock"
     marker = login_dir / "instance-2.opening"
@@ -146,7 +146,7 @@ def test_move_renumbers_instance_everywhere(isolated_home):
         row = data["sessions"][entry["id"]]
         row["codex_failover_target"] = "4"
         row["cli_failover_target"] = "CX4"
-    login_dir = Path(os.environ["CODEX_AGENT_TRACKER_STATE_DIR"]) / "codex-login"
+    login_dir = Path(os.environ["ACC_TRACKER_STATE_DIR"]) / "codex-login"
     login_dir.mkdir(parents=True, exist_ok=True)
     lock4 = login_dir / "instance-4.lock"
     lock4.touch()

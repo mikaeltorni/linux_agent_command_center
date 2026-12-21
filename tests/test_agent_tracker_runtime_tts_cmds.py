@@ -138,7 +138,7 @@ def test_cmd_announce_refired_finish_dedups_without_resummarizing(monkeypatch):
     synthesis. Dedup must key on stable identity and run before the summary.
     """
     tracker = load_tracker_module()
-    monkeypatch.setenv("AGENT_COMMAND_CENTER_ANNOUNCE_DEDUP_SECONDS", "300")
+    monkeypatch.setenv("ACC_ANNOUNCE_DEDUP_SECONDS", "300")
     calls = _capture_agent_tts(monkeypatch, tracker)
     state = {}
 
@@ -185,7 +185,7 @@ def test_cmd_announce_distinct_claude_tasks_inside_dedup_window_both_speak(monke
     produce its own finish announcement.
     """
     tracker = load_tracker_module()
-    monkeypatch.setenv("AGENT_COMMAND_CENTER_ANNOUNCE_DEDUP_SECONDS", "300")
+    monkeypatch.setenv("ACC_ANNOUNCE_DEDUP_SECONDS", "300")
     calls = _capture_agent_tts(monkeypatch, tracker)
     state = {}
 
@@ -263,7 +263,7 @@ def test_cmd_volume_delegates_to_agent_tts(monkeypatch):
 def test_announce_recently_spoken_suppresses_refired_hook(monkeypatch):
     """A re-fired Stop/SessionStart hook must not replay the identical clip."""
     tracker = load_tracker_module()
-    monkeypatch.setenv("AGENT_COMMAND_CENTER_ANNOUNCE_DEDUP_SECONDS", "300")
+    monkeypatch.setenv("ACC_ANNOUNCE_DEDUP_SECONDS", "300")
     state = {}
 
     @contextmanager
@@ -285,7 +285,7 @@ def test_announce_recently_spoken_suppresses_refired_hook(monkeypatch):
 def test_announce_recently_spoken_disabled_with_zero_window(monkeypatch):
     """A zero dedup window disables suppression entirely."""
     tracker = load_tracker_module()
-    monkeypatch.setenv("AGENT_COMMAND_CENTER_ANNOUNCE_DEDUP_SECONDS", "0")
+    monkeypatch.setenv("ACC_ANNOUNCE_DEDUP_SECONDS", "0")
     state = {}
 
     @contextmanager

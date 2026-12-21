@@ -101,7 +101,7 @@ def __agent_row_impl(
     # over the launch-time env snapshot; Vibe records no observed model.
     model_source = (
         str(registry_entry.get("observed_model") or "").strip()
-        or str(env.get("CODEX_AGENT_MODEL_NAME") or "").strip()
+        or str(env.get("ACC_MODEL_NAME") or "").strip()
     )
     if not model_source and kind == "vibe":
         from session_prompt_history import vibe_session_model
@@ -120,7 +120,7 @@ def __agent_row_impl(
         "worktree_count": len(linked_roots),
         "branch": git_branch(worktree),
         "model": display_model(kind, model_source),
-        "instance": str(env.get("CODEX_AGENT_INSTANCE") or "").strip(),
+        "instance": str(env.get("ACC_INSTANCE") or "").strip(),
         "codex_instance": codex_instance,
         "tmux_name": tmux_name,
         "note_id": str(row.get("note_id") or tmux_name or row.get("key") or "").strip(),

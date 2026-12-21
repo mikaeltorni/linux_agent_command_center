@@ -16,7 +16,7 @@ def test_vibe_login(tmp_path):
     """
     print(f"tmp_path={tmp_path}")
     env = dict(os.environ, HOME=str(tmp_path), PATH=str(tmp_path) + ":" + os.environ["PATH"],
-               CODEX_AGENT_TRACKER_STATE_DIR=str(tmp_path), ACC_VIBE_ADMIN_WORKSPACE_ID="ws-test",
+               ACC_TRACKER_STATE_DIR=str(tmp_path), ACC_VIBE_ADMIN_WORKSPACE_ID="ws-test",
                ACC_VIBE_ADMIN_USAGE="1")
     env.pop("PYTEST_CURRENT_TEST", None)
     chrome = tmp_path / "google-chrome"
@@ -75,7 +75,7 @@ def test_vibe_login_help(tmp_path):
     Returns: None.
     """
     print(f"tmp_path={tmp_path}")
-    env = dict(os.environ, HOME=str(tmp_path), CODEX_AGENT_TRACKER_STATE_DIR=str(tmp_path))
+    env = dict(os.environ, HOME=str(tmp_path), ACC_TRACKER_STATE_DIR=str(tmp_path))
     for topic in ([], ["vibe-login"]):
         help_text = subprocess.check_output([sys.executable, str(TRACKER), "help", *topic], env=env, text=True)
         assert "vibe-login" in help_text and "Chrome" in help_text, topic

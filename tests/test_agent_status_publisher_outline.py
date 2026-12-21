@@ -199,7 +199,7 @@ def test_outline_publisher_prefers_the_sessions_own_workflow_file(tmp_path, monk
     print(f"tmp_path={tmp_path} monkeypatch={monkeypatch}")
     project = tmp_path / "project"
     state = tmp_path / "state"
-    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(state))
+    monkeypatch.setenv("ACC_TRACKER_STATE_DIR", str(state))
     syncer = MagicMock()
     entry = AgentStatusEntry(
         key="session-one", phase="RUNNING", last_activity_at=_now(),

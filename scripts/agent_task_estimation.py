@@ -67,8 +67,8 @@ def task_time_dimensions(row: dict[str, Any]) -> tuple[str, str]:
     """Read explicit raw launch selectors; never infer them from prompt text."""
     env = row.get('launch_env')
     env = env if isinstance(env, dict) else {}
-    model = str(row.get('observed_model') or env.get('CODEX_AGENT_MODEL_NAME') or '').strip()
-    effort = str(row.get('reasoning_effort') or env.get('CODEX_AGENT_REASONING_EFFORT') or '').strip().lower()
+    model = str(row.get('observed_model') or env.get('ACC_MODEL_NAME') or '').strip()
+    effort = str(row.get('reasoning_effort') or env.get('ACC_REASONING_EFFORT') or '').strip().lower()
     command = row.get('launch_command')
     if not isinstance(command, list):
         return model, effort
@@ -800,7 +800,7 @@ class TaskTimeHistory:
 
 def read_plan_estimate(source: str | Path) -> dict[str, Any]:
     """Read the publisher's estimate for exactly this plan; never write from UI."""
-    state = Path(os.environ.get('CODEX_AGENT_TRACKER_STATE_DIR',
+    state = Path(os.environ.get('ACC_TRACKER_STATE_DIR',
                                 Path.home() / '.local/state/codex-agent-tracker'))
     try:
         raw = json.loads((state / 'agent_status_snapshot.json').read_text(encoding='utf-8'))

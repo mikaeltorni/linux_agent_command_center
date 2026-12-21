@@ -182,7 +182,7 @@ def _resolve_env_file(worktree, lib_name, function_name):
     script = "\n".join(
         [
             "set -euo pipefail",
-            f"export AGENT_COMMAND_CENTER_DIR={str(worktree)!r}",
+            f"export ACC_DIR={str(worktree)!r}",
             f"source {str(worktree / 'lib' / lib_name)!r}",
             function_name,
         ]

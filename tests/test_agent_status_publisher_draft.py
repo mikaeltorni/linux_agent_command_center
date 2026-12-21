@@ -386,7 +386,7 @@ def test_active_task_draft_never_replaces_running(kind, attention, tmp_path):
     )
     assert decision.phase == PHASE_RUNNING
     registry = [{"id": "session", "kind": kind, "tmux_name": f"acc-{kind}-run",
-                 "launch_env": {"CODEX_AGENT_FEATURE_KEY": "fk"}}]
+                 "launch_env": {"ACC_FEATURE_KEY": "fk"}}]
     history = WorkHistory(path=tmp_path / WORK_HISTORY_FILENAME)
     row = build_agent_status_entries(
         {"agents": {"run": agent}}, registry, now=now, capture_pane=lambda _: pane,
@@ -406,7 +406,7 @@ def test_completion_exposes_queued_draft_and_stops_clock(kind, tmp_path):
     agent = {"token": "run", "kind": kind, "feature_key": "fk", "active_turn": True,
              "active_started_at": started.isoformat()}
     registry = [{"id": "session", "kind": kind, "tmux_name": f"acc-{kind}-run",
-                 "launch_env": {"CODEX_AGENT_FEATURE_KEY": "fk"}}]
+                 "launch_env": {"ACC_FEATURE_KEY": "fk"}}]
     history = WorkHistory(path=tmp_path / WORK_HISTORY_FILENAME)
     activity = {}
     pane = "• Working (12s • esc to interrupt)\n❯ queued follow-up\n"
@@ -441,7 +441,7 @@ def test_advancing_footer_without_task_start_preserves_draft(tmp_path):
              "active_started_at": (now - timedelta(minutes=12)).isoformat(),
              "active_completed_at": (now - timedelta(minutes=1)).isoformat()}
     registry = [{"id": "session", "kind": "codex", "tmux_name": "acc-codex-run",
-                 "launch_env": {"CODEX_AGENT_FEATURE_KEY": "fk"}}]
+                 "launch_env": {"ACC_FEATURE_KEY": "fk"}}]
     history = WorkHistory(path=tmp_path / WORK_HISTORY_FILENAME)
     activity = {}
     for at, seconds in ((now, 12), (now + timedelta(seconds=2), 14), (now + timedelta(seconds=2.5), 14)):

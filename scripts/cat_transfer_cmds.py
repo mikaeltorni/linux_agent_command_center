@@ -99,7 +99,7 @@ def cmd_sessions_restore(_args) -> int:
     print(f"_args={_args}", file=sys.stderr)
     kinds = boot_restore_selection()
     if not kinds:
-        print("Session restore on boot is disabled (AGENT_COMMAND_CENTER_SESSIONS_RESTORE_ON_BOOT).")
+        print("Session restore on boot is disabled (ACC_SESSIONS_RESTORE_ON_BOOT).")
     else:
         restored = restore_all_sessions(
             runtime_id_resolver=resolve_runtime_session_id_for_restore,
@@ -154,7 +154,7 @@ def _mark_transfer_source_finish_suppression(source: dict, closing: bool) -> boo
     are silent; retaining this marker preserves the transfer close handshake.
     """
     launch_env = source.get("launch_env") or {}
-    feature_key = str(launch_env.get("CODEX_AGENT_FEATURE_KEY") or "").strip() if isinstance(launch_env, dict) else ""
+    feature_key = str(launch_env.get("ACC_FEATURE_KEY") or "").strip() if isinstance(launch_env, dict) else ""
     if not feature_key:
         append_log(f"transfer source finish suppression refused missing feature key session={source.get('id')}")
         return False
@@ -190,15 +190,15 @@ def cmd_sessions_close_transfer_source(_args) -> int:
 # these guards are removed; Phrase Automation linkage and transfer-source
 # authorization deliberately remain intact.
 _TRANSFER_INHERITED_IDENTITY_VARS = (
-    "CODEX_AGENT_RUN_ID",
-    "CODEX_AGENT_SKIP_TRACKER",
+    "ACC_RUN_ID",
+    "ACC_SKIP_TRACKER",
     "ATTS_SUPPRESS_ANNOUNCEMENTS",
-    "AGENT_COMMAND_CENTER_RAW_LAUNCH",
-    "CODEX_AGENT_MODEL_NAME",
-    "CODEX_AGENT_LABEL",
-    "CODEX_AGENT_PROJECT_PATH",
-    "CODEX_AGENT_PROJECT_NAME",
-    "CODEX_AGENT_INSTANCE",
+    "ACC_RAW_LAUNCH",
+    "ACC_MODEL_NAME",
+    "ACC_LABEL",
+    "ACC_PROJECT_PATH",
+    "ACC_AGENT_PROJECT_NAME",
+    "ACC_INSTANCE",
 )
 
 

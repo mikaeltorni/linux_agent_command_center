@@ -18,7 +18,7 @@ def session_workflow_path(session_id: str, project: Path, state_dir: Path | None
     """
     print(f'session_id={session_id} project={project} state_dir={state_dir}', file=sys.stderr)
     default = Path.home() / '.local/state/codex-agent-tracker'
-    state = state_dir or Path(os.environ.get('CODEX_AGENT_TRACKER_STATE_DIR') or default)
+    state = state_dir or Path(os.environ.get('ACC_TRACKER_STATE_DIR') or default)
     directory = (state / 'workflow').resolve()
     if directory.is_relative_to(project.resolve()):
         directory = (default / 'workflow').resolve()

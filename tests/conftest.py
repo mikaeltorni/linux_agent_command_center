@@ -32,7 +32,7 @@ def _isolated_summary_cache(tmp_path, monkeypatch):
     monkeypatch.setenv("ACC_PROJECTS_FILE", str(tmp_path / "acc-projects.json"))
     monkeypatch.delenv("ACC_DEFAULT_WORKSPACE", raising=False)
     monkeypatch.setenv("OPENROUTER_SUMMARY_CACHE_DIR", str(tmp_path / "summary-cache"))
-    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path / "tracker-state"))
+    monkeypatch.setenv("ACC_TRACKER_STATE_DIR", str(tmp_path / "tracker-state"))
     # Skill discovery is intentionally filesystem-backed. Keep unrelated
     # runtime tests from inheriting the developer's live programming-prompts
     # checkout; tests that exercise discovery provide their own override.
@@ -42,10 +42,10 @@ def _isolated_summary_cache(tmp_path, monkeypatch):
     # identical in a plain terminal and inside an agent window. Tests that
     # cover those branches set the variables explicitly through monkeypatch.
     for name in (
-        "CODEX_AGENT_FEATURE_KEY",
-        "CODEX_AGENT_LABEL",
-        "AGENT_COMMAND_CENTER_SESSIONS",
-        "AGENT_COMMAND_CENTER_SESSION_RUN",
+        "ACC_FEATURE_KEY",
+        "ACC_LABEL",
+        "ACC_SESSIONS",
+        "ACC_SESSION_RUN",
         "ACC_TRANSFER_SOURCE_TMUX",
     ):
         monkeypatch.delenv(name, raising=False)
@@ -56,11 +56,11 @@ def pytest_sessionstart(session) -> None:
     """Mute tracker audio for the whole test session.
 
     Forces both the canonical ``ATTS_NO_AUDIO`` flag and the legacy
-    ``CODEX_AGENT_TRACKER_NO_AUDIO`` flag so any delegated or in-process code
+    ``ACC_TRACKER_NO_AUDIO`` flag so any delegated or in-process code
     path remains silent (clips are still generated/cached, never played, and
     the desktop fallback is suppressed too), regardless of the invoking
     shell's environment.
     """
     os.environ["ATTS_NO_AUDIO"] = "1"
-    os.environ["CODEX_AGENT_TRACKER_NO_AUDIO"] = "1"
-    os.environ.setdefault("AGENT_COMMAND_CENTER_USE_EXTERNAL_KITTY_DESCRIPTION", "0")
+    os.environ["ACC_TRACKER_NO_AUDIO"] = "1"
+    os.environ.setdefault("ACC_USE_EXTERNAL_KITTY_DESCRIPTION", "0")

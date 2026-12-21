@@ -45,7 +45,7 @@ def test_dispatcher_is_installed_for_every_selection(tmp_path):
 set -euo pipefail
 TARGET_HOME="{tmp_path}"
 SCRIPT_DIR="{ROOT_DIR}"
-CODEX_AGENT_TRACKER_COMMAND="codex-agent-tracker"
+ACC_TRACKER_COMMAND="codex-agent-tracker"
 ISC_COMPONENT_LIB_DIR="{framework}"
 PROGRAMMING_PROMPTS_DIR="{tmp_path / 'unused-prompts'}"
 # Keep the token-counter component outside this staged runtime installation.
@@ -99,7 +99,7 @@ set -euo pipefail
 TARGET_USER=test
 TARGET_HOME={str(tmp_path)!r}
 SCRIPT_DIR={str(ROOT_DIR)!r}
-CODEX_AGENT_TRACKER_COMMAND=codex-agent-tracker
+ACC_TRACKER_COMMAND=codex-agent-tracker
 ISC_COMPONENT_LIB_DIR={str(framework)!r}
 PROGRAMMING_PROMPTS_DIR="$TARGET_HOME/unused-prompts"
 # Keep the token-counter component outside this staged runtime installation.
@@ -220,7 +220,7 @@ def test_tracker_uninstall_preserves_unrelated_shared_config(tmp_path):
     (home / ".config/systemd/user").mkdir(parents=True)
     config_dir = home / ".config/codex-agent-tracker"
     config_dir.mkdir(parents=True)
-    (config_dir / "env").write_text("export CODEX_AGENT_TRACKER_TMUX_SESSION=x\n")
+    (config_dir / "env").write_text("export ACC_TRACKER_TMUX_SESSION=x\n")
     sibling = config_dir / "sibling-state.json"
     sibling.write_text("{}")
 

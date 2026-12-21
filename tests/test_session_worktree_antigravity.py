@@ -174,7 +174,7 @@ def test_workflow_review_worktrees_antigravity_transcript_edit_fallback(tmp_path
     second_edited_wt = _add_worktree(repo, "repo-wt-edited-two")
     ag_home = tmp_path / "antigravity-cli"
     monkeypatch.setenv("ANTIGRAVITY_HOME", str(ag_home))
-    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path / "state"))
+    monkeypatch.setenv("ACC_TRACKER_STATE_DIR", str(tmp_path / "state"))
 
     plan = tmp_path / "state" / "workflow" / "ag-ed.md"
     plan.parent.mkdir(parents=True)

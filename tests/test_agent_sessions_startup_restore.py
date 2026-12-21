@@ -98,7 +98,7 @@ def test_concurrent_startup_attaches_claim_inferred_conversations_once(
     from unittest.mock import Mock
 
     monkeypatch.setenv("PHRASE_AUTOMATION_STARTUP_RESTORE", "1")
-    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("ACC_TRACKER_STATE_DIR", str(tmp_path))
     monkeypatch.setattr(tracker_sessions, "tmux_has_session", lambda name: False)
     monkeypatch.setattr(tracker_sessions, "_boot_continuation", lambda *args: ("", ""))
     create_pane = Mock(return_value=0)
@@ -156,8 +156,8 @@ def test_cmd_sessions_restore_antigravity_exact_conversation(monkeypatch, tmp_pa
     """
     print(f"monkeypatch={monkeypatch} tmp_path={tmp_path} capsys={capsys} selection={selection} expected_restore={expected_restore}")
     monkeypatch.setenv("HOME", str(tmp_path))
-    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
-    monkeypatch.setenv("AGENT_COMMAND_CENTER_SESSIONS_RESTORE_ON_BOOT", "1")
+    monkeypatch.setenv("ACC_TRACKER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("ACC_SESSIONS_RESTORE_ON_BOOT", "1")
     tracker = load_tracker_module()
     conversation = "12345678-1111-2222-3333-444444444444"
     directory = tmp_path / ".gemini/antigravity-cli/conversations"
@@ -215,7 +215,7 @@ def test_cmd_sessions_restore_selects_only_detached_panes(monkeypatch, tmp_path,
     print(f"monkeypatch={monkeypatch} tmp_path={tmp_path} capsys={capsys}")
     from unittest.mock import Mock
 
-    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("ACC_TRACKER_STATE_DIR", str(tmp_path))
     tracker = load_tracker_module()
     kinds = tracker_sessions.SESSION_KINDS
     for kind in kinds:
@@ -238,7 +238,7 @@ def test_cmd_sessions_restore_selects_only_detached_panes(monkeypatch, tmp_path,
         ("vibe,codex:bad-id", set()),
     ):
         restore.reset_mock()
-        monkeypatch.setenv("AGENT_COMMAND_CENTER_SESSIONS_RESTORE_ON_BOOT", setting)
+        monkeypatch.setenv("ACC_SESSIONS_RESTORE_ON_BOOT", setting)
         args = tracker.parse_args(["sessions", "restore"])
         assert args.func(args) == 0, setting
         assert sorted(call.args[0] for call in restore.call_args_list) == sorted(expected), setting
@@ -263,7 +263,7 @@ def test_cmd_sessions_restore_ignores_saved_window_pins(monkeypatch, tmp_path, l
 
     root = tmp_path / "tracker"
     monkeypatch.setenv("HOME", str(tmp_path))
-    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(root))
+    monkeypatch.setenv("ACC_TRACKER_STATE_DIR", str(root))
     monkeypatch.delenv("PHRASE_AUTOMATION_STARTUP_RESTORE", raising=False)
     tracker = load_tracker_module()
     bookmark = "ab" * 16
@@ -290,7 +290,7 @@ def test_cmd_sessions_restore_ignores_saved_window_pins(monkeypatch, tmp_path, l
     monkeypatch.setattr(tracker_sessions, "ensure_gui_session_env", Mock())
     monkeypatch.setattr(tracker_sessions, "apply_session_window_title", Mock())
     for selector in ("antigravity:" + bookmark, "antigravity:bad-id", "codex:" + bookmark, "vibe:" + bookmark):
-        monkeypatch.setenv("AGENT_COMMAND_CENTER_SESSIONS_RESTORE_ON_BOOT", selector)
+        monkeypatch.setenv("ACC_SESSIONS_RESTORE_ON_BOOT", selector)
         args = tracker.parse_args(["sessions", "restore"])
         assert args.func(args) == 0, selector
         spawn.assert_not_called()

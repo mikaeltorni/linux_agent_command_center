@@ -58,7 +58,7 @@ def test_published_feature_estimate_renders_and_refreshes_beside_active_descript
     seed(TaskTimeHistory(state), project=str(tmp_path))
     row = {'id': 'session', 'tmux_name': 'acc-session', 'project_path': str(tmp_path),
            'kind': 'codex', 'launch_env': {'ACC_WORKFLOW_FILE': str(plan),
-           'CODEX_AGENT_MODEL_NAME': 'model', 'CODEX_AGENT_REASONING_EFFORT': 'high'}}
+           'ACC_MODEL_NAME': 'model', 'ACC_REASONING_EFFORT': 'high'}}
     snapshot = {'entries': [{'tmux_name': 'acc-session', 'run_active': True, 'task_started_at': NOW.isoformat()}]}
     rows = ({'number': '3.2', 'status': 'pending', 'summary': 'Improve estimates'},
             {'number': '4.2', 'status': 'pending', 'summary': 'Display estimates'})

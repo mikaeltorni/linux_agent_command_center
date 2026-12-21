@@ -140,7 +140,7 @@ def agent_tts_state_environment() -> dict[str, str]:
     Returns: nonsecret state-directory environment overrides for the engine.
     """
     print("parameters=none", file=sys.stderr)
-    result = {"CODEX_AGENT_TRACKER_STATE_DIR": str(STATE_DIR)}
+    result = {"ACC_TRACKER_STATE_DIR": str(STATE_DIR)}
     print(result, file=sys.stderr)
     return result
 

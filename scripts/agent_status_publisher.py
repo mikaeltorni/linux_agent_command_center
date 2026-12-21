@@ -3,7 +3,7 @@
 The tracker runs :func:`publish_agent_status_tick` in a dedicated polling
 worker so process scans, log watching, and TTS cannot delay input detection.
 Consumers (phrase_automation badges, other tools) read the on-disk snapshot
-under ``CODEX_AGENT_TRACKER_STATE_DIR`` and never own outline I/O.
+under ``ACC_TRACKER_STATE_DIR`` and never own outline I/O.
 
 Snapshot shape (additive/forward-compatible)::
 

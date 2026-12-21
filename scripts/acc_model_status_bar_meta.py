@@ -312,7 +312,7 @@ def agent_title(registry_entry: dict[str, Any], kind: str) -> str:
         print(result)
         return result
     env = entry.get("launch_env") if isinstance(entry.get("launch_env"), dict) else {}
-    label = _clean_title(str(env.get("CODEX_AGENT_LABEL") or ""))
+    label = _clean_title(str(env.get("ACC_LABEL") or ""))
     if label:
         print(label)
         return label

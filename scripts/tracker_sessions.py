@@ -2,7 +2,7 @@
 """Agent session registry and tmux-wrap helpers for Agent Command Center.
 
 Persists launched agent runs as attachable tmux sessions under
-``CODEX_AGENT_TRACKER_STATE_DIR/sessions/registry.json``. The registry stores the
+``ACC_TRACKER_STATE_DIR/sessions/registry.json``. The registry stores the
 OpenRouter-generated prompt summary (from the feature-label cache), project path,
 agent kind, tmux session name, and open/attach timestamps.
 

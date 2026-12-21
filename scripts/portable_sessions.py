@@ -22,9 +22,9 @@ FIELDS = {
     "observed_model", "observed_reasoning_effort", "terminal_monitor",
 }
 ENV_KEYS = {
-    "CODEX_HOME", "CODEX_AGENT_PROJECT_NAME", "CODEX_AGENT_PROJECT_PATH",
-    "CODEX_AGENT_FEATURE_KEY", "CODEX_AGENT_LABEL", "CODEX_AGENT_MODEL_NAME",
-    "CODEX_AGENT_INSTANCE", "ACC_CODEX_INSTANCE", "ACC_WORKFLOW_FILE",
+    "CODEX_HOME", "ACC_AGENT_PROJECT_NAME", "ACC_PROJECT_PATH",
+    "ACC_FEATURE_KEY", "ACC_LABEL", "ACC_MODEL_NAME",
+    "ACC_INSTANCE", "ACC_CODEX_INSTANCE", "ACC_WORKFLOW_FILE",
     "PHRASE_AUTOMATION_IN_PROGRESS_NOTE_ID", "ACC_VIBE_SESSION_ID",
     "ACC_OPENCODE_SESSION_ID", "ACC_ANTIGRAVITY_SESSION_ID",
     "GROK_HOME", "CLAUDE_CONFIG_DIR", "VIBE_HOME", "CLINE_HOME", "XDG_DATA_HOME",
@@ -37,7 +37,7 @@ def tracker_root():
     Returns: state directory.
     """
     print("parameters=none", file=sys.stderr)
-    root = Path(os.environ.get("CODEX_AGENT_TRACKER_STATE_DIR",
+    root = Path(os.environ.get("ACC_TRACKER_STATE_DIR",
                                Path.home() / ".local/state/codex-agent-tracker"))
     print(root, file=sys.stderr)
     return root

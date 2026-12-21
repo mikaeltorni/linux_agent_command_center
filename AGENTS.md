@@ -225,7 +225,7 @@ restore the previous account metadata. Test an attached client on an isolated
 tmux server, not a live user session.
 `ACC_CODEX_INSTANCE=N` still overrides one launch. Instance `1` is always
 `~/.codex`. The status-bar poller reads
-`$CODEX_AGENT_TRACKER_STATE_DIR/codex-instances.json` rather than globbing
+`$ACC_TRACKER_STATE_DIR/codex-instances.json` rather than globbing
 `.codex-*` (those extra globs include Local/OpenRouter/NVIDIA homes).
 `cx` / `cx1`…`cx9` are aliases for the corresponding `ca` / `ca1`…`ca9`
 fresh-launch path, including model and reasoning flags; bare `cx` reuses the
@@ -334,7 +334,7 @@ after the ACC service is healthy.
 `~/.local/bin/openrouter` (and the other wrappers) are **generated copies** of
 `lib/openrouter_codex.sh`. Editing the repo source alone changes nothing at
 runtime: the installed launcher keeps hardcoding the old slug in
-`CODEX_AGENT_MODEL_NAME` and in the `-m "<slug>"` exec line, and that stale
+`ACC_MODEL_NAME` and in the `-m "<slug>"` exec line, and that stale
 value is what the tracker records and what the status bar and Linux Keyboard Workflows
 Notes mode display. A model change is not done until the installer has been
 re-run and this grep is clean:
@@ -342,7 +342,7 @@ re-run and this grep is clean:
 ```bash
 grep -rn '<old-slug>' ~/.local/bin/ ~/.config/codex-agent-tracker/ \
   ~/.config/agentic-cli-status/ ~/.codex-openrouter/config.toml
-grep -n 'CODEX_AGENT_MODEL_NAME\|-m "' ~/.local/bin/openrouter   # both = new slug
+grep -n 'ACC_MODEL_NAME\|-m "' ~/.local/bin/openrouter   # both = new slug
 ```
 
 If only `install.sh --select codex_wrapper` is available/desired, that alone is
@@ -353,9 +353,9 @@ written before the change keep the old model name; only new launches update.
 
 When the `agent_sessions` installer component is enabled, fresh launches from
 `ca`/`ga`/`oca`/etc. are wrapped in dedicated `acc-*` tmux panes and recorded in
-`$CODEX_AGENT_TRACKER_STATE_DIR/sessions/registry.json`.
+`$ACC_TRACKER_STATE_DIR/sessions/registry.json`.
 
-**Boot behavior (default):** `AGENT_COMMAND_CENTER_SESSIONS_RESTORE_ON_BOOT=0`.
+**Boot behavior (default):** `ACC_SESSIONS_RESTORE_ON_BOOT=0`.
 After login the `acc-agent-sessions-restore.service` unit runs
 `agent-command-center sessions restore`, which exits immediately without
 recreating panes. Registry rows persist as inactive bookmarks.
@@ -365,7 +365,7 @@ recreating panes. Registry rows persist as inactive bookmarks.
 conversation in tmux. Use `agent-command-center sessions attach <id>` from a
 shell when you already know the registry id.
 
-**Opt-in auto-restore:** set `AGENT_COMMAND_CENTER_SESSIONS_RESTORE_ON_BOOT=1` in
+**Opt-in auto-restore:** set `ACC_SESSIONS_RESTORE_ON_BOOT=1` in
 `~/.config/codex-agent-tracker/env` and re-run the installer (or restart the
 restore service) to recreate missing `acc-*` panes on every graphical login.
 

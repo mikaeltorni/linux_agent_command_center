@@ -153,7 +153,7 @@ def test_background_publisher_uses_acc_paths_without_blocking_monitor(tmp_path, 
         called.set()
         print(None)
     monkeypatch.setenv("HOME", str(tmp_path))
-    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path / "state"))
+    monkeypatch.setenv("ACC_TRACKER_STATE_DIR", str(tmp_path / "state"))
     monkeypatch.setattr(acc_activity_stats, "publish_activity_snapshot", publish)
     with acc_activity_stats.background_activity_publisher():
         assert called.wait(2)

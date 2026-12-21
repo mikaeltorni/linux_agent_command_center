@@ -252,7 +252,7 @@ def default_settings_path():
     Returns: Path to settings.json under the tracker state directory.
     """
     print("parameters=none")
-    state = Path(os.environ.get("CODEX_AGENT_TRACKER_STATE_DIR", Path.home() / ".local/state/codex-agent-tracker"))
+    state = Path(os.environ.get("ACC_TRACKER_STATE_DIR", Path.home() / ".local/state/codex-agent-tracker"))
     result = state / "settings.json"
     print(result)
     return result

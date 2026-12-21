@@ -22,10 +22,10 @@ class CodexInstanceError(ValueError):
 
 def _state_dir() -> Path:
     """Return the tracker state directory that owns the instance registry."""
-    override = (os.environ.get("CODEX_AGENT_TRACKER_STATE_DIR") or "").strip()
+    override = (os.environ.get("ACC_TRACKER_STATE_DIR") or "").strip()
     if override:
         return Path(override)
-    preferred = (os.environ.get("AGENT_COMMAND_CENTER_STATE_DIR") or "").strip()
+    preferred = (os.environ.get("ACC_STATE_DIR") or "").strip()
     if preferred:
         return Path(preferred)
     return Path.home() / ".local" / "state" / "codex-agent-tracker"

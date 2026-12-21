@@ -82,8 +82,8 @@ def test_generated_vibe_launcher_opens_without_an_update_prompt(tmp_path, cache_
     assert install.returncode == 0, install.stderr
 
     cases = (
-        ("AGENT_COMMAND_CENTER_SESSION_RUN", ["--resume", "existing-session"]),
-        ("AGENT_COMMAND_CENTER_RAW_LAUNCH", ["--yolo", "a multiword prompt"]),
+        ("ACC_SESSION_RUN", ["--resume", "existing-session"]),
+        ("ACC_RAW_LAUNCH", ["--yolo", "a multiword prompt"]),
     )
     first_cache = None
     for mode, args in cases:
@@ -456,7 +456,7 @@ def test_vibe_hooks_keep_parallel_session_ids_separate(tmp_path):
         tracker_sessions.record_session(kind="vibe", project_path="/repo", project_name="repo", summary=identifier,
                                         tmux_name=f"acc-vibe-{identifier}", session_id=identifier, root=tmp_path)
     for identifier, native in (("two", "native-two"), ("one", "native-one")):
-        env = {**os.environ, "CODEX_AGENT_TRACKER_STATE_DIR": str(tmp_path), "ACC_VIBE_SESSION_ID": identifier}
+        env = {**os.environ, "ACC_TRACKER_STATE_DIR": str(tmp_path), "ACC_VIBE_SESSION_ID": identifier}
         payload = json.dumps({"hook_event_name": "session_start", "session_id": native, "parent_session_id": None})
         result = subprocess.run(["python3", str(ROOT / "scripts/vibe_session_hook.py")], input=payload, env=env, text=True, capture_output=True)
         assert result.returncode == 0, result.stderr
@@ -515,7 +515,7 @@ def test_vibe_skill_selector_installs_and_reports_publicly(tmp_path):
         "Instruction = type('Instruction', (namedtuple('Base', 'key text source', defaults=['']),), {'markers': lambda self: ('<!-- programming-prompts:' + self.key + ':start -->', '<!-- programming-prompts:' + self.key + ':end -->')})\n"
         "policy_section = lambda instruction: instruction.text.strip()\n"
         "write_instructions = lambda path, instructions, **kwargs: (path.parent.mkdir(parents=True, exist_ok=True), path.write_text(''.join(i.markers()[0] + '\\n' + policy_section(i) + '\\n' + i.markers()[1] + '\\n' for i in instructions)), True)[-1]\n")
-    env = {**os.environ, "HOME": str(home), "CODEX_AGENT_TRACKER_STATE_DIR": str(home / "state"),
+    env = {**os.environ, "HOME": str(home), "ACC_TRACKER_STATE_DIR": str(home / "state"),
            "PROGRAMMING_PROMPTS_DIR": str(prompts), "PYTHONPATH": str(ROOT / "scripts")}
     env.pop("VIBE_HOME", None)
     tracker = str(ROOT / "scripts/codex-agent-tracker")
@@ -599,7 +599,7 @@ def test_installed_vibe_emits_matching_session_hook(tmp_path):
     state = tmp_path / "state"
     vibe_home = home / ".vibe"
     env = {**os.environ, "HOME": str(home), "VIBE_HOME": str(vibe_home), "PYTHONPATH": str(ROOT / "scripts"),
-           "CODEX_AGENT_TRACKER_STATE_DIR": str(state), "ACC_VIBE_SESSION_ID": "real-smoke", "CODEX_AGENT_RUN_ID": "real-run", "MISTRAL_API_KEY": "fixture",
+           "ACC_TRACKER_STATE_DIR": str(state), "ACC_VIBE_SESSION_ID": "real-smoke", "ACC_RUN_ID": "real-run", "MISTRAL_API_KEY": "fixture",
            "HTTPS_PROXY": "http://127.0.0.1:9", "HTTP_PROXY": "http://127.0.0.1:9"}
     tracker_sessions.record_session(kind="vibe", project_path=str(project), project_name="test", summary="test",
                                     tmux_name="acc-vibe-real-smoke", session_id="real-smoke", root=state)
@@ -631,7 +631,7 @@ def test_vibe_turn_hooks_forward_root_events_and_ignore_subagents(tmp_path):
     dispatcher = binary / "codex-agent-tracker"
     dispatcher.write_text('#!/bin/sh\nprintf "%s\\n" "$*" >> "$HOME/calls"\n')
     dispatcher.chmod(0o755)
-    env = {**os.environ, "HOME": str(home), "CODEX_AGENT_RUN_ID": "run-1"}
+    env = {**os.environ, "HOME": str(home), "ACC_RUN_ID": "run-1"}
     hook = str(ROOT / "scripts/vibe_session_hook.py")
     installed = subprocess.run(["python3", hook, "--install", str(home / ".vibe")], env=env, capture_output=True, text=True)
     assert installed.returncode == 0, installed.stderr
@@ -694,7 +694,7 @@ def test_vibe_failed_turn_uses_current_journal_identity(tmp_path):
     journal.mkdir(parents=True)
     stream = journal / "0000000000000001.jsonl"
     event = {"hook_event_name": "notification", "notification_type": "turn_failed", "session_id": "session-a", "parent_session_id": None, "transcript_path": str(journal.parent)}
-    env = {**os.environ, "HOME": str(home), "CODEX_AGENT_RUN_ID": "run-a"}
+    env = {**os.environ, "HOME": str(home), "ACC_RUN_ID": "run-a"}
     hook = str(ROOT / "scripts/vibe_session_hook.py")
     for status, session, expected in (("failed", "session-a", True), ("in_progress", "session-a", False), ("failed", "session-b", False)):
         state = {"type": "projection_delta", "payload": {"delta": [{"state": {"latestTurn": {"id": "turn-a", "sessionId": session, "status": status}}}]}}
@@ -747,7 +747,7 @@ def test_installed_vibe_failed_turn_forwards_journal_id(tmp_path):
         port = sock.getsockname()[1]
     (vibe_home / "config.toml").write_text(f'[[providers]]\nname="mistral"\napi_base="http://127.0.0.1:{port}/v1"\napi_key_env_var="MISTRAL_API_KEY"\nbackend="mistral"\n')
     env = {**os.environ, "HOME": str(home), "VIBE_HOME": str(vibe_home), "PYTHONPATH": str(ROOT / "scripts"),
-           "CODEX_AGENT_TRACKER_STATE_DIR": str(tmp_path / "state"), "CODEX_AGENT_RUN_ID": "failure-run", "MISTRAL_API_KEY": "fixture",
+           "ACC_TRACKER_STATE_DIR": str(tmp_path / "state"), "ACC_RUN_ID": "failure-run", "MISTRAL_API_KEY": "fixture",
            "NO_PROXY": "127.0.0.1,localhost", "no_proxy": "127.0.0.1,localhost"}
     configured = subprocess.run([str(hook), "--install", str(vibe_home)], env=env, text=True, capture_output=True)
     assert configured.returncode == 0, configured.stderr
@@ -795,7 +795,7 @@ def test_installer_migrates_existing_codex_skills_once(tmp_path, preexisting_vib
            "PROGRAMMING_PROMPTS_DIR": str(prompts)}
     env.pop("VIBE_HOME", None)
     env.pop("CODEX_HOME", None)
-    env.pop("CODEX_AGENT_TRACKER_STATE_DIR", None)
+    env.pop("ACC_TRACKER_STATE_DIR", None)
     select = subprocess.run([str(command), "pp", "enable", "-v2", "-ca", "--skill", "v2:testing"],
                             env=env, text=True, capture_output=True)
     assert select.returncode == 0, select.stderr
@@ -805,7 +805,7 @@ def test_installer_migrates_existing_codex_skills_once(tmp_path, preexisting_vib
         assert disabled.returncode == 0, disabled.stderr
     script = f'''source "{ROOT}/installer/components.sh"
 TARGET_HOME="{home}"
-AGENT_COMMAND_CENTER_COMMAND=acc
+ACC_COMMAND=acc
 msg() {{ :; }}
 log() {{ :; }}
 install_global_instruction_tool() {{ :; }}

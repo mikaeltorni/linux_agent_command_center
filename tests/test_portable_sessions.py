@@ -20,7 +20,7 @@ def console(tmp_path, monkeypatch):
     print(f"tmp_path={tmp_path} monkeypatch={monkeypatch}", file=sys.stderr)
     monkeypatch.setenv("HOME", str(tmp_path))
     root = tmp_path / "tracker"
-    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(root))
+    monkeypatch.setenv("ACC_TRACKER_STATE_DIR", str(root))
     registry = root / "sessions/registry.json"
     registry.parent.mkdir(parents=True)
     rows = {}
@@ -200,7 +200,7 @@ def test_console_roundtrip(dispatcher, console, monkeypatch, capsys):
     assert code not in str(capsys.readouterr())
     destination = root.parent / "other-user"
     monkeypatch.setenv("HOME", str(destination))
-    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(destination / "state"))
+    monkeypatch.setenv("ACC_TRACKER_STATE_DIR", str(destination / "state"))
     db = destination / ".local/share/opencode/opencode.db"
     db.parent.mkdir(parents=True)
     with sqlite3.connect(db) as local:

@@ -13,7 +13,7 @@ def tracker_state_dir(state_dir: Path | None = None) -> Path:
     """Return the ACC state directory that owns published token documents."""
     if state_dir is not None:
         return state_dir
-    override = os.environ.get("CODEX_AGENT_TRACKER_STATE_DIR")
+    override = os.environ.get("ACC_TRACKER_STATE_DIR")
     if override:
         return Path(override)
     if os.environ.get("PYTEST_CURRENT_TEST"):

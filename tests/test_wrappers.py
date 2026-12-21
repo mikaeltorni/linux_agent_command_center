@@ -50,7 +50,7 @@ def test_qwen_wrapper_template_preserves_selector_model_env():
         model="qwen3.8-27b", local_provider="lmstudio",
         voice="af_heart", reasoning_effort="high"
     )
-    assert 'export CODEX_AGENT_LMSTUDIO_MODEL="${CODEX_AGENT_LMSTUDIO_MODEL:-qwen3.8-27b}"' in body
+    assert 'export ACC_LMSTUDIO_MODEL="${ACC_LMSTUDIO_MODEL:-qwen3.8-27b}"' in body
 
 
 def test_qwen_wrapper_template_has_tracking():
@@ -62,7 +62,7 @@ def test_qwen_wrapper_template_has_tracking():
         voice="af_heart", reasoning_effort="high"
     )
     assert "--token" in body
-    assert 'export CODEX_AGENT_RUN_ID="$agent_run_id"' in body
+    assert 'export ACC_RUN_ID="$agent_run_id"' in body
 
 
 def test_qwen_wrapper_template_has_terminal_reset():
@@ -100,7 +100,7 @@ def test_qwen_followup_is_queue_scoped_and_no_overall_timeout():
         voice="af_heart", reasoning_effort="high"
     )
 
-    assert '[ -n "${CODEX_AGENT_QUEUE_ID:-}" ]' in body
+    assert '[ -n "${ACC_QUEUE_ID:-}" ]' in body
     # No overall deadline timeout — only a timeout after Enter for paste detection.
     assert "QWEN_CODEX_FOLLOWUP_TIMEOUT" not in body
     assert "stty echo icanon icrnl min 1 time 0 <&3" in body
@@ -135,19 +135,19 @@ if __name__ == "__main__":
 
 # --- Nested-launch identity leak regression -------------------------------
 #
-# CODEX_AGENT_RUN_ID is exported *only* by an agent wrapper.  If a wrapper
+# ACC_RUN_ID is exported *only* by an agent wrapper.  If a wrapper
 # starts with one already in its environment it was spawned from inside a
 # live agent session (an agent shelling out to `codex`, a build script, a
 # test run...).  Before the guard, that child registered itself with the
-# tracker using the parent's inherited CODEX_AGENT_LABEL / _MODEL_NAME /
+# tracker using the parent's inherited ACC_LABEL / _MODEL_NAME /
 # _PROJECT_NAME and fired a "done" announcement on its own exit a few
 # hundred milliseconds later — so TTS repeatedly said things like
 # "OpenRouter stealth model, Agent command center, done" while the real
 # agent was still working.
 
-GUARD_CONDITION = 'if [ -n "${CODEX_AGENT_RUN_ID:-}" ]; then'
-GUARD_EFFECT = "export CODEX_AGENT_SKIP_TRACKER=1 ATTS_SUPPRESS_ANNOUNCEMENTS=1"
-RUN_ID_EXPORT = 'export CODEX_AGENT_RUN_ID="$agent_run_id"'
+GUARD_CONDITION = 'if [ -n "${ACC_RUN_ID:-}" ]; then'
+GUARD_EFFECT = "export ACC_SKIP_TRACKER=1 ATTS_SUPPRESS_ANNOUNCEMENTS=1"
+RUN_ID_EXPORT = 'export ACC_RUN_ID="$agent_run_id"'
 
 WRAPPER_LIBS = (
     "lib/codex_wrapper.sh",
@@ -181,7 +181,7 @@ def test_qwen_wrapper_template_guards_nested_launches():
     # The guard has to run before we overwrite the inherited run id.
     assert body.index(GUARD_CONDITION) < body.index(RUN_ID_EXPORT)
     # ...and start_agent_tracking must actually honour the skip flag.
-    assert '[ "${CODEX_AGENT_SKIP_TRACKER:-0}" != 1 ]' in body
+    assert '[ "${ACC_SKIP_TRACKER:-0}" != 1 ]' in body
 
 
 def test_all_wrapper_libs_guard_nested_launches():
@@ -195,5 +195,5 @@ def test_all_wrapper_libs_guard_nested_launches():
         assert guard in text, f"{rel} is missing the nested-launch guard"
         assert GUARD_EFFECT in text, f"{rel} is missing the skip-tracker effect"
         assert text.index(guard) < text.index(export), (
-            f"{rel} guards after overwriting CODEX_AGENT_RUN_ID"
+            f"{rel} guards after overwriting ACC_RUN_ID"
         )

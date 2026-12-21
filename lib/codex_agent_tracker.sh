@@ -8,7 +8,7 @@
 #     Pre-warm TTS voices for agent start/end announcements.
 #
 # Sourced after lib/helpers.sh. Depends on: msg, run_as_target, apt_install, toml_string_array.
-# Also depends on global variables: CODEX_AGENT_TRACKER_*, AGENT_COMMAND_CENTER_*,
+# Also depends on global variables: ACC_TRACKER_*, ACC_*,
 # TARGET_HOME, SCRIPT_DIR, QWEN_CODEX_HOME, QWEN_CODEX_TTS_VOICE, etc.
 
 ACC_TRACKER_LIB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -88,10 +88,64 @@ enable_target_user_linger() {
   esac
 }
 
+# acc_env_var_notice - print a notice when an owned ACC_* variable is already
+# defined in the user's system (current environment, shell rc files,
+# /etc/environment, the systemd user environment, or the existing tracker env
+# file), since the installer writes/reads these into ~/.config/codex-agent-tracker/env.
+# Parameters: $1 - variable name. Returns: 0 always.
+acc_env_var_notice() {
+  local var="$1" where="" value=""
+  if [ -n "${!var+x}" ]; then
+    where="current environment"; value="${!var}"
+  else
+    local rc_file env_file="$TARGET_HOME/.config/codex-agent-tracker/env"
+    for rc_file in "$TARGET_HOME/.bashrc" "$TARGET_HOME/.profile" "$TARGET_HOME/.zshrc" /etc/environment "$env_file"; do
+      if [ -f "$rc_file" ] && grep -qsE "^[[:space:]]*(export[[:space:]]+)?${var}=" "$rc_file"; then
+        where="$rc_file"
+        value="$(grep -sE "^[[:space:]]*(export[[:space:]]+)?${var}=" "$rc_file" | tail -n1 | cut -d= -f2-)"
+        value="${value//\"/}"; value="${value//\'/}"
+        break
+      fi
+    done
+    if [ -z "$where" ] && command -v systemctl >/dev/null 2>&1; then
+      value="$(systemctl --user show-environment 2>/dev/null | sed -n "s/^${var}=//p" | tail -n1)"
+      if [ -n "$value" ]; then
+        where="systemctl --user show-environment"
+      fi
+    fi
+  fi
+  if [ -n "$where" ]; then
+    msg "Notice: $var already exists in $where ($var=$value) - the installer will overwrite/keep it as documented"
+  fi
+  return 0
+}
+
+# acc_env_notices - report every owned ACC_* variable already present in the
+# user's system before the installer writes the tracker env file.
+# Parameters: none. Returns: 0 always.
+acc_env_notices() {
+  local var
+  for var in ACC_DIR ACC_TMUX_SESSION ACC_SERVICE_NAME ACC_STATE_DIR \
+    ACC_TRACKER_STATE_DIR ACC_TRACKER_TMUX_SESSION ACC_TRACKER_SERVICE_NAME \
+    ACC_TRACKER_COMMAND ACC_TRACKER_STATUS_COMMAND ACC_TRACKER_MONITOR_COMMAND \
+    ACC_TRACKER_RESTART_COMMAND ACC_MONITOR_COMMAND ACC_QWEN_PARALLELISM \
+    ACC_SESSIONS ACC_SESSIONS_RESTORE_ON_BOOT ACC_TTS_SPEED ACC_TTS_VOLUME_PERCENT \
+    ACC_INSTALL_LMSTUDIO ACC_INSTALL_TTS_ANNOUNCEMENTS ACC_KITTY_BACKGROUND_LOGO \
+    ACC_KITTY_BACKGROUND_LOGO_OPACITY ACC_USE_EXTERNAL_KITTY_DESCRIPTION \
+    ACC_ANNOUNCE_DEDUP_SECONDS ACC_ANNOUNCE_WORKSPACE ACC_TMUX_KEEPALIVE_SECONDS \
+    ACC_PASTE_CONTINUE_TIMEOUT ACC_HARNESS_REFRESH_SERVICE_NAME \
+    ACC_OPENROUTER_ENV_FILE ACC_PROJECT_ENV_HELPER ACC_PROJECT_SHORTCUTS_FILE \
+    ACC_ENABLE_LINGER ACC_SKIP_SERVICE_START; do
+    acc_env_var_notice "$var"
+  done
+  return 0
+}
+
 # Parameters: none. Returns: successful runtime configuration, or failure.
 configure_codex_agent_tracker() {
   printf 'parameters=none\n'
   msg "Configuring Agent Command Center"
+  acc_env_notices
 
   # libxinerama1 supports monitor-aware badges.
   apt_install tmux \
@@ -100,8 +154,8 @@ configure_codex_agent_tracker() {
   local bin_dir="$TARGET_HOME/.local/bin"
   local config_dir="$TARGET_HOME/.config/codex-agent-tracker"
   local systemd_dir="$TARGET_HOME/.config/systemd/user"
-  local tracker_script="$bin_dir/$CODEX_AGENT_TRACKER_COMMAND"
-  local command_center_script="$bin_dir/$AGENT_COMMAND_CENTER_COMMAND"
+  local tracker_script="$bin_dir/$ACC_TRACKER_COMMAND"
+  local command_center_script="$bin_dir/$ACC_COMMAND"
   local safe_action_script="$bin_dir/safe-system-action"
   local claude_auth_token_script="$bin_dir/claude-auth-token"
 
@@ -111,7 +165,7 @@ configure_codex_agent_tracker() {
   # Kitty config directly.
 
   # Resolve agent_command_center directory (cloned repo) or fall back to SCRIPT_DIR
-  local acc_dir="${AGENT_COMMAND_CENTER_DIR:-}"
+  local acc_dir="${ACC_DIR:-}"
   if [ -z "$acc_dir" ] || [ ! -d "$acc_dir/scripts" ]; then
     acc_dir="$SCRIPT_DIR"
   fi
@@ -130,22 +184,22 @@ configure_codex_agent_tracker() {
   local opencode_model="${OPENCODE_MODEL:-opencode/deepseek-v4.1-flash-free}"
   # OpenCode v2 supports #high and #max reasoning variants via --model provider/model#variant.
   local opencode_variant="${OPENCODE_VARIANT:-high}"
-  local service_file="$systemd_dir/$CODEX_AGENT_TRACKER_SERVICE_NAME"
-  local command_center_service_file="$systemd_dir/$AGENT_COMMAND_CENTER_SERVICE_NAME"
-  local harness_refresh_service_name="${AGENT_COMMAND_CENTER_HARNESS_REFRESH_SERVICE_NAME:-acc-harness-refresh.service}"
+  local service_file="$systemd_dir/$ACC_TRACKER_SERVICE_NAME"
+  local command_center_service_file="$systemd_dir/$ACC_SERVICE_NAME"
+  local harness_refresh_service_name="${ACC_HARNESS_REFRESH_SERVICE_NAME:-acc-harness-refresh.service}"
   local harness_refresh_service_file="$systemd_dir/$harness_refresh_service_name"
   local programming_prompts_dir="${PROGRAMMING_PROMPTS_DIR:-$TARGET_HOME/projects/programming_prompts}"
 
-  run_as_target mkdir -p "$bin_dir" "$config_dir" "$systemd_dir" "$AGENT_COMMAND_CENTER_STATE_DIR"
+  run_as_target mkdir -p "$bin_dir" "$config_dir" "$systemd_dir" "$ACC_STATE_DIR"
   run_as_target install -D -m 0644 "$ACC_TRACKER_LIB_DIR/acc_project_env.sh" "$project_env_helper"
 
   # The agent-tts engine owns the speed/volume tunables (resolved as: ATTS_*
   # env > saved `agent-tts speed`/`volume` value > built-in default). Only bake
   # an explicit operator override into the generated shells; never freeze a
   # default, which would shadow the saved values. Honor the legacy
-  # AGENT_COMMAND_CENTER_TTS_* names so existing defaults.sh files keep working.
-  local tts_speed_value="${ATTS_SPEED:-${AGENT_COMMAND_CENTER_TTS_SPEED:-}}"
-  local tts_volume_value="${ATTS_VOLUME_PERCENT:-${AGENT_COMMAND_CENTER_TTS_VOLUME_PERCENT:-}}"
+  # ACC_TTS_* names so existing defaults.sh files keep working.
+  local tts_speed_value="${ATTS_SPEED:-${ACC_TTS_SPEED:-}}"
+  local tts_volume_value="${ATTS_VOLUME_PERCENT:-${ACC_TTS_VOLUME_PERCENT:-}}"
   local tts_speed_export=""
   local tts_volume_export=""
   if [ -n "$tts_speed_value" ]; then
@@ -293,8 +347,8 @@ set -euo pipefail
 
 tracker="${tracker_script}"
 export PATH="${lmstudio_bin_dir}:$TARGET_HOME/.local/bin:\$PATH"
-export CODEX_AGENT_TRACKER_STATE_DIR="${AGENT_COMMAND_CENTER_STATE_DIR}"
-log_dir="\$CODEX_AGENT_TRACKER_STATE_DIR/.log"
+export ACC_TRACKER_STATE_DIR="${ACC_STATE_DIR}"
+log_dir="\$ACC_TRACKER_STATE_DIR/.log"
 mkdir -p "\$log_dir"
 
 if ! command -v lms >/dev/null 2>&1; then
@@ -322,24 +376,24 @@ EOF
 #!/usr/bin/env bash
 set -euo pipefail
 
-session="${AGENT_COMMAND_CENTER_TMUX_SESSION}"
+session="${ACC_TMUX_SESSION}"
 tracker="${tracker_script}"
 background_output="${bin_dir}/tmux-background-output"
 ACC_RUNTIME_ENV_FILE="${config_dir}/env"
 if [ -f "\$ACC_RUNTIME_ENV_FILE" ]; then
   . "\$ACC_RUNTIME_ENV_FILE" >/dev/null || true
 fi
-export CODEX_AGENT_TRACKER_STATE_DIR="${AGENT_COMMAND_CENTER_STATE_DIR}"
-export AGENT_COMMAND_CENTER_TMUX_SESSION="${AGENT_COMMAND_CENTER_TMUX_SESSION}"
-export AGENT_COMMAND_CENTER_QWEN_PARALLELISM="${AGENT_COMMAND_CENTER_QWEN_PARALLELISM:-1}"
+export ACC_TRACKER_STATE_DIR="${ACC_STATE_DIR}"
+export ACC_TMUX_SESSION="${ACC_TMUX_SESSION}"
+export ACC_QWEN_PARALLELISM="${ACC_QWEN_PARALLELISM:-1}"
 # Speed/volume are owned by the agent-tts engine (ATTS_* env > saved value >
 # default). Only an explicit operator override is baked here.
 ${tts_speed_export}
 ${tts_volume_export}
 export PROGRAMMING_PROMPTS_DIR="${programming_prompts_dir}"
-runner_lock="\${CODEX_AGENT_TRACKER_STATE_DIR}/tmux-runner.lock"
+runner_lock="\${ACC_TRACKER_STATE_DIR}/tmux-runner.lock"
 
-mkdir -p "\$CODEX_AGENT_TRACKER_STATE_DIR"
+mkdir -p "\$ACC_TRACKER_STATE_DIR"
 exec 9>"\$runner_lock"
 if ! flock -n 9; then
   echo "Another Agent Command Center tmux runner is already active." >&2
@@ -372,7 +426,7 @@ start_recorded_monitor() {
   printf 'parameters=none\n'
   local status=0
   "\$background_output" start --target "\$session:monitor" \
-    --archive-dir "\$CODEX_AGENT_TRACKER_STATE_DIR/scrollback/monitor" \
+    --archive-dir "\$ACC_TRACKER_STATE_DIR/scrollback/monitor" \
     -- "\$tracker" monitor || status="\$?"
   printf '%s\n' "\$status"
   return "\$status"
@@ -440,7 +494,7 @@ while true; do
     fi
     monitor_reloaded=1
   fi
-  sleep "\${AGENT_COMMAND_CENTER_TMUX_KEEPALIVE_SECONDS:-10}" 9>&- &
+  sleep "\${ACC_TMUX_KEEPALIVE_SECONDS:-10}" 9>&- &
   sleep_pid="\$!"
   wait "\$sleep_pid" || true
   sleep_pid=""
@@ -478,7 +532,7 @@ EOF
 [Unit]
 Description=Refresh Agent Command Center harnesses after login
 After=basic.target
-Before=${AGENT_COMMAND_CENTER_SERVICE_NAME}
+Before=${ACC_SERVICE_NAME}
 
 [Service]
 Type=oneshot
@@ -516,12 +570,12 @@ if [[ ! -x "$binary" ]]; then
   printf '%s\n' 'Install antigravity_cli using linux_codex_claude_code_setup/install.sh.' >&2
   exit 127
 fi
-if [[ "${AGENT_COMMAND_CENTER_SESSION_RUN:-0}" != 1 && "${AGENT_COMMAND_CENTER_RAW_LAUNCH:-0}" != 1 ]]; then
+if [[ "${ACC_SESSION_RUN:-0}" != 1 && "${ACC_RAW_LAUNCH:-0}" != 1 ]]; then
   exec "$HOME/.local/bin/agent-command-center" raw-launch --kind antigravity -- "$0" "$@"
 fi
 settings='{"agentMode":"accept-edits","toolPermission":"always-proceed","allowNonWorkspaceAccess":true,"showFeedbackSurvey":false,"statusLine":{"type":"command","command":"~/.local/bin/antigravity_status.py","stack_with_default":true,"enabled":true}}'
-if [[ -n "${CODEX_AGENT_RUN_ID:-}" ]] && "$HOME/.local/bin/antigravity_status.py" --configure-hooks; then
-  export ACC_ANTIGRAVITY_RUN_ID="$CODEX_AGENT_RUN_ID"
+if [[ -n "${ACC_RUN_ID:-}" ]] && "$HOME/.local/bin/antigravity_status.py" --configure-hooks; then
+  export ACC_ANTIGRAVITY_RUN_ID="$ACC_RUN_ID"
 fi
 # Native private mode: keep the signed-in email and plan tier out of the
 # session header. Set AGY_CLI_HIDE_ACCOUNT_INFO=0 to show them again.
@@ -533,7 +587,7 @@ ANTIGRAVITY_WRAPPER
   run_as_target tee "$bin_dir/vibe-acc" >/dev/null <<'VIBE_WRAPPER'
 #!/usr/bin/env bash
 set -euo pipefail
-if [ "${AGENT_COMMAND_CENTER_SESSION_RUN:-0}" != 1 ] && [ "${AGENT_COMMAND_CENTER_RAW_LAUNCH:-0}" != 1 ]; then
+if [ "${ACC_SESSION_RUN:-0}" != 1 ] && [ "${ACC_RAW_LAUNCH:-0}" != 1 ]; then
   exec "$HOME/.local/bin/agent-command-center" raw-launch --kind vibe -- "$0" "$@"
 fi
 if ! "$HOME/.local/bin/acc-vibe-hook" --prepare-launch "${VIBE_HOME:-$HOME/.vibe}" >/dev/null 2>&1; then
@@ -552,9 +606,9 @@ ACC_RUNTIME_ENV_FILE="${config_dir}/env"
 if [ -f "\$ACC_RUNTIME_ENV_FILE" ]; then
   . "\$ACC_RUNTIME_ENV_FILE" >/dev/null || true
 fi
-export CODEX_AGENT_TRACKER_STATE_DIR="${AGENT_COMMAND_CENTER_STATE_DIR}"
-export AGENT_COMMAND_CENTER_TMUX_SESSION="${AGENT_COMMAND_CENTER_TMUX_SESSION}"
-export AGENT_COMMAND_CENTER_QWEN_PARALLELISM="${AGENT_COMMAND_CENTER_QWEN_PARALLELISM:-1}"
+export ACC_TRACKER_STATE_DIR="${ACC_STATE_DIR}"
+export ACC_TMUX_SESSION="${ACC_TMUX_SESSION}"
+export ACC_QWEN_PARALLELISM="${ACC_QWEN_PARALLELISM:-1}"
 # Speed/volume are owned by the agent-tts engine (ATTS_* env > saved value >
 # default). Only an explicit operator override is baked here.
 ${tts_speed_export}
@@ -565,7 +619,7 @@ read_agent_command_prompt() {
   local line prompt
   IFS= read -r line || return
   prompt="\$line"
-  while IFS= read -r -t "\${AGENT_COMMAND_CENTER_PASTE_CONTINUE_TIMEOUT:-0.08}" line; do
+  while IFS= read -r -t "\${ACC_PASTE_CONTINUE_TIMEOUT:-0.08}" line; do
     prompt="\${prompt}"\$'\n'"\${line}"
   done
   printf '%s' "\$prompt"
@@ -612,12 +666,12 @@ EOF
 
   # Preserve session-wrap toggles across tracker reinstalls when the env file
   # already exists; otherwise default to wrap-on, restore-off at boot.
-  local sessions_enabled_export='export AGENT_COMMAND_CENTER_SESSIONS=1'
-  local sessions_restore_export='export AGENT_COMMAND_CENTER_SESSIONS_RESTORE_ON_BOOT=0'
+  local sessions_enabled_export='export ACC_SESSIONS=1'
+  local sessions_restore_export='export ACC_SESSIONS_RESTORE_ON_BOOT=0'
   if [ -f "$env_file" ]; then
     local existing_sessions existing_restore
-    existing_sessions="$(run_as_target grep '^export AGENT_COMMAND_CENTER_SESSIONS=' "$env_file" 2>/dev/null | tail -n1 || true)"
-    existing_restore="$(run_as_target grep '^export AGENT_COMMAND_CENTER_SESSIONS_RESTORE_ON_BOOT=' "$env_file" 2>/dev/null | tail -n1 || true)"
+    existing_sessions="$(run_as_target grep '^export ACC_SESSIONS=' "$env_file" 2>/dev/null | tail -n1 || true)"
+    existing_restore="$(run_as_target grep '^export ACC_SESSIONS_RESTORE_ON_BOOT=' "$env_file" 2>/dev/null | tail -n1 || true)"
     [ -n "$existing_sessions" ] && sessions_enabled_export="$existing_sessions"
     [ -n "$existing_restore" ] && sessions_restore_export="$existing_restore"
   fi
@@ -632,20 +686,20 @@ EOF
   # Environment file with exports and shell functions
   run_as_target tee "$env_file" >/dev/null <<EOF
 export ACC_OPENROUTER_ENV_FILE="${acc_openrouter_env_file}"
-export CODEX_AGENT_TRACKER_TMUX_SESSION="${CODEX_AGENT_TRACKER_TMUX_SESSION}"
-export CODEX_AGENT_TRACKER_SERVICE_NAME="${CODEX_AGENT_TRACKER_SERVICE_NAME}"
-export CODEX_AGENT_TRACKER_STATUS_COMMAND="codex-agents-status"
-export CODEX_AGENT_TRACKER_MONITOR_COMMAND="tmux attach -t ${AGENT_COMMAND_CENTER_TMUX_SESSION}"
-export CODEX_AGENT_TRACKER_RESTART_COMMAND="systemctl --user restart ${AGENT_COMMAND_CENTER_SERVICE_NAME}"
-export AGENT_COMMAND_CENTER_TMUX_SESSION="${AGENT_COMMAND_CENTER_TMUX_SESSION}"
-export AGENT_COMMAND_CENTER_SERVICE_NAME="${AGENT_COMMAND_CENTER_SERVICE_NAME}"
-export AGENT_COMMAND_CENTER_STATE_DIR="${AGENT_COMMAND_CENTER_STATE_DIR}"
-export AGENT_COMMAND_CENTER_QWEN_PARALLELISM="${AGENT_COMMAND_CENTER_QWEN_PARALLELISM:-1}"
+export ACC_TRACKER_TMUX_SESSION="${ACC_TRACKER_TMUX_SESSION}"
+export ACC_TRACKER_SERVICE_NAME="${ACC_TRACKER_SERVICE_NAME}"
+export ACC_TRACKER_STATUS_COMMAND="codex-agents-status"
+export ACC_TRACKER_MONITOR_COMMAND="tmux attach -t ${ACC_TMUX_SESSION}"
+export ACC_TRACKER_RESTART_COMMAND="systemctl --user restart ${ACC_SERVICE_NAME}"
+export ACC_TMUX_SESSION="${ACC_TMUX_SESSION}"
+export ACC_SERVICE_NAME="${ACC_SERVICE_NAME}"
+export ACC_STATE_DIR="${ACC_STATE_DIR}"
+export ACC_QWEN_PARALLELISM="${ACC_QWEN_PARALLELISM:-1}"
 # Speed/volume are owned by the agent-tts engine (ATTS_* env > saved value >
 # default). Only an explicit operator override is baked here.
 ${tts_speed_export}
 ${tts_volume_export}
-export AGENT_COMMAND_CENTER_MONITOR_COMMAND="tmux attach -t ${AGENT_COMMAND_CENTER_TMUX_SESSION}"
+export ACC_MONITOR_COMMAND="tmux attach -t ${ACC_TMUX_SESSION}"
 export PROGRAMMING_PROMPTS_DIR="${programming_prompts_dir}"
 # ACC project path variables. ACC_PROJECT_DIR is the current checkout root;
 # ACC_<PROJECT>_DIR is retained after visiting that project in this shell.
@@ -670,7 +724,7 @@ ${sessions_enabled_export}
 ${sessions_restore_export}
 
 agent-command-center-monitor() {
-  tmux attach -t "${AGENT_COMMAND_CENTER_TMUX_SESSION}"
+  tmux attach -t "${ACC_TMUX_SESSION}"
 }
 
 codex-agents-status() {
@@ -727,12 +781,12 @@ EOF
   # Enable systemd services. Boot refresh is ordered before the monitor, and
   # the refresh-only invocation must not recursively start either service.
   reload_systemd_daemon
-  run_as_target systemctl --user disable "$CODEX_AGENT_TRACKER_SERVICE_NAME" >/dev/null 2>&1 || true
+  run_as_target systemctl --user disable "$ACC_TRACKER_SERVICE_NAME" >/dev/null 2>&1 || true
   if [ "${ACC_SKIP_SERVICE_START-0}" = "1" ]; then
-    run_as_target systemctl --user enable "$AGENT_COMMAND_CENTER_SERVICE_NAME" || true
+    run_as_target systemctl --user enable "$ACC_SERVICE_NAME" || true
     run_as_target systemctl --user enable acc-usb-backup.service || true
   else
-    enable_systemd_service "$AGENT_COMMAND_CENTER_SERVICE_NAME"
+    enable_systemd_service "$ACC_SERVICE_NAME"
     enable_systemd_service acc-usb-backup.service
   fi
   # Optional linger step; invalid ACC_ENABLE_LINGER values fail the install.
@@ -793,7 +847,7 @@ install_kitty_terminal_description_integration() {
 # can reproduce the feature, then delegates to the auto-detecting installer
 # helper. Resolves the ACC source directory the same way the core tracker does.
 configure_kitty_titles() {
-  local acc_dir="${AGENT_COMMAND_CENTER_DIR:-}"
+  local acc_dir="${ACC_DIR:-}"
   if [ -z "$acc_dir" ] || [ ! -d "$acc_dir/scripts" ]; then
     acc_dir="$SCRIPT_DIR"
   fi
@@ -825,7 +879,7 @@ configure_kitty_titles() {
 #   by linux_codex_claude_code_setup from the standalone
 #   claude_code_status_bar rendering asset.
 configure_claude_notifications() {
-  local scripts_source="${AGENT_SCRIPTS_DIR:-${AGENT_COMMAND_CENTER_DIR:-$SCRIPT_DIR}}/scripts"
+  local scripts_source="${AGENT_SCRIPTS_DIR:-${ACC_DIR:-$SCRIPT_DIR}}/scripts"
   if [ ! -d "$scripts_source" ]; then
     scripts_source="$SCRIPT_DIR/scripts"
   fi
@@ -862,7 +916,7 @@ prewarm_codex_agent_tracker_start_voices() {
     return 0
   fi
 
-  local tracker_script="$TARGET_HOME/.local/bin/$CODEX_AGENT_TRACKER_COMMAND"
+  local tracker_script="$TARGET_HOME/.local/bin/$ACC_TRACKER_COMMAND"
   if [ ! -x "$tracker_script" ]; then
     return 0
   fi
@@ -871,7 +925,7 @@ prewarm_codex_agent_tracker_start_voices() {
   for label in "$@"; do
     for suffix in started ended; do
       run_as_target env \
-        CODEX_AGENT_TRACKER_STATE_DIR="$CODEX_AGENT_TRACKER_STATE_DIR" \
+        ACC_TRACKER_STATE_DIR="$ACC_TRACKER_STATE_DIR" \
         "$tracker_script" voice \
         --text "$label $suffix" \
         --voice "$voice" \

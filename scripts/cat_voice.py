@@ -407,9 +407,9 @@ def announce_dedup_window() -> float:
     otherwise replay the identical cached clip a minute or two later — the
     "announcement comes again, like run again" symptom. Suppress an identical
     spoken announcement seen within this window. Override with
-    ``AGENT_COMMAND_CENTER_ANNOUNCE_DEDUP_SECONDS``; set to 0 to disable.
+    ``ACC_ANNOUNCE_DEDUP_SECONDS``; set to 0 to disable.
     """
-    raw = os.environ.get("AGENT_COMMAND_CENTER_ANNOUNCE_DEDUP_SECONDS", "")
+    raw = os.environ.get("ACC_ANNOUNCE_DEDUP_SECONDS", "")
     if raw.strip():
         try:
             return max(0.0, float(raw))

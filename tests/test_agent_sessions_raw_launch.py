@@ -38,8 +38,8 @@ from test_agent_sessions_common import (
 def test_raw_launch_routes_a_native_wrapper_through_tmux(monkeypatch, tmp_path, kind):
     """Raw provider commands use the same tmux path as ACC front-ends."""
     tracker = load_tracker_module()
-    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
-    monkeypatch.setenv("AGENT_COMMAND_CENTER_SESSIONS", "1")
+    monkeypatch.setenv("ACC_TRACKER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("ACC_SESSIONS", "1")
     monkeypatch.setattr(tracker, "resolve_project_root", lambda _path=None: "/repo")
     monkeypatch.setattr(tracker, "human_project_name", lambda _path: "repo")
     monkeypatch.setattr(tracker, "active_project_instance_number", lambda *_args: 1)
@@ -65,8 +65,8 @@ def test_raw_launch_routes_a_native_wrapper_through_tmux(monkeypatch, tmp_path, 
     assert captured["command"] == [f"/home/test/.local/bin/{kind}", "--model", "selected"]
     env = captured["env"]
     assert isinstance(env, dict)
-    assert env["AGENT_COMMAND_CENTER_RAW_LAUNCH"] == "1"
-    assert env["CODEX_AGENT_PROJECT_PATH"] == "/repo"
+    assert env["ACC_RAW_LAUNCH"] == "1"
+    assert env["ACC_PROJECT_PATH"] == "/repo"
 
 
 @pytest.mark.parametrize("prompt_args", [("fix", "the", "bug"), ()])
@@ -81,7 +81,7 @@ def test_raw_codex_default_launch_uses_luna_for_selected_account(
     """
     print(f"monkeypatch={monkeypatch} tmp_path={tmp_path} prompt_args={prompt_args}")
     tracker = load_tracker_module()
-    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("ACC_TRACKER_STATE_DIR", str(tmp_path))
     monkeypatch.setattr(tracker, "resolve_project_root", lambda _path=None: "/repo")
     monkeypatch.setattr(tracker, "human_project_name", lambda _path: "repo")
     monkeypatch.setattr(tracker, "active_project_instance_number", lambda *_args: 1)
@@ -121,7 +121,7 @@ def test_raw_codex_default_launch_uses_luna_for_selected_account(
         tracker.CODEX_DEFAULT_MODEL,
         *prompt_args,
     ]
-    assert captured["env"]["CODEX_AGENT_MODEL_NAME"] == "GPT 6.3 Astra"
+    assert captured["env"]["ACC_MODEL_NAME"] == "GPT 6.3 Astra"
     assert captured["env"][tracker.ACC_CODEX_INSTANCE_ENV] == "3"
     print(None)
 
@@ -129,7 +129,7 @@ def test_raw_codex_default_launch_uses_luna_for_selected_account(
 def test_raw_codex_explicit_model_skips_rate_limit_fallback(monkeypatch, tmp_path):
     """A raw Codex model selection remains byte-for-byte intact."""
     tracker = load_tracker_module()
-    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("ACC_TRACKER_STATE_DIR", str(tmp_path))
     monkeypatch.setattr(tracker, "resolve_project_root", lambda _path=None: "/repo")
     monkeypatch.setattr(tracker, "human_project_name", lambda _path: "repo")
     monkeypatch.setattr(tracker, "active_project_instance_number", lambda *_args: 1)
@@ -196,8 +196,8 @@ def test_raw_launch_executes_informational_probes_without_lifecycle(monkeypatch,
     assert captured["command"] == ["/home/test/.local/bin/codex", flag]
     env = captured["env"]
     assert isinstance(env, dict)
-    assert env["AGENT_COMMAND_CENTER_RAW_LAUNCH"] == "1"
-    assert env["CODEX_AGENT_SKIP_TRACKER"] == "1"
+    assert env["ACC_RAW_LAUNCH"] == "1"
+    assert env["ACC_SKIP_TRACKER"] == "1"
     assert env["ATTS_SUPPRESS_ANNOUNCEMENTS"] == "1"
 
 
@@ -239,8 +239,8 @@ def test_raw_launch_runs_noninteractive_codex_subcommands_directly(monkeypatch, 
     outcome = _raw_launch_outcome(monkeypatch, kind, argv)
     assert outcome["route"] == "direct"
     assert outcome["command"] == [f"/home/test/.local/bin/{kind}", *argv]
-    assert outcome["env"]["AGENT_COMMAND_CENTER_RAW_LAUNCH"] == "1"
-    assert outcome["env"]["CODEX_AGENT_SKIP_TRACKER"] == "1"
+    assert outcome["env"]["ACC_RAW_LAUNCH"] == "1"
+    assert outcome["env"]["ACC_SKIP_TRACKER"] == "1"
     assert outcome["env"]["ATTS_SUPPRESS_ANNOUNCEMENTS"] == "1"
     print(None)
 
@@ -309,8 +309,8 @@ def test_direct_provider_wrappers_delegate_to_raw_launch():
     for relative_path, kind in wrappers.items():
         source = (ROOT / relative_path).read_text(encoding="utf-8")
         assert f"raw-launch --kind {kind}" in source
-        assert "AGENT_COMMAND_CENTER_SESSION_RUN" in source
-        assert "AGENT_COMMAND_CENTER_RAW_LAUNCH" in source
+        assert "ACC_SESSION_RUN" in source
+        assert "ACC_RAW_LAUNCH" in source
         assert "acc_informational_probe" in source
         assert "ATTS_SUPPRESS_ANNOUNCEMENTS" in source
 
@@ -323,7 +323,7 @@ def test_generated_wrappers_honor_untracked_informational_reentry():
     assert "tracking_active=0" in codex
     assert 'if [ "\\$tracking_active" = 1 ]' in codex
     qwen_start = qwen.split("start_agent_tracking() {", 1)[1].split("\n}", 1)[0]
-    assert "CODEX_AGENT_SKIP_TRACKER" in qwen_start
+    assert "ACC_SKIP_TRACKER" in qwen_start
 
 
 def test_codex_probe_inside_agent_reenters_dispatcher_without_tracking(tmp_path):
@@ -339,7 +339,7 @@ def test_codex_probe_inside_agent_reenters_dispatcher_without_tracking(tmp_path)
 
     (raw_dir / "codex").write_text(
         "#!/usr/bin/env bash\n"
-        f"printf '%s|%s|%s\\n' \"$CODEX_AGENT_SKIP_TRACKER\" \"$ATTS_SUPPRESS_ANNOUNCEMENTS\" \"$*\" > {raw_log}\n",
+        f"printf '%s|%s|%s\\n' \"$ACC_SKIP_TRACKER\" \"$ATTS_SUPPRESS_ANNOUNCEMENTS\" \"$*\" > {raw_log}\n",
         encoding="utf-8",
     )
     (raw_dir / "codex").chmod(0o755)
@@ -353,7 +353,7 @@ def test_codex_probe_inside_agent_reenters_dispatcher_without_tracking(tmp_path)
         f"printf '%s\\n' \"$*\" > {dispatch_log}\n"
         "while [ \"$1\" != -- ]; do shift; done\n"
         "shift\n"
-        "export AGENT_COMMAND_CENTER_RAW_LAUNCH=1 CODEX_AGENT_SKIP_TRACKER=1 ATTS_SUPPRESS_ANNOUNCEMENTS=1\n"
+        "export ACC_RAW_LAUNCH=1 ACC_SKIP_TRACKER=1 ATTS_SUPPRESS_ANNOUNCEMENTS=1\n"
         "exec \"$@\"\n",
         encoding="utf-8",
     )
@@ -381,7 +381,7 @@ def test_codex_probe_inside_agent_reenters_dispatcher_without_tracking(tmp_path)
         env={
             **os.environ,
             "HOME": str(home),
-            "AGENT_COMMAND_CENTER_SESSION_RUN": "1",
+            "ACC_SESSION_RUN": "1",
         },
         text=True,
         capture_output=True,

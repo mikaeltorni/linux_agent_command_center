@@ -185,9 +185,9 @@ PY
 #     not disappear with the service.
 uninstall_agent_tracker() {
   local config_dir="$TARGET_HOME/.config/codex-agent-tracker"
-  local svc1="${CODEX_AGENT_TRACKER_SERVICE_NAME:-codex-agent-tracker-tmux.service}"
-  local svc2="${AGENT_COMMAND_CENTER_SERVICE_NAME:-agent-command-center-tmux.service}"
-  local svc3="${AGENT_COMMAND_CENTER_HARNESS_REFRESH_SERVICE_NAME:-acc-harness-refresh.service}"
+  local svc1="${ACC_TRACKER_SERVICE_NAME:-codex-agent-tracker-tmux.service}"
+  local svc2="${ACC_SERVICE_NAME:-agent-command-center-tmux.service}"
+  local svc3="${ACC_HARNESS_REFRESH_SERVICE_NAME:-acc-harness-refresh.service}"
   msg "Removing Codex agent tracker services"
   run_as_target systemctl --user disable --now "$svc1" 2>/dev/null || true
   run_as_target systemctl --user disable --now "$svc2" 2>/dev/null || true

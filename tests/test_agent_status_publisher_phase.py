@@ -280,7 +280,7 @@ def test_publisher_respects_completed_footer_when_stop_hook_was_missed(footer):
             "id": "session",
             "kind": "codex",
             "tmux_name": "acc-codex-final",
-            "launch_env": {"CODEX_AGENT_FEATURE_KEY": "fk"},
+            "launch_env": {"ACC_FEATURE_KEY": "fk"},
         }
     ]
 
@@ -332,7 +332,7 @@ def test_finished_session_stays_done_while_the_account_is_rate_limited():
     }}
     registry = [
         {"id": "finished", "kind": "codex", "tmux_name": "acc-codex-finished",
-         "launch_env": {"CODEX_AGENT_FEATURE_KEY": "fk-finished", "ACC_CODEX_INSTANCE": "1"}},
+         "launch_env": {"ACC_FEATURE_KEY": "fk-finished", "ACC_CODEX_INSTANCE": "1"}},
         {"id": "waiting", "kind": "codex", "tmux_name": "acc-codex-waiting",
          "launch_env": {"ACC_CODEX_INSTANCE": "1"}},
     ]
@@ -525,7 +525,7 @@ def test_native_codex_turn_keeps_status_and_clock_through_redraws(tmp_path):
              "active_turn": True, "active_turn_id": "native-turn",
              "active_started_at": started.isoformat()}
     registry = [{"id": "session", "kind": "codex", "tmux_name": "acc-codex-run",
-                 "launch_env": {"CODEX_AGENT_FEATURE_KEY": "fk"}}]
+                 "launch_env": {"ACC_FEATURE_KEY": "fk"}}]
     history = WorkHistory(path=tmp_path / WORK_HISTORY_FILENAME)
     activity = {}
     for seconds, pane in enumerate([
@@ -572,7 +572,7 @@ def test_completion_survives_boot_before_terminal_is_reopened(
     stamp = now.isoformat()
     name = "acc-codex-boot"
     registry = [{"id": "boot-session", "kind": "codex", "tmux_name": name,
-                 "launch_env": {"CODEX_AGENT_FEATURE_KEY": "boot-test"}}]
+                 "launch_env": {"ACC_FEATURE_KEY": "boot-test"}}]
     state = {"agents": {"tok": {
         "token": "tok", "kind": "codex", "feature_key": "boot-test",
         "active_started_at": (now - timedelta(seconds=5)).isoformat(),
@@ -658,7 +658,7 @@ def test_vibe_completed_reply_does_not_create_an_answer_wait(tmp_path, monkeypat
     from test_kitty_outline import _host_with_mock_display
 
     state_dir = tmp_path / "state"
-    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(state_dir))
+    monkeypatch.setenv("ACC_TRACKER_STATE_DIR", str(state_dir))
     monkeypatch.setattr(publisher, "list_acc_tmux_session_starts", lambda: {})
     monkeypatch.setattr(publisher, "announce_terminal_question", MagicMock())
     monkeypatch.setattr(publisher, "announce_finished_transition", MagicMock())
@@ -685,7 +685,7 @@ def test_vibe_completed_reply_does_not_create_an_answer_wait(tmp_path, monkeypat
     plan = state_dir / "workflow" / "session.md"
     rows = [{"id": "session", "kind": "vibe", "tmux_name": name, "runtime_session_id": "native",
              "project_path": str(tmp_path / "repo"), "launch_env": {
-                 "VIBE_HOME": str(vibe_home), "ACC_WORKFLOW_FILE": str(plan), "CODEX_AGENT_FEATURE_KEY": name,
+                 "VIBE_HOME": str(vibe_home), "ACC_WORKFLOW_FILE": str(plan), "ACC_FEATURE_KEY": name,
              }}]
     now = _now()
     assert record_workflow_request(plan, (now - timedelta(seconds=20)).timestamp(), turn_id="turn-1")
@@ -752,7 +752,7 @@ def test_vibe_composer_drafts_reach_console_status(tmp_path, monkeypatch):
     Returns: None.
     """
     print(f"tmp_path={tmp_path} monkeypatch={monkeypatch}")
-    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("ACC_TRACKER_STATE_DIR", str(tmp_path))
     project_file = tmp_path / "acc-projects.json"
     project_file.write_text("[]")
     monkeypatch.setenv("ACC_PROJECTS_FILE", str(project_file))
@@ -840,12 +840,12 @@ def test_vibe_native_spinner_keeps_quiet_turn_on_afk_display(tmp_path, monkeypat
     print(f"tmp_path={tmp_path} monkeypatch={monkeypatch}")
     from acc_afk_indicator import dashboard_entries, read_snapshot
 
-    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("ACC_TRACKER_STATE_DIR", str(tmp_path))
     monkeypatch.setattr(publisher, "list_acc_tmux_session_starts", lambda: {})
     monkeypatch.setattr(publisher, "announce_finished_transition", MagicMock())
     name = "acc-vibe-native-spinner"
     registry = [{"id": name, "kind": "vibe", "tmux_name": name,
-                 "launch_env": {"CODEX_AGENT_FEATURE_KEY": name}}]
+                 "launch_env": {"ACC_FEATURE_KEY": name}}]
     now = _now()
     agent = {"token": name, "kind": "vibe", "feature_key": name, "active_turn": True,
              "active_started_at": (now - timedelta(minutes=27)).isoformat()}

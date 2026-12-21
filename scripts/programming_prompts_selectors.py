@@ -13,7 +13,7 @@ def _env_controls(
 ) -> tuple[dict[str, str | None], tuple[str, ...]]:
     """Read per-harness action variables.
 
-    ``AGENT_COMMAND_CENTER_PP_*`` is accepted as a compatibility alias for
+    ``ACC_PP_*`` is accepted as a compatibility alias for
     installations that use the longer ACC namespace.
     """
     controls: dict[str, str | None] = {}
@@ -21,7 +21,7 @@ def _env_controls(
     prompt = prompt_spec(version)
     prefixes = (
         "ACC_PP_" + prompt.env_prefix,
-        "AGENT_COMMAND_CENTER_PP_" + prompt.env_prefix,
+        "ACC_PP_" + prompt.env_prefix,
     )
     for spec in HARNESS_SPECS:
         for prefix in prefixes:

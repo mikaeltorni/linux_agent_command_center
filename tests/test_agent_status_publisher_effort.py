@@ -38,7 +38,7 @@ def test_publish_tick_refreshes_codex_reasoning_effort(tmp_path, monkeypatch):
     Returns: None.
     """
     print(f"tmp_path={tmp_path} monkeypatch={monkeypatch}")
-    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("ACC_TRACKER_STATE_DIR", str(tmp_path))
     name = "acc-codex-effort"
     launch = ['codex', '-c', 'model_reasoning_effort="high"']
     registry = [{"id": "effort", "kind": "codex", "tmux_name": name, "launch_command": launch}]
@@ -76,7 +76,7 @@ def test_publish_tick_publishes_vibe_reasoning_effort_from_session_journal(tmp_p
     Returns: None.
     """
     print(f"tmp_path={tmp_path} monkeypatch={monkeypatch}")
-    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("ACC_TRACKER_STATE_DIR", str(tmp_path))
     vibe_home = tmp_path / "vibe-home"
     journal = vibe_home / "logs" / "session" / "unified" / "vibe-effort" / "journal"
     journal.mkdir(parents=True)
@@ -114,7 +114,7 @@ def test_publish_tick_prefers_vibe_launch_env_thinking_over_journal(tmp_path, mo
     Returns: None.
     """
     print(f"tmp_path={tmp_path} monkeypatch={monkeypatch}")
-    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("ACC_TRACKER_STATE_DIR", str(tmp_path))
     vibe_home = tmp_path / "vibe-home"
     journal = vibe_home / "logs" / "session" / "unified" / "vibe-env-effort" / "journal"
     journal.mkdir(parents=True)
@@ -159,7 +159,7 @@ def test_live_effort_survives_session_recovery(tmp_path, monkeypatch, kind, mode
     from tracker_sessions import list_sessions, record_session, restore_session
     import tracker_sessions
 
-    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("ACC_TRACKER_STATE_DIR", str(tmp_path))
     name = f"acc-{kind}-effort"
     account = tmp_path / "account-2"
     runtime_id = "019f43ba-b518-76e1-8e18-42818648729e"
@@ -214,7 +214,7 @@ def test_restore_uses_newer_native_effort_before_next_pane_sample(tmp_path, monk
     print(f"tmp_path={tmp_path} monkeypatch={monkeypatch}")
     import tracker_sessions
 
-    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("ACC_TRACKER_STATE_DIR", str(tmp_path))
     account = tmp_path / "account-2"
     runtime_id = "019f43ba-b518-76e1-8e18-42818648729e"
     name = "acc-codex-native-effort"

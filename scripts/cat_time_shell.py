@@ -205,7 +205,7 @@ def _exec_agent_command_impl(
     os.chdir(project_path)
     if kind in {"claude", "cline", "grok", "opencode", "vibe", "antigravity"}:
         token = f"{kind}-{os.getpid()}-{time.time_ns()}"
-        merged_env["CODEX_AGENT_RUN_ID"] = token
+        merged_env["ACC_RUN_ID"] = token
         if kind == "antigravity" and not env.get("ACC_ANTIGRAVITY_SESSION_ID"):
             merged_env.pop("ACC_ANTIGRAVITY_SESSION_ID", None)
         if kind == "grok":
@@ -217,25 +217,25 @@ def _exec_agent_command_impl(
         merged_env["ATTS_LIFECYCLE_TRACKED"] = "1"
         start_args = argparse.Namespace(
             token=token,
-            label=env.get("CODEX_AGENT_LABEL", AGENT_TYPES[kind]["display"]),
+            label=env.get("ACC_LABEL", AGENT_TYPES[kind]["display"]),
             kind=kind,
             pid=os.getpid(),
             cwd=project_path,
             command=shell_join(command),
             voice=env.get("CODEX__TTS_VOICE", ""),
             codex_home=env.get("CODEX_HOME", AGENT_TYPES[kind]["codex_home"]),
-            lmstudio_model=env.get("CODEX_AGENT_LMSTUDIO_MODEL", ""),
-            model_name=env.get("CODEX_AGENT_MODEL_NAME", ""),
-            project_path=env.get("CODEX_AGENT_PROJECT_PATH", project_path),
-            project_name=env.get("CODEX_AGENT_PROJECT_NAME", ""),
-            completion_message=env.get("CODEX_AGENT_COMPLETION_MESSAGE", ""),
-            feature_key=merged_env.get("CODEX_AGENT_FEATURE_KEY", ""),
-            instance_number=env.get("CODEX_AGENT_INSTANCE", ""),
-            agent_display=env.get("CODEX_AGENT_DISPLAY", AGENT_TYPES[kind]["display"]),
+            lmstudio_model=env.get("ACC_LMSTUDIO_MODEL", ""),
+            model_name=env.get("ACC_MODEL_NAME", ""),
+            project_path=env.get("ACC_PROJECT_PATH", project_path),
+            project_name=env.get("ACC_AGENT_PROJECT_NAME", ""),
+            completion_message=env.get("ACC_COMPLETION_MESSAGE", ""),
+            feature_key=merged_env.get("ACC_FEATURE_KEY", ""),
+            instance_number=env.get("ACC_INSTANCE", ""),
+            agent_display=env.get("ACC_DISPLAY", AGENT_TYPES[kind]["display"]),
             queue_id="",
             followup_chain="",
             kitty_window_id=merged_env.get("KITTY_WINDOW_ID", ""),
-            terminal_device=merged_env.get("CODEX_AGENT_TERMINAL_DEVICE", ""),
+            terminal_device=merged_env.get("ACC_TERMINAL_DEVICE", ""),
             quiet=True,
         )
         cmd_start(start_args)
@@ -312,7 +312,7 @@ def __exec_agent_command_body_impl(kind: str, project_path: str, env: dict[str, 
 
     Claude, Cline, Grok, and OpenCode run through ACC-owned binary wrappers
     (``~/.local/bin/{claude,cline,grok,opencode}``), so the direct (non-tmux)
-    path sets ``AGENT_COMMAND_CENTER_RAW_LAUNCH`` before launching the child.
+    path sets ``ACC_RAW_LAUNCH`` before launching the child.
     That makes the wrapper run its underlying binary instead of re-dispatching
     through ``raw-launch`` (which would recurse) while still bracketing the child
     process with tracker start/finish events. It makes ``cca``, ``cla``, and
@@ -347,13 +347,13 @@ def __exec_agent_command_body_impl(kind: str, project_path: str, env: dict[str, 
         summary = resolve_summary_label(
             project_path,
             kind,
-            feature_key=env.get("CODEX_AGENT_FEATURE_KEY", ""),
+            feature_key=env.get("ACC_FEATURE_KEY", ""),
             raw_prompt=_prompt_from_agent_command(command),
         )
         status = wrap_launch_in_tmux(
             kind=kind,
             project_path=project_path,
-            project_name=env.get("CODEX_AGENT_PROJECT_NAME", ""),
+            project_name=env.get("ACC_AGENT_PROJECT_NAME", ""),
             env=env,
             command=command,
             summary=summary,
@@ -375,7 +375,7 @@ def __exec_agent_command_body_impl(kind: str, project_path: str, env: dict[str, 
     # never hit this direct branch.
     if kind in {"claude", "cline", "grok", "opencode", "vibe", "antigravity"}:
         env = dict(env)
-        env["AGENT_COMMAND_CENTER_RAW_LAUNCH"] = "1"
+        env["ACC_RAW_LAUNCH"] = "1"
         if kind == "vibe":
             env["ACC_VIBE_SESSION_ID"] = ""
     _exec_agent_command_impl(kind, project_path, env, command)

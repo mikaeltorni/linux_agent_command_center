@@ -70,7 +70,7 @@ def default_state_dir() -> Path:
     """Return the tracker state directory."""
     return Path(
         os.environ.get(
-            "CODEX_AGENT_TRACKER_STATE_DIR",
+            "ACC_TRACKER_STATE_DIR",
             Path.home() / ".local/state/codex-agent-tracker",
         )
     )

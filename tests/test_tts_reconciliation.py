@@ -19,7 +19,7 @@ def test_instance_creation_reconciles_installed_tts(tmp_path, monkeypatch):
     binary.write_text('#!/bin/bash\nfor account in "$HOME"/.codex-account-*; do\n  test -d "$account" || continue\n  printf "managed\\n" > "$account/tts-reconciled"\ndone\n')
     binary.chmod(0o755)
     monkeypatch.setenv('HOME', str(home))
-    monkeypatch.setenv('CODEX_AGENT_TRACKER_STATE_DIR', str(home / 'state'))
+    monkeypatch.setenv('ACC_TRACKER_STATE_DIR', str(home / 'state'))
     monkeypatch.delenv('CODEX_HOME', raising=False)
     assert run_instance_command(['create', '--no-login']) == 0
     assert (home / '.codex-account-2/tts-reconciled').read_text() == 'managed\n'

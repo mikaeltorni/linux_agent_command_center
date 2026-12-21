@@ -299,7 +299,7 @@ def persisted_lmstudio_model() -> str:
     The model selector (`lmstudio-model`, exposed through model-specific wrappers)
     persists the chosen profile id to ``~/.config/lm-studio/selected-model`` and
     switches the GPU-resident model. When a later `qa` is launched in a fresh shell
-    the wrapper's transient ``CODEX_AGENT_LMSTUDIO_MODEL`` export is gone, so without
+    the wrapper's transient ``ACC_LMSTUDIO_MODEL`` export is gone, so without
     this fallback `qa` would queue against the config default and mismatch the loaded
     model. Mapping the persisted profile id back to its model key keeps the two in sync.
     """

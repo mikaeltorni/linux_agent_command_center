@@ -66,7 +66,7 @@ acc_window_select_slot() {
 acc_window_select_group_binding() {
   local action="$1" bin_dir="$2"
   command -v gsettings >/dev/null 2>&1 || return 1
-  local state_dir="${AGENT_COMMAND_CENTER_STATE_DIR:-${CODEX_AGENT_TRACKER_STATE_DIR:-${bin_dir%/bin}/state/codex-agent-tracker}}"
+  local state_dir="${ACC_STATE_DIR:-${ACC_TRACKER_STATE_DIR:-${bin_dir%/bin}/state/codex-agent-tracker}}"
   local backup="$state_dir/window-select-switch-group.txt"
   local schema="org.gnome.desktop.wm.keybindings" key="switch-group"
   local current original replacement

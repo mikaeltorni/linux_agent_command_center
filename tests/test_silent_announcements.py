@@ -23,7 +23,7 @@ def speech(monkeypatch, tmp_path):
         root.mkdir(parents=True)
         (root / "silent").write_text(flag)
     monkeypatch.setenv("HOME", str(home))
-    for name in ("CODEX_AGENT_TRACKER_STATE_DIR", "ATTS_STATE_DIR", "ATTS_SILENT", "ACC_SILENT"):
+    for name in ("ACC_TRACKER_STATE_DIR", "ATTS_STATE_DIR", "ATTS_SILENT", "ACC_SILENT"):
         monkeypatch.delenv(name, raising=False)
     path = Path(__file__).resolve().parents[1] / "scripts/codex-agent-tracker"
     loader = SourceFileLoader("tracker_silent_announcements", str(path))
@@ -44,10 +44,10 @@ def speech(monkeypatch, tmp_path):
         print(f"argv={argv} kwargs={list(kwargs)}")
         env = kwargs.get("env", os.environ)
         # Engine contract: standalone state precedes the legacy ACC fallback.
-        root = Path(env.get("ATTS_STATE_DIR") or env.get("CODEX_AGENT_TRACKER_STATE_DIR") or standalone)
+        root = Path(env.get("ATTS_STATE_DIR") or env.get("ACC_TRACKER_STATE_DIR") or standalone)
         flag = (root / "silent").read_text().strip()
         calls.append({"argv": argv, "muted": flag == "1", "state_dir": root,
-                      "tracker_dir": env.get("CODEX_AGENT_TRACKER_STATE_DIR"),
+                      "tracker_dir": env.get("ACC_TRACKER_STATE_DIR"),
                       "codex_home": env.get("CODEX_HOME"), "pane": env.get("TMUX_PANE"),
                       "private": env.get("PRIVATE_TOKEN")})
         result = SimpleNamespace(returncode=0)

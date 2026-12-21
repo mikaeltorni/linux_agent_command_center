@@ -53,7 +53,7 @@ def _watch_impl(manual=False):
     geometry = None
     visible = False
     closed = False
-    state = Path(os.environ.get("CODEX_AGENT_TRACKER_STATE_DIR", Path.home() / ".local/state/codex-agent-tracker"))
+    state = Path(os.environ.get("ACC_TRACKER_STATE_DIR", Path.home() / ".local/state/codex-agent-tracker"))
     status_path = state / "agent_status_snapshot.json"
     status_root = Path(os.environ.get("XDG_STATE_HOME", Path.home() / ".local/state"))
 

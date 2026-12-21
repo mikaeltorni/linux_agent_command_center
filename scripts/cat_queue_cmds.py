@@ -47,7 +47,7 @@ def queue_qwen_turn(
     project_name = human_project_name(project_path)
     prefix = "qr" if resume else "qa"
     item_id = f"{prefix}-{int(time.time())}-{os.getpid()}"
-    lmstudio_model = model or os.environ.get("CODEX_AGENT_LMSTUDIO_MODEL", "").strip()
+    lmstudio_model = model or os.environ.get("ACC_LMSTUDIO_MODEL", "").strip()
     if not lmstudio_model:
         lmstudio_model = persisted_lmstudio_model()
     phrase_link_env: dict[str, str] = {}
@@ -224,7 +224,7 @@ def _cmd_resume_qwen_impl(args) -> int:
         with locked_state() as state:
             instance = active_project_instance_number(state, project_path, "qwen")
         env = agent_metadata_env("qwen", project_path, project_name, instance)
-        env["CODEX_AGENT_FOLLOWUP_CHAIN"] = "1"
+        env["ACC_FOLLOWUP_CHAIN"] = "1"
         command = [AGENT_TYPES["qwen"]["command"], *AGENT_TYPES["qwen"].get("args", [])]
         command.extend(programming_prompt_launch_args("qwen", no_skills=no_skills))
         if not resume_all:
@@ -384,10 +384,10 @@ def _wait_for_qwen_slot_and_exec_impl(item_id: str) -> int:
                     instance,
                     item.get("completion_message", ""),
                 )
-                env["CODEX_AGENT_QUEUE_ID"] = item["id"]
+                env["ACC_QUEUE_ID"] = item["id"]
                 if item.get("lmstudio_model"):
-                    env["CODEX_AGENT_LMSTUDIO_MODEL"] = item["lmstudio_model"]
-                    env["CODEX_AGENT_MODEL_NAME"] = model_metadata_label("qwen", item["lmstudio_model"])
+                    env["ACC_LMSTUDIO_MODEL"] = item["lmstudio_model"]
+                    env["ACC_MODEL_NAME"] = model_metadata_label("qwen", item["lmstudio_model"])
                 for field, env_name in (
                     (
                         "phrase_automation_note_id",
@@ -426,7 +426,7 @@ def _wait_for_qwen_slot_and_exec_impl(item_id: str) -> int:
                 append_log(f"queue exec qwen {item_id}")
                 exec_payload = (item["project_path"], env, command)
         if exec_payload:
-            delay = float(os.environ.get("AGENT_COMMAND_CENTER_QWEN_HANDOFF_DELAY", "0"))
+            delay = float(os.environ.get("ACC_QWEN_HANDOFF_DELAY", "0"))
             if delay:
                 time.sleep(delay)
             project_path, env, command = exec_payload

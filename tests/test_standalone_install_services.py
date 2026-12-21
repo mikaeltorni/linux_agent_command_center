@@ -26,12 +26,12 @@ def test_command_center_service_keeps_tmux_session_alive():
     source = (ROOT_DIR / "lib" / "codex_agent_tracker.sh").read_text(encoding="utf-8")
 
     assert "start_agent_command_center_session() {" in source
-    assert 'runner_lock="\\${CODEX_AGENT_TRACKER_STATE_DIR}/tmux-runner.lock"' in source
+    assert 'runner_lock="\\${ACC_TRACKER_STATE_DIR}/tmux-runner.lock"' in source
     assert "flock -n 9" in source
     assert "trap stop_agent_command_center_runner TERM INT" in source
     assert 'kill "\\$sleep_pid" 2>/dev/null || true' in source
     assert "while true; do" in source
-    assert 'sleep "\\${AGENT_COMMAND_CENTER_TMUX_KEEPALIVE_SECONDS:-10}" 9>&- &' in source
+    assert 'sleep "\\${ACC_TMUX_KEEPALIVE_SECONDS:-10}" 9>&- &' in source
     assert 'wait "\\$sleep_pid" || true' in source
     assert "Type=simple" in source
     assert "Restart=always" in source
@@ -64,13 +64,13 @@ def test_harness_refresh_is_ordered_before_the_monitor_on_boot():
     tracker = (ROOT_DIR / "lib" / "codex_agent_tracker.sh").read_text(encoding="utf-8")
     installer = (ROOT_DIR / "scripts" / "install_standalone.sh").read_text(encoding="utf-8")
 
-    assert 'AGENT_COMMAND_CENTER_HARNESS_REFRESH_SERVICE_NAME' in installer
+    assert 'ACC_HARNESS_REFRESH_SERVICE_NAME' in installer
     assert '--refresh-harnesses' in installer
     assert 'preinstall_agent_command_center_runtime' in installer
     assert 'refresh_installed_agent_wrappers' in installer
     assert 'refresh_installed_agent_tracker_runtime' in installer
     assert 'ExecStart=/bin/bash ${acc_dir}/scripts/install_standalone.sh --refresh-harnesses' in tracker
-    assert 'Before=${AGENT_COMMAND_CENTER_SERVICE_NAME}' in tracker
+    assert 'Before=${ACC_SERVICE_NAME}' in tracker
     assert 'ACC_SKIP_SERVICE_START-0' in tracker
 
 

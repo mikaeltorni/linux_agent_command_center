@@ -37,7 +37,7 @@ def test_manual_show_opens_without_idle_until_clicked_away(monkeypatch, tmp_path
     monkeypatch.setattr(module, "start_desktop_media_monitor", lambda: None)
     monkeypatch.setattr(module, "spotify_playback_title", lambda *args, **kwargs: None)
     monkeypatch.setattr(module, "draw_dashboard", lambda *args: [])
-    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("ACC_TRACKER_STATE_DIR", str(tmp_path))
     (tmp_path / "settings.json").write_text(json.dumps({"afk_timeout_seconds": 300}))
     (tmp_path / "agent_status_snapshot.json").write_text(json.dumps({"entries": [
         {"tmux_name": "acc-one", "phase": "RUNNING", "kind": "codex"},
@@ -67,7 +67,7 @@ def test_manual_show_maps_a_readable_first_frame(monkeypatch, tmp_path, have_pri
         pytest.skip("X11 display is unavailable")
     module = _load_afk_module("acc_afk_first_frame")
     monkeypatch.setattr(sys, "argv", [str(SCRIPT), "--show"])
-    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("ACC_TRACKER_STATE_DIR", str(tmp_path))
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
     (tmp_path / "agent_status_snapshot.json").write_text(json.dumps({"entries": [
         {"tmux_name": "acc-one", "phase": "RUNNING", "kind": "codex", "title": "Readable agent"},
@@ -139,7 +139,7 @@ def test_manual_card_click_focuses_agent_like_taskbar(monkeypatch, tmp_path):
     monkeypatch.setattr(module, "draw_dashboard", lambda c, *_: setattr(c, "_afk_card_regions", regions) or regions)
     spawned = []
     monkeypatch.setattr(module.subprocess, "Popen", lambda argv, **kwargs: spawned.append(argv))
-    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("ACC_TRACKER_STATE_DIR", str(tmp_path))
     (tmp_path / "settings.json").write_text(json.dumps({"afk_timeout_seconds": 300}))
     (tmp_path / "agent_status_snapshot.json").write_text(json.dumps({"entries": [row]}))
     module.watch(manual=True)
@@ -176,7 +176,7 @@ def test_watch_mode_still_hides_on_activity_and_keeps_cards_clickable(monkeypatc
     monkeypatch.setattr(module, "draw_dashboard", lambda c, *_: setattr(c, "_afk_card_regions", regions) or regions)
     spawned = []
     monkeypatch.setattr(module.subprocess, "Popen", lambda argv, **kwargs: spawned.append(argv))
-    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("ACC_TRACKER_STATE_DIR", str(tmp_path))
     (tmp_path / "settings.json").write_text(json.dumps({"afk_timeout_seconds": 10}))
     (tmp_path / "agent_status_snapshot.json").write_text(json.dumps({"entries": [row]}))
     module.watch()
@@ -227,7 +227,7 @@ def test_manual_show_uses_a_slightly_different_background(monkeypatch, tmp_path)
     monkeypatch.setattr(module, "start_desktop_media_monitor", lambda: None)
     monkeypatch.setattr(module, "spotify_playback_title", lambda *args, **kwargs: None)
     monkeypatch.setattr(module, "draw_dashboard", lambda *args: [])
-    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("ACC_TRACKER_STATE_DIR", str(tmp_path))
     (tmp_path / "settings.json").write_text(json.dumps({"afk_timeout_seconds": 300}))
     (tmp_path / "agent_status_snapshot.json").write_text(json.dumps({"entries": [
         {"tmux_name": "acc-one", "phase": "RUNNING", "kind": "codex"},
@@ -258,7 +258,7 @@ def test_automatic_idle_show_keeps_the_base_background(monkeypatch, tmp_path):
     monkeypatch.setattr(module, "start_desktop_media_monitor", lambda: None)
     monkeypatch.setattr(module, "spotify_playback_title", lambda *args, **kwargs: None)
     monkeypatch.setattr(module, "draw_dashboard", lambda *args: [])
-    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("ACC_TRACKER_STATE_DIR", str(tmp_path))
     (tmp_path / "settings.json").write_text(json.dumps({"afk_timeout_seconds": 300}))
     (tmp_path / "agent_status_snapshot.json").write_text(json.dumps({"entries": [
         {"tmux_name": "acc-one", "phase": "RUNNING", "kind": "codex"},
@@ -319,7 +319,7 @@ def test_afk_screensaver_delay_is_independent_of_standby(monkeypatch, tmp_path, 
     monkeypatch.setattr(sys, "argv", [str(SCRIPT), "--watch"])
     monkeypatch.setenv("XDG_SESSION_TYPE", "x11")
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
-    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("ACC_TRACKER_STATE_DIR", str(tmp_path))
     if configured_delay is None:
         monkeypatch.delenv("ACC_AFK_SCREENSAVER_SECONDS", raising=False)
     else:
@@ -403,7 +403,7 @@ def test_afk_display_standby(
     monkeypatch.setattr(sys, "argv", [str(SCRIPT), mode])
     monkeypatch.setenv("XDG_SESSION_TYPE", session_type)
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
-    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("ACC_TRACKER_STATE_DIR", str(tmp_path))
     monkeypatch.setattr(module, "tk", SimpleNamespace(Tk=lambda: window, Canvas=lambda *a, **k: canvas))
     monkeypatch.setattr(module, "primary_geometry", lambda: None)
     monkeypatch.setattr(module, "idle_milliseconds", lambda: idle)
@@ -468,7 +468,7 @@ def test_afk_watch_uses_current_output_mute_delay(monkeypatch, tmp_path):
     idle, muted = 299999, True
     monkeypatch.setattr(sys, "argv", [str(SCRIPT), "--watch"])
     monkeypatch.setenv("XDG_SESSION_TYPE", "x11")
-    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("ACC_TRACKER_STATE_DIR", str(tmp_path))
     monkeypatch.setattr(module, "tk", SimpleNamespace(Tk=lambda: window, Canvas=lambda *a, **k: _ManualCanvas()))
     monkeypatch.setattr(module, "idle_milliseconds", lambda: idle)
     monkeypatch.setattr(module, "read_x11_display_layout", lambda: None)

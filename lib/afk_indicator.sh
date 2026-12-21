@@ -45,7 +45,7 @@ UNIT
 _configure_afk_indicator_bindings() {
   # The resolver logs entry/exit lines; the binding is the bare accelerator line.
   binding="$(run_as_target env "ACC_AFK_STATUS_HOTKEY=${ACC_AFK_STATUS_HOTKEY:-}" \
-    "CODEX_AGENT_TRACKER_STATE_DIR=$state_dir" \
+    "ACC_TRACKER_STATE_DIR=$state_dir" \
     python3 "$bin_dir/acc_afk_hotkey.py" resolve 2>/dev/null \
     | grep -E '^(<[^>]+>)+[^<]+$|^[A-Za-z]$' | tail -n 1 || true)"
   if [ -z "$binding" ]; then
@@ -53,7 +53,7 @@ _configure_afk_indicator_bindings() {
     # for the system hide-all-windows hotkey, so use the next closest letter.
     binding="<Super>f"
   fi
-  run_as_target env "CODEX_AGENT_TRACKER_STATE_DIR=$state_dir" \
+  run_as_target env "ACC_TRACKER_STATE_DIR=$state_dir" \
     python3 "$bin_dir/acc_afk_hotkey.py" persist "$binding" >/dev/null 2>&1 || true
   acc_hotkey_register "$ACC_AFK_STATUS_KEY_PATH" 'ACC AFK Status' "$binding" \
     "/bin/bash ${bin_dir}/acc-afk-status" \
@@ -92,7 +92,7 @@ if [ -f "$HOME/.config/codex-agent-tracker/env" ]; then
   # shellcheck disable=SC1091
   . "$HOME/.config/codex-agent-tracker/env"
 fi
-state_dir="${CODEX_AGENT_TRACKER_STATE_DIR:-$HOME/.local/state/codex-agent-tracker}"
+state_dir="${ACC_TRACKER_STATE_DIR:-$HOME/.local/state/codex-agent-tracker}"
 mkdir -p "$state_dir"
 pid_file="$state_dir/afk-show.pid"
 if [ -f "$pid_file" ] && kill -0 "$(cat "$pid_file")" 2>/dev/null; then

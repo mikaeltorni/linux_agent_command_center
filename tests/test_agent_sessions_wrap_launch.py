@@ -90,7 +90,7 @@ def test_transfer_receiver_uses_new_terminal_even_when_linked_to_notes(
 
 
 def test_wrap_launch_in_tmux_creates_session_and_attaches(monkeypatch, tmp_path):
-    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("ACC_TRACKER_STATE_DIR", str(tmp_path))
     monkeypatch.delenv("TMUX", raising=False)
     calls: list[list[str]] = []
     live_sessions: set[str] = set()
@@ -122,7 +122,7 @@ def test_wrap_launch_in_tmux_creates_session_and_attaches(monkeypatch, tmp_path)
         kind="openrouter",
         project_path="/repo",
         project_name="repo",
-        env={"CODEX_AGENT_FEATURE_KEY": "k1"},
+        env={"ACC_FEATURE_KEY": "k1"},
         command=["openrouter", "fix", "tests"],
         summary="Fix tests",
         tracker_executable="/bin/agent-command-center",
@@ -147,7 +147,7 @@ def test_transfer_wrap_registers_receiver_and_replaces_temporary_menu_window(
     monkeypatch, tmp_path
 ):
     """Transfer receivers get the normal ACC registry/title/terminal lifecycle."""
-    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("ACC_TRACKER_STATE_DIR", str(tmp_path))
     monkeypatch.delenv("TMUX", raising=False)
     live_sessions: set[str] = set()
     attached: list[str] = []
@@ -188,8 +188,8 @@ def test_transfer_wrap_registers_receiver_and_replaces_temporary_menu_window(
         project_path="/repo/.worktrees/repo/repo_feat-transfer",
         project_name="repo",
         env={
-            "CODEX_AGENT_FEATURE_KEY": "transfer-key",
-            "CODEX_AGENT_MODEL_NAME": "GPT 5 point 6 Sol",
+            "ACC_FEATURE_KEY": "transfer-key",
+            "ACC_MODEL_NAME": "GPT 5 point 6 Sol",
             "PHRASE_AUTOMATION_IN_PROGRESS_NOTE_ID": "note-42",
             "PHRASE_AUTOMATION_NOTES_FILE": "/tmp/notes.json",
             tracker_sessions.ACC_TRANSFER_SOURCE_TMUX_ENV: "acc-claude-source",
@@ -212,7 +212,7 @@ def test_transfer_wrap_registers_receiver_and_replaces_temporary_menu_window(
     assert len(rows) == 2
     receiver = next(row for row in rows if row["kind"] == "codex")
     source = next(row for row in rows if row["kind"] == "claude")
-    assert receiver["launch_env"]["CODEX_AGENT_MODEL_NAME"] == "GPT 5 point 6 Sol"
+    assert receiver["launch_env"]["ACC_MODEL_NAME"] == "GPT 5 point 6 Sol"
     assert receiver["session_tags"] == [tracker_sessions.TRANSFER_SESSION_TAG]
     assert source["session_tags"] == [
         tracker_sessions.TRANSFERRED_SOURCE_SESSION_TAG
@@ -226,7 +226,7 @@ def test_concurrent_claude_wraps_claim_distinct_runtime_ids_before_launch(
     monkeypatch, tmp_path
 ):
     """Same-project Claude launches must never race for the newest transcript."""
-    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("ACC_TRACKER_STATE_DIR", str(tmp_path))
     monkeypatch.delenv("TMUX", raising=False)
     generated = iter(
         [
@@ -368,9 +368,9 @@ def test_restore_keeps_assigned_claude_id_when_transcript_probe_lags(
 )
 def test_exec_agent_command_wraps_covered_kinds(monkeypatch, tmp_path, kind):
     tracker = load_tracker_module()
-    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
-    monkeypatch.setenv("AGENT_COMMAND_CENTER_SESSIONS", "1")
-    monkeypatch.delenv("AGENT_COMMAND_CENTER_SESSION_RUN", raising=False)
+    monkeypatch.setenv("ACC_TRACKER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("ACC_SESSIONS", "1")
+    monkeypatch.delenv("ACC_SESSION_RUN", raising=False)
     wrapped: list[dict] = []
 
     def fake_wrap(**kwargs):
@@ -384,7 +384,7 @@ def test_exec_agent_command_wraps_covered_kinds(monkeypatch, tmp_path, kind):
         tracker.exec_agent_command(
             kind,
             "/repo",
-            {"CODEX_AGENT_PROJECT_NAME": "repo", "CODEX_AGENT_FEATURE_KEY": "k"},
+            {"ACC_AGENT_PROJECT_NAME": "repo", "ACC_FEATURE_KEY": "k"},
             [tracker.AGENT_TYPES[kind]["command"], "do", "work"],
         )
     assert exc.value.code == 0
@@ -395,9 +395,9 @@ def test_exec_agent_command_wraps_covered_kinds(monkeypatch, tmp_path, kind):
 def test_exec_agent_command_wraps_grok_in_tmux_with_worktree(monkeypatch, tmp_path):
     """Grok (``ga``) enters the shared tmux/worktree launch path."""
     tracker = load_tracker_module()
-    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
-    monkeypatch.setenv("AGENT_COMMAND_CENTER_SESSIONS", "1")
-    monkeypatch.delenv("AGENT_COMMAND_CENTER_SESSION_RUN", raising=False)
+    monkeypatch.setenv("ACC_TRACKER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("ACC_SESSIONS", "1")
+    monkeypatch.delenv("ACC_SESSION_RUN", raising=False)
 
     wrapped: list[dict] = []
 
@@ -414,7 +414,7 @@ def test_exec_agent_command_wraps_grok_in_tmux_with_worktree(monkeypatch, tmp_pa
         tracker.exec_agent_command(
             "grok",
             "/repo",
-            {"CODEX_AGENT_PROJECT_NAME": "repo", "CODEX_AGENT_FEATURE_KEY": "k"},
+            {"ACC_AGENT_PROJECT_NAME": "repo", "ACC_FEATURE_KEY": "k"},
             [tracker.AGENT_TYPES["grok"]["command"], "do", "work"],
         )
     assert exc.value.code == 0
@@ -428,9 +428,9 @@ def test_exec_agent_command_wraps_grok_in_tmux_with_worktree(monkeypatch, tmp_pa
 
 def test_exec_agent_command_skips_wrap_when_session_run_active(monkeypatch, tmp_path):
     tracker = load_tracker_module()
-    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
-    monkeypatch.setenv("AGENT_COMMAND_CENTER_SESSIONS", "1")
-    monkeypatch.setenv("AGENT_COMMAND_CENTER_SESSION_RUN", "1")
+    monkeypatch.setenv("ACC_TRACKER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("ACC_SESSIONS", "1")
+    monkeypatch.setenv("ACC_SESSION_RUN", "1")
     called = {"direct": False}
 
     def fake_direct(kind, project_path, env, command):
@@ -451,11 +451,11 @@ def test_transfer_receiver_wraps_when_source_session_marker_is_inherited(
 ):
     """Transfers always mint a new ACC tmux lifecycle from inside a source."""
     tracker = load_tracker_module()
-    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("ACC_TRACKER_STATE_DIR", str(tmp_path))
     # Phrase Automation's persistent process does not inherit ACC's optional
     # shell flag; transfer authorization itself must require the receiver tmux.
-    monkeypatch.delenv("AGENT_COMMAND_CENTER_SESSIONS", raising=False)
-    monkeypatch.setenv("AGENT_COMMAND_CENTER_SESSION_RUN", "1")
+    monkeypatch.delenv("ACC_SESSIONS", raising=False)
+    monkeypatch.setenv("ACC_SESSION_RUN", "1")
     wrapped: list[dict] = []
     logged: list[str] = []
 
@@ -476,8 +476,8 @@ def test_transfer_receiver_wraps_when_source_session_marker_is_inherited(
             "codex",
             "/repo/.worktrees/repo/repo_feat-transfer",
             {
-                "CODEX_AGENT_PROJECT_NAME": "repo",
-                "CODEX_AGENT_MODEL_NAME": "GPT 5 point 6 Sol",
+                "ACC_AGENT_PROJECT_NAME": "repo",
+                "ACC_MODEL_NAME": "GPT 5 point 6 Sol",
                 tracker.ACC_TRANSFER_SOURCE_TMUX_ENV: "acc-claude-source",
             },
             [
@@ -491,7 +491,7 @@ def test_transfer_receiver_wraps_when_source_session_marker_is_inherited(
         )
 
     assert exc.value.code == 0
-    assert wrapped[0]["env"]["CODEX_AGENT_MODEL_NAME"] == "GPT 5 point 6 Sol"
+    assert wrapped[0]["env"]["ACC_MODEL_NAME"] == "GPT 5 point 6 Sol"
     assert wrapped[0]["env"][tracker.ACC_TRANSFER_SOURCE_TMUX_ENV] == (
         "acc-claude-source"
     )
@@ -506,9 +506,9 @@ def test_normal_launch_still_skips_wrap_when_sessions_are_disabled(
 ):
     """The transfer exception must not enable tmux globally."""
     tracker = load_tracker_module()
-    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
-    monkeypatch.delenv("AGENT_COMMAND_CENTER_SESSIONS", raising=False)
-    monkeypatch.delenv("AGENT_COMMAND_CENTER_SESSION_RUN", raising=False)
+    monkeypatch.setenv("ACC_TRACKER_STATE_DIR", str(tmp_path))
+    monkeypatch.delenv("ACC_SESSIONS", raising=False)
+    monkeypatch.delenv("ACC_SESSION_RUN", raising=False)
     direct: list[list[str]] = []
 
     monkeypatch.setattr(

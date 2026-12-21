@@ -28,7 +28,7 @@ from pathlib import Path
 ROOT_DIR = Path(__file__).resolve().parent.parent
 QWEN_CODEX_LIB = ROOT_DIR / "lib" / "qwen_codex.sh"
 QWEN_TERMINAL_LIB = ROOT_DIR / "lib" / "qwen_terminal.sh"
-CODEX_AGENT_TRACKER_LIB = ROOT_DIR / "lib" / "codex_agent_tracker.sh"
+ACC_TRACKER_LIB = ROOT_DIR / "lib" / "codex_agent_tracker.sh"
 
 
 def test_qwen_codex_lib_exists_with_expected_functions():
@@ -196,7 +196,7 @@ def test_refresh_qwen_notify_hook_is_non_destructive():
     assert 'write_qwen_config_toml "$QWEN_CODEX_HOME"' in helper
     assert 'regenerate_qwen_model_catalog "$QWEN_CODEX_HOME" "$QWEN_CODEX_LMSTUDIO_MODEL"' in helper
     # The refresh path regenerates the full wrapper from the current template
-    # (which already exports CODEX_AGENT_RUN_ID) so shell-helper changes deploy
+    # (which already exports ACC_RUN_ID) so shell-helper changes deploy
     # without the destructive reinstall that would wipe Local sessions.
     assert "write_qwen_wrapper" in helper
     assert "rm -rf" not in helper
@@ -219,13 +219,13 @@ def test_qwen_default_auto_compact_limit_leaves_context_headroom():
 
 def test_agent_command_helpers_compute_basename_at_runtime():
     """Generated ca/qa/qr/cr wrappers should pass the command name, not their full path."""
-    source = CODEX_AGENT_TRACKER_LIB.read_text(encoding="utf-8")
+    source = ACC_TRACKER_LIB.read_text(encoding="utf-8")
     assert 'cmd="\\$(basename "\\$0")"' in source
 
 
 def test_qr_helper_bypasses_prompt_to_open_picker_immediately():
     """Generated qr helper should let no-argument qr reach the resume picker directly."""
-    source = CODEX_AGENT_TRACKER_LIB.read_text(encoding="utf-8")
+    source = ACC_TRACKER_LIB.read_text(encoding="utf-8")
 
     assert "cr|qr)" not in source
     assert "cr|ccr|nr|ocr)" in source
@@ -270,7 +270,7 @@ def test_base_qwen_wrapper_preserves_selector_model_env():
                         "run_as_target() { \"$@\"; }",
                         "mkdir -p \"$TARGET_HOME/.local/bin\"",
                         "write_qwen_wrapper",
-                        "grep -F 'export CODEX_AGENT_LMSTUDIO_MODEL=\"${CODEX_AGENT_LMSTUDIO_MODEL:-qwen3.8-27b}\"' \"$TARGET_HOME/.local/bin/qwen-local\"",
+                        "grep -F 'export ACC_LMSTUDIO_MODEL=\"${ACC_LMSTUDIO_MODEL:-qwen3.8-27b}\"' \"$TARGET_HOME/.local/bin/qwen-local\"",
                     ]
                 ),
             ],
@@ -310,9 +310,9 @@ def test_base_qwen_wrapper_uses_selector_model_only_for_queued_qa():
                         "mkdir -p \"$TARGET_HOME/.local/bin\"",
                         "write_qwen_wrapper",
                         "wrapper=\"$TARGET_HOME/.local/bin/qwen-local\"",
-                        "grep -F 'export CODEX_AGENT_QWEN_CONSOLE_MODEL=\"${CODEX_AGENT_QWEN_CONSOLE_MODEL:-qwen3.8-27b}\"' \"$wrapper\"",
-                        "grep -F 'qwen_model_arg=\"$CODEX_AGENT_QWEN_CONSOLE_MODEL\"' \"$wrapper\"",
-                        "grep -F 'qwen_model_arg=\"$CODEX_AGENT_LMSTUDIO_MODEL\"' \"$wrapper\"",
+                        "grep -F 'export ACC_QWEN_CONSOLE_MODEL=\"${ACC_QWEN_CONSOLE_MODEL:-qwen3.8-27b}\"' \"$wrapper\"",
+                        "grep -F 'qwen_model_arg=\"$ACC_QWEN_CONSOLE_MODEL\"' \"$wrapper\"",
+                        "grep -F 'qwen_model_arg=\"$ACC_LMSTUDIO_MODEL\"' \"$wrapper\"",
                     ]
                 ),
             ],
@@ -364,7 +364,7 @@ def test_base_qwen_wrapper_syncs_codex_to_resident_lmstudio_model():
                         "grep -F 'sync_active_lmstudio_model() {' \"$wrapper\"",
                         "grep -F 'sync_active_lmstudio_model' \"$wrapper\" | grep -qv '() {'",
                         "grep -F '\"$selector\" --restore' \"$wrapper\"",
-                        "grep -F 'CODEX_AGENT_MODEL_EXPLICIT' \"$wrapper\"",
+                        "grep -F 'ACC_MODEL_EXPLICIT' \"$wrapper\"",
                     ]
                 ),
             ],
@@ -415,7 +415,7 @@ write_qwen_wrapper
 
     dispatcher = bin_dir / "agent-command-center"
     dispatcher.write_text(
-        '#!/bin/bash\nexport AGENT_COMMAND_CENTER_RAW_LAUNCH=1\n'
+        '#!/bin/bash\nexport ACC_RAW_LAUNCH=1\n'
         '[[ "$1 $2 $3 $4" = "raw-launch --kind qwen --" ]] || exit 2\n'
         'shift 4\nexec "$@"\n'
     )
@@ -474,7 +474,7 @@ def test_generated_qwen_launch_preserves_selected_provider_and_model(tmp_path):
         ("small-local-model", env, ["hello"]),
         (
             "explicit-local-model",
-            {**env, "CODEX_AGENT_QWEN_CONSOLE_MODEL": "explicit-local-model"},
+            {**env, "ACC_QWEN_CONSOLE_MODEL": "explicit-local-model"},
             ["--model", "command-line-override", "hello"],
         ),
     ):
@@ -689,12 +689,12 @@ def test_base_qwen_wrapper_prompts_for_queued_followup():
     assert "$(declare -f append_qwen_followup_char)" in source
     assert "$(declare -f read_qwen_followup)" in source
     assert "prompt_for_qwen_followup() {" in source
-    assert '[ -z "\\${CODEX_AGENT_QUEUE_ID:-}" ]' in source
-    assert 'CODEX_AGENT_FOLLOWUP_CHAIN' in source
-    assert '--followup-chain "\\${CODEX_AGENT_FOLLOWUP_CHAIN:-}"' in source
+    assert '[ -z "\\${ACC_QUEUE_ID:-}" ]' in source
+    assert 'ACC_FOLLOWUP_CHAIN' in source
+    assert '--followup-chain "\\${ACC_FOLLOWUP_CHAIN:-}"' in source
     assert 'latest-session-id --kind qwen --cwd "\\$PWD" --codex-home "\\$CODEX_HOME"' in source
     assert "qwen follow-up> " in source
-    assert 'CODEX_AGENT_FOLLOWUP_CHAIN=1 CODEX_AGENT_QUEUE_ID= exec "\\$tracker" qr --session-id "\\$session_id" "\\$followup"' in source
+    assert 'ACC_FOLLOWUP_CHAIN=1 ACC_QUEUE_ID= exec "\\$tracker" qr --session-id "\\$session_id" "\\$followup"' in source
     assert 'prompt_for_qwen_followup "\\$@"' in source
 
 
@@ -706,7 +706,7 @@ def test_base_qwen_wrapper_prompts_after_tracker_interrupt_status():
     assert 'local status="\\$1"' in source
     assert '[ "\\$status" -eq 0 ]' in source
     assert '[ "\\$status" -ge 128 ]' in source
-    assert '[ -n "\\${CODEX_AGENT_QUEUE_ID:-}" ] || [ "\\${CODEX_AGENT_FOLLOWUP_CHAIN:-}" = "1" ]' in source
+    assert '[ -n "\\${ACC_QUEUE_ID:-}" ] || [ "\\${ACC_FOLLOWUP_CHAIN:-}" = "1" ]' in source
     assert 'if should_show_qwen_followup_after_status "\\$status"; then' in source
 
 
@@ -717,12 +717,12 @@ def test_base_qwen_wrapper_hands_resume_picker_back_to_followup_prompt():
     assert "start_qwen_picker_handoff_watcher() {" in source
     assert "is_qwen_resume_picker() {" in source
     assert '"\\$1" = "resume" ] && [ "\\$2" = "--all"' in source
-    assert 'CODEX_AGENT_FOLLOWUP_CHAIN=1' in source
+    assert 'ACC_FOLLOWUP_CHAIN=1' in source
     assert 'shell_snapshots' in source
     assert 'selected_session_id="\\${snapshot_name%%.*}"' in source
     assert 'printf \'%s\\n\' "\\$selected_session_id" >"\\$selected_session_file"' in source
     assert 'kill -INT "\\$child_pid"' in source
-    assert 'CODEX_AGENT_SELECTED_SESSION_FILE="\\$selected_session_file"' in source
+    assert 'ACC_SELECTED_SESSION_FILE="\\$selected_session_file"' in source
 
 
 def test_base_qwen_wrapper_interrupts_direct_followup_after_task_complete():
@@ -734,7 +734,7 @@ def test_base_qwen_wrapper_interrupts_direct_followup_after_task_complete():
     assert "find_qwen_session_file() {" in source
     assert "qwen_task_complete_count() {" in source
     assert '[ "\\$1" = "resume" ] && [ "\\${2:-}" != "" ] && [[ "\\$2" != -* ]]' in source
-    assert '[ "\\${CODEX_AGENT_FOLLOWUP_CHAIN:-}" = "1" ] && [ -z "\\${CODEX_AGENT_QUEUE_ID:-}" ]' in source
+    assert '[ "\\${ACC_FOLLOWUP_CHAIN:-}" = "1" ] && [ -z "\\${ACC_QUEUE_ID:-}" ]' in source
     assert 'find "\\$CODEX_HOME/sessions" -type f -name "*\\$session_id.jsonl"' in source
     assert 'grep -c \'"type":"task_complete"\' "\\$session_file"' in source
     assert 'local wrapper_pid="\\$1" session_id="\\$2" initial_complete_count="\\$3"' in source
@@ -751,7 +751,7 @@ def test_base_qwen_wrapper_interrupts_direct_followup_after_task_complete():
 def test_base_qwen_wrapper_prefers_selected_picker_session_for_followup():
     """The follow-up prompt should use the picker-selected session before latest-session fallback."""
     source = QWEN_CODEX_LIB.read_text(encoding="utf-8")
-    selected_idx = source.index('selected_session_file="\\${CODEX_AGENT_SELECTED_SESSION_FILE:-}"')
+    selected_idx = source.index('selected_session_file="\\${ACC_SELECTED_SESSION_FILE:-}"')
     latest_idx = source.index('latest-session-id --kind qwen --cwd "\\$PWD" --codex-home "\\$CODEX_HOME"')
 
     assert selected_idx < latest_idx
@@ -763,7 +763,7 @@ def test_base_qwen_wrapper_registers_child_process_with_tracker():
     """The picker handoff path should expose the background Codex child pid to the tracker."""
     source = QWEN_CODEX_LIB.read_text(encoding="utf-8")
 
-    assert 'export CODEX_AGENT_RUN_ID="\\$agent_run_id"' in source
+    assert 'export ACC_RUN_ID="\\$agent_run_id"' in source
     assert 'local child_pid handoff_watcher_pid direct_watcher_pid queued_watcher_pid status selected_session_file' in source
     assert '--pid "\\$child_pid"' in source
     assert '"\\$tracker" set-child-pid --token "\\$agent_run_id" --pid "\\$child_pid" || true' in source
@@ -781,9 +781,9 @@ def test_base_qwen_wrapper_tracks_queued_codex_child_for_hook_handoff():
     assert 'printf \'%s\\n\' "\\$session_id" >"\\$selected_session_file"' in source
     assert 'kill -INT "\\$child_pid"' in source
     assert 'kill -TERM "\\$child_pid"' in source
-    assert 'if [ -z "\\$selected_session_file" ] && [ -z "\\$direct_followup_session_id" ] && [ -z "\\${CODEX_AGENT_QUEUE_ID:-}" ]; then' in source
-    assert 'if [ -n "\\${CODEX_AGENT_QUEUE_ID:-}" ] && [ -z "\\$selected_session_file" ]; then' in source
-    queue_branch_idx = source.index('if [ -n "\\${CODEX_AGENT_QUEUE_ID:-}" ] && [ -z "\\$selected_session_file" ]; then')
+    assert 'if [ -z "\\$selected_session_file" ] && [ -z "\\$direct_followup_session_id" ] && [ -z "\\${ACC_QUEUE_ID:-}" ]; then' in source
+    assert 'if [ -n "\\${ACC_QUEUE_ID:-}" ] && [ -z "\\$selected_session_file" ]; then' in source
+    queue_branch_idx = source.index('if [ -n "\\${ACC_QUEUE_ID:-}" ] && [ -z "\\$selected_session_file" ]; then')
     tty_idx = source.index(') </dev/tty &', queue_branch_idx)
     set_child_idx = source.index('"\\$tracker" set-child-pid --token "\\$agent_run_id" --pid "\\$child_pid" || true', queue_branch_idx)
     watcher_idx = source.index('start_qwen_queued_turn_watcher "\\$child_pid" "\\$marker_file" "\\$selected_session_file"', set_child_idx)

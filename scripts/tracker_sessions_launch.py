@@ -33,8 +33,8 @@ def session_exec_argv(
     print(f"tracker_executable={tracker_executable} kind={kind} project_path={project_path} "
           f"environment_keys={tuple(env)} command_length={len(command)}", file=sys.stderr)
     prefix = []
-    if kind == "antigravity" and env.get("CODEX_AGENT_TRACKER_STATE_DIR"):
-        prefix = ["env", f"CODEX_AGENT_TRACKER_STATE_DIR={env['CODEX_AGENT_TRACKER_STATE_DIR']}"]
+    if kind == "antigravity" and env.get("ACC_TRACKER_STATE_DIR"):
+        prefix = ["env", f"ACC_TRACKER_STATE_DIR={env['ACC_TRACKER_STATE_DIR']}"]
     result = [
         *prefix,
         tracker_executable,

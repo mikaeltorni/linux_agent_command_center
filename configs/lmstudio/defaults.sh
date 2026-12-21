@@ -69,7 +69,7 @@ CODEX_TTS_VOICE="af_aoede"
 # var (if set) > `acc speed` / `acc volume` saved value > the built-in default
 # (speed 1.5, volume 1000). Leave these unset so the acc speed/volume commands
 # govern out of the box; assign a value here only to force a fixed install-wide
-# override. The legacy AGENT_COMMAND_CENTER_TTS_* names are still honored.
+# override. The legacy ACC_TTS_* names are still honored.
 # ATTS_SPEED="1.5"
 # ATTS_VOLUME_PERCENT="1000"
 QWEN_CODEX_TTS_MODEL_URL="https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0/kokoro-v1.0.onnx"
@@ -222,7 +222,7 @@ OPENROUTER_CODEX_WAIT_FOR_FOLLOWUP="1"
 NVIDIA_CODEX_WAIT_FOR_FOLLOWUP="1"
 
 # ── Command-center agent tracker ─────────────────────────────────────────────
-AGENT_COMMAND_CENTER_QWEN_PARALLELISM="1"
+ACC_QWEN_PARALLELISM="1"
 
 agent_command_center_apply_target_defaults() {
   if [ -z "${TARGET_HOME:-}" ]; then

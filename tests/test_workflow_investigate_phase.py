@@ -15,7 +15,7 @@ def test_investigation_leads_workflow_display(tmp_path, monkeypatch):
     Returns: None.
     """
     print(f"tmp_path={tmp_path} monkeypatch={monkeypatch}")
-    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path / "tracker"))
+    monkeypatch.setenv("ACC_TRACKER_STATE_DIR", str(tmp_path / "tracker"))
     plan = tmp_path / "tracker/workflow/session.md"
     plan.parent.mkdir(parents=True)
     project = tmp_path / "project"

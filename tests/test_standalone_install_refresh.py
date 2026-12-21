@@ -136,8 +136,8 @@ def test_generated_tracker_refresh_uses_real_install_markers(tmp_path):
     script = f"""
 set -euo pipefail
 TARGET_HOME="{tmp_path}"
-CODEX_AGENT_TRACKER_SERVICE_NAME="codex-agent-tracker-tmux.service"
-AGENT_COMMAND_CENTER_SERVICE_NAME="agent-command-center-tmux.service"
+ACC_TRACKER_SERVICE_NAME="codex-agent-tracker-tmux.service"
+ACC_SERVICE_NAME="agent-command-center-tmux.service"
 ACC_TRACKER_RUNTIME_CONFIGURED_THIS_RUN=0
 msg() {{ :; }}
 configure_codex_agent_tracker() {{
@@ -288,11 +288,11 @@ def test_codex_wrappers_export_tracker_run_id_for_notify_hooks():
     codex_source = (ROOT_DIR / "lib" / "codex_wrapper.sh").read_text(encoding="utf-8")
     qwen_source = (ROOT_DIR / "lib" / "qwen_codex.sh").read_text(encoding="utf-8")
 
-    assert 'export CODEX_AGENT_RUN_ID="\\$agent_run_id"' in codex_source
+    assert 'export ACC_RUN_ID="\\$agent_run_id"' in codex_source
     assert '--voice "\\$CODEX__TTS_VOICE"' in codex_source
     assert '--codex-instance "\\${ACC_CODEX_INSTANCE:-}"' in codex_source
-    assert '--project-name "\\${CODEX_AGENT_PROJECT_NAME:-}"' in codex_source
-    assert 'export CODEX_AGENT_RUN_ID="\\$agent_run_id"' in qwen_source
+    assert '--project-name "\\${ACC_AGENT_PROJECT_NAME:-}"' in codex_source
+    assert 'export ACC_RUN_ID="\\$agent_run_id"' in qwen_source
 
 
 def test_generated_wrappers_do_not_start_test_tts_overlay():
@@ -307,8 +307,8 @@ def test_standalone_tts_announcements_installer_is_opt_in():
     """The linked TTS installer must not replace ACC wrappers by default."""
     source = (ROOT_DIR / "scripts" / "install_standalone.sh").read_text(encoding="utf-8")
 
-    assert "AGENT_COMMAND_CENTER_INSTALL_TTS_ANNOUNCEMENTS" in source
-    assert 'AGENT_COMMAND_CENTER_INSTALL_TTS_ANNOUNCEMENTS:-0' in source
+    assert "ACC_INSTALL_TTS_ANNOUNCEMENTS" in source
+    assert 'ACC_INSTALL_TTS_ANNOUNCEMENTS:-0' in source
     assert "https://github.com/mikaeltorni/linux_codex_claude_code_tts_announcements.git" in source
     assert "$TARGET_HOME/projects/linux_codex_claude_code_tts_announcements" in source
     assert 'ensure_linked_repository \\' in source
@@ -380,7 +380,7 @@ def test_prompt_postflight_retires_generic_before_selecting_independent_skills(t
     script = f'''
 set -euo pipefail
 TARGET_HOME="{tmp_path}"
-AGENT_COMMAND_CENTER_COMMAND=acc
+ACC_COMMAND=acc
 PROGRAMMING_PROMPTS_DIR="{tmp_path}/absent-source"
 export PYTHONPATH="{ROOT_DIR}/scripts"
 unset ACC_PP_DEFAULT_SKILLS
@@ -416,7 +416,7 @@ def test_antigravity_module_precedes_dispatcher_publication(tmp_path):
 set -euo pipefail
 TARGET_HOME={str(tmp_path)!r}
 SCRIPT_DIR={str(ROOT_DIR)!r}
-CODEX_AGENT_TRACKER_COMMAND=codex-agent-tracker
+ACC_TRACKER_COMMAND=codex-agent-tracker
 ISC_COMPONENT_LIB_DIR={str(framework)!r}
 PROGRAMMING_PROMPTS_DIR="$TARGET_HOME/unused-prompts"
 # Omit the independent token installer. Parameters: none. Returns: zero.

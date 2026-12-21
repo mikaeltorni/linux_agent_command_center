@@ -363,10 +363,10 @@ def test_long_environment_namespace_is_accepted(tmp_path: Path):
         "enable",
         home,
         source,
-        environ={"AGENT_COMMAND_CENTER_PP_CA": "disable"},
+        environ={"ACC_PP_CA": "disable"},
     )
 
-    assert result.env_overrides == ("AGENT_COMMAND_CENTER_PP_CA=disable",)
+    assert result.env_overrides == ("ACC_PP_CA=disable",)
     assert result.statuses["ca"] is False
 
 

@@ -6,7 +6,7 @@ ChatGPT Codex stores auth, config, and session rollouts under ``CODEX_HOME``
 homes (``~/.codex-account-2``, ``~/.codex-account-3``, …) so several
 subscriptions or a trial plus a paid plan can run at the same time.
 
-The registry lives at ``$CODEX_AGENT_TRACKER_STATE_DIR/codex-instances.json``
+The registry lives at ``$ACC_TRACKER_STATE_DIR/codex-instances.json``
 so the status-bar poller can discover every instance without shelling out to
 ACC. Instance 1 is always the existing ``~/.codex`` home and cannot be
 removed.
@@ -83,8 +83,8 @@ LOGIN_CONSOLE_ACTION = "login-console"
 LOGIN_CONSOLE_OPENING_SECONDS = 30.0
 # Keep ``codex login`` a plain OAuth flow instead of a wrapped, tracked agent.
 _LOGIN_ENV = {
-    "AGENT_COMMAND_CENTER_RAW_LAUNCH": "1",
-    "CODEX_AGENT_SKIP_TRACKER": "1",
+    "ACC_RAW_LAUNCH": "1",
+    "ACC_SKIP_TRACKER": "1",
     "ATTS_SUPPRESS_ANNOUNCEMENTS": "1",
 }
 

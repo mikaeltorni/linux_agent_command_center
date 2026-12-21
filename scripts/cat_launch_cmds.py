@@ -726,9 +726,9 @@ def __launch_opencode_from_args_impl(args, *, resume: bool = False) -> int:
         instance = active_project_instance_number(state, project_path, "opencode")
     env = agent_metadata_env("opencode", project_path, project_name, instance)
     if commit_mode:
-        env["CODEX_AGENT_COMPLETION_MESSAGE"] = completion_message_for_project(project_name)
+        env["ACC_COMPLETION_MESSAGE"] = completion_message_for_project(project_name)
     if model:
-        env["CODEX_AGENT_MODEL_NAME"] = model_metadata_label("opencode", model)
+        env["ACC_MODEL_NAME"] = model_metadata_label("opencode", model)
     variant_override = getattr(args, "opencode_variant", None)
     effective_variant = (
         default_opencode_variant()

@@ -461,7 +461,7 @@ def announce_zero_running_agents(state_dir: Path, completion_message: str = "", 
     engine = str(local) if local.is_file() else shutil.which("agent-tts")
     if engine:
         environment = dict(os.environ)
-        environment["CODEX_AGENT_TRACKER_STATE_DIR"] = str(state_dir)
+        environment["ACC_TRACKER_STATE_DIR"] = str(state_dir)
         environment["ATTS_STATE_DIR"] = os.environ.get("ATTS_STATE_DIR") or str(state_dir)
         environment["ATTS_ANNOUNCE_WORKSPACE"] = "0"
         # Observer claims carry no native turn identity. Keep the engine's
@@ -491,7 +491,7 @@ def announce_terminal_question(registry_entry: dict[str, Any], state_dir: Path) 
     engine = str(local) if local.is_file() else shutil.which("agent-tts")
     if engine:
         environment = dict(os.environ)
-        environment["CODEX_AGENT_TRACKER_STATE_DIR"] = str(state_dir)
+        environment["ACC_TRACKER_STATE_DIR"] = str(state_dir)
         environment["ATTS_STATE_DIR"] = os.environ.get("ATTS_STATE_DIR") or str(state_dir)
         environment.pop("WINDOWID", None)
         environment.pop("TMUX_PANE", None)

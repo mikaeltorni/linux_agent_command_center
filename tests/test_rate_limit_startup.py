@@ -66,8 +66,8 @@ set -euo pipefail
 TARGET_HOME="$target_home"
 TARGET_USER=test-user
 SCRIPT_DIR="$root"
-AGENT_COMMAND_CENTER_DIR="$root"
-AGENT_COMMAND_CENTER_SERVICE_NAME=agent-command-center-tmux.service
+ACC_DIR="$root"
+ACC_SERVICE_NAME=agent-command-center-tmux.service
 CALL_LOG="$call_log"
 ISC_LOG_DIR="$target_home/.log"
 TRACKER_PRESENT=0
