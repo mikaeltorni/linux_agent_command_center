@@ -336,6 +336,8 @@ def _launch_agent_impl(
             env["VIBE_ENABLED_SKILLS"] = "[]"
             env["VIBE_DISABLED_SKILLS"] = '["*"]'
     else:
+        if kind == "claude" and no_skills:
+            env["ACC_CLAUDE_NO_SKILLS"] = "1"
         command.extend(runtime_selector_args(kind, selected_model, reasoning_effort))
     copy_prompt = prompt
     prompt = annotate_agent_prompt(kind, prompt, no_skills=no_skills)

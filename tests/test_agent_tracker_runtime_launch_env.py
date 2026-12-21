@@ -676,3 +676,50 @@ def test_claude_metadata_env_enables_demo_privacy_mode():
     env = tracker.agent_metadata_env("claude", "/repo", "Repo", 1)
 
     assert env["IS_DEMO"] == "1"
+
+
+def test_claude_launch_sets_no_skills_env_only_when_requested(monkeypatch):
+    """Passing no_skills on Claude launches should export ACC_CLAUDE_NO_SKILLS=1.
+
+    Parameters: monkeypatch - pytest monkeypatch fixture.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch}")
+    tracker = load_tracker_module()
+    captured = []
+
+    @contextmanager
+    def fake_locked_state():
+        """Provide an empty tracker state for the Claude launch.
+
+        Parameters: none.
+        Returns: yields an empty state dictionary.
+        """
+        print("parameters=none")
+        yield {"agents": {}}
+        print(None)
+
+    def capture_exec(kind, path, env, command):
+        """Record the environment passed to exec_agent_command.
+
+        Parameters: kind - agent kind; path - project root; env - launch env; command - argv.
+        Returns: None.
+        """
+        print(f"kind={kind} path={path} env_keys={sorted(env)} command={command}")
+        captured.append(dict(env))
+        print(None)
+
+    monkeypatch.setattr(tracker, "resolve_project_root", lambda cwd=None: "/repo")
+    monkeypatch.setattr(tracker, "human_project_name", lambda path: "Repo")
+    monkeypatch.setattr(tracker, "active_project_instance_number", lambda *args: 1)
+    monkeypatch.setattr(tracker, "agent_metadata_env", lambda *args: {})
+    monkeypatch.setattr(tracker, "exec_agent_command", capture_exec)
+    monkeypatch.setattr(tracker, "locked_state", fake_locked_state)
+    monkeypatch.setattr(tracker, "default_model_for_kind", lambda kind: "opus[1m]")
+
+    tracker.launch_agent("claude", "fix it", no_skills=True)
+    tracker.launch_agent("claude", "fix it", no_skills=False)
+
+    assert captured[0].get("ACC_CLAUDE_NO_SKILLS") == "1"
+    assert "ACC_CLAUDE_NO_SKILLS" not in captured[1]
+    print(None)

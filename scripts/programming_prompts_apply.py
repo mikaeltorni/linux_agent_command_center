@@ -73,8 +73,12 @@ def save_instruction_snapshot(
             "read, test, or a worktree used by another agent does not establish an edit. "
             "Keep this section empty or absent for read-only work.",
         ))
-    if harness.name in {"va", "aa"}:
-        startup_key = {"va": "vibe-workflow-startup", "aa": "antigravity-workflow-startup"}[harness.name]
+    if harness.name in {"va", "aa", "cca"}:
+        startup_key = {
+            "va": "vibe-workflow-startup",
+            "aa": "antigravity-workflow-startup",
+            "cca": "claude-workflow-startup",
+        }[harness.name]
         owned_keys.append(startup_key)
         if workflow_enabled:
             instructions.insert(0, builder.Instruction(
