@@ -7,6 +7,7 @@ import pytest
 from agent_workflow_status import read_workflow_progress
 from kitty_outline_helper import WorkflowProgressSpec
 from test_workflow_feature_cycle import cycle_plan
+from test_workflow_stage_segments import expected_stage_section
 
 
 def test_skills_follow_completed_features_with_blank_line(tmp_path):
@@ -23,10 +24,11 @@ def test_skills_follow_completed_features_with_blank_line(tmp_path):
             {'number': '4.2', 'status': 'complete', 'summary': 'Timing attribution repair'})
     spec = WorkflowProgressSpec(progress.tasks, progress.microsteps, code_summaries=rows,
                                 loaded_skills=('prompt_engineering', 'skill2', 'skill3'))
-    assert spec.text().splitlines() == ['Completed:', '3 · Accuracy analysis report',
-        '4 · Timing attribution repair', '', 'prompt_engineering, skill2, skill3']
-    assert WorkflowProgressSpec(progress.tasks, progress.microsteps, code_summaries=rows).text().splitlines() == [
-        'Completed:', '3 · Accuracy analysis report', '4 · Timing attribution repair']
+    body = [*expected_stage_section(progress)[1:], '', 'Completed:',
+            '3 · Accuracy analysis report', '4 · Timing attribution repair']
+    assert spec.text().splitlines() == [
+        *body, '', 'prompt_engineering, skill2, skill3']
+    assert WorkflowProgressSpec(progress.tasks, progress.microsteps, code_summaries=rows).text().splitlines() == body
     print(None)
 
 

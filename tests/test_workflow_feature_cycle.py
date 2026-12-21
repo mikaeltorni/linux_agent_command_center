@@ -7,6 +7,7 @@ import pytest
 from agent_workflow_status import read_workflow_progress
 from acc_model_status_bar import agent_workflow_payload
 from kitty_outline_helper import WorkflowProgressSpec
+from test_workflow_stage_segments import expected_stage_section
 
 
 def cycle_plan(tmp_path, stage='3.2', second=False, name='session'):
@@ -66,7 +67,8 @@ def test_numbered_caption_and_feature_fields(tmp_path, stage, title, done):
     assert progress.phase_counts('Write code') == (done, 6)
     assert progress.counts == (done + 2, 9)
     assert progress.label == f'{stage} {title} · {done} out of 6'
-    assert WorkflowProgressSpec(progress.tasks, progress.microsteps).text() == progress.label
+    assert WorkflowProgressSpec(progress.tasks, progress.microsteps).text().splitlines() == [
+        progress.label, *expected_stage_section(progress)]
     print(None)
 
 
@@ -135,7 +137,7 @@ def test_invalid_cycle_rows_preserve_valid_progress(tmp_path, row):
 
 
 def test_feature_groups_and_teal_code_blocks(tmp_path):
-    """Separate features visually while keeping their three substep blocks together.
+    """Consolidate each numbered code stage into one equal phase bar.
 
     Parameters: tmp_path - isolated project.
     Returns: None.
@@ -143,9 +145,9 @@ def test_feature_groups_and_teal_code_blocks(tmp_path):
     print(f'tmp_path={tmp_path}')
     progress = read_workflow_progress(cycle_plan(tmp_path, stage='3.3'))
     rectangles = WorkflowProgressSpec(progress.tasks, progress.microsteps).rectangles(280)
-    assert len(rectangles) == 9
-    assert [r[2] for r in rectangles[2:5]] == [(55, 211, 190), (55, 211, 190), (55, 211, 190)]
-    assert [rectangles[i + 1][0] - rectangles[i][0] - rectangles[i][1] for i in range(8)] == [7, 7, 2, 2, 5, 2, 2, 7]
+    assert len(rectangles) == 6
+    assert [r[2] for r in rectangles[2:5]] == [(32, 87, 82), (32, 87, 82), (55, 211, 190)]
+    assert [rectangles[i + 1][0] - rectangles[i][0] - rectangles[i][1] for i in range(5)] == [7, 7, 2, 2, 7]
     assert rectangles[-1][0] + rectangles[-1][1] == 280
     print(None)
 
@@ -167,7 +169,7 @@ def test_cycle_blocks_stay_inside_available_pixels(tmp_path, width):
 
 
 def test_menu_payload_retains_substep_identity(tmp_path):
-    """Publish the same numbered caption and feature identity to the task menu.
+    """Publish the same numbered caption and consolidated stage identity to the task menu.
 
     Parameters: tmp_path - isolated project.
     Returns: None.
@@ -178,7 +180,10 @@ def test_menu_payload_retains_substep_identity(tmp_path):
     payload = agent_workflow_payload(entry)
     assert payload['label'] == '3.2 Write code · 1 out of 6'
     assert (payload['completed'], payload['total'], payload['phase_completed'], payload['phase_total']) == (3, 9, 1, 6)
-    assert payload['segments'][3] == {'phase': 'Write code', 'status': 'in_progress', 'feature': 'parser', 'stage': '3.2'}
+    assert payload['segments'][3] == {
+        'phase': 'Write code', 'status': 'in_progress', 'stage': '3.2',
+        'label': 'Write code', 'description': 'Implement each feature and run its checks',
+    }
     print(None)
 
 
@@ -203,9 +208,9 @@ def test_numbered_caption_is_painted_below_bar(tmp_path, monkeypatch):
     monkeypatch.setattr(helper, '_X11', MagicMock())
     banner.place(100, 200, 800, 4, None, None, now=1)
     display.paint_progress.assert_called_once()
-    args = xft.XftDrawStringUtf8.call_args.args
-    assert args[4] == helper.BANNER_PAD_Y + 11 + 14
-    assert args[5] == '3.2 Write code · 1 out of 6'.encode()
+    first = xft.XftDrawStringUtf8.call_args_list[0].args
+    assert first[4] == helper.BANNER_PAD_Y + 11 + helper.WORKFLOW_TEXT_OFFSET
+    assert first[5] == '3.2 Write code · 1 out of 6'.encode()
     print(None)
 
 
@@ -244,11 +249,25 @@ def test_later_feature_numbers_reach_terminal_and_menu(tmp_path, feature_index, 
     assert progress.label == expected
     assert progress.phase_counts('Write code') == (done, 45)
     spec = WorkflowProgressSpec(progress.tasks, progress.microsteps, estimate_label='~3m left')
-    assert spec.text() == f'{expected} · ~3m left'
+    assert spec.text().splitlines() == [
+        f'{expected} · ~3m left', *expected_stage_section(progress)]
     entry = {'id': 'session', 'project_path': str(tmp_path), 'launch_env': {'ACC_WORKFLOW_FILE': str(path)}}
     payload = agent_workflow_payload(entry)
     assert payload['label'] == expected
-    assert payload['segments'][2 + done]['stage'] == stage
+    code_segments = [segment for segment in payload['segments'] if segment['phase'] == 'Write code']
+    assert [segment['stage'] for segment in code_segments] == ['3.1', '3.2', '3.3']
+    active = next(segment for segment in code_segments if segment['status'] == 'in_progress')
+    assert (active['stage'], active['label'], active['description']) == (
+        stage, title, {
+            '3.1': 'Write or update tests for each feature',
+            '3.2': 'Implement each feature and run its checks',
+            '3.3': 'Commit and deliver each feature locally',
+        }[stage],
+    )
+    assert [segment['status'] for segment in code_segments] == [
+        'in_progress' if stage == substep else 'complete' if feature_index == 15 and substep < stage else 'pending'
+        for substep in ('3.1', '3.2', '3.3')
+    ]
     assert path.read_text() == source
     # With no active marker, the first pending action keeps the same number.
     path.write_text(source.replace('| in_progress | observed |', '| pending | observed |'))

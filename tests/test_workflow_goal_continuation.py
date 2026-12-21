@@ -10,6 +10,8 @@ import agent_workflow_status as workflow
 from test_kitty_outline import _host_with_mock_display
 from test_native_workflow_start import native_event, native_fixture
 from test_workflow_followup_reset import session, write_plan
+from test_workflow_stage_segments import expected_stage_section
+from agent_workflow_status import read_workflow_progress
 
 
 @pytest.fixture(autouse=True)
@@ -87,7 +89,8 @@ def test_goal_continuations_preserve_plan_and_both_displays(session, tmp_path, s
             observer.poll()
         host._refresh_workflow()
         assert model.agent_workflow_payload(row)['label'] == expected
-        assert host.workflow.spec.text() == expected
+        assert host.workflow.spec.text().splitlines() == [
+            expected, *expected_stage_section(read_workflow_progress(plan))]
         snapshot = model.build_model_status_payload(
             [{'kind': 'codex', 'phase': 'DONE', 'tmux_name': row['tmux_name'],
               'ready_completed_at': datetime.fromtimestamp(clock['epoch'] + offset - 0.5,
@@ -225,7 +228,8 @@ def test_native_steering_keeps_visible_workflow_progress(session, tmp_path, sour
     expected = 'Updating plan · 3.2 Write code · 1 out of 3'
     assert model.agent_workflow_payload(row)['label'] == expected
     host._refresh_workflow()
-    assert host.workflow.spec.text() == expected
+    assert host.workflow.spec.text().splitlines() == [
+        expected, *expected_stage_section(read_workflow_progress(plan))]
     assert plan.read_text() == original + '\n\n> Follow-up received: it just freezes there not showing any folders anymore\n'
     assert second.read_bytes() == other
     assert workflow.read_workflow_request_time(plan) == int((epoch + 245) * 1_000_000_000)

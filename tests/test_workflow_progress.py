@@ -3,6 +3,7 @@
 import pytest
 from agent_workflow_status import read_workflow_progress, read_workflow_tasks, read_workflow_stage
 from kitty_outline_helper import WorkflowProgressSpec
+from test_workflow_stage_segments import expected_stage_section
 
 PHASES = '''## Tasks
 | Order | Task | Status | Details |
@@ -44,7 +45,9 @@ def test_current_phase_counts_and_caption(tmp_path):
     assert progress.label == 'Write code 2 out of 4'
     assert progress.microsteps[1].action == 'Test quoted | input'
     spec = WorkflowProgressSpec(progress.tasks, progress.microsteps)
-    assert spec.text() == 'Write code 2 out of 4\nSkipped: Unselected helper'
+    assert spec.text().splitlines() == [
+        'Write code 2 out of 4', 'Skipped: Unselected helper',
+        *expected_stage_section(progress)]
     print(None)
 
 
@@ -130,14 +133,15 @@ def test_caption_is_painted_below_the_bar(monkeypatch):
     monkeypatch.setattr(helper, '_X11', MagicMock())
     banner.place(100, 200, 800, 4, None, None, now=1)
     display.paint_progress.assert_called_once()
-    args = xft.XftDrawStringUtf8.call_args.args
-    assert args[4] == helper.BANNER_PAD_Y + 11 + 14
-    assert args[5] == b'Write code'
+    first = xft.XftDrawStringUtf8.call_args_list[0].args
+    assert first[4] == helper.BANNER_PAD_Y + 11 + helper.WORKFLOW_TEXT_OFFSET
+    assert first[5] == b'Write code'
+    assert len(xft.XftDrawStringUtf8.call_args_list) > 1
     assert display.place.call_args.args[1] + display.place.call_args.args[3] == 896
 
 
 def test_code_microsteps_expand_between_phase_boundaries(tmp_path):
-    """Preserve measured progress while displaying explicit skipped actions.
+    """Collapse measured code actions into one equal phase block.
 
     Parameters: tmp_path - isolated workflow project.
     Returns: None.
@@ -146,16 +150,17 @@ def test_code_microsteps_expand_between_phase_boundaries(tmp_path):
     progress = read_workflow_progress(plan(tmp_path))
     spec = WorkflowProgressSpec(progress.tasks, progress.microsteps)
     rects = spec.rectangles(280)
-    assert len(rects) == 7  # plan, worktree, four actionable code steps, docs
+    assert len(rects) == 4  # plan, worktree, consolidated code phase, docs
     assert [r[2] for r in rects] == [
-        (92, 168, 255), (174, 129, 255), (55, 211, 190), (55, 211, 190),
-        (55, 211, 190), (32, 87, 82), (96, 73, 46),
+        (92, 168, 255), (174, 129, 255), (55, 211, 190), (96, 73, 46),
     ]
-    gaps = [rects[i + 1][0] - rects[i][0] - rects[i][1] for i in range(6)]
-    assert gaps == [7, 7, 2, 2, 2, 7]
+    gaps = [rects[i + 1][0] - rects[i][0] - rects[i][1] for i in range(3)]
+    assert gaps == [7, 7, 7]
     assert rects[-1][0] + rects[-1][1] == 280
     assert all(r[1] > 0 for r in rects)
-    assert spec.text() == 'Write code 2 out of 4\nSkipped: Unselected helper'
+    assert spec.text().splitlines() == [
+        'Write code 2 out of 4', 'Skipped: Unselected helper',
+        *expected_stage_section(progress)]
     print(None)
 
 
@@ -168,7 +173,7 @@ def test_segments_resize_safely_with_many_actions(tmp_path):
         rects = spec.rectangles(width)
         assert all(left >= 0 and size > 0 and left + size <= width for left, size, _ in rects)
         assert all(rects[i][0] + rects[i][1] <= rects[i + 1][0] for i in range(len(rects) - 1))
-    assert len(spec.rectangles(280)) == 103
+    assert len(spec.rectangles(280)) == 4
 
 
 def test_microstep_changes_refresh_bar_even_when_caption_is_unchanged(tmp_path, monkeypatch):
@@ -189,7 +194,10 @@ def test_microstep_changes_refresh_bar_even_when_caption_is_unchanged(tmp_path, 
     p.write_text((PHASES + MICRO).replace('| in_progress | editing |', '| pending | waiting |'))
     monkeypatch.setattr(helper.time, 'monotonic', lambda: 11)
     host._refresh_workflow()
-    assert host.workflow.spec.text() == 'Write code 2 out of 4\nSkipped: Unselected helper'
+    changed = read_workflow_progress(p)
+    assert host.workflow.spec.text().splitlines() == [
+        'Write code 2 out of 4', 'Skipped: Unselected helper',
+        *expected_stage_section(changed)]
     assert host.workflow.spec.rectangles(280) != before
     print(None)
 

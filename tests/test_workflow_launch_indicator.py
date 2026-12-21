@@ -6,6 +6,8 @@ import pytest
 
 import kitty_outline_helper as helper
 from test_kitty_outline import _host_with_mock_display
+from test_workflow_stage_segments import expected_stage_section
+from agent_workflow_status import read_workflow_progress
 
 
 @pytest.mark.parametrize("content", [None, b"", b"not a plan", b"\xff"])
@@ -80,12 +82,16 @@ def test_agent_plan_replaces_initial_indicator(tmp_path, monkeypatch):
     plan.write_text(content)
     monkeypatch.setattr(helper.time, "monotonic", lambda: 11)
     host._refresh_workflow()
-    assert host.workflow.spec.text() == "Write code 1 out of 2"
+    progress = read_workflow_progress(plan)
+    assert host.workflow.spec.text().splitlines() == [
+        "Write code 1 out of 2", *expected_stage_section(progress)]
     assert not host.workflow.spec.awaiting_plan
     plan.write_text(content.replace("in_progress", "complete").replace("pending", "complete"))
     monkeypatch.setattr(helper.time, "monotonic", lambda: 12)
     host._refresh_workflow()
-    assert host.workflow.spec.text() == "Complete"
+    progress = read_workflow_progress(plan)
+    assert host.workflow.spec.text().splitlines() == [
+        "Complete", *expected_stage_section(progress)]
     plan.unlink()
     monkeypatch.setattr(helper.time, "monotonic", lambda: 13)
     host._refresh_workflow()
@@ -123,7 +129,9 @@ def test_changing_session_source_resets_indicator(tmp_path, monkeypatch):
     host, _ = _host_with_mock_display()
     monkeypatch.setattr(helper.time, "monotonic", lambda: 10)
     host.set_workflow_project(str(first))
-    assert host.workflow.spec.text() == "Complete"
+    progress = read_workflow_progress(first)
+    assert host.workflow.spec.text().splitlines() == [
+        "Complete", *expected_stage_section(progress)]
     host.set_workflow_project(str(tmp_path / "second.md"))
     assert host.workflow.spec.text() == "Awaiting plan"
     assert first.read_text() == "## Tasks\n| 1 | Plan | complete | saved |\n"

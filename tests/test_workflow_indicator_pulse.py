@@ -7,6 +7,7 @@ import pytest
 import kitty_outline_helper as helper
 from agent_workflow_status import read_workflow_progress
 from test_workflow_feature_cycle import cycle_plan
+from test_workflow_stage_segments import expected_stage_section
 
 
 @pytest.mark.parametrize("moment,wave", [(0, 1), (0.75, 0.5), (1.5, 0), (2.25, 0.5), (3, 1), (4.5, 0)])
@@ -29,7 +30,8 @@ def test_active_segment_flashes_toward_white_over_three_seconds(tmp_path, moment
     assert [r[:2] for r in actual] == [r[:2] for r in baseline]
     assert actual[:3] == baseline[:3]
     assert actual[4:] == baseline[4:]
-    assert spec.text(moment) == '3.2 Write code · 1 out of 6'
+    assert spec.text(moment).splitlines() == [
+        '3.2 Write code · 1 out of 6', *expected_stage_section(progress)]
     print(None)
 
 

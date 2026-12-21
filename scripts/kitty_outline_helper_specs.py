@@ -10,7 +10,6 @@ from dataclasses import dataclass, replace
 from functools import cached_property
 from agent_workflow_status import (  # type: ignore
     AWAITING_WORKFLOW_LABEL,
-    INVESTIGATE_PHASE,
     WorkflowTask,
     WorkflowMicrostep,
     WorkflowProgress,
@@ -20,6 +19,11 @@ from agent_workflow_status import (  # type: ignore
     workflow_feature_numbers,
     workflow_phase_order,
     STAGE_LABELS,
+)
+from workflow_stage_segments import (  # type: ignore
+    PHASE_RGB,
+    workflow_stage_segments,
+    workflow_stage_text_lines,
 )
 
 try:
@@ -313,10 +317,11 @@ class WorkflowProgressSpec:
         return result
 
     def text(self, now: float | None = None, *, details: bool = True) -> str:
-        """Show measured progress with grouped feature descriptions or startup state.
+        """Show measured progress with feature, stage and status descriptions.
 
         Parameters: self - progress specification; now - optional display time;
-            details - whether to include task descriptions, skips, and observed skills.
+            details - whether to include stage copy, task descriptions, skips,
+            and observed skills.
         Returns: the live headline alone or the expanded workflow text.
         """
         print(f"self={object.__repr__(self)} now={now} details={details}")
@@ -331,24 +336,34 @@ class WorkflowProgressSpec:
             caption = f"{label} · {estimate_label}" if label and estimate_label else label
             result = caption
             if details:
-                descriptions = workflow_description_lines(progress, self.code_summaries, self.feature_estimates)
-                if label == 'Complete' and descriptions:
+                feature_lines = workflow_description_lines(progress, self.code_summaries, self.feature_estimates)
+                if label == 'Complete' and feature_lines:
                     caption = ''
                 skip_lines = [wrapped for line in progress.skipped_text.splitlines()
                               for wrapped in textwrap.wrap(line, width=64)]
-                result = "\n".join([caption, *skip_lines, *descriptions]).strip('\n')
+                active_lines, rest = [], list(feature_lines)
+                if rest and rest[0] and rest[0] not in ('Todo:', 'Completed:'):
+                    active_lines = [rest.pop(0)]
+                while rest and not rest[0]:
+                    rest.pop(0)
+                stage_lines = ['', 'Stages:',
+                               *workflow_stage_text_lines(workflow_stage_segments(progress))]
+                combined = [*active_lines, *stage_lines]
+                if rest:
+                    combined.extend(['', *rest])
+                result = "\n".join([caption, *skip_lines, *combined]).strip('\n')
         if details and self.loaded_skills:
             result += '\n\n' + '\n'.join(textwrap.wrap(', '.join(self.loaded_skills), width=64))
         print(result)
         return result
 
     def rectangles(self, width: int, now: float | None = None) -> tuple[tuple[int, int, tuple[int, int, int]], ...]:
-        """Lay out measured segments or one neutral startup strip.
+        """Lay out consolidated equal-width stages or one neutral startup strip.
 
         Parameters: self - progress specification; width - available bar pixels;
             now - animation time in seconds, or None for steady phase colors.
-        Returns: disjoint offsets, widths and colors within the bar; every step
-            keeps its phase hue and only the active step lightens toward white.
+        Returns: disjoint offsets, widths and colors within the bar; each stage
+            keeps its phase hue and only active stages flash toward white.
         """
         print(f"self={object.__repr__(self)} width={width} now={now}")
         if self.awaiting_plan:
@@ -356,30 +371,22 @@ class WorkflowProgressSpec:
             result = ((0, width, color),) if width > 0 else ()
             print(result)
             return result
-        palette = ((92, 168, 255), (174, 129, 255), (55, 211, 190), (238, 171, 87))
-        if any(phase == INVESTIGATE_PHASE for phase, _ in self.tasks):
-            palette = ((151, 196, 111), *palette)
+        progress = self.progress
         question = self.interaction_mode == 'question'
         segments = []
-        for index, (phase, phase_status) in enumerate(self.tasks):
-            base = palette[index % len(palette)]
-            steps = [s for s in self.microsteps if s.phase == phase and s.status != "skipped"]
-            actions = ([(s.status, s.feature) for s in steps]
-                       if steps and (phase_status != "skipped" or phase in self.unreported)
-                       else [(phase_status, "")])
-            for status, feature in actions:
-                # Every step keeps its phase hue in every status; only the
-                # active step flashes toward white, never to another hue.
-                color = base if status == "complete" else (
-                    (92, 168, 255) if question and status == "in_progress" else (
-                        workflow_active_flash_rgb(base, now) if status == "in_progress" else workflow_dim_rgb(base)))
-                segments.append((phase, feature, color))
+        for stage in workflow_stage_segments(progress):
+            base = PHASE_RGB.get(stage.phase, (48, 52, 64))
+            # Every stage keeps its phase hue in every status; only the
+            # active stage flashes toward white, never to another hue.
+            color = base if stage.status == "complete" else (
+                (92, 168, 255) if question and stage.status == "in_progress" else (
+                    workflow_active_flash_rgb(base, now) if stage.status == "in_progress" else workflow_dim_rgb(base)))
+            segments.append((stage.phase, stage.stage, color))
         count = len(segments)
         if not count or width <= 0:
             print(())
             return ()
-        gaps = [7 if segments[i][0] != segments[i + 1][0] else
-                5 if segments[i][1] != segments[i + 1][1] else 2 for i in range(count - 1)]
+        gaps = [7 if segments[i][0] != segments[i + 1][0] else 2 for i in range(count - 1)]
         # Collapse gaps before blocks become too narrow; every pixel remains
         # bounded even when a large plan is shown in a small terminal.
         if width < count * 3 + sum(gaps):

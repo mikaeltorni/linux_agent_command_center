@@ -208,7 +208,7 @@ def test_task_progress_uses_each_sessions_launch_plan(tmp_path):
         agents = payload['providers'][0]['agents']
         workflows = {agent['session_id']: agent['workflow'] for agent in agents}
         assert {k: workflows['first'][k] for k in ('label', 'completed', 'total', 'fraction')} == {'label': 'Write code 2 out of 4', 'completed': 4, 'total': 7, 'fraction': 4 / 7}
-        assert len(workflows['first']['segments']) == 7
+        assert len(workflows['first']['segments']) == 4
         assert workflows['second']['fraction'] == 3 / 7
     second.write_text(PHASES + MICRO)
     assert build_model_status_payload(rows, registry, now=NOW)['providers'][0]['agents'][1]['workflow']['fraction'] == 4 / 7
@@ -271,20 +271,25 @@ def test_task_menu_segments_follow_measured_phase_actions(tmp_path):
     p.write_text(PHASES + MICRO)
     result = agent_workflow_payload({'project_path': str(tmp_path)})
     assert result['segments'] == [
-        {'phase': 'Plan', 'status': 'complete'},
-        {'phase': 'Establish worktree', 'status': 'complete'},
-        {'phase': 'Write code', 'status': 'complete'},
-        {'phase': 'Write code', 'status': 'complete'},
-        {'phase': 'Write code', 'status': 'in_progress'},
-        {'phase': 'Write code', 'status': 'pending'},
-        {'phase': 'Write documentation', 'status': 'pending'},
+        {'phase': 'Plan', 'status': 'complete', 'label': 'Plan',
+         'description': 'Choose the change, scope and verification checks'},
+        {'phase': 'Establish worktree', 'status': 'complete', 'label': 'Establish worktree',
+         'description': 'Create an isolated task checkout'},
+        {'phase': 'Write code', 'status': 'in_progress', 'label': 'Write code',
+         'description': 'Write tests, implement and commit each feature'},
+        {'phase': 'Write documentation', 'status': 'pending', 'label': 'Write documentation',
+         'description': 'Update, verify and commit the README'},
     ]
     p.write_text(PHASES.replace('| complete | isolated |', '| skipped | unused |'))
     assert agent_workflow_payload({'project_path': str(tmp_path)})['segments'] == [
-        {'phase': 'Plan', 'status': 'complete'},
-        {'phase': 'Establish worktree', 'status': 'skipped'},
-        {'phase': 'Write code', 'status': 'in_progress'},
-        {'phase': 'Write documentation', 'status': 'pending'},
+        {'phase': 'Plan', 'status': 'complete', 'label': 'Plan',
+         'description': 'Choose the change, scope and verification checks'},
+        {'phase': 'Establish worktree', 'status': 'skipped', 'label': 'Establish worktree',
+         'description': 'Create an isolated task checkout'},
+        {'phase': 'Write code', 'status': 'in_progress', 'label': 'Write code',
+         'description': 'Write tests, implement and commit each feature'},
+        {'phase': 'Write documentation', 'status': 'pending', 'label': 'Write documentation',
+         'description': 'Update, verify and commit the README'},
     ]
 
 
