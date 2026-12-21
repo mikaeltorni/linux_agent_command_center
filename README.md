@@ -1475,6 +1475,8 @@ Use `--` if a literal prompt must start with an option-looking word.
   value in `(0, 1]`, or set `ACC_KITTY_BACKGROUND_LOGO=0`
   (also `false`, `no`, or `off`) to disable the logos. The status publisher
   sends a cached logo when the window, harness, category or opacity changes.
+  An F2 rename or `acc sessions rename` recolors its own terminal's logo as soon
+  as the category is resolved, without waiting for the publisher.
   When you press **Super+T** from fullscreen or drag a window edge, Kitty
   fits the artwork to half the shorter side of the console without waiting
   for the next tracker update. In a single-window Kitty process, ACC shortens
