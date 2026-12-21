@@ -2192,6 +2192,21 @@ Use `--` if a literal prompt must start with an option-looking word.
   assigned checkout. Native policy snapshots load on the next normal launch
   or resume.
 
+  For Claude Code (`cca`), enabling `workflow` or `v2:workflow` also inserts a
+  top-of-file `claude-workflow-startup` policy into `~/.claude/CLAUDE.md` (and
+  `$CLAUDE_CONFIG_DIR/CLAUDE.md` when set). Claude's installed `SessionStart`
+  hook (`~/.claude/load_project_agents.py`) reads the managed global policy
+  list from `CLAUDE.md` and prints a concise plain-text startup summary
+  (including workflow and worktree contracts when selected) into Claude's
+  system turn, keeping startup instructions sharp even when `pxpipe` compresses
+  large user-message reminders; `cca -ns` exports `ACC_CLAUDE_NO_SKILLS=1` to
+  suppress that reminder for one launch. For per-project `AGENTS.md`, the hook
+  injects `AGENTS.md` whenever a project also ships `CLAUDE.md` (or
+  `.claude/CLAUDE.md`) without an `@AGENTS.md` import, and emits a concise
+  path pointer without duplicating large files when Claude Code loads
+  `AGENTS.md` natively (set `ACC_CLAUDE_FORCE_AGENTS_HOOK=1` to force full
+  stdout injection on older Claude Code releases).
+
   Reapplication refreshes an owned skill
   copy when it matches its prior managed block; user-modified copies are preserved.
   New `acc ca instance create` homes inherit every valid user-installed native
