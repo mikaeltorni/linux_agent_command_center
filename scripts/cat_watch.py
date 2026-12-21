@@ -367,11 +367,10 @@ def recovered_rate_limit_instance(rows: list[dict], status: dict, at: datetime, 
 def announce_rate_limits_once(state: dict, registry_rows: list[dict]) -> int:
     """Queue speech once per rate-limit episode under the tracker state lock.
 
-    Thin wrapper delegating to _announce_rate_limits_once_impl.
-    Parameters: state, registry_rows.
-    Returns: the _announce_rate_limits_once_impl result.
+    Parameters: state - mutable tracker state; registry_rows - launch metadata.
+    Returns: count of rate-limit announcements queued this tick.
     """
-    print(f"state={state}, registry_rows={registry_rows}", file=sys.stderr)
+    print(f"state={object.__repr__(state)}, registry_rows={object.__repr__(registry_rows)}", file=sys.stderr)
     _result = _announce_rate_limits_once_impl(state, registry_rows)
     print(_result, file=sys.stderr)
     return _result

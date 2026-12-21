@@ -195,11 +195,15 @@ def apply_outlines_from_entries(
 ) -> dict[str, str]:
     """Apply Kitty edge outlines for published status entries.
 
-    Thin wrapper delegating to _apply_outlines_from_entries_impl.
-    Parameters: entries, outline_sync, registry_rows, quota.
-    Returns: the _apply_outlines_from_entries_impl result.
+    Parameters: entries - latest live status rows; outline_sync - optional test syncer;
+        registry_rows - rows for notes and session-specific workflow plans; quota - optional status-poller snapshot.
+    Returns: outline fingerprints keyed by outline identity.
     """
-    print(f"entries={entries}, outline_sync={outline_sync}, registry_rows={registry_rows}, quota={quota}", file=sys.stderr)
+    print(
+        f"entries={object.__repr__(entries)} outline_sync={outline_sync} "
+        f"registry_rows={object.__repr__(registry_rows)} quota={object.__repr__(quota)}",
+        file=sys.stderr,
+    )
     _result = _apply_outlines_from_entries_impl(entries, outline_sync=outline_sync, registry_rows=registry_rows, quota=quota)
     print(_result, file=sys.stderr)
     return _result

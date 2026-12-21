@@ -89,13 +89,26 @@ def publish_agent_status_tick(
 ) -> dict[str, Any]:
     """Publish lifecycle status and share live model selections across this tick.
 
-    Thin wrapper delegating to _publish_agent_status_tick_impl.
-    Parameters: state, registry_rows, now, capture_pane, tmux_has_session, state_dir, apply_outlines, outline_sync, activity_state, work_history, rate_limit_status, harness_rates, completion_text, persist_effort, guard_tracker_write.
-    Returns: the _publish_agent_status_tick_impl result.
+    Parameters: state - tracker data; registry_rows - launch records; now - reference clock;
+        capture_pane - pane reader; tmux_has_session - live probe; state_dir - tracker root;
+        activity_state - pane observations; work_history - timing store; rate_limit_status - quota snapshot;
+        apply_outlines - update window edges; outline_sync - outline driver; harness_rates - token rates;
+        completion_text - final speech resolver; persist_effort - save observed effort;
+        guard_tracker_write - defer speech claims during tracker writes.
+    Returns: the published lifecycle snapshot.
     """
-    print(f"state={state}, registry_rows={registry_rows}, now={now}, capture_pane={capture_pane}, tmux_has_session={tmux_has_session}, state_dir={state_dir}, apply_outlines={apply_outlines}, outline_sync={outline_sync}, activity_state={activity_state}, work_history={work_history}, rate_limit_status={rate_limit_status}, harness_rates={harness_rates}, completion_text={completion_text}, persist_effort={persist_effort}, guard_tracker_write={guard_tracker_write}", file=sys.stderr)
+    print(
+        f"state={object.__repr__(state)} registry_rows={object.__repr__(registry_rows)} now={now} "
+        f"capture_pane={capture_pane} tmux_has_session={tmux_has_session} state_dir={state_dir} "
+        f"apply_outlines={apply_outlines} outline_sync={outline_sync} "
+        f"activity_state={object.__repr__(activity_state)} work_history={work_history} "
+        f"rate_limit_status={object.__repr__(rate_limit_status)} "
+        f"harness_rates={object.__repr__(harness_rates)} completion_text={completion_text} "
+        f"persist_effort={persist_effort} guard_tracker_write={guard_tracker_write}",
+        file=sys.stderr,
+    )
     _result = _publish_agent_status_tick_impl(state, registry_rows, now=now, capture_pane=capture_pane, tmux_has_session=tmux_has_session, state_dir=state_dir, apply_outlines=apply_outlines, outline_sync=outline_sync, activity_state=activity_state, work_history=work_history, rate_limit_status=rate_limit_status, harness_rates=harness_rates, completion_text=completion_text, persist_effort=persist_effort, guard_tracker_write=guard_tracker_write)
-    print(_result, file=sys.stderr)
+    print(object.__repr__(_result), file=sys.stderr)
     return _result
 
 def _publish_agent_status_tick_impl(

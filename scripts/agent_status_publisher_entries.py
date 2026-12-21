@@ -89,13 +89,25 @@ def build_agent_status_entries(
 ) -> list[AgentStatusEntry]:
     """Derive lifecycle status using the selected model quota of each live terminal.
 
-    Thin wrapper delegating to _build_agent_status_entries_impl.
-    Parameters: state, registry_rows, now, capture_pane, tmux_has_session, attention_pulse_at, activity_state, idle_done_threshold_seconds, inactive_done_seconds, work_history, tmux_session_starts, rate_limit_status, state_dir.
-    Returns: the _build_agent_status_entries_impl result.
+    Parameters: state - tracker data; registry_rows - launch records; now - reference clock;
+        capture_pane - pane reader; tmux_has_session - live probe; state_dir - tracker root;
+        activity_state - pane observations; work_history - timing store; rate_limit_status - quota snapshot;
+        attention_pulse_at - notification times; idle_done_threshold_seconds - idle cutoff;
+        inactive_done_seconds - shell grace period; tmux_session_starts - terminal start probe.
+    Returns: lifecycle rows for live and linked sessions.
     """
-    print(f"state={state}, registry_rows={registry_rows}, now={now}, capture_pane={capture_pane}, tmux_has_session={tmux_has_session}, attention_pulse_at={attention_pulse_at}, activity_state={activity_state}, idle_done_threshold_seconds={idle_done_threshold_seconds}, inactive_done_seconds={inactive_done_seconds}, work_history={work_history}, tmux_session_starts={tmux_session_starts}, rate_limit_status={rate_limit_status}, state_dir={state_dir}", file=sys.stderr)
+    print(
+        f"state={object.__repr__(state)} registry_rows={object.__repr__(registry_rows)} now={now} "
+        f"capture_pane={capture_pane} tmux_has_session={tmux_has_session} "
+        f"attention_pulse_at={attention_pulse_at} activity_state={object.__repr__(activity_state)} "
+        f"idle_done_threshold_seconds={idle_done_threshold_seconds} "
+        f"inactive_done_seconds={inactive_done_seconds} work_history={work_history} "
+        f"tmux_session_starts={tmux_session_starts} "
+        f"rate_limit_status={object.__repr__(rate_limit_status)} state_dir={state_dir}",
+        file=sys.stderr,
+    )
     _result = _build_agent_status_entries_impl(state, registry_rows, now=now, capture_pane=capture_pane, tmux_has_session=tmux_has_session, attention_pulse_at=attention_pulse_at, activity_state=activity_state, idle_done_threshold_seconds=idle_done_threshold_seconds, inactive_done_seconds=inactive_done_seconds, work_history=work_history, tmux_session_starts=tmux_session_starts, rate_limit_status=rate_limit_status, state_dir=state_dir)
-    print(_result, file=sys.stderr)
+    print(object.__repr__(_result), file=sys.stderr)
     return _result
 
 def _build_agent_status_entries_impl(
