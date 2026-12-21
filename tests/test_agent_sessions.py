@@ -185,10 +185,9 @@ from test_agent_sessions_create_wrap import (
     test_create_tmux_agent_session_chains_remain_on_exit,
     test_create_tmux_agent_session_quiet_suppresses_tmux_output,
     test_two_sequential_wraps_keep_first_session_live,
-    test_notes_wrap_attaches_in_place_even_with_other_live_sessions,
+    test_notes_wrap_attaches_in_place,
     test_prune_greeting_harness_sessions_removes_matching_rows,
     test_wrap_spawn_new_terminal_when_inside_tmux,
-    test_notes_wrap_attaches_in_place_for_first_session,
     test_notes_linked_plain_kitty_wrap_uses_branded_new_terminal,
 )
 from test_agent_sessions_runtime_ids import (

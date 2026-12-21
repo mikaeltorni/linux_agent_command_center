@@ -27,6 +27,7 @@ from test_agent_sessions_common import (
     _raw_launch_outcome,
     _stub_inplace_placement,
     _stub_spawn_placement,
+    _stub_wrapped_terminal,
     load_tracker_module,
 )
 
@@ -176,65 +177,49 @@ def test_two_sequential_wraps_keep_first_session_live(monkeypatch, tmp_path):
     print(None)
 
 
-def test_notes_wrap_attaches_in_place_even_with_other_live_sessions(monkeypatch, tmp_path, capsys):
+@pytest.mark.parametrize("existing", [False, True], ids=["first", "other-live"])
+def test_notes_wrap_attaches_in_place(monkeypatch, tmp_path, capsys, existing):
+    """Keep Notes attaches in place and capture their placement without a real X11 move.
+
+    Parameters: monkeypatch - launch doubles; tmp_path - isolated tracker state;
+        capsys - captured terminal output; existing - seed another live agent.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch} tmp_path={tmp_path} capsys={capsys} existing={existing}", file=sys.stderr)
     monkeypatch.setenv("ACC_TRACKER_STATE_DIR", str(tmp_path))
     monkeypatch.delenv("TMUX", raising=False)
-    tracker_sessions.record_session(
-        kind="codex",
-        project_path="/repo",
-        project_name="repo",
-        summary="Existing",
-        tmux_name="acc-codex-existing01",
-        session_id="existing01",
-        launch_command=["codex"],
-        tracker_executable="/bin/agent-command-center",
-        root=tmp_path,
-    )
+    live_sessions = _stub_wrapped_terminal(monkeypatch)
+    if existing:
+        live_sessions.append("acc-codex-existing01")
+        tracker_sessions.record_session(
+            kind="codex", project_path="/repo", project_name="repo", summary="Existing",
+            tmux_name="acc-codex-existing01", session_id="existing01", launch_command=["codex"],
+            tracker_executable="/bin/agent-command-center", root=tmp_path,
+        )
 
-    live_sessions = {"acc-codex-existing01"}
-
-    def fake_run(argv, check=False, **_kwargs):
-        if argv[0] == "tmux" and "new-session" in argv:
-            live_sessions.add(argv[argv.index("-s") + 1])
-        class Result:
-            returncode = 0
-            stdout = ""
-
-        return Result()
-
-    attached: list[str] = []
-    monkeypatch.setattr(tracker_sessions.shutil, "which", lambda _name: "/usr/bin/tmux")
-    monkeypatch.setattr(tracker_sessions.subprocess, "run", fake_run)
-    monkeypatch.setattr(tracker_sessions, "tmux_has_session", lambda name: name in live_sessions)
-
-    def fake_attach(name, window_title=""):
-        attached.append(name)
-        return 0
-
-    monkeypatch.setattr(tracker_sessions, "attach_tmux_session", fake_attach)
+    placed = _stub_inplace_placement(monkeypatch, ProjectPlacement(workspace=6))
+    attached = []
+    monkeypatch.setattr(tracker_sessions, "spawn_detached_runtime_session_id_capture", lambda **kwargs: None)
+    monkeypatch.setattr(tracker_sessions, "spawn_detached_title_reassert", lambda *args, **kwargs: None)
+    monkeypatch.setattr(tracker_sessions, "attach_tmux_session",
+                        lambda name, window_title="": attached.append(name) or 0)
+    monkeypatch.setattr(tracker_sessions, "current_window_wm_class", lambda: "kitty-agent-ca")
     monkeypatch.setattr(
-        tracker_sessions,
-        "current_window_wm_class",
-        lambda: "kitty-agent-ca",
+        tracker_sessions, "attach_session_in_new_terminal",
+        lambda *_args, **_kwargs: pytest.fail("unexpected new terminal attach"),
     )
-    monkeypatch.setattr(
-        tracker_sessions,
-        "attach_session_in_new_terminal",
-        lambda *_args, **_kwargs: (_ for _ in ()).throw(AssertionError("new terminal attach")),
-    )
-
+    env = {"KBW_NOTES_FILE": str(tmp_path / "notes.json")} if existing else {"KBW_IN_PROGRESS_NOTE_ID": "note-1"}
     assert tracker_sessions.wrap_launch_in_tmux(
-        kind="codex",
-        project_path="/repo",
-        project_name="repo",
-        env={"KBW_NOTES_FILE": "/tmp/notes.json"},
-        command=["codex", "new task"],
-        summary="New task",
-        tracker_executable="/bin/agent-command-center",
-        root=tmp_path,
+        kind="codex", project_path="/repo", project_name="repo", env=env,
+        command=["codex", "new task" if existing else "solo"],
+        summary="New task" if existing else "Solo",
+        tracker_executable="/bin/agent-command-center", root=tmp_path,
     ) == 0
     assert len(attached) == 1
+    assert attached[0] in live_sessions and attached[0] != "acc-codex-existing01"
+    assert placed == [("0x4000012", 6, None, None)]
     assert "new terminal" not in capsys.readouterr().err
+    print(None, file=sys.stderr)
 
 
 def test_prune_greeting_harness_sessions_removes_matching_rows(monkeypatch, tmp_path):
@@ -315,55 +300,6 @@ def test_wrap_spawn_new_terminal_when_inside_tmux(monkeypatch, tmp_path):
     ) == 0
     assert len(routed) == 1
     assert routed[0][1] is True
-
-
-def test_notes_wrap_attaches_in_place_for_first_session(monkeypatch, tmp_path, capsys):
-    monkeypatch.setenv("ACC_TRACKER_STATE_DIR", str(tmp_path))
-    monkeypatch.delenv("TMUX", raising=False)
-    live_sessions: set[str] = set()
-
-    def fake_run(argv, check=False, **_kwargs):
-        if argv[0] == "tmux" and "new-session" in argv:
-            live_sessions.add(argv[argv.index("-s") + 1])
-        class Result:
-            returncode = 0
-            stdout = ""
-
-        return Result()
-
-    attached: list[str] = []
-    monkeypatch.setattr(tracker_sessions.shutil, "which", lambda _name: "/usr/bin/tmux")
-    monkeypatch.setattr(tracker_sessions.subprocess, "run", fake_run)
-    monkeypatch.setattr(tracker_sessions, "tmux_has_session", lambda name: name in live_sessions)
-
-    def fake_attach(name, window_title=""):
-        attached.append(name)
-        return 0
-
-    monkeypatch.setattr(tracker_sessions, "attach_tmux_session", fake_attach)
-    monkeypatch.setattr(
-        tracker_sessions,
-        "current_window_wm_class",
-        lambda: "kitty-agent-ca",
-    )
-    monkeypatch.setattr(
-        tracker_sessions,
-        "attach_session_in_new_terminal",
-        lambda *_args, **_kwargs: (_ for _ in ()).throw(AssertionError("new terminal attach")),
-    )
-
-    assert tracker_sessions.wrap_launch_in_tmux(
-        kind="codex",
-        project_path="/repo",
-        project_name="repo",
-        env={"KBW_IN_PROGRESS_NOTE_ID": "note-1"},
-        command=["codex", "solo"],
-        summary="Solo",
-        tracker_executable="/bin/agent-command-center",
-        root=tmp_path,
-    ) == 0
-    assert len(attached) == 1
-    assert "new terminal" not in capsys.readouterr().err
 
 
 def test_notes_linked_plain_kitty_wrap_uses_branded_new_terminal(monkeypatch, tmp_path):
