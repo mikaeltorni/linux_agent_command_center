@@ -358,6 +358,8 @@ ISC_COMPONENT_LIB_DIR="$SCRIPT_DIR/.installer-support"
 PROGRAMMING_PROMPTS_DIR="$TARGET_HOME/unused-prompts"
 # Run locally. Parameters: command and its arguments. Returns: command status.
 run_as_target() {{ printf 'arguments=%s\\n' "$*" >&2; local status=0; "$@" || status=$?; printf '%s\\n' "$status" >&2; return "$status"; }}
+# Skip the unrelated external collector. Parameters: none. Returns: success.
+install_codex_token_counter_dependency() {{ printf 'parameters=none\\n0\\n' >&2; }}
 {entrypoint}
 {function}
 preinstall_agent_command_center_runtime

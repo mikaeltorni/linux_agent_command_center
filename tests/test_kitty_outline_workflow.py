@@ -42,11 +42,17 @@ def test_workflow_stage_parser_reads_the_active_row(tmp_path):
     assert read_workflow_stage(tmp_path / "missing") == ""
 
 
-def test_workflow_stage_panel_is_below_the_titlebar_controls():
-    """The stage follows the right edge inside the terminal content area."""
+def test_workflow_stage_panel_is_below_the_titlebar_controls(monkeypatch):
+    """The stage follows the right edge inside the terminal content area.
+
+    Parameters: monkeypatch - substitute the X11 button bindings.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch}")
     import kitty_outline_helper as helper
     from kitty_outline_helper import WorkflowProgressSpec
 
+    monkeypatch.setattr(helper, "_X11", MagicMock())
     display = MagicMock()
     display.text_extents.return_value = (120, 14, 11)
     banner = TerminalBannerHost(display, "n1", align="right", y_offset=42)
@@ -61,6 +67,7 @@ def test_workflow_stage_panel_is_below_the_titlebar_controls():
     x, y, width = display.place.call_args[0][1:4]
     assert y == 246
     assert x + width == 896
+    print(None)
 
 
 def test_workflow_protocol_carries_only_a_project_path():
@@ -88,7 +95,12 @@ def test_workflow_project_is_remembered_before_its_frame(tmp_path):
 
 
 def test_workflow_progress_colors_completed_active_and_pending_phases(tmp_path):
-    """A session file becomes four colored phase segments without checkbox text."""
+    """A session file becomes four colored phase segments without checkbox text.
+
+    Parameters: tmp_path - isolated workflow directory.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path}")
     from agent_workflow_status import read_workflow_tasks
     from kitty_outline_helper import WorkflowProgressSpec
 
@@ -105,7 +117,7 @@ def test_workflow_progress_colors_completed_active_and_pending_phases(tmp_path):
     )
     tasks = read_workflow_tasks(plan)
     spec = WorkflowProgressSpec(tasks)
-    assert spec.text() == "Write code"
+    assert spec.text(details=False) == "Write code"
     rectangles = spec.rectangles(280)
     assert len(rectangles) == 4
     assert [item[1] for item in rectangles] == [64, 65, 65, 65]
@@ -114,13 +126,20 @@ def test_workflow_progress_colors_completed_active_and_pending_phases(tmp_path):
     assert rectangles[2][2] == (55, 211, 190)  # active step keeps its phase hue
     assert rectangles[3][2] == (96, 73, 46)  # pending docs keeps its hue, dimmed
     assert "[" not in spec.text()
+    print(None)
 
 
-def test_workflow_bar_has_compact_height_instead_of_a_checklist():
-    """The bar occupies one slim strip at the same top-right position."""
+def test_workflow_bar_has_compact_height_instead_of_a_checklist(monkeypatch):
+    """The bar occupies one slim strip at the same top-right position.
+
+    Parameters: monkeypatch - substitute the X11 button bindings.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch}")
     import kitty_outline_helper as helper
     from kitty_outline_helper import WorkflowProgressSpec
 
+    monkeypatch.setattr(helper, "_X11", MagicMock())
     display = MagicMock()
     display.text_extents.return_value = (120, 14, 11)
     banner = TerminalBannerHost(display, "n1", align="right", y_offset=42)
@@ -130,9 +149,11 @@ def test_workflow_bar_has_compact_height_instead_of_a_checklist():
     banner._ensure_window = lambda: True  # type: ignore[method-assign]
     banner._paint = lambda text, ascent: None  # type: ignore[method-assign]
 
+    banner._workflow_collapsed = True
     banner.place(100, 200, 800, thickness=4, parent=None, offset=None, now=1)
 
     assert display.place.call_args[0][4] == 8 + 6 + 14 + 2 * helper.BANNER_PAD_Y
+    print(None)
 
 
 def test_workflow_panel_reloads_the_agents_edited_plan(tmp_path, monkeypatch):
