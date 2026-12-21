@@ -645,8 +645,6 @@ def parse_args(argv=None):
     parsed_argv = _normalize_model_argv(parsed_argv, parser)
     parsed_argv = _normalize_goal_argv(parsed_argv, parser)
     args = parser.parse_args(parsed_argv)
-    if args.command == "cac" and args.model is None and args.reasoning_effort != PERSISTENT_EFFORT:
-        args.model = COMMIT_DEFAULT_MODELS["codex"]
     if (
         hasattr(args, "prompt")
         and isinstance(args.prompt, list)

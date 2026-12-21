@@ -2260,7 +2260,8 @@ Use `--` if a literal prompt must start with an option-looking word.
   commit complete` on finish. Prompt title summaries are delegated entirely to
   [`linux_kitty_terminal_description`](https://github.com/mikaeltorni/linux_kitty_terminal_description)
   via the `kitty-terminal-description` CLI; when it is absent the title falls
-  back to the raw prompt. Bare `cac` and `ccc` use economical fixed defaults;
+  back to the raw prompt. Bare `cac` uses the shared
+  Codex default (GPT-6.3 Astra) at low reasoning, and `ccc` uses Claude Haiku 4.5;
   Cline keeps its configured provider/model unless `clac --model ...` overrides
   it.
 - `ca/cr/qa/qr -sg/--supergoal "prompt"` searches the current Git remote (or this repo's default) for its supergoal, prefixes the prompt with `/goal`, and includes that research in the launch prompt. Use `<owner/repo>` or a GitHub URL before the prompt when you want another repository, for example `agent-command-center qa -sg mikaeltorni/linux_agent_command_center improve project direction`. For a print-only lookup, use `agent-command-center sg <repo>`.

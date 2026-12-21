@@ -4,7 +4,7 @@
 import sys
 import argparse
 import sys
-from agent_model_catalog import COMMIT_DEFAULT_MODELS, DEFAULT_MODELS, DEFAULT_EFFORTS, HARNESS_SELECTORS, VIBE_MODELS, vibe_model_environment, effort_specs, normalize_reasoning_effort, MODEL_FLAG_COMMAND_KINDS, OPENCODE_DEEPSEEK_FLASH_FREE_MODEL, format_model_list, is_public_repo_only_model, model_specs, resolve_effort, resolve_model_flag, resolve_model_effort_flag, model_metadata_label, pronounce_decimal_points, supported_efforts
+from agent_model_catalog import DEFAULT_MODELS, DEFAULT_EFFORTS, HARNESS_SELECTORS, VIBE_MODELS, vibe_model_environment, effort_specs, normalize_reasoning_effort, MODEL_FLAG_COMMAND_KINDS, OPENCODE_DEEPSEEK_FLASH_FREE_MODEL, format_model_list, is_public_repo_only_model, model_specs, resolve_effort, resolve_model_flag, resolve_model_effort_flag, model_metadata_label, pronounce_decimal_points, supported_efforts
 
 
 
@@ -349,7 +349,7 @@ def _register_parser_commit_claude_parser(sub, parser):
     _add_note_flags(parser_commit_claude)
     parser_commit_claude.add_argument("-r", "--recursive", dest="recursive", action="store_true", help="run the prompt through Claude's bundled /loop skill before applying the commit skill")
     parser_commit_claude.add_argument("-sg", "--supergoal", dest="supergoal_repo", default="")
-    parser_commit_claude.add_argument("--model", default=COMMIT_DEFAULT_MODELS["claude"])
+    parser_commit_claude.add_argument("--model", default="claude-haiku-4-5-20251001")
     _add_reasoning_effort_flags(parser_commit_claude, default="low")
     parser_commit_claude.add_argument("prompt", nargs=argparse.REMAINDER)
     parser_commit_claude.set_defaults(func=cmd_launch_claude, commit_mode=True)

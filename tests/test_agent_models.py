@@ -351,6 +351,9 @@ def test_no_flag_ca_and_cx_argv_pin_astra_medium(monkeypatch):
         assert result == 127, front_end
         _assert_codex_argv_pins_model_effort(commands[0], "gpt-6.3-astra", "medium")
         assert commands[0][-1] == "probe the default"
+    commands.clear()
+    assert tracker.cmd_launch_codex(tracker.parse_args(["cac", "ship", "it"])) == 127
+    _assert_codex_argv_pins_model_effort(commands[0], "gpt-6.3-astra", "low")
     print(None, file=sys.stderr)
 
 
@@ -444,7 +447,7 @@ def test_commit_aliases_default_to_cheapest_models_and_allow_overrides():
     print("parameters=none", file=sys.stderr)
     tracker = load_module("codex_agent_tracker_commit_models", SCRIPTS / "codex-agent-tracker")
 
-    assert tracker.parse_args(["cac"]).model == "gpt-6-astra"
+    assert tracker.parse_args(["cac"]).model is None
     assert tracker.parse_args(["cac"]).reasoning_effort == "low"
     assert tracker.parse_args(["ccc"]).model == "claude-haiku-4-5-20251001"
     assert tracker.parse_args(["cac", "-gpt-6.1-sol"]).model == "gpt-6.1-sol"
