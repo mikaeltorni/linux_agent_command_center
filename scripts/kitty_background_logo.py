@@ -1,11 +1,9 @@
 """Faint per-harness Kitty backgrounds tinted by the ACC task category.
 
-Each ACC agent runs in its own Kitty OS window.  Kitty's remote-control
-``set-background-image`` command can paint an image behind terminal text, so
-this module renders a centered, faint harness logo (from ``assets/afk-icons``)
-on a transparent canvas and syncs it to the resolved per-session Kitty window
-that the status publisher already tracks.  GdkPixbuf rasterizes SVG artwork at display resolution. The standard
-library handles PNG encoding and the bitmap fallback.
+Kitty's native centered layout tracks the viewport during a live resize.
+ACC rasterizes a faint logo from assets/afk-icons with GdkPixbuf at display
+resolution and syncs it to the session window tracked by the publisher.
+The standard library handles PNG encoding and the bitmap fallback.
 """
 
 from __future__ import annotations
@@ -46,7 +44,7 @@ NEUTRAL_LOGO_COLOR = "e4e7ed"
 DEFAULT_LOGO_OPACITY = 0.16
 DEFAULT_LOGO_FRACTION = 0.5
 DEFAULT_CANVAS_SIZE = (512, 512)
-DEFAULT_LOGO_LAYOUT = "scaled"
+DEFAULT_LOGO_LAYOUT = "centered"
 DEFAULT_CACHE_SUBDIR = "kitty-background-logos"
 BACKGROUND_LOGO_ENABLE_ENV = "AGENT_COMMAND_CENTER_KITTY_BACKGROUND_LOGO"
 BACKGROUND_LOGO_OPACITY_ENV = "AGENT_COMMAND_CENTER_KITTY_BACKGROUND_LOGO_OPACITY"
