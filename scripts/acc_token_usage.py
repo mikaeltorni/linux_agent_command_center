@@ -111,7 +111,7 @@ class UsageSnapshot:
 # name, module attribute and CLI entrypoint keeps working unchanged.
 import os as _s_os
 _s_here = _s_os.path.dirname(_s_os.path.realpath(__file__))
-for _s_part in ['acc_token_usage_paths', 'acc_token_usage_parse', 'acc_token_usage_increments', 'acc_token_usage_more_increments', 'acc_token_usage_vibe', 'acc_token_usage_projects', 'acc_token_usage_io', 'acc_token_usage_merge2', 'acc_token_usage_collect', 'acc_token_usage_rates']:
+for _s_part in ['acc_token_usage_paths', 'acc_token_usage_parse', 'acc_token_usage_increments', 'acc_token_usage_more_increments', 'acc_token_usage_vibe', 'acc_token_usage_projects', 'acc_token_usage_io', 'acc_token_usage_merge2', 'acc_token_usage_proxy', 'acc_token_usage_collect', 'acc_token_usage_rates']:
     _s_path = _s_os.path.join(_s_here, _s_part + '.py')
     with open(_s_path, encoding='utf-8') as _s_fh:
         exec(compile(_s_fh.read(), _s_path, 'exec'), globals())

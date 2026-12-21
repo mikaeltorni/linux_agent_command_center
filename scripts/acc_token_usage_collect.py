@@ -140,6 +140,11 @@ def _collect_usage_impl(
             identifiers.pop(stale, None)
 
     unique_maps = _unique_project_maps(sources, identifiers)
+    transcripts = _daily_from_projects(_merge_project_maps(maps for kind, maps in unique_maps if kind == "claude"))
+    proxied = _proxy_claude_daily(root / ".pxpipe" / "events.jsonl", base / PROXY_STATE_FILENAME)
+    residual = _proxy_residual(proxied, transcripts)
+    if residual:
+        unique_maps.append(("claude", {"": residual}))
     by_project = _merge_project_maps(projects for _, projects in unique_maps)
     daily = _daily_from_projects(by_project)
     daily_by_harness: dict[str, dict[str, int]] = {}
