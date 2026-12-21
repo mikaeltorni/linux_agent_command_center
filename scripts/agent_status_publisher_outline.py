@@ -38,10 +38,12 @@ from agent_phase_resolve import (
     require_task_start,
     strip_live_text_box_draft,
 )
+from kitty_background_logo import BackgroundLogoStyle, KittyBackgroundLogoSync
 from kitty_outline import (
     KittyOutlineSync,
     OutlineNoteInput,
     outline_notes_from_status_entries,
+    resolve_kitty_targets_for_tmux,
 )
 from rate_limit_timer import (
     codex_weekly_restrictions,
@@ -92,6 +94,96 @@ class _OutlineLoggerAdapter:
         print(None)
 
 
+_background_logo_sync: KittyBackgroundLogoSync | None = None
+
+
+def get_default_background_logo_sync() -> KittyBackgroundLogoSync:
+    """Return the process-wide Kitty background logo sync, creating it on first use.
+
+    Parameters: none.
+    Returns: the process-wide KittyBackgroundLogoSync instance.
+    """
+    print("parameters=none")
+    global _background_logo_sync
+    if _background_logo_sync is None:
+        _background_logo_sync = KittyBackgroundLogoSync(logger=_OutlineLoggerAdapter())
+    result = _background_logo_sync
+    print(object.__repr__(result))
+    return result
+
+
+def _outline_metadata_for_entries(
+    live: list[AgentStatusEntry],
+    workflow_by_tmux: Mapping[str, dict[str, Any]],
+) -> tuple[dict[str, str], dict[str, str], dict[str, str]]:
+    """Build phase, tmux and workflow metadata for live outline sessions.
+
+    Parameters: live - entries with live tmux sessions; workflow_by_tmux - registry rows by tmux name.
+    Returns: phases, note_tmux and workflow_projects mappings keyed by outline id.
+    """
+    print(f"live={object.__repr__(live)} workflow_by_tmux={object.__repr__(workflow_by_tmux)}")
+    phases: dict[str, str] = {}
+    note_tmux: dict[str, str] = {}
+    workflow_projects: dict[str, str] = {}
+    for entry in live:
+        outline_id = (entry.note_id or entry.tmux_name or entry.key).strip()
+        if not outline_id:
+            continue
+        phases[outline_id] = window_phase(entry.phase, entry.provider_exhausted, entry.idle_phase)
+        if entry.tmux_name:
+            note_tmux[outline_id] = entry.tmux_name
+        if entry.project_path:
+            row = workflow_by_tmux.get(entry.tmux_name, {})
+            plan = assigned_workflow_path(row) if row.get("project_path") == entry.project_path else None
+            workflow_projects[outline_id] = str(plan) if plan else entry.project_path
+    result = (phases, note_tmux, workflow_projects)
+    print(result)
+    return result
+
+
+def _resolve_kitty_targets(note_tmux: Mapping[str, str]) -> list[Any] | None:
+    """Resolve Kitty remote-control targets for live outline sessions.
+
+    Parameters: note_tmux - outline id to live tmux session name.
+    Returns: resolved target list, or None when resolution failed.
+    """
+    print(f"note_tmux={note_tmux}")
+    try:
+        result: list[Any] | None = resolve_kitty_targets_for_tmux(note_tmux)
+    except Exception as exc:
+        logger.warning("kitty targets unavailable: %s", exc)
+        print(None)
+        return None
+    print(object.__repr__(result))
+    return result
+
+
+def _sync_background_logos(
+    entries: list[AgentStatusEntry],
+    targets: list[Any] | None,
+) -> None:
+    """Sync faint per-harness background logos for live status entries.
+
+    Parameters: entries - live status entries with tmux sessions; targets - resolved Kitty targets or None.
+    Returns: None.
+    """
+    print(f"entries={object.__repr__(entries)} targets={object.__repr__(targets)}")
+    styles: dict[str, BackgroundLogoStyle] = {}
+    for entry in entries:
+        outline_id = (entry.note_id or entry.tmux_name or entry.key).strip()
+        if not outline_id:
+            continue
+        kind = (entry.kind or "").strip() or "generic"
+        styles[outline_id] = BackgroundLogoStyle(kind=kind)
+    print(f"styles={styles}")
+    try:
+        syncer = get_default_background_logo_sync()
+        syncer.sync(styles=styles, targets=targets or [])
+    except Exception as exc:
+        logger.warning("background logo sync failed: %s", exc)
+    print(None)
+
+
 @log_call(logger)
 def apply_outlines_from_entries(
     entries: list[AgentStatusEntry],
@@ -129,9 +221,6 @@ def _apply_outlines_from_entries_impl(
     live = [e for e in entries if (e.tmux_name or "").strip()]
     rows = worktree_annotated_rows(live)
     notes = outline_notes_from_status_entries(rows)
-    phases: dict[str, str] = {}
-    note_tmux: dict[str, str] = {}
-    workflow_projects: dict[str, str] = {}
     workflow_by_tmux = {
         str(row.get("tmux_name") or "").strip(): row for row in registry_rows or ()
     }
@@ -141,17 +230,8 @@ def _apply_outlines_from_entries_impl(
         reg_row = workflow_by_tmux.get(str(row.get("tmux_name") or "").strip())
         if reg_row is not None and not str(row.get("model") or "").strip():
             row["model"] = _session_model_for_quota(None, reg_row)
-    for entry in live:
-        outline_id = (entry.note_id or entry.tmux_name or entry.key).strip()
-        if not outline_id:
-            continue
-        phases[outline_id] = window_phase(entry.phase, entry.provider_exhausted, entry.idle_phase)
-        if entry.tmux_name:
-            note_tmux[outline_id] = entry.tmux_name
-        if entry.project_path:
-            row = workflow_by_tmux.get(entry.tmux_name, {})
-            plan = assigned_workflow_path(row) if row.get("project_path") == entry.project_path else None
-            workflow_projects[outline_id] = str(plan) if plan else entry.project_path
+    phases, note_tmux, workflow_projects = _outline_metadata_for_entries(live, workflow_by_tmux)
+    targets = _resolve_kitty_targets(note_tmux)
     try:
         failover_targets = codex_failover.failover_targets_by_outline_id(
             [workflow_by_tmux[name] for name in note_tmux.values() if name in workflow_by_tmux],
@@ -179,6 +259,7 @@ def _apply_outlines_from_entries_impl(
             notes=notes,
             phases=phases,
             note_tmux=note_tmux,
+            targets=targets,
             rate_limit_timers=banners,
             activity_ages=ages,
             note_tags=tags,
@@ -191,6 +272,7 @@ def _apply_outlines_from_entries_impl(
     except Exception as exc:  # pragma: no cover - defensive boundary
         logger.warning("outline apply failed: %s", exc)
         result = {}
+    _sync_background_logos(live, targets)
     print(result)
     return result
 

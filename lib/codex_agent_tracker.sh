@@ -238,6 +238,7 @@ configure_codex_agent_tracker() {
   run_as_target install -D -m 0644 "$scripts_source/acc_unviewed_tasks.py" "$bin_dir/acc_unviewed_tasks.py"
   acc_install_window_select_hotkeys "$bin_dir"
   run_as_target install -D -m 0644 "$scripts_source/kitty_outline.py" "$bin_dir/kitty_outline.py"
+  run_as_target install -D -m 0644 "$scripts_source/kitty_background_logo.py" "$bin_dir/kitty_background_logo.py"
   run_as_target install -D -m 0644 "$scripts_source/kitty_session_title.py" "$bin_dir/kitty_session_title.py"
   run_as_target install -D -m 0644 "$scripts_source/summary_rename.py" "$bin_dir/summary_rename.py"
   run_as_target install -D -m 0644 "$scripts_source/task_category.py" "$bin_dir/task_category.py"
@@ -248,6 +249,7 @@ configure_codex_agent_tracker() {
   # Install the focused sibling modules that the script facades above exec at
   # runtime (each facade loads its <name>_* helpers from its own directory).
   for _acc_sibling in "$scripts_source"/tracker_sessions_*.py "$scripts_source"/kitty_outline_*.py \
+      "$scripts_source"/kitty_background_logo_*.py \
       "$scripts_source"/acc_afk_*.py "$scripts_source"/agent_status_publisher_*.py \
       "$scripts_source"/programming_prompts_*.py "$scripts_source"/session_worktree_*.py \
       "$scripts_source"/codex_account_instances_*.py "$scripts_source"/session_prompt_history_*.py \
@@ -259,6 +261,9 @@ configure_codex_agent_tracker() {
     [ -e "$_acc_sibling" ] || continue
     run_as_target install -D -m 0644 "$_acc_sibling" "$bin_dir/${_acc_sibling##*/}" || return 1
   done
+  local bg_logo_icon_dir="$TARGET_HOME/.local/share/acc-afk-icons"
+  run_as_target mkdir -p "$bg_logo_icon_dir" || return 1
+  run_as_target cp "$scripts_source"/../assets/afk-icons/*.png "$bg_logo_icon_dir/" || return 1
   run_as_target env HOME="$TARGET_HOME" python3 "$bin_dir/acc_window_icons.py" --install-all
   # Drop the obsolete Local/Qwen goal-mode helper from earlier installs.
   run_as_target rm -f "$bin_dir/goal_completion.py"
