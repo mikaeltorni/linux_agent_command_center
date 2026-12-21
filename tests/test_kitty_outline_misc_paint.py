@@ -43,15 +43,17 @@ def test_workflow_progress_paints_real_colored_rectangles(monkeypatch):
     """
     print(f"monkeypatch={monkeypatch}")
     import kitty_outline_helper as helper
+    monkeypatch.setattr(helper, "_X11", MagicMock())
     display = MagicMock()
     display.text_extents.return_value = (120, 14, 11)
     banner = TerminalBannerHost(display, "n1", align="right", y_offset=42)
     banner.spec = helper.WorkflowProgressSpec((("Plan", "complete"), ("Write code", "in_progress")))
+    banner._workflow_collapsed = True
     banner.win = 10
     banner._ensure_window = lambda: True
     banner.place(100, 200, 800, 4, None, None, now=1)
-    assert display.paint_progress.call_count == 1
-    rectangles = display.paint_progress.call_args.args[1]
+    assert display.paint_progress.call_count == 2  # progress strip and collapse chevron
+    rectangles = display.paint_progress.call_args_list[0].args[1]
     assert len(rectangles) == 2
     assert all(rect[3] == 8 for rect in rectangles)
     assert rectangles[0][-1] != rectangles[1][-1]
