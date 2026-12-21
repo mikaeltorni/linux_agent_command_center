@@ -35,7 +35,7 @@ def tracker(monkeypatch):
 @pytest.mark.parametrize("command,selector,model", [
     ("ca", "sol", "gpt-6.2-sol"), ("cx2", "sol", "gpt-6.2-sol"),
     ("cac", "sol", "gpt-6.2-sol"), ("oa", "sol", "gpt-6.2-sol"),
-    ("na", "sol", "gpt-6.2-sol"), ("cca", "opus", "opus[1m]"),
+    ("na", "sol", "gpt-6.2-sol"), ("cca", "opus", "claude-opus-5-6"),
     ("ccc", "haiku", "claude-haiku-4-5-20251001"),
     ("ga", "grok", "grok-4.7"), ("gr", "grok46", "grok-4.6"),
     ("gra", "grok45", "grok-4.5"), ("gac", "grok", "grok-4.7"),
@@ -184,7 +184,7 @@ def test_catalog_class_support(tracker):
 
 ALL_SELECTORS = [
     *[(command, "solh", "gpt-6.2-sol", "high") for command in ("ca", "cx", "cr", "cra", "cac", "oa", "ora", "oac", "na", "nr", "nra", "nac")],
-    *[(command, "opush", "opus[1m]", "high") for command in ("cca", "ccr", "ccra", "ccc")],
+    *[(command, "opush", "claude-opus-5-6", "high") for command in ("cca", "ccr", "ccra", "ccc")],
     *[(command, "grokm", "grok-4.7", "medium") for command in ("ga", "gr", "gra", "gac")],
     *[(command, "localh", "local-fixture", "high") for command in ("qa", "qr", "qra", "qac")],
     *[(command, "clineh", "provider/cline-fixture", "high") for command in ("cla", "clr", "clra", "clac")],
@@ -335,7 +335,7 @@ def test_numbered_selectors(tracker, family, instance):
 
 
 @pytest.mark.parametrize("command,selector,expected_model,expected_flag", [
-    ("ccra", "opush", "opus[1m]", "--effort"),
+    ("ccra", "opush", "claude-opus-5-6", "--effort"),
     ("clra", "clineh", "provider/cline-fixture", "--thinking"),
     ("gr", "grokm", "grok-4.7", "--reasoning-effort"),
     ("ocr", "opencodexh", "provider/opencode-fixture", "max"),

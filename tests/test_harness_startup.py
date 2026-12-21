@@ -41,6 +41,7 @@ def check_native_selection(harness, args, selectors, vibe_model, vibe_effort, op
     ("qa", "qwen-local", ("-l", "--model", "qwen-dummy"), ("-m", "qwen-dummy", *LOW)),
     ("oa", "openrouter", ("-l", "--model", "router/dummy"), ("-m", "router/dummy", *LOW)),
     ("na", "nvidia", ("-l", "--model", "nvidia/dummy"), ("-m", "nvidia/dummy", *LOW)),
+    ("cca", "claude", (), ("--model", "claude-opus-5-6", "--effort", "medium")),
     ("cca", "claude", ("-l", "--model", "claude-haiku-4-5-20251001"),
      ("--model", "claude-haiku-4-5-20251001", "--effort", "low")),
     ("cla", "cline", ("-l", "--model", "cline-dummy"),
