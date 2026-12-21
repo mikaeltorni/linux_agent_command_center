@@ -274,14 +274,14 @@ def antigravity_session(session, tmp_path, monkeypatch):
         Popen=dispatch,
         DEVNULL=-3, SubprocessError=RuntimeError))
 
-    def send(event, prompt=None, conversation='12345678-1234-4321-8765-123456789abc'):
+    def send(event, prompt=None, conversation='12345678-1234-4321-8765-123456789abc', **fields):
         """Write native history before a hook or status sample.
 
         Parameters: event - hook name or status sample; prompt - optional submission;
-            conversation - native conversation ID within this launch.
+            conversation - native conversation ID within this launch; fields - additional native event fields.
         Returns: None.
         """
-        print(f'event={event} prompt=<redacted> conversation={conversation}')
+        print(f'event={event} prompt=<redacted> conversation={conversation} fields=<redacted>')
         clock['epoch'] += 2
         if prompt:
             with history.open('a') as stream:
@@ -290,6 +290,7 @@ def antigravity_session(session, tmp_path, monkeypatch):
         hook = event in ('PreInvocation', 'Stop')
         payload = ({'hookEventName': event, 'conversationId': conversation} if hook else
                    {'agent_state': event, 'conversation_id': conversation})
+        payload.update(fields)
         monkeypatch.setattr(sys, 'stdin', io.StringIO(json.dumps(payload)))
         assert bridge.main(['--hook'] if hook else []) == 0
         print(None)
@@ -490,4 +491,81 @@ def test_antigravity_automatic_work_keeps_one_start(antigravity_session, monkeyp
     send("PreInvocation")
     assert announcements == ["owned"] * 3
     assert plan.read_bytes() == b""
+    print(None)
+
+
+def test_antigravity_background_work_stays_running(antigravity_session, monkeypatch):
+    """Keep the live feature visible until the last background job finishes.
+
+    Parameters: antigravity_session - native event stream and tracker; monkeypatch - speech capture.
+    Returns: None.
+    """
+    print(f"antigravity_session=<isolated> monkeypatch={monkeypatch}")
+    from agent_status_publisher import build_agent_status_entries
+    from agent_workflow_status import read_workflow_request
+    from antigravity_status import read_launch_status
+
+    session_data, send, _ = antigravity_session
+    tracker, state, row, plan, _, clock = session_data
+    row["tmux_name"] = "acc-current"
+    monkeypatch.setenv("ACC_WORKFLOW_FILE", str(plan))
+    announcements = []
+    monkeypatch.setattr(tracker, "announce_prompt_start_async", lambda agent: announcements.append("start"))
+    monkeypatch.setattr(tracker, "announce_finish_once", lambda *args: announcements.append("finish"))
+    send("PreInvocation")
+    agent = state["agents"]["owned"]
+    original = agent["active_started_at"]
+    write_plan(plan, "in_progress", clock["epoch"] + 1)
+    request = read_workflow_request(plan)
+    for gap in (3, 56):
+        send("Stop", fullyIdle=False, terminationReason="NO_TOOL_CALL")
+        send("idle", context_window={"total_input_tokens": gap, "total_output_tokens": 1})
+        clock["epoch"] += gap
+        entry, = build_agent_status_entries(
+            state, [row], state_dir=tracker.STATE_DIR, activity_state={}, rate_limit_status={},
+            now=datetime.fromtimestamp(clock["epoch"], timezone.utc),
+            capture_pane=lambda _: "Running command...\nesc to cancel", tmux_has_session=lambda _: True,
+            tmux_session_starts=lambda: {},
+        )
+        assert entry.phase == "RUNNING", gap
+        assert entry.run_started_at.isoformat() == original
+        assert read_launch_status(tracker.STATE_DIR, "owned", include_finish=True)["state"] == "working"
+        assert agent["active_turn"] and not plan.with_suffix(".completion.json").exists()
+        assert model.agent_workflow_payload(row)["label"] == "3.2 Write code · 1 out of 3"
+        send("PreInvocation")
+        assert agent["active_turn_id"] == request["turn_id"]
+        assert read_workflow_request(plan) == request
+        assert announcements == ["start"]
+    write_plan(plan, "complete", clock["epoch"] + 1)
+    for _ in range(2):
+        send("Stop", fullyIdle=True, terminationReason="NO_TOOL_CALL")
+    assert not agent["active_turn"]
+    assert read_launch_status(tracker.STATE_DIR, "owned", include_finish=True)["started_at"] == original
+    assert model.agent_workflow_payload(row)["label"] == "Complete"
+    assert announcements == ["start", "finish"]
+    print(None)
+
+
+@pytest.mark.parametrize("fields", [
+    {"terminationReason": "USER_CANCELED"},
+    {"terminationReason": "ERROR"},
+    {"error": "failed"},
+])
+def test_antigravity_background_interruption(antigravity_session, fields):
+    """End a canceled or failed run even with background work outstanding.
+
+    Parameters: antigravity_session - isolated tracker and hooks; fields - interruption signal.
+    Returns: None.
+    """
+    print(f"antigravity_session=<isolated> fields={fields}")
+    from antigravity_status import read_launch_status
+
+    session_data, send, _ = antigravity_session
+    tracker, state, _, plan, _, clock = session_data
+    send("PreInvocation")
+    write_plan(plan, "in_progress", clock["epoch"] + 1)
+    send("Stop", fullyIdle=False, **fields)
+    assert not state["agents"]["owned"]["active_turn"]
+    assert read_launch_status(tracker.STATE_DIR, "owned")["state"] == "error"
+    assert json.loads(plan.with_suffix(".completion.json").read_text())["outcome"] == "Interrupted"
     print(None)

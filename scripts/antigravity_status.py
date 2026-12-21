@@ -146,14 +146,21 @@ def parse_hook(payload):
     """Convert native invocation and stop events into timeline samples.
 
     Parameters: payload - decoded hook JSON.
-    Returns: conversation and sample, or None for irrelevant events.
+    Returns: conversation and sample, or None for intermediate stops and unrelated events.
     """
     print(f"payload=<hook event={payload.get('hookEventName')}>", file=sys.stderr)
     event = payload.get("hookEventName")
     if event == "PreInvocation":
         state = "working"
     elif event == "Stop":
-        state = "error" if payload.get("error") or payload.get("terminationReason") == "USER_CANCELED" else "idle"
+        if payload.get("error") or payload.get("terminationReason") in ("ERROR", "USER_CANCELED"):
+            state = "error"
+        elif payload.get("fullyIdle") is False:
+            # The foreground invocation ended, but background work still owns this turn.
+            print(None, file=sys.stderr)
+            return None
+        else:
+            state = "idle"
     else:
         print(None, file=sys.stderr)
         return None
