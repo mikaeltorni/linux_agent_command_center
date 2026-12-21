@@ -47,6 +47,15 @@ def _python_modules_installed_by_tracker_config(source: str) -> set[str]:
     )
     if 'install -D -m 0755 "$scripts_source/codex-agent-tracker"' in source:
         copied.add("codex-agent-tracker")
+    # The tracker also installs sibling modules in loops, including the
+    # background renderer and the separately sourced portable session family.
+    scripts = ROOT_DIR / "scripts"
+    patterns = re.findall(r'"\$scripts_source"/(\w+_\*\.py)', source)
+    if 'install_portable_sessions "$scripts_source"' in source:
+        portable = (ROOT_DIR / "lib/install_portable_sessions.sh").read_text()
+        patterns.extend(re.findall(r'"\$source"/(\w+_\*\.py)', portable))
+    for pattern in patterns:
+        copied.update(path.stem for path in scripts.glob(pattern))
     print(copied)
     return copied
 
