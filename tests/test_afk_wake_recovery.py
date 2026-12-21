@@ -34,6 +34,8 @@ def display_reply(serial, full):
     ("standby_while_collapsed", [[(1, 100, True), (5, 0, False), (3, 100, False), (9, 0, True)]], ["full"], 1),
     ("standby_after_recovery", [[(1, 100, True), (3, 0, False), (30, 0, True), (2, 100, True)]], ["full", "full"], 1),
     ("watcher_restart", [[(3, 100, True)], [(5, 0, False), (9, 0, True)]], ["full", "full"], 1),
+    ("unchanged_serial", [[(3, 100, True), (3, 100, False)],
+                          [(3, 100, False), (5, 0, False), (9, 0, True)]], ["full"], 1),
     ("restart_while_collapsed", [[(3, 100, True), (3, 100, False)], [(5, 0, False), (9, 0, True)]], ["full"], 1),
     ("abandoned_display", [[(1, 100, True), (700, 0, False), (9, 0, True)]], ["full"], 0),
 ])
@@ -84,7 +86,7 @@ def test_wake_keeps_full_desktop_positions(monkeypatch, tmp_path, scenario, runs
                     world["now"] += 1
                     world["idle"] = idle * 1000
                     if full != world["full"]:
-                        world.update(full=full, serial=world["serial"] + 1)
+                        world.update(full=full, serial=world["serial"] + (scenario != "unchanged_serial"))
                     ticks.pop(0)()
             print(None)
 

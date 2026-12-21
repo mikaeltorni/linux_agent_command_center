@@ -78,8 +78,8 @@ class WindowRecovery:
         self.deadline = None
         self.limit = None
         self.refresh_at = None
-        self.previous_serial = None
-        self.attempted_serial = None
+        self.previous_layout = None
+        self.attempted_layout = None
         self.restored_serial = None
         pending = read_recovery(path)
         if pending:
@@ -89,12 +89,27 @@ class WindowRecovery:
             self.finish()
         print(None)
 
+    def observe(self, current):
+        """Remember that the desktop changed, because Mutter can keep its serial across layouts.
+        Parameters: current - latest layout or None.
+        Returns: None.
+        """
+        print(f"current={current}")
+        if (self.windows and current and not complete_desktop(self.layout, current)
+                and (self.layout.serial is not None or self.restored_serial is not None)):
+            # No current serial equals None, so the windows stay due for a restore.
+            self.layout = self.layout._replace(serial=None)
+            self.restored_serial = None
+            write_recovery(self.path, self.layout, self.windows)
+        print(None)
+
     def awaiting_restore(self, current):
         """Check whether the saved windows still have to be put back.
         Parameters: current - latest layout or None.
         Returns: whether replacing the snapshot now would lose the wanted positions.
         """
         print(f"current={current}")
+        self.observe(current)
         result = bool(self.windows and (current is None or current.serial not in (
             self.layout.serial, self.restored_serial)))
         print(result)
@@ -108,7 +123,7 @@ class WindowRecovery:
         print(f"current={current}")
         windows = exchange_window_positions("")
         after = read_x11_display_layout() if windows else None
-        if after and after.serial == current.serial:
+        if after and after == current:
             self.layout, self.windows = current, windows
             write_recovery(self.path, current, windows)
         print(None)
@@ -127,7 +142,7 @@ class WindowRecovery:
             self.layout = current
             if current and current.arguments and len(current.positions) > 1:
                 self.capture(current)
-        self.deadline = self.previous_serial = self.attempted_serial = None
+        self.deadline = self.previous_layout = self.attempted_layout = None
         self.refresh_at = time.monotonic() + SNAPSHOT_REFRESH_SECONDS
         print(None)
 
@@ -189,12 +204,13 @@ class WindowRecovery:
             print(None)
             return
         current = read_x11_display_layout()
+        self.observe(current)
         if current and self.windows and not complete_desktop(self.layout, current):
             self.deadline = min(self.limit, now + RECOVERY_SETTLE_SECONDS)
         # Let Mutter settle for a tick and handle each stable configuration once.
-        if current and current.serial == self.previous_serial:
-            if self.attempted_serial != current.serial and primary_needs_restore(self.layout, current):
-                self.attempted_serial = current.serial
+        if current and current == self.previous_layout:
+            if self.attempted_layout != current and primary_needs_restore(self.layout, current):
+                self.attempted_layout = current
                 if restore_x11_display_layout(self.layout, current) and not self.windows:
                     self.finish()
             elif (self.windows and self.restored_serial != current.serial
@@ -202,5 +218,5 @@ class WindowRecovery:
                 if exchange_window_positions(self.windows):
                     self.restored_serial = current.serial
                     self.deadline = min(self.limit, now + RECOVERY_SETTLE_SECONDS)
-        self.previous_serial = current.serial if current else None
+        self.previous_layout = current
         print(None)
