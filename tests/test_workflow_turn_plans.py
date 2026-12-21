@@ -319,15 +319,17 @@ def test_antigravity_fresh_plan_after_stop(antigravity_session):
     send('PreInvocation')
     assert plan.read_text() == active
     assert not list(plan.parent.glob('first.*.previous.md'))
-    for index in (1, 2):
+    for index in (1, 2, 3):
         completed = write_plan(plan, 'complete', clock['epoch'] + 1)
         inode = plan.stat().st_ino
         send('Stop')
         if index == 1:
             send('PreInvocation', '/goal Start the next task')
-        else:
+        elif index == 2:
             send('working', '/goal Start the next task')
             send('PreInvocation')
+        else:
+            send("PreInvocation")
         assert plan.read_bytes() == b''
         assert plan.stat().st_ino != inode
         assert model.agent_workflow_payload(row)['label'] == 'Investigate · Awaiting plan'

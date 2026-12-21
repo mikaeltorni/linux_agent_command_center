@@ -217,10 +217,16 @@ def _wait_for_total(journal, total):
     Returns: None.
     """
     print(f"journal={journal} total={total}")
+    import fcntl
     import time
 
     for _ in range(200):
-        if json.loads(journal.read_text().splitlines()[-1])["total"] == total:
+        # The writer flushes the journal before replacing the launch sample.
+        # Wait for both publications under the same lock as the bridge.
+        with journal.open() as stream:
+            fcntl.flock(stream, fcntl.LOCK_SH)
+            latest = json.loads(stream.readlines()[-1])
+        if latest["total"] == total:
             print(None)
             return
         time.sleep(0.01)
