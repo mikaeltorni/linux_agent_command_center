@@ -408,6 +408,7 @@ GLOBAL_ENVIRONMENT: dict[str, str] = {
     "CLAUDE_CLARIFY_VOICE": "shared Claude and Vibe clarification voice (default af_jessica). For Vibe, set it in the ACC tracker environment",
     "CLAUDE_CONFIG_DIR": "native Claude Code configuration and transcript directory, saved for tracked session recovery (default ~/.claude)",
     "CLAUDE_CODE_OAUTH_TOKEN_FILE": "private file containing an optional long-lived token for ACC Claude launches (default ~/.config/claude-code/oauth-token)",
+    "ACC_CLAUDE_NO_SKILLS": "set to 1 by cca -ns so Claude's SessionStart hook omits managed global policy reminders for that launch",
     "CLINE_DIR": "native Cline configuration directory, saved for managed launches (default ~/.cline)",
     "CLINE_DATA_DIR": "Cline data directory override, saved for session recovery",
     "CLINE_DB_DATA_DIR": "Cline database directory override, saved for session recovery",

@@ -916,3 +916,43 @@ def test_antigravity_review_edits_precedes_skill_bodies(tmp_path):
     commenting_pos = text.index("## Policy: v2:commenting")
     assert startup_pos < review_pos < commenting_pos
     print(None)
+
+
+def test_claude_workflow_startup_precedes_review_and_skills(tmp_path):
+    """Add claude-workflow-startup ahead of review and skill blocks when workflow is enabled.
+
+    Parameters: tmp_path - isolated harness home and prompt catalog.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path}")
+    prompts = tmp_path / "prompts"
+    original = prompts / "skills/workflow/SKILL.md"
+    original.parent.mkdir(parents=True)
+    original.write_text("# Original workflow\n", encoding="utf-8")
+    _write_dynamic_v2_sources(prompts, ("commenting", "workflow"))
+    home = tmp_path / "home"
+    claude_file = home / ".claude/CLAUDE.md"
+    options = {
+        "home": home,
+        "settings_path": home / "settings.json",
+        "selectors": ["cca"],
+        "environ": {"PROGRAMMING_PROMPTS_DIR": str(prompts)},
+    }
+    start = "## Policy: claude-workflow-startup"
+    pp.apply_action("enable", version="v2", skill_selectors=["commenting"], **options)
+    assert start not in claude_file.read_text(encoding="utf-8")
+
+    for version in ("original", "v2"):
+        pp.apply_action("enable", version=version, skill_selectors=["workflow"], **options)
+        current = claude_file.read_text(encoding="utf-8")
+        startup_pos = current.index(start)
+        review_pos = current.index("## Policy: session-review-edits")
+        commenting_pos = current.index("## Policy: v2:commenting")
+        assert startup_pos < review_pos < commenting_pos
+        assert "ACC_WORKFLOW_FILE" in current[startup_pos:review_pos]
+        assert current.count(start) == 1
+        pp.apply_action("rebuild", **options)
+        assert claude_file.read_text(encoding="utf-8").count(start) == 1
+        pp.apply_action("disable", version=version, skill_selectors=["workflow"], **options)
+        assert start not in claude_file.read_text(encoding="utf-8")
+    print(None)

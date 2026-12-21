@@ -783,3 +783,16 @@ def test_kitty_guide_documented_in_acc_help():
     assert "--text" in topic_help
     assert "--command" in topic_help
     print(None)
+
+
+def test_claude_no_skills_env_documented_in_acc_help():
+    """Document ACC_CLAUDE_NO_SKILLS in ACC help environment output.
+
+    Parameters: none.
+    Returns: None.
+    """
+    print("parameters=none")
+    env_help = _reference("env")
+    assert "ACC_CLAUDE_NO_SKILLS" in env_help
+    assert "cca -ns" in env_help
+    print(None)
