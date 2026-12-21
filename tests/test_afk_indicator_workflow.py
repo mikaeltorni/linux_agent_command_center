@@ -221,8 +221,8 @@ def test_progress_fills_card_and_details_align_right(monkeypatch, tmp_path):
     assert len(details) == 2 and all(call.kwargs.get("anchor") == "ne" for call in details), details
     print(None)
 
-def test_afk_cards_show_stage_descriptions_and_grow_to_fit(monkeypatch, tmp_path):
-    """Render each workflow stage description inside its card and grow for the lines.
+def test_afk_cards_omit_stage_descriptions_and_keep_uniform_height(monkeypatch, tmp_path):
+    """Omit workflow stage description lines from AFK cards while keeping prompt and uniform height.
 
     Parameters: monkeypatch - isolated desktop probes; tmp_path - isolated state directory.
     Returns: None.
@@ -256,16 +256,18 @@ def test_afk_cards_show_stage_descriptions_and_grow_to_fit(monkeypatch, tmp_path
          "description": "Update, verify and commit the README"},
     ]}
     (tmp_path / "model_status_bar.json").write_text(json.dumps({"providers": [{"agents": [
-        {"tmux_name": "staged", "workspace": 1, "title": "Staged", "workflow": workflow},
+        {"tmux_name": "staged", "workspace": 1, "title": "Staged", "workflow": workflow,
+         "session_context": {"kind": "prompt", "text": "Fix the display glitch"}},
         {"tmux_name": "plain", "workspace": 2, "title": "Plain"},
     ]}]}))
     module.watch()
     texts = " ".join(str(call.kwargs.get("text", "")) for call in canvas.create_text.call_args_list)
+    assert "Fix the display glitch" in texts, texts
     for description in ("Inspect code and logs; reproduce the issue",
                         "Implement each feature and run its checks",
                         "Update, verify and commit the README"):
-        assert description in texts, (description, texts)
+        assert description not in texts, (description, texts)
     cards = [call for call in canvas.create_rectangle.call_args_list if call.kwargs.get("fill") == "#142235"]
     heights = [call.args[3] - call.args[1] for call in cards]
-    assert len(cards) == 2 and heights[1] > 0 and heights[0] > heights[1], heights
+    assert len(cards) == 2 and heights[0] > 0 and heights[0] == heights[1], heights
     print(None)
