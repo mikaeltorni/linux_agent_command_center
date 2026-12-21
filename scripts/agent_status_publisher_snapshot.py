@@ -103,8 +103,15 @@ def read_status_snapshot(path: Path | None = None) -> dict[str, Any]:
 
 
 def _get_outline_sync() -> KittyOutlineSync:
-    """Return the process-wide Kitty outline sync, creating it on first use."""
+    """Return the process-wide Kitty outline sync, creating it on first use.
+
+    Parameters: none.
+    Returns: the process-wide KittyOutlineSync instance.
+    """
+    print("parameters=none")
     global _outline_sync
     if _outline_sync is None:
         _outline_sync = KittyOutlineSync(logger=_OutlineLoggerAdapter())
-    return _outline_sync
+    result = _outline_sync
+    print(object.__repr__(result))
+    return result
