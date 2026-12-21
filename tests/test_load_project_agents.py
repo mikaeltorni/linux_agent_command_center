@@ -79,6 +79,7 @@ def test_session_start_emits_plain_text_global_policy_and_workflow_startup(tmp_p
     assert str(workflow_file) in out
     assert "## Tasks" in out
     assert "## Microsteps" in out
+    assert "required deliverable" in out
     assert "## Edited worktrees" in out
     assert ".worktrees" in out
     assert len(out) < 4000
