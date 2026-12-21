@@ -22,17 +22,18 @@ def build_set_background_image_argv(
     window_id: str,
     image_path: Path,
     layout: str = DEFAULT_LOGO_LAYOUT,
+    logo_fraction: float = DEFAULT_LOGO_FRACTION,
 ) -> list[str]:
     """Build the Kitty remote-control argv for one window background image.
 
     Parameters: kitty - Kitty executable path; listen_on - per-instance remote address;
         window_id - Kitty internal window id; image_path - PNG file to display;
-        layout - Kitty background layout name.
+        layout - Kitty layout or fit; logo_fraction - shorter side share for fit.
     Returns: complete argv list.
     """
     print(
         f"kitty={kitty} listen_on={listen_on} window_id={window_id} "
-        f"image_path={image_path} layout={layout}"
+        f"image_path={image_path} layout={layout} logo_fraction={logo_fraction}"
     )
     address = str(listen_on or "").strip()
     window = str(window_id or "").strip()
@@ -41,11 +42,14 @@ def build_set_background_image_argv(
         raise ValueError("listen_on, window_id and layout are required")
     result = [kitty, "@", "--to", address]
     match = ["--match", f"id:{window}"]
-    if layout_name == "centered":
+    if layout_name in {"centered", "fit"}:
         # Kitty 0.32 supports centered backgrounds in its renderer but omits
         # that choice from the set-background-image command line.
         kitten = Path(__file__).resolve().with_name("kitty_background_logo_kitten.py")
         result.extend(["kitten", *match, str(kitten), str(Path(image_path).absolute())])
+        if layout_name == "fit":
+            _, _, fraction = _validate_render_options(DEFAULT_LOGO_OPACITY, FIT_LOGO_SIZE, logo_fraction)
+            result.append(str(fraction))
     else:
         result.extend(["set-background-image", f"--layout={layout_name}", *match, str(image_path)])
     print(result)
@@ -295,7 +299,7 @@ class KittyBackgroundLogoSync:
         return result
 
     def _canvas_size(self, platform_window_id: int) -> tuple[int, int]:
-        """Resolve and cache the logo canvas size for one Kitty window.
+        """Use a reusable master for local fitting or probe a fixed layout's canvas.
 
         Parameters: self - the background logo syncer; platform_window_id - X11 id or zero.
         Returns: positive canvas (width, height) in pixels.
@@ -303,6 +307,9 @@ class KittyBackgroundLogoSync:
         print(
             f"self={object.__repr__(self)} platform_window_id={platform_window_id}"
         )
+        if self._layout == "fit":
+            print(FIT_LOGO_SIZE)
+            return FIT_LOGO_SIZE
         key = int(platform_window_id or 0)
         if key in self._geometry_cache:
             cached = self._geometry_cache[key]
@@ -371,7 +378,7 @@ class KittyBackgroundLogoSync:
                 color_hex=color_hex,
                 opacity=opacity,
                 canvas_size=canvas_size,
-                logo_fraction=self._logo_fraction,
+                logo_fraction=1.0 if self._layout == "fit" else self._logo_fraction,
             )
             argv = build_set_background_image_argv(
                 kitty,
@@ -379,6 +386,7 @@ class KittyBackgroundLogoSync:
                 window_id=window_id,
                 image_path=image_path,
                 layout=self._layout,
+                logo_fraction=self._logo_fraction,
             )
             completed = self._run(
                 argv, check=False, capture_output=True, text=True, timeout=2

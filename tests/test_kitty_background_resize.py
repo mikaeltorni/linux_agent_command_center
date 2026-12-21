@@ -13,9 +13,39 @@ from kitty_outline import KittyOutlineTarget
 from test_workflow_overlay_x11 import workflow_display
 
 
+def _check_fit(grab, difference, w, h, fullscreen):
+    """Check centering during preview and proportional fit by the settled frame.
+
+    Parameters: grab - screenshot module; difference - channel arithmetic module;
+        w - viewport width; h - viewport height; fullscreen - original size or None.
+    Returns: the reference glyph dimensions in the 1600 by 1000 viewport.
+    """
+    print(f"grab={grab} difference={difference} w={w} h={h} fullscreen={fullscreen}")
+    # A busy X server may present the centered preview before the resize callback.
+    deadline = time.monotonic() + .15
+    while True:
+        frame = grab.grab((0, 0, w, h), xdisplay=os.environ["DISPLAY"])
+        red, green, _ = frame.split()
+        bounds = difference.subtract(red, green).getbbox()
+        assert bounds
+        left, top, right, bottom = bounds
+        assert abs(left + right - w) <= 2 and abs(top + bottom - h) <= 2, (w, h, bounds)
+        size = (right - left, bottom - top)
+        if fullscreen is None:
+            assert 300 <= max(size) <= 502
+            fullscreen = size
+        if all(abs(actual - original * min(w, h) / 1000) <= 3
+               for actual, original in zip(size, fullscreen)):
+            break
+        assert time.monotonic() < deadline, (w, h, size, fullscreen)
+        time.sleep(.01)
+    print(fullscreen)
+    return fullscreen
+
+
 @pytest.mark.parametrize("kind", sorted(KNOWN_LOGO_KINDS))
 def test_kitty_tracks_center_between_publications(workflow_display, tmp_path, monkeypatch, kind):
-    """Resize the same terminal repeatedly with no intervening tracker updates.
+    """Check fullscreen, Super+T tile dimensions and live resizes between updates.
 
     Parameters: workflow_display - private X11 server; tmp_path - isolated cache; monkeypatch - child environment; kind - harness artwork.
     Returns: None.
@@ -32,8 +62,8 @@ def test_kitty_tracks_center_between_publications(workflow_display, tmp_path, mo
     control = ["kitty", "@", "--to", address]
     with subprocess.Popen([
         "kitty", "-c", "NONE", "-o", "allow_remote_control=yes", "--listen-on", address,
-        "-o", "remember_window_size=no", "-o", "initial_window_width=800",
-        "-o", "initial_window_height=500", "sleep", "30",
+        "-o", "remember_window_size=no", "-o", "initial_window_width=1600",
+        "-o", "initial_window_height=1000", "sleep", "30",
     ], stderr=subprocess.PIPE) as terminal:
         try:
             deadline = time.monotonic() + 6
@@ -56,22 +86,16 @@ def test_kitty_tracks_center_between_publications(workflow_display, tmp_path, mo
             assert old.sync(styles=styles, targets=[target])
             assert sync.sync(styles=styles, targets=[target])
             time.sleep(0.2)
-            errors = []
-            # Sample both the live preview and the redraw after Kitty's 100ms debounce.
+            fullscreen = None
+            # Check both sides of the stock 100 ms stretched preview interval.
             for w, h, delay in [
+                (1600, 1000, .06), (1272, 257, .06), (1272, 258, .23),
                 (800, 500, .06), (900, 600, .06), (1000, 700, .06), (1100, 800, .06),
                 (650, 930, .23), (780, 480, .06), (651, 931, .23),
             ]:
                 subprocess.run(["xdotool", "windowsize", str(xid), str(w), str(h)], check=True)
                 time.sleep(delay)
-                frame = grab.grab((0, 0, w, h), xdisplay=os.environ["DISPLAY"])
-                red, green, _ = frame.split()
-                bounds = difference.subtract(red, green).getbbox()
-                print(f"frame={w}x{h} bounds={bounds}")
-                assert bounds
-                left, top, right, bottom = bounds
-                errors.append((abs(left + right - w), abs(top + bottom - h)))
-            assert all(x <= 2 and y <= 2 for x, y in errors), errors
+                fullscreen = _check_fit(grab, difference, w, h, fullscreen)
         finally:
             terminal.terminate()
     print(None)
