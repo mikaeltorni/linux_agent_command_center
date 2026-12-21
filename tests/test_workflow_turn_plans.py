@@ -398,3 +398,37 @@ def test_antigravity_new_conversation_in_same_window(antigravity_session):
     assert archive.read_text() == completed
     assert model.agent_workflow_payload(row)['label'] == 'Investigate · Awaiting plan'
     print(None)
+
+
+def test_antigravity_timer_between_native_start_and_publisher_tick(antigravity_session):
+    """Time a confirmed follow-up while the snapshot still describes the previous finish.
+
+    Parameters: antigravity_session - isolated native hooks, clock and tracker.
+    Returns: None.
+    """
+    print("antigravity_session=<isolated>")
+    session_data, send, _ = antigravity_session
+    _, _, row, plan, _, clock = session_data
+    row["tmux_name"] = "acc-first"
+    old = dict(kind="antigravity", phase="DONE", tmux_name="acc-first",
+               phase_reason="completed-footer", run_active=False,
+               ready_completed_at=datetime.fromtimestamp(clock["epoch"], timezone.utc).isoformat())
+    send("PreInvocation", "Resume work")
+    write_plan(plan, "in_progress", clock["epoch"] + 1)
+    now = datetime.fromtimestamp(clock["epoch"] + 27, timezone.utc)
+    payload = model.build_model_status_payload([old], [row], now=now, worktree_for=lambda _: row["project_path"])
+    visible = payload["providers"][0]["agents"][0]
+    assert visible["phase"] == "RUNNING"
+    assert model.format_agent_phase_label(visible, now=now) == "0:27"
+    assert visible["run_active"] is True
+    assert old["phase"] == "DONE"
+    send("working", "Also check the timer")
+    steered = model.build_model_status_payload([visible], [row], now=now, worktree_for=lambda _: row["project_path"])
+    assert model.format_agent_phase_label(steered["providers"][0]["agents"][0], now=now) == "0:27"
+    send("Stop")
+    for previous in (old, visible):
+        refreshed = model.build_model_status_payload([previous], [row], now=now, worktree_for=lambda _: row["project_path"])
+        finished = refreshed["providers"][0]["agents"][0]
+        assert model.format_agent_phase_label(finished, now=now) == "DONE"
+        assert not finished["run_active"]
+    print(None)
