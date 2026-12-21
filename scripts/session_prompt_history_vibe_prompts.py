@@ -16,18 +16,50 @@ from session_worktree import (
 
 
 
+def _vibe_client_id(message: dict[str, Any]) -> str:
+    """Identify a submitted Vibe message across replayed chunks.
+
+    Parameters: message - native user message.
+    Returns: the first client message ID or an empty string when unavailable.
+    """
+    print("message=<private user message>", file=sys.stderr)
+    content = message.get("content")
+    for part in content if isinstance(content, list) else ():
+        meta = part.get("_meta") if isinstance(part, dict) else None
+        client_id = meta.get("vibe_client_message_id") if isinstance(meta, dict) else None
+        if isinstance(client_id, str) and client_id:
+            print(client_id, file=sys.stderr)
+            return client_id
+    print("", file=sys.stderr)
+    return ""
+
+
 def _vibe_chat_records(entry: dict[str, Any]) -> list[dict[str, Any]]:
     """Read Vibe's user and assistant chunk records in native turn order.
 
     Parameters: entry - ACC registry row for one Vibe session.
-    Returns: chat records ordered by turn index when recorded, otherwise file order.
+    Returns: chat records in native turn order with replayed submissions removed.
     """
     print(f"entry={object.__repr__(entry)}", file=sys.stderr)
-    records = [
-        record for record in _vibe_json_records(_transcript_files(entry), tail_only=False)
-        if isinstance(message := record.get("message"), dict)
-        and message.get("role") in {"user", "assistant"}
-    ]
+    records = []
+    seen = set()
+    launch = _clean_history_prompt(str(entry.get("copy_prompt") or ""), "vibe")
+    for record in _vibe_json_records(_transcript_files(entry), tail_only=False):
+        message = record.get("message")
+        if not isinstance(message, dict) or message.get("role") not in {"user", "assistant"}:
+            continue
+        if message["role"] == "user" and record.get("source") != "injection":
+            if client_id := _vibe_client_id(message):
+                if client_id in seen:
+                    continue
+                seen.add(client_id)
+            # Chunk order can put a steering message before the launch in turn zero.
+            if launch and record.get("turn_index") == 0:
+                if _clean_history_prompt(_text_content(message.get("content")), "vibe") == launch:
+                    records.insert(0, record)
+                    launch = ""
+                    continue
+        records.append(record)
     if all(type(record.get("turn_index")) is int for record in records):
         records.sort(key=lambda record: record["turn_index"])
     print(f"records={len(records)}", file=sys.stderr)

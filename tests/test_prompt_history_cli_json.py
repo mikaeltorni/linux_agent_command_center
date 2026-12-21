@@ -39,6 +39,71 @@ def test_history_json_is_clean_for_session_and_window_title(tmp_path):
     print(None)
 
 
+def _write_history_transcript(home, runtime_id, kind, messages, workflow):
+    """Encode the shared test conversation in the selected native format.
+
+    Parameters: home - isolated provider directory; runtime_id - session identifier;
+        kind - harness; messages - user inputs; workflow - Vibe hook context.
+    Returns: None.
+    """
+    print(f"home={home} runtime_id={runtime_id} kind={kind} messages=<private> workflow=<private>")
+    paths = {
+        "claude": home / "projects/repo" / f"{runtime_id}.jsonl",
+        "grok": home / "sessions/repo" / runtime_id / "updates.jsonl",
+        "cline": home / "data/sessions" / runtime_id / f"{runtime_id}.messages.json",
+        "opencode": home / "opencode/opencode.db",
+        "vibe": home / "logs/session/unified" / runtime_id / "chunks",
+    }
+    path = paths.get(kind, home / "sessions" / f"rollout-{runtime_id}.jsonl")
+    path.parent.mkdir(parents=True)
+    if kind == "vibe":
+        path.mkdir()
+        for index, text in enumerate(messages):
+            content = [{"type": "text", "text": text}]
+            if index in (0, 3):
+                content.append({"type": "text", "text": workflow})
+            if index == 0:
+                content.insert(1, {"type": "resource", "resource": {"mimeType": "image/png"}})
+            record = {"source": "history", "turn_index": index,
+                      "message": {"role": "user", "content": content}}
+            content[0]["_meta"] = {"vibe_client_message_id": f"client-{index}"}
+            if index == 1:
+                record["turn_index"] = 0  # Steering can share the launch turn.
+            if index == 0:
+                (path / "replay.json").write_text(json.dumps([record]))
+            (path / f"{9-index}.json").write_text(json.dumps([record]))
+    elif kind == "opencode":
+        with sqlite3.connect(path) as database:
+            database.execute("CREATE TABLE message (id, session_id, time_created, data)")
+            database.execute("CREATE TABLE part (message_id, time_created, data)")
+            for index, text in enumerate(messages):
+                database.execute("INSERT INTO message VALUES (?, ?, ?, ?)",
+                                 (index, runtime_id, index, '{"role":"user"}'))
+                for part in ({"type": "text", "text": text},
+                             {"type": "text", "text": "injected part", "synthetic": True},
+                             {"type": "text", "text": "ignored part", "ignored": True}):
+                    database.execute("INSERT INTO part VALUES (?, ?, ?)", (index, index, json.dumps(part)))
+    elif kind == "cline":
+        path.write_text(json.dumps({"messages": [
+            {"role": "user", "content": f'<user_input mode="act">{text}</user_input>'}
+            for text in messages
+        ]}))
+    else:
+        for index, text in enumerate(messages):
+            if kind == "claude":
+                record = {"type": "user", "message": {"role": "user", "content": text}}
+                if index < 2:
+                    record["rowSource"] = "local"
+            elif kind == "grok":
+                record = {"params": {"update": {"sessionUpdate": "user_message_chunk",
+                          "content": {"type": "text", "text": text}, "_meta": {"promptIndex": index}}}}
+            else:
+                record = {"type": "event_msg", "payload": {"type": "user_message", "message": text}}
+            with path.open("a") as stream:
+                stream.write(json.dumps(record) + "\n")
+    print(None)
+
+
 @pytest.mark.parametrize("kind", ["codex", "qwen", "openrouter", "nvidia", "api",
                                   "claude", "grok", "cline", "opencode", "vibe"])
 def test_history_json_omits_generated_context_across_harnesses(tmp_path, kind):
@@ -79,6 +144,15 @@ def test_history_json_omits_generated_context_across_harnesses(tmp_path, kind):
     messages = [first + attachment, human_example, latest + "\n\n" + legacy + attachment,
                 latest, automatic, generated]
 
+    if kind == "claude":
+        goal = messages[0]
+        first = "/goal " + first
+        messages[:1] = [
+            "<command-name>/goal</command-name>\n            <command-message>goal</command-message>"
+            f"\n            <command-args>{goal}</command-args>",
+            f"<local-command-stdout>Goal set: {goal}</local-command-stdout>",
+        ]
+
     home = tmp_path / "native"
     runtime_id = "history-thread"
     entry = {
@@ -86,54 +160,7 @@ def test_history_json_omits_generated_context_across_harnesses(tmp_path, kind):
         "launch_env": {key: str(home) for key in ("CODEX_HOME", "CLAUDE_CONFIG_DIR", "GROK_HOME",
                                                    "CLINE_HOME", "XDG_DATA_HOME", "VIBE_HOME")},
     }
-    paths = {
-        "claude": home / "projects/repo" / f"{runtime_id}.jsonl",
-        "grok": home / "sessions/repo" / runtime_id / "updates.jsonl",
-        "cline": home / "data/sessions" / runtime_id / f"{runtime_id}.messages.json",
-        "opencode": home / "opencode/opencode.db",
-        "vibe": home / "logs/session/unified" / runtime_id / "chunks",
-    }
-    path = paths.get(kind, home / "sessions" / f"rollout-{runtime_id}.jsonl")
-    path.parent.mkdir(parents=True)
-    if kind == "vibe":
-        path.mkdir()
-        for index, text in enumerate(messages):
-            content = [{"type": "text", "text": text}]
-            if index in (0, 3):
-                content.append({"type": "text", "text": workflow})
-            if index == 0:
-                content.insert(1, {"type": "resource", "resource": {"mimeType": "image/png"}})
-            record = {"source": "history", "turn_index": index,
-                      "message": {"role": "user", "content": content}}
-            (path / f"{9-index}.json").write_text(json.dumps([record]))
-    elif kind == "opencode":
-        with sqlite3.connect(path) as database:
-            database.execute("CREATE TABLE message (id, session_id, time_created, data)")
-            database.execute("CREATE TABLE part (message_id, time_created, data)")
-            for index, text in enumerate(messages):
-                database.execute("INSERT INTO message VALUES (?, ?, ?, ?)",
-                                 (index, runtime_id, index, '{"role":"user"}'))
-                for part in ({"type": "text", "text": text},
-                             {"type": "text", "text": "injected part", "synthetic": True},
-                             {"type": "text", "text": "ignored part", "ignored": True}):
-                    database.execute("INSERT INTO part VALUES (?, ?, ?)", (index, index, json.dumps(part)))
-    elif kind == "cline":
-        path.write_text(json.dumps({"messages": [
-            {"role": "user", "content": f'<user_input mode="act">{text}</user_input>'}
-            for text in messages
-        ]}))
-    else:
-        for index, text in enumerate(messages):
-            if kind == "claude":
-                record = {"type": "user", "message": {"role": "user", "content": text}}
-            elif kind == "grok":
-                record = {"params": {"update": {"sessionUpdate": "user_message_chunk",
-                          "content": {"type": "text", "text": text}, "_meta": {"promptIndex": index}}}}
-            else:
-                record = {"type": "event_msg", "payload": {"type": "user_message", "message": text}}
-            with path.open("a") as stream:
-                stream.write(json.dumps(record) + "\n")
-
+    _write_history_transcript(home, runtime_id, kind, messages, workflow)
     state = tmp_path / "state"
     registry = state / "sessions/registry.json"
     registry.parent.mkdir(parents=True)
@@ -276,21 +303,25 @@ def test_codex_history_omits_native_image_wrappers(tmp_path, kind, typed):
     print(None)
 
 
-@pytest.mark.parametrize("initial_omitted", [True, False])
-def test_codex_history_recovers_user_goal_updates(tmp_path, initial_omitted):
+@pytest.mark.parametrize("launch", ["omitted", "plain", "images"])
+def test_codex_history_recovers_user_goal_updates(tmp_path, launch):
     """Show explicit goal objectives alongside ordinary prompts in both history surfaces.
 
-    Parameters: tmp_path - isolated tracker state; initial_omitted - Codex omitted the launch objective.
+    Parameters: tmp_path - isolated tracker state; launch - native representation of the launch objective.
     Returns: None.
     """
-    print(f"tmp_path={tmp_path} initial_omitted={initial_omitted}")
+    print(f"tmp_path={tmp_path} launch={launch}")
     first = "Start the repair"
     latest = 'Check the "warning" again.\n  Keep this line break.'
     opened = '<codex_internal_context source="user_goal">\n'
     closed = "\n</codex_internal_context>"
-    first_kind = "user.goal.omitted" if initial_omitted else "user.goal"
-    first_line = ("[objective omitted; exceeds the evidence limit]."
-                  if initial_omitted else json.dumps(first))
+    first_kind = "user.goal.omitted" if launch == "omitted" else "user.goal"
+    objective = first
+    if launch == "images":
+        objective += ("\n\nReferenced image files:"
+                      "\n- [Image #1]: /home/user/.codex-account-2/attachments/id/image-1.png"
+                      "\n- [Image #2]: /home/user/.codex-account-2/attachments/id/image-2.png")
+    first_line = "[objective omitted; exceeds the evidence limit]." if launch == "omitted" else json.dumps(objective)
     records = []
     for kind, body in [
         (first_kind, f'User set the goal: {first_line}\nUser set goal status: "active".'),

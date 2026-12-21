@@ -31,12 +31,12 @@ def _codex_history_turns(
     """Select user and assistant history from the Codex transcript in record order.
 
     Thin wrapper delegating to __codex_history_turns_impl.
-    Parameters: records, include_metadata, include_agent.
+    Parameters: records - rollout items; include_metadata - keep turn details; include_agent - keep replies.
     Returns: the __codex_history_turns_impl result.
     """
-    print(f"records={records}, include_metadata={include_metadata}, include_agent={include_agent}", file=sys.stderr)
+    print(f"records=<private transcript>, include_metadata={include_metadata}, include_agent={include_agent}", file=sys.stderr)
     _result = __codex_history_turns_impl(records, include_metadata=include_metadata, include_agent=include_agent)
-    print(_result, file=sys.stderr)
+    print(f"turns={len(_result)}", file=sys.stderr)
     return _result
 
 def __codex_history_turns_impl(
@@ -48,7 +48,7 @@ def __codex_history_turns_impl(
         timestamps, model and effort; include_agent - include assistant replies.
     Returns: ordered history turns before launch-prompt fallback and display cleaning.
     """
-    print(f"records={records} include_metadata={include_metadata} include_agent={include_agent}",
+    print(f"records=<private transcript> include_metadata={include_metadata} include_agent={include_agent}",
           file=sys.stderr)
     turns: list[dict[str, str]] = []
     typed_users: list[tuple[int, str, str, str, str]] = []

@@ -16,6 +16,9 @@ _CODEX_CONTEXT = re.compile(
     r"(?:<environment_context>.*?</environment_context>\s*)?",
     re.DOTALL,
 )
+_CODEX_GOAL_IMAGES = re.compile(
+    r"\n\nReferenced image files:(?:\n- \[Image #\d+\]: /[^\n]+)+\Z"
+)
 _CODEX_USER_GOAL = re.compile(
     r'<codex_internal_context source="user_goal">\n'
     r'User set the goal: (?P<objective>[^\n]+)\n'
@@ -38,7 +41,8 @@ def _codex_goal_prompt(text: str) -> str:
         except json.JSONDecodeError:
             objective = None
         if isinstance(objective, str) and objective.strip():
-            prompt = f"/goal {objective.strip()}"
+            objective = _CODEX_GOAL_IMAGES.sub("", objective.strip()).rstrip()
+            prompt = f"/goal {objective}"
     print(f"prompt_length={len(prompt)}", file=sys.stderr)
     return prompt
 

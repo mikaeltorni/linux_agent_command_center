@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import sqlite3
 import sys
 from pathlib import Path
@@ -34,30 +35,45 @@ def _open_code_history_text(part: Any) -> str:
     return text
 
 
+_CLAUDE_GOAL_COMMAND = re.compile(
+    r"<command-name>/goal</command-name>\s*<command-message>goal</command-message>"
+    r"\s*<command-args>(.+)</command-args>", re.DOTALL,
+)
+
+
 def _user_prompt(record: dict[str, Any], kind: str) -> str:
-    """Extract one real user turn, leaving assistant and tool records out."""
-    payload = record.get("payload")
+    """Extract one real user turn, leaving assistant and tool records out.
+
+    Parameters: record - native transcript item; kind - harness identifier.
+    Returns: user text or an empty string for other records.
+    """
+    print(f"record=<private transcript item> kind={kind}", file=sys.stderr)
+    result = ""
     if kind in CODEX_TRANSCRIPT_KINDS:
+        payload = record.get("payload")
         if record.get("type") == "event_msg" and isinstance(payload, dict):
             if payload.get("type") == "user_message":
-                return _text_content(payload.get("message"))
-        return ""
-    if kind == "claude":
+                result = _text_content(payload.get("message"))
+    elif kind == "claude":
         message = record.get("message")
         if record.get("type") == "user" and isinstance(message, dict):
             if message.get("role") == "user" and not record.get("isMeta"):
-                return _text_content(message.get("content"))
-        return ""
-    if kind == "grok":
+                result = _text_content(message.get("content"))
+                if record.get("rowSource") == "local":
+                    if match := _CLAUDE_GOAL_COMMAND.fullmatch(result):
+                        result = f"/goal {match[1]}"
+                    elif result.startswith("<local-command-stdout>Goal set: ") and result.endswith("</local-command-stdout>"):
+                        result = ""
+    elif kind == "grok":
         if record.get("role") == "user":
-            return _text_content(record.get("content"))
-        params = record.get("params")
-        update = params.get("update") if isinstance(params, dict) else None
-        if not isinstance(update, dict):
-            return ""
-        if update.get("sessionUpdate") in {"user_message", "user_message_chunk"}:
-            return _text_content(update.get("content") or update.get("text"))
-    return ""
+            result = _text_content(record.get("content"))
+        else:
+            params = record.get("params")
+            update = params.get("update") if isinstance(params, dict) else None
+            if isinstance(update, dict) and update.get("sessionUpdate") in {"user_message", "user_message_chunk"}:
+                result = _text_content(update.get("content") or update.get("text"))
+    print(f"result_length={len(result)}", file=sys.stderr)
+    return result
 
 
 def _transcript_files(entry: dict[str, Any]) -> list[Path]:
