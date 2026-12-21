@@ -173,22 +173,42 @@ def test_codex_wrapper_start_does_not_persist_pre_launch_runtime_id(monkeypatch,
 
 
 def test_wrap_launch_spawns_detached_runtime_session_capture(monkeypatch, tmp_path):
+    """Verify detached capture for a wrapped agent launch.
+
+    Parameters: monkeypatch - launch doubles; tmp_path - isolated tracker state.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch} tmp_path={tmp_path}", file=sys.stderr)
     monkeypatch.setenv("ACC_TRACKER_STATE_DIR", str(tmp_path))
     monkeypatch.delenv("TMUX", raising=False)
     spawned: list[dict[str, str]] = []
     live_sessions: set[str] = set()
 
     def fake_run(argv, check=False, **_kwargs):
+        """Record simulated tmux sessions for the launch check.
+
+        Parameters: argv - private command; check - subprocess error mode; _kwargs - runner options.
+        Returns: successful simulated command result.
+        """
+        print(f"argv=<redacted command> check={check} _kwargs=<redacted options>", file=sys.stderr)
         if argv[0] == "tmux" and "new-session" in argv:
             live_sessions.add(argv[argv.index("-s") + 1])
         class Result:
             returncode = 0
             stdout = ""
 
+        print("returncode=0 stdout=", file=sys.stderr)
         return Result()
 
     def fake_spawn(**kwargs):
+        """Record the detached capture request.
+
+        Parameters: kwargs - private capture request fields.
+        Returns: None.
+        """
+        print("kwargs=<redacted capture request>", file=sys.stderr)
         spawned.append(kwargs)
+        print(None, file=sys.stderr)
 
     monkeypatch.setattr(tracker_sessions.shutil, "which", lambda _name: "/usr/bin/tmux")
     monkeypatch.setattr(tracker_sessions.subprocess, "run", fake_run)
@@ -211,6 +231,7 @@ def test_wrap_launch_spawns_detached_runtime_session_capture(monkeypatch, tmp_pa
     assert spawned[0]["kind"] == "codex"
     assert spawned[0]["project_path"] == "/repo"
     assert spawned[0]["tmux_name"].startswith("acc-codex-")
+    print(None, file=sys.stderr)
 
 
 def test_cmd_capture_runtime_session_id_persists_new_upstream_id(monkeypatch, tmp_path):

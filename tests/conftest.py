@@ -60,7 +60,12 @@ def pytest_sessionstart(session) -> None:
     path remains silent (clips are still generated/cached, never played, and
     the desktop fallback is suppressed too), regardless of the invoking
     shell's environment.
+
+    Parameters: session - pytest session or None for a direct check.
+    Returns: None.
     """
+    print(f"session={session}", file=sys.stderr)
     os.environ["ATTS_NO_AUDIO"] = "1"
     os.environ["ACC_TRACKER_NO_AUDIO"] = "1"
     os.environ.setdefault("ACC_USE_EXTERNAL_KITTY_DESCRIPTION", "0")
+    print(None, file=sys.stderr)

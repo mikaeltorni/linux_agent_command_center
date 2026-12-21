@@ -225,7 +225,12 @@ def test_transfer_wrap_registers_receiver_and_replaces_temporary_menu_window(
 def test_concurrent_claude_wraps_claim_distinct_runtime_ids_before_launch(
     monkeypatch, tmp_path
 ):
-    """Same-project Claude launches must never race for the newest transcript."""
+    """Same-project Claude launches must never race for the newest transcript.
+
+    Parameters: monkeypatch - launch doubles; tmp_path - isolated tracker state.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch} tmp_path={tmp_path}", file=sys.stderr)
     monkeypatch.setenv("ACC_TRACKER_STATE_DIR", str(tmp_path))
     monkeypatch.delenv("TMUX", raising=False)
     generated = iter(
@@ -249,8 +254,15 @@ def test_concurrent_claude_wraps_claim_distinct_runtime_ids_before_launch(
     )
 
     def fake_create(tmux_name, _project_path, inner_argv):
+        """Record the simulated tmux session and its launch arguments.
+
+        Parameters: tmux_name - pane session; _project_path - working directory; inner_argv - private command.
+        Returns: zero on simulated creation.
+        """
+        print(f"tmux_name={tmux_name} _project_path={_project_path} inner_argv=<redacted command>", file=sys.stderr)
         live_sessions.add(tmux_name)
         launched.append(inner_argv)
+        print(0, file=sys.stderr)
         return 0
 
     monkeypatch.setattr(tracker_sessions, "create_tmux_agent_session", fake_create)
@@ -298,6 +310,7 @@ def test_concurrent_claude_wraps_claim_distinct_runtime_ids_before_launch(
         assert session_id_index < command.index(prompt)
     assert len(launched) == 2
     assert captures == []
+    print(None, file=sys.stderr)
 
 
 def test_claude_restore_drops_creation_session_id_before_resume():

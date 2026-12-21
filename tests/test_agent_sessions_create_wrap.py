@@ -177,6 +177,12 @@ def test_two_sequential_wraps_keep_first_session_live(monkeypatch, tmp_path):
 
 
 def test_notes_wrap_attaches_in_place_even_with_other_live_sessions(monkeypatch, tmp_path, capsys):
+    """Verify in-place attachment for a Notes launch.
+
+    Parameters: monkeypatch - launch doubles; tmp_path - isolated tracker state; capsys - captured terminal output.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch} tmp_path={tmp_path} capsys={capsys}", file=sys.stderr)
     monkeypatch.setenv("ACC_TRACKER_STATE_DIR", str(tmp_path))
     monkeypatch.delenv("TMUX", raising=False)
     tracker_sessions.record_session(
@@ -194,12 +200,19 @@ def test_notes_wrap_attaches_in_place_even_with_other_live_sessions(monkeypatch,
     live_sessions = {"acc-codex-existing01"}
 
     def fake_run(argv, check=False, **_kwargs):
+        """Record simulated tmux sessions for the launch check.
+
+        Parameters: argv - private command; check - subprocess error mode; _kwargs - runner options.
+        Returns: successful simulated command result.
+        """
+        print(f"argv=<redacted command> check={check} _kwargs=<redacted options>", file=sys.stderr)
         if argv[0] == "tmux" and "new-session" in argv:
             live_sessions.add(argv[argv.index("-s") + 1])
         class Result:
             returncode = 0
             stdout = ""
 
+        print("returncode=0 stdout=", file=sys.stderr)
         return Result()
 
     attached: list[str] = []
@@ -208,7 +221,14 @@ def test_notes_wrap_attaches_in_place_even_with_other_live_sessions(monkeypatch,
     monkeypatch.setattr(tracker_sessions, "tmux_has_session", lambda name: name in live_sessions)
 
     def fake_attach(name, window_title=""):
+        """Record which tmux session receives the attachment.
+
+        Parameters: name - tmux session; window_title - private terminal label.
+        Returns: zero on simulated attachment.
+        """
+        print(f"name={name} window_title=<redacted title>", file=sys.stderr)
         attached.append(name)
+        print(0, file=sys.stderr)
         return 0
 
     monkeypatch.setattr(tracker_sessions, "attach_tmux_session", fake_attach)
@@ -235,6 +255,7 @@ def test_notes_wrap_attaches_in_place_even_with_other_live_sessions(monkeypatch,
     ) == 0
     assert len(attached) == 1
     assert "new terminal" not in capsys.readouterr().err
+    print(None, file=sys.stderr)
 
 
 def test_prune_greeting_harness_sessions_removes_matching_rows(monkeypatch, tmp_path):
@@ -318,17 +339,30 @@ def test_wrap_spawn_new_terminal_when_inside_tmux(monkeypatch, tmp_path):
 
 
 def test_notes_wrap_attaches_in_place_for_first_session(monkeypatch, tmp_path, capsys):
+    """Verify in-place attachment for a Notes launch.
+
+    Parameters: monkeypatch - launch doubles; tmp_path - isolated tracker state; capsys - captured terminal output.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch} tmp_path={tmp_path} capsys={capsys}", file=sys.stderr)
     monkeypatch.setenv("ACC_TRACKER_STATE_DIR", str(tmp_path))
     monkeypatch.delenv("TMUX", raising=False)
     live_sessions: set[str] = set()
 
     def fake_run(argv, check=False, **_kwargs):
+        """Record simulated tmux sessions for the launch check.
+
+        Parameters: argv - private command; check - subprocess error mode; _kwargs - runner options.
+        Returns: successful simulated command result.
+        """
+        print(f"argv=<redacted command> check={check} _kwargs=<redacted options>", file=sys.stderr)
         if argv[0] == "tmux" and "new-session" in argv:
             live_sessions.add(argv[argv.index("-s") + 1])
         class Result:
             returncode = 0
             stdout = ""
 
+        print("returncode=0 stdout=", file=sys.stderr)
         return Result()
 
     attached: list[str] = []
@@ -337,7 +371,14 @@ def test_notes_wrap_attaches_in_place_for_first_session(monkeypatch, tmp_path, c
     monkeypatch.setattr(tracker_sessions, "tmux_has_session", lambda name: name in live_sessions)
 
     def fake_attach(name, window_title=""):
+        """Record which tmux session receives the attachment.
+
+        Parameters: name - tmux session; window_title - private terminal label.
+        Returns: zero on simulated attachment.
+        """
+        print(f"name={name} window_title=<redacted title>", file=sys.stderr)
         attached.append(name)
+        print(0, file=sys.stderr)
         return 0
 
     monkeypatch.setattr(tracker_sessions, "attach_tmux_session", fake_attach)
@@ -364,6 +405,7 @@ def test_notes_wrap_attaches_in_place_for_first_session(monkeypatch, tmp_path, c
     ) == 0
     assert len(attached) == 1
     assert "new terminal" not in capsys.readouterr().err
+    print(None, file=sys.stderr)
 
 
 def test_notes_linked_plain_kitty_wrap_uses_branded_new_terminal(monkeypatch, tmp_path):
