@@ -3965,12 +3965,9 @@ provide these tools. The installer reports missing packages.
 Each compact card uses its whole background as a segmented workflow progress
 bar, with the phase and progress details on the right. Muted phase colors and
 a brighter lower edge distinguish completed phases, the current step, and
-pending steps. Code steps share one phase block and a single marked row
-that wraps on narrow cards. An unavailable plan has a neutral background. Below
-its details, every card also lists the published workflow stages with their
-status marker, label, and descriptive text. Cards grow taller to fit those
-wrapped lines, and the dashboard layout and paging use each card's dynamic
-height. Cards show provider logos, the observed or selected
+pending steps. Code steps share one phase block. An unavailable plan has a
+neutral background. Cards keep a uniform height without listing individual
+workflow plan lines below their details. Cards show provider logos, the observed or selected
 model, a color-coded reasoning effort beside it, and elapsed running time when
 the run start is known. In-session Codex reasoning changes appear when the
 tracker next reads the terminal footer. ACC uses the saved launch effort when
@@ -3978,7 +3975,8 @@ the footer does not expose a recognizable reasoning label. When multiple Codex
 accounts are registered, their `CX1`, `CX2`, and other tags use the same colors
 as the status bar. Each card also shows an estimated remaining time when ACC has
 enough data; otherwise it says it is estimating. When available, a short active
-goal or latest human prompt appears below the session details; goal text is
+goal or latest human prompt appears below the session details for running,
+rate-limit queued, capacity-blocked, and unanswered-question cards; goal text is
 purple and prompt text is gray, without a separate label. AFK cards replace
 Codex image references — `image file:` paths (Codex goals), `<image …>…</image>`
 tags (Codex/Vibe attachments), and `[Image #N]` placeholders (Codex prompts) —
