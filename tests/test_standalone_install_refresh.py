@@ -401,6 +401,74 @@ acc_configure_programming_prompts
     print(None)
 
 
+def _run_prompt_postflight_with_linux_source(tmp_path, settings=None):
+    """Run the postflight with the Linux skill source present.
+
+    Parameters: tmp_path - temporary home; settings - optional ACC settings object.
+    Returns: Recorded acc command lines.
+    """
+    print(f"tmp_path={tmp_path!r} settings={settings!r}")
+    import json
+    import subprocess
+
+    components = (ROOT_DIR / "installer/components.sh").read_text()
+    function = _extract_bash_function(components, "acc_configure_programming_prompts")
+    command = tmp_path / ".local/bin/acc"
+    command.parent.mkdir(parents=True)
+    command.write_text('#!/bin/sh\nprintf "%s\\n" "$*" >> "$HOME/calls"\n')
+    command.chmod(0o755)
+    source = tmp_path / "prompts/plugins/linux-desktop-configuration/skills/linux-configuration/SKILL.md"
+    source.parent.mkdir(parents=True)
+    source.write_text("---\nname: linux-configuration\n---\n")
+    if settings is not None:
+        state = tmp_path / ".local/state/codex-agent-tracker/settings.json"
+        state.parent.mkdir(parents=True)
+        state.write_text(json.dumps(settings))
+    script = f'''
+set -euo pipefail
+TARGET_HOME="{tmp_path}"
+ACC_COMMAND=acc
+PROGRAMMING_PROMPTS_DIR="{tmp_path}/prompts"
+export PYTHONPATH="{ROOT_DIR}/scripts"
+unset ACC_PP_DEFAULT_SKILLS
+msg() {{ :; }}
+log() {{ :; }}
+install_global_instruction_tool() {{ :; }}
+run_as_target() {{ "$@"; }}
+{function}
+acc_configure_programming_prompts
+'''
+    subprocess.run(["bash", "-c", script], check=True, capture_output=True)
+    calls = (tmp_path / "calls").read_text().splitlines()
+    print(calls)
+    return calls
+
+
+def test_prompt_postflight_enables_linux_configuration_for_claude(tmp_path):
+    """A fresh install applies the Linux desktop rules to Claude Code.
+
+    Parameters: tmp_path - temporary home.
+    Returns: None.
+    """
+    calls = _run_prompt_postflight_with_linux_source(tmp_path)
+    assert "pp enable -linux -cca --skill linux-configuration" in calls
+    assert calls[-1] == "pp rebuild"
+    print(None)
+
+
+def test_prompt_postflight_preserves_explicit_claude_linux_choice(tmp_path):
+    """An operator's Claude opt-out of the Linux rules survives reinstall.
+
+    Parameters: tmp_path - temporary home.
+    Returns: None.
+    """
+    settings = {"programming_prompts": {"skills": {"linux": {
+        "linux-configuration": {"enabled": {"cca": False}}}}}}
+    calls = _run_prompt_postflight_with_linux_source(tmp_path, settings)
+    assert not any("-linux" in call for call in calls)
+    print(None)
+
+
 def test_antigravity_module_precedes_dispatcher_publication(tmp_path):
     """Keep ACC importable at the instant a reinstall publishes the tracker.
 
