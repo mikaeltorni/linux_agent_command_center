@@ -95,7 +95,7 @@ configure_codex_agent_tracker() {
 
   # libxinerama1 supports monitor-aware badges.
   apt_install tmux \
-    ffmpeg xdotool libglib2.0-bin libxinerama1 xclip libnotify-bin wl-clipboard zenity gpg util-linux
+    ffmpeg xdotool libglib2.0-bin libxinerama1 xclip libnotify-bin wl-clipboard zenity gpg util-linux python3-gi gir1.2-gdkpixbuf-2.0 librsvg2-common
 
   local bin_dir="$TARGET_HOME/.local/bin"
   local config_dir="$TARGET_HOME/.config/codex-agent-tracker"
@@ -263,7 +263,7 @@ configure_codex_agent_tracker() {
   done
   local bg_logo_icon_dir="$TARGET_HOME/.local/share/acc-afk-icons"
   run_as_target mkdir -p "$bg_logo_icon_dir" || return 1
-  run_as_target cp "$scripts_source"/../assets/afk-icons/*.png "$bg_logo_icon_dir/" || return 1
+  run_as_target cp "$scripts_source"/../assets/afk-icons/*.{png,svg} "$bg_logo_icon_dir/" || return 1
   run_as_target env HOME="$TARGET_HOME" python3 "$bin_dir/acc_window_icons.py" --install-all
   # Drop the obsolete Local/Qwen goal-mode helper from earlier installs.
   run_as_target rm -f "$bin_dir/goal_completion.py"

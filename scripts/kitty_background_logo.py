@@ -4,8 +4,8 @@ Each ACC agent runs in its own Kitty OS window.  Kitty's remote-control
 ``set-background-image`` command can paint an image behind terminal text, so
 this module renders a centered, faint harness logo (from ``assets/afk-icons``)
 on a transparent canvas and syncs it to the resolved per-session Kitty window
-that the status publisher already tracks.  Rendering uses only the standard
-library (zlib/struct PNG encode/decode) so no Pillow dependency is required.
+that the status publisher already tracks.  GdkPixbuf rasterizes SVG artwork at display resolution. The standard
+library handles PNG encoding and the bitmap fallback.
 """
 
 from __future__ import annotations

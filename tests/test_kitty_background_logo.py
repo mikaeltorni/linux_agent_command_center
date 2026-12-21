@@ -322,6 +322,7 @@ def test_syncer_applies_updates_and_skips_unchanged_logo(tmp_path: Path):
     icon_dir = tmp_path / "icons"
     cache_dir = tmp_path / "cache"
     _write_icon(icon_dir, "codex", (220, 233, 238, 255))
+    dimensions = (40, 40)
     calls: list[list[str]] = []
 
     def _run(argv, **kwargs):
@@ -341,7 +342,7 @@ def test_syncer_applies_updates_and_skips_unchanged_logo(tmp_path: Path):
         which=lambda name: "/usr/bin/kitty" if name == "kitty" else None,
         icon_dir=icon_dir,
         cache_dir=cache_dir,
-        window_size=lambda window_id: (40, 40),
+        window_size=lambda window_id: dimensions,
         opacity=0.16,
     )
     styles = {"note-1": logo.BackgroundLogoStyle(kind="codex")}
@@ -367,6 +368,11 @@ def test_syncer_applies_updates_and_skips_unchanged_logo(tmp_path: Path):
     assert third != first
     assert len(calls) == 2
     assert calls[1][6:8] == ["--match", "id:2"]
+    dimensions = (41, 79)
+    resized = syncer.sync(styles=styles, targets=[_target(window_id="2")])
+    assert resized != third
+    assert len(calls) == 3
+    assert _decode_filter0_rgba_png(Path(calls[-1][-1]).read_bytes())[:2] == dimensions
 
     cleared = syncer.sync(styles={}, targets=[])
     assert cleared == {}
@@ -464,7 +470,7 @@ def test_outline_publisher_syncs_background_logos_with_entries(monkeypatch, tmp_
 
 
 def test_installers_ship_background_logo_module_and_harness_assets():
-    """Both runtime installers copy the module and harness logo PNGs.
+    """Both installers ship vector artwork, the loader and fallback PNGs.
 
     Parameters: none.
     Returns: None.
@@ -477,4 +483,7 @@ def test_installers_ship_background_logo_module_and_harness_assets():
     assert "kitty_background_logo.py" in standalone
     assert "assets/afk-icons" in tracker
     assert "acc-afk-icons" in tracker
+    for installer in (tracker, standalone):
+        assert "*.{png,svg}" in installer
+        assert "librsvg2-common" in installer
     print(None)

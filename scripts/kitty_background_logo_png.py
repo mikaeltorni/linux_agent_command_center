@@ -264,6 +264,49 @@ def _scale_alpha_bilinear(
     return result
 
 
+def _logo_side(size: tuple[int, int], fraction: float) -> int:
+    """Calculate the raster extent from validated render options.
+
+    Parameters: size - canvas dimensions; fraction - share of shorter side.
+    Returns: logo extent in pixels.
+    """
+    print(f"size={size} fraction={fraction}")
+    result = max(1, round(min(size) * fraction))
+    print(result)
+    return result
+
+
+def _rasterize_svg(source: bytes, side: int) -> tuple[int, int, bytes]:
+    """Rasterize bundled square artwork and retain tonal detail in the mask.
+
+    Parameters: source - SVG bytes; side - requested pixel extent.
+    Returns: width, height and alpha mask for composition.
+    """
+    print(f"source_len={len(source)} side={side}")
+    from gi.repository import GdkPixbuf, Gio, GLib
+
+    try:
+        stream = GLib.Bytes.new(source)
+        image = GdkPixbuf.Pixbuf.new_from_stream_at_scale(
+            Gio.MemoryInputStream.new_from_bytes(stream), side, side, True, None
+        )
+    except GLib.Error as exc:
+        raise ValueError("unreadable logo vector") from exc
+    pixels = bytearray(image.add_alpha(False, 0, 0, 0).get_pixels())
+    # Green varies across both the Mistral bands and the Antigravity gradient.
+    # Preserve solid black symbolic marks and the single-color Codex knot.
+    green = pixels[1::4]
+    alpha = pixels[3::4]
+    solid = bytes(g for g, a in zip(green, alpha) if a == 255) if any(green) else b""
+    if solid and min(solid) != max(solid):
+        peak = max(solid)
+        tones = bytes(round(255 * (0.65 + 0.35 * min(g, peak) / peak)) for g in range(256))
+        alpha = bytes(round(a * tones[g] / 255) for a, g in zip(alpha, green))
+    result = image.get_width(), image.get_height(), bytes(alpha)
+    print(f"width={result[0]} height={result[1]} mask_len={len(alpha)}")
+    return result
+
+
 def _compose_logo_canvas(
     source_width: int,
     source_height: int,
@@ -288,8 +331,7 @@ def _compose_logo_canvas(
         f"canvas_size={canvas_size} logo_fraction={logo_fraction}"
     )
     canvas_width, canvas_height = canvas_size
-    side = int(round(min(canvas_width, canvas_height) * logo_fraction))
-    side = max(1, min(side, canvas_width, canvas_height))
+    side = _logo_side(canvas_size, logo_fraction)
     if source_width >= source_height:
         logo_width = side
         logo_height = max(1, int(round(side * source_height / source_width)))
@@ -298,21 +340,26 @@ def _compose_logo_canvas(
         logo_width = max(1, int(round(side * source_width / source_height)))
     logo_height = min(logo_height, side)
     logo_width = min(logo_width, side)
-    scaled = _scale_alpha_bilinear(
-        source_alpha, source_width, source_height, logo_width, logo_height
-    )
-    offset_x = (canvas_width - logo_width) // 2
-    offset_y = (canvas_height - logo_height) // 2
+    scaled = source_alpha
+    if (source_width, source_height) != (logo_width, logo_height):
+        scaled = _scale_alpha_bilinear(
+            source_alpha, source_width, source_height, logo_width, logo_height
+        )
+    alpha = scaled.translate(bytes(round(i * opacity) for i in range(256)))
+    # Center actual painted pixels, including asymmetric viewBox padding.
+    rows = [alpha[i:i + logo_width] for i in range(0, len(alpha), logo_width)]
+    left = min(logo_width - len(row.lstrip(b"\0")) for row in rows)
+    right = max(len(row.rstrip(b"\0")) for row in rows)
+    top = (len(alpha) - len(alpha.lstrip(b"\0"))) // logo_width
+    bottom = (len(alpha.rstrip(b"\0")) + logo_width - 1) // logo_width
+    offset_x = (canvas_width - (right - left)) // 2
+    offset_y = (canvas_height - (bottom - top)) // 2
     canvas = bytearray(canvas_width * canvas_height * 4)
-    red, green, blue = rgb
-    for row in range(logo_height):
-        for column in range(logo_width):
-            source_alpha_value = scaled[row * logo_width + column]
-            alpha = max(0, min(255, int(round(source_alpha_value * opacity))))
-            if alpha <= 0:
-                continue
-            destination = ((offset_y + row) * canvas_width + offset_x + column) * 4
-            canvas[destination : destination + 4] = bytes((red, green, blue, alpha))
+    for row, mask in enumerate(rows[top:bottom]):
+        destination = ((offset_y + row) * canvas_width + offset_x) * 4
+        line = bytearray((*rgb, 0)) * (right - left)
+        line[3::4] = mask[left:right]
+        canvas[destination:destination + len(line)] = line
     result = (canvas_width, canvas_height, bytes(canvas))
     print(
         f"canvas_width={canvas_width} canvas_height={canvas_height} "
@@ -345,7 +392,7 @@ def render_background_logo_png(
         opacity, canvas_size, logo_fraction
     )
     source_width, source_height, pixels = decode_png_rgba(source_png)
-    alpha = bytes(pixels[index] for index in range(3, len(pixels), 4))
+    alpha = pixels[3::4]
     width, height, canvas = _compose_logo_canvas(
         source_width,
         source_height,
