@@ -56,7 +56,7 @@ def cmd_turn_start(args) -> int:
     Parameters: args - parsed token, native turn identifier and submitted prompt.
     Returns: zero after handling or ignoring the lifecycle hook.
     """
-    print(f"args={args}")
+    print("args=<redacted turn start>")
     token = getattr(args, "token", "") or ""
     turn_id = getattr(args, "turn_id", "") or ""
     prompt = getattr(args, "prompt", "") or ""
@@ -101,8 +101,11 @@ def cmd_turn_start(args) -> int:
             maybe_mark_phrase_automation_note_done(agent, prompt, log=append_log)
         if not native_vibe_resume:
             reset_prompt_workflow(agent, turn_id, prompt, submitted_at)
+        from antigravity_status import is_antigravity_continuation
+
+        resumed = not prompt and is_antigravity_continuation(agent.get("kind"), turn_id)
         agent["active_turn"] = True
-        agent["active_started_at"] = now()
+        agent["active_started_at"] = (resumed and agent.get("active_started_at")) or now()
         agent["active_turn_id"] = turn_id
         agent.pop("opencode_input_requests", None)
         agent.pop("session_completion_pending_hook", None)
@@ -113,7 +116,7 @@ def cmd_turn_start(args) -> int:
             f"turn start {agent.get('kind')} {agent.get('label')} "
             f"source=hook turn_id={turn_id or '-'}"
         )
-        if not native_vibe_resume:
+        if not native_vibe_resume and not resumed:
             announce_prompt_start_async(agent)
         claim_all_agents_finished(hook_running_snapshot(state, state_dir=STATE_DIR), state_dir=STATE_DIR)
     print(0)
