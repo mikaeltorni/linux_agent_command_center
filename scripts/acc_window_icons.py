@@ -122,10 +122,12 @@ PROVIDER_ICONS: dict[str, ProviderIcon] = {
         "#4fa6ff",
         '<g fill="none" stroke="currentColor" stroke-width="5" stroke-linecap="round"><path d="M12 20h40M12 32h40M12 44h40"/><circle cx="20" cy="20" r="4" fill="currentColor"/><circle cx="42" cy="32" r="4" fill="currentColor"/><circle cx="28" cy="44" r="4" fill="currentColor"/></g>',
     ),
+    # Same Claude mark as assets/afk-icons/claude.svg (100 unit box), scaled into
+    # the 64 unit mark box so the taskbar matches the CLI terminal logo.
     "claude": ProviderIcon(
         "Claude Code",
         "#d97757",
-        '<g fill="currentColor"><path d="M32 4 35.4 26 32 32 28.6 26Z"/><path d="M32 4 35.4 26 32 32 28.6 26Z" transform="rotate(45 32 32)"/><path d="M32 4 35.4 26 32 32 28.6 26Z" transform="rotate(90 32 32)"/><path d="M32 4 35.4 26 32 32 28.6 26Z" transform="rotate(135 32 32)"/><path d="M32 4 35.4 26 32 32 28.6 26Z" transform="rotate(180 32 32)"/><path d="M32 4 35.4 26 32 32 28.6 26Z" transform="rotate(225 32 32)"/><path d="M32 4 35.4 26 32 32 28.6 26Z" transform="rotate(270 32 32)"/><path d="M32 4 35.4 26 32 32 28.6 26Z" transform="rotate(315 32 32)"/></g>',
+        '<g fill="currentColor" transform="scale(.64)"><path d="M44 5Q49 1 52 5L53 36L67 9Q72 5 75 13L62 39L88 20Q94 20 94 27L68 45L96 42Q101 47 97 52L67 54L93 68Q97 74 90 77L62 63L80 89Q79 96 72 94L55 67L56 96Q52 101 46 97L45 67L32 92Q25 97 23 89L37 62L10 81Q3 80 6 73L32 55L4 58Q-1 54 3 48L32 46L7 32Q4 26 11 23L38 37L19 11Q19 5 27 6L45 33Z"/></g>',
     ),
     "cline": ProviderIcon(
         "Cline",
