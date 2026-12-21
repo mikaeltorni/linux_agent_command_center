@@ -408,12 +408,18 @@ def test_cac_argv_keeps_low_effort(monkeypatch):
 
 
 def test_bare_claude_shorthands_select_current_flagships():
-    """Bare -opus/-sonnet/-haiku map to the current Opus, Sonnet, and Haiku."""
+    """Bare -opus/-sonnet/-haiku map to the current Opus, Sonnet, and Haiku.
+
+    Parameters: none
+    Returns: None
+    """
+    print("parameters=none", file=sys.stderr)
     tracker = load_module("codex_agent_tracker_shorthands", SCRIPTS / "codex-agent-tracker")
 
     assert tracker.parse_args(["cca", "-opus", "fix"]).model == "opus[1m]"
     assert tracker.parse_args(["cca", "-sonnet", "fix"]).model == "sonnet-5[1m]"
     assert tracker.parse_args(["cca", "-haiku", "fix"]).model == "claude-haiku-4-5-20251001"
+    print(None, file=sys.stderr)
 
 
 def test_antigravity_opus55_and_55_tags_select_opus_5_5():
