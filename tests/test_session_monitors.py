@@ -1,6 +1,7 @@
 """Remember actual session displays through polling and public reopen paths."""
 
 import subprocess
+import os
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock
@@ -150,6 +151,46 @@ def test_failed_observation_keeps_saved_display(tmp_path, desktop, geometry):
     desktop['geometry'] = geometry
     poll(tmp_path)
     assert sessions.get_session('one', root=tmp_path)['terminal_monitor'] == expected
+    print(None)
+
+
+def test_standby_collapse_keeps_saved_display(tmp_path, monkeypatch, desktop):
+    """Keep the preference while its display is absent, then follow real moves again.
+
+    Parameters: tmp_path - isolated registry; monkeypatch - fake environment; desktop - fake desktop.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path} monkeypatch={monkeypatch} desktop={desktop}")
+    seed_session(tmp_path)
+    poll(tmp_path)
+    assert sessions.get_session("one", root=tmp_path)["terminal_monitor"]["connector"] == "DP-4"
+    desktop["layout"] = display_state(("DP-0",))
+    desktop["geometry"] = "X=10\nY=20\nWIDTH=800\nHEIGHT=600\n"
+    poll(tmp_path)
+    assert sessions.get_session("one", root=tmp_path)["terminal_monitor"]["connector"] == "DP-4"
+    desktop["layout"] = display_state()
+    poll(tmp_path)
+    assert sessions.get_session("one", root=tmp_path)["terminal_monitor"]["connector"] == "DP-0"
+    print(None)
+
+
+@pytest.mark.parametrize("age,connector", [(0, "DP-4"), (3600, "DP-0")])
+def test_pending_window_recovery_keeps_saved_display(tmp_path, monkeypatch, desktop, age, connector):
+    """Ignore displaced windows until recovery ends, but not after an abandoned recovery.
+
+    Parameters: tmp_path - isolated registry; monkeypatch - fake environment; desktop - fake desktop; age - recovery file age; connector - expected display.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path} monkeypatch={monkeypatch} desktop={desktop} age={age} connector={connector}")
+    seed_session(tmp_path)
+    poll(tmp_path)
+    recovery = tmp_path / "afk-window-recovery.json"
+    recovery.write_text("{}")
+    written = recovery.stat().st_mtime - age
+    os.utime(recovery, (written, written))
+    desktop["geometry"] = "X=10\nY=20\nWIDTH=800\nHEIGHT=600\n"
+    poll(tmp_path)
+    assert sessions.get_session("one", root=tmp_path)["terminal_monitor"]["connector"] == connector
     print(None)
 
 
