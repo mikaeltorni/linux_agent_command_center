@@ -28,10 +28,10 @@ class DesktopMediaMonitor:
         print(None)
 
     def drain(self):
-        """Read available raw events and return timestamped media notifications.
+        """Distinguish ordinary keyboard activity from timestamped media events.
 
         Parameters: self - monitor.
-        Returns: set of media notifications.
+        Returns: activity and media notifications without key identities.
         """
         print(f"self={self}")
         result = set()
@@ -62,6 +62,8 @@ class DesktopMediaMonitor:
                         age = ((int(now * 1000) - self.event_time) & 0xffffffff) / 1000 if self.event_time is not None else 0
                         timestamp = now - age if age <= 5 else now
                         result.add(f"media:{timestamp:.6f}".encode())
+                    else:
+                        result.add(b"activity")
                     self.raw_key = False
         print(result)
         return result

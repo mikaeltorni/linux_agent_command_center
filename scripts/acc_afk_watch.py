@@ -1,6 +1,7 @@
 """acc_afk_indicator.py — watch: the AFK indicator main loop.
 """
 import sys
+import select
 from concurrent.futures import ThreadPoolExecutor
 import time
 import math
@@ -25,6 +26,56 @@ def watch(manual=False):
     _result = _watch_impl(manual)
     print(_result, file=sys.stderr)
     return _result
+
+def watch_first_input(window, receiver, monitor, pending, dismiss):
+    """Check pointer position and ready input streams between automatic frames.
+
+    Parameters: window - Tk root, receiver - captured input socket, monitor - XInput observer,
+        pending - notifications retained for the next idle tick, dismiss - automatic close callback.
+    Returns: a callback to cancel the pending check.
+    """
+    print(f"window={window} receiver={receiver} monitor={monitor} pending={pending} dismiss={dismiss}")
+    origin = window.winfo_pointerxy()
+    readers = {}
+    if receiver is not None:
+        readers[receiver] = lambda: captured_activity(receiver)
+    if monitor is not None:
+        readers[monitor.process.stdout] = monitor.drain
+
+    def check_input():
+        """Dismiss on movement or ordinary input and preserve media for idle accounting.
+
+        Parameters: none.
+        Returns: None.
+        """
+        print("parameters=none")
+        nonlocal timer
+        timer = None
+        for source in select.select(list(readers), [], [], 0)[0]:
+            pending.update(readers[source]())
+        if window.winfo_pointerxy() != origin or b"activity" in pending:
+            pending.add(b"activity")
+            dismiss()
+        else:
+            timer = window.after(16, check_input)
+        print(None)
+
+    timer = window.after(16, check_input)
+
+    def cancel():
+        """Stop the check when the automatic frame closes.
+
+        Parameters: none.
+        Returns: None.
+        """
+        print("parameters=none")
+        if timer is not None:
+            window.after_cancel(timer)
+        print(None)
+
+    print(cancel)
+    return cancel
+
 
 def _watch_impl(manual=False):
     """Show the agent status dashboard and manage X11 monitor standby on separate timers.
@@ -59,6 +110,8 @@ def _watch_impl(manual=False):
     requested = manual
     canvas._afk_bg = dashboard_bg(requested)
     hotkey = None
+    cancel_input = None
+    pending_input = set()
 
     def close_window():
         """Dismiss the visible frame, keeping the watcher and its canvas alive.
@@ -67,10 +120,13 @@ def _watch_impl(manual=False):
         Returns: None.
         """
         print("parameters=none")
-        nonlocal closed, visible, requested, last_captured
+        nonlocal closed, visible, requested, last_captured, cancel_input
         if visible and not closed:
             requested = False
             visible = False
+            if cancel_input is not None:
+                cancel_input()
+                cancel_input = None
             hide_day_popup(canvas)
             if manual:
                 closed = True
@@ -195,11 +251,13 @@ def _watch_impl(manual=False):
         Returns: None.
         """
         print("parameters=none")
-        nonlocal visible
+        nonlocal visible, cancel_input
         bg = dashboard_bg(requested)
         canvas.configure(bg=bg)
         canvas._afk_bg = bg
         if not visible:
+            if not requested and isinstance(canvas, TkCanvas) and hasattr(window, "winfo_pointerxy"):
+                cancel_input = watch_first_input(window, receiver, media_monitor, pending_input, close_window)
             window.deiconify()
             window.update_idletasks()
             window.attributes("-alpha", 0.95 if requested else 0.8)
@@ -258,7 +316,7 @@ def _watch_impl(manual=False):
         Returns: None.
         """
         print("parameters=none")
-        nonlocal pending_frame
+        nonlocal pending_frame, cancel_input
         nonlocal visible, last_captured, previous_idle, idle_offset, media_pending, pending_reset
         nonlocal power_saved, standby_layout, wake_deadline, previous_serial, attempted_serial
         nonlocal window_snapshot, restored_serial
@@ -266,6 +324,8 @@ def _watch_impl(manual=False):
             print(None)
             return
         activity = captured_activity(receiver)
+        activity.update(pending_input)
+        pending_input.clear()
         idle = idle_milliseconds()
         activity.update(captured_activity(receiver))
         if media_monitor is not None:
@@ -365,6 +425,9 @@ def _watch_impl(manual=False):
         if requested or automatic:
             show_dashboard()
         elif visible:
+            if cancel_input is not None:
+                cancel_input()
+                cancel_input = None
             window.withdraw()
             visible = False
         if not closed:
@@ -383,6 +446,8 @@ def _watch_impl(manual=False):
                 window.createfilehandler(hotkey, tk.READABLE, toggle_dashboard)
         window.mainloop()
     finally:
+        if cancel_input is not None:
+            cancel_input()
         if power_saved:
             set_x11_display_power(awake=True)
         if hotkey is not None:
