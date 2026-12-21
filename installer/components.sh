@@ -129,6 +129,25 @@ PYDEFAULTS
     run_as_target env HOME="$TARGET_HOME" PROGRAMMING_PROMPTS_DIR="$prompts_dir" \
       "$command_path" pp enable --both --skill "$default_skills" || { printf '1\n' >&2; return 1; }
   fi
+  # Claude Code gets the always-on Linux desktop rules unless the operator has
+  # already chosen a Claude setting for them; an explicit disable is preserved.
+  local linux_skill="$prompts_dir/plugins/linux-desktop-configuration/skills/linux-configuration/SKILL.md"
+  if [[ -f "$linux_skill" ]] && [[ "$(run_as_target python3 - "$pp_settings" <<'PYLINUX'
+import json
+import sys
+from pathlib import Path
+path = Path(sys.argv[1])
+settings = json.loads(path.read_text()) if path.is_file() else {}
+entry = settings.get("programming_prompts", {}).get("skills", {}).get("linux", {}).get("linux-configuration")
+enabled = entry.get("enabled") if isinstance(entry, dict) else entry
+chosen = isinstance(enabled, bool) or (isinstance(enabled, dict) and "cca" in enabled)
+print("0" if chosen else "1")
+PYLINUX
+)" == "1" ]]; then
+    msg "Enabling Linux desktop configuration for Claude Code"
+    run_as_target env HOME="$TARGET_HOME" PROGRAMMING_PROMPTS_DIR="$prompts_dir" \
+      "$command_path" pp enable -linux -cca --skill linux-configuration || { printf '1\n' >&2; return 1; }
+  fi
   # Copy a pre-existing Codex selection only when Vibe has no prior choices.
   # The selector owns native skill installation; the marker preserves later edits.
   run_as_target env HOME="$TARGET_HOME" PROGRAMMING_PROMPTS_DIR="$prompts_dir" \
