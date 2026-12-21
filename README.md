@@ -3142,6 +3142,10 @@ When multiple live consoles share a title, use the session ID. Add `--json` to
 any of these forms for the title, chronological prompts, and discussion turns
 instead of the popup.
 
+F8 and `prompt-history --json` show the launch prompt once. Codex image
+references, Claude Code goal confirmations, and replayed Vibe messages do
+not add extra entries. Sending the same text again creates a separate turn.
+
 Codex objectives recorded as user goal updates appear as `/goal` prompts in
 chronological order. When Codex omits the launch objective from its transcript,
 ACC can still show the original prompt saved in the session registry. Hold
