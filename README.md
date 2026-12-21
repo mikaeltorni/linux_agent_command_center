@@ -2834,6 +2834,9 @@ worktree, then validated structured tool activity from that provider's session
 log. This lets an agent launched from a main checkout show the linked worktree
 where its tools actually operate, including a worktree in a routed sibling
 repository, without treating pasted paths or tool output as worktree evidence.
+For Vibe (`child-*` projection sessions) and Claude (`<session_id>/subagents/*.jsonl`),
+linked worktree discovery also follows child subagent transcripts so multi-repo
+work delegated to subagents is published with the parent session.
 Sessions launched directly inside a linked worktree, including context-transfer
 receivers, retain that assignment when their pane later returns to the main
 checkout for deployment.
