@@ -27,7 +27,7 @@ def test_kitty_tracks_center_between_publications(workflow_display, tmp_path, mo
         pytest.skip("Kitty is needed for the live resize check")
     monkeypatch.delenv("WAYLAND_DISPLAY", raising=False)
     monkeypatch.setenv("HOME", str(tmp_path))
-    monkeypatch.setenv("AGENT_COMMAND_CENTER_KITTY_BACKGROUND_LOGO", "1")
+    monkeypatch.setenv("ACC_KITTY_BACKGROUND_LOGO", "1")
     address = f"unix:@acc-resize-{os.getpid()}"
     control = ["kitty", "@", "--to", address]
     with subprocess.Popen([
