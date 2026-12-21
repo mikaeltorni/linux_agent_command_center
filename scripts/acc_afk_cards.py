@@ -248,17 +248,23 @@ def _draw_dashboard_impl(canvas, snapshot, viewport=None):
                 canvas.create_text(rate_x, window_y, anchor="nw", text=fit_card_text(canvas, fitted_detail, rate_room, detail_size), fill=line_color, font=("Sans", detail_size), width=rate_room)
         limit_row += max(1, (len(windows) + 1) // 2)
     gap, margin, top = int(CARD_GAP * scale), int(48 * scale), int(header_height * scale)
+    card_height = int(CARD_HEIGHT * scale)
     header_background = canvas.create_rectangle(0, 0, width, top, fill=bg, outline="")
     canvas.tag_lower(header_background)
     footer_top = max(0, height - footer_height * scale)
+    card_stride = card_height + gap
     heading_height = SECTION_HEADING_HEIGHT * scale
-    layout = dashboard_card_layout(width, scale, max_columns, sections, margin, gap,
-                                   top, footer_top, heading_height)
-    card_width = layout['card_width']
-    section_tops = layout['section_tops']
-    cards_bottom = layout['cards_bottom']
-    card_rows = layout['card_rows']
-    card_stride = int(CARD_HEIGHT * scale) + gap
+    cards_bottom = top
+    for columns in range(1, max_columns + 1):
+        section_tops = []
+        cards_bottom = top
+        for label, group in sections:
+            section_tops.append(cards_bottom)
+            cards_bottom += (heading_height if label else 0) + math.ceil(len(group) / columns) * card_stride + gap
+        cards_bottom -= 2 * gap if sections else 0
+        if cards_bottom <= footer_top:
+            break
+    card_width = min((width - margin * 2 - gap * (columns - 1)) / columns, 900 * scale)
     badge_size = int(11 * scale)
     frame_time = time.monotonic()
     question_color = "#ffc456" if int(frame_time) % 2 == 0 else "#b88132"
@@ -268,29 +274,32 @@ def _draw_dashboard_impl(canvas, snapshot, viewport=None):
     scroll_top = section_tops[1] if pin_questions else top
     visible_height = max(1, footer_top - scroll_top)
     overflow = max(0, cards_bottom - footer_top)
-    # Page by whole nominal card rows so no card is ever sliced at the viewport edges.
+    # Page by whole card rows so no card is ever sliced at the viewport edges.
     page_offset = 0
     if overflow:
         step = card_stride * max(1, int(visible_height // (2 * card_stride)))
         pages = math.ceil(overflow / step) + 1
         page_offset = min(overflow, (int(frame_time // 8) % pages) * step)
+    layout = []
     regions = []
-    for (section_index, index, x, base_y, card_height, row, wait_seconds, stage_lines) in card_rows:
-        label = sections[section_index][0]
-        group_top = section_tops[section_index]
+    for (label, group), group_top in zip(sections, section_tops):
+        for index, card in enumerate(group):
+            layout.append((card, label, index, group_top))
+    for ((_workspace, row, wait_seconds), label, index, group_top) in layout:
         asking = label == QUESTION_HEADING
         queued = wait_seconds is not None
         model_at_capacity = row.get("model_at_capacity") is True
         scrolled = overflow and not (pin_questions and asking)
         shift = page_offset if scrolled else 0
         head_y = group_top - shift
-        y = base_y - shift
+        y = head_y + (heading_height if label else 0) + (index // columns) * card_stride
         if scrolled and (y < scroll_top or y + card_height > footer_top):
             continue
         if index == 0 and label and (not scrolled or scroll_top <= head_y < footer_top):
             canvas.create_text(margin, head_y, anchor="nw", text=label,
                                fill="#ffc456" if asking else "#95a8bd",
                                font=("Sans", badge_size, "bold"))
+        x = margin + (index % columns) * (card_width + gap)
         regions.append((x, y, x + card_width, y + card_height, row))
         badge, badge_color = task_category_badge(row)
         badge_width = measure_card_text(canvas, badge, badge_size, True) if badge else 0
@@ -403,7 +412,6 @@ def _draw_dashboard_impl(canvas, snapshot, viewport=None):
             is_goal = context.get("kind") == "goal"
             context_text = clip_card_text(compact_context_images(context["text"]), max(20, int((card_width - 40 * scale) / (7 * scale))))
             canvas.create_text(x + 20 * scale, y + 121 * scale, anchor="nw", text=fit_card_text(canvas, context_text, card_width - 40 * scale, int(10 * scale)), fill="#c59af4" if is_goal else "#a9bac8", font=("Sans", int(10 * scale)), width=card_width - 40 * scale)
-        draw_card_stage_lines(canvas, x, y, card_width, scale, stage_lines)
     canvas.create_rectangle(0, footer_top, width, height, fill=bg, outline="")
     draw_daily_activity(canvas, activity, footer_top, width, scale, presence=snapshot.get("presence"))
     canvas.configure(scrollregion=(0, 0, width, height))
