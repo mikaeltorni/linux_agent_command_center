@@ -34,7 +34,7 @@ def test_kitty_tracks_center_between_publications(workflow_display, tmp_path, mo
         "kitty", "-c", "NONE", "-o", "allow_remote_control=yes", "--listen-on", address,
         "-o", "remember_window_size=no", "-o", "initial_window_width=800",
         "-o", "initial_window_height=500", "sleep", "30",
-    ]) as terminal:
+    ], stderr=subprocess.PIPE) as terminal:
         try:
             deadline = time.monotonic() + 6
             while time.monotonic() < deadline:
@@ -44,6 +44,8 @@ def test_kitty_tracks_center_between_publications(workflow_display, tmp_path, mo
                 time.sleep(0.05)
             else:
                 pytest.fail("Kitty did not publish its window")
+            # Detached ACC terminals outlive the launcher reading their stderr.
+            terminal.stderr.close()
             window = json.loads(query.stdout)[0]
             xid = window["platform_window_id"]
             target = KittyOutlineTarget("note", address, str(window["tabs"][0]["windows"][0]["id"]), xid)
