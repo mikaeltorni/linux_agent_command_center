@@ -1258,7 +1258,10 @@ Use `--` if a literal prompt must start with an option-looking word.
   and lifecycle hooks, but never credentials or session history.
   To switch a running pane, use `acc ca instance retarget N --tmux acc-…`
   or the Notes `§` then `¨` picker. This keeps the terminal attached and
-  resumes the same conversation id. Only that conversation's rollout is
+  resumes the same conversation id. If the switch cuts off a running Codex turn,
+  ACC tells the reopened conversation to continue it. Finished or manually
+  interrupted turns stay idle, and an active goal resumes through Codex itself.
+  Only that conversation's rollout is
   hard-linked between account homes, preserving future messages when switching
   back. Its native goal is copied through SQLite before the switch, preserving
   the goal id, objective, status, token budget, usage counters, and continuation
