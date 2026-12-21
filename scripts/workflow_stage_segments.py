@@ -58,7 +58,7 @@ def _stage_status(phase_status: str, steps: tuple[WorkflowMicrostep, ...], unrep
         skipped outer phase only lacked its end-of-turn progress report.
     Returns: complete, in_progress, pending or skipped.
     """
-    print(f'phase_status={phase_status} steps={steps} unreported={unreported}')
+    print(f'phase_status={phase_status} steps=<{len(steps)} actions> unreported={unreported}')
     if phase_status == 'skipped' and not unreported:
         result = 'skipped'
     elif not steps:
@@ -85,7 +85,7 @@ def _stage_counts(steps: tuple[WorkflowMicrostep, ...]) -> tuple[int, int]:
     Parameters: steps - measured microsteps belonging to this stage.
     Returns: completed and enabled action counts, excluding skipped rows.
     """
-    print(f'steps={steps}')
+    print(f'steps=<{len(steps)} actions>')
     result = (sum(step.status == 'complete' for step in steps),
               sum(step.status != 'skipped' for step in steps))
     print(result)
@@ -99,7 +99,7 @@ def workflow_stage_segments(progress: WorkflowProgress) -> tuple[WorkflowStage, 
     Returns: one segment per outer setup phase, one per code stage 3.1-3.3, and
     one for documentation.
     """
-    print(f'progress={progress}')
+    print(f'progress=<{len(progress.microsteps)} actions>')
     result: list[WorkflowStage] = []
     seen: set[str] = set()
     for phase, phase_status in progress.tasks:

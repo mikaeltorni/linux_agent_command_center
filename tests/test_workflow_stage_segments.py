@@ -36,7 +36,7 @@ def expected_stage_section(progress):
     Parameters: progress - measured workflow progress.
     Returns: blank separator, Stages heading, and one labeled line per stage.
     """
-    print(f'progress={progress}')
+    print(f'progress=<{len(progress.microsteps)} actions>')
     from workflow_stage_segments import workflow_stage_segments
     lines = ['', 'Stages:']
     for stage in workflow_stage_segments(progress):
