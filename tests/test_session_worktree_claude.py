@@ -256,3 +256,43 @@ def test_claude_linked_worktree_title_unaffected_by_grok_parent_climb(
     )
     assert worktree.name in title
     assert "no worktree" not in title
+
+
+def test_claude_linked_worktrees_include_subagent_transcripts(tmp_path, monkeypatch):
+    """Linked worktree discovery includes Claude Code subagent transcripts under subagents/.
+
+    Parameters: tmp_path - isolated repos and Claude home; monkeypatch - env patcher.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path} monkeypatch={monkeypatch}")
+    repo, parent_wt = _repo_with_worktree(tmp_path)
+    _other_repo, subagent_wt = _other_repo_with_worktree(tmp_path, "claude_sub")
+    claude_home = tmp_path / "claude"
+    session_id = "claude-parent-subagent"
+    slug_dir = claude_home / "projects" / "-home-mk-projects-main"
+    sub_dir = slug_dir / session_id / "subagents"
+    sub_dir.mkdir(parents=True)
+    (slug_dir / f"{session_id}.jsonl").write_text(
+        json.dumps({"type": "assistant", "cwd": str(parent_wt), "message": "parent"}) + "\n",
+        encoding="utf-8",
+    )
+    (sub_dir / "agent-sub1.jsonl").write_text(
+        json.dumps({
+            "type": "assistant",
+            "cwd": str(repo),
+            "message": {
+                "role": "assistant",
+                "content": [{
+                    "type": "tool_use",
+                    "name": "Edit",
+                    "input": {"file_path": f"{subagent_wt}/README.md"},
+                }],
+            },
+        }) + "\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(claude_home))
+
+    roots = session_worktree.linked_worktrees_for_kind("claude", session_id, str(repo))
+    assert roots == sorted([str(parent_wt.resolve()), str(subagent_wt.resolve())])
+    print(None)

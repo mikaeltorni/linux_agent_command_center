@@ -117,3 +117,96 @@ def test_vibe_session_window_title_uses_linked_worktree(tmp_path, monkeypatch):
     assert worktree.name in title
     assert "no worktree" not in title
     print(title)
+
+
+def _write_vibe_child_session(
+    vibe_home: Path,
+    child_id: str,
+    parent_id: str,
+    worktree: Path,
+    *,
+    trailing_noise_bytes: int = 0,
+) -> None:
+    """Create a Vibe child-* subagent session with projection parent metadata and tool evidence.
+
+    Parameters: vibe_home - isolated Vibe home; child_id - child directory name;
+        parent_id - owning parent session id; worktree - target linked worktree;
+        trailing_noise_bytes - optional padding after tool call to verify cold scans.
+    Returns: None.
+    """
+    print(
+        f"vibe_home={vibe_home} child_id={child_id} parent_id={parent_id} "
+        f"worktree={worktree} trailing_noise_bytes={trailing_noise_bytes}"
+    )
+    root = vibe_home / "logs" / "session" / "unified" / child_id
+    gen_dir = root / "generations" / "0000000000000001"
+    journal_dir = root / "journal"
+    gen_dir.mkdir(parents=True)
+    journal_dir.mkdir(parents=True)
+    (root / "CURRENT").write_text(
+        json.dumps({"session_id": child_id, "generation": "0000000000000001"}),
+        encoding="utf-8",
+    )
+    (gen_dir / "projection-state.json").write_text(
+        json.dumps({
+            "snapshot": {
+                "session": {
+                    "id": child_id,
+                    "parentSessionId": parent_id,
+                    "rootSessionId": parent_id,
+                }
+            }
+        }),
+        encoding="utf-8",
+    )
+    records = [
+        json.dumps({
+            "type": "action_request",
+            "payload": {
+                "kind": "tool",
+                "request": {
+                    "call": {
+                        "name": "file_system.bash",
+                        "type": "function",
+                        "arguments": {"command": f"git -C {worktree} status --short"},
+                    }
+                },
+            },
+        }),
+    ]
+    if trailing_noise_bytes > 0:
+        records.append(json.dumps({"type": "note", "payload": {"text": "x" * trailing_noise_bytes}}))
+    (journal_dir / "0000000000000001.jsonl").write_text("\n".join(records) + "\n", encoding="utf-8")
+    print(None)
+
+
+def test_vibe_linked_worktrees_include_child_subagent_sessions(tmp_path, monkeypatch):
+    """Linked worktree discovery includes Vibe child-* subagents and cold-scans newly spawned children.
+
+    Parameters: tmp_path - isolated repos and Vibe home; monkeypatch - env patcher.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path} monkeypatch={monkeypatch}")
+    repo, parent_wt = _repo_with_worktree(tmp_path)
+    other_repo, child_wt = _other_repo_with_worktree(tmp_path, "sibling_one")
+    late_wt = _add_worktree(other_repo, "sibling_two")
+    foreign_wt = _add_worktree(other_repo, "sibling_foreign")
+    vibe_home = tmp_path / "vibe"
+    parent_id = "fc7be0e3-0a5d-da04-0f09-da9adc15fa8c"
+    _write_vibe_transcripts(vibe_home, parent_id, parent_wt, repo)
+    _write_vibe_child_session(vibe_home, "child-111111111111111111111111", parent_id, child_wt)
+    _write_vibe_child_session(
+        vibe_home, "child-999999999999999999999999", "00000000-0000-0000-0000-000000000000", foreign_wt,
+    )
+    monkeypatch.setenv("VIBE_HOME", str(vibe_home))
+
+    first_roots = session_worktree.linked_worktrees_for_kind("vibe", parent_id, str(repo), str(vibe_home))
+    assert first_roots == sorted([str(parent_wt.resolve()), str(child_wt.resolve())])
+
+    # A second child spawned after the parent's initial scan still gets a full cold scan.
+    _write_vibe_child_session(
+        vibe_home, "child-222222222222222222222222", parent_id, late_wt, trailing_noise_bytes=300_000,
+    )
+    second_roots = session_worktree.linked_worktrees_for_kind("vibe", parent_id, str(repo), str(vibe_home))
+    assert second_roots == sorted([str(parent_wt.resolve()), str(child_wt.resolve()), str(late_wt.resolve())])
+    print(None)

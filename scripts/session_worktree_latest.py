@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import sys
 from pathlib import Path
 
 from acc_logging_utils import get_logger, log_call
@@ -77,23 +78,31 @@ def _tail_lines(path: Path, max_bytes: int = _TAIL_BYTES) -> list[str]:
 
 
 def _claude_session_files(session_id: str, claude_home: str = "") -> list[Path]:
-    """Return Claude Code transcript files for ``session_id``, oldest first.
+    """Return Claude Code transcript files for ``session_id`` and its subagents, oldest first.
 
-    Claude Code stores one JSONL transcript per session under
-    ``~/.claude/projects/<cwd-slug>/<session-id>.jsonl`` (``CLAUDE_CONFIG_DIR``
-    overrides the home). Every record carries the session's live ``cwd``.
+    Parameters: session_id - Claude runtime session id; claude_home - optional Claude config home override.
+    Returns: sorted list of main and subagent JSONL transcript paths.
     """
+    print(f"session_id={session_id} claude_home={claude_home}", file=sys.stderr)
     if not session_id:
-        return []
+        result: list[Path] = []
+        print(result, file=sys.stderr)
+        return result
     home = Path(
         claude_home or os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude"
     ).expanduser()
     root = home / "projects"
     if not root.is_dir():
-        return []
+        result = []
+        print(result, file=sys.stderr)
+        return result
     try:
-        files = list(root.glob(f"*/{session_id}.jsonl"))
-        return sorted(files, key=lambda path: path.stat().st_mtime)
+        files = list(root.glob(f"*/{session_id}.jsonl")) + list(
+            root.glob(f"*/{session_id}/subagents/*.jsonl")
+        )
+        result = sorted(files, key=lambda path: path.stat().st_mtime)
     except OSError as exc:
         logger.warning("claude transcript scan failed id=%s: %s", session_id, exc)
-        return []
+        result = []
+    print(result, file=sys.stderr)
+    return result
