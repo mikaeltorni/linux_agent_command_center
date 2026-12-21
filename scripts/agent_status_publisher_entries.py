@@ -65,6 +65,7 @@ from stale_pane_monitor import (
     pane_model_at_capacity,
 )
 from session_prompt_history import CODEX_TRANSCRIPT_KINDS, vibe_goal_for_session, vibe_session_effort
+from agent_status_publisher_vibe import vibe_completion
 from session_worktree import latest_worktree_for_kind, workflow_review_worktrees
 
 
@@ -414,6 +415,13 @@ def _build_agent_status_entries_impl(
         # reboot to answer.
         turn_started_at = (agent or {}).get("active_started_at")
         turn_ended_at = (agent or {}).get("active_completed_at")
+        if kind == "vibe" and active_turn and decision.phase == PHASE_DONE:
+            finish = confirmed_completion if completed_stale_hook else vibe_completion(
+                reg, agent.get("active_turn_id") or "", hook_start, reference,
+            )
+            if finish is not None:
+                active_turn = False
+                turn_ended_at = finish.isoformat()
         last_worked_at: datetime | None = None
         working_since: datetime | None = None
         observed_codex_footer = False
