@@ -81,7 +81,10 @@ class TaskCategoryTests(unittest.TestCase):
         """
         print(f'self={object.__repr__(self)}')
         self.assertEqual(categories.classify_category_locally('Fix crash on startup'), 'bugfix')
+        self.assertEqual(categories.classify_category_locally('Fix crash on startup?'), 'bugfix')
+        self.assertEqual(categories.classify_category_locally('Can you fix the crash?'), 'bugfix')
         self.assertEqual(categories.classify_category_locally('Update README docs'), 'docs')
+        self.assertEqual(categories.classify_category_locally('Update README docs?'), 'docs')
         self.assertEqual(categories.classify_category_locally('What does this do?'), 'query')
         self.assertEqual(categories.classify_category_locally('Add login button'), 'other')
         self.assertEqual(categories.classify_category_locally('Speed up the dashboard render'), 'performance')
@@ -211,6 +214,7 @@ class TaskCategoryTests(unittest.TestCase):
             self.assertIn('feature', request['system_prompt'])
             self.assertIn('other', request['system_prompt'])
             self.assertIn('performance', request['system_prompt'])
+            self.assertIn('question mark', request['system_prompt'].lower())
             self.assertIn('Document the rename flow', request['user_prompt'])
             self.assertIn('first prompt', request['user_prompt'])
             self.assertIn('fix earlier thing', request['user_prompt'])
