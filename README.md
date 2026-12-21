@@ -4091,7 +4091,7 @@ with a future auto-continue deadline sit below running sessions and show a
 countdown such as `-4:12`. Sessions blocked by model capacity also appear below
 running sessions with a red `! Model at capacity` notice, even without a retry
 countdown. The elapsed clock holds at the time the session entered the wait
-and resumes when work continues. The dashboard opens after **10 seconds of
+and resumes when work continues. The dashboard opens after **60 seconds of
 desktop idle** when an agent is running, awaiting an answer, scheduled to resume,
 or blocked by model capacity. Monitor standby has its own delay.
 Opening the same dashboard manually with the status hotkey paints it in a
@@ -4273,6 +4273,13 @@ Unknown plans do not show a weekly forecast; their weekly usage and reset remain
 visible. Enterprise/Edu flexible pricing has no fixed limits, but the account
 plan label alone does not identify whether flexible pricing applies.
 
+When Claude Code monitoring is enabled in the taskbar poller, `acc-afk-status`
+and the automatic dashboard show a `CC` row after the Codex accounts. It shows
+the remaining percentage, countdown and local reset time for the five-hour
+and weekly limits, even with no Claude Code session running. While waiting
+for fresh data, the row shows a refresh or retry message. Antigravity’s
+Claude/GPT quota stays in its own row.
+
 When the sibling taskbar poller has a current Mistral Vibe reading, the AFK
 display also shows a `Mistral Vibe` row styled like the Codex account rows:
 the monthly window's remaining percentage, a live countdown and the local
@@ -4349,7 +4356,7 @@ putting the displays in standby.
 To change the automatic dashboard delay, use
 `systemctl --user edit acc-afk-indicator.service` to set the service environment.
 `ACC_AFK_SCREENSAVER_SECONDS` accepts a positive whole number of seconds and
-defaults to 10.
+defaults to 60.
 
 ```ini
 [Service]
