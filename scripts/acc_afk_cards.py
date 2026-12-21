@@ -399,14 +399,17 @@ def _draw_dashboard_impl(canvas, snapshot, viewport=None):
         detail_width = card_width * 0.43 - 20 * scale
         if card_width < 450 * scale:
             phase_label, separator, count_label = progress_label.partition("  ·  ")
-            phase_label = clip_card_text(phase_label, max(8, int(detail_width / (7 * scale))))
+            phase_label = clip_card_text(phase_label, max(8, int(left_width / (7 * scale))))
             progress_label = phase_label + (" · " + count_label if separator else "")
         # The details row leads with the worktree tag where the repo name used to sit.
         if worktree_label:
             canvas.create_text(x + 20 * scale, y + 65 * scale, anchor="nw", text=fit_card_text(canvas, worktree_label, left_width, int(11 * scale)), fill="#d5e2f0", font=("Sans", int(11 * scale)), width=left_width)
-        canvas.create_text(x + card_width - 20 * scale, y + 65 * scale, anchor="ne", text=fit_card_text(canvas, progress_label, detail_width, int(10 * scale), True), fill="#e1e8ec", font=("Sans", int(10 * scale), "bold"), width=detail_width, justify="right")
+        # The next row carries the workflow status on the left and the remaining-time
+        # estimate on the right; an unknown estimate is just "~est".
+        canvas.create_text(x + 20 * scale, y + 95 * scale, anchor="nw", text=fit_card_text(canvas, progress_label, left_width, int(10 * scale), True), fill="#e1e8ec", font=("Sans", int(10 * scale), "bold"), width=left_width)
         if not queued:
-            canvas.create_text(x + card_width - 20 * scale, y + 95 * scale, anchor="ne", text=fit_card_text(canvas, eta, detail_width, int(11 * scale)), fill="#c1d2df", font=("Sans", int(11 * scale)), width=detail_width, justify="right")
+            eta_text = "~est" if eta == "Estimating time" else eta
+            canvas.create_text(x + card_width - 20 * scale, y + 95 * scale, anchor="ne", text=fit_card_text(canvas, eta_text, detail_width, int(11 * scale)), fill="#c1d2df", font=("Sans", int(11 * scale)), width=detail_width, justify="right")
         context = row.get("session_context")
         if isinstance(context, dict) and isinstance(context.get("text"), str) and context["text"].strip():
             is_goal = context.get("kind") == "goal"
