@@ -276,7 +276,7 @@ systemctl --user restart agent-command-center-tmux.service
 systemctl --user is-active agent-command-center-tmux.service
 ```
 
-ACC archives are under `$CODEX_AGENT_TRACKER_STATE_DIR/scrollback/monitor`
+ACC archives are under `$ACC_TRACKER_STATE_DIR/scrollback/monitor`
 (default `~/.local/state/codex-agent-tracker/scrollback/monitor`). Read the complete
 retained dashboard and stderr output in a scrollable viewer:
 
@@ -714,7 +714,7 @@ verified Kokoro model/voice assets before reusing choices without prompting.
 On Ubuntu, missing `ffmpeg` or `libportaudio2` is reported as a separate
 `sudo apt-get install -y ffmpeg libportaudio2` step; user-level setup never
 runs sudo for those packages. The existing
-`AGENT_COMMAND_CENTER_INSTALL_TTS_ANNOUNCEMENTS=1` environment opt-in remains
+`ACC_INSTALL_TTS_ANNOUNCEMENTS=1` environment opt-in remains
 supported. No existing voice fallback is changed when no choice has been saved.
 
 ACC keeps its existing tracking, title updates, task summaries, lifecycle
@@ -810,7 +810,7 @@ saved help checks to stay current whenever the command interface changes.
 
 `va` and `vx` open the native Mistral Vibe agent in the current project; run either without a prompt to complete Vibe's first-time sign-in. `va "fix the tests"` and `vx "fix the tests"` start tracked sessions with a prompt. `va1`–`va9` and `vx1`–`vx9` are numbered launch shortcuts for separate concurrent sessions using the same Vibe home and login. Use `acc sessions browse` to reopen a tracked session. Set `VIBE_HOME` to use another Vibe configuration and login, and use `--model ALIAS` or `VIBE_ACTIVE_MODEL` to select a configured model alias.
 
-Vibe instances show their model in the AFK status and the taskbar model menu like other agents: ACC resolves it from `VIBE_ACTIVE_MODEL`/`--model` when selected, otherwise from the session transcript (`meta.json` or journal agent config) or the Vibe `active_model` default in `$VIBE_HOME/config.toml`, and maps known aliases (`-ml4`, `-53`, `-53f`) to labels such as `Mistral Large 4`. The reasoning effort is shown next to the model in the same places: ACC resolves it from a launch-time thinking override (`VIBE_MODELS__<alias>__THINKING` or `CODEX_AGENT_REASONING_EFFORT` in the launch environment), then the session transcript (`meta.json` config or the journal agent config's `reasoning_effort`), then the `thinking` default of the active model in `$VIBE_HOME/config.toml`.
+Vibe instances show their model in the AFK status and the taskbar model menu like other agents: ACC resolves it from `VIBE_ACTIVE_MODEL`/`--model` when selected, otherwise from the session transcript (`meta.json` or journal agent config) or the Vibe `active_model` default in `$VIBE_HOME/config.toml`, and maps known aliases (`-ml4`, `-53`, `-53f`) to labels such as `Mistral Large 4`. The reasoning effort is shown next to the model in the same places: ACC resolves it from a launch-time thinking override (`VIBE_MODELS__<alias>__THINKING` or `ACC_REASONING_EFFORT` in the launch environment), then the session transcript (`meta.json` config or the journal agent config's `reasoning_effort`), then the `thinking` default of the active model in `$VIBE_HOME/config.toml`.
 
 Type in an idle `va` or `vx` console to see `DRAFT` in the taskbar and on
 the console outline. One non-whitespace character is enough, including when
@@ -1460,8 +1460,8 @@ Use `--` if a literal prompt must start with an option-looking word.
   `generic` for unknown kinds. The logo is tinted with the same
   `TASK_COLORS` task-category color as the panel logo, falling back to
   neutral `#E4E7ED` when a session has no category. Opacity defaults to
-  `0.16`; set `AGENT_COMMAND_CENTER_KITTY_BACKGROUND_LOGO_OPACITY` to a
-  value in `(0, 1]`, or set `AGENT_COMMAND_CENTER_KITTY_BACKGROUND_LOGO=0`
+  `0.16`; set `ACC_KITTY_BACKGROUND_LOGO_OPACITY` to a
+  value in `(0, 1]`, or set `ACC_KITTY_BACKGROUND_LOGO=0`
   (also `false`, `no`, or `off`) to disable the logos. The status publisher
   re-renders and reapplies a logo when its harness kind, task category,
   opacity or window size changes and skips unchanged windows. On the next
@@ -1485,7 +1485,7 @@ Use `--` if a literal prompt must start with an option-looking word.
   logo. It also leaves settings alone if they cannot be read as JSON.
   Running OpenCode sessions keep their theme until you select `acc-kitty`
   with `/themes` or relaunch. Setting
-  `AGENT_COMMAND_CENTER_KITTY_BACKGROUND_LOGO=0` disables the automatic
+  `ACC_KITTY_BACKGROUND_LOGO=0` disables the automatic
   theme selection. See `acc help oca` and `acc help env`.
 - Every outlined agent terminal also shows a `5m ago` label at the
   **top-right** of its titlebar, in the same style the notes app uses for its
@@ -1818,7 +1818,7 @@ Use `--` if a literal prompt must start with an option-looking word.
   file-read evidence; observed reads do not prove that the agent followed them.
 
   Session observations and incremental transcript cursors are saved under
-  `$CODEX_AGENT_TRACKER_STATE_DIR/session-skills/`. Exact native runtime ids and
+  `$ACC_TRACKER_STATE_DIR/session-skills/`. Exact native runtime ids and
   account homes keep sessions separate. The status snapshot and
   `acc model-status --json` include `loaded_skills`; the window details printed
   by `acc w 1` include `skills=prompt_engineering,skill2,skill3`. These details
@@ -1826,7 +1826,7 @@ Use `--` if a literal prompt must start with an option-looking word.
   `python3 -m pytest tests/test_session_skills.py tests/test_session_skill_panel.py -q`.
 
   Generated descriptions for unqualified features and their request claims are cached in
-  `$CODEX_AGENT_TRACKER_STATE_DIR/workflow-summary-cache.sqlite3` (by default
+  `$ACC_TRACKER_STATE_DIR/workflow-summary-cache.sqlite3` (by default
   `~/.local/state/codex-agent-tracker/workflow-summary-cache.sqlite3`). Plans
   stay untouched. Each session/feature/code-text revision is requested once,
   including across helper restarts and concurrent readers. Changing a code
@@ -1935,7 +1935,7 @@ Use `--` if a literal prompt must start with an option-looking word.
   low confidence even when the whole-task history is large.
 
   ACC keeps calibration and live timing observations in
-  `$CODEX_AGENT_TRACKER_STATE_DIR/task_time_history.sqlite3`, normally
+  `$ACC_TRACKER_STATE_DIR/task_time_history.sqlite3`, normally
   `~/.local/state/codex-agent-tracker/task_time_history.sqlite3`. It retains up
   to 2,000 completed samples and 2,000 stage-action records. The database is
   local ACC state; estimates are
@@ -2193,7 +2193,7 @@ Use `--` if a literal prompt must start with an option-looking word.
   `ACC_PP_CLA`, `ACC_PP_QA`, `ACC_PP_OA`, `ACC_PP_NA`, `ACC_PP_OCA`, and
   `ACC_PP_GA` for ORIGINAL, plus `ACC_PP_V2_<HARNESS>` for V2. Values can be
   `enable`/`disable` or boolean `1`/`0`. The equivalent
-  `AGENT_COMMAND_CENTER_PP_<HARNESS>` and `AGENT_COMMAND_CENTER_PP_V2_<HARNESS>`
+  `ACC_PP_<HARNESS>` and `ACC_PP_V2_<HARNESS>`
   names are accepted as compatibility aliases. For Codex-derived harnesses,
   an explicit disabled state also filters globally discovered programming
   skills at launch, so plugin files outside the harness home cannot re-enable
@@ -2356,7 +2356,7 @@ use generated ``output_tokens`` (which already includes reasoning), treat
 reported zero-output records as zero, and use cumulative output deltas when a
 record lacks last-turn output. They exclude cached prompt context and use
 compact ``k``/``M`` labels. The same scan writes
-`$CODEX_AGENT_TRACKER_STATE_DIR/daily_token_usage.json` (`daily` and
+`$ACC_TRACKER_STATE_DIR/daily_token_usage.json` (`daily` and
 `by_project`) so Linux Keyboard Workflows's tokens-per-day graph can consume ACC's
 totals, including retained sources after a history file disappears. Daily and
 weekly graphs count **all processed tokens**: input (including reused cached
@@ -2417,7 +2417,7 @@ to override the default `6b685734-9baf-462e-b0d0-4136b5dc5c63`.
 Set `ACC_VIBE_ADMIN_USAGE=0` to disable collection.
 
 ACC caches input, output and cached Vibe tokens by local date in
-`$CODEX_AGENT_TRACKER_STATE_DIR/vibe_admin_usage.json`. The token collector
+`$ACC_TRACKER_STATE_DIR/vibe_admin_usage.json`. The token collector
 merges the `vibe-admin://` source into `daily_token_usage.json` and publishes
 `daily_by_harness.vibe` and the `vibe_admin` status fields `enabled`,
 `login_required`, `fetched_day` and `error`.
@@ -2621,7 +2621,7 @@ state uses ACC's shared state directory, `~/.local/state/codex-agent-tracker`
 by default, and is stored in its `silent` file. Every speech call receives the
 same directory as the mute command, so a standalone `agent-tts` setting cannot
 accidentally override ACC mute. The directory follows
-`CODEX_AGENT_TRACKER_STATE_DIR`; `ATTS_STATE_DIR` can override the engine state
+`ACC_TRACKER_STATE_DIR`; `ATTS_STATE_DIR` can override the engine state
 directory. The `ATTS_SILENT` environment variable (legacy `ACC_SILENT` still
 honored) overrides the persisted flag for a single invocation
 (`ATTS_SILENT=1 …` mutes, `ATTS_SILENT=0 …` forces sound). While muted, voice
@@ -2652,7 +2652,7 @@ codex-agents-speed                  # print the current speed
 
 These commands delegate to the `agent-tts` engine; the state persists to
 `~/.local/state/agent-tts/tts-speed`. `ATTS_SPEED` (legacy
-`AGENT_COMMAND_CENTER_TTS_SPEED`) overrides it for a single invocation.
+`ACC_TTS_SPEED`) overrides it for a single invocation.
 
 ### TTS volume
 
@@ -2672,7 +2672,7 @@ These commands delegate to the `agent-tts` engine; the state persists to
 `~/.local/state/agent-tts/tts-volume`.
 
 To force a fixed volume for the running tmux service, set `ATTS_VOLUME_PERCENT`
-(legacy `AGENT_COMMAND_CENTER_TTS_VOLUME_PERCENT` still honored) before rerunning
+(legacy `ACC_TTS_VOLUME_PERCENT` still honored) before rerunning
 the installer and restart the tracker service; otherwise source the generated
 `.config/codex-agent-tracker/env` file in new shells and use `acc volume` to
 persist a per-user override.
@@ -2696,7 +2696,7 @@ after one second. Missing credentials, billing errors, malformed replies, and
 a repeated throttle leave the neutral title in place.
 
 Local/Qwen starts as soon as the queue reserves an available slot. Set
-`AGENT_COMMAND_CENTER_QWEN_HANDOFF_DELAY` to add a handoff delay in seconds.
+`ACC_QWEN_HANDOFF_DELAY` to add a handoff delay in seconds.
 It defaults to zero. See `acc help env` for the runtime settings.
 
 Fresh terminal launches retain their linked Linux Keyboard Workflows In Progress note
@@ -2863,6 +2863,49 @@ an encoded-key state.
 
 Model-catalog generation uses `configs/lmstudio/defaults.py` from this repository. Installer-checkout defaults are kept only as a compatibility fallback for older layouts.
 
+## Environment variables
+
+All environment variables owned by this repository use the `ACC_` prefix.
+They were renamed from the legacy `AGENT_COMMAND_CENTER_*` and `CODEX_AGENT_*`
+names to `ACC_*` (for example `AGENT_COMMAND_CENTER_SESSIONS` → `ACC_SESSIONS`,
+`CODEX_AGENT_TRACKER_STATE_DIR` → `ACC_TRACKER_STATE_DIR`). Before the installer
+writes `~/.config/codex-agent-tracker/env` (sourced from `~/.bashrc`), it prints
+a notice when a variable already exists in the current environment, `~/.bashrc`,
+`~/.profile`, `~/.zshrc`, `/etc/environment`, the systemd user environment, or
+the existing env file (see `acc_env_notices` in `lib/codex_agent_tracker.sh` and
+the `ACC_SESSIONS*` notices in `lib/agent_sessions.sh`).
+
+The table below lists the owned variables; the most common shell overrides are
+also summarized under [Configuration](#configuration).
+
+| Variable | Meaning | Default | Where read/written |
+| --- | --- | --- | --- |
+| `ACC_DIR` | ACC checkout the installed wrappers/services run from | installer `SCRIPT_DIR` | `scripts/install_standalone.sh`, `lib/codex_agent_tracker.sh` |
+| `ACC_COMMAND` | command-center binary name | `agent-command-center` | `lib/codex_agent_tracker.sh` |
+| `ACC_SERVICE_NAME` | ACC systemd user unit | `agent-command-center-tmux.service` | `lib/codex_agent_tracker.sh`; written to tracker `env` file |
+| `ACC_STATE_DIR` | ACC state directory | `ACC_TRACKER_STATE_DIR` | `lib/codex_agent_tracker.sh`; written to tracker `env` file |
+| `ACC_TMUX_SESSION` / `ACC_TRACKER_TMUX_SESSION` | ACC tmux session / tracker tmux session | `agent_command_center` / `codex_agents` | `lib/codex_agent_tracker.sh`; written to tracker `env` file |
+| `ACC_TRACKER_COMMAND` / `ACC_TRACKER_SERVICE_NAME` | tracker binary / user unit name | `codex-agent-tracker` / `codex-agent-tracker-tmux.service` | `lib/codex_agent_tracker.sh`; written to tracker `env` file |
+| `ACC_TRACKER_STATE_DIR` | tracker state root (sessions, workflow, history) | `~/.local/state/codex-agent-tracker` | `scripts/codex-agent-tracker`, `lib/*`, `scripts/*.py`; written to tracker `env` file |
+| `ACC_TRACKER_STATUS_COMMAND` / `ACC_TRACKER_MONITOR_COMMAND` / `ACC_TRACKER_RESTART_COMMAND` | shell commands baked into the tracker env file | `codex-agents-status` / `tmux attach …` / `systemctl --user restart …` | written to tracker `env` file in `lib/codex_agent_tracker.sh` |
+| `ACC_TRACKER_LIB` / `ACC_TRACKER_NO_AUDIO` | tracker lib path / audio disable flag | per install | `lib/codex_agent_tracker.sh`, `scripts/codex-agent-tracker` |
+| `ACC_HARNESS_REFRESH_SERVICE_NAME` | boot unit that rebuilds harnesses | `acc-harness-refresh.service` | `lib/codex_agent_tracker.sh`, `lib/agent_sessions.sh` |
+| `ACC_QWEN_PARALLELISM` | concurrent Local/Qwen turns | `1` | `lib/codex_agent_tracker.sh`; written to tracker `env` file |
+| `ACC_QWEN_HANDOFF_DELAY` | delay before Qwen handoff | — | `lib/qwen_codex.sh` |
+| `ACC_SESSIONS` / `ACC_SESSIONS_RESTORE_ON_BOOT` | session wrap on/off; restore at boot | `1` / `0` | `lib/agent_sessions.sh`, `lib/codex_agent_tracker.sh`; written to tracker `env` file |
+| `ACC_SESSION_RUN` / `ACC_RAW_LAUNCH` / `ACC_SKIP_TRACKER` | launch-mode flags for wrappers | `0` | `lib/*_wrapper.sh`, `scripts/*.py` |
+| `ACC_TTS_SPEED` / `ACC_TTS_VOLUME_PERCENT` | default Kokoro speed / volume (ATTS_* wins) | `1.5` / `1000` | `lib/codex_agent_tracker.sh`; written to tracker `env` file when overridden |
+| `ACC_TTS_*` | other TTS knobs (voice etc.) | per engine | `lib/*`, `scripts/cat_tts.py` |
+| `ACC_ANNOUNCE_DEDUP_SECONDS` / `ACC_ANNOUNCE_WORKSPACE` | announcement de-dup window / workspace announcements | — | `scripts/agent_status_publisher*.py` |
+| `ACC_INSTALL_LMSTUDIO` / `ACC_INSTALL_TTS_ANNOUNCEMENTS` | installer component toggles | `0` | `installer/components.sh`, `scripts/install_standalone.sh` |
+| `ACC_KITTY_BACKGROUND_LOGO` / `ACC_KITTY_BACKGROUND_LOGO_OPACITY` | Kitty console background logos | `1` / `0.16` | `scripts/kitty_background_logo*.py` |
+| `ACC_USE_EXTERNAL_KITTY_DESCRIPTION` | use kitty-terminal-description for titles | `1` | `lib/*`, `scripts/*` |
+| `ACC_LOG_DIR` / `ACC_ACTIVATION_SCRIPT` / `ACC_MONITOR_COMMAND` / `ACC_TMUX_KEEPALIVE_SECONDS` / `ACC_PASTE_CONTINUE_TIMEOUT` | logging dir / activation script / monitor cmd / keepalive / paste timeout | per install / `10` / `0.08` | `lib/*`, `scripts/*` |
+| `ACC_RUN_ID` / `ACC_FEATURE_KEY` / `ACC_LABEL` / `ACC_INSTANCE` / `ACC_DISPLAY` | per-launch tracker metadata passed through the launch env | per launch | `lib/*_wrapper.sh`, `scripts/cat_launch_meta.py`, `scripts/codex-agent-tracker` |
+| `ACC_MODEL_NAME` / `ACC_MODEL_EXPLICIT` / `ACC_LMSTUDIO_MODEL` / `ACC_QWEN_CONSOLE_MODEL` / `ACC_REASONING_EFFORT` | model selection for tracked launches | per provider | `lib/codex_wrapper.sh`, `lib/qwen_codex.sh`, `lib/*_codex.sh`, `scripts/*.py` |
+| `ACC_AGENT_PROJECT_NAME` / `ACC_PROJECT_PATH` | project name/path passed to the tracker | per launch | `lib/*_wrapper.sh`, `scripts/cat_launch_meta.py` (renamed from `CODEX_AGENT_PROJECT_NAME` to avoid colliding with the existing `ACC_PROJECT_NAME` checkout variable) |
+| `ACC_QUEUE_ID` / `ACC_FOLLOWUP_CHAIN` / `ACC_COMPLETION_MESSAGE` / `ACC_TERMINAL_DEVICE` / `ACC_SELECTED_SESSION_FILE` / `ACC_WORKSPACE` | queue/follow-up/completion/terminal metadata for tracked launches | per launch | `lib/*_wrapper.sh`, `scripts/*.py` |
+| `ACC_PP_<HARNESS>` / `ACC_PP_V2_<HARNESS>` / `ACC_PP_CA` / `ACC_PP_DEFAULT_SKILLS` | per-harness prompt-action overrides / default skill set | see [Configuration](#configuration) | `scripts/programming_prompts_*.py`, `lib/codex_agent_tracker.sh` |
 
 ## Configuration
 
@@ -2870,24 +2913,24 @@ Common environment overrides:
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
-| `AGENT_COMMAND_CENTER_TMUX_SESSION` | `agent_command_center` | tmux session name |
-| `CODEX_AGENT_TRACKER_TMUX_SESSION` | — | tmux session used by the tracker service (separate from the ACC session) |
-| `CODEX_AGENT_TRACKER_STATE_DIR` | `~/.local/state/codex-agent-tracker` | tracker state root (workflow plans, scrollback, history DBs) |
-| `AGENT_COMMAND_CENTER_STATE_DIR` / `AGENT_COMMAND_CENTER_SERVICE_NAME` | `~/.local/state/agent-command-center` / tracker service unit | ACC service state and unit name |
+| `ACC_TMUX_SESSION` | `agent_command_center` | tmux session name |
+| `ACC_TRACKER_TMUX_SESSION` | — | tmux session used by the tracker service (separate from the ACC session) |
+| `ACC_TRACKER_STATE_DIR` | `~/.local/state/codex-agent-tracker` | tracker state root (workflow plans, scrollback, history DBs) |
+| `ACC_STATE_DIR` / `ACC_SERVICE_NAME` | `~/.local/state/agent-command-center` / tracker service unit | ACC service state and unit name |
 | `ACC_CLI_WINDOW_ENV_FILE` | tracker `env` file | per-window env file read for `ACC_CLI_WINDOW_*` markers |
-| `AGENT_COMMAND_CENTER_QWEN_PARALLELISM` | `1` | concurrent Local/Qwen turns |
-| `AGENT_COMMAND_CENTER_TTS_SPEED` | `1.5` | default Kokoro speech speed before `acc speed` persists a value |
-| `AGENT_COMMAND_CENTER_TTS_VOLUME_PERCENT` | `1000` | default Kokoro voice volume before `acc volume` persists a value |
-| `CODEX_AGENT_TRACKER_STATE_DIR` | `~/.local/state/codex-agent-tracker` | tracker state/log directory |
+| `ACC_QWEN_PARALLELISM` | `1` | concurrent Local/Qwen turns |
+| `ACC_TTS_SPEED` | `1.5` | default Kokoro speech speed before `acc speed` persists a value |
+| `ACC_TTS_VOLUME_PERCENT` | `1000` | default Kokoro voice volume before `acc volume` persists a value |
+| `ACC_TRACKER_STATE_DIR` | `~/.local/state/codex-agent-tracker` | tracker state/log directory |
 | `ACC_PROJECT_DIR` | current checkout root | current Git checkout (or current directory outside Git), refreshed before each Bash prompt |
 | `ACC_PROJECT_NAME` | current checkout name | basename used to form the project-specific ACC variable |
 | `ACC_<PROJECT>_DIR` | set after visiting a project | project-specific path shorthand, such as `ACC_INSTALLATION_SCRIPTS_DIR` |
 | `ACC_PROJECT_SHORTCUT` | empty when unconfigured | current directory shortcut from the configured directory bindings, such as `kwad` |
 | `ACC_PROJECT_SHORTCUTS_FILE` | `~/projects/linux_keyboard_workflows/default.json` | JSON directory bindings such as `cpa`. Falls back to the former automation registry if the new checkout is absent. |
 | `ACC_CODEX_INSTANCE` | `1` | ChatGPT Codex account instance for `ca`/`cx`/`cr`/`cac` and bare `codex` (`ca2` or `cx2` sets this to 2; `1` is `~/.codex`) |
-| `AGENT_COMMAND_CENTER_USE_EXTERNAL_KITTY_DESCRIPTION` | `1` | use `kitty-terminal-description` for prompt title summaries when installed |
-| `AGENT_COMMAND_CENTER_KITTY_BACKGROUND_LOGO` | `1` | enable faint per-harness background logos in outlined Kitty agent consoles (`0`, `false`, `no`, or `off` disables) |
-| `AGENT_COMMAND_CENTER_KITTY_BACKGROUND_LOGO_OPACITY` | `0.16` | faint logo opacity in `(0, 1]` for Kitty console backgrounds |
+| `ACC_USE_EXTERNAL_KITTY_DESCRIPTION` | `1` | use `kitty-terminal-description` for prompt title summaries when installed |
+| `ACC_KITTY_BACKGROUND_LOGO` | `1` | enable faint per-harness background logos in outlined Kitty agent consoles (`0`, `false`, `no`, or `off` disables) |
+| `ACC_KITTY_BACKGROUND_LOGO_OPACITY` | `0.16` | faint logo opacity in `(0, 1]` for Kitty console backgrounds |
 | `PROGRAMMING_PROMPTS_DIR` | `~/projects/programming_prompts` | source tree used by `acc pp`; skills are discovered below the configured family roots |
 | `ACC_WORKFLOW_FILE` | per wrapped session | stable path to the current plan in tracker state, refreshed for idle prompts and updated in place for active follow-ups |
 | `ACC_PP_DEFAULT_SKILLS` | `v2:commits,v2:worktree,v2:workflow,v2:docs,v2:testing,v2:srp,v2:commenting,v2:logging,v2:debug` | evidence-backed V2 policies enabled after provider setup across ACC harnesses; manually selected skills remain intact |
@@ -3154,13 +3197,13 @@ terminal and its overlays again.
 conversations. It never opens terminal windows. This applies to every harness,
 including Antigravity. Notes handles In Progress windows independently.
 
-Set `AGENT_COMMAND_CENTER_SESSIONS_RESTORE_ON_BOOT` in
+Set `ACC_SESSIONS_RESTORE_ON_BOOT` in
 `~/.config/codex-agent-tracker/env`. The default `0` disables bulk recovery.
 Use `1` for all harnesses or a comma-separated list of harness names to
 limit recovery. For example, to recover only Codex and Vibe panes at login, set
 
 ```sh
-export AGENT_COMMAND_CENTER_SESSIONS_RESTORE_ON_BOOT=codex,vibe
+export ACC_SESSIONS_RESTORE_ON_BOOT=codex,vibe
 ```
 
 The login service waits for the harness refresh, which preserves this setting
@@ -3601,7 +3644,7 @@ them. Inspect failures with `journalctl --user -u acc-usb-backup.service`.
    Each import keeps the encrypted file as `incoming.acc` and the previous
    `registry.json` in a private timestamped directory under
    `~/.local/state/codex-agent-tracker/backups/transfers/`. The tracker state
-   directory follows `CODEX_AGENT_TRACKER_STATE_DIR`.
+   directory follows `ACC_TRACKER_STATE_DIR`.
 
 The export includes ACC console metadata, workflow files and matching native
 history in standard provider locations. It excludes project checkouts, sign-in
@@ -3695,7 +3738,7 @@ those chords).
 
 Per-skill registrations and enablement are stored in
 `~/.local/state/codex-agent-tracker/settings.json` (or below
-`CODEX_AGENT_TRACKER_STATE_DIR`). Skills under the three managed source roots
+`ACC_TRACKER_STATE_DIR`). Skills under the three managed source roots
 are discovered automatically. To register a skill elsewhere, add an entry
 like this; `source` is relative to `PROGRAMMING_PROMPTS_DIR` unless absolute:
 
@@ -4065,7 +4108,7 @@ ACC itself is the source of GitHub star activity: the tracker monitor polls
 every registered project's origin stargazers through `gh` and records each
 `starred`, `unstarred`, and `forked` event — including the username of who
 removed a star — in
-`$CODEX_AGENT_TRACKER_STATE_DIR/github_activity.json`. The snapshot nets star
+`$ACC_TRACKER_STATE_DIR/github_activity.json`. The snapshot nets star
 changes per local day and user, so a user who stars and unstars on the same day
 cancels out, while a different remover keeps both visible: `daily.stars` counts
 gainers and `daily.minus_stars` counts removals, with `daily.star_actors`
@@ -4088,7 +4131,7 @@ service is configured. To apply a checkout update manually, run
 ### Daily agent time
 
 Both calendars read `daily.runtime` from
-`$CODEX_AGENT_TRACKER_STATE_DIR/daily_activity.json`. Each local date has
+`$ACC_TRACKER_STATE_DIR/daily_activity.json`. Each local date has
 `seconds`, a display `label`, its `color`, and an `estimated` flag.
 The calendars show the most recent twelve weeks where space allows. ACC
 adds the time of concurrent agents together and splits runs at local
