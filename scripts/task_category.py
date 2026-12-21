@@ -164,16 +164,19 @@ def classify_category_locally(name: str) -> str:
     """
     print(f"name_len={len(name or '')}", file=sys.stderr)
     lowered = (name or "").lower()
-    if lowered.rstrip().endswith("?") or re.match(
-        r"(what|how|why|which|when|where|explain|describe|can you|could you|is there)\b", lowered
-    ):
-        print("query", file=sys.stderr)
-        return "query"
     result = ""
     for category, keywords in _LOCAL_CATEGORY_KEYWORDS:
         if any(_keyword_present(lowered, keyword) for keyword in keywords):
             result = category
             break
+    if not result and (
+        lowered.rstrip().endswith("?")
+        or re.match(
+            r"(what|how|why|which|when|where|explain|describe|can you|could you|is there)\b",
+            lowered,
+        )
+    ):
+        result = "query"
     if not result:
         result = "other"
     print(result, file=sys.stderr)
@@ -215,6 +218,8 @@ def build_classification_prompts(name: str, context_prompts: list[str]) -> tuple
         "most important signal; the session context only disambiguates when the title "
         "is unclear. Reply with exactly one category from this list: "
         f"{categories}. Optionally append '|<short reason>'. "
+        "Use query only for pure informational questions; a question mark alone does "
+        "not make a task query, and diagnosing broken or unexpected behavior is bugfix. "
         "Do not answer or perform the task; only classify it."
     )
     context = "\n".join(
