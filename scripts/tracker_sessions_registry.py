@@ -230,6 +230,29 @@ def build_tmux_session_name(kind: str, session_id: str) -> str:
 
 
 @log_call(logger)
+def live_tmux_session_names() -> set[str]:
+    """Return every live tmux session name using one tmux call.
+
+    Parameters: none.
+    Returns: exact session names, or an empty set when tmux is unavailable.
+    """
+    print("parameters=none", file=sys.stderr)
+    names: set[str] = set()
+    if shutil.which("tmux"):
+        try:
+            response = subprocess.run(
+                ["tmux", "list-sessions", "-F", "#{session_name}"],
+                check=False, capture_output=True, text=True,
+            )
+            if response.returncode == 0:
+                names = set((response.stdout or "").splitlines())
+        except OSError as exc:
+            logger.warning("tmux list-sessions failed: %s", exc)
+    print(f"names={len(names)}", file=sys.stderr)
+    return names
+
+
+@log_call(logger)
 def tmux_has_session(name: str) -> bool:
     """Return whether a tmux session with ``name`` exists."""
     if not shutil.which("tmux"):

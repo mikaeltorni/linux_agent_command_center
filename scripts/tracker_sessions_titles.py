@@ -495,7 +495,8 @@ def rescan_live_session_titles(
         remember_session_monitors(entries, root=root)
     except (OSError, ValueError) as error:
         print(f"monitor observation unavailable: {error}", file=sys.stderr)
-    live_check = is_live or tmux_has_session
+    # Saved rows number in the thousands; one inventory replaces a tmux process per row.
+    live_check = is_live or live_tmux_session_names().__contains__
     read = read_title or current_tmux_window_name
     write = write_title or apply_session_window_title
     compose = compose_title or session_window_title

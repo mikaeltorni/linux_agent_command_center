@@ -639,3 +639,50 @@ def test_startup_keeps_saved_position_out_of_notes_grid(tmp_path, monkeypatch, d
     assert sessions.attach_session_in_new_terminal('one', root=tmp_path, route_monitor=True) == 0
     assert 'ACC_STARTUP_READY_WINDOWS=\n' in capsys.readouterr().out
     print(None)
+
+
+def test_title_rescan_checks_liveness_with_one_tmux_call(monkeypatch, tmp_path):
+    """Closed bookmarks must not each cost a tmux process while the state lock is held.
+
+    Parameters: monkeypatch - replaces tmux and title effects; tmp_path - isolated registry root.
+    Returns: None.
+    """
+    print(f'monkeypatch={monkeypatch} tmp_path={tmp_path}')
+    rows = [{'id': str(index), 'kind': 'codex', 'tmux_name': f'acc-codex-{index}'} for index in range(40)]
+    commands, read = [], []
+
+    def run(argv, **kwargs):
+        """Answer tmux calls with one live session.
+
+        Parameters: argv - command; kwargs - subprocess options.
+        Returns: a completed process.
+        """
+        print(f'argv={argv} kwargs={kwargs}')
+        commands.append(list(argv))
+        listing = 'list-sessions' in argv
+        live = listing or argv[-1] == 'acc-codex-7'
+        result = subprocess.CompletedProcess(argv, 0 if live else 1, 'acc-codex-7\nother\n' if listing else '', '')
+        print(result)
+        return result
+
+    def read_title(name):
+        """Record each session treated as live.
+
+        Parameters: name - tmux session name.
+        Returns: the current title.
+        """
+        print(f'name={name}')
+        read.append(name)
+        print('Same')
+        return 'Same'
+
+    monkeypatch.setattr(sessions.shutil, 'which', lambda name: '/usr/bin/' + name)
+    monkeypatch.setattr(sessions.subprocess, 'run', run)
+    monkeypatch.setattr(sessions, 'remember_session_monitors', lambda *args, **kwargs: None)
+    sessions.rescan_live_session_titles(
+        root=tmp_path, list_entries=lambda: rows, read_title=read_title,
+        write_title=lambda *args: None, compose_title=lambda entry: 'Same')
+    assert read == ['acc-codex-7']
+    assert [c for c in commands if 'has-session' in c] == []
+    assert len([c for c in commands if 'list-sessions' in c]) == 1
+    print(None)

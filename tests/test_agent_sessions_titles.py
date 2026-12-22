@@ -319,7 +319,7 @@ def test_rescan_default_write_path_is_apply_session_window_title(monkeypatch):
         "apply_session_window_title",
         lambda name, title: calls.append((name, title)),
     )
-    monkeypatch.setattr(tracker_sessions, "tmux_has_session", lambda name: True)
+    monkeypatch.setattr(tracker_sessions, "live_tmux_session_names", lambda: {"acc-grok-outer"})
     monkeypatch.setattr(
         tracker_sessions,
         "current_tmux_window_name",
