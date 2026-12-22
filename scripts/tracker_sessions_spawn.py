@@ -38,6 +38,7 @@ def spawn_terminal_with_command(
     close_on_child_exit: bool = False,
     saved_monitor: int | None = None,
     hidden_startup_session_id: str = "",
+    saved_position: bool = False,
 ) -> int:
     """Open a provider terminal on its assigned project workspace.
 
@@ -46,7 +47,7 @@ def spawn_terminal_with_command(
     Returns: the _spawn_terminal_with_command_impl result.
     """
     print(f"shell_command={shell_command}, title={title}, kind={kind}, project_path={project_path}, launch_env={launch_env}, close_on_child_exit={close_on_child_exit}, saved_monitor={saved_monitor}, hidden_startup_session_id={hidden_startup_session_id}", file=sys.stderr)
-    _result = _spawn_terminal_with_command_impl(shell_command, title=title, kind=kind, project_path=project_path, launch_env=launch_env, close_on_child_exit=close_on_child_exit, saved_monitor=saved_monitor, hidden_startup_session_id=hidden_startup_session_id)
+    _result = _spawn_terminal_with_command_impl(shell_command, title=title, kind=kind, project_path=project_path, launch_env=launch_env, close_on_child_exit=close_on_child_exit, saved_monitor=saved_monitor, hidden_startup_session_id=hidden_startup_session_id, saved_position=saved_position)
     print(_result, file=sys.stderr)
     return _result
 
@@ -60,6 +61,7 @@ def _spawn_terminal_with_command_impl(
     close_on_child_exit: bool = False,
     saved_monitor: int | None = None,
     hidden_startup_session_id: str = "",
+    saved_position: bool = False,
 ) -> int:
     """Open a provider terminal on its assigned project workspace.
 
@@ -80,7 +82,8 @@ def _spawn_terminal_with_command_impl(
         Automation linkage; close_on_child_exit - close a temporary Kitty
         window when its command returns; saved_monitor - remembered connected
         display for a reopened session; hidden_startup_session_id - saved
-        hidden taskbar identity for a login launch.
+        hidden taskbar identity for a login launch;
+        saved_position - whether the AFK watcher restores its exact position.
 
     Returns: 0 when a terminal process stayed up, otherwise 1.
     """
@@ -88,7 +91,7 @@ def _spawn_terminal_with_command_impl(
         f"shell_command={shell_command} title={title} kind={kind} "
         f"project_path={project_path} launch_env={launch_env} "
         f"close_on_child_exit={close_on_child_exit} saved_monitor={saved_monitor} "
-        f"hidden_startup_session_id={hidden_startup_session_id}"
+        f"hidden_startup_session_id={hidden_startup_session_id} saved_position={saved_position}"
     )
     ensure_gui_session_env()
     window_title = _sanitize_window_title(title, max_length=200) if title else "ACC Agent Session"
@@ -176,10 +179,11 @@ def _spawn_terminal_with_command_impl(
                 hidden_options = {"include_minimized": True} if hidden_startup_session_id else {}
                 place_terminal_process(
                     pid, workspace=workspace, monitor=monitor,
-                    tile=placement.tile if placement and not hidden_startup_session_id else None,
+                    tile=placement.tile if placement and not hidden_startup_session_id and not saved_position else None,
                     ready_windows=ready_windows, **hidden_options,
                 )
-                print("ACC_STARTUP_READY_WINDOWS=" + " ".join(ready_windows))
+                # The AFK watcher returns saved positions, so keep them out of the Notes grid.
+                print("ACC_STARTUP_READY_WINDOWS=" + ("" if saved_position else " ".join(ready_windows)))
             elif pid:
                 schedule_terminal_placement(
                     pid,

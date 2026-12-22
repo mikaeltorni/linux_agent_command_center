@@ -121,21 +121,33 @@ def matching_desktop(saved, current):
     return result
 
 
-def exchange_window_positions(snapshot):
-    """Use system GI independently of the Tk interpreter, without blocking standby on failure.
-    Parameters: snapshot - empty string to capture, otherwise the saved JSON for restoration.
+def run_window_helper(mode, payload=""):
+    """Use system GI independently of the Tk interpreter, without blocking on failure.
+
+    Parameters: mode - describe or place, or empty for standby snapshots; payload - JSON input.
     Returns: helper output, or an empty string on failure.
     """
-    print(f"snapshot={snapshot}")
+    print(f"mode={mode} payload={payload}")
     try:
         reply = subprocess.run(
-            ["/usr/bin/python3", "-I", str(Path(__file__).with_name("afk_windows.py"))],
-            input=snapshot, text=True, capture_output=True, timeout=2, check=True,
-        )
+            ["/usr/bin/python3", "-I", str(Path(__file__).with_name("afk_windows.py")), *([mode] if mode else [])],
+            input=payload, text=True, capture_output=True, timeout=2, check=True)
         result = reply.stdout
     except (OSError, subprocess.SubprocessError) as error:
         print(f"AFK window recovery unavailable: {error}")
         result = ""
+    print(result)
+    return result
+
+
+def exchange_window_positions(snapshot):
+    """Capture window positions before standby or restore them after wake.
+
+    Parameters: snapshot - empty string to capture, otherwise the saved JSON for restoration.
+    Returns: helper output, or an empty string on failure.
+    """
+    print(f"snapshot={snapshot}")
+    result = run_window_helper("", snapshot)
     print(result)
     return result
 

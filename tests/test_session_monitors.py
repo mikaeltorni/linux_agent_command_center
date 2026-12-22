@@ -1,5 +1,6 @@
 """Remember actual session displays through polling and public reopen paths."""
 
+import json
 import subprocess
 import os
 from pathlib import Path
@@ -615,4 +616,26 @@ def test_hidden_startup_attach_starts_iconified(tmp_path, monkeypatch, desktop, 
     else:
         place.assert_not_called()
         assert desktop['calls'][0][1]['tile'] == 'left'
+    print(None)
+
+
+@pytest.mark.parametrize('section', ['windows', 'pending'])
+def test_startup_keeps_saved_position_out_of_notes_grid(tmp_path, monkeypatch, desktop, capsys, section):
+    """Leave a terminal with an exact saved position out of the login grid.
+
+    Parameters: tmp_path - isolated registry; monkeypatch - isolated effects; desktop - display
+        fixture; capsys - captured output; section - where the watcher holds the position.
+    Returns: None.
+    """
+    print(f'tmp_path={tmp_path} monkeypatch={monkeypatch} desktop={desktop} capsys={capsys} section={section}')
+    seed_session(tmp_path)
+    tmux_name = sessions.get_session('one', root=tmp_path)['tmux_name']
+    record = {'key': f'tmux:{tmux_name}'}
+    state = {'windows': {}, 'pending': [], section: {'5': record} if section == 'windows' else [record]}
+    (tmp_path / 'afk-window-positions.json').write_text(json.dumps(state))
+    monkeypatch.setenv('KBW_STARTUP_RESTORE', '1')
+    monkeypatch.setattr(sessions, 'ensure_session_live', lambda *a, **kw: sessions.get_session('one', root=tmp_path))
+    monkeypatch.setattr(sessions, 'place_terminal_process', lambda *a, **kw: kw['ready_windows'].append('321'), raising=False)
+    assert sessions.attach_session_in_new_terminal('one', root=tmp_path, route_monitor=True) == 0
+    assert 'ACC_STARTUP_READY_WINDOWS=\n' in capsys.readouterr().out
     print(None)

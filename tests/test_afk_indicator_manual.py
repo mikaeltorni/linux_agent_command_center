@@ -423,6 +423,10 @@ def test_afk_display_standby(
         Returns: the simulated process result.
         """
         print(f"argv={argv} kwargs={kwargs}")
+        if argv[-1] == "describe":
+            result = subprocess.CompletedProcess(argv, 0, "")
+            print(result)
+            return result
         assert argv[:3] == ["xset", "dpms", "force"], argv
         requests.append((idle, argv[3]))
         result = subprocess.CompletedProcess(argv, 0 if power_available else 1)
@@ -501,6 +505,10 @@ def test_afk_watch_uses_current_output_mute_delay(monkeypatch, tmp_path):
         Returns: a successful simulated process result.
         """
         print(f"argv={argv} kwargs={kwargs}")
+        if argv[-1] == "describe":
+            result = subprocess.CompletedProcess(argv, 0, "")
+            print(result)
+            return result
         assert argv[:3] == ["xset", "dpms", "force"], argv
         power.append((idle, argv[3]))
         result = subprocess.CompletedProcess(argv, 0)

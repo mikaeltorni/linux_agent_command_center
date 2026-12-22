@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Any, Callable, Mapping, Sequence
 
 from acc_logging_utils import get_logger, log_call
-from acc_session_monitors import read_monitor_layout, remember_session_monitors, saved_monitor_target
+from acc_session_monitors import has_saved_position, read_monitor_layout, remember_session_monitors, saved_monitor_target
 from session_worktree import (
     latest_codex_effort_checkpoint,
     latest_worktree_for_kind,
@@ -799,6 +799,8 @@ def attach_session_in_new_terminal(
     }
     if _notes_startup_restore_requested() and _startup_session_is_hidden(session_id, root):
         spawn_kwargs["hidden_startup_session_id"] = session_id
+    if _notes_startup_restore_requested() and has_saved_position(tmux_name, root):
+        spawn_kwargs["saved_position"] = True
     if entry.get('terminal_monitor'):
         ensure_gui_session_env()
         saved_monitor = saved_monitor_target(entry.get('terminal_monitor'))

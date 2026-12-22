@@ -44,22 +44,34 @@ def read_recovery(path):
     return result
 
 
-def write_recovery(path, layout, windows):
-    """Replace the recovery state privately, tolerating an unwritable directory.
-    Parameters: path - recovery state file; layout - complete desktop; windows - helper snapshot.
+def write_private_json(path, data):
+    """Replace a state file privately, tolerating an unwritable directory.
+
+    Parameters: path - state file; data - JSON-compatible content.
     Returns: None.
     """
-    print(f"path={path} layout={layout} windows={windows}")
+    print(f"path={path} data={data}")
     temporary = path.with_suffix(".tmp")
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
         descriptor = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
         with os.fdopen(descriptor, "w") as stream:
-            json.dump({"boot": boot_identity(), "updated": time.monotonic(),
-                       "layout": repr(tuple(layout)), "windows": windows}, stream)
+            json.dump(data, stream)
         temporary.replace(path)
     except OSError as error:
-        print(f"AFK window recovery state not saved: {error}", flush=True)
+        print(f"AFK window state not saved: {error}", flush=True)
+    print(None)
+
+
+def write_recovery(path, layout, windows):
+    """Replace the recovery state privately.
+
+    Parameters: path - recovery state file; layout - complete desktop; windows - helper snapshot.
+    Returns: None.
+    """
+    print(f"path={path} layout={layout} windows={windows}")
+    write_private_json(path, {"boot": boot_identity(), "updated": time.monotonic(),
+                              "layout": repr(tuple(layout)), "windows": windows})
     print(None)
 
 
