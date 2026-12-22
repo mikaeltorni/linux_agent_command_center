@@ -32,7 +32,38 @@ from session_worktree import (
     _vibe_json_records,
     _vibe_session_files,
 )
-from tracker_sessions import BOOT_CONTINUATION_PROMPT, ensure_gui_session_env
+from session_prompt_images import (
+    IMAGE_CONTEXT_HEADER,
+    append_native_image_marker,
+    appendix_image_marker,
+    compact_context_images,
+    compact_context_preview,
+    history_prompt_identity,
+    split_image_appendix,
+)
+from session_prompt_antigravity import (
+    antigravity_launch_images,
+    antigravity_prompts,
+    antigravity_transcript_files,
+    antigravity_turns,
+)
+from session_prompt_media import (
+    codex_content_image_count,
+    codex_event_image_count,
+    content_image_count,
+    grok_content,
+    grok_stream_content,
+)
+from session_prompt_opencode import (
+    opencode_conversation as _opencode_conversation,
+    opencode_prompts as _opencode_prompts,
+)
+from session_prompt_text import text_content as _text_content
+from tracker_sessions import (
+    BOOT_CONTINUATION_PROMPT,
+    assigned_runtime_session_id,
+    ensure_gui_session_env,
+)
 
 logger = get_logger(__name__)
 CODEX_TRANSCRIPT_KINDS = frozenset({"codex", "qwen", "openrouter", "nvidia", "api"})

@@ -10,7 +10,7 @@ from datetime import date, datetime, timedelta, timezone
 from agent_activity_age import TASK_COLORS, format_run_timer
 from agent_run_start import parse_iso_instant, run_phase_is_active
 from rate_limit_timer import codex_weekly_restrictions
-from session_prompt_history import compact_context_images, vibe_session_effort, vibe_session_model
+from session_prompt_history import compact_context_preview, vibe_session_effort, vibe_session_model
 
 
 
@@ -416,7 +416,7 @@ def _draw_dashboard_impl(canvas, snapshot, viewport=None):
         context = row.get("session_context")
         if isinstance(context, dict) and isinstance(context.get("text"), str) and context["text"].strip():
             is_goal = context.get("kind") == "goal"
-            context_text = clip_card_text(compact_context_images(context["text"]), max(20, int((card_width - 40 * scale) / (7 * scale))))
+            context_text = compact_context_preview(context["text"], max(20, int((card_width - 40 * scale) / (7 * scale))))
             canvas.create_text(x + 20 * scale, y + 121 * scale, anchor="nw", text=fit_card_text(canvas, context_text, card_width - 40 * scale, int(10 * scale)), fill="#c59af4" if is_goal else "#a9bac8", font=("Sans", int(10 * scale)), width=card_width - 40 * scale)
     canvas.create_rectangle(0, footer_top, width, height, fill=bg, outline="")
     draw_daily_activity(canvas, activity, footer_top, width, panel_scale, presence=snapshot.get("presence"))

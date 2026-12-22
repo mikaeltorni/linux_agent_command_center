@@ -47,7 +47,7 @@ def test_vibe_native_attachments_render_on_the_afk_card(tmp_path, monkeypatch):
                 "The user-provided image attachments below are part of this task. Before solving it, "
                 "inspect every path below with your image or file-reading tool:\n- @/tmp/private-screenshot.png")
     cases = (
-        ([{"type": "text", "text": enriched}, attachment, other_resource], "goal", "🖼 1 check this screenshot"),
+        ([{"type": "text", "text": enriched}, attachment, other_resource], "goal", "check this screenshot 🖼 1"),
         ([attachment, {"type": "image", "mimeType": "image/jpeg", "data": "aW1hZ2U="}], "prompt", "🖼 1,2"),
         ([{"type": "text", "text": "next prompt"}], "prompt", "next prompt"),
     )

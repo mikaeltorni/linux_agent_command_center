@@ -61,9 +61,9 @@ def _session_context_presentation(
     Parameters: registry_entry, goal_active, refresh_prompt.
     Returns: the __session_context_presentation_impl result.
     """
-    print(f"registry_entry={registry_entry}, goal_active={goal_active}, refresh_prompt={refresh_prompt}", file=sys.stderr)
+    print(f"session_id={registry_entry.get('id')} kind={registry_entry.get('kind')} goal_active={goal_active} refresh_prompt={refresh_prompt}", file=sys.stderr)
     _result = __session_context_presentation_impl(registry_entry, goal_active, refresh_prompt=refresh_prompt)
-    print(_result, file=sys.stderr)
+    print(f"goal_active={_result.get('goal_active')} context={'yes' if _result.get('session_context') else 'no'}", file=sys.stderr)
     return _result
 
 def __session_context_presentation_impl(
@@ -75,7 +75,7 @@ def __session_context_presentation_impl(
         refresh_prompt - bypass the cached prompt list after a workflow notification.
     Returns: the published goal flag and bounded display context.
     """
-    print(f"registry_entry={object.__repr__(registry_entry)} goal_active={goal_active} refresh_prompt={refresh_prompt}")
+    print(f"session_id={registry_entry.get('id')} kind={registry_entry.get('kind')} goal_active={goal_active} refresh_prompt={refresh_prompt}")
     kind = str(registry_entry.get("kind") or "").lower()
     runtime_id = str(registry_entry.get("runtime_session_id") or "").strip()
     env = registry_entry.get("launch_env") or {}
@@ -115,19 +115,18 @@ def __session_context_presentation_impl(
         except (OSError, ValueError, TypeError):
             pass
     if kind == "vibe":
-        from session_prompt_history import vibe_prompt_context
+        from session_prompt_history import compact_context_preview, vibe_prompt_context
 
-        is_goal, prompt, images = vibe_prompt_context(registry_entry)
-        marker = f"🖼 {','.join(map(str, range(1, images + 1)))}" if images else ""
-        preview = " ".join(f"{marker} {prompt}".split())[:240]
+        is_goal, prompt, _images = vibe_prompt_context(registry_entry)
+        preview = compact_context_preview(prompt)
         context = {"kind": "goal" if is_goal else "prompt", "text": preview} if preview else None
         result = {"goal_active": is_goal or (context is None and goal_active), "session_context": context}
-        print(object.__repr__(result))
+        print(f"goal_active={result['goal_active']} context={'yes' if context else 'no'} preview=<redacted length={len(preview)}>")
         return result
-    from session_prompt_history import compact_context_images
+    from session_prompt_history import compact_context_preview
     context = None
     if objective.strip():
-        context = {"kind": "goal", "text": " ".join(compact_context_images(objective).split())[:240]}
+        context = {"kind": "goal", "text": compact_context_preview(objective)}
     else:
         from session_prompt_history import prompts_for_session
         cache_key = (kind, runtime_id, home or str(env.get("GROK_HOME") or ""), str(registry_entry.get("copy_prompt") or ""))
@@ -145,11 +144,12 @@ def __session_context_presentation_impl(
             latest = visible[-1]
             goal_prompt = next((item[6:] for item in reversed(visible) if item.startswith("/goal ")), "") if goal_active else ""
             if goal_prompt:
-                context = {"kind": "goal", "text": " ".join(compact_context_images(goal_prompt).split())[:240]}
+                context = {"kind": "goal", "text": compact_context_preview(goal_prompt)}
             elif not (latest.startswith("/goal ") and goal_known):
-                context = {"kind": "prompt", "text": " ".join(compact_context_images(latest).split())[:240]}
+                context = {"kind": "prompt", "text": compact_context_preview(latest)}
     result = {"goal_active": goal_active, "session_context": context}
-    print(object.__repr__(result))
+    preview_length = len(context["text"]) if context else 0
+    print(f"goal_active={goal_active} context={'yes' if context else 'no'} preview=<redacted length={preview_length}>")
     return result
 
 

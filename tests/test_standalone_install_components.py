@@ -62,11 +62,24 @@ def test_configure_installs_tracker_project_context_module():
 
 
 def test_prompt_history_reader_is_copied_by_both_install_paths():
-    """Installed dispatchers need the provider transcript reader beside them."""
+    """Installed dispatchers need the provider transcript reader beside them.
+
+    Parameters: none.
+    Returns: None.
+    """
+    print("parameters=none")
     shared = (ROOT_DIR / "lib" / "codex_agent_tracker.sh").read_text(encoding="utf-8")
     standalone = (ROOT_DIR / "scripts" / "install_standalone.sh").read_text(encoding="utf-8")
-    assert '$scripts_source/session_prompt_history.py" "$bin_dir/session_prompt_history.py' in shared
-    assert '$SCRIPT_DIR/scripts/session_prompt_history.py" "$bin_dir/session_prompt_history.py' in standalone
+    for module in (
+        "session_prompt_history.py",
+        "session_prompt_images.py",
+        "session_prompt_antigravity.py",
+        "session_prompt_media.py",
+        "session_prompt_opencode.py",
+        "session_prompt_text.py",
+    ):
+        assert f'$scripts_source/{module}" "$bin_dir/{module}' in shared, module
+        assert f'$SCRIPT_DIR/scripts/{module}" "$bin_dir/{module}' in standalone, module
 
 
 def test_configure_installs_acc_project_environment_helper():

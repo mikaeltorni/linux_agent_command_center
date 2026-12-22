@@ -2,6 +2,7 @@
 """
 from __future__ import annotations
 
+import sys
 from functools import lru_cache
 from pathlib import Path
 from typing import Any, Callable, Iterable
@@ -17,7 +18,7 @@ def _vibe_journal_prompt(path: Path, modified_ns: int, size: int) -> tuple[str, 
         size - file size for cache invalidation.
     Returns: prompt text and image count, or empty text and zero for a segment without a prompt.
     """
-    print(f"path={path} modified_ns={modified_ns} size={size}")
+    print(f"path={path} modified_ns={modified_ns} size={size}", file=sys.stderr)
     content = []
     for record in _records([path]):
         if record.get("type") != "core_input":
@@ -38,7 +39,7 @@ def _vibe_journal_prompt(path: Path, modified_ns: int, size: int) -> tuple[str, 
         ):
             images += 1
     result = _text_content(content), images
-    print(result)
+    print(f"text=<redacted length={len(result[0])}> images={images}", file=sys.stderr)
     return result
 
 
@@ -46,9 +47,9 @@ def vibe_prompt_context(entry: dict[str, Any]) -> tuple[bool, str, int]:
     """Read the latest Vibe prompt for session status, retaining native image counts.
 
     Parameters: entry - ACC registry row for the exact Vibe conversation.
-    Returns: whether the prompt is a goal, its display text, and its number of native images.
+    Returns: whether the prompt is a goal, its display text with image markers, and its number of native images.
     """
-    print(f"entry={object.__repr__(entry)}")
+    print(f"session_id={entry.get('id')} kind={entry.get('kind')} runtime_id={entry.get('runtime_session_id')}", file=sys.stderr)
     runtime_id = str(entry.get("runtime_session_id") or "").strip()
     saved_path = Path(str(entry.get("vibe_transcript_path") or ""))
     files = _transcript_files(entry)
@@ -70,8 +71,8 @@ def vibe_prompt_context(entry: dict[str, Any]) -> tuple[bool, str, int]:
     if not text and not images:
         prompts = prompts_for_session(entry)
         text = prompts[-1] if prompts else ""
-    text = _clean_history_prompt(text, "vibe")
+    text = _clean_history_prompt(text, "vibe", native_images=images)
     is_goal = text.startswith(VIBE_GOAL_PREFIX)
     result = is_goal, text.removeprefix(VIBE_GOAL_PREFIX).strip(), images
-    print(result)
+    print(f"is_goal={is_goal} text=<redacted length={len(result[1])}> images={images}", file=sys.stderr)
     return result

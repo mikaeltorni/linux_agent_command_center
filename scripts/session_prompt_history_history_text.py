@@ -6,7 +6,6 @@ from __future__ import annotations
 import json
 import os
 import re
-import sqlite3
 import sys
 from pathlib import Path
 from typing import Any, Callable, Iterable
@@ -19,20 +18,6 @@ from session_worktree import (
 )
 
 
-
-
-def _open_code_history_text(part: Any) -> str:
-    """Read an OpenCode text part that the native UI treats as visible.
-
-    Parameters: part - a decoded OpenCode message part.
-    Returns: visible part text or empty for synthetic and ignored parts.
-    """
-    print(f"part_type={type(part).__name__}", file=sys.stderr)
-    text = ""
-    if isinstance(part, dict) and not (part.get("synthetic") or part.get("ignored")):
-        text = _text_content(part)
-    print(f"text_length={len(text)}", file=sys.stderr)
-    return text
 
 
 _CLAUDE_GOAL_COMMAND = re.compile(
@@ -77,11 +62,18 @@ def _user_prompt(record: dict[str, Any], kind: str) -> str:
 
 
 def _transcript_files(entry: dict[str, Any]) -> list[Path]:
-    """Locate only transcript files tied to the row's recorded runtime id."""
+    """Locate only transcript files tied to the row's recorded runtime id.
+
+    Parameters: entry - ACC registry row with kind, runtime id and launch env.
+    Returns: provider transcript paths for that exact runtime id, possibly empty.
+    """
+    print(f"session_id={entry.get('id')} kind={entry.get('kind')} runtime_id={entry.get('runtime_session_id')}", file=sys.stderr)
     kind = str(entry.get("kind") or "")
     runtime_id = str(entry.get("runtime_session_id") or "").strip()
+    result: list[Path] = []
     if not runtime_id or not all(char.isalnum() or char in "-_" for char in runtime_id):
-        return []
+        print(result, file=sys.stderr)
+        return result
     env = entry.get("launch_env") or {}
     if not isinstance(env, dict):
         env = {}
@@ -92,9 +84,9 @@ def _transcript_files(entry: dict[str, Any]) -> list[Path]:
             for path in _session_files(runtime_id, home)
             if path.stem.endswith(f"-{runtime_id}")
         ]
-        return list(reversed(files))
-    if kind == "claude":
-        return _claude_session_files(
+        result = list(reversed(files))
+    elif kind == "claude":
+        result = _claude_session_files(
             runtime_id,
             str(
                 env.get("CLAUDE_CONFIG_DIR")
@@ -102,121 +94,46 @@ def _transcript_files(entry: dict[str, Any]) -> list[Path]:
                 or ""
             ),
         )
-    if kind == "grok":
-        return _grok_session_files(
+    elif kind == "grok":
+        result = _grok_session_files(
             runtime_id,
             str(env.get("GROK_HOME") or env.get("CODEX_HOME") or ""),
         )
-    if kind == "vibe":
-        return _vibe_session_files(
+    elif kind == "vibe":
+        result = _vibe_session_files(
             runtime_id,
             str(env.get("VIBE_HOME") or env.get("CODEX_HOME") or ""),
         )
-    return []
+    elif kind == "antigravity":
+        result = antigravity_transcript_files(entry)
+    print(result, file=sys.stderr)
+    return result
 
 
-def _cline_prompts(runtime_id: str, env: dict[str, Any]) -> list[str]:
-    """Read Cline's per-session messages document, excluding tool messages."""
+def _cline_prompts(runtime_id: str, env: dict[str, Any]) -> list[tuple[str, int]]:
+    """Read Cline's per-session messages document with native image counts.
+
+    Parameters: runtime_id - exact Cline session identifier; env - launch environment mapping.
+    Returns: user message text and image-count pairs, excluding tool messages.
+    """
+    print(f"runtime_id={runtime_id} env_keys={sorted(env) if isinstance(env, dict) else type(env).__name__}", file=sys.stderr)
     home = Path(str(env.get("CLINE_HOME") or Path.home() / ".cline")).expanduser()
     path = home / "data" / "sessions" / runtime_id / f"{runtime_id}.messages.json"
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError) as exc:
         logger.debug("cline prompt history unavailable id=%s error=%s", runtime_id, exc)
+        print([], file=sys.stderr)
         return []
     messages = data.get("messages") if isinstance(data, dict) else []
-    if not isinstance(messages, list):
-        return []
-    return [
-        text
+    result = [
+        (text, content_image_count(message.get("content")))
         for message in messages
         if isinstance(message, dict) and message.get("role") == "user"
         if (text := _text_content(message.get("content")))
-    ]
-
-
-def _opencode_prompts(runtime_id: str, env: dict[str, Any]) -> list[str]:
-    """Read user text parts from OpenCode's native SQLite session store."""
-    data_home = Path(
-        str(env.get("XDG_DATA_HOME") or Path.home() / ".local/share")
-    ).expanduser()
-    path = data_home / "opencode" / "opencode.db"
-    if not path.is_file():
-        return []
-    prompts: list[str] = []
-    try:
-        with sqlite3.connect(f"{path.as_uri()}?mode=ro", uri=True) as database:
-            rows = database.execute(
-                "SELECT m.id, m.data, p.data FROM message AS m "
-                "JOIN part AS p ON p.message_id = m.id "
-                "WHERE m.session_id = ? "
-                "ORDER BY m.time_created, m.rowid, p.time_created, p.rowid",
-                (runtime_id,),
-            )
-            current_id = ""
-            current_parts: list[str] = []
-            for message_id, message_data, part_data in rows:
-                if message_id != current_id:
-                    if current_parts:
-                        prompts.append("\n".join(current_parts))
-                    current_id, current_parts = message_id, []
-                try:
-                    message = json.loads(message_data)
-                    part = json.loads(part_data)
-                except (TypeError, json.JSONDecodeError):
-                    continue
-                if isinstance(message, dict) and message.get("role") == "user":
-                    text = _open_code_history_text(part)
-                    if text:
-                        current_parts.append(text)
-            if current_parts:
-                prompts.append("\n".join(current_parts))
-    except (OSError, sqlite3.Error) as exc:
-        logger.warning("opencode prompt history read failed id=%s error=%s", runtime_id, exc)
-    return prompts
-
-
-def _opencode_conversation(
-    runtime_id: str, env: dict[str, Any], *, include_metadata: bool = False,
-) -> list[dict[str, str]]:
-    """Read both human and assistant text from one OpenCode SQLite session."""
-    data_home = Path(str(env.get("XDG_DATA_HOME") or Path.home() / ".local/share")).expanduser()
-    path = data_home / "opencode" / "opencode.db"
-    if not path.is_file():
-        return []
-    turns: list[dict[str, str]] = []
-    try:
-        with sqlite3.connect(f"{path.as_uri()}?mode=ro", uri=True) as database:
-            rows = database.execute(
-                "SELECT m.id, m.data, p.data, m.time_created FROM message AS m "
-                "JOIN part AS p ON p.message_id = m.id WHERE m.session_id = ? "
-                "ORDER BY m.time_created, m.rowid, p.time_created, p.rowid",
-                (runtime_id,),
-            )
-            current_id = ""
-            for message_id, message_data, part_data, created_at in rows:
-                try:
-                    message = json.loads(message_data)
-                    part = json.loads(part_data)
-                except (TypeError, json.JSONDecodeError):
-                    continue
-                role = message.get("role") if isinstance(message, dict) else None
-                if role not in {"user", "assistant"}:
-                    continue
-                text = _open_code_history_text(part)
-                if not text:
-                    continue
-                if message_id == current_id and turns:
-                    turns[-1]["text"] += "\n" + text
-                else:
-                    turn = {"role": "agent" if role == "assistant" else "user", "text": text}
-                    if include_metadata and (stamp := _timestamp_text(created_at)):
-                        turn["at"] = stamp
-                    turns.append(turn)
-                    current_id = message_id
-    except (OSError, sqlite3.Error) as error:
-        logger.warning("opencode conversation read failed id=%s error=%s", runtime_id, error)
-    return turns
+    ] if isinstance(messages, list) else []
+    print(f"prompts={len(result)}", file=sys.stderr)
+    return result
 
 
 def _records(files: Iterable[Path]) -> Iterable[dict[str, Any]]:
