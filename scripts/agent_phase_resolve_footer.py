@@ -8,14 +8,33 @@ import re
 
 
 
+def _without_claude_agent_list(lines: list[str]) -> list[str]:
+    """Drop Claude's trailing agent list, which grows with every running agent.
+
+    Parameters: lines - pane rows without trailing blank padding.
+    Returns: rows above the list, or the same rows when no list ends the pane.
+    """
+    print(f"lines={object.__repr__(lines)}")
+    result = lines
+    for index in range(len(lines) - 1, -1, -1):
+        if _CLAUDE_AGENT_LIST_MAIN_RE.match(lines[index]):
+            result = lines[:index]
+            break
+        if not _CLAUDE_AGENT_LIST_ROW_RE.match(lines[index]):
+            break
+    print(object.__repr__(result))
+    return result
+
+
 def _pane_footer_lines(pane_text: str) -> list[str]:
     """Return the bounded footer above unused trailing tmux screen rows.
 
     Parameters: pane_text - raw pane capture including blank screen padding.
-    Returns: at most fifteen footer lines, excluding Vibe's composer and its chrome.
+    Returns: at most fifteen footer lines, excluding Vibe's composer and its chrome
+        and Claude's agent list.
     """
     print(f"pane_text={object.__repr__(pane_text)}")
-    lines = (pane_text or "").rstrip().splitlines()
+    lines = _without_claude_agent_list((pane_text or "").rstrip().splitlines())
     vibe = _vibe_composer_region(lines)
     if vibe is not None:
         lines = lines[:vibe[0]]
@@ -91,6 +110,26 @@ def pane_turn_in_progress(pane_text: str) -> bool:
             return True
     print(False)
     return False
+
+
+def pane_awaits_background_agents(pane_text: str) -> bool:
+    """Return whether Claude's latest turn marker is its background-agent wait.
+
+    Parameters: pane_text - raw pane capture with its live footer.
+    Returns: True while Claude waits for agents it started.
+    """
+    print(f"pane_text={object.__repr__(pane_text)}")
+    result = False
+    for line in reversed(_pane_footer_lines(pane_text)):
+        if _CLAUDE_BACKGROUND_WAIT_RE.search(line):
+            result = True
+            break
+        if _is_turn_completed_line(line) or any(
+            pattern.search(line.rstrip()) for pattern in _TURN_IN_PROGRESS_RES
+        ):
+            break
+    print(result)
+    return result
 
 
 def codex_footer_elapsed_seconds(pane_text: str) -> int | None:

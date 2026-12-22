@@ -104,6 +104,15 @@ _CHAT_BULLET_PREFIX_RE = re.compile(r"^[•◆◇◈▪\-\*]\s")
 # sessions rendered ``0`` running in the model status bar. These markers are
 # read directly instead, so a visibly working pane is RUNNING no matter how long
 # its output has been quiet.
+# Claude Code ends its own turn but keeps this line, without a timer, while the
+# background agents it started are still working. It resumes when they report.
+_CLAUDE_BACKGROUND_WAIT_RE = re.compile(
+    r"^\s*[✻✽✢✳✶∗*·]\s+Waiting for \d+ background agents? to finish\s*$",
+    re.IGNORECASE,
+)
+# Claude lists those agents below its composer: "● main", then "◯ <type>  <task>".
+_CLAUDE_AGENT_LIST_MAIN_RE = re.compile(r"^\s*(?:[❯›]\s*)?[●◯]\s+main\s*$")
+_CLAUDE_AGENT_LIST_ROW_RE = re.compile(r"^\s*(?:[❯›]\s*)?[●◯]\s+\S")
 _TURN_IN_PROGRESS_RES = (
     # Codex family (codex/qwen/nvidia/openrouter share the codex TUI):
     #   "• Working (17s • esc to interrupt) · 1 background terminal running"
@@ -146,6 +155,7 @@ _TURN_IN_PROGRESS_RES = (
         r"^\s*[⠀-⣿]\s+\S.*?…\s*(?:\d+(?:\.\d+)?\s*[hms]\s*)+",
         re.IGNORECASE,
     ),
+    _CLAUDE_BACKGROUND_WAIT_RE,
 )
 
 # Only the tail of a capture is the live footer; earlier lines are transcript

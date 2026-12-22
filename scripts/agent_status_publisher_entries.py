@@ -28,6 +28,7 @@ from agent_phase_resolve import (
     live_text_box_present,
     live_text_box_has_draft,
     pane_has_active_goal,
+    pane_awaits_background_agents,
     pane_completed_footer,
     resolve_last_activity_at,
     resolve_lifecycle_decision,
@@ -328,8 +329,12 @@ def _build_agent_status_entries_impl(
             # A native end event supersedes inferred activity grace, while
             # current spinners, drafts, attention, and blocked states still win.
             decision = LifecycleDecision(PHASE_DONE, "completed-hook")
-        if hook_ended and decision.reason == "in-flight-footer":
-            # A finished turn can leave its last spinner frame on screen.
+        if (
+            hook_ended and decision.reason == "in-flight-footer"
+            and not (kind == "claude" and pane_awaits_background_agents(pane_text))
+        ):
+            # A finished turn can leave its last spinner frame on screen. Claude's
+            # Stop hook also fires while its background agents are still running.
             if live_text_box_has_draft(pane_text):
                 decision = LifecycleDecision(PHASE_DRAFT, "completed-hook-with-draft")
             elif kind == "vibe" and hook_just_ended:
