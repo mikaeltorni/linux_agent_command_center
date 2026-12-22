@@ -3182,6 +3182,10 @@ F8 and `prompt-history --json` show the launch prompt once. Codex image
 references, Claude Code goal confirmations, and replayed Vibe messages do
 not add extra entries. Sending the same text again creates a separate turn.
 
+ACC commands save their compiled modules in `__pycache__` next to the installed
+scripts, so the hover preview and Kitty guide start faster after the first run.
+Python recompiles a module when its source file changes.
+
 Codex objectives recorded as user goal updates appear as `/goal` prompts in
 chronological order. When Codex omits the launch objective from its transcript,
 ACC can still show the original prompt saved in the session registry. Hold
