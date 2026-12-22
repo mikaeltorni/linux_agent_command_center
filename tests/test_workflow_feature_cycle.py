@@ -291,3 +291,23 @@ def test_skipped_cycle_keeps_later_number_and_documentation_order(tmp_path):
     path.write_text(source)
     assert read_workflow_progress(path).label == '5 Write documentation · 0 out of 1'
     print(None)
+
+
+@pytest.mark.parametrize('phase', ['Investigate', 'Plan', 'Establish worktree', 'Write documentation'])
+def test_labelled_setup_row_stays_visible(tmp_path, phase):
+    """Show a non-code action whose Feature cell names the follow-up it serves.
+
+    Parameters: tmp_path - isolated project; phase - non-code phase carrying a feature label.
+    Returns: None.
+    """
+    print(f'tmp_path={tmp_path} phase={phase}')
+    path = cycle_plan(tmp_path)
+    before = read_workflow_progress(path)
+    row = f'| 8 | {phase} | background-prepare | - | Find warm scan cost | in_progress | - |\n'
+    path.write_text(path.read_text() + row)
+    progress = read_workflow_progress(path)
+    assert len(progress.microsteps) == len(before.microsteps) + 1
+    added = progress.microsteps[-1]
+    assert (added.phase, added.action, added.status) == (phase, 'Find warm scan cost', 'in_progress')
+    assert (added.feature, added.stage) == ('-', '-')
+    print(None)
