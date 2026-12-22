@@ -92,6 +92,7 @@ def test_login_refresh_skips_native_provider_builds(tmp_path):
 set -euo pipefail
 TARGET_HOME="$1"
 SCRIPT_DIR="$2"
+source "$SCRIPT_DIR/lib/user_units.sh"
 mkdir -p "$TARGET_HOME/.local/bin"
 touch "$TARGET_HOME/.local/bin/nvidia"
 chmod +x "$TARGET_HOME/.local/bin/nvidia"
@@ -145,6 +146,7 @@ set -euo pipefail
 TARGET_HOME="$1"
 TARGET_USER=test-user
 SCRIPT_DIR="$2"
+source "$SCRIPT_DIR/lib/user_units.sh"
 source "$SCRIPT_DIR/lib/afk_indicator.sh"
 ISC_ARGUMENT_MODE=select
 ISC_ARGUMENT_ORIGIN=strict

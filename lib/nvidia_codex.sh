@@ -279,6 +279,9 @@ EOF
   else
     run_as_target systemctl --user daemon-reload 2>/dev/null || true
   fi
+  if declare -F user_unit_is_current >/dev/null && user_unit_is_current "$NVIDIA_CODEX_PROXY_SERVICE" --now; then
+    return 0
+  fi
   run_as_target systemctl --user enable --now "$NVIDIA_CODEX_PROXY_SERVICE" 2>/dev/null \
     || msg "Could not enable $NVIDIA_CODEX_PROXY_SERVICE now; it starts on next login (or the na launcher starts it on demand)"
 }

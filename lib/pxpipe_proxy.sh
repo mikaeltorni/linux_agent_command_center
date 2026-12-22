@@ -70,7 +70,9 @@ EOF
   if run_as_target env HOME="$TARGET_HOME" ACC_PXPIPE_NPM_PREFIX="$PXPIPE_NPM_PREFIX" \
       "$helper" --detect; then
     msg "pxpipe-proxy package detected; enabling user unit $PXPIPE_SERVICE_NAME"
-    run_as_target systemctl --user enable --now "$PXPIPE_SERVICE_NAME"
+    if ! declare -F user_unit_is_current >/dev/null || ! user_unit_is_current "$PXPIPE_SERVICE_NAME" --now; then
+      run_as_target systemctl --user enable --now "$PXPIPE_SERVICE_NAME"
+    fi
   else
     msg "pxpipe-proxy package not detected; leaving $PXPIPE_SERVICE_NAME dormant"
   fi
