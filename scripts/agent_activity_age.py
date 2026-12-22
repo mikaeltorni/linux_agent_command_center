@@ -58,10 +58,13 @@ from typing import Any, Mapping
 ACTIVITY_AGE_RGB = (0x7D, 0x82, 0x8C)
 
 # Only these palette values can reach the desktop's CSS and AGE protocol.
+# The first nine entries map to Alt+1..Alt+9 in the rename editors; entries
+# beyond the ninth (currently "performance") have no Alt+number hotkey.
 TASK_COLORS = {
     "feature": "4ade80", "bugfix": "f87171", "docs": "60a5fa",
     "query": "22d3ee", "config": "fbbf24", "refactor": "c084fc",
     "test": "f472b6", "prompt": "2dd4bf", "other": "cbd5e1",
+    "performance": "38bdf8",
 }
 
 # Yellow the notes app paints on a RUNNING badge
@@ -186,29 +189,36 @@ def parse_activity_epoch(value: Any) -> int:
     Snapshot rows carry an ISO-8601 UTC string, while in-process callers may
     still hold a ``datetime`` or a raw epoch number.
 
-    Args:
-        value: ISO-8601 text, ``datetime``, epoch number, or ``None``.
-
-    Returns:
-        Epoch seconds, or ``0`` when the value is missing or unparsable.
+    Parameters: value - ISO-8601 text, datetime, epoch number, or None.
+    Returns: epoch seconds or zero for a missing or unparseable timestamp.
     """
+    print(f"value={value}")
     if value is None or isinstance(value, bool):
+        print(0)
         return 0
     if isinstance(value, datetime):
         moment = value if value.tzinfo else value.replace(tzinfo=timezone.utc)
-        return int(moment.astimezone(timezone.utc).timestamp())
+        result = int(moment.astimezone(timezone.utc).timestamp())
+        print(result)
+        return result
     if isinstance(value, (int, float)):
-        return int(max(value, 0))
+        result = int(max(value, 0))
+        print(result)
+        return result
     text = str(value).strip()
     if not text:
+        print(0)
         return 0
     try:
         parsed = datetime.fromisoformat(text.replace("Z", "+00:00"))
     except ValueError:
+        print(0)
         return 0
     if parsed.tzinfo is None:
         parsed = parsed.replace(tzinfo=timezone.utc)
-    return int(parsed.astimezone(timezone.utc).timestamp())
+    result = int(parsed.astimezone(timezone.utc).timestamp())
+    print(result)
+    return result
 
 
 def task_estimate_label(row: Mapping) -> str:
@@ -217,7 +227,7 @@ def task_estimate_label(row: Mapping) -> str:
     Parameters: row - published agent metadata containing an optional task estimate.
     Returns: a normalized minute/hour forecast, or empty text without a valid numeric estimate.
     """
-    print(f"row={row}")
+    print(f"row={object.__repr__(row)}")
     estimate = row.get("task_time_estimate")
     result = ""
     if isinstance(estimate, Mapping) and estimate.get("status") in ("estimated", "overrun"):
@@ -264,6 +274,8 @@ class ActivityAgeBanner:
         estimate_label: ACC local remaining-work forecast shown beside timed tasks.
         waiting_reset: True counts down to ``since`` with a leading minus sign.
         paused: True treats ``since`` as a fixed elapsed duration.
+        antigravity_token: Exact launch to follow between status updates, if eligible.
+        native_start: Unadjusted start of the published turn, in epoch seconds.
     """
 
     since: int
@@ -274,6 +286,8 @@ class ActivityAgeBanner:
     estimate_label: str = ""
     unpushed: int | None = None
     paused: bool = False
+    antigravity_token: str = ""
+    native_start: int = 0
 
     @classmethod
     def for_run(cls, since: int, *, goal: bool = False) -> "ActivityAgeBanner":
@@ -328,6 +342,7 @@ class ActivityAgeBanner:
         result = (
             f"{int(self.since)}|{r:02x}{g:02x}{b:02x}|{mode}|"
             f"{self.behind or 0}|{self.estimate_label}|{self.unpushed or 0}"
+            f"|{self.antigravity_token}|{self.native_start}"
         )
         print(result)
         return result
@@ -343,7 +358,7 @@ def activity_ages_for_entries(entries: Any) -> dict[str, ActivityAgeBanner]:
     Parameters: entries - published status rows with outline IDs, clock metadata and Git counts.
     Returns: a mapping of outline IDs to banners with usable clock instants.
     """
-    print(f"entries={entries}")
+    print(f"entries={object.__repr__(entries)}")
     ages: dict[str, ActivityAgeBanner] = {}
     ranks: dict[str, tuple[int, int, float]] = {}
     for entry in entries or ():
@@ -367,6 +382,10 @@ def activity_ages_for_entries(entries: Any) -> dict[str, ActivityAgeBanner]:
             for field in ("behind", "unpushed")
             if type(value := entry.get(f"worktree_{field}")) is int and value > 0
         }
+        if (entry.get("kind") == "antigravity" and entry.get("phase") in {"RUNNING", "DONE", "DRAFT"}
+                and not (banner.paused or banner.waiting_reset)):
+            banner = replace(banner, antigravity_token=str(entry.get("run_token") or ""),
+                             native_start=parse_activity_epoch(entry.get("task_started_at")))
         banner = replace(banner, **counts)
         ages[outline_id] = banner
         ranks[outline_id] = rank
@@ -380,7 +399,7 @@ def _entry_banner(entry: Mapping) -> tuple[ActivityAgeBanner | None, float]:
     Parameters: entry - published row with activity timestamps and elapsed time.
     Returns: frame banner and ranking instant, or None and zero when unknown.
     """
-    print(f"entry={entry}")
+    print(f"entry={object.__repr__(entry)}")
     reset_at = parse_activity_epoch(entry.get("queued_reset_at"))
     if reset_at > time.time():
         result = (ActivityAgeBanner(

@@ -115,7 +115,7 @@ def registry(tmp_path, key="session"):
     os.utime(plan, (finished.timestamp(), finished.timestamp()))
     return {"id": key, "project_path": str(tmp_path / "project"), "kind": "codex",
             "created_at": NOW.isoformat(), "tmux_name": f"acc-codex-{key}",
-            "launch_env": {"ACC_WORKFLOW_FILE": str(plan), "CODEX_AGENT_MODEL_NAME": "model"}}
+            "launch_env": {"ACC_WORKFLOW_FILE": str(plan), "ACC_MODEL_NAME": "model"}}
 
 
 def test_backfill_reads_confirmed_intervals_once(tmp_path):
@@ -201,10 +201,13 @@ def test_overrun_recalibrates_with_visible_uncertainty(tmp_path):
 
 
 def test_caption_uses_estimate():
+    from test_workflow_stage_segments import expected_stage_section
     plan = progress()
     spec = WorkflowProgressSpec(plan.tasks, plan.microsteps, estimate_label="~6m left")
-    assert spec.text() == "Write code 1 out of 4 · ~6m left"
-    assert WorkflowProgressSpec(plan.tasks, plan.microsteps).text() == "Write code 1 out of 4"
+    assert spec.text().splitlines() == [
+        "Write code 1 out of 4 · ~6m left", *expected_stage_section(plan)]
+    assert WorkflowProgressSpec(plan.tasks, plan.microsteps).text().splitlines() == [
+        "Write code 1 out of 4", *expected_stage_section(plan)]
 
 
 def test_plan_lookup_is_read_only_and_validates_private_path(tmp_path, monkeypatch):
@@ -213,7 +216,7 @@ def test_plan_lookup_is_read_only_and_validates_private_path(tmp_path, monkeypat
     assert str(workflow_source(row)) == path
     state = tmp_path / "state"
     state.mkdir()
-    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(state))
+    monkeypatch.setenv("ACC_TRACKER_STATE_DIR", str(state))
     snapshot = state / "agent_status_snapshot.json"
     snapshot.write_text(json.dumps({"workflow_estimates": {path: {"label": "~6m left"}}}))
     before = snapshot.read_bytes()
@@ -350,11 +353,13 @@ def test_isolated_installed_estimator_import(tmp_path):
     script = f'''set -euo pipefail
 TARGET_HOME="{tmp_path}"
 SCRIPT_DIR="{root}"
-CODEX_AGENT_TRACKER_COMMAND="codex-agent-tracker"
+ACC_TRACKER_COMMAND="codex-agent-tracker"
 ISC_COMPONENT_LIB_DIR="$SCRIPT_DIR/.installer-support"
 PROGRAMMING_PROMPTS_DIR="$TARGET_HOME/unused-prompts"
 # Run locally. Parameters: command and its arguments. Returns: command status.
 run_as_target() {{ printf 'arguments=%s\\n' "$*" >&2; local status=0; "$@" || status=$?; printf '%s\\n' "$status" >&2; return "$status"; }}
+# Skip the unrelated external collector. Parameters: none. Returns: success.
+install_codex_token_counter_dependency() {{ printf 'parameters=none\\n0\\n' >&2; }}
 {entrypoint}
 {function}
 preinstall_agent_command_center_runtime

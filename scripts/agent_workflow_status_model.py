@@ -1,0 +1,227 @@
+"""scripts/agent_workflow_status.py — model slice.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass, replace
+
+
+
+
+@dataclass(frozen=True)
+class WorkflowMicrostep:
+    """One concrete action, optionally identified by feature and numbered stage."""
+
+    step: int
+    phase: str
+    action: str
+    status: str
+    evidence: str
+    feature: str = ''
+    stage: str = ''
+
+
+def workflow_phase_order(tasks: tuple[WorkflowTask, ...]) -> tuple[str, ...]:
+    """Choose the display order associated with the saved task format.
+
+    Parameters: tasks - parsed outer workflow rows.
+    Returns: the investigation-first order or the archived four-phase order.
+    """
+    print(f'tasks={tasks}')
+    result = PHASE_NAMES if any(phase == INVESTIGATE_PHASE for phase, _ in tasks) else LEGACY_PHASE_NAMES
+    print(result)
+    return result
+
+
+def workflow_feature_numbers(cycles: list[WorkflowMicrostep], phases: tuple[str, ...]) -> dict[str, int]:
+    """Map distinct feature cycles to their stable displayed major numbers.
+
+    Parameters: cycles - parsed code-cycle rows in plan order; phases - plan's display order.
+    Returns: one display number per feature, starting at Write code.
+    """
+    print(f'cycles={cycles} phases={phases}')
+    features = dict.fromkeys(s.feature for s in cycles)
+    result = {feature: number for number, feature in enumerate(features, phases.index('Write code') + 1)}
+    print(result)
+    return result
+
+
+def workflow_current_code_step(cycles: list[WorkflowMicrostep]) -> WorkflowMicrostep | None:
+    """Select the running code-cycle step, falling back to its first pending step.
+
+    Parameters: cycles - accepted code-cycle rows in plan order.
+    Returns: the current actionable step, or None when all cycles are finished.
+    """
+    print(f'cycles={cycles}')
+    actionable = [s for s in cycles if s.status in {'in_progress', 'pending'}]
+    result = next((s for s in actionable if s.status == 'in_progress'), None)
+    result = result or next(iter(actionable), None)
+    print(result)
+    return result
+
+
+def _workflow_action_label(phase: str, cycles: list[WorkflowMicrostep], phases: tuple[str, ...]) -> str:
+    """Number setup phases and feature cycles for the current plan format.
+
+    Parameters: phase - active outer phase; cycles - accepted code-cycle rows in plan order;
+        phases - plan's display order.
+    Returns: current numbered action or the compatible outer phase caption.
+    """
+    print(f'phase={phase} cycles={cycles} phases={phases}')
+    numbers = workflow_feature_numbers(cycles, phases)
+    current = workflow_current_code_step(cycles)
+    if phase == 'Write code' and current is not None:
+        major = numbers[current.feature]
+        substep = current.stage.rsplit('.', 1)[1]
+        result = f'{major}.{substep} {STAGE_LABELS[current.stage]}'
+    elif phase in phases and (cycles or phases == PHASE_NAMES):
+        major = phases.index(phase) + 1
+        if phase == 'Write documentation':
+            major += max(0, len(numbers) - 1)
+        result = f'{major} {phase}'
+    else:
+        result = phase
+    print(result)
+    return result
+
+
+@dataclass(frozen=True)
+class WorkflowProgress:
+    """A consistent read of phase rows and concrete actions."""
+
+    tasks: tuple[WorkflowTask, ...] = ()
+    microsteps: tuple[WorkflowMicrostep, ...] = ()
+    awaiting_update: bool = False
+    ended: str = ''
+    unreported: tuple[str, ...] = ()
+    skip_reason: str = ''
+    interaction_mode: str = ''
+    interaction_state: str = ''
+    task_pending: bool = False
+    checkpoint_due: bool = False
+
+    @property
+    def skipped_text(self) -> str:
+        """Explain explicit skips and missing completion evidence without inventing work.
+
+        Parameters: self - measured plan and observed turn outcome.
+        Returns: grouped skips and any missing-evidence notice, or empty text.
+        """
+        print(f'self={object.__repr__(self)}')
+        tasks = dict(self.tasks)
+        names = [phase for phase, status in self.tasks if status == 'skipped' and phase not in self.unreported]
+        cycles = [s for s in self.microsteps if s.phase == 'Write code' and s.stage in STAGE_LABELS]
+        numbers = workflow_feature_numbers(cycles, workflow_phase_order(self.tasks)) if cycles else {}
+        groups: dict[tuple[str, str], list[WorkflowMicrostep]] = {}
+        for step in self.microsteps:
+            if step.status == 'skipped' and tasks.get(step.phase) != 'skipped':
+                key = (step.stage, '') if step.stage in STAGE_LABELS else ('', step.action)
+                groups.setdefault(key, []).append(step)
+        hidden = 0
+        for index, ((stage, action), steps) in enumerate(groups.items()):
+            if index >= SKIPPED_STEP_PREVIEW_LIMIT:
+                hidden += len(steps)
+                continue
+            label = STAGE_LABELS[stage] if stage else action
+            if len(steps) > 1:
+                label += f' ×{len(steps)}'
+            elif stage:
+                label = f'{numbers[steps[0].feature]}.{stage[-1]} {label}'
+            names.append(label)
+        if hidden:
+            names.append(f'{hidden} more in plan')
+        lines = [f"Skipped: {', '.join(names)}"] if names else []
+        if self.unreported:
+            lines.append(f"Skipped (not reported): {', '.join(self.unreported)} · {self.skip_reason}")
+        result = '\n'.join(lines)
+        print(result)
+        return result
+
+    @property
+    def stage(self) -> str:
+        """Return the active outer phase.
+
+        Parameters: self - measured plan progress.
+        Returns: active, pending, completed or interrupted phase label.
+        """
+        print(f'self={object.__repr__(self)}')
+        result = self.ended or (INVESTIGATE_PHASE if self.awaiting_update and not self.tasks
+                                else workflow_stage(self.tasks))
+        print(result)
+        return result
+
+    def phase_counts(self, phase: str) -> tuple[int, int]:
+        """Count completed and actionable microsteps in one phase.
+
+        Parameters: self - measured plan progress; phase - outer phase name.
+        Returns: completed and total actions, excluding skipped rows.
+        """
+        print(f'self={object.__repr__(self)} phase={phase}')
+        steps = [s for s in self.microsteps if s.phase == phase and s.status != 'skipped']
+        result = sum(s.status == 'complete' for s in steps), len(steps)
+        print(result)
+        return result
+
+    @property
+    def counts(self) -> tuple[int, int]:
+        """Count all enabled actions, using outer rows for legacy phases.
+
+        Parameters: self - measured plan progress.
+        Returns: completed and total measured actions.
+        """
+        print(f'self={object.__repr__(self)}')
+        completed = total = 0
+        for phase, status in self.tasks:
+            if status == 'skipped' and phase not in self.unreported:
+                continue
+            if any(s.phase == phase for s in self.microsteps):
+                done, count = self.phase_counts(phase)
+            else:
+                done, count = int(status == 'complete'), int(status != 'skipped')
+            completed += done
+            total += count
+        result = completed, total
+        print(result)
+        return result
+
+    @property
+    def label(self) -> str:
+        """Describe the current numbered action and feature using measured counts.
+
+        Parameters: self - measured plan progress.
+        Returns: current code/docs action with counts, legacy phase caption, or completed label.
+        """
+        print(f'self={object.__repr__(self)}')
+        if self.interaction_mode == 'steering':
+            task_label = replace(self, interaction_mode='').label
+            result = f'Updating plan · {task_label}' if self.tasks and task_label != 'Complete' else 'Updating plan'
+            print(result)
+            return result
+        if self.interaction_mode == 'question' or self.task_pending:
+            task = replace(self, interaction_mode='', interaction_state='', task_pending=False)
+            prefix = workflow_interaction(self)['label'] if self.interaction_mode == 'question' else 'Task pending'
+            result = f'{prefix} · {task.label}' if task.tasks else prefix
+            print(result)
+            return result
+        if self.ended:
+            print(self.ended)
+            return self.ended
+        if self.awaiting_update and not self.tasks:
+            result = AWAITING_WORKFLOW_LABEL
+            print(result)
+            return result
+        phase = self.stage
+        completed, total = self.phase_counts(phase)
+        cycles = [s for s in self.microsteps if s.phase == 'Write code' and s.stage in STAGE_LABELS]
+        phases = workflow_phase_order(self.tasks)
+        label = _workflow_action_label(phase, cycles, phases)
+        docs = [s for s in self.microsteps if s.phase == 'Write documentation']
+        if phase == 'Write documentation' and len(docs) > 1:
+            current = workflow_current_code_step(docs)
+            if current is not None:
+                label += f' · {current.action}'
+        separator = ' · ' if cycles or phases == PHASE_NAMES else ' '
+        result = f'{label}{separator}{completed} out of {total}' if total else label
+        if self.checkpoint_due:
+            result += ' · Plan update overdue'
+        print(result)
+        return result

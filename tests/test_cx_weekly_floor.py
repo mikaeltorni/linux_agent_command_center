@@ -15,7 +15,7 @@ def test_weekly_floor_configuration(tmp_path, monkeypatch, capsys):
     print(f"tmp_path={tmp_path} monkeypatch={monkeypatch} capsys={capsys}")
     monkeypatch.setattr(tracker, "STATE_DIR", tmp_path)
     monkeypatch.setattr(tracker, "SETTINGS_FILE", tmp_path / "settings.json")
-    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("ACC_TRACKER_STATE_DIR", str(tmp_path))
     monkeypatch.delenv("ACC_CODEX_WEEKLY_FLOOR_PERCENT", raising=False)
     for argv, status, expected in (
         ([], 0, "off"),
@@ -81,7 +81,7 @@ def test_weekly_floor_switching_and_visibility(
     from tracker_sessions import get_session, record_session
 
     monkeypatch.setenv("HOME", str(tmp_path))
-    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("ACC_TRACKER_STATE_DIR", str(tmp_path))
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
     monkeypatch.setenv("ACC_CODEX_WEEKLY_FLOOR_PERCENT", "5")
     monkeypatch.delenv(accounts.INSTANCE_ENV, raising=False)
@@ -148,7 +148,7 @@ def test_weekly_floor_keeps_top_left_console_badge_while_hiding_afk_menu(
     from acc_afk_indicator import codex_limit_lines
     from rate_limit_timer import CODEX_INSTANCE_RGB, EMPTY_RGB, terminal_banners_for_entries
 
-    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("ACC_TRACKER_STATE_DIR", str(tmp_path))
     monkeypatch.setenv("ACC_CODEX_WEEKLY_FLOOR_PERCENT", "5")
     now = 1_797_443_500.0
     monkeypatch.setattr("acc_afk_indicator.time.time", lambda: now)

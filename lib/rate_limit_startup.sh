@@ -2,7 +2,7 @@
 # Optional graphical-login startup for the Codex account rate-limit probe.
 
 # configure_rate_limit_startup — install and enable the graphical-login unit.
-# Parameters: none; uses TARGET_HOME, SCRIPT_DIR, and AGENT_COMMAND_CENTER_DIR.
+# Parameters: none; uses TARGET_HOME, SCRIPT_DIR, and ACC_DIR.
 # Returns: 0 when the unit is installed and enabled; otherwise 1.
 configure_rate_limit_startup() {
   printf 'parameters=none\n' >&2
@@ -11,9 +11,9 @@ configure_rate_limit_startup() {
   local env_file="$config_dir/env"
   local service_name="acc-rate-limit-startup.service"
   local service_file="$TARGET_HOME/.config/systemd/user/$service_name"
-  local working_dir="${AGENT_COMMAND_CENTER_DIR:-$SCRIPT_DIR}"
+  local working_dir="${ACC_DIR:-$SCRIPT_DIR}"
   local escaped_working_dir="${working_dir// /\\x20}"
-  local tracker_service="${AGENT_COMMAND_CENTER_SERVICE_NAME:-agent-command-center-tmux.service}"
+  local tracker_service="${ACC_SERVICE_NAME:-agent-command-center-tmux.service}"
 
   if ! run_as_target mkdir -p "${service_file%/*}"; then
     printf '1\n' >&2

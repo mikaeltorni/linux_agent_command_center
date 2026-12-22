@@ -81,8 +81,8 @@ def build_config(
         profile: Config profile name (e.g. "qwen").
         home: Target user's home directory. Defaults to Path.home().
         codex_home: Codex config directory path. Defaults to ~/.codex.
-        model: Model identifier. Overridden by LMSTUDIO_MODEL env var.
-        context: Context window size. Overridden by LMSTUDIO_BOOT_CONTEXT env var.
+        model: Model identifier. Overridden by ACC_CATALOG_LMSTUDIO_MODEL env var.
+        context: Context window size. Overridden by LMLA_BOOT_CONTEXT env var.
         auto_compact: Auto-compact token limit. Overridden by
             QWEN_CODEX_AUTO_COMPACT_TOKEN_LIMIT env var.
         reasoning: Reasoning effort level. Overridden by QWEN_CODEX_REASONING_EFFORT env var.
@@ -103,8 +103,8 @@ def build_config(
 
     # _DEFAULTS is defined at module level (inline canonical defaults).
 
-    model = model or _get_env_or_default("LMSTUDIO_MODEL", "LMSTUDIO_CODING_AGENT_MODEL", _DEFAULTS)
-    context = context or _get_env_or_default("LMSTUDIO_BOOT_CONTEXT", "LMSTUDIO_CODING_AGENT_CONTEXT", _DEFAULTS)
+    model = model or _get_env_or_default("ACC_CATALOG_LMSTUDIO_MODEL", "LMSTUDIO_CODING_AGENT_MODEL", _DEFAULTS)
+    context = context or _get_env_or_default("LMLA_BOOT_CONTEXT", "LMSTUDIO_CODING_AGENT_CONTEXT", _DEFAULTS)
     auto_compact = auto_compact or _get_env_or_default(
         "QWEN_CODEX_AUTO_COMPACT_TOKEN_LIMIT", "QWEN_CODEX_AUTO_COMPACT_TOKEN_LIMIT", _DEFAULTS
     )

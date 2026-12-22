@@ -39,7 +39,7 @@ const emit = (hooks, id, type, status) => hooks.event({
   event: { type, properties: { sessionID: id, status: { type: status } } }
 })
 for (const token of ['opencode-1', 'opencode-2']) {
-  process.env.CODEX_AGENT_RUN_ID = token
+  process.env.ACC_RUN_ID = token
   const hooks = await AccOpenCodeLifecycle({ client })
   await hooks['chat.message']({ sessionID: 'child', messageID: 'sub' })
   await emit(hooks, 'child', 'session.status', 'idle')
@@ -96,7 +96,7 @@ if (!def || typeof def !== 'object' || typeof def === 'function') {
 if (def.id !== 'acc-opencode-lifecycle' || typeof def.setup !== 'function') {
   throw new Error('default export must provide id and setup()')
 }
-process.env.CODEX_AGENT_RUN_ID = 'opencode-v2-1'
+process.env.ACC_RUN_ID = 'opencode-v2-1'
 const events = [
   { type: 'message.updated', properties: { info: { id: 'msg-u1', role: 'user', sessionID: 'ses-1' } } },
   { type: 'session.status', properties: { sessionID: 'ses-1', status: { type: 'idle' } } },

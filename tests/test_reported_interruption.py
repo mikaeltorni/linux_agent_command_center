@@ -36,7 +36,7 @@ def test_reported_interruption_publishes_and_survives_repaint(suffix):
              'active_completed_at': '2026-10-14T06:30:12.192193+00:00'}
     state = {'agents': {'reported': agent}}
     rows = [{'id': 'reported', 'tmux_name': 'acc-reported', 'kind': 'codex',
-             'launch_env': {'CODEX_AGENT_FEATURE_KEY': 'reported'}}]
+             'launch_env': {'ACC_FEATURE_KEY': 'reported'}}]
     activity = {}
     for seconds in (0, 1, 20):
         moment = NOW + timedelta(seconds=seconds)

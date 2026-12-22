@@ -45,7 +45,7 @@ source "$ACC_LIB_DIR/repo_paths.sh"
 # worktree is removed. NVIDIA_CODEX_ENV_FILE remains the explicit runtime
 # override in each generated launcher.
 _nvidia_env_file() {
-  acc_project_env_file "${AGENT_COMMAND_CENTER_DIR:-$ACC_DIR}"
+  acc_project_env_file "${ACC_DIR:-$ACC_DIR}"
 }
 
 # ensure_nvidia_cwd_trusted — Mark the current working directory as trusted in the
@@ -294,19 +294,9 @@ nvidia_api_key_notice() {
   msg "      Add a line 'NVIDIA_API_KEY=nvapi-...' to: ${env_file}"
   msg "      (or export NVIDIA_API_KEY in your shell). Until then, ${NVIDIA_CODEX_COMMAND} will refuse to reach NVIDIA."
 }
-
-# write_nvidia_wrapper — Generate the isolated tracked NVIDIA launcher.
-#   Installed under NVIDIA_CODEX_LAUNCHER_COMMAND (not `na`): the user-facing
-#   `na` command is the shared dispatcher front-end (generated in
-#   codex_agent_tracker.sh), which execs this launcher for the `nvidia` kind.
-#   That mirrors the `qa` -> `qwen` split so prompt joining, default `/goal`, and
-#   `-l/-m/-h` reasoning selection are handled once by the dispatcher rather than
-#   duplicated here. Idempotent and non-destructive: only (re)writes the launcher.
-# Native model defaults use config so an explicit CLI --model can override them.
-write_nvidia_wrapper() {
-  local env_file
-  env_file="$(_nvidia_env_file)"
-  run_as_target tee "$TARGET_HOME/.local/bin/$NVIDIA_CODEX_LAUNCHER_COMMAND" >/dev/null <<EOF
+# Emit part 1 of the _write_nvidia_wrapper_emit_launcher heredoc content.
+_shpart__write_nvidia_wrapper_emit_launcher_0() {
+  cat <<ACC_HD__WRITE_NVIDIA_WRAPPER_EMIT_LAUNCHER_0
 #!/usr/bin/env bash
 set -euo pipefail
 
@@ -319,20 +309,20 @@ for acc_arg in "\$@"; do
   case "\$acc_arg" in -h|--help|-V|--version) acc_informational_probe=1; break ;; esac
 done
 if [ "\$acc_informational_probe" = 1 ]; then
-  export CODEX_AGENT_SKIP_TRACKER=1 ATTS_SUPPRESS_ANNOUNCEMENTS=1
-  if [ "\${AGENT_COMMAND_CENTER_RAW_LAUNCH:-0}" != 1 ] && [ -x "\$acc_dispatcher" ]; then
+  export ACC_SKIP_TRACKER=1 ATTS_SUPPRESS_ANNOUNCEMENTS=1
+  if [ "\${ACC_RAW_LAUNCH:-0}" != 1 ] && [ -x "\$acc_dispatcher" ]; then
     exec "\$acc_dispatcher" raw-launch --kind nvidia -- "\$0" "\$@"
   fi
 fi
-if [ "\${AGENT_COMMAND_CENTER_SESSION_RUN:-0}" != 1 ] && [ "\${AGENT_COMMAND_CENTER_RAW_LAUNCH:-0}" != 1 ] && [ -x "\$acc_dispatcher" ]; then
+if [ "\${ACC_SESSION_RUN:-0}" != 1 ] && [ "\${ACC_RAW_LAUNCH:-0}" != 1 ] && [ -x "\$acc_dispatcher" ]; then
   exec "\$acc_dispatcher" raw-launch --kind nvidia -- "\$0" "\$@"
 fi
 
 export CODEX_HOME="${NVIDIA_CODEX_HOME}"
 $(declare -f ensure_nvidia_cwd_trusted)
-export CODEX_AGENT_LABEL="\${CODEX_AGENT_LABEL:-NVIDIA}"
+export ACC_LABEL="\${ACC_LABEL:-NVIDIA}"
 export CODEX__TTS_VOICE="\${CODEX__TTS_VOICE:-$NVIDIA_CODEX_TTS_VOICE}"
-export CODEX_AGENT_MODEL_NAME="\${CODEX_AGENT_MODEL_NAME:-$NVIDIA_CODEX_MODEL}"
+export ACC_MODEL_NAME="\${ACC_MODEL_NAME:-$NVIDIA_CODEX_MODEL}"
 
 # Ensure the Responses->Chat proxy is up (Codex speaks the Responses API; the
 # NVIDIA build endpoint speaks only Chat Completions). Starting an already-active
@@ -360,15 +350,15 @@ fi
 
 tracker="\$HOME/.local/bin/codex-agent-tracker"
 agent_run_id="nvidia-\$\$-\$(date +%s)-\${RANDOM:-0}"
-# Nested launch guard: CODEX_AGENT_RUN_ID is only ever exported by an agent
+# Nested launch guard: ACC_RUN_ID is only ever exported by an agent
 # wrapper, so finding one already set means this process was spawned from
 # inside a live agent session.  Tracking it would register a second agent
 # under the parent's inherited label/model/project and announce "done" for
 # the parent while it is still working.
-if [ -n "\${CODEX_AGENT_RUN_ID:-}" ]; then
-  export CODEX_AGENT_SKIP_TRACKER=1 ATTS_SUPPRESS_ANNOUNCEMENTS=1
+if [ -n "\${ACC_RUN_ID:-}" ]; then
+  export ACC_SKIP_TRACKER=1 ATTS_SUPPRESS_ANNOUNCEMENTS=1
 fi
-export CODEX_AGENT_RUN_ID="\$agent_run_id"
+export ACC_RUN_ID="\$agent_run_id"
 tracking_active=0
 
 $(declare -f reset_qwen_terminal_modes)
@@ -377,9 +367,21 @@ $(declare -f drain_qwen_terminal_input)
 $(declare -f restore_qwen_terminal)
 $(declare -f sanitize_qwen_followup)
 $(declare -f consume_qwen_escape_sequence)
+ACC_HD__WRITE_NVIDIA_WRAPPER_EMIT_LAUNCHER_0
+}
+
+# Emit part 2 of the _write_nvidia_wrapper_emit_launcher heredoc content.
+_shpart__write_nvidia_wrapper_emit_launcher_1() {
+  cat <<ACC_HD__WRITE_NVIDIA_WRAPPER_EMIT_LAUNCHER_1
 $(declare -f append_qwen_followup_char)
 $(declare -f read_qwen_followup)
 
+ACC_HD__WRITE_NVIDIA_WRAPPER_EMIT_LAUNCHER_1
+}
+
+# Emit part 3 of the _write_nvidia_wrapper_emit_launcher heredoc content.
+_shpart__write_nvidia_wrapper_emit_launcher_2() {
+  cat <<ACC_HD__WRITE_NVIDIA_WRAPPER_EMIT_LAUNCHER_2
 # Restore terminal modes when attached to a TTY.
 restore_terminal_if_tty() {
   if [ -t 2 ]; then
@@ -389,8 +391,8 @@ restore_terminal_if_tty() {
 
 # Register the current NVIDIA agent run with the tracker.
 start_agent_tracking() {
-  if [ -x "\$tracker" ] && [ "\${CODEX_AGENT_SKIP_TRACKER:-0}" != 1 ]; then
-    "\$tracker" start --quiet --token "\$agent_run_id" --label "\$CODEX_AGENT_LABEL" --kind nvidia --pid "\$\$" --cwd "\$PWD" --command "$NVIDIA_CODEX_COMMAND \$*" --voice "\$CODEX__TTS_VOICE" --codex-home "\$CODEX_HOME" --model-name "\$CODEX_AGENT_MODEL_NAME" --project-path "\${CODEX_AGENT_PROJECT_PATH:-}" --project-name "\${CODEX_AGENT_PROJECT_NAME:-}" --instance-number "\${CODEX_AGENT_INSTANCE:-}" --agent-display "\${CODEX_AGENT_DISPLAY:-NVIDIA}" --queue-id "\${CODEX_AGENT_QUEUE_ID:-}" --followup-chain "\${CODEX_AGENT_FOLLOWUP_CHAIN:-}" || true
+  if [ -x "\$tracker" ] && [ "\${ACC_SKIP_TRACKER:-0}" != 1 ]; then
+    "\$tracker" start --quiet --token "\$agent_run_id" --label "\$ACC_LABEL" --kind nvidia --pid "\$\$" --cwd "\$PWD" --command "$NVIDIA_CODEX_COMMAND \$*" --voice "\$CODEX__TTS_VOICE" --codex-home "\$CODEX_HOME" --model-name "\$ACC_MODEL_NAME" --project-path "\${ACC_PROJECT_PATH:-}" --project-name "\${ACC_AGENT_PROJECT_NAME:-}" --instance-number "\${ACC_INSTANCE:-}" --agent-display "\${ACC_DISPLAY:-NVIDIA}" --queue-id "\${ACC_QUEUE_ID:-}" --followup-chain "\${ACC_FOLLOWUP_CHAIN:-}" || true
     tracking_active=1
   fi
 }
@@ -422,7 +424,7 @@ prompt_for_followup() {
   if ! should_prompt_for_followup "\$@"; then
     return 0
   fi
-  if [ "\${NVIDIA_CODEX_WAIT_FOR_FOLLOWUP:-1}" != "1" ] || { [ -z "\${CODEX_AGENT_QUEUE_ID:-}" ] && [ "\${CODEX_AGENT_FOLLOWUP_CHAIN:-}" != "1" ]; } || [ ! -t 0 ] || [ ! -t 2 ] || [ ! -x "\$tracker" ]; then
+  if [ "\${NVIDIA_CODEX_WAIT_FOR_FOLLOWUP:-1}" != "1" ] || { [ -z "\${ACC_QUEUE_ID:-}" ] && [ "\${ACC_FOLLOWUP_CHAIN:-}" != "1" ]; } || [ ! -t 0 ] || [ ! -t 2 ] || [ ! -x "\$tracker" ]; then
     return 0
   fi
   session_id="\$("\$tracker" latest-session-id --kind nvidia --cwd "\$PWD" --codex-home "\$CODEX_HOME" 2>/dev/null || true)"
@@ -435,7 +437,7 @@ prompt_for_followup() {
   if followup="\$(read_qwen_followup)"; then
     restore_terminal_if_tty
     if [ -n "\$followup" ]; then
-      CODEX_AGENT_FOLLOWUP_CHAIN=1 CODEX_AGENT_QUEUE_ID= exec "$TARGET_HOME/.local/bin/$NVIDIA_CODEX_LAUNCHER_COMMAND" resume "\$session_id" "\$followup"
+      ACC_FOLLOWUP_CHAIN=1 ACC_QUEUE_ID= exec "$TARGET_HOME/.local/bin/$NVIDIA_CODEX_LAUNCHER_COMMAND" resume "\$session_id" "\$followup"
     fi
   else
     restore_terminal_if_tty
@@ -450,6 +452,12 @@ trap 'status=143; finish_agent_tracking "\$status"; restore_terminal_if_tty; exi
 # Launch the NVIDIA Codex CLI under tracking and wait for it to exit.
 # Runs codex in the foreground (a subshell that clears the INT trap and execs)
 # so the interactive TUI keeps ownership of the terminal, mirroring the Local
+ACC_HD__WRITE_NVIDIA_WRAPPER_EMIT_LAUNCHER_2
+}
+
+# Emit part 4 of the _write_nvidia_wrapper_emit_launcher heredoc content.
+_shpart__write_nvidia_wrapper_emit_launcher_3() {
+  cat <<ACC_HD__WRITE_NVIDIA_WRAPPER_EMIT_LAUNCHER_3
 # Codex wrapper's normal launch path.
 run_nvidia_codex() {
   start_agent_tracking "\$@"
@@ -472,6 +480,12 @@ run_nvidia_codex() {
   return "\$status"
 }
 
+ACC_HD__WRITE_NVIDIA_WRAPPER_EMIT_LAUNCHER_3
+}
+
+# Emit part 5 of the _write_nvidia_wrapper_emit_launcher heredoc content.
+_shpart__write_nvidia_wrapper_emit_launcher_4() {
+  cat <<ACC_HD__WRITE_NVIDIA_WRAPPER_EMIT_LAUNCHER_4
 set +e
 run_nvidia_codex "\$@"
 status=\$?
@@ -482,7 +496,33 @@ if [ "\$status" -eq 0 ]; then
 fi
 restore_terminal_if_tty
 exit "\$status"
-EOF
+ACC_HD__WRITE_NVIDIA_WRAPPER_EMIT_LAUNCHER_4
+}
+
+# Emit the tracked nvidia launcher script via the install tee heredoc.
+_write_nvidia_wrapper_emit_launcher() {
+  {
+    _shpart__write_nvidia_wrapper_emit_launcher_0
+    _shpart__write_nvidia_wrapper_emit_launcher_1
+    _shpart__write_nvidia_wrapper_emit_launcher_2
+    _shpart__write_nvidia_wrapper_emit_launcher_3
+    _shpart__write_nvidia_wrapper_emit_launcher_4
+  } |   run_as_target tee "$TARGET_HOME/.local/bin/$NVIDIA_CODEX_LAUNCHER_COMMAND" >/dev/null
+}
+
+
+# write_nvidia_wrapper — Generate the isolated tracked NVIDIA launcher.
+#   Installed under NVIDIA_CODEX_LAUNCHER_COMMAND (not `na`): the user-facing
+#   `na` command is the shared dispatcher front-end (generated in
+#   codex_agent_tracker.sh), which execs this launcher for the `nvidia` kind.
+#   That mirrors the `qa` -> `qwen` split so prompt joining, default `/goal`, and
+#   `-l/-m/-h` reasoning selection are handled once by the dispatcher rather than
+#   duplicated here. Idempotent and non-destructive: only (re)writes the launcher.
+# Native model defaults use config so an explicit CLI --model can override them.
+write_nvidia_wrapper() {
+  local env_file
+  env_file="$(_nvidia_env_file)"
+  _write_nvidia_wrapper_emit_launcher
   run_as_target chmod +x "$TARGET_HOME/.local/bin/$NVIDIA_CODEX_LAUNCHER_COMMAND"
 }
 
@@ -503,12 +543,12 @@ for acc_arg in "\$@"; do
   case "\$acc_arg" in -h|--help|-V|--version) acc_informational_probe=1; break ;; esac
 done
 if [ "\$acc_informational_probe" = 1 ]; then
-  export CODEX_AGENT_SKIP_TRACKER=1 ATTS_SUPPRESS_ANNOUNCEMENTS=1
-  if [ "\${AGENT_COMMAND_CENTER_RAW_LAUNCH:-0}" != 1 ] && [ -x "\$acc_dispatcher" ]; then
+  export ACC_SKIP_TRACKER=1 ATTS_SUPPRESS_ANNOUNCEMENTS=1
+  if [ "\${ACC_RAW_LAUNCH:-0}" != 1 ] && [ -x "\$acc_dispatcher" ]; then
     exec "\$acc_dispatcher" raw-launch --kind nvidia -- "\$0" "\$@"
   fi
 fi
-if [ "\${AGENT_COMMAND_CENTER_SESSION_RUN:-0}" != 1 ] && [ "\${AGENT_COMMAND_CENTER_RAW_LAUNCH:-0}" != 1 ] && [ -x "\$acc_dispatcher" ]; then
+if [ "\${ACC_SESSION_RUN:-0}" != 1 ] && [ "\${ACC_RAW_LAUNCH:-0}" != 1 ] && [ -x "\$acc_dispatcher" ]; then
   exec "\$acc_dispatcher" raw-launch --kind nvidia -- "\$0" "\$@"
 fi
 

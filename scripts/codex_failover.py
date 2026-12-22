@@ -47,8 +47,8 @@ def state_root(state_dir: Path | None = None) -> Path:
     """Return the tracker state root, honoring the shared env precedence.
 
     Parameters: state_dir - optional explicit root override (tests).
-    Returns: ``AGENT_COMMAND_CENTER_STATE_DIR``, else
-        ``CODEX_AGENT_TRACKER_STATE_DIR``, else
+    Returns: ``ACC_STATE_DIR``, else
+        ``ACC_TRACKER_STATE_DIR``, else
         ``~/.local/state/codex-agent-tracker``.
     """
     print(f"state_dir={state_dir}")
@@ -57,8 +57,8 @@ def state_root(state_dir: Path | None = None) -> Path:
         print(result)
         return result
     root = (
-        os.environ.get("AGENT_COMMAND_CENTER_STATE_DIR")
-        or os.environ.get("CODEX_AGENT_TRACKER_STATE_DIR")
+        os.environ.get("ACC_STATE_DIR")
+        or os.environ.get("ACC_TRACKER_STATE_DIR")
         or ""
     ).strip()
     result = Path(root) if root else Path.home() / ".local/state/codex-agent-tracker"
@@ -132,7 +132,7 @@ def outline_id_for_row(row: Mapping[str, Any]) -> str:
     note_id = ""
     if isinstance(launch_env, dict):
         note_id = str(
-            launch_env.get("PHRASE_AUTOMATION_IN_PROGRESS_NOTE_ID") or ""
+            launch_env.get("KBW_IN_PROGRESS_NOTE_ID") or ""
         ).strip()
     result = note_id or str(row.get("tmux_name") or "").strip()
     print(result)
@@ -199,25 +199,99 @@ def failover_targets_by_outline_id(
     registry_rows: list[Mapping[str, Any]],
     *,
     status: Mapping[str, Any] | None = None,
+    now: float | None = None,
 ) -> dict[str, int | str]:
     """Map console badges to their account schedule, including explicit Off.
 
-    Parameters: registry_rows - current session registry rows; status - optional poller snapshot.
-    Returns: outline ids mapped to scheduled targets, omitting disabled routes.
+    Redirects away from a 5h-failover-limited Codex destination to another
+    available Codex instance when one exists, or omits the badge target when
+    no alternative is available.
+
+    Parameters: registry_rows - current session registry rows; status - optional poller snapshot;
+        now - optional reference epoch for five-hour reserve checks.
+    Returns: outline ids mapped to scheduled or redirected targets, omitting disabled routes.
     """
-    print(f"registry_rows={object.__repr__(registry_rows)} status={object.__repr__(status)}")
+    print(f"registry_rows={object.__repr__(registry_rows)} status={object.__repr__(status)} now={now}")
     document = read_status() if status is None else status
-    eligible = set(available_cli_instances(document))
+    moment = time.time() if now is None else now
+    candidates = available_cli_instances(document)
+    eligible = set(candidates)
+    blocked = {
+        tag for tag, (kind, instance) in candidates.items()
+        if instance_blocked(instance, document, now=moment, kind=kind)
+    }
+    preferred = target_cli_tag(preferred_codex_instance())
+    preferred = preferred if preferred in eligible else ""
+    codex_cli = (document.get("clis") or {}).get("codex") if isinstance(document, Mapping) else None
     result: dict[str, int | str] = {}
     for row in registry_rows:
         if not isinstance(row, Mapping):
             continue
         current = current_cli_tag(row)
-        target, _, _ = _taskbar_schedule(row, current, document, eligible)
+        target, allow_5h, _ = _taskbar_schedule(row, current, document, eligible)
         if target and current:
+            target_tag = target_cli_tag(target)
+            if target_tag in candidates and candidates[target_tag][0] == "codex" and isinstance(codex_cli, Mapping):
+                receiver = instance_entry(codex_cli, candidates[target_tag][1])
+                low_route = allow_5h and current.startswith("CX")
+                if (low_route or receiver.get("failover_on_5h") is True) and low_five_hour(
+                    receiver, moment, incoming=True
+                ):
+                    redirect = _redirect_from_5h_limited_target(
+                        current, target_tag, low_route, candidates, eligible - blocked,
+                        preferred, document, moment,
+                    )
+                    if not redirect:
+                        continue
+                    target = candidates[redirect][1] if current.startswith("CX") else redirect
             outline_id = outline_id_for_row(row)
             if outline_id:
                 result[outline_id] = target
+    print(result)
+    return result
+
+
+def _redirect_from_5h_limited_target(
+    current: str,
+    target_tag: str,
+    low_route: bool,
+    candidates: Mapping[str, tuple[str, int]],
+    ready: set[str],
+    preferred: str,
+    quota: Mapping[str, Any],
+    now: float,
+) -> str:
+    """Choose another available Codex instance when the scheduled target hits its 5h failover limit.
+
+    Parameters: current - source badge; target_tag - 5h-limited scheduled Codex badge;
+        low_route - whether the source enables 5h routing; candidates - verified logins;
+        ready - eligible non-blocked badges; preferred - preferred Codex badge or empty;
+        quota - poller snapshot; now - reference epoch.
+    Returns: the redirected Codex badge, or an empty string when no peer is available.
+    """
+    print(
+        f"current={current} target_tag={target_tag} low_route={low_route} "
+        f"candidates={candidates} ready={ready} preferred={preferred} "
+        f"quota={object.__repr__(quota)} now={now}"
+    )
+    codex_cli = (quota.get("clis") or {}).get("codex") or {}
+    peers = []
+    for tag in ready:
+        if tag in {current, target_tag}:
+            continue
+        kind, instance = candidates[tag]
+        if kind != "codex":
+            continue
+        peer = instance_entry(codex_cli, instance)
+        if (low_route or peer.get("failover_on_5h") is True) and low_five_hour(peer, now, incoming=True):
+            continue
+        peers.append((instance, tag))
+    result = ""
+    if peers:
+        if preferred and any(tag == preferred for _, tag in peers):
+            result = preferred
+        else:
+            result = min(peers)[1]
     print(result)
     return result
 
@@ -502,8 +576,8 @@ def _transfer_to_cli(session_id: str, kind: str, instance: int, root: Path) -> i
             command, stdin=DEVNULL, check=False, timeout=45,
             env={
                 **os.environ,
-                "AGENT_COMMAND_CENTER_STATE_DIR": str(root),
-                "CODEX_AGENT_TRACKER_STATE_DIR": str(root),
+                "ACC_STATE_DIR": str(root),
+                "ACC_TRACKER_STATE_DIR": str(root),
             },
         ).returncode
     except (OSError, TimeoutExpired):
@@ -611,6 +685,28 @@ def auto_failover_once(
 ) -> list[dict[str, Any]]:
     """Run failover for live consoles with a saved or inherited destination.
 
+    Thin wrapper delegating to _auto_failover_once_impl.
+    Parameters: registry_rows, quota, now, root, tmux_has_session, retarget_fn, queued_resets, still_queued.
+    Returns: the _auto_failover_once_impl result.
+    """
+    print(f"registry_rows={registry_rows}, quota={quota}, now={now}, root={root}, tmux_has_session={tmux_has_session}, retarget_fn={retarget_fn}, queued_resets={queued_resets}, still_queued={still_queued}", file=sys.stderr)
+    _result = _auto_failover_once_impl(registry_rows, quota=quota, now=now, root=root, tmux_has_session=tmux_has_session, retarget_fn=retarget_fn, queued_resets=queued_resets, still_queued=still_queued)
+    print(_result, file=sys.stderr)
+    return _result
+
+def _auto_failover_once_impl(
+    registry_rows: list[Mapping[str, Any]],
+    *,
+    quota: Mapping[str, Any] | None = None,
+    now: float | None = None,
+    root: Path | None = None,
+    tmux_has_session: Callable[[str], bool] | None = None,
+    retarget_fn: Callable[[str, int], int] | None = None,
+    queued_resets: Mapping[str, float] | None = None,
+    still_queued: Callable[[str], bool] | None = None,
+) -> list[dict[str, Any]]:
+    """Run failover for live consoles with a saved or inherited destination.
+
     A published taskbar schedule always wins, including Off. Only older
     pollers without schedule fields need the registry copy of a route.
 
@@ -695,7 +791,12 @@ def auto_failover_once(
             if (low_route or receiver.get("failover_on_5h") is True) and low_five_hour(
                 receiver, moment, incoming=True
             ):
-                continue
+                destination = _redirect_from_5h_limited_target(
+                    current, destination, low_route, candidates, eligible - blocked,
+                    preferred, document, moment,
+                )
+                if not destination:
+                    continue
         queued_until = (queued_resets or {}).get(tmux_name, 0)
         if not low_route and not destination and queued_until > moment:
             sources = candidates
@@ -726,7 +827,7 @@ def auto_failover_once(
                 continue
         else:
             env = row.get("launch_env") or {}
-            model = str(row.get("observed_model") or env.get("CODEX_AGENT_MODEL_NAME") or "")
+            model = str(row.get("observed_model") or env.get("ACC_MODEL_NAME") or "")
             if not provider_handoff_quota_exhausted(
                 document, source_kind, source_account, model, moment, allow_5h,
             ):

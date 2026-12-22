@@ -6,6 +6,7 @@ from agent_task_estimation import TaskTimeHistory
 from kitty_outline_helper import WorkflowProgressSpec
 from test_task_time_estimation import progress
 from test_workflow_feature_cycle import cycle_plan
+from test_workflow_stage_segments import expected_stage_section
 from agent_workflow_status import read_workflow_progress
 
 
@@ -59,7 +60,9 @@ def test_workflow_caption_and_feature_rows_omit_legacy_chatter(tmp_path, label, 
     spec = WorkflowProgressSpec(plan.tasks, plan.microsteps, estimate_label=label,
              code_summaries=({'number': '3.2', 'status': 'pending', 'summary': 'Improve estimates'},),
              feature_estimates={'parser': {'status': 'estimated', 'label': label}})
-    assert spec.text().splitlines() == [plan.label + suffix, '3 · Improve estimates' + suffix]
+    assert spec.text().splitlines() == [
+        plan.label + suffix, '3 · Improve estimates' + suffix,
+        *expected_stage_section(plan)]
     print(None)
 
 

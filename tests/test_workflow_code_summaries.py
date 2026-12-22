@@ -7,6 +7,7 @@ from unittest.mock import MagicMock
 import pytest
 
 from test_workflow_feature_cycle import cycle_plan
+from test_workflow_stage_segments import expected_stage_section
 from agent_workflow_status import read_workflow_progress
 from kitty_outline_helper import WorkflowProgressSpec
 import workflow_code_summaries as summaries
@@ -46,7 +47,7 @@ def test_code_descriptions_use_shared_goal_summary_service(tmp_path, monkeypatch
                                  MagicMock(returncode=0, stdout='{"status":"ok","label":"Dispatcher integration"}')])
     monkeypatch.setattr(summaries.shutil, 'which', lambda name: '/mock/kitty-terminal-description')
     monkeypatch.setattr(summaries.subprocess, 'run', run)
-    monkeypatch.setenv('AGENT_COMMAND_CENTER_USE_EXTERNAL_KITTY_DESCRIPTION', '1')
+    monkeypatch.setenv('ACC_USE_EXTERNAL_KITTY_DESCRIPTION', '1')
     reader = summaries.WorkflowCodeSummaries(executor=ImmediateExecutor())
     rows = reader.read(path)
     rows = reader.read(path)
@@ -58,7 +59,9 @@ def test_code_descriptions_use_shared_goal_summary_service(tmp_path, monkeypatch
     progress = read_workflow_progress(path)
     text = WorkflowProgressSpec(progress.tasks, progress.microsteps, code_summaries=rows).text()
     assert text.splitlines()[0] == progress.label
-    assert text.splitlines()[1:] == ['3 · Parser support', '', 'Todo:', '4 · Dispatcher integration']
+    assert text.splitlines() == [
+        progress.label, '3 · Parser support', *expected_stage_section(progress),
+        '', 'Todo:', '4 · Dispatcher integration']
     assert path.read_text() == source
     print(None)
 
@@ -74,14 +77,15 @@ def test_unavailable_summary_preserves_progress(tmp_path, monkeypatch, payload, 
     path = cycle_plan(tmp_path)
     monkeypatch.setattr(summaries.shutil, 'which', lambda name: '/mock/kitty-terminal-description')
     monkeypatch.setattr(summaries.subprocess, 'run', lambda *args, **kw: MagicMock(returncode=rc, stdout=payload))
-    monkeypatch.setenv('AGENT_COMMAND_CENTER_USE_EXTERNAL_KITTY_DESCRIPTION', '1')
+    monkeypatch.setenv('ACC_USE_EXTERNAL_KITTY_DESCRIPTION', '1')
     reader = summaries.WorkflowCodeSummaries(executor=ImmediateExecutor())
     reader.read(path)
     rows = reader.read(path)
     assert len(rows) == 2
     assert all(row['summary'] == '' for row in rows)
     progress = read_workflow_progress(path)
-    assert WorkflowProgressSpec(progress.tasks, progress.microsteps, code_summaries=rows).text() == progress.label
+    assert WorkflowProgressSpec(progress.tasks, progress.microsteps, code_summaries=rows).text().splitlines() == [
+        progress.label, *expected_stage_section(progress)]
     print(None)
 
 
@@ -107,11 +111,13 @@ def test_summary_lines_have_real_panel_height(tmp_path, monkeypatch):
     monkeypatch.setattr(helper, '_XFT', xft)
     monkeypatch.setattr(helper, '_X11', MagicMock())
     banner.place(100, 200, 800, 4, None, None, now=1)
-    assert display.place.call_args.args[4] == 14 + 5 * 14 + 2 * helper.BANNER_PAD_Y
+    expected = [progress.label, '3 · Parser support', *expected_stage_section(progress),
+                '', 'Todo:', '4 · Dispatcher integration']
+    assert display.place.call_args.args[4] == 14 + len(expected) * 14 + 2 * helper.BANNER_PAD_Y
     assert [call.args[5] for call in xft.XftDrawStringUtf8.call_args_list] == [
-        progress.label.encode(), '3 · Parser support'.encode(), b'', b'Todo:',
-        '4 · Dispatcher integration'.encode()]
-    assert [call.args[4] for call in xft.XftDrawStringUtf8.call_args_list] == [helper.BANNER_PAD_Y + 11 + 14 + i * 14 for i in range(5)]
+        line.encode() for line in expected]
+    assert [call.args[4] for call in xft.XftDrawStringUtf8.call_args_list] == [
+        helper.BANNER_PAD_Y + 11 + 14 + i * 14 for i in range(len(expected))]
     print(None)
 
 
@@ -141,18 +147,24 @@ def test_completed_features_list_tracks_each_code_row(tmp_path, monkeypatch):
     rows = reader.read(path)
     progress = read_workflow_progress(path)
     spec = WorkflowProgressSpec(progress.tasks, progress.microsteps, code_summaries=rows)
-    assert spec.text().splitlines()[1:] == ['4 · Parser integration', '', 'Completed:', '3 · Parser integration']
+    assert spec.text().splitlines()[1:] == [
+        '4 · Parser integration', *expected_stage_section(progress),
+        '', 'Completed:', '3 · Parser integration']
     path.write_text(path.read_text().replace('in_progress', 'complete').replace('pending', 'complete'))
     progress = read_workflow_progress(path)
     rows = reader.read(path)
     text = WorkflowProgressSpec(progress.tasks, progress.microsteps, code_summaries=rows).text()
-    assert text.splitlines() == ['Completed:', '3 · Parser integration', '4 · Parser integration']
+    assert text.splitlines() == [
+        *expected_stage_section(progress)[1:], '', 'Completed:',
+        '3 · Parser integration', '4 · Parser integration']
     # A reverted completion must immediately leave the completed list.
     path.write_text(path.read_text().replace('| parser | 3.2 | Update parser \\| dispatch | complete |',
                                             '| parser | 3.2 | Update parser \\| dispatch | pending |'))
     progress = read_workflow_progress(path)
     text = WorkflowProgressSpec(progress.tasks, progress.microsteps, code_summaries=reader.read(path)).text()
-    assert text.splitlines() == ['Todo:', '3 · Parser integration', '', 'Completed:', '4 · Parser integration']
+    assert text.splitlines() == [
+        *expected_stage_section(progress)[1:], '', 'Todo:', '3 · Parser integration',
+        '', 'Completed:', '4 · Parser integration']
     print(None)
 
 
@@ -371,5 +383,7 @@ def test_current_code_description_avoids_repeating_caption_number(tmp_path, stag
     rows = ({'number': '3.2', 'summary': 'Parser support', 'status': 'in_progress'},
             {'number': '4.2', 'summary': 'Dispatcher integration', 'status': 'pending'})
     text = WorkflowProgressSpec(progress.tasks, progress.microsteps, code_summaries=rows).text()
-    assert text.splitlines() == [progress.label, description, '', 'Todo:', '4 · Dispatcher integration']
+    assert text.splitlines() == [
+        progress.label, description, *expected_stage_section(progress),
+        '', 'Todo:', '4 · Dispatcher integration']
     print(None)

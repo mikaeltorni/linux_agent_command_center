@@ -3,12 +3,53 @@ import ctypes as C
 import hashlib
 import os
 import socket
+import time
+from agent_activity_age import TASK_COLORS
 from summary_rename import SummaryEditor, session_for_outline, rename_summary
+from task_category import CATEGORY_AI_HINT, category_picker_text, hotkey_for_category
 
 SHIFT_MASK = 1
 CONTROL_MASK = 4
 MOD1_MASK = 8  # X11 Mod1, normally Alt; Alt+left-click cycles only the clicked console
 LOCK_MASKS = (0, 2, 16, 18)  # CapsLock and NumLock combinations
+
+# How long the chosen-category notice stays on the window's top-left corner.
+NOTICE_DISPLAY_SECONDS = 2.5
+BANNER_TEXT_RGB = (245, 245, 245)
+
+
+def category_notice_rgb(category: str) -> tuple[int, int, int]:
+    """Resolve the banner color for a category from the shared task palette.
+
+    Parameters: category - resolved category name, possibly empty.
+    Returns: the category's RGB tuple, or the plain banner text color.
+    """
+    print(f'category={category}')
+    hex_color = TASK_COLORS.get(str(category or '').strip().lower(), '')
+    result = (BANNER_TEXT_RGB if not hex_color
+              else tuple(int(hex_color[index:index + 2], 16) for index in (0, 2, 4)))
+    print(result)
+    return result
+
+
+def category_notice_text(category: str, source: str, picked: str) -> str:
+    """Build the transient top-left notice shown after a rename is saved.
+
+    Parameters: category - resolved category; source - manual, ai or fallback;
+        picked - the Alt+number category the user picked, or empty.
+    Returns: one-line notice text naming the chosen category.
+    """
+    print(f'category={category} source={source} picked={picked}')
+    if not category:
+        result = 'Category: none'
+    elif source == 'manual' and picked:
+        result = f'Category: {category} ({hotkey_for_category(picked)})'
+    elif source == 'title':
+        result = f'Category: {category} (named in the new title)'
+    else:
+        result = f'Category: {category} (AI picked from the new title and session context)'
+    print(result)
+    return result
 
 
 class KeyEvent(C.Structure):
@@ -118,6 +159,7 @@ class InlineSummaryController:
         self.editor = None
         self.host = None
         self.banner = None
+        self.notice = None
         bind_keys(lib)
         self.f2 = lib.XKeysymToKeycode(display.dpy, lib.XStringToKeysym(b'F2'))
         self.f3 = lib.XKeysymToKeycode(display.dpy, lib.XStringToKeysym(b'F3'))
@@ -173,13 +215,23 @@ class InlineSummaryController:
             else:
                 action, value = self.editor.key(symbol, text)
                 if action in ('save', 'cancel'):
-                    try:
-                        if action == 'save' and value.strip():
-                            rename_summary(self.editor.session_id, value)
-                    except (ValueError, OSError):
-                        pass  # keep original on missing/stale registry
-                    finally:
-                        self.finish()
+                    notice = None
+                    notice_category = ''
+                    if action == 'save' and value.strip():
+                        try:
+                            result = rename_summary(
+                                self.editor.session_id, value,
+                                category=self.editor.category or None,
+                            )
+                            notice_category = str(result.get('category') or '')
+                            notice = category_notice_text(
+                                notice_category,
+                                str(result.get('category_source') or ''),
+                                self.editor.category,
+                            )
+                        except (ValueError, OSError):
+                            pass  # keep original on missing/stale registry
+                    self.finish(notice=notice, notice_category=notice_category)
         self.paint()
         self.lib.XFlush(self.display.dpy)
         print(None)
@@ -200,29 +252,55 @@ class InlineSummaryController:
         print(None)
 
     def paint(self):
-        """Paint the live draft within the terminal's existing frame.
+        """Paint the live draft or the saved-category notice inside the frame.
 
         Parameters: self - controller.
         Returns: None.
         """
         print(f'self={object.__repr__(self)}')
-        if self.editor is not None and self.host.last_frame is not None:
-            x, y, width, height = self.host.last_frame
-            self.banner.update_spec(self.spec_factory('Rename: ' + self.editor.render() + '  Enter saves · Esc cancels', 0, (245, 245, 245)))
-            parent = self.display.toplevel_ancestor(self.host.spec.x11_id)
-            offset = self.display.window_geometry(parent) if parent is not None else None
-            self.banner.place(x, y, width, self.host.spec.thickness, parent, offset)
+        if self.host is None or self.host.last_frame is None:
+            print(None)
+            return
+        x, y, width, height = self.host.last_frame
+        parent = self.display.toplevel_ancestor(self.host.spec.x11_id)
+        offset = self.display.window_geometry(parent) if parent is not None else None
+        if self.editor is not None:
+            text = ('Rename: ' + self.editor.render() + '  Enter saves · Esc cancels\n'
+                    + category_picker_text(self.editor.category) + '\n'
+                    + CATEGORY_AI_HINT)
+            self.banner.update_spec(self.spec_factory(text, 0, BANNER_TEXT_RGB))
+        elif self.notice is not None:
+            text, notice_category, deadline = self.notice
+            if time.monotonic() >= deadline:
+                self.notice = None
+                self.banner.destroy()
+                self.host = self.banner = None
+                print(None)
+                return
+            self.banner.update_spec(self.spec_factory(
+                text, 0, category_notice_rgb(notice_category)))
+        else:
+            print(None)
+            return
+        self.banner.place(x, y, width, self.host.spec.thickness, parent, offset)
         print(None)
 
-    def finish(self):
-        """Release the keyboard and remove the editor banner.
+    def finish(self, notice=None, notice_category=''):
+        """Release the keyboard; keep the banner briefly when a notice is given.
 
-        Parameters: self - controller.
+        Parameters: self - controller; notice - optional top-left category
+            notice text to show for a moment before the banner is removed;
+            notice_category - the category the notice names, for its color.
         Returns: None.
         """
-        print(f'self={object.__repr__(self)}')
+        print(f'self={object.__repr__(self)} notice={notice}')
         self.lib.XUngrabKeyboard(self.display.dpy, 0)
-        if self.banner is not None:
-            self.banner.destroy()
-        self.editor = self.host = self.banner = None
+        if notice and self.banner is not None and self.host is not None:
+            self.notice = (notice, notice_category, time.monotonic() + NOTICE_DISPLAY_SECONDS)
+            self.editor = None
+        else:
+            if self.banner is not None:
+                self.banner.destroy()
+            self.editor = self.host = self.banner = None
+            self.notice = None
         print(None)

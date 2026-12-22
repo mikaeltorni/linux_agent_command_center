@@ -38,7 +38,7 @@ def test_rescan_recovers_late_summary_and_keeps_taskbar_identity(tmp_path, monke
     entry = sessions.record_session(
         kind="codex", project_path=project, project_name="Installation scripts",
         summary=fallback, tmux_name="acc-codex-mt-stack", session_id="mt-stack",
-        launch_env={"CODEX_AGENT_FEATURE_KEY": "launch-mt-stack"},
+        launch_env={"ACC_FEATURE_KEY": "launch-mt-stack"},
         copy_prompt=REPORTED_PROMPT, root=tmp_path,
     )
     monkeypatch.setattr(sessions, "remember_session_monitors", lambda *a, **k: 0)
@@ -79,7 +79,7 @@ def test_summary_recovery_preserves_a_concurrent_manual_edit(tmp_path, monkeypat
     sessions.record_session(
         kind='codex', project_path='/project', project_name='project', summary='(codex)',
         tmux_name='acc-concurrent', session_id='concurrent',
-        launch_env={'CODEX_AGENT_FEATURE_KEY': 'launch-concurrent'}, root=tmp_path,
+        launch_env={'ACC_FEATURE_KEY': 'launch-concurrent'}, root=tmp_path,
     )
 
     def read_after_edit(project_path, feature_key, root=None):
@@ -149,7 +149,7 @@ def test_recovery_preserves_custom_unscoped_and_inactive_sessions(tmp_path, monk
     sessions.record_session(
         kind='codex', project_path=project, project_name='project', summary=summary,
         tmux_name='acc-codex-control', session_id='control', copy_prompt=REPORTED_PROMPT,
-        launch_env={'CODEX_AGENT_FEATURE_KEY': feature_key}, root=tmp_path,
+        launch_env={'ACC_FEATURE_KEY': feature_key}, root=tmp_path,
     )
     cache = sessions._feature_label_path(tmp_path, project, feature_key)
     cache.parent.mkdir(parents=True)

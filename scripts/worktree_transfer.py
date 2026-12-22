@@ -15,6 +15,7 @@ Components:
 """
 
 from __future__ import annotations
+import sys
 
 import json
 import os
@@ -495,6 +496,34 @@ class TransferPlan:
 
 
 def prepare_transfer_plan(
+    *,
+    worktree: str,
+    prompt: str = "",
+    session_id: str | None = None,
+    compact: bool = False,
+    harness: str | None = None,
+    model: str | None = None,
+    effort: str | None = None,
+    note_id: str | None = None,
+    notes_file: str | None = None,
+    note_text: str = "",
+    dry_run: bool = False,
+    close_source: bool = True,
+    capturer: Callable[[str], str | None] | None = None,
+    compactor: Callable[[str], str | None] | None = None,
+) -> tuple[TransferPlan | None, str]:
+    """Validate inputs, package transcript, and build a :class:`TransferPlan`.
+
+    Thin wrapper delegating to _prepare_transfer_plan_impl.
+    Parameters: worktree, prompt, session_id, compact, harness, model, effort, note_id, notes_file, note_text, dry_run, close_source, capturer, compactor.
+    Returns: the _prepare_transfer_plan_impl result.
+    """
+    print(f"worktree={worktree}, prompt={prompt}, session_id={session_id}, compact={compact}, harness={harness}, model={model}, effort={effort}, note_id={note_id}, notes_file={notes_file}, note_text={note_text}, dry_run={dry_run}, close_source={close_source}, capturer={capturer}, compactor={compactor}", file=sys.stderr)
+    _result = _prepare_transfer_plan_impl(worktree=worktree, prompt=prompt, session_id=session_id, compact=compact, harness=harness, model=model, effort=effort, note_id=note_id, notes_file=notes_file, note_text=note_text, dry_run=dry_run, close_source=close_source, capturer=capturer, compactor=compactor)
+    print(_result, file=sys.stderr)
+    return _result
+
+def _prepare_transfer_plan_impl(
     *,
     worktree: str,
     prompt: str = "",

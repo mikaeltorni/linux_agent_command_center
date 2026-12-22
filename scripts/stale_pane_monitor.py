@@ -1,6 +1,7 @@
 """Detect blocked agent panes, publish run_phase, and announce STOPPED via agent-tts."""
 
 from __future__ import annotations
+import sys
 
 import hashlib
 import re
@@ -180,6 +181,96 @@ def stale_pane_message(pane_text: str) -> str | None:
     return _first_matching_line(pane_text, _STOPPED_PANE_PATTERNS)
 
 
+_RESUME_COUNTDOWN = re.compile(
+    r"(?P<spinner>[◦•]\s+)?Resuming in\s+(?P<duration>(?:\d+\s*[dhms]\s*)+)"
+    r"(?P<hint>[•·]\s*esc to interrupt)?"
+)
+
+
+# Codex draws these panels between its live status line and the composer.
+# A terminal broadcast scrolls the screen unseen by Codex, which then paints its
+# spinner (column 0) and timer (column 14 on) over a lower row. Match only the
+# header and composer text between those columns.
+_CODEX_INPUT_PANEL_HEADER = re.compile(
+    r"^(?:[\u2022\u25e6] (?:Queued follo|Messages to )|  ! Approval needed in )"
+)
+_CODEX_COMPOSER_RE = re.compile(r"^(?:\u203a|[\u2022\u25e6] Ask Codex to)")
+_CODEX_TRANSCRIPT_RE = re.compile(r"^[\u2022\u25e6\u2500]")
+
+
+def _with_bare_codex_composer(pane_text: str) -> str:
+    """Reduce the composer and any footer or broadcast text below it to a bare prompt.
+
+    Parameters: pane_text - terminal capture including the composer.
+    Returns: the rows above the composer plus one empty prompt row, or the full capture
+        when new output follows the composer.
+    """
+    print("pane_text=<redacted>")
+    lines = pane_text.splitlines()
+    result = pane_text
+    for index in range(len(lines) - 1, -1, -1):
+        if _CODEX_COMPOSER_RE.match(lines[index]):
+            result = "\n".join([*lines[:index], "›"])
+            break
+        if _CODEX_TRANSCRIPT_RE.match(lines[index]):
+            break
+    print("<redacted>")
+    return result
+
+
+def _without_codex_input_panels(pane_text: str) -> str:
+    """Drop Codex's pending-input and approval panels from a capture.
+
+    Parameters: pane_text - terminal capture including the composer.
+    Returns: the capture without panel headers and their indented rows.
+    """
+    print("pane_text=<redacted>")
+    kept = []
+    in_panel = False
+    for line in pane_text.splitlines():
+        if _CODEX_INPUT_PANEL_HEADER.match(line):
+            in_panel = True
+        elif line.strip() and not line.startswith("  "):
+            # The composer and transcript start at the left edge and end a panel.
+            in_panel = False
+        if not in_panel:
+            kept.append(line)
+    result = "\n".join(kept)
+    print("<redacted>")
+    return result
+
+
+def codex_resume_seconds(pane_text: str) -> int | None:
+    """Parse the current Codex retry footer, including older banner-backed waits.
+
+    Parameters: pane_text - terminal capture including the composer and status lines.
+    Returns: remaining seconds, or None without a confirmed live countdown.
+    """
+    print("pane_text=<redacted>")
+    if "Resuming in" not in (pane_text or ""):
+        print(None)
+        return None
+    # Queued input can be taller than the tail, so drop its panels first.
+    tail = _without_codex_input_panels(_with_bare_codex_composer(pane_text)).rstrip().splitlines()[-32:]
+    # Codex can replace the quota banner with a tip below the live spinner.
+    body = "\n".join(line for line in tail if not line.lstrip().startswith("└ Tip:"))
+    candidate = _last_line_before_text_box(body) or ""
+    match = _RESUME_COUNTDOWN.fullmatch(candidate)
+    if not match or not (
+        (match["spinner"] and match["hint"]) or "Auto-continue is enabled" in body
+    ):
+        print(None)
+        return None
+    units = {"d": 86400, "h": 3600, "m": 60, "s": 1}
+    parts = re.findall(r"(\d+)\s*([dhms])", match["duration"])
+    try:
+        result = sum(int(value) * units[unit] for value, unit in parts)
+    except ValueError:
+        result = None
+    print(result)
+    return result
+
+
 def pane_model_at_capacity(pane_text: str) -> bool:
     """Recognize the current model capacity banner above the composer.
 
@@ -334,7 +425,7 @@ def _feature_key_for_registry_entry(entry: dict[str, Any]) -> str:
     launch_env = entry.get("launch_env") or {}
     if not isinstance(launch_env, dict):
         return ""
-    return str(launch_env.get("CODEX_AGENT_FEATURE_KEY") or "").strip()
+    return str(launch_env.get("ACC_FEATURE_KEY") or "").strip()
 
 
 def _agents_by_feature_key(agents: dict[str, Any]) -> dict[str, dict[str, Any]]:
@@ -556,7 +647,7 @@ def native_interruption_times(state: dict[str, Any]) -> dict[str, datetime]:
     Parameters: state - tracker snapshot with exact lifecycle contexts.
     Returns: launcher tokens mapped to their latest matched native abort instant.
     """
-    print(f"state={state}")
+    print(f"state={object.__repr__(state)}")
     result: dict[str, datetime] = {}
     for context in (state.get("session_context") or {}).values():
         if not isinstance(context, dict) or context.get("workflow_outcome") != "Interrupted":
@@ -610,6 +701,39 @@ def update_stopped_agents_from_panes(
 ) -> int:
     """Combine matched native aborts and live panes into stopped run phases.
 
+    Parameters: state - mutable tracker snapshot; registry_rows - registered sessions;
+        now - reference clock; capture_pane - pane capture; tmux_has_session - live probe;
+        run_agent_tts - speech delegate; agent_tts_available - speech probe;
+        append_log - existing tracker event sink; resolve_agent_workspace - workspace resolver.
+    Returns: count of successfully announced stopped or interrupted events.
+    """
+    print(
+        f"state={object.__repr__(state)} registry_rows={object.__repr__(registry_rows)} now={now} "
+        f"capture_pane={capture_pane} tmux_has_session={tmux_has_session} "
+        f"run_agent_tts={run_agent_tts} agent_tts_available={agent_tts_available} "
+        f"append_log={append_log} resolve_agent_workspace={resolve_agent_workspace}",
+        file=sys.stderr,
+    )
+    _result = _update_stopped_agents_from_panes_impl(state, registry_rows, now=now, capture_pane=capture_pane, tmux_has_session=tmux_has_session, run_agent_tts=run_agent_tts, agent_tts_available=agent_tts_available, append_log=append_log, resolve_agent_workspace=resolve_agent_workspace)
+    print(_result, file=sys.stderr)
+    return _result
+
+def _update_stopped_agents_from_panes_impl(
+    state: dict[str, Any],
+    registry_rows: list[dict[str, Any]],
+    *,
+    now: datetime | None = None,
+    capture_pane: Callable[[str], str | None] | None = None,
+    tmux_has_session: Callable[[str], bool] | None = None,
+    run_agent_tts: Callable[[list[str]], int] | None = None,
+    agent_tts_available: Callable[[], bool] | None = None,
+    append_log: Callable[[str], None] | None = None,
+    resolve_agent_workspace: Callable[
+        [dict[str, Any], list[dict[str, Any]]], str
+    ] | None = None,
+) -> int:
+    """Combine matched native aborts and live panes into stopped run phases.
+
     Native abort evidence persists across hidden banners and transient capture
     failures until this exact launcher accepts a newer native start. Both
     capacity stops and interrupted turns announce once after successful TTS.
@@ -620,7 +744,12 @@ def update_stopped_agents_from_panes(
         append_log - existing tracker event sink; resolve_agent_workspace - workspace resolver.
     Returns: count of successfully announced stopped or interrupted events.
     """
-    print(f"state={state} registry_rows={registry_rows} now={now} capture_pane={capture_pane} tmux_has_session={tmux_has_session} run_agent_tts={run_agent_tts} agent_tts_available={agent_tts_available} append_log={append_log} resolve_agent_workspace={resolve_agent_workspace}")
+    print(
+        f"state={object.__repr__(state)} registry_rows={object.__repr__(registry_rows)} now={now} "
+        f"capture_pane={capture_pane} tmux_has_session={tmux_has_session} "
+        f"run_agent_tts={run_agent_tts} agent_tts_available={agent_tts_available} "
+        f"append_log={append_log} resolve_agent_workspace={resolve_agent_workspace}"
+    )
     reference = now or datetime.now(timezone.utc)
     if reference.tzinfo is None:
         reference = reference.replace(tzinfo=timezone.utc)

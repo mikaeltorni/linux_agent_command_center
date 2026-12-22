@@ -7,28 +7,31 @@ import pytest
 import kitty_outline_helper as helper
 from agent_workflow_status import read_workflow_progress
 from test_workflow_feature_cycle import cycle_plan
+from test_workflow_stage_segments import expected_stage_section
 
 
-@pytest.mark.parametrize("moment,alpha", [(0, 1), (0.75, 0.65), (1.5, 0.3), (2.25, 0.65), (3, 1), (4.5, 0.3)])
-def test_active_segment_fades_over_three_seconds(tmp_path, moment, alpha):
-    """Blend only the active segment against its background through a full cycle.
+@pytest.mark.parametrize("moment,wave", [(0, 1), (0.75, 0.5), (1.5, 0), (2.25, 0.5), (3, 1), (4.5, 0)])
+def test_active_segment_flashes_toward_white_over_three_seconds(tmp_path, moment, wave):
+    """Flash only the active segment toward white while its phase hue stays fixed.
 
     Parameters: tmp_path - independent plan directory; moment - cycle time;
-        alpha - independently expected opacity.
+        wave - independently expected zero-to-one-to-zero flash intensity.
     Returns: None.
     """
-    print(f"tmp_path={tmp_path} moment={moment} alpha={alpha}")
+    print(f"tmp_path={tmp_path} moment={moment} wave={wave}")
     progress = read_workflow_progress(cycle_plan(tmp_path))
     spec = helper.WorkflowProgressSpec(progress.tasks, progress.microsteps)
     baseline = spec.rectangles(280)
+    assert baseline[3][2] == (55, 211, 190)  # active Write code stays teal at rest
     actual = spec.rectangles(280, now=moment)
-    expected = tuple(round(bg + (fg - bg) * alpha)
-                     for bg, fg in zip(helper.BANNER_BG_RGB, (255, 198, 79)))
+    expected = tuple(round(channel + (255 - channel) * 0.85 * wave)
+                     for channel in (55, 211, 190))
     assert actual[3][2] == expected
     assert [r[:2] for r in actual] == [r[:2] for r in baseline]
     assert actual[:3] == baseline[:3]
     assert actual[4:] == baseline[4:]
-    assert spec.text(moment) == '3.2 Write code · 1 out of 6'
+    assert spec.text(moment).splitlines() == [
+        '3.2 Write code · 1 out of 6', *expected_stage_section(progress)]
     print(None)
 
 

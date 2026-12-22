@@ -59,7 +59,7 @@ def test_resolve_project_monitor_uses_explicit_notes_document(tmp_path):
 
     assert resolve_project_monitor(
         str(project / "src"),
-        launch_env={"PHRASE_AUTOMATION_NOTES_FILE": str(notes)},
+        launch_env={"KBW_NOTES_FILE": str(notes)},
     ) == 3
 
 
@@ -73,7 +73,7 @@ def test_resolve_project_monitor_maps_shared_worktree_to_project(tmp_path):
 
     assert resolve_project_monitor(
         str(worktree),
-        launch_env={"PHRASE_AUTOMATION_NOTES_FILE": str(notes)},
+        launch_env={"KBW_NOTES_FILE": str(notes)},
     ) == 4
 
 
@@ -85,7 +85,7 @@ def test_resolve_project_monitor_rejects_invalid_or_unassigned_monitors(tmp_path
         _write_notes(notes, project_path=str(project), monitor=value)
         assert resolve_project_monitor(
             str(project),
-            launch_env={"PHRASE_AUTOMATION_NOTES_FILE": str(notes)},
+            launch_env={"KBW_NOTES_FILE": str(notes)},
         ) is None
 
 
@@ -102,15 +102,15 @@ def test_candidate_notes_files_prefers_launch_link_and_canonical_project_store(
     project = home / "projects" / "demo"
     linked = tmp_path / "linked.json"
     monkeypatch.setenv("HOME", str(home))
-    monkeypatch.delenv("PHRASE_AUTOMATION_NOTES_FILE", raising=False)
+    monkeypatch.delenv("KBW_NOTES_FILE", raising=False)
 
     candidates = candidate_notes_files(
         str(project),
-        launch_env={"PHRASE_AUTOMATION_NOTES_FILE": str(linked)},
+        launch_env={"KBW_NOTES_FILE": str(linked)},
         registry_rows=[
             {
                 "launch_env": {
-                    "PHRASE_AUTOMATION_NOTES_FILE": "/stale/notes.json"
+                    "KBW_NOTES_FILE": "/stale/notes.json"
                 }
             }
         ],
@@ -135,7 +135,7 @@ def test_resolve_project_monitor_skips_broken_document_for_later_candidate(tmp_p
 
     assert resolve_project_monitor(
         str(project),
-        launch_env={"PHRASE_AUTOMATION_NOTES_FILE": str(broken)},
+        launch_env={"KBW_NOTES_FILE": str(broken)},
         notes_files=[broken, valid],
     ) == 2
 
@@ -223,7 +223,7 @@ def test_resolve_project_placement_returns_workspace_and_monitor(tmp_path):
 
     placement = resolve_project_placement(
         str(project / "src"),
-        launch_env={"PHRASE_AUTOMATION_NOTES_FILE": str(notes)},
+        launch_env={"KBW_NOTES_FILE": str(notes)},
     )
 
     assert (placement.workspace, placement.monitor) == (5, 3)
@@ -247,7 +247,7 @@ def test_resolve_project_placement_keeps_workspace_without_monitor(tmp_path):
 
     placement = resolve_project_placement(
         str(project),
-        launch_env={"PHRASE_AUTOMATION_NOTES_FILE": str(notes)},
+        launch_env={"KBW_NOTES_FILE": str(notes)},
     )
 
     assert placement.workspace == 5
@@ -269,7 +269,7 @@ def test_resolve_project_placement_unassigned_project_uses_default(tmp_path):
 
     placement = resolve_project_placement(
         str(tmp_path / "projects" / "other"),
-        launch_env={"PHRASE_AUTOMATION_NOTES_FILE": str(notes)},
+        launch_env={"KBW_NOTES_FILE": str(notes)},
     )
 
     assert placement.workspace == 6
@@ -359,7 +359,7 @@ def test_resolve_project_placement_reads_the_workspace_tile(tmp_path):
 
     placement = resolve_project_placement(
         str(project),
-        launch_env={"PHRASE_AUTOMATION_NOTES_FILE": str(notes)},
+        launch_env={"KBW_NOTES_FILE": str(notes)},
     )
 
     assert (placement.workspace, placement.monitor, placement.tile) == (6, 5, "right")
@@ -381,7 +381,7 @@ def test_resolve_project_placement_drops_unsupported_tile_modes(tmp_path):
 
     placement = resolve_project_placement(
         str(project),
-        launch_env={"PHRASE_AUTOMATION_NOTES_FILE": str(notes)},
+        launch_env={"KBW_NOTES_FILE": str(notes)},
     )
 
     assert placement.tile is None

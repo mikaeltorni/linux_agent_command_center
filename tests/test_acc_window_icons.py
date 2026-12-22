@@ -134,3 +134,21 @@ def test_antigravity_window_icon_writes_branded_entry(tmp_path: Path):
     assert "Name=Google Antigravity (ACC)" in desktop
     assert str(icon) in desktop
     print(None)
+
+
+def test_claude_window_icon_uses_the_cli_terminal_mark(tmp_path: Path):
+    """Claude taskbar icons must draw the same mark as the CLI terminal logo.
+
+    Parameters: tmp_path - pytest fixture providing an isolated data home.
+    Returns: None after asserting the window icon embeds the claude.svg path.
+    """
+    print(f"tmp_path={tmp_path}")
+    import re
+
+    cli_svg = (Path(__file__).resolve().parent.parent / "assets/afk-icons/claude.svg").read_text(encoding="utf-8")
+    cli_path = re.search(r'<path d="([^"]+)"', cli_svg).group(1)
+    icons.ensure_provider_window_icon("claude", data_home=tmp_path)
+    svg = (tmp_path / "agent-command-center/agent-icons/claude.svg").read_text(encoding="utf-8")
+    assert cli_path in svg
+    assert "#d97757" in svg
+    print(None)

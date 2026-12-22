@@ -29,17 +29,17 @@ APT_UPDATED=0
 # Internal run marker; this is deliberately not an environment override.
 ACC_TRACKER_RUNTIME_CONFIGURED_THIS_RUN=0
 
-CODEX_AGENT_TRACKER_TMUX_SESSION="${CODEX_AGENT_TRACKER_TMUX_SESSION:-codex_agents}"
-CODEX_AGENT_TRACKER_SERVICE_NAME="${CODEX_AGENT_TRACKER_SERVICE_NAME:-codex-agent-tracker-tmux.service}"
-CODEX_AGENT_TRACKER_COMMAND="${CODEX_AGENT_TRACKER_COMMAND:-codex-agent-tracker}"
-CODEX_AGENT_TRACKER_STATE_DIR="${CODEX_AGENT_TRACKER_STATE_DIR:-$TARGET_HOME/.local/state/codex-agent-tracker}"
-AGENT_COMMAND_CENTER_TMUX_SESSION="${AGENT_COMMAND_CENTER_TMUX_SESSION:-agent_command_center}"
-AGENT_COMMAND_CENTER_SERVICE_NAME="${AGENT_COMMAND_CENTER_SERVICE_NAME:-agent-command-center-tmux.service}"
-AGENT_COMMAND_CENTER_HARNESS_REFRESH_SERVICE_NAME="${AGENT_COMMAND_CENTER_HARNESS_REFRESH_SERVICE_NAME:-acc-harness-refresh.service}"
-AGENT_COMMAND_CENTER_COMMAND="${AGENT_COMMAND_CENTER_COMMAND:-agent-command-center}"
-AGENT_COMMAND_CENTER_STATE_DIR="${AGENT_COMMAND_CENTER_STATE_DIR:-$CODEX_AGENT_TRACKER_STATE_DIR}"
-AGENT_COMMAND_CENTER_QWEN_PARALLELISM="${AGENT_COMMAND_CENTER_QWEN_PARALLELISM:-1}"
-AGENT_COMMAND_CENTER_DIR="${AGENT_COMMAND_CENTER_DIR:-$SCRIPT_DIR}"
+ACC_TRACKER_TMUX_SESSION="${ACC_TRACKER_TMUX_SESSION:-codex_agents}"
+ACC_TRACKER_SERVICE_NAME="${ACC_TRACKER_SERVICE_NAME:-codex-agent-tracker-tmux.service}"
+ACC_TRACKER_COMMAND="${ACC_TRACKER_COMMAND:-codex-agent-tracker}"
+ACC_TRACKER_STATE_DIR="${ACC_TRACKER_STATE_DIR:-$TARGET_HOME/.local/state/codex-agent-tracker}"
+ACC_TMUX_SESSION="${ACC_TMUX_SESSION:-agent_command_center}"
+ACC_SERVICE_NAME="${ACC_SERVICE_NAME:-agent-command-center-tmux.service}"
+ACC_HARNESS_REFRESH_SERVICE_NAME="${ACC_HARNESS_REFRESH_SERVICE_NAME:-acc-harness-refresh.service}"
+ACC_COMMAND="${ACC_COMMAND:-agent-command-center}"
+ACC_STATE_DIR="${ACC_STATE_DIR:-$ACC_TRACKER_STATE_DIR}"
+ACC_QWEN_PARALLELISM="${ACC_QWEN_PARALLELISM:-1}"
+ACC_DIR="${ACC_DIR:-$SCRIPT_DIR}"
 
 # Prefer an explicit override or a prepared neighboring checkout.
 # Parameters: $1 - optional directory override; $2 - owner repository name;
@@ -72,14 +72,14 @@ agent_command_center_apply_target_defaults
 # preserves ACC wrappers; keep the existing opt-in default for this integration.
 TTS_ANNOUNCEMENTS_DIR="${TTS_ANNOUNCEMENTS_DIR:-$TARGET_HOME/projects/linux_codex_claude_code_tts_announcements}"
 TTS_ANNOUNCEMENTS_REPO_URL="${TTS_ANNOUNCEMENTS_REPO_URL:-https://github.com/mikaeltorni/linux_codex_claude_code_tts_announcements.git}"
-AGENT_COMMAND_CENTER_INSTALL_TTS_ANNOUNCEMENTS="${AGENT_COMMAND_CENTER_INSTALL_TTS_ANNOUNCEMENTS:-0}"
+ACC_INSTALL_TTS_ANNOUNCEMENTS="${ACC_INSTALL_TTS_ANNOUNCEMENTS:-0}"
 
 # Linked LM Studio local-agent serving repository. Owns the LM Studio app, the
 # model registry, and the serve service; ACC delegates to it like the TTS engine
 # rather than bundling its own serving implementation.
-LMSTUDIO_LOCAL_AGENTS_DIR="${LMSTUDIO_LOCAL_AGENTS_DIR:-$TARGET_HOME/projects/linux_lmstudio_local_agents}"
-LMSTUDIO_LOCAL_AGENTS_REPO_URL="${LMSTUDIO_LOCAL_AGENTS_REPO_URL:-https://github.com/mikaeltorni/linux_lmstudio_local_agents.git}"
-AGENT_COMMAND_CENTER_INSTALL_LMSTUDIO="${AGENT_COMMAND_CENTER_INSTALL_LMSTUDIO:-0}"
+ACC_LMSTUDIO_LOCAL_AGENTS_DIR="${ACC_LMSTUDIO_LOCAL_AGENTS_DIR:-$TARGET_HOME/projects/linux_lmstudio_local_agents}"
+ACC_LMSTUDIO_LOCAL_AGENTS_REPO_URL="${ACC_LMSTUDIO_LOCAL_AGENTS_REPO_URL:-https://github.com/mikaeltorni/linux_lmstudio_local_agents.git}"
+ACC_INSTALL_LMSTUDIO="${ACC_INSTALL_LMSTUDIO:-0}"
 
 # Linked Kitty prompt-title repository. Owns OpenRouter-summarized terminal
 # titles; ACC's optional kitty_titles component clones it on demand and transfers
@@ -177,13 +177,15 @@ preinstall_agent_command_center_runtime() {
   install_codex_token_counter_dependency || return 1
   local bin_dir="$TARGET_HOME/.local/bin"
   run_as_target mkdir -p "$bin_dir"
+  source "$SCRIPT_DIR/lib/install_portable_sessions.sh"
+  install_portable_sessions "$SCRIPT_DIR/scripts" || return 1
   local vibe_profile="$TARGET_HOME/.local/share/agent-command-center/vibe-chrome"
   run_as_target install -d -m 0700 "$vibe_profile"
   printf '%s\n' "For Vibe token totals, run acc vibe-login and sign in to Mistral in the dedicated Chrome window."
   # The running monitor can re-exec the tracker as soon as its file changes.
   install_acc_entrypoint "$SCRIPT_DIR/scripts/antigravity_images.py" "$bin_dir/antigravity_images.py" 0644 || return 1
   install_acc_entrypoint "$SCRIPT_DIR/scripts/agent-command-center" "$bin_dir/agent-command-center" || return 1
-  install_acc_entrypoint "$SCRIPT_DIR/scripts/codex-agent-tracker" "$bin_dir/$CODEX_AGENT_TRACKER_COMMAND" || return 1
+  install_acc_entrypoint "$SCRIPT_DIR/scripts/codex-agent-tracker" "$bin_dir/$ACC_TRACKER_COMMAND" || return 1
   run_as_target install -D -m 0755 "$SCRIPT_DIR/scripts/claude-auth-token" "$bin_dir/claude-auth-token"
   run_as_target install -D -m 0755 "$ISC_COMPONENT_LIB_DIR/tmux_background_output.py" "$bin_dir/tmux-background-output"
   run_as_target install -D -m 0644 "$SCRIPT_DIR/scripts/programming_prompts.py" "$bin_dir/programming_prompts.py"
@@ -193,6 +195,7 @@ preinstall_agent_command_center_runtime() {
   fi
   run_as_target rm -f "$bin_dir/agent_command_center_activation.py"
   run_as_target install -D -m 0644 "$SCRIPT_DIR/scripts/agent_model_catalog.py" "$bin_dir/agent_model_catalog.py"
+  run_as_target install -D -m 0644 "$SCRIPT_DIR/scripts/agent_parameter_catalog.py" "$bin_dir/agent_parameter_catalog.py"
   run_as_target install -D -m 0644 "$SCRIPT_DIR/scripts/codex_model_definitions.py" "$bin_dir/codex_model_definitions.py"
   run_as_target install -D -m 0644 "$SCRIPT_DIR/scripts/acc_help.py" "$bin_dir/acc_help.py"
   run_as_target install -D -m 0644 "$SCRIPT_DIR/scripts/active_harnesses.py" "$bin_dir/active_harnesses.py"
@@ -200,6 +203,7 @@ preinstall_agent_command_center_runtime() {
   run_as_target install -D -m 0644 "$SCRIPT_DIR/scripts/acc_logging_utils.py" "$bin_dir/acc_logging_utils.py"
   run_as_target install -D -m 0644 "$SCRIPT_DIR/scripts/acc_window_icons.py" "$bin_dir/acc_window_icons.py"
   run_as_target install -D -m 0644 "$SCRIPT_DIR/scripts/tracker_project_context.py" "$bin_dir/tracker_project_context.py"
+  run_as_target install -D -m 0644 "$SCRIPT_DIR/scripts/openrouter_key.py" "$bin_dir/openrouter_key.py"
   run_as_target install -D -m 0644 "$SCRIPT_DIR/scripts/tracker_formatting.py" "$bin_dir/tracker_formatting.py"
   run_as_target install -D -m 0644 "$SCRIPT_DIR/scripts/tracker_research.py" "$bin_dir/tracker_research.py"
   run_as_target install -D -m 0644 "$SCRIPT_DIR/scripts/session_worktree.py" "$bin_dir/session_worktree.py"
@@ -224,6 +228,10 @@ preinstall_agent_command_center_runtime() {
   run_as_target install -D -m 0644 "$SCRIPT_DIR/scripts/agent_work_history.py" "$bin_dir/agent_work_history.py"
   run_as_target install -D -m 0644 "$SCRIPT_DIR/scripts/agent_task_estimation.py" "$bin_dir/agent_task_estimation.py"
   run_as_target install -D -m 0644 "$SCRIPT_DIR/scripts/agent_workflow_status.py" "$bin_dir/agent_workflow_status.py"
+  run_as_target install -D -m 0644 "$SCRIPT_DIR/scripts/workflow_stage_segments.py" "$bin_dir/workflow_stage_segments.py"
+  run_as_target install -D -m 0644 "$SCRIPT_DIR/scripts/opencode_status.py" "$bin_dir/opencode_status.py"
+  run_as_target install -D -m 0644 "$SCRIPT_DIR/scripts/opencode_free_usage.py" "$bin_dir/opencode_free_usage.py"
+  run_as_target install -D -m 0644 "$SCRIPT_DIR/scripts/opencode_free_continue.py" "$bin_dir/opencode_free_continue.py"
   run_as_target install -D -m 0644 "$SCRIPT_DIR/scripts/agent_status_publisher.py" "$bin_dir/agent_status_publisher.py"
   run_as_target install -D -m 0644 "$SCRIPT_DIR/scripts/acc_model_status_bar.py" "$bin_dir/acc_model_status_bar.py"
   run_as_target install -D -m 0644 "$SCRIPT_DIR/scripts/acc_token_usage.py" "$bin_dir/acc_token_usage.py"
@@ -246,10 +254,29 @@ preinstall_agent_command_center_runtime() {
   run_as_target install -D -m 0644 "$SCRIPT_DIR/scripts/worktree_activity.py" "$bin_dir/worktree_activity.py"
   run_as_target install -D -m 0644 "$SCRIPT_DIR/scripts/worktree_behind.py" "$bin_dir/worktree_behind.py"
   run_as_target install -D -m 0644 "$SCRIPT_DIR/scripts/kitty_outline.py" "$bin_dir/kitty_outline.py"
+  run_as_target install -D -m 0644 "$SCRIPT_DIR/scripts/kitty_background_logo.py" "$bin_dir/kitty_background_logo.py"
   run_as_target install -D -m 0644 "$SCRIPT_DIR/scripts/kitty_outline_helper.py" "$bin_dir/kitty_outline_helper.py"
   run_as_target install -D -m 0644 "$SCRIPT_DIR/scripts/acc_cli_windows.py" "$bin_dir/acc_cli_windows.py"
   run_as_target install -D -m 0644 "$SCRIPT_DIR/scripts/worktree_transfer.py" "$bin_dir/worktree_transfer.py"
+  # Install the focused sibling modules that the script facades above exec at
+  # runtime (each facade loads its <name>_* helpers from its own directory).
+  for _acc_sibling in "$SCRIPT_DIR/scripts"/tracker_sessions_*.py "$SCRIPT_DIR/scripts"/kitty_outline_*.py \
+      "$SCRIPT_DIR/scripts"/kitty_background_logo_*.py \
+      "$SCRIPT_DIR/scripts"/acc_afk_*.py "$SCRIPT_DIR/scripts"/agent_status_publisher_*.py \
+      "$SCRIPT_DIR/scripts"/programming_prompts_*.py "$SCRIPT_DIR/scripts"/session_worktree_*.py \
+      "$SCRIPT_DIR/scripts"/codex_account_instances_*.py "$SCRIPT_DIR/scripts"/session_prompt_history_*.py \
+      "$SCRIPT_DIR/scripts"/agent_workflow_status_*.py "$SCRIPT_DIR/scripts"/acc_help_*.py \
+      "$SCRIPT_DIR/scripts"/acc_model_status_bar_*.py "$SCRIPT_DIR/scripts"/acc_workspace_placement_*.py \
+      "$SCRIPT_DIR/scripts"/acc_token_usage_*.py "$SCRIPT_DIR/scripts"/rate_limit_timer_*.py \
+      "$SCRIPT_DIR/scripts"/acc_cli_windows_*.py "$SCRIPT_DIR/scripts"/agent_phase_resolve_*.py \
+      "$SCRIPT_DIR/scripts"/acc_rate_limit_windows_*.py "$SCRIPT_DIR/scripts"/cat_*.py; do
+    [ -e "$_acc_sibling" ] || continue
+    run_as_target install -D -m 0644 "$_acc_sibling" "$bin_dir/${_acc_sibling##*/}" || return 1
+  done
   run_as_target env HOME="$TARGET_HOME" python3 "$bin_dir/acc_window_icons.py" --install-all
+  local bg_logo_icon_dir="$TARGET_HOME/.local/share/acc-afk-icons"
+  run_as_target mkdir -p "$bg_logo_icon_dir" || return 1
+  run_as_target cp "$SCRIPT_DIR/assets/afk-icons"/*.{png,svg} "$bg_logo_icon_dir/" || return 1
   printf '0\n'
 }
 
@@ -271,8 +298,8 @@ refresh_installed_agent_tracker_runtime() {
   local config_dir="$TARGET_HOME/.config/codex-agent-tracker"
   local systemd_dir="$TARGET_HOME/.config/systemd/user"
   if [[ ! -f "$config_dir/env" \
-        && ! -f "$systemd_dir/$CODEX_AGENT_TRACKER_SERVICE_NAME" \
-        && ! -f "$systemd_dir/$AGENT_COMMAND_CENTER_SERVICE_NAME" ]]; then
+        && ! -f "$systemd_dir/$ACC_TRACKER_SERVICE_NAME" \
+        && ! -f "$systemd_dir/$ACC_SERVICE_NAME" ]]; then
     return 0
   fi
 
@@ -505,8 +532,8 @@ install_tts_announcements() {
   # Parameters: none.
   # Returns: zero when disabled or after successful installation; failure otherwise.
   printf 'parameters=none\n' >&2
-  if [ "$AGENT_COMMAND_CENTER_INSTALL_TTS_ANNOUNCEMENTS" != "1" ]; then
-    msg "Skipping optional linked TTS announcements installer (set AGENT_COMMAND_CENTER_INSTALL_TTS_ANNOUNCEMENTS=1 to run it)"
+  if [ "$ACC_INSTALL_TTS_ANNOUNCEMENTS" != "1" ]; then
+    msg "Skipping optional linked TTS announcements installer (set ACC_INSTALL_TTS_ANNOUNCEMENTS=1 to run it)"
     printf '0\n' >&2
     return 0
   fi
@@ -537,18 +564,18 @@ install_tts_announcements() {
 
 # run_lmstudio_local_agents_installer - run the linked LM Studio owner repo with
 # explicit component args. The owner repo supports additive model requests via
-# LMSTUDIO_ADD_MODELS, so ACC can select its default models without overwriting
+# LMLA_ADD_MODELS, so ACC can select its default models without overwriting
 # custom models added in that repo's interactive selector.
 run_lmstudio_local_agents_installer() {
   acc_ensure_linked_repository \
     "LM Studio local-agents" \
-    "$LMSTUDIO_LOCAL_AGENTS_DIR" \
-    "$LMSTUDIO_LOCAL_AGENTS_REPO_URL" || {
+    "$ACC_LMSTUDIO_LOCAL_AGENTS_DIR" \
+    "$ACC_LMSTUDIO_LOCAL_AGENTS_REPO_URL" || {
       msg "LM Studio local-agents repository unavailable; skipping linked installer"
       return 0
     }
 
-  if [ -f "$LMSTUDIO_LOCAL_AGENTS_DIR/install.sh" ]; then
+  if [ -f "$ACC_LMSTUDIO_LOCAL_AGENTS_DIR/install.sh" ]; then
     msg "Installing LM Studio local agents..."
     # Run it inheriting ACC's privilege rather than via run_as_target (as the
     # user): this installer needs root for apt (curl/unzip/wget) and self-resolves
@@ -556,9 +583,9 @@ run_lmstudio_local_agents_installer() {
     # per-user serve service. Under the master's single sudo it then completes
     # without deferring its apt step and asking the operator to sudo this repo
     # separately. In sudo-free mode it runs as the user and defers apt as usual.
-    bash "$LMSTUDIO_LOCAL_AGENTS_DIR/install.sh" "$@" || true
+    bash "$ACC_LMSTUDIO_LOCAL_AGENTS_DIR/install.sh" "$@" || true
   else
-    msg "LM Studio local-agents installer not found at '$LMSTUDIO_LOCAL_AGENTS_DIR/install.sh'; skipping"
+    msg "LM Studio local-agents installer not found at '$ACC_LMSTUDIO_LOCAL_AGENTS_DIR/install.sh'; skipping"
   fi
 }
 
@@ -566,8 +593,8 @@ run_lmstudio_local_agents_installer() {
 # owns the LM Studio app, the model registry, and the serve service. Cloned on
 # demand and skipped gracefully when its installer is unavailable.
 install_lmstudio_local_agents() {
-  if [ "$AGENT_COMMAND_CENTER_INSTALL_LMSTUDIO" != "1" ]; then
-    msg "Skipping optional linked LM Studio local-agents installer (set AGENT_COMMAND_CENTER_INSTALL_LMSTUDIO=1 to run it)"
+  if [ "$ACC_INSTALL_LMSTUDIO" != "1" ]; then
+    msg "Skipping optional linked LM Studio local-agents installer (set ACC_INSTALL_LMSTUDIO=1 to run it)"
     return 0
   fi
   # --default keeps it non-interactive (component_main would otherwise open its
@@ -637,7 +664,7 @@ main() {
     msg "Installing Agent Command Center for $TARGET_USER"
     # Keep the dispatcher available for wrappers even with the tracker off.
     # Its desktop menus use GTK bindings for the system Python.
-    apt_install python3 python3-gi gir1.2-gtk-3.0
+    apt_install python3 python3-gi gir1.2-gtk-3.0 librsvg2-common gpg util-linux
     if ! command -v google-chrome >/dev/null && ! command -v google-chrome-stable >/dev/null &&
        ! command -v chromium >/dev/null && ! command -v chromium-browser >/dev/null; then
       apt_install chromium-browser
@@ -679,7 +706,7 @@ case "${1:-}" in
     install_global_instruction_tool
     acc_configure_programming_prompts
     run_as_target env DBUS_SESSION_BUS_ADDRESS="$USER_BUS" XDG_RUNTIME_DIR="$RUNTIME_DIR" \
-      systemctl --user restart "$AGENT_COMMAND_CENTER_SERVICE_NAME"
+      systemctl --user restart "$ACC_SERVICE_NAME"
     msg "Global instructions applied; start a fresh agent session to load them."
     exit 0
     ;;

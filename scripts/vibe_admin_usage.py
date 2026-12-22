@@ -28,7 +28,8 @@ ADMIN_ORIGIN = "https://admin.mistral.ai"
 TIMESERIES_PROC = "usage.costTimeseries"
 DEFAULT_WORKSPACE_ID = "6b685734-9baf-462e-b0d0-4136b5dc5c63"
 VIBE_SOURCE_PREFIX = "vibe-admin://"
-VIBE_USAGE_TYPE = "vibe"
+# API-key logins are billed as "vibe"; subscription (OIDC) logins as "usage".
+VIBE_USAGE_TYPES = frozenset({"vibe", "usage"})
 TOKEN_BILLING_GROUPS = frozenset({"input", "output", "cached"})
 HISTORY_DAYS = 120
 REFRESH_INTERVAL_SECONDS = 300.0
@@ -142,7 +143,7 @@ def sum_vibe_daily(groups: object) -> dict[str, int]:
         for group in groups:
             if not isinstance(group, dict):
                 continue
-            if group.get("usageType") != VIBE_USAGE_TYPE:
+            if group.get("usageType") not in VIBE_USAGE_TYPES:
                 continue
             if group.get("billingGroup") not in TOKEN_BILLING_GROUPS:
                 continue
@@ -533,7 +534,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Scrape Vibe tokens from the Mistral admin usage page")
     parser.add_argument("--refresh", action="store_true", help="run the scrape now (every 5 minutes, 15 after failure, unless --force)")
     parser.add_argument("--force", action="store_true", help="bypass the refresh interval")
-    parser.add_argument("--state-dir", default=os.environ.get("CODEX_AGENT_TRACKER_STATE_DIR") or str(Path.home() / ".local/state/codex-agent-tracker"))
+    parser.add_argument("--state-dir", default=os.environ.get("ACC_TRACKER_STATE_DIR") or str(Path.home() / ".local/state/codex-agent-tracker"))
     parser.add_argument("--days-back", type=int, default=HISTORY_DAYS)
     args = parser.parse_args(argv)
     state_dir = Path(args.state_dir)

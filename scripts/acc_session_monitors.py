@@ -14,6 +14,8 @@ from pathlib import Path
 
 # Detached window placement may spend five seconds settling the workspace.
 PLACEMENT_SETTLE_SECONDS = 10
+# Matches the AFK watcher's recovery limit, so an abandoned file cannot block polling.
+WINDOW_RECOVERY_SECONDS = 600
 
 
 def query_native_display_state():
@@ -249,6 +251,56 @@ def current_indexed_windows(root: Path | None = None) -> dict:
     return result
 
 
+def window_recovery_pending(root: Path | None = None) -> bool:
+    """Check whether the AFK watcher still has to return windows after monitor standby.
+
+    Parameters: root - optional tracker state root.
+    Returns: whether a recently updated recovery file exists.
+    """
+    print(f'root={root}', file=sys.stderr)
+    from tracker_sessions import state_dir
+
+    try:
+        written = ((root or state_dir()) / 'afk-window-recovery.json').stat().st_mtime
+        result = time.time() - written < WINDOW_RECOVERY_SECONDS
+    except OSError:
+        result = False
+    print(result, file=sys.stderr)
+    return result
+
+
+def has_saved_position(tmux_name: str, root: Path | None = None) -> bool:
+    """Check whether the AFK watcher will return a session's terminal to an exact position.
+
+    Parameters: tmux_name - recorded tmux session; root - optional tracker state root.
+    Returns: whether a position is saved for the session.
+    """
+    print(f'tmux_name={tmux_name} root={root}', file=sys.stderr)
+    from tracker_sessions import state_dir
+    try:
+        data = json.loads(((root or state_dir()) / 'afk-window-positions.json').read_text())
+        records = [*data['windows'].values(), *data.get('closed', []), *data['pending']]
+        result = any(record['key'] == f'tmux:{tmux_name}' for record in records)
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        result = False
+    print(result, file=sys.stderr)
+    return result
+
+
+def saved_display_absent(saved: object, layout: list[dict]) -> bool:
+    """Check whether a valid remembered display is missing from the current desktop.
+
+    Parameters: saved - session terminal_monitor value; layout - connected monitor rows.
+    Returns: whether the preference should wait for its display to return.
+    """
+    print(f'saved={saved} layout={layout}', file=sys.stderr)
+    keys = ('vendor', 'product', 'serial')
+    result = (isinstance(saved, dict) and all(isinstance(saved.get(key), str) for key in ('connector', *keys))
+              and not any(all(row[key] == saved[key] for key in keys) for row in layout))
+    print(result, file=sys.stderr)
+    return result
+
+
 def remember_session_monitors(entries: list[dict], root: Path | None = None) -> int:
     """Save actual monitors using client geometry or the current published outline positions.
 
@@ -262,17 +314,19 @@ def remember_session_monitors(entries: list[dict], root: Path | None = None) -> 
     candidates = [entry for entry in entries if entry.get('id') and clients.get(entry.get('tmux_name'))
                   and not placement_is_settling(entry.get('last_opened_at', ''))]
     updates = {}
-    if candidates:
+    if candidates and not window_recovery_pending(root):
         ensure_gui_session_env()
         layout = read_monitor_layout()
         published = current_indexed_windows(root)
         if layout:
             for entry in candidates:
+                if saved_display_absent(entry.get('terminal_monitor'), layout):
+                    continue
                 for pid, _tty in clients[entry['tmux_name']]:
                     window_id = _environ_from_pid(pid).get('WINDOWID', '')
                     row = monitor_for_window(window_id, layout)
                     if row is None:
-                        note_id = (entry.get('launch_env') or {}).get('PHRASE_AUTOMATION_IN_PROGRESS_NOTE_ID', '')
+                        note_id = (entry.get('launch_env') or {}).get('KBW_IN_PROGRESS_NOTE_ID', '')
                         window = published.get(entry['tmux_name']) or published.get(note_id)
                         if window is not None and (not window_id or str(window.x11_id) == window_id):
                             row = monitor_for_rectangle((window.x, window.y, window.width, window.height), layout)

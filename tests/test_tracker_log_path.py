@@ -21,13 +21,13 @@ def test_tracker_log_path(tmp_path, override):
     env = {
         **os.environ,
         "HOME": str(tmp_path),
-        "CODEX_AGENT_TRACKER_STATE_DIR": str(tmp_path / "tracker-state"),
+        "ACC_TRACKER_STATE_DIR": str(tmp_path / "tracker-state"),
         "XDG_CONFIG_HOME": str(tmp_path / ".config"),
         "XDG_STATE_HOME": str(tmp_path / ".local/state"),
     }
-    env.pop("AGENT_COMMAND_CENTER_LOG_DIR", None)
+    env.pop("ACC_LOG_DIR", None)
     if override is not None:
-        env["AGENT_COMMAND_CENTER_LOG_DIR"] = str(tmp_path / override)
+        env["ACC_LOG_DIR"] = str(tmp_path / override)
 
     result = subprocess.run(
         [str(ENTRYPOINT), "turn-start", "--token", "unregistered-test-token"],

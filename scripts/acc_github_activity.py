@@ -2,7 +2,7 @@
 
 ACC polls the stargazers of every registered project's origin and records
 starred, unstarred and forked events -- including the username of who removed
-a star -- into ``$CODEX_AGENT_TRACKER_STATE_DIR/github_activity.json``.
+a star -- into ``$ACC_TRACKER_STATE_DIR/github_activity.json``.
 phrase_automation and ACC's own activity snapshot both read this document, so
 ACC stays the single source and consumers stay dependent on it.
 """
@@ -192,7 +192,7 @@ def load_notes_activity(registry_path, notes_config_path):
     notes_repo = Path(config["repo_dir"]).expanduser().resolve(strict=False) if config.get("mode") == "git" and config.get("repo_dir") and config.get("repo_slug") else None
     if notes_repo is not None and not (notes_repo / ".git").is_dir():
         notes_repo = None
-    source = os.environ.get("PHRASE_AUTOMATION_NOTES_FILE") or registry.get("notes_source") or (notes_repo / "notes.json" if notes_repo else None)
+    source = os.environ.get("KBW_NOTES_FILE") or registry.get("notes_source") or (notes_repo / "notes.json" if notes_repo else None)
     try:
         notes = json.loads(Path(source).read_text(encoding="utf-8")) if source else {}
         notes = notes if isinstance(notes, dict) else {}
@@ -354,9 +354,9 @@ def background_github_activity_monitor(registry_path=None, state_dir=None, poll_
     print(f"registry_path={registry_path} state_dir={state_dir} poll_seconds={poll_seconds}")
     home = Path.home()
     config_root = Path(os.environ.get("XDG_CONFIG_HOME", home / ".config"))
-    state = Path(state_dir or os.environ.get("CODEX_AGENT_TRACKER_STATE_DIR", home / ".local/state/codex-agent-tracker"))
+    state = Path(state_dir or os.environ.get("ACC_TRACKER_STATE_DIR", home / ".local/state/codex-agent-tracker"))
     registry = Path(registry_path or os.environ.get("ACC_PROJECTS_FILE", config_root / "agent-command-center/projects.json"))
-    notes_config = Path(os.environ.get("PHRASE_AUTOMATION_NOTES_GIT_CONFIG", config_root / "phrase-automation/notes-git.conf"))
+    notes_config = Path(os.environ.get("KBW_NOTES_GIT_CONFIG", config_root / "phrase-automation/notes-git.conf"))
     interval = max(float(poll_seconds), 1.0)
     stop = threading.Event()
     def run():

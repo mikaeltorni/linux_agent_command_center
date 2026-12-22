@@ -45,7 +45,7 @@ def session(native=False):
         'active_turn':False, 'active_started_at':(NOW-timedelta(minutes=1)).isoformat()}
     state = {'agents':{'speech':agent}}
     rows = [{'id':'speech','kind':'codex','tmux_name':'acc-speech',
-        'launch_env':{'CODEX_AGENT_FEATURE_KEY':'speech'}}]
+        'launch_env':{'ACC_FEATURE_KEY':'speech'}}]
     if native:
         state['session_context']={'rollout':{'lifecycle_agent_token':'speech','turn_id':'first',
             'last_completed_turn_id':'first','task_completed_at':NOW.isoformat(),'workflow_outcome':'Interrupted'}}

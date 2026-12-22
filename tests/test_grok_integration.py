@@ -325,8 +325,8 @@ def test_grok_wrapper_routes_through_acc_raw_launch() -> None:
     # launcher keeps the live variable expansion.
     assert r'exec "\$acc_dispatcher" raw-launch --kind grok -- "\$0" "\$@"' in wrapper
     # The guard prevents the wrapper from re-dispatching once raw-launch runs it.
-    assert 'AGENT_COMMAND_CENTER_SESSION_RUN' in wrapper
-    assert 'AGENT_COMMAND_CENTER_RAW_LAUNCH' in wrapper
+    assert 'ACC_SESSION_RUN' in wrapper
+    assert 'ACC_RAW_LAUNCH' in wrapper
     # The raw binary is invoked directly inside the wrapper (recursion guard set).
     assert "/.grok/bin/grok" in wrapper
 
@@ -348,8 +348,8 @@ def test_grok_wrapper_does_not_duplicate_acc_lifecycle_tracking() -> None:
     tracking_guard = wrapper.split('if [ -x "\\$tracker" ]', 1)[1].split(
         "then", 1
     )[0]
-    assert "AGENT_COMMAND_CENTER_SESSION_RUN" in tracking_guard
-    assert "AGENT_COMMAND_CENTER_RAW_LAUNCH" in tracking_guard
+    assert "ACC_SESSION_RUN" in tracking_guard
+    assert "ACC_RAW_LAUNCH" in tracking_guard
     assert "track_lifecycle=0" in wrapper
     assert 'if [ "\\$track_lifecycle" = 1 ] && [ -x "\\$tracker" ]; then' in wrapper
 
@@ -394,7 +394,7 @@ def test_grok_launch_wraps_in_tmux_and_preserves_worktree(monkeypatch) -> None:
         tracker.exec_agent_command(
             "grok",
             "/repo",
-            {"CODEX_AGENT_PROJECT_NAME": "repo"},
+            {"ACC_AGENT_PROJECT_NAME": "repo"},
             [tracker.AGENT_TYPES["grok"]["command"], "--single", "do work"],
         )
     assert exc.value.code == 0
@@ -408,8 +408,8 @@ def test_grok_wrapper_matches_codex_wrapper_contract() -> None:
     grok = (ROOT / "lib" / "grok_wrapper.sh").read_text(encoding="utf-8")
     codex = (ROOT / "lib" / "codex_wrapper.sh").read_text(encoding="utf-8")
     for marker in (
-        'AGENT_COMMAND_CENTER_SESSION_RUN',
-        'AGENT_COMMAND_CENTER_RAW_LAUNCH',
+        'ACC_SESSION_RUN',
+        'ACC_RAW_LAUNCH',
         'raw-launch',
         'agent-command-center',
     ):
@@ -455,5 +455,5 @@ def test_grok_raw_launch_then_direct_exec_does_not_recurse(monkeypatch) -> None:
     kind, env, command = raw_dispatches[0]
     assert kind == "grok"
     # RAW_LAUNCH set by raw-launch AND preserved by exec_agent_command
-    assert env.get("AGENT_COMMAND_CENTER_RAW_LAUNCH") == "1"
+    assert env.get("ACC_RAW_LAUNCH") == "1"
     assert command[0] == tracker.AGENT_TYPES["grok"]["command"]

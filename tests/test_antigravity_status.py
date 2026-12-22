@@ -158,8 +158,8 @@ def test_status_bridge_emits_lifecycle_and_drops_account_fields(tmp_path, monkey
     from uuid import uuid4
 
     monkeypatch.setenv("HOME", str(tmp_path))
-    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path / "tracker"))
-    monkeypatch.setenv("CODEX_AGENT_RUN_ID", "test-token")
+    monkeypatch.setenv("ACC_TRACKER_STATE_DIR", str(tmp_path / "tracker"))
+    monkeypatch.setenv("ACC_RUN_ID", "test-token")
     tracker = tmp_path / ".local/bin/codex-agent-tracker"
     tracker.parent.mkdir(parents=True)
     tracker.write_text('#!/bin/sh\nprintf "%s\\n" "$1" >> "$HOME/events"\n')
@@ -191,7 +191,7 @@ def test_native_hooks_track_turn_when_status_is_initializing(tmp_path, monkeypat
     from uuid import uuid4
 
     monkeypatch.setenv("HOME", str(tmp_path))
-    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path / "tracker"))
+    monkeypatch.setenv("ACC_TRACKER_STATE_DIR", str(tmp_path / "tracker"))
     monkeypatch.setenv("ACC_ANTIGRAVITY_RUN_ID", "test-token")
     tracker = tmp_path / ".local/bin/codex-agent-tracker"
     tracker.parent.mkdir(parents=True)
@@ -208,6 +208,29 @@ def test_native_hooks_track_turn_when_status_is_initializing(tmp_path, monkeypat
     assert (tmp_path / "events").read_text().splitlines() == ["turn-start", "turn-complete"]
     assert list(collect_runtime_spans(tmp_path, tmp_path / "tracker"))
     print(None)
+
+
+def _wait_for_total(journal, total):
+    """Wait for a detached refresh to publish the expected token count.
+
+    Parameters: journal - conversation journal path; total - expected token count.
+    Returns: None.
+    """
+    print(f"journal={journal} total={total}")
+    import fcntl
+    import time
+
+    for _ in range(200):
+        # The writer flushes the journal before replacing the launch sample.
+        # Wait for both publications under the same lock as the bridge.
+        with journal.open() as stream:
+            fcntl.flock(stream, fcntl.LOCK_SH)
+            latest = json.loads(stream.readlines()[-1])
+        if latest["total"] == total:
+            print(None)
+            return
+        time.sleep(0.01)
+    raise AssertionError(f"Missing refresh for {total} tokens")
 
 
 def test_native_antigravity_lifecycle_reaches_working_and_question_cards(tmp_path, monkeypatch):
@@ -227,8 +250,8 @@ def test_native_antigravity_lifecycle_reaches_working_and_question_cards(tmp_pat
 
     monkeypatch.setenv("HOME", str(tmp_path))
     root = tmp_path / "tracker"
-    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(root))
-    monkeypatch.setattr(publisher, "announce_vibe_question", lambda *args: None)
+    monkeypatch.setenv("ACC_TRACKER_STATE_DIR", str(root))
+    monkeypatch.setattr(publisher, "announce_terminal_question", lambda *args: None)
     monkeypatch.setattr(afk, "provider_icon", lambda *args: None)
     monkeypatch.setattr(afk.tkfont, "Font", lambda **kwargs: MagicMock(measure=lambda text: len(text) * 7))
     now = datetime.now(timezone.utc)
@@ -243,7 +266,7 @@ def test_native_antigravity_lifecycle_reaches_working_and_question_cards(tmp_pat
         }
         registry.append({
             "tmux_name": f"acc-antigravity-{name}", "kind": "antigravity", "project_path": "/repo",
-            "launch_env": {"CODEX_AGENT_FEATURE_KEY": name},
+            "launch_env": {"ACC_FEATURE_KEY": name},
         })
     monkeypatch.setenv("ACC_ANTIGRAVITY_RUN_ID", "antigravity-active")
     activity = {}
@@ -262,8 +285,11 @@ def test_native_antigravity_lifecycle_reaches_working_and_question_cards(tmp_pat
         else:
             arguments = []
             payload = {"conversation_id": conversation, "agent_state": native_state, "cwd": "/repo"}
+            payload["context_window"] = dict(total_input_tokens=index, total_output_tokens=0)
         subprocess.run([sys.executable, str(bridge), *arguments], input=json.dumps(payload),
                        text=True, capture_output=True, check=True)
+        if not hook:
+            _wait_for_total(root / "antigravity" / f"{conversation}.jsonl", index)
         snapshot = publisher.publish_agent_status_tick(
             state, registry, now=now + timedelta(seconds=index * 30), state_dir=root,
             capture_pane=lambda _: "", tmux_has_session=lambda _: True, apply_outlines=False,
@@ -295,7 +321,7 @@ def test_native_antigravity_callback_binds_exact_acc_bookmark(tmp_path, monkeypa
 
     root = tmp_path / "tracker"
     monkeypatch.setenv("HOME", str(tmp_path))
-    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(root))
+    monkeypatch.setenv("ACC_TRACKER_STATE_DIR", str(root))
     monkeypatch.setenv("ACC_ANTIGRAVITY_SESSION_ID", "own")
     monkeypatch.setenv("ACC_ANTIGRAVITY_RUN_ID", "antigravity-test")
     for session in ("own", "other"):
@@ -330,7 +356,7 @@ def test_taskbar_age_after_antigravity_turn_between_polls(tmp_path, monkeypatch)
 
     root = tmp_path / "tracker"
     monkeypatch.setenv("HOME", str(tmp_path))
-    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(root))
+    monkeypatch.setenv("ACC_TRACKER_STATE_DIR", str(root))
     monkeypatch.setenv("ACC_ANTIGRAVITY_RUN_ID", "ag")
     bridge = Path(__file__).resolve().parents[1] / "scripts/antigravity_status.py"
     conversation = str(uuid4())
@@ -344,12 +370,13 @@ def test_taskbar_age_after_antigravity_turn_between_polls(tmp_path, monkeypatch)
                "context_window": {"total_input_tokens": 10, "total_output_tokens": 2}}
     subprocess.run([sys.executable, str(bridge)], input=json.dumps(payload),
                    text=True, capture_output=True, check=True)
+    _wait_for_total(journal, 12)
     agents = {}
     registry = []
     for key, kind in (("ag", "antigravity"), ("other", "antigravity"), ("cx", "codex")):
         agents[key] = {"kind": kind, "token": key, "feature_key": key, "active_turn": False}
         registry.append({"id": key, "kind": kind, "tmux_name": f"acc-{key}", "project_path": "/repo",
-                         "launch_env": {"CODEX_AGENT_FEATURE_KEY": key}})
+                         "launch_env": {"ACC_FEATURE_KEY": key}})
     agents["cx"]["active_completed_at"] = stop.isoformat()
     hint = "Accept-edits mode: file edits auto-approved (shift+tab to cycle)"
     for minutes, body, phase in ((15, hint, "DONE"), (16, "real draft", "DRAFT")):
@@ -391,7 +418,7 @@ def test_stop_announces_once_after_tracker_contention(tmp_path):
     engine.write_text('#!/bin/sh\necho "$@" >> "$HOME/speech"\n')
     engine.chmod(0o700)
     env = dict(HOME=str(tmp_path), PATH=os.defpath, ACC_ANTIGRAVITY_RUN_ID="native",
-               CODEX_AGENT_TRACKER_STATE_DIR=str(tmp_path), AGENT_COMMAND_CENTER_LOG_DIR=str(tmp_path))
+               ACC_TRACKER_STATE_DIR=str(tmp_path), ACC_LOG_DIR=str(tmp_path))
     state = tmp_path / "state.json"
     agent = dict(token="native", kind="antigravity", voice="af_alloy", label="Google Antigravity",
                  project_name="Widget", active_turn=False)
@@ -423,4 +450,41 @@ def test_stop_announces_once_after_tracker_contention(tmp_path):
     assert sum("--event start" in call for call in calls) == 1
     finishes = [call for call in calls if "--event finish" in call]
     assert len(finishes) == 1 and "--voice af_alloy" in finishes[0]
+    print(None)
+
+
+def test_statusline_returns_while_journal_locked(tmp_path):
+    """Keep the native statusline responsive while a previous callback holds the journal.
+
+    Parameters: tmp_path - isolated tracker root and home.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path}")
+    import fcntl
+    import os
+    import subprocess
+    from uuid import uuid4
+
+    bridge = Path(__file__).resolve().parents[1] / "scripts/antigravity_status.py"
+    env = dict(HOME=str(tmp_path), PATH=os.defpath, ACC_ANTIGRAVITY_RUN_ID="native",
+               ACC_TRACKER_STATE_DIR=str(tmp_path))
+    conversation = str(uuid4())
+    tracker = tmp_path / ".local/bin/codex-agent-tracker"
+    tracker.parent.mkdir(parents=True)
+    tracker.symlink_to("/bin/true")
+    start = dict(hookEventName="PreInvocation", conversationId=conversation, cwd="/repo")
+    subprocess.run([bridge, "--hook"], env=env, input=json.dumps(start), text=True, check=True)
+    journal = tmp_path / "antigravity" / f"{conversation}.jsonl"
+    payload = dict(conversation_id=conversation, agent_state="working", cwd="/repo",
+                   context_window=dict(total_input_tokens=30900, total_output_tokens=6))
+    with journal.open("rb") as stream:
+        fcntl.flock(stream, fcntl.LOCK_EX)
+        result = subprocess.run([bridge], env=env, input=json.dumps(payload), text=True,
+                                capture_output=True, check=True, timeout=0.25)
+        assert result.stdout == result.stderr == ""
+    _wait_for_total(journal, 30906)
+    first, refresh = map(json.loads, journal.read_text().splitlines())
+    assert refresh["total"] == 30906
+    assert refresh["state"] == "working"
+    assert refresh["turn"] == first["turn"] != ""
     print(None)

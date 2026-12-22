@@ -23,6 +23,7 @@ Usage:
         reasoning_effort="high",
     )
 """
+import sys
 
 try:
     from acc_logging_utils import get_logger, log_leveled
@@ -62,6 +63,26 @@ def generate_wrapper_body(
 ) -> str:
     """Generate the bash script content for a single qwen wrapper.
 
+    Thin wrapper delegating to _generate_wrapper_body_impl.
+    Parameters: index, codex_home, npm_prefix, model, local_provider, voice, reasoning_effort.
+    Returns: the _generate_wrapper_body_impl result.
+    """
+    print(f"index={index}, codex_home={codex_home}, npm_prefix={npm_prefix}, model={model}, local_provider={local_provider}, voice={voice}, reasoning_effort={reasoning_effort}", file=sys.stderr)
+    _result = _generate_wrapper_body_impl(index, codex_home, npm_prefix, model, local_provider, voice, reasoning_effort)
+    print(_result, file=sys.stderr)
+    return _result
+
+def _generate_wrapper_body_impl(
+    index: int,
+    codex_home: str,
+    npm_prefix: str,
+    model: str,
+    local_provider: str,
+    voice: str,
+    reasoning_effort: str,
+) -> str:
+    """Generate the bash script content for a single qwen wrapper.
+
     Args:
         index: Wrapper number (1-based).
         codex_home: Path to Codex config directory.
@@ -80,33 +101,33 @@ def generate_wrapper_body(
         "set -euo pipefail\n"
         "\n"
         f'export CODEX_HOME="{codex_home}"\n'
-        f'export CODEX_AGENT_LABEL="Local {index}"\n'
+        f'export ACC_LABEL="Local {index}"\n'
         f'export CODEX__TTS_VOICE="{voice}"\n'
-        f'export CODEX_AGENT_LMSTUDIO_MODEL="${{CODEX_AGENT_LMSTUDIO_MODEL:-{model}}}"\n'
+        f'export ACC_LMSTUDIO_MODEL="${{ACC_LMSTUDIO_MODEL:-{model}}}"\n'
         'tracker="$HOME/.local/bin/codex-agent-tracker"\n'
         f'agent_run_id="qwen{index}-$$-$(date +%s)-${{RANDOM:-0}}"\n'
-        # Nested launch guard: CODEX_AGENT_RUN_ID is only ever exported by an
+        # Nested launch guard: ACC_RUN_ID is only ever exported by an
         # agent wrapper, so an inherited one means we were spawned from inside a
         # live agent session.  Tracking would register a second agent under the
         # parent's label and announce "done" while the parent still works.
-        'if [ -n "${CODEX_AGENT_RUN_ID:-}" ]; then\n'
-        '  export CODEX_AGENT_SKIP_TRACKER=1 ATTS_SUPPRESS_ANNOUNCEMENTS=1\n'
+        'if [ -n "${ACC_RUN_ID:-}" ]; then\n'
+        '  export ACC_SKIP_TRACKER=1 ATTS_SUPPRESS_ANNOUNCEMENTS=1\n'
         'fi\n'
-        'export CODEX_AGENT_RUN_ID="$agent_run_id"\n'
+        'export ACC_RUN_ID="$agent_run_id"\n'
         "tracking_active=0\n"
         "\n"
         "start_agent_tracking() {\n"
-        '  if [ -x "$tracker" ] && [ "${CODEX_AGENT_SKIP_TRACKER:-0}" != 1 ]; then\n'
+        '  if [ -x "$tracker" ] && [ "${ACC_SKIP_TRACKER:-0}" != 1 ]; then\n'
         '    "$tracker" start --quiet --token "$agent_run_id" \\\n'
-        '      --label "$CODEX_AGENT_LABEL" --kind qwen --pid "$$" --cwd "$PWD" \\\n'
+        '      --label "$ACC_LABEL" --kind qwen --pid "$$" --cwd "$PWD" \\\n'
         f'      --command "qwen{index} $*" --voice "$CODEX__TTS_VOICE" \\\n'
         '      --codex-home "$CODEX_HOME" \\\n'
-        '      --lmstudio-model "$CODEX_AGENT_LMSTUDIO_MODEL" \\\n'
-        '      --project-path "${CODEX_AGENT_PROJECT_PATH:-}" \\\n'
-        '      --project-name "${CODEX_AGENT_PROJECT_NAME:-}" \\\n'
-        '      --instance-number "${CODEX_AGENT_INSTANCE:-}" \\\n'
-        '      --agent-display "${CODEX_AGENT_DISPLAY:-Local}" \\\n'
-        '      --queue-id "${CODEX_AGENT_QUEUE_ID:-}" || true\n'
+        '      --lmstudio-model "$ACC_LMSTUDIO_MODEL" \\\n'
+        '      --project-path "${ACC_PROJECT_PATH:-}" \\\n'
+        '      --project-name "${ACC_AGENT_PROJECT_NAME:-}" \\\n'
+        '      --instance-number "${ACC_INSTANCE:-}" \\\n'
+        '      --agent-display "${ACC_DISPLAY:-Local}" \\\n'
+        '      --queue-id "${ACC_QUEUE_ID:-}" || true\n'
         "    tracking_active=1\n"
         "  fi\n"
         "}\n"
@@ -331,7 +352,7 @@ def generate_wrapper_body(
         '  sanitize_qwen_followup "$prompt"\n'
         '}\n'
         '\n'
-        'if should_prompt_for_followup "$@" && [ "${QWEN_CODEX_WAIT_FOR_FOLLOWUP:-1}" = "1" ] && [ -n "${CODEX_AGENT_QUEUE_ID:-}" ] && [ -t 0 ] && [ -t 1 ] && [ -x "$tracker" ]; then\n'
+        'if should_prompt_for_followup "$@" && [ "${QWEN_CODEX_WAIT_FOR_FOLLOWUP:-1}" = "1" ] && [ -n "${ACC_QUEUE_ID:-}" ] && [ -t 0 ] && [ -t 1 ] && [ -x "$tracker" ]; then\n'
         '  session_id="$("$tracker" latest-session-id --kind qwen --cwd "$PWD" --codex-home "$CODEX_HOME" 2>/dev/null || true)"\n'
         '  if [ -n "$session_id" ]; then\n'
         "    restore_qwen_terminal\n"

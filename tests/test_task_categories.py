@@ -21,7 +21,8 @@ def test_task_colors_follow_session_titles(tmp_path, monkeypatch):
     rows = []
     colors = {"feature": "4ade80", "bugfix": "f87171", "docs": "60a5fa",
               "query": "22d3ee", "config": "fbbf24", "refactor": "c084fc",
-              "test": "f472b6", "prompt": "2dd4bf", "other": "cbd5e1", "unknown": ""}
+              "test": "f472b6", "prompt": "2dd4bf", "other": "cbd5e1",
+              "performance": "38bdf8", "unknown": ""}
     for kind in colors:
         response = json.dumps(dict(status="ok", label="Same label", category=kind))
         helper.write_text(f"#!/bin/sh\necho '{response}'\n")
@@ -32,7 +33,7 @@ def test_task_colors_follow_session_titles(tmp_path, monkeypatch):
         helper.unlink()
         assert tracker.summarized_prompt_title("Later", str(tmp_path), feature_key=key) == title
         rows.append(dict(id=key, kind="codex", project_path=str(tmp_path), tmux_name=key,
-                         launch_env={"CODEX_AGENT_FEATURE_KEY": key}, summary="Same label"))
+                         launch_env={"ACC_FEATURE_KEY": key}, summary="Same label"))
     entries = build_agent_status_entries({}, rows, state_dir=tmp_path, capture_pane=lambda _: "",
                                          tmux_has_session=lambda _: True, tmux_session_starts=lambda: {})
     panel = build_model_status_payload(entries, rows)

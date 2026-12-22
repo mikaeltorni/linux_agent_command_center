@@ -165,7 +165,7 @@ def test_afk_narrow_card_keeps_trailing_image_marker(monkeypatch, tmp_path):
     monkeypatch.setattr(module, "idle_milliseconds", lambda: 400000)
     monkeypatch.setattr(module, "spotify_playback_title", lambda *args, **kwargs: None)
     monkeypatch.setattr(module, "fit_card_text", lambda _canvas, text, _width, _size, bold=False: text)
-    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("ACC_TRACKER_STATE_DIR", str(tmp_path))
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
     long_context = (
         "Investigate the narrow dashboard layout carefully with every screenshot detail "

@@ -6,7 +6,8 @@ from datetime import datetime, timezone
 import pytest
 
 import acc_model_status_bar as model
-from agent_workflow_status import NativeWorkflowStarts
+from agent_workflow_status import NativeWorkflowStarts, read_workflow_progress
+from test_workflow_stage_segments import expected_stage_section
 from test_kitty_outline import _host_with_mock_display
 from test_native_workflow_start import native_event, native_fixture
 from test_workflow_followup_reset import session, submit_prompt, write_plan
@@ -28,7 +29,8 @@ def test_idle_question_opens_fresh_plan_in_both_displays(session, tmp_path, rout
     original_inode = plan.stat().st_ino
     host, _ = _host_with_mock_display()
     host.set_workflow_project(str(plan))
-    assert host.workflow.spec.text() == 'Complete'
+    assert host.workflow.spec.text().splitlines() == [
+        'Complete', *expected_stage_section(read_workflow_progress(plan))]
     turn = 'idle-follow-up'
     prompt = 'Which components should we build next?'
     start = native_event('task_started', clock['epoch'], turn)
@@ -61,8 +63,10 @@ def test_idle_question_opens_fresh_plan_in_both_displays(session, tmp_path, rout
     write_plan(plan, 'in_progress', clock['epoch'] + 1)
     clock['poll'] += 1
     host._refresh_workflow()
-    assert '3.2 Write code · 1 out of 3' in host.workflow.spec.text()
-    assert model.agent_workflow_payload(row)['label'] == host.workflow.spec.text()
+    assert host.workflow.spec.text().splitlines() == [
+        'Question · 3.2 Write code · 1 out of 3',
+        *expected_stage_section(read_workflow_progress(plan))]
+    assert model.agent_workflow_payload(row)['label'] == host.workflow.spec.text().splitlines()[0]
     assert archives[0].read_bytes() == old
     print(None)
 
@@ -237,7 +241,7 @@ def antigravity_session(session, tmp_path, monkeypatch):
         monkeypatch - hook input and process isolation.
     Returns: session, event sender and native history file.
     """
-    print(f'session={session} tmp_path={tmp_path} monkeypatch={monkeypatch}')
+    print(f'session=<isolated> tmp_path={tmp_path} monkeypatch={monkeypatch}')
     import io
     import sys
     from types import SimpleNamespace
@@ -259,7 +263,7 @@ def antigravity_session(session, tmp_path, monkeypatch):
         Parameters: command - tracker argv; options - subprocess options.
         Returns: a completed tracker process double.
         """
-        print(f'command={command} options={options}')
+        print(f'command=<redacted> options={options}')
         args = tracker.parse_args(command[1:])
         assert args.func(args) == 0
         process = SimpleNamespace(wait=lambda timeout: 0)
@@ -270,14 +274,14 @@ def antigravity_session(session, tmp_path, monkeypatch):
         Popen=dispatch,
         DEVNULL=-3, SubprocessError=RuntimeError))
 
-    def send(event, prompt=None, conversation='12345678-1234-4321-8765-123456789abc'):
+    def send(event, prompt=None, conversation='12345678-1234-4321-8765-123456789abc', **fields):
         """Write native history before a hook or status sample.
 
         Parameters: event - hook name or status sample; prompt - optional submission;
-            conversation - native conversation ID within this launch.
+            conversation - native conversation ID within this launch; fields - additional native event fields.
         Returns: None.
         """
-        print(f'event={event} prompt={prompt} conversation={conversation}')
+        print(f'event={event} prompt=<redacted> conversation={conversation} fields=<redacted>')
         clock['epoch'] += 2
         if prompt:
             with history.open('a') as stream:
@@ -286,12 +290,13 @@ def antigravity_session(session, tmp_path, monkeypatch):
         hook = event in ('PreInvocation', 'Stop')
         payload = ({'hookEventName': event, 'conversationId': conversation} if hook else
                    {'agent_state': event, 'conversation_id': conversation})
+        payload.update(fields)
         monkeypatch.setattr(sys, 'stdin', io.StringIO(json.dumps(payload)))
         assert bridge.main(['--hook'] if hook else []) == 0
         print(None)
 
     result = session, send, history
-    print(result)
+    print("result=<isolated session, sender and history>")
     return result
 
 
@@ -315,15 +320,17 @@ def test_antigravity_fresh_plan_after_stop(antigravity_session):
     send('PreInvocation')
     assert plan.read_text() == active
     assert not list(plan.parent.glob('first.*.previous.md'))
-    for index in (1, 2):
+    for index in (1, 2, 3):
         completed = write_plan(plan, 'complete', clock['epoch'] + 1)
         inode = plan.stat().st_ino
         send('Stop')
         if index == 1:
             send('PreInvocation', '/goal Start the next task')
-        else:
+        elif index == 2:
             send('working', '/goal Start the next task')
             send('PreInvocation')
+        else:
+            send("PreInvocation")
         assert plan.read_bytes() == b''
         assert plan.stat().st_ino != inode
         assert model.agent_workflow_payload(row)['label'] == 'Investigate · Awaiting plan'
@@ -391,4 +398,174 @@ def test_antigravity_new_conversation_in_same_window(antigravity_session):
     archive, = plan.parent.glob('first.*.previous.md')
     assert archive.read_text() == completed
     assert model.agent_workflow_payload(row)['label'] == 'Investigate · Awaiting plan'
+    print(None)
+
+
+def test_antigravity_timer_between_native_start_and_publisher_tick(antigravity_session):
+    """Time a confirmed follow-up while the snapshot still describes the previous finish.
+
+    Parameters: antigravity_session - isolated native hooks, clock and tracker.
+    Returns: None.
+    """
+    print("antigravity_session=<isolated>")
+    session_data, send, _ = antigravity_session
+    _, _, row, plan, _, clock = session_data
+    row["tmux_name"] = "acc-first"
+    old = dict(kind="antigravity", phase="DONE", tmux_name="acc-first",
+               phase_reason="completed-footer", run_active=False,
+               ready_completed_at=datetime.fromtimestamp(clock["epoch"], timezone.utc).isoformat())
+    send("PreInvocation", "Resume work")
+    write_plan(plan, "in_progress", clock["epoch"] + 1)
+    now = datetime.fromtimestamp(clock["epoch"] + 27, timezone.utc)
+    payload = model.build_model_status_payload([old], [row], now=now, worktree_for=lambda _: row["project_path"])
+    visible = payload["providers"][0]["agents"][0]
+    assert visible["phase"] == "RUNNING"
+    assert model.format_agent_phase_label(visible, now=now) == "0:27"
+    assert visible["run_active"] is True
+    assert old["phase"] == "DONE"
+    send("working", "Also check the timer")
+    steered = model.build_model_status_payload([visible], [row], now=now, worktree_for=lambda _: row["project_path"])
+    assert model.format_agent_phase_label(steered["providers"][0]["agents"][0], now=now) == "0:27"
+    send("Stop")
+    for previous in (old, visible):
+        refreshed = model.build_model_status_payload([previous], [row], now=now, worktree_for=lambda _: row["project_path"])
+        finished = refreshed["providers"][0]["agents"][0]
+        assert model.format_agent_phase_label(finished, now=now) == "DONE"
+        assert not finished["run_active"]
+    print(None)
+
+
+def test_antigravity_automatic_work_keeps_one_start(antigravity_session, monkeypatch, tmp_path):
+    """Keep the original start across native pauses and announce real new work.
+
+    Parameters: antigravity_session - isolated native hooks; monkeypatch - speech capture;
+        tmp_path - isolated tracker root.
+    Returns: None.
+    """
+    print(f"antigravity_session=<isolated> monkeypatch={monkeypatch} tmp_path={tmp_path}")
+    from antigravity_status import read_launch_status
+    from agent_status_publisher import build_agent_status_entries
+
+    session_data, send, _ = antigravity_session
+    tracker, state, row, plan, _, clock = session_data
+    row["tmux_name"] = "acc-current"
+    monkeypatch.setenv("ACC_WORKFLOW_FILE", str(plan))
+    monkeypatch.setenv("ACC_TRACKER_STATE_DIR", str(tmp_path))
+    announcements = []
+    monkeypatch.setattr(tracker, "announce_prompt_start_async", lambda agent: announcements.append(agent["token"]))
+    send("PreInvocation")
+    agent = state["agents"]["owned"]
+    original = agent["active_started_at"]
+    active = write_plan(plan, "in_progress", clock["epoch"] + 1)
+    for gap in (34, 9):
+        turn = agent["active_turn_id"]
+        send("Stop")
+        send("idle")
+        clock["epoch"] += gap - 4
+        send("PreInvocation")
+        assert announcements == ["owned"], gap
+        assert agent["active_turn"] and agent["active_turn_id"] != turn
+        assert agent["active_started_at"] == original
+        assert read_launch_status(tmp_path, "owned")["started_at"] == original
+        entry, = build_agent_status_entries(
+            state, [row], state_dir=tmp_path, activity_state={}, rate_limit_status={},
+            now=datetime.fromtimestamp(clock["epoch"] + 1, timezone.utc),
+            capture_pane=lambda _: "esc to cancel", tmux_has_session=lambda _: True,
+            tmux_session_starts=lambda: {},
+        )
+        assert entry.phase == "RUNNING"
+        assert entry.run_started_at.isoformat() == original
+        stale = dict(kind="antigravity", phase="DONE", tmux_name="acc-current",
+                     ready_completed_at=agent["active_completed_at"])
+        preview = model.build_model_status_payload([stale], [row], worktree_for=lambda _: row["project_path"])
+        assert preview["providers"][0]["agents"][0]["run_started_at"] == original
+        assert plan.read_text() == active
+    send("Stop")
+    send("PreInvocation", "A different task")
+    assert announcements == ["owned", "owned"]
+    assert agent["active_started_at"] != original
+    assert read_launch_status(tmp_path, "owned")["started_at"] == agent["active_started_at"]
+    assert plan.read_bytes() == b""
+    write_plan(plan, "complete", clock["epoch"] + 1)
+    send("Stop")
+    send("PreInvocation")
+    assert announcements == ["owned"] * 3
+    assert plan.read_bytes() == b""
+    print(None)
+
+
+def test_antigravity_background_work_stays_running(antigravity_session, monkeypatch):
+    """Keep the live feature visible until the last background job finishes.
+
+    Parameters: antigravity_session - native event stream and tracker; monkeypatch - speech capture.
+    Returns: None.
+    """
+    print(f"antigravity_session=<isolated> monkeypatch={monkeypatch}")
+    from agent_status_publisher import build_agent_status_entries
+    from agent_workflow_status import read_workflow_request
+    from antigravity_status import read_launch_status
+
+    session_data, send, _ = antigravity_session
+    tracker, state, row, plan, _, clock = session_data
+    row["tmux_name"] = "acc-current"
+    monkeypatch.setenv("ACC_WORKFLOW_FILE", str(plan))
+    announcements = []
+    monkeypatch.setattr(tracker, "announce_prompt_start_async", lambda agent: announcements.append("start"))
+    monkeypatch.setattr(tracker, "announce_finish_once", lambda *args: announcements.append("finish"))
+    send("PreInvocation")
+    agent = state["agents"]["owned"]
+    original = agent["active_started_at"]
+    write_plan(plan, "in_progress", clock["epoch"] + 1)
+    request = read_workflow_request(plan)
+    for gap in (3, 56):
+        send("Stop", fullyIdle=False, terminationReason="NO_TOOL_CALL")
+        send("idle", context_window={"total_input_tokens": gap, "total_output_tokens": 1})
+        clock["epoch"] += gap
+        entry, = build_agent_status_entries(
+            state, [row], state_dir=tracker.STATE_DIR, activity_state={}, rate_limit_status={},
+            now=datetime.fromtimestamp(clock["epoch"], timezone.utc),
+            capture_pane=lambda _: "Running command...\nesc to cancel", tmux_has_session=lambda _: True,
+            tmux_session_starts=lambda: {},
+        )
+        assert entry.phase == "RUNNING", gap
+        assert entry.run_started_at.isoformat() == original
+        assert read_launch_status(tracker.STATE_DIR, "owned", include_finish=True)["state"] == "working"
+        assert agent["active_turn"] and not plan.with_suffix(".completion.json").exists()
+        assert model.agent_workflow_payload(row)["label"] == "3.2 Write code · 1 out of 3"
+        send("PreInvocation")
+        assert agent["active_turn_id"] == request["turn_id"]
+        assert read_workflow_request(plan) == request
+        assert announcements == ["start"]
+    write_plan(plan, "complete", clock["epoch"] + 1)
+    for _ in range(2):
+        send("Stop", fullyIdle=True, terminationReason="NO_TOOL_CALL")
+    assert not agent["active_turn"]
+    assert read_launch_status(tracker.STATE_DIR, "owned", include_finish=True)["started_at"] == original
+    assert model.agent_workflow_payload(row)["label"] == "Complete"
+    assert announcements == ["start", "finish"]
+    print(None)
+
+
+@pytest.mark.parametrize("fields", [
+    {"terminationReason": "USER_CANCELED"},
+    {"terminationReason": "ERROR"},
+    {"error": "failed"},
+])
+def test_antigravity_background_interruption(antigravity_session, fields):
+    """End a canceled or failed run even with background work outstanding.
+
+    Parameters: antigravity_session - isolated tracker and hooks; fields - interruption signal.
+    Returns: None.
+    """
+    print(f"antigravity_session=<isolated> fields={fields}")
+    from antigravity_status import read_launch_status
+
+    session_data, send, _ = antigravity_session
+    tracker, state, _, plan, _, clock = session_data
+    send("PreInvocation")
+    write_plan(plan, "in_progress", clock["epoch"] + 1)
+    send("Stop", fullyIdle=False, **fields)
+    assert not state["agents"]["owned"]["active_turn"]
+    assert read_launch_status(tracker.STATE_DIR, "owned")["state"] == "error"
+    assert json.loads(plan.with_suffix(".completion.json").read_text())["outcome"] == "Interrupted"
     print(None)

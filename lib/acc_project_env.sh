@@ -3,7 +3,7 @@
 #
 # The generated ACC environment sources this file. It deliberately uses ACC-prefixed
 # variables so project-specific names cannot overwrite variables owned by another
-# application, such as Phrase Automation's PHRASE_AUTOMATION_PROJECT_DIR.
+# application, such as Phrase Automation's KBW_PROJECT_DIR.
 
 # _acc_project_shortcut_from_file — print the configured shortcut for a path.
 _acc_project_shortcut_from_file() {

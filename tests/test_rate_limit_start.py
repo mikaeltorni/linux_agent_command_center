@@ -139,8 +139,8 @@ def test_spawn_rate_limit_probe_is_quiet_and_pinned_to_instance(
         "ACC_CODEX_INSTANCE=3",
         "ACC_RATE_LIMIT_PROBE=1",
         f"ACC_RATE_LIMIT_CODEX_HOME={private}",
-        "AGENT_COMMAND_CENTER_SESSION_RUN=1",
-        "CODEX_AGENT_SKIP_TRACKER=1",
+        "ACC_SESSION_RUN=1",
+        "ACC_SKIP_TRACKER=1",
         "ATTS_SUPPRESS_ANNOUNCEMENTS=1",
         "acc",
         "ca",
@@ -271,5 +271,5 @@ def test_rate_limit_probe_metadata_preserves_quiet_child_settings(
     env = tracker.agent_metadata_env("codex", str(tmp_path), "project", 1)
 
     assert env[tracker.RATE_LIMIT_PROBE_ENV] == "1"
-    assert env["CODEX_AGENT_SKIP_TRACKER"] == "1"
+    assert env["ACC_SKIP_TRACKER"] == "1"
     assert env["ATTS_SUPPRESS_ANNOUNCEMENTS"] == "1"

@@ -37,13 +37,13 @@ def test_restore_launches_exact_codex_conversation_on_login_priority(
           f"preferred={preferred} case={case} expected={expected}")
     tracker = load_tracker_module()
     monkeypatch.setenv("HOME", str(tmp_path))
-    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
-    monkeypatch.setenv("AGENT_COMMAND_CENTER_SESSIONS_RESTORE_ON_BOOT", "1")
-    monkeypatch.delenv("PHRASE_AUTOMATION_IN_PROGRESS_NOTE_ID", raising=False)
-    monkeypatch.delenv("PHRASE_AUTOMATION_NOTES_FILE", raising=False)
-    monkeypatch.delenv("PHRASE_AUTOMATION_STARTUP_RESTORE", raising=False)
+    monkeypatch.setenv("ACC_TRACKER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("ACC_SESSIONS_RESTORE_ON_BOOT", "1")
+    monkeypatch.delenv("KBW_IN_PROGRESS_NOTE_ID", raising=False)
+    monkeypatch.delenv("KBW_NOTES_FILE", raising=False)
+    monkeypatch.delenv("KBW_STARTUP_RESTORE", raising=False)
     if route == "notes":
-        monkeypatch.setenv("PHRASE_AUTOMATION_STARTUP_RESTORE", "1")
+        monkeypatch.setenv("KBW_STARTUP_RESTORE", "1")
     monkeypatch.setenv("TMUX", "test")
     homes = {1: tmp_path / ".codex", 2: tmp_path / ".codex-account-2"}
     for home in homes.values():

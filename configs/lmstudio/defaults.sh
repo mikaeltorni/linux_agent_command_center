@@ -36,21 +36,21 @@ LMSTUDIO_CODING_AGENT_PARALLEL="1"
 # ── LM Studio — lms load -c / --gpu / --parallel (preloaded on boot) ──────────
 # Denormalised aliases for serve.env / lmstudio-boot.sh to avoid bash fallback
 # indirection when parsed by defaults.py (which can't evaluate ${VAR:-fallback}).
-LMSTUDIO_BOOT_CONTEXT="${LMSTUDIO_CODING_AGENT_CONTEXT}"
-LMSTUDIO_BOOT_GPU="${LMSTUDIO_CODING_AGENT_GPU}"
-LMSTUDIO_BOOT_PARALLEL="${LMSTUDIO_CODING_AGENT_PARALLEL}"
+LMLA_BOOT_CONTEXT="${LMSTUDIO_CODING_AGENT_CONTEXT}"
+LMLA_BOOT_GPU="${LMSTUDIO_CODING_AGENT_GPU}"
+LMLA_BOOT_PARALLEL="${LMSTUDIO_CODING_AGENT_PARALLEL}"
 
 # ── LM Studio — boot / daemon behaviour ──────────────────────────────────────
 # Boot autoload is owned per-model by model-profiles.json (`default_startup`),
 # not this flag. Qwen3.8-27B ships with default_startup:true and is loaded by the
 # owner's user service. Kept at 0 for clarity; no code path currently reads it.
-LMSTUDIO_BOOT_PRELOAD="0"            # (inert) real control lives in default_startup
-LMSTUDIO_DOWNLOAD_MODELS="1"         # set 0 only for offline/test installation
-LMSTUDIO_DAEMON_SETTLE_SECONDS="8"   # wait after lms daemon up before loading
-LMSTUDIO_ENABLE_LOCAL_SERVICE="1"
-LMSTUDIO_RUN_INSTALLER_CLI_BUNDLE="1"
-LMSTUDIO_CUDA_VISIBLE_DEVICES=""
-LMSTUDIO_LLM_RUNTIME_ALIAS="llama.cpp-linux-x86_64-nvidia-cuda12-avx2@2.29.1"
+ACC_LMSTUDIO_BOOT_PRELOAD="0"            # (inert) real control lives in default_startup
+LMLA_DOWNLOAD_MODELS="1"         # set 0 only for offline/test installation
+LMLA_DAEMON_SETTLE_SECONDS="8"   # wait after lms daemon up before loading
+LMLA_ENABLE_LOCAL_SERVICE="1"
+ACC_LMSTUDIO_RUN_INSTALLER_CLI_BUNDLE="1"
+LMLA_CUDA_VISIBLE_DEVICES=""
+LMLA_LLM_RUNTIME_ALIAS="llama.cpp-linux-x86_64-nvidia-cuda12-avx2@2.29.1"
 
 # ── Local Codex — context window ─────────────────────────────────────────────
 QWEN_CODEX_CONTEXT_WINDOW="98304"
@@ -69,7 +69,7 @@ CODEX_TTS_VOICE="af_aoede"
 # var (if set) > `acc speed` / `acc volume` saved value > the built-in default
 # (speed 1.5, volume 1000). Leave these unset so the acc speed/volume commands
 # govern out of the box; assign a value here only to force a fixed install-wide
-# override. The legacy AGENT_COMMAND_CENTER_TTS_* names are still honored.
+# override. The legacy ACC_TTS_* names are still honored.
 # ATTS_SPEED="1.5"
 # ATTS_VOLUME_PERCENT="1000"
 QWEN_CODEX_TTS_MODEL_URL="https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0/kokoro-v1.0.onnx"
@@ -222,7 +222,7 @@ OPENROUTER_CODEX_WAIT_FOR_FOLLOWUP="1"
 NVIDIA_CODEX_WAIT_FOR_FOLLOWUP="1"
 
 # ── Command-center agent tracker ─────────────────────────────────────────────
-AGENT_COMMAND_CENTER_QWEN_PARALLELISM="1"
+ACC_QWEN_PARALLELISM="1"
 
 agent_command_center_apply_target_defaults() {
   if [ -z "${TARGET_HOME:-}" ]; then
@@ -237,8 +237,8 @@ agent_command_center_apply_target_defaults() {
   OPENROUTER_CODEX_NPM_PREFIX="${OPENROUTER_CODEX_NPM_PREFIX:-$TARGET_HOME/.local/codex-openrouter}"
   NVIDIA_CODEX_HOME="${NVIDIA_CODEX_HOME:-$TARGET_HOME/.codex-nvidia}"
   NVIDIA_CODEX_NPM_PREFIX="${NVIDIA_CODEX_NPM_PREFIX:-$TARGET_HOME/.local/codex-nvidia}"
-  LMSTUDIO_USER_SERVICE_NAME="${LMSTUDIO_USER_SERVICE_NAME:-lmstudio-serve.service}"
-  LMSTUDIO_SERVER_START_EXTRA="${LMSTUDIO_SERVER_START_EXTRA:-}"
+  LMLA_USER_SERVICE_NAME="${LMLA_USER_SERVICE_NAME:-lmstudio-serve.service}"
+  LMLA_SERVER_START_EXTRA="${LMLA_SERVER_START_EXTRA:-}"
 }
 
 # Initial programming policy selection, persisted by installer postflight.

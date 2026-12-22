@@ -25,7 +25,7 @@ def test_launch_uses_placeholder_when_summary_is_throttled(monkeypatch, tmp_path
     titles = []
     calls = []
     workers = []
-    monkeypatch.setenv("AGENT_COMMAND_CENTER_USE_EXTERNAL_KITTY_DESCRIPTION", "1")
+    monkeypatch.setenv("ACC_USE_EXTERNAL_KITTY_DESCRIPTION", "1")
     monkeypatch.setattr(tracker.shutil, "which", lambda name: "/fake/description" if name == "kitty-terminal-description" else original_which(name))
     monkeypatch.setattr(tracker, "resolve_project_root", lambda *args: str(tmp_path))
     monkeypatch.setattr(tracker, "apply_codex_instance_arg", lambda args: None)
@@ -79,7 +79,7 @@ def test_late_summary_replaces_placeholder_and_preserves_prompt(monkeypatch, tmp
     entry = tracker_sessions.record_session(
         kind="codex", project_path=project, project_name="project", summary="Task",
         tmux_name="acc-regression", session_id="regression", copy_prompt=PROMPT,
-        launch_env={"CODEX_AGENT_FEATURE_KEY": "regression-session"}, root=tmp_path,
+        launch_env={"ACC_FEATURE_KEY": "regression-session"}, root=tmp_path,
     )
     cache = tracker_sessions._feature_label_path(tmp_path, project, "regression-session")
     cache.parent.mkdir(parents=True)

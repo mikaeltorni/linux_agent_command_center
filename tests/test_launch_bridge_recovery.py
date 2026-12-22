@@ -96,15 +96,15 @@ def test_launch_attaches_diagnostic_bridge_reply_once(monkeypatch):
         note_text=REPORTED_PROMPT, model="gpt-6.1-sol", reasoning_effort="high", resume=False,
     )
     assert env == {
-        "PHRASE_AUTOMATION_IN_PROGRESS_NOTE_ID": "restored",
-        "PHRASE_AUTOMATION_NOTES_FILE": "/tmp/notes.json",
+        "KBW_IN_PROGRESS_NOTE_ID": "restored",
+        "KBW_NOTES_FILE": "/tmp/notes.json",
     }
     tracker.attach_phrase_automation_linkage(
         "codex", "/repo/linux_codex_claude_code_setup", env,
         note_text="follow up", model="gpt-6.1-sol", reasoning_effort="high", resume=True,
     )
     assert len(calls) == 1
-    assert env["PHRASE_AUTOMATION_IN_PROGRESS_NOTE_ID"] == "restored"
+    assert env["KBW_IN_PROGRESS_NOTE_ID"] == "restored"
     print(None)
 
 
@@ -131,7 +131,7 @@ def test_public_launch_retries_only_transient_title_failure(
     titled, calls, launched, workers = [], [], [], []
     run = subprocess.run
     which = tracker.shutil.which
-    monkeypatch.setenv("AGENT_COMMAND_CENTER_USE_EXTERNAL_KITTY_DESCRIPTION", "1")
+    monkeypatch.setenv("ACC_USE_EXTERNAL_KITTY_DESCRIPTION", "1")
     monkeypatch.setattr(tracker.shutil, "which", lambda name: "/fake/description" if name == "kitty-terminal-description" else which(name))
     monkeypatch.setattr(tracker, "resolve_project_root", lambda *args: str(project))
     monkeypatch.setattr(tracker, "apply_codex_instance_arg", lambda args: None)

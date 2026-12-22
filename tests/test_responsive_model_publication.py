@@ -30,7 +30,7 @@ def test_native_start_updates_menu_while_usage_scan_is_blocked(tmp_path, monkeyp
     state = {'agents': {'style': agent}}
     rows = [{'id': 'style', 'tmux_name': 'acc-style', 'kind': 'codex',
              'summary': 'Codebase style fixes', 'project_path': str(tmp_path),
-             'launch_env': {'CODEX_AGENT_FEATURE_KEY': 'feature'}}]
+             'launch_env': {'ACC_FEATURE_KEY': 'feature'}}]
     destination = tmp_path / model.PAYLOAD_FILENAME
     destination.write_text(json.dumps({'providers': [{'agents': [{'phase': 'DONE'}]}]}))
     original = publisher.publish_agent_status_tick

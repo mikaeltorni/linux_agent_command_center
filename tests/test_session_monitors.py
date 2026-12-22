@@ -1,6 +1,8 @@
 """Remember actual session displays through polling and public reopen paths."""
 
+import json
 import subprocess
+import os
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock
@@ -150,6 +152,46 @@ def test_failed_observation_keeps_saved_display(tmp_path, desktop, geometry):
     desktop['geometry'] = geometry
     poll(tmp_path)
     assert sessions.get_session('one', root=tmp_path)['terminal_monitor'] == expected
+    print(None)
+
+
+def test_standby_collapse_keeps_saved_display(tmp_path, monkeypatch, desktop):
+    """Keep the preference while its display is absent, then follow real moves again.
+
+    Parameters: tmp_path - isolated registry; monkeypatch - fake environment; desktop - fake desktop.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path} monkeypatch={monkeypatch} desktop={desktop}")
+    seed_session(tmp_path)
+    poll(tmp_path)
+    assert sessions.get_session("one", root=tmp_path)["terminal_monitor"]["connector"] == "DP-4"
+    desktop["layout"] = display_state(("DP-0",))
+    desktop["geometry"] = "X=10\nY=20\nWIDTH=800\nHEIGHT=600\n"
+    poll(tmp_path)
+    assert sessions.get_session("one", root=tmp_path)["terminal_monitor"]["connector"] == "DP-4"
+    desktop["layout"] = display_state()
+    poll(tmp_path)
+    assert sessions.get_session("one", root=tmp_path)["terminal_monitor"]["connector"] == "DP-0"
+    print(None)
+
+
+@pytest.mark.parametrize("age,connector", [(0, "DP-4"), (3600, "DP-0")])
+def test_pending_window_recovery_keeps_saved_display(tmp_path, monkeypatch, desktop, age, connector):
+    """Ignore displaced windows until recovery ends, but not after an abandoned recovery.
+
+    Parameters: tmp_path - isolated registry; monkeypatch - fake environment; desktop - fake desktop; age - recovery file age; connector - expected display.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path} monkeypatch={monkeypatch} desktop={desktop} age={age} connector={connector}")
+    seed_session(tmp_path)
+    poll(tmp_path)
+    recovery = tmp_path / "afk-window-recovery.json"
+    recovery.write_text("{}")
+    written = recovery.stat().st_mtime - age
+    os.utime(recovery, (written, written))
+    desktop["geometry"] = "X=10\nY=20\nWIDTH=800\nHEIGHT=600\n"
+    poll(tmp_path)
+    assert sessions.get_session("one", root=tmp_path)["terminal_monitor"]["connector"] == connector
     print(None)
 
 
@@ -370,7 +412,7 @@ def test_outline_positions_persist_same_display_as_monitor_group(tmp_path, monke
     print(f'tmp_path={tmp_path} monkeypatch={monkeypatch} desktop={desktop}')
     from acc_window_index import IndexedWindow, publish_window_index
     seed_session(tmp_path)
-    monkeypatch.setenv('CODEX_AGENT_TRACKER_STATE_DIR', str(tmp_path))
+    monkeypatch.setenv('ACC_TRACKER_STATE_DIR', str(tmp_path))
     monkeypatch.setattr(sessions, '_environ_from_pid', lambda pid: {})
     rows = [IndexedWindow('acc-one', 1, 321, 4, 2000, 20, 800, 600, monitor=1)]
     assert publish_window_index(rows, path=tmp_path / 'outline_window_index.json')
@@ -460,31 +502,28 @@ def test_monitor_poll_reads_attached_clients_once(tmp_path, monkeypatch):
     print(None)
 
 
-def test_startup_reopen_avoids_first_monitor(tmp_path, monkeypatch, desktop):
-    """Keep startup restoration off monitor one without changing the saved identity.
+def test_startup_reopen_without_saved_display_avoids_first_monitor(tmp_path, monkeypatch, desktop):
+    """Keep sessions with no remembered display off monitor one at startup.
 
     Parameters: tmp_path - isolated registry; monkeypatch - isolated effects; desktop - mocked display.
     Returns: None.
     """
     print(f'tmp_path={tmp_path} monkeypatch={monkeypatch} desktop={desktop}')
     seed_session(tmp_path)
-    desktop['geometry'] = 'X=10\nY=20\nWIDTH=800\nHEIGHT=600\n'
-    poll(tmp_path)
-    monkeypatch.setenv('PHRASE_AUTOMATION_STARTUP_RESTORE', '1')
+    monkeypatch.setenv('KBW_STARTUP_RESTORE', '1')
     monkeypatch.setattr(sessions, 'ensure_session_live', lambda *a, **kw: sessions.get_session('one', root=tmp_path))
-    monkeypatch.setattr(sessions, 'default_placement_monitor', lambda configured: configured or 2)
+    monkeypatch.setattr(sessions, 'default_placement_monitor', lambda configured: configured or 1)
     assert sessions.attach_session_in_new_terminal('one', root=tmp_path, route_monitor=True) == 0
     assert desktop['calls'][0][1]['monitor'] == 2
-    assert sessions.get_session('one', root=tmp_path)['terminal_monitor']['connector'] == 'DP-0'
     print(None)
 
 
 @pytest.mark.parametrize('geometry,expected', [
     ('X=2000\nY=20\nWIDTH=800\nHEIGHT=600\n', 2),
-    ('X=10\nY=20\nWIDTH=800\nHEIGHT=600\n', 2),
+    ('X=10\nY=20\nWIDTH=800\nHEIGHT=600\n', 1),
 ])
-def test_startup_reopen_uses_connected_nonfirst_display(tmp_path, monkeypatch, desktop, geometry, expected):
-    """Keep connected saved displays and fall back when the primary is excluded.
+def test_startup_reopen_returns_to_saved_display(tmp_path, monkeypatch, desktop, geometry, expected):
+    """Return each session to its saved display, including monitor one.
 
     Parameters: tmp_path - isolated registry; monkeypatch - isolated effects; desktop - mocked display;
         geometry - saved terminal rectangle; expected - expected destination monitor.
@@ -494,7 +533,7 @@ def test_startup_reopen_uses_connected_nonfirst_display(tmp_path, monkeypatch, d
     seed_session(tmp_path)
     desktop['geometry'] = geometry
     poll(tmp_path)
-    monkeypatch.setenv('PHRASE_AUTOMATION_STARTUP_RESTORE', '1')
+    monkeypatch.setenv('KBW_STARTUP_RESTORE', '1')
     monkeypatch.setattr(sessions, 'ensure_session_live', lambda *a, **kw: sessions.get_session('one', root=tmp_path))
     assert sessions.attach_session_in_new_terminal('one', root=tmp_path, route_monitor=True) == 0
     assert desktop['calls'][0][1]['monitor'] == expected
@@ -509,7 +548,7 @@ def test_startup_reopen_waits_when_no_other_display(tmp_path, monkeypatch, deskt
     """
     print(f'tmp_path={tmp_path} monkeypatch={monkeypatch} desktop={desktop}')
     seed_session(tmp_path)
-    monkeypatch.setenv('PHRASE_AUTOMATION_STARTUP_RESTORE', '1')
+    monkeypatch.setenv('KBW_STARTUP_RESTORE', '1')
     monkeypatch.setattr(monitors, 'query_display_state', lambda: display_state(order=('DP-0',)))
     monkeypatch.setattr(sessions, 'ensure_session_live', lambda *a, **kw: sessions.get_session('one', root=tmp_path))
     assert sessions.attach_session_in_new_terminal('one', root=tmp_path, route_monitor=True) == 1
@@ -527,7 +566,7 @@ def test_startup_attach_reports_windows_after_placement(tmp_path, monkeypatch, d
     """
     print(f'tmp_path={tmp_path} monkeypatch={monkeypatch} desktop={desktop} capsys={capsys} window_ids={window_ids}')
     seed_session(tmp_path)
-    monkeypatch.setenv('PHRASE_AUTOMATION_STARTUP_RESTORE', '1')
+    monkeypatch.setenv('KBW_STARTUP_RESTORE', '1')
     monkeypatch.setattr(sessions, 'ensure_session_live', lambda *a, **kw: sessions.get_session('one', root=tmp_path))
     place = Mock(side_effect=lambda pid, **kw: kw['ready_windows'].extend(window_ids))
     monkeypatch.setattr(sessions, 'place_terminal_process', place, raising=False)
@@ -557,7 +596,7 @@ def test_hidden_startup_attach_starts_iconified(tmp_path, monkeypatch, desktop, 
           f"startup={startup} ledger={ledger} hidden={hidden}")
     seed_session(tmp_path)
     (tmp_path / 'model-status-hidden-instances.json').write_text(ledger)
-    monkeypatch.setenv('PHRASE_AUTOMATION_STARTUP_RESTORE', '1' if startup else '0')
+    monkeypatch.setenv('KBW_STARTUP_RESTORE', '1' if startup else '0')
     monkeypatch.setattr(sessions, 'ensure_session_live',
                         lambda *a, **kw: sessions.get_session('one', root=tmp_path))
     popen = Mock(return_value=SimpleNamespace(pid=9876))
@@ -577,4 +616,26 @@ def test_hidden_startup_attach_starts_iconified(tmp_path, monkeypatch, desktop, 
     else:
         place.assert_not_called()
         assert desktop['calls'][0][1]['tile'] == 'left'
+    print(None)
+
+
+@pytest.mark.parametrize('section', ['windows', 'pending'])
+def test_startup_keeps_saved_position_out_of_notes_grid(tmp_path, monkeypatch, desktop, capsys, section):
+    """Leave a terminal with an exact saved position out of the login grid.
+
+    Parameters: tmp_path - isolated registry; monkeypatch - isolated effects; desktop - display
+        fixture; capsys - captured output; section - where the watcher holds the position.
+    Returns: None.
+    """
+    print(f'tmp_path={tmp_path} monkeypatch={monkeypatch} desktop={desktop} capsys={capsys} section={section}')
+    seed_session(tmp_path)
+    tmux_name = sessions.get_session('one', root=tmp_path)['tmux_name']
+    record = {'key': f'tmux:{tmux_name}'}
+    state = {'windows': {}, 'pending': [], section: {'5': record} if section == 'windows' else [record]}
+    (tmp_path / 'afk-window-positions.json').write_text(json.dumps(state))
+    monkeypatch.setenv('KBW_STARTUP_RESTORE', '1')
+    monkeypatch.setattr(sessions, 'ensure_session_live', lambda *a, **kw: sessions.get_session('one', root=tmp_path))
+    monkeypatch.setattr(sessions, 'place_terminal_process', lambda *a, **kw: kw['ready_windows'].append('321'), raising=False)
+    assert sessions.attach_session_in_new_terminal('one', root=tmp_path, route_monitor=True) == 0
+    assert 'ACC_STARTUP_READY_WINDOWS=\n' in capsys.readouterr().out
     print(None)

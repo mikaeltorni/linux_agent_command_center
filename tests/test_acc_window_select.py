@@ -78,11 +78,11 @@ def test_read_window_index_tolerates_missing_and_broken_files(tmp_path: Path):
 
 def test_window_index_path_follows_the_tracker_state_root(tmp_path, monkeypatch):
     """The published file lives beside the other tracker state."""
-    monkeypatch.delenv("AGENT_COMMAND_CENTER_STATE_DIR", raising=False)
-    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path / "legacy"))
+    monkeypatch.delenv("ACC_STATE_DIR", raising=False)
+    monkeypatch.setenv("ACC_TRACKER_STATE_DIR", str(tmp_path / "legacy"))
     assert window_index_path() == tmp_path / "legacy/outline_window_index.json"
 
-    monkeypatch.setenv("AGENT_COMMAND_CENTER_STATE_DIR", str(tmp_path / "preferred"))
+    monkeypatch.setenv("ACC_STATE_DIR", str(tmp_path / "preferred"))
     assert window_index_path() == tmp_path / "preferred/outline_window_index.json"
 
 
@@ -111,7 +111,7 @@ def test_cli_focuses_the_numbered_window(tmp_path, monkeypatch):
     """Ctrl+Super+2 activates exactly the terminal whose badge shows 2."""
     path = tmp_path / "outline_window_index.json"
     publish_window_index([_window(1, 0x11), _window(2, 0x22)], path)
-    monkeypatch.setenv("AGENT_COMMAND_CENTER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("ACC_STATE_DIR", str(tmp_path))
     calls: list[list[str]] = []
 
     def run(argv, **_kwargs):
@@ -128,7 +128,7 @@ def test_cli_focuses_note_id_across_workspaces_and_centers_pointer(tmp_path, mon
     """The status menu enters the selected agent and centers the pointer."""
     path = tmp_path / "outline_window_index.json"
     publish_window_index([_window(1, 0x11), _window(2, 0x22, desktop=3)], path)
-    monkeypatch.setenv("AGENT_COMMAND_CENTER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("ACC_STATE_DIR", str(tmp_path))
     calls: list[list[str]] = []
 
     def run(argv, **_kwargs):
@@ -148,7 +148,7 @@ def test_cli_does_not_guess_when_note_id_is_not_published(tmp_path, monkeypatch)
     """A stale menu row never focuses an unrelated terminal."""
     path = tmp_path / "outline_window_index.json"
     publish_window_index([_window(1, 0x11)], path)
-    monkeypatch.setenv("AGENT_COMMAND_CENTER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("ACC_STATE_DIR", str(tmp_path))
     calls: list[list[str]] = []
 
     def run(argv, **_kwargs):
@@ -165,7 +165,7 @@ def test_cli_reports_a_number_that_is_not_on_screen(tmp_path, monkeypatch):
     """Pressing 7 with three terminals open focuses nothing and exits 1."""
     path = tmp_path / "outline_window_index.json"
     publish_window_index([_window(1, 0x11)], path)
-    monkeypatch.setenv("AGENT_COMMAND_CENTER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("ACC_STATE_DIR", str(tmp_path))
     calls: list[list[str]] = []
 
     def run(argv, **_kwargs):
@@ -178,7 +178,7 @@ def test_cli_reports_a_number_that_is_not_on_screen(tmp_path, monkeypatch):
 
 def test_cli_without_a_published_numbering_exits_without_touching_x11(tmp_path, monkeypatch):
     """No helper, no numbering: fail quietly instead of guessing a window."""
-    monkeypatch.setenv("AGENT_COMMAND_CENTER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("ACC_STATE_DIR", str(tmp_path))
     calls: list[list[str]] = []
 
     def run(argv, **_kwargs):
@@ -191,7 +191,7 @@ def test_cli_without_a_published_numbering_exits_without_touching_x11(tmp_path, 
 
 def test_cli_rejects_numbers_outside_the_addressable_range(tmp_path, monkeypatch, capsys):
     """1..20 only — the Shift row stops at 20 as requested."""
-    monkeypatch.setenv("AGENT_COMMAND_CENTER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("ACC_STATE_DIR", str(tmp_path))
     for bad in ("0", "21", "abc", "-3"):
         try:
             acc_window_select.main([bad], which=lambda _n: "/usr/bin/xdotool", run=_ok)
@@ -206,7 +206,7 @@ def test_cli_list_prints_every_published_number(tmp_path, monkeypatch, capsys):
     """`--list` is the documented machine-readable view on stdout."""
     path = tmp_path / "outline_window_index.json"
     publish_window_index([_window(2, 0x22), _window(1, 0x11)], path)
-    monkeypatch.setenv("AGENT_COMMAND_CENTER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("ACC_STATE_DIR", str(tmp_path))
 
     assert acc_window_select.main(["--list"], which=lambda _n: None, run=_ok) == 0
 
@@ -219,7 +219,7 @@ def test_cli_reports_a_failed_activation(tmp_path, monkeypatch):
     """A rejected windowactivate is an error, not a silent success."""
     path = tmp_path / "outline_window_index.json"
     publish_window_index([_window(1, 0x11)], path)
-    monkeypatch.setenv("AGENT_COMMAND_CENTER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("ACC_STATE_DIR", str(tmp_path))
 
     def run(argv, **_kwargs):
         if argv[1] == "get_desktop":
@@ -242,7 +242,7 @@ def _install_next_unviewed_task(monkeypatch, tmp_path):
         height=480,
     )
     task = SimpleNamespace(window=window)
-    monkeypatch.setenv("AGENT_COMMAND_CENTER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("ACC_STATE_DIR", str(tmp_path))
     monkeypatch.setattr(acc_window_select, "read_window_index", lambda: [window])
     monkeypatch.setattr(acc_window_select, "unviewed_tasks", lambda *_args: [task])
     monkeypatch.setattr(acc_window_select, "next_unviewed_task", lambda *_args: task)
@@ -334,7 +334,7 @@ def test_cli_without_xdotool_never_pretends_to_focus(tmp_path, monkeypatch):
     """A machine without xdotool reports failure instead of crashing."""
     path = tmp_path / "outline_window_index.json"
     publish_window_index([_window(1, 0x11)], path)
-    monkeypatch.setenv("AGENT_COMMAND_CENTER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("ACC_STATE_DIR", str(tmp_path))
 
     assert acc_window_select.main(["1"], which=lambda _n: None, run=_ok) == 1
 
@@ -384,7 +384,7 @@ def _move_runner(active: int, calls: list[list[str]]):
 def test_move_walks_the_grid_from_the_focused_terminal(tmp_path, monkeypatch):
     """Standing on 5: left focuses 4, right focuses 6, up focuses 2."""
     publish_window_index(_published_grid(), tmp_path / "outline_window_index.json")
-    monkeypatch.setenv("AGENT_COMMAND_CENTER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("ACC_STATE_DIR", str(tmp_path))
 
     for direction, expected in (("left", 0x44), ("right", 0x66), ("up", 0x22)):
         calls: list[list[str]] = []
@@ -416,7 +416,7 @@ def test_move_follows_the_published_monitor_grid(tmp_path, monkeypatch):
         IndexedWindow("n3", 3, 0x33, 0, 0, 2400, 1920, 1264, monitor=2),
     ]
     publish_window_index(windows, tmp_path / "outline_window_index.json")
-    monkeypatch.setenv("AGENT_COMMAND_CENTER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("ACC_STATE_DIR", str(tmp_path))
 
     for focused, direction, expected in (
         (0x33, "right", 0x22),
@@ -478,7 +478,7 @@ def test_move_through_perfectly_stacked_terminals_follows_the_badges(
         IndexedWindow("n3", 3, 0x33, 0, 640, 0, 640, 480),
     ]
     publish_window_index(stacked, tmp_path / "outline_window_index.json")
-    monkeypatch.setenv("AGENT_COMMAND_CENTER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("ACC_STATE_DIR", str(tmp_path))
 
     for focused, direction, expected in (
         (0x33, "left", 0x11),
@@ -500,7 +500,7 @@ def test_move_through_perfectly_stacked_terminals_follows_the_badges(
 def test_move_at_the_grid_edge_focuses_nothing(tmp_path, monkeypatch):
     """Pressing down on the bottom row leaves the selection where it is."""
     publish_window_index(_published_grid(), tmp_path / "outline_window_index.json")
-    monkeypatch.setenv("AGENT_COMMAND_CENTER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("ACC_STATE_DIR", str(tmp_path))
     calls: list[list[str]] = []
 
     assert (
@@ -517,7 +517,7 @@ def test_move_at_the_grid_edge_focuses_nothing(tmp_path, monkeypatch):
 def test_move_from_an_unrelated_window_enters_at_number_one(tmp_path, monkeypatch):
     """With focus outside the agent terminals, an arrow selects window 1."""
     publish_window_index(_published_grid(), tmp_path / "outline_window_index.json")
-    monkeypatch.setenv("AGENT_COMMAND_CENTER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("ACC_STATE_DIR", str(tmp_path))
     calls: list[list[str]] = []
 
     assert (
@@ -540,7 +540,7 @@ def test_move_stays_on_the_workspace_of_the_focused_terminal(tmp_path, monkeypat
         ],
         tmp_path / "outline_window_index.json",
     )
-    monkeypatch.setenv("AGENT_COMMAND_CENTER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("ACC_STATE_DIR", str(tmp_path))
     calls: list[list[str]] = []
 
     assert (
@@ -556,7 +556,7 @@ def test_move_stays_on_the_workspace_of_the_focused_terminal(tmp_path, monkeypat
 
 def test_move_rejects_an_unknown_direction(tmp_path, monkeypatch, capsys):
     """Only the four arrows are accepted, so a typo cannot focus a window."""
-    monkeypatch.setenv("AGENT_COMMAND_CENTER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("ACC_STATE_DIR", str(tmp_path))
     try:
         acc_window_select.main(
             ["--move", "sideways"], which=lambda _n: "/usr/bin/xdotool", run=_ok
@@ -570,7 +570,7 @@ def test_move_rejects_an_unknown_direction(tmp_path, monkeypatch, capsys):
 
 def test_move_and_a_number_cannot_be_combined(tmp_path, monkeypatch, capsys):
     """The hotkeys either jump to a badge or step the selection, never both."""
-    monkeypatch.setenv("AGENT_COMMAND_CENTER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("ACC_STATE_DIR", str(tmp_path))
     try:
         acc_window_select.main(
             ["3", "--move", "left"], which=lambda _n: "/usr/bin/xdotool", run=_ok

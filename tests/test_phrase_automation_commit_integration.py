@@ -206,8 +206,8 @@ def test_add_in_progress_note_failures_do_not_block_agent_launch(phrase_mod):
 
 
 def test_cmd_start_persists_phrase_automation_linkage(monkeypatch, tracker):
-    monkeypatch.setenv("PHRASE_AUTOMATION_IN_PROGRESS_NOTE_ID", "linked-note")
-    monkeypatch.setenv("PHRASE_AUTOMATION_NOTES_FILE", "/tmp/notes.json")
+    monkeypatch.setenv("KBW_IN_PROGRESS_NOTE_ID", "linked-note")
+    monkeypatch.setenv("KBW_NOTES_FILE", "/tmp/notes.json")
     state = {"agents": {}}
 
     @contextmanager
@@ -288,8 +288,8 @@ def test_launch_agent_registers_raw_note_linkage_and_skips_resume(monkeypatch, t
     assert additions[0]["harness"] == "ca"
     assert additions[0]["model"] == "gpt-test"
     assert additions[0]["effort"] == "low"
-    assert launches[0]["PHRASE_AUTOMATION_IN_PROGRESS_NOTE_ID"] == "note-xyz"
-    assert "PHRASE_AUTOMATION_IN_PROGRESS_NOTE_ID" not in launches[1]
+    assert launches[0]["KBW_IN_PROGRESS_NOTE_ID"] == "note-xyz"
+    assert "KBW_IN_PROGRESS_NOTE_ID" not in launches[1]
 
 
 def test_launch_agent_preserves_notes_menu_linkage_without_duplicate(monkeypatch, tracker):
@@ -304,8 +304,8 @@ def test_launch_agent_preserves_notes_menu_linkage_without_duplicate(monkeypatch
 
     def prelinked_env(*_args, **_kwargs):
         return {
-            "PHRASE_AUTOMATION_IN_PROGRESS_NOTE_ID": "note-from-menu",
-            "PHRASE_AUTOMATION_NOTES_FILE": "/tmp/session-notes.json",
+            "KBW_IN_PROGRESS_NOTE_ID": "note-from-menu",
+            "KBW_NOTES_FILE": "/tmp/session-notes.json",
         }
 
     monkeypatch.setattr(tracker, "resolve_project_root", lambda cwd=None: "/repo")
@@ -333,8 +333,8 @@ def test_launch_agent_preserves_notes_menu_linkage_without_duplicate(monkeypatch
     )
 
     assert additions == []
-    assert launches[0]["PHRASE_AUTOMATION_IN_PROGRESS_NOTE_ID"] == "note-from-menu"
-    assert launches[0]["PHRASE_AUTOMATION_NOTES_FILE"] == "/tmp/session-notes.json"
+    assert launches[0]["KBW_IN_PROGRESS_NOTE_ID"] == "note-from-menu"
+    assert launches[0]["KBW_NOTES_FILE"] == "/tmp/session-notes.json"
 
 
 def test_all_supported_terminal_harnesses_have_a_note_mapping(tracker):
@@ -751,11 +751,11 @@ def test_attach_linkage_mints_a_note_inside_an_agent_session_shell(monkeypatch, 
         lambda text, **kwargs: calls.append({"text": text, **kwargs})
         or ("fresh-note", "/notes.json"),
     )
-    monkeypatch.setenv("CODEX_AGENT_LABEL", "Parent agent")
-    monkeypatch.setenv("CODEX_AGENT_FEATURE_KEY", "launch-123-456")
+    monkeypatch.setenv("ACC_LABEL", "Parent agent")
+    monkeypatch.setenv("ACC_FEATURE_KEY", "launch-123-456")
     env = {
-        "PHRASE_AUTOMATION_IN_PROGRESS_NOTE_ID": "parent-note",
-        "PHRASE_AUTOMATION_NOTES_FILE": "/parent-notes.json",
+        "KBW_IN_PROGRESS_NOTE_ID": "parent-note",
+        "KBW_NOTES_FILE": "/parent-notes.json",
     }
 
     tracker.attach_phrase_automation_linkage(
@@ -769,8 +769,8 @@ def test_attach_linkage_mints_a_note_inside_an_agent_session_shell(monkeypatch, 
     )
 
     assert [call["text"] for call in calls] == ["fresh terminal prompt"]
-    assert env["PHRASE_AUTOMATION_IN_PROGRESS_NOTE_ID"] == "fresh-note"
-    assert env["PHRASE_AUTOMATION_NOTES_FILE"] == "/notes.json"
+    assert env["KBW_IN_PROGRESS_NOTE_ID"] == "fresh-note"
+    assert env["KBW_NOTES_FILE"] == "/notes.json"
 
 
 def test_attach_linkage_keeps_notes_note_after_minting_launch_feature_key(
@@ -783,12 +783,12 @@ def test_attach_linkage_keeps_notes_note_after_minting_launch_feature_key(
         "add_phrase_automation_in_progress_note",
         lambda text, **kwargs: calls.append(text) or ("duplicate", "/notes.json"),
     )
-    monkeypatch.delenv("CODEX_AGENT_LABEL", raising=False)
-    monkeypatch.delenv("CODEX_AGENT_FEATURE_KEY", raising=False)
+    monkeypatch.delenv("ACC_LABEL", raising=False)
+    monkeypatch.delenv("ACC_FEATURE_KEY", raising=False)
     tracker.launch_feature_key()
     env = {
-        "PHRASE_AUTOMATION_IN_PROGRESS_NOTE_ID": "scheduled-note",
-        "PHRASE_AUTOMATION_NOTES_FILE": "/notes.json",
+        "KBW_IN_PROGRESS_NOTE_ID": "scheduled-note",
+        "KBW_NOTES_FILE": "/notes.json",
     }
 
     tracker.attach_phrase_automation_linkage(
@@ -802,7 +802,7 @@ def test_attach_linkage_keeps_notes_note_after_minting_launch_feature_key(
     )
 
     assert calls == []
-    assert env["PHRASE_AUTOMATION_IN_PROGRESS_NOTE_ID"] == "scheduled-note"
+    assert env["KBW_IN_PROGRESS_NOTE_ID"] == "scheduled-note"
 
 
 def test_attach_linkage_keeps_a_notes_menu_launch_linkage(monkeypatch, tracker):
@@ -813,11 +813,11 @@ def test_attach_linkage_keeps_a_notes_menu_launch_linkage(monkeypatch, tracker):
         "add_phrase_automation_in_progress_note",
         lambda text, **kwargs: calls.append(text) or ("fresh-note", "/notes.json"),
     )
-    monkeypatch.delenv("CODEX_AGENT_FEATURE_KEY", raising=False)
-    monkeypatch.delenv("CODEX_AGENT_LABEL", raising=False)
+    monkeypatch.delenv("ACC_FEATURE_KEY", raising=False)
+    monkeypatch.delenv("ACC_LABEL", raising=False)
     env = {
-        "PHRASE_AUTOMATION_IN_PROGRESS_NOTE_ID": "menu-note",
-        "PHRASE_AUTOMATION_NOTES_FILE": "/menu-notes.json",
+        "KBW_IN_PROGRESS_NOTE_ID": "menu-note",
+        "KBW_NOTES_FILE": "/menu-notes.json",
     }
 
     tracker.attach_phrase_automation_linkage(
@@ -831,4 +831,4 @@ def test_attach_linkage_keeps_a_notes_menu_launch_linkage(monkeypatch, tracker):
     )
 
     assert calls == []
-    assert env["PHRASE_AUTOMATION_IN_PROGRESS_NOTE_ID"] == "menu-note"
+    assert env["KBW_IN_PROGRESS_NOTE_ID"] == "menu-note"

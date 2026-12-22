@@ -363,10 +363,10 @@ def test_long_environment_namespace_is_accepted(tmp_path: Path):
         "enable",
         home,
         source,
-        environ={"AGENT_COMMAND_CENTER_PP_CA": "disable"},
+        environ={"ACC_PP_CA": "disable"},
     )
 
-    assert result.env_overrides == ("AGENT_COMMAND_CENTER_PP_CA=disable",)
+    assert result.env_overrides == ("ACC_PP_CA=disable",)
     assert result.statuses["ca"] is False
 
 
@@ -915,4 +915,114 @@ def test_antigravity_review_edits_precedes_skill_bodies(tmp_path):
     review_pos = text.index("## Policy: session-review-edits")
     commenting_pos = text.index("## Policy: v2:commenting")
     assert startup_pos < review_pos < commenting_pos
+    print(None)
+
+
+def test_claude_workflow_startup_precedes_review_and_skills(tmp_path):
+    """Add claude-workflow-startup ahead of review and skill blocks when workflow is enabled.
+
+    Parameters: tmp_path - isolated harness home and prompt catalog.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path}")
+    prompts = tmp_path / "prompts"
+    original = prompts / "skills/workflow/SKILL.md"
+    original.parent.mkdir(parents=True)
+    original.write_text("# Original workflow\n", encoding="utf-8")
+    _write_dynamic_v2_sources(prompts, ("commenting", "workflow"))
+    home = tmp_path / "home"
+    claude_file = home / ".claude/CLAUDE.md"
+    options = {
+        "home": home,
+        "settings_path": home / "settings.json",
+        "selectors": ["cca"],
+        "environ": {"PROGRAMMING_PROMPTS_DIR": str(prompts)},
+    }
+    start = "## Policy: claude-workflow-startup"
+    pp.apply_action("enable", version="v2", skill_selectors=["commenting"], **options)
+    assert start not in claude_file.read_text(encoding="utf-8")
+
+    for version in ("original", "v2"):
+        pp.apply_action("enable", version=version, skill_selectors=["workflow"], **options)
+        current = claude_file.read_text(encoding="utf-8")
+        startup_pos = current.index(start)
+        review_pos = current.index("## Policy: session-review-edits")
+        commenting_pos = current.index("## Policy: v2:commenting")
+        assert startup_pos < review_pos < commenting_pos
+        assert "ACC_WORKFLOW_FILE" in current[startup_pos:review_pos]
+        assert current.count(start) == 1
+        pp.apply_action("rebuild", **options)
+        assert claude_file.read_text(encoding="utf-8").count(start) == 1
+        pp.apply_action("disable", version=version, skill_selectors=["workflow"], **options)
+        assert start not in claude_file.read_text(encoding="utf-8")
+    print(None)
+
+
+def test_isolated_home_ignores_inherited_real_home_overrides(tmp_path, monkeypatch):
+    """Isolated HOME runs must not clobber real-home CLAUDE/Codex/Grok/Vibe files via inherited env vars.
+
+    Parameters: tmp_path - isolated test directories; monkeypatch - pytest env/attribute patcher.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path} monkeypatch={monkeypatch}")
+    prompts = tmp_path / "prompts"
+    _write_dynamic_v2_sources(prompts, ("testing", "workflow"))
+    builder_src = Path.home() / "projects/programming_prompts/scripts/global_instructions.py"
+    builder_dst = prompts / "scripts/global_instructions.py"
+    builder_dst.parent.mkdir(parents=True, exist_ok=True)
+    builder_dst.write_text(builder_src.read_text(encoding="utf-8"), encoding="utf-8")
+    real_home = tmp_path / "real_home"
+    isolated_home = tmp_path / "isolated_home"
+    custom_dir = tmp_path / "explicit_custom_claude"
+    (real_home / ".claude").mkdir(parents=True)
+    (real_home / ".codex").mkdir(parents=True)
+    (real_home / ".grok").mkdir(parents=True)
+    (real_home / ".vibe").mkdir(parents=True)
+    live_claude_md = real_home / ".claude/CLAUDE.md"
+    live_codex_md = real_home / ".codex/AGENTS.md"
+    live_grok_md = real_home / ".grok/AGENTS.md"
+    live_vibe_md = real_home / ".vibe/AGENTS.md"
+    live_claude_md.write_text("# Live user CLAUDE.md\n", encoding="utf-8")
+    live_codex_md.write_text("# Live user Codex AGENTS.md\n", encoding="utf-8")
+    live_grok_md.write_text("# Live user Grok AGENTS.md\n", encoding="utf-8")
+    live_vibe_md.write_text("# Live user Vibe AGENTS.md\n", encoding="utf-8")
+    isolated_home.mkdir()
+
+    monkeypatch.setattr(pp, "_process_user_home", lambda: real_home.resolve(), raising=False)
+    monkeypatch.setenv("HOME", str(isolated_home))
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(real_home / ".claude"))
+    monkeypatch.setenv("CODEX_HOME", str(real_home / ".codex"))
+    monkeypatch.setenv("GROK_HOME", str(real_home / ".grok"))
+    monkeypatch.setenv("VIBE_HOME", str(real_home / ".vibe"))
+    monkeypatch.setenv("ACC_TRACKER_STATE_DIR", str(real_home / ".local/state/codex-agent-tracker"))
+
+    pp.apply_action(
+        "enable",
+        version="v2",
+        skill_selectors=["testing"],
+        home=isolated_home,
+        settings_path=isolated_home / "settings.json",
+        selectors=["cca", "ca", "ga", "va"],
+        environ={"PROGRAMMING_PROMPTS_DIR": str(prompts)},
+    )
+
+    assert live_claude_md.read_text(encoding="utf-8") == "# Live user CLAUDE.md\n"
+    assert live_codex_md.read_text(encoding="utf-8") == "# Live user Codex AGENTS.md\n"
+    assert live_grok_md.read_text(encoding="utf-8") == "# Live user Grok AGENTS.md\n"
+    assert live_vibe_md.read_text(encoding="utf-8") == "# Live user Vibe AGENTS.md\n"
+    assert (isolated_home / ".claude/CLAUDE.md").is_file()
+    assert (isolated_home / ".vibe/AGENTS.md").is_file()
+
+    # An explicit override outside real_home (e.g. a dedicated test dir) still applies.
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(custom_dir))
+    pp.apply_action(
+        "enable",
+        version="v2",
+        skill_selectors=["workflow"],
+        home=isolated_home,
+        settings_path=isolated_home / "settings.json",
+        selectors=["cca"],
+        environ={"PROGRAMMING_PROMPTS_DIR": str(prompts)},
+    )
+    assert (custom_dir / "CLAUDE.md").is_file()
     print(None)

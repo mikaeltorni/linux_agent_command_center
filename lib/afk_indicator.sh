@@ -19,6 +19,119 @@ install_afk_indicator_program() {
   printf '%s\n' "$status" >&2
   return "$status"
 }
+# Install AFK icons and enable the indicator service.
+_configure_afk_indicator_icons_enable() {
+  run_as_target tee "$unit" >/dev/null <<UNIT
+[Unit]
+Description=ACC AFK agent status indicator
+After=graphical-session.target agent-command-center-tmux.service
+PartOf=graphical-session.target
+
+[Service]
+Type=simple
+StandardOutput=null
+StandardError=journal
+Environment="HOME=$TARGET_HOME"
+Environment="PATH=$bin_dir:/usr/local/bin:/usr/bin:/bin"
+ExecStart=$python_path $bin_dir/acc-afk-indicator --watch
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=graphical-session.target
+UNIT
+}
+# Write the AFK hotkey binding helper scripts.
+_configure_afk_indicator_bindings() {
+  # The resolver logs entry/exit lines; the binding is the bare accelerator line.
+  binding="$(run_as_target env "ACC_AFK_STATUS_HOTKEY=${ACC_AFK_STATUS_HOTKEY:-}" \
+    "ACC_TRACKER_STATE_DIR=$state_dir" \
+    python3 "$bin_dir/acc_afk_hotkey.py" resolve 2>/dev/null \
+    | grep -E '^(<[^>]+>)+[^<]+$|^[A-Za-z]$' | tail -n 1 || true)"
+  if [ -z "$binding" ]; then
+    # Last-resort fallback when the resolver cannot run; <Super>d is reserved
+    # for the system hide-all-windows hotkey, so use the next closest letter.
+    binding="<Super>f"
+  fi
+  run_as_target env "ACC_TRACKER_STATE_DIR=$state_dir" \
+    python3 "$bin_dir/acc_afk_hotkey.py" persist "$binding" >/dev/null 2>&1 || true
+  acc_hotkey_register "$ACC_AFK_STATUS_KEY_PATH" 'ACC AFK Status' "$binding" \
+    "/bin/bash ${bin_dir}/acc-afk-status" \
+    || msg "Register the AFK status hotkey manually, or run acc-afk-status directly"
+
+}
+# Install the AFK indicator program and systemd unit.
+_configure_afk_indicator_install_unit() {
+  # Toggle the watcher’s prepared frame, with standalone fallback.
+  run_as_target tee "$bin_dir/acc-afk-status" >/dev/null <<'EOF'
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Send one request without importing Tk or probing virtual environments.
+if python3 -S - <<'PYTHON' 2>/dev/null
+import hashlib, os, socket
+runtime = os.environ.get("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}")
+identity = f"{runtime}\0{os.path.expanduser('~')}\0{os.environ.get('DISPLAY', ':0')}"
+address = "\0acc-afk-toggle-" + hashlib.sha256(os.fsencode(identity)).hexdigest()
+with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as client:
+    client.setblocking(False)
+    client.sendto(b"toggle", address)
+PYTHON
+then
+  exit 0
+fi
+
+# Ensure the GUI environment (PATH, DISPLAY, D-Bus) for the status window.
+export PATH="${HOME}/.local/bin:/usr/local/bin:/usr/bin:/bin:${PATH:-}"
+export DISPLAY="${DISPLAY:-:0}"
+export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
+if [ -z "${DBUS_SESSION_BUS_ADDRESS:-}" ] && [ -S "${XDG_RUNTIME_DIR}/bus" ]; then
+  export DBUS_SESSION_BUS_ADDRESS="unix:path=${XDG_RUNTIME_DIR}/bus"
+fi
+if [ -f "$HOME/.config/codex-agent-tracker/env" ]; then
+  # shellcheck disable=SC1091
+  . "$HOME/.config/codex-agent-tracker/env"
+fi
+state_dir="${ACC_TRACKER_STATE_DIR:-$HOME/.local/state/codex-agent-tracker}"
+mkdir -p "$state_dir"
+pid_file="$state_dir/afk-show.pid"
+if [ -f "$pid_file" ] && kill -0 "$(cat "$pid_file")" 2>/dev/null; then
+  # A manual status window is already open; leave it until clicked away.
+  exit 0
+fi
+printf '%s\n' "$$" > "$pid_file"
+trap 'rm -f "$pid_file"' EXIT
+
+# Pick an interpreter that can actually import tkinter: the system python3
+# often lacks python3-tk, while the project venvs ship it (the systemd unit
+# already runs through such a venv via its drop-in).
+afk_python="$(command -v python3 || true)"
+if [ -z "$afk_python" ] || ! "$afk_python" -c 'import tkinter' >/dev/null 2>&1; then
+  afk_python=""
+  for candidate in "$HOME"/projects/*/.venv/bin/python3; do
+    if [ -x "$candidate" ] && "$candidate" -c 'import tkinter' >/dev/null 2>&1; then
+      afk_python="$candidate"
+      break
+    fi
+  done
+fi
+if [ -z "$afk_python" ]; then
+  printf 'acc-afk-status: no python3 with tkinter found (install python3-tk)\n' >&2
+  exit 1
+fi
+"$afk_python" "${HOME}/.local/bin/acc-afk-indicator" --show
+EOF
+  run_as_target chmod +x "$bin_dir/acc-afk-status"
+
+  # Resolve the hotkey: ACC_AFK_STATUS_HOTKEY env override, then the persisted
+  # afk_status_hotkey setting, then the closest free <Super><letter> scan.
+}
+
+
+
+
+
+
 
 # configure_afk_indicator — install and enable the indicator.
 # Parameters: none; uses TARGET_HOME and SCRIPT_DIR.
@@ -76,109 +189,14 @@ configure_afk_indicator() {
   run_as_target install -D -m 0644 "$SCRIPT_DIR/scripts/acc_afk_hotkey.py" \
     "$bin_dir/acc_afk_hotkey.py" || { printf '1\n' >&2; return 1; }
 
-  # Toggle the watcher’s prepared frame, with standalone fallback.
-  run_as_target tee "$bin_dir/acc-afk-status" >/dev/null <<'EOF'
-#!/usr/bin/env bash
-set -euo pipefail
-
-# Send one request without importing Tk or probing virtual environments.
-if python3 -S - <<'PYTHON' 2>/dev/null
-import hashlib, os, socket
-runtime = os.environ.get("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}")
-identity = f"{runtime}\0{os.path.expanduser('~')}\0{os.environ.get('DISPLAY', ':0')}"
-address = "\0acc-afk-toggle-" + hashlib.sha256(os.fsencode(identity)).hexdigest()
-with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as client:
-    client.setblocking(False)
-    client.sendto(b"toggle", address)
-PYTHON
-then
-  exit 0
-fi
-
-# Ensure the GUI environment (PATH, DISPLAY, D-Bus) for the status window.
-export PATH="${HOME}/.local/bin:/usr/local/bin:/usr/bin:/bin:${PATH:-}"
-export DISPLAY="${DISPLAY:-:0}"
-export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
-if [ -z "${DBUS_SESSION_BUS_ADDRESS:-}" ] && [ -S "${XDG_RUNTIME_DIR}/bus" ]; then
-  export DBUS_SESSION_BUS_ADDRESS="unix:path=${XDG_RUNTIME_DIR}/bus"
-fi
-if [ -f "$HOME/.config/codex-agent-tracker/env" ]; then
-  # shellcheck disable=SC1091
-  . "$HOME/.config/codex-agent-tracker/env"
-fi
-state_dir="${CODEX_AGENT_TRACKER_STATE_DIR:-$HOME/.local/state/codex-agent-tracker}"
-mkdir -p "$state_dir"
-pid_file="$state_dir/afk-show.pid"
-if [ -f "$pid_file" ] && kill -0 "$(cat "$pid_file")" 2>/dev/null; then
-  # A manual status window is already open; leave it until clicked away.
-  exit 0
-fi
-printf '%s\n' "$$" > "$pid_file"
-trap 'rm -f "$pid_file"' EXIT
-
-# Pick an interpreter that can actually import tkinter: the system python3
-# often lacks python3-tk, while the project venvs ship it (the systemd unit
-# already runs through such a venv via its drop-in).
-afk_python="$(command -v python3 || true)"
-if [ -z "$afk_python" ] || ! "$afk_python" -c 'import tkinter' >/dev/null 2>&1; then
-  afk_python=""
-  for candidate in "$HOME"/projects/*/.venv/bin/python3; do
-    if [ -x "$candidate" ] && "$candidate" -c 'import tkinter' >/dev/null 2>&1; then
-      afk_python="$candidate"
-      break
-    fi
-  done
-fi
-if [ -z "$afk_python" ]; then
-  printf 'acc-afk-status: no python3 with tkinter found (install python3-tk)\n' >&2
-  exit 1
-fi
-"$afk_python" "${HOME}/.local/bin/acc-afk-indicator" --show
-EOF
-  run_as_target chmod +x "$bin_dir/acc-afk-status"
-
-  # Resolve the hotkey: ACC_AFK_STATUS_HOTKEY env override, then the persisted
-  # afk_status_hotkey setting, then the closest free <Super><letter> scan.
+  _configure_afk_indicator_install_unit
   local state_dir="$TARGET_HOME/.local/state/codex-agent-tracker"
   local binding
-  # The resolver logs entry/exit lines; the binding is the bare accelerator line.
-  binding="$(run_as_target env "ACC_AFK_STATUS_HOTKEY=${ACC_AFK_STATUS_HOTKEY:-}" \
-    "CODEX_AGENT_TRACKER_STATE_DIR=$state_dir" \
-    python3 "$bin_dir/acc_afk_hotkey.py" resolve 2>/dev/null \
-    | grep -E '^(<[^>]+>)+[^<]+$|^[A-Za-z]$' | tail -n 1 || true)"
-  if [ -z "$binding" ]; then
-    # Last-resort fallback when the resolver cannot run; <Super>d is reserved
-    # for the system hide-all-windows hotkey, so use the next closest letter.
-    binding="<Super>f"
-  fi
-  run_as_target env "CODEX_AGENT_TRACKER_STATE_DIR=$state_dir" \
-    python3 "$bin_dir/acc_afk_hotkey.py" persist "$binding" >/dev/null 2>&1 || true
-  acc_hotkey_register "$ACC_AFK_STATUS_KEY_PATH" 'ACC AFK Status' "$binding" \
-    "/bin/bash ${bin_dir}/acc-afk-status" \
-    || msg "Register the AFK status hotkey manually, or run acc-afk-status directly"
-
+  _configure_afk_indicator_bindings
   local icon_dir="$TARGET_HOME/.local/share/acc-afk-icons"
   run_as_target mkdir -p "$icon_dir" || { printf '1\n' >&2; return 1; }
   run_as_target cp "$SCRIPT_DIR"/assets/afk-icons/*.png "$icon_dir/" || { printf '1\n' >&2; return 1; }
-  run_as_target tee "$unit" >/dev/null <<UNIT
-[Unit]
-Description=ACC AFK agent status indicator
-After=graphical-session.target agent-command-center-tmux.service
-PartOf=graphical-session.target
-
-[Service]
-Type=simple
-StandardOutput=null
-StandardError=journal
-Environment="HOME=$TARGET_HOME"
-Environment="PATH=$bin_dir:/usr/local/bin:/usr/bin:/bin"
-ExecStart=$python_path $bin_dir/acc-afk-indicator --watch
-Restart=on-failure
-RestartSec=10
-
-[Install]
-WantedBy=graphical-session.target
-UNIT
+  _configure_afk_indicator_icons_enable
   run_as_target systemctl --user daemon-reload || { printf '1\n' >&2; return 1; }
   run_as_target systemctl --user enable acc-afk-indicator.service || { printf '1\n' >&2; return 1; }
   if "$python_path" -c 'import tkinter, ctypes; [ctypes.CDLL(name) for name in ("libcairo.so.2", "libpango-1.0.so.0", "libpangocairo-1.0.so.0", "libgobject-2.0.so.0")]' >/dev/null 2>&1; then
@@ -234,6 +252,7 @@ uninstall_afk_indicator() {
   run_as_target rm -f "$TARGET_HOME/.config/systemd/user/acc-afk-indicator.service" \
     "$TARGET_HOME/.local/bin/acc-afk-indicator" \
     "$TARGET_HOME/.local/bin/afk_windows.py" \
+    "$TARGET_HOME/.local/state/codex-agent-tracker/afk-window-positions.json" \
     "$TARGET_HOME/.local/bin/acc-afk-status" \
     "$TARGET_HOME/.local/bin/acc_afk_hotkey.py" || { printf '1\n' >&2; return 1; }
   run_as_target systemctl --user daemon-reload || { printf '1\n' >&2; return 1; }

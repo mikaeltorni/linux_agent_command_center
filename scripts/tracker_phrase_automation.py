@@ -10,8 +10,8 @@ import sys
 from collections.abc import Mapping
 from typing import Any, Callable
 
-PHRASE_AUTOMATION_IN_PROGRESS_NOTE_ID_ENV = "PHRASE_AUTOMATION_IN_PROGRESS_NOTE_ID"
-PHRASE_AUTOMATION_NOTES_FILE_ENV = "PHRASE_AUTOMATION_NOTES_FILE"
+KBW_IN_PROGRESS_NOTE_ID_ENV = "KBW_IN_PROGRESS_NOTE_ID"
+KBW_NOTES_FILE_ENV = "KBW_NOTES_FILE"
 
 
 def normalize_commit_message(text: str | None) -> str:
@@ -30,8 +30,8 @@ def phrase_automation_linkage_from_env(
     """Read phrase_automation linkage fields from an environment mapping."""
     mapping = os.environ if env is None else env
     return (
-        (mapping.get(PHRASE_AUTOMATION_IN_PROGRESS_NOTE_ID_ENV) or "").strip(),
-        (mapping.get(PHRASE_AUTOMATION_NOTES_FILE_ENV) or "").strip(),
+        (mapping.get(KBW_IN_PROGRESS_NOTE_ID_ENV) or "").strip(),
+        (mapping.get(KBW_NOTES_FILE_ENV) or "").strip(),
     )
 
 
@@ -61,7 +61,7 @@ def resolve_pa_command(*, require_available: bool = False) -> list[str]:
     """
     print(f"require_available={require_available}", file=sys.stderr)
     pa = shutil.which("pa")
-    project_root = os.environ.get("PHRASE_AUTOMATION_PROJECT_DIR", "").strip()
+    project_root = os.environ.get("KBW_PROJECT_DIR", "").strip()
     if pa:
         command = [pa]
     elif project_root and os.path.isfile(candidate := os.path.join(project_root, "main.py")):
@@ -139,6 +139,29 @@ def mark_phrase_automation_note_done(
 
 
 def mark_phrase_automation_note_transferred(
+    note_id: str,
+    *,
+    notes_file: str = "",
+    harness: str = "",
+    model: str = "",
+    effort: str = "",
+    codex_instance: int | None = None,
+    worktree: str = "",
+    runner: Callable[[list[str]], subprocess.CompletedProcess[str]] | None = None,
+    log: Callable[[str], None] | None = None,
+) -> bool:
+    """Mark transfer provenance and optionally retarget note ownership.
+
+    Thin wrapper delegating to _mark_phrase_automation_note_transferred_impl.
+    Parameters: note_id, notes_file, harness, model, effort, codex_instance, worktree, runner, log.
+    Returns: the _mark_phrase_automation_note_transferred_impl result.
+    """
+    print(f"note_id={note_id}, notes_file={notes_file}, harness={harness}, model={model}, effort={effort}, codex_instance={codex_instance}, worktree={worktree}, runner={runner}, log={log}", file=sys.stderr)
+    _result = _mark_phrase_automation_note_transferred_impl(note_id, notes_file=notes_file, harness=harness, model=model, effort=effort, codex_instance=codex_instance, worktree=worktree, runner=runner, log=log)
+    print(_result, file=sys.stderr)
+    return _result
+
+def _mark_phrase_automation_note_transferred_impl(
     note_id: str,
     *,
     notes_file: str = "",

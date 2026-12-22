@@ -522,3 +522,47 @@ def test_antigravity_banner_is_limited_for_the_exhausted_model_pool():
     assert banners["ag2"].limited is False
     assert banners["ag2"].prefix == "AG1"
     print(None)
+
+
+def test_opencode_free_entry_wins_when_free_tier_detected():
+    """An opencode terminal reads the local free-tier reading over opencode_go."""
+    status = {
+        "clis": {
+            "opencode_go": {
+                "enabled": True,
+                "available": False,
+                "superseded_by": "opencode_free",
+                "windows": [{"label": "rolling", "used_percent": 17.0, "resets_at": NOW + 3600}],
+            },
+            "opencode_free": {
+                "enabled": True,
+                "available": True,
+                "free_tier": True,
+                "windows": [{"label": "24h", "used_percent": 100.0, "resets_at": NOW + 7200, "estimated": True}],
+            },
+        }
+    }
+    timer = R.timer_for_kind("opencode", status=status, now=NOW)
+    assert timer is not None
+    assert timer.label == "24h"
+    assert timer.exhausted is True
+    assert timer.deadline == int(NOW + 7200)
+    assert timer.prefix == "reset"
+    assert R.opencode_free_entry(status["clis"]) is status["clis"]["opencode_free"]
+
+
+def test_opencode_falls_back_to_go_segment_when_not_free():
+    """Without a verified free-tier reading, the subscription segment is used."""
+    go = {"enabled": True, "available": True, "windows": [{"label": "rolling", "used_percent": 100.0, "resets_at": NOW + 1800}]}
+    status = {"clis": {"opencode_go": go, "opencode_free": {"enabled": True, "available": False, "free_tier": False, "windows": []}}}
+    timer = R.timer_for_kind("opencode", status=status, now=NOW)
+    assert timer is not None
+    assert timer.label == "rolling"
+    assert R.opencode_free_entry(status["clis"]) is None
+
+
+def test_window_tags_cover_24h():
+    """The 24h daily window has a banner tag and primary selection rank."""
+    assert R.WINDOW_TAGS["24h"] == "24h"
+    assert "24h" in R.PRIMARY_LABELS
+    assert R.timer_prefix("24h", exhausted=False) == "24h reset"

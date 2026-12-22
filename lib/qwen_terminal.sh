@@ -131,19 +131,9 @@ qwen_followup_prompt="${QWEN_CODEX_FOLLOWUP_PROMPT:-qwen follow-up> }"
 append_qwen_followup_char() {
   return 0
 }
-
-# ── Interactive follow-up reader ─────────────────────────────────────────────
-
-# read_qwen_followup — UTF-8 aware editable prompt editor using python3/raw tty I/O.
-#   Opens the controlling TTY directly, switches it to raw mode, and returns only
-#   the submitted follow-up text on stdout. Rendering is written to stderr so a
-#   shell caller can still capture the final answer cleanly. It has no overall
-#   deadline: Enter submits the current line, Ctrl-C aborts without output, and
-#   paste continuation accepts bytes briefly after submission for bracketed-paste
-#   devices that arrive over several seconds. Returns 1 if interrupted or empty.
-read_qwen_followup() {
-  local prompt="${QWEN_CODEX_FOLLOWUP_PROMPT:-qwen follow-up> }" status
-  python3 - "$prompt" <<'__QWEN_PY__'
+# Emit part 1 of the _read_qwen_followup_python heredoc content.
+_shpart__read_qwen_followup_python_0() {
+  cat <<ACC_HD__READ_QWEN_FOLLOWUP_PYTHON_0
 import codecs
 import os
 import re
@@ -214,6 +204,12 @@ def strip_ansi(text):
     return ANSI_RE.sub("", text).replace("\x1b", "")
 
 
+ACC_HD__READ_QWEN_FOLLOWUP_PYTHON_0
+}
+
+# Emit part 2 of the _read_qwen_followup_python heredoc content.
+_shpart__read_qwen_followup_python_1() {
+  cat <<ACC_HD__READ_QWEN_FOLLOWUP_PYTHON_1
 def clean_text(text):
     text = strip_ansi(text)
     out = []
@@ -284,7 +280,19 @@ def move_right():
 def move_word_left():
     move_cursor_to_previous_word_boundary()
     render()
+ACC_HD__READ_QWEN_FOLLOWUP_PYTHON_1
+}
 
+# Emit part 3 of the _read_qwen_followup_python heredoc content.
+_shpart__read_qwen_followup_python_2() {
+  cat <<ACC_HD__READ_QWEN_FOLLOWUP_PYTHON_2
+
+ACC_HD__READ_QWEN_FOLLOWUP_PYTHON_2
+}
+
+# Emit part 4 of the _read_qwen_followup_python heredoc content.
+_shpart__read_qwen_followup_python_3() {
+  cat <<ACC_HD__READ_QWEN_FOLLOWUP_PYTHON_3
 
 def move_word_right():
     global cursor, buffer
@@ -355,6 +363,12 @@ def handle_csi_sequence(seq):
         move_end()
     elif final == "~":
         num = parts[0] if parts else ""
+ACC_HD__READ_QWEN_FOLLOWUP_PYTHON_3
+}
+
+# Emit part 5 of the _read_qwen_followup_python heredoc content.
+_shpart__read_qwen_followup_python_4() {
+  cat <<ACC_HD__READ_QWEN_FOLLOWUP_PYTHON_4
         if num == "3":
             delete_right()
         elif num in ("1", "7"):
@@ -380,6 +394,12 @@ def handle_csi_sequence(seq):
         elif cp not in (13, 10) and (32 <= cp < 127 or cp > 159):
             insert_char(chr(cp))
 
+ACC_HD__READ_QWEN_FOLLOWUP_PYTHON_4
+}
+
+# Emit part 6 of the _read_qwen_followup_python heredoc content.
+_shpart__read_qwen_followup_python_5() {
+  cat <<ACC_HD__READ_QWEN_FOLLOWUP_PYTHON_5
 
 def handle_escape_sequence(seq):
     global escape_buffer, buffer, cursor
@@ -450,6 +470,12 @@ def handle_raw_byte(byte):
             return False
 
     except UnicodeDecodeError:
+ACC_HD__READ_QWEN_FOLLOWUP_PYTHON_5
+}
+
+# Emit part 7 of the _read_qwen_followup_python heredoc content.
+_shpart__read_qwen_followup_python_6() {
+  cat <<ACC_HD__READ_QWEN_FOLLOWUP_PYTHON_6
         if byte in (4,):
             interrupted = True
             exit_code = 1
@@ -478,6 +504,12 @@ def handle_raw_byte(byte):
             return False
         return False
 
+ACC_HD__READ_QWEN_FOLLOWUP_PYTHON_6
+}
+
+# Emit part 8 of the _read_qwen_followup_python heredoc content.
+_shpart__read_qwen_followup_python_7() {
+  cat <<ACC_HD__READ_QWEN_FOLLOWUP_PYTHON_7
     if ch == "\t":
         insert_char("    ")
         return False
@@ -546,9 +578,21 @@ except termios.error:
     sys.exit(1)
 
 signal.signal(signal.SIGINT, handle_sigint)
+ACC_HD__READ_QWEN_FOLLOWUP_PYTHON_7
+}
+
+# Emit part 9 of the _read_qwen_followup_python heredoc content.
+_shpart__read_qwen_followup_python_8() {
+  cat <<ACC_HD__READ_QWEN_FOLLOWUP_PYTHON_8
 settings[0] &= ~(termios.IXON | termios.ISTRIP)
 settings[3] &= ~(termios.ICANON | termios.ECHO | termios.ISIG | termios.IEXTEN | termios.ECHOK | termios.ECHOE | termios.ECHONL)
 
+ACC_HD__READ_QWEN_FOLLOWUP_PYTHON_8
+}
+
+# Emit part 10 of the _read_qwen_followup_python heredoc content.
+_shpart__read_qwen_followup_python_9() {
+  cat <<ACC_HD__READ_QWEN_FOLLOWUP_PYTHON_9
 try:
     termios.tcsetattr(tty_fd, termios.TCSAFLUSH, settings)
 except termios.error:
@@ -619,6 +663,12 @@ finally:
     if tty_fd is not None:
         # Pop the keyboard-protocol level pushed above so the caller's terminal
         # state is restored exactly as we found it.
+ACC_HD__READ_QWEN_FOLLOWUP_PYTHON_9
+}
+
+# Emit part 11 of the _read_qwen_followup_python heredoc content.
+_shpart__read_qwen_followup_python_10() {
+  cat <<ACC_HD__READ_QWEN_FOLLOWUP_PYTHON_10
         try:
             os.write(tty_fd, b"\x1b[<u")
         except OSError:
@@ -631,6 +681,39 @@ finally:
     signal.signal(signal.SIGINT, old_sigint)
     if tty_fd is not None:
         os.close(tty_fd)
-__QWEN_PY__
+ACC_HD__READ_QWEN_FOLLOWUP_PYTHON_10
+}
+
+# Run the embedded follow-up prompt python heredoc.
+_read_qwen_followup_python() {
+  {
+    _shpart__read_qwen_followup_python_0
+    _shpart__read_qwen_followup_python_1
+    _shpart__read_qwen_followup_python_2
+    _shpart__read_qwen_followup_python_3
+    _shpart__read_qwen_followup_python_4
+    _shpart__read_qwen_followup_python_5
+    _shpart__read_qwen_followup_python_6
+    _shpart__read_qwen_followup_python_7
+    _shpart__read_qwen_followup_python_8
+    _shpart__read_qwen_followup_python_9
+    _shpart__read_qwen_followup_python_10
+  } |   python3 - "$prompt"
+}
+
+
+
+# ── Interactive follow-up reader ─────────────────────────────────────────────
+
+# read_qwen_followup — UTF-8 aware editable prompt editor using python3/raw tty I/O.
+#   Opens the controlling TTY directly, switches it to raw mode, and returns only
+#   the submitted follow-up text on stdout. Rendering is written to stderr so a
+#   shell caller can still capture the final answer cleanly. It has no overall
+#   deadline: Enter submits the current line, Ctrl-C aborts without output, and
+#   paste continuation accepts bytes briefly after submission for bracketed-paste
+#   devices that arrive over several seconds. Returns 1 if interrupted or empty.
+read_qwen_followup() {
+  local prompt="${QWEN_CODEX_FOLLOWUP_PROMPT:-qwen follow-up> }" status
+  _read_qwen_followup_python
   return $?
 }

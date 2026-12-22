@@ -12,6 +12,18 @@ import tracker_sessions as sessions
 import summary_rename as rename
 
 class SummaryRenameTests(unittest.TestCase):
+    def setUp(self):
+        """Disable the external AI helper so rename tests stay offline.
+
+        Parameters: self - the test case.
+        Returns: None.
+        """
+        print(f'self={object.__repr__(self)}')
+        disable = patch.dict(os.environ, {'ACC_USE_EXTERNAL_KITTY_DESCRIPTION': '0'})
+        disable.start()
+        self.addCleanup(disable.stop)
+        print(None)
+
     def test_rename_persists_and_preserves_session(self):
         """Rename a registered session without changing its identity.
 
@@ -55,16 +67,29 @@ class SummaryRenameTests(unittest.TestCase):
         print(f'self={object.__repr__(self)}')
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            env = {**os.environ, 'CODEX_AGENT_TRACKER_STATE_DIR': directory}
+            env = {**os.environ, 'ACC_TRACKER_STATE_DIR': directory,
+                   'ACC_USE_EXTERNAL_KITTY_DESCRIPTION': '0'}
             tracker = Path(rename.__file__).with_name('codex-agent-tracker')
-            command = [sys.executable, str(tracker), 'sessions', 'rename', '--']
+            base = [sys.executable, str(tracker), 'sessions', 'rename']
+            command = [*base, '--']
             for session_id in ('hovered', 'other'):
                 sessions.record_session(kind='codex', project_path=directory, project_name='demo',
                                         summary='Same title', tmux_name=f'acc-{session_id}-rename-test',
                                         session_id=session_id, root=root)
-            subprocess.run([*command, 'hovered', '-  Renamed café'],
+            rename_result = subprocess.run([*command, 'hovered', '-  Renamed café'],
                            env=env, capture_output=True, text=True, check=True)
-            self.assertEqual(sessions.get_session('hovered', root=root)['summary'], '- Renamed café')
+            self.assertIn('category=', rename_result.stdout)
+            self.assertIn('category_source=', rename_result.stdout)
+            category_result = subprocess.run([*base, '--category', 'bugfix', '--', 'hovered', 'Fix the crash'],
+                           env=env, capture_output=True, text=True, check=True)
+            self.assertIn('category=bugfix', category_result.stdout)
+            self.assertIn('category_source=manual', category_result.stdout)
+            self.assertEqual(sessions.get_session('hovered', root=root)['summary'], 'Fix the crash')
+            bad = subprocess.run([*base, '--category', 'nonsense', '--', 'hovered', 'Nope'],
+                           env=env, capture_output=True, text=True)
+            self.assertNotEqual(bad.returncode, 0)
+            self.assertIn('Unknown category', bad.stderr)
+            self.assertEqual(sessions.get_session('hovered', root=root)['summary'], 'Fix the crash')
             self.assertEqual(sessions.get_session('other', root=root)['summary'], 'Same title')
             for args, message in [
                 (['hovered'], 'required'),
@@ -74,7 +99,7 @@ class SummaryRenameTests(unittest.TestCase):
                 result = subprocess.run([*command, *args], env=env, capture_output=True, text=True)
                 self.assertNotEqual(result.returncode, 0, args)
                 self.assertIn(message, result.stderr)
-                self.assertEqual(sessions.get_session('hovered', root=root)['summary'], '- Renamed café')
+                self.assertEqual(sessions.get_session('hovered', root=root)['summary'], 'Fix the crash')
         print(None)
 
     def test_inline_editor_accepts_text(self):
@@ -202,12 +227,17 @@ class SummaryRenameTests(unittest.TestCase):
                 lib.XNextEvent.side_effect = lambda dpy, pointer: C.memmove(pointer, C.byref(source), C.sizeof(source))
                 controller = InlineSummaryController(display, lib, banner, MagicMock())
                 host = SimpleNamespace(spec=SimpleNamespace(x11_id=42, note_id='acc-test'), last_frame=None)
-                with patch('summary_inline_x11.session_for_outline', return_value={'id': 'test', 'summary': 'Original'}), patch('summary_inline_x11.decode_key', side_effect=keys), patch('summary_inline_x11.rename_summary', side_effect=lambda session_id, text: rename.rename_summary(session_id, text, root=root)), patch('summary_rename.apply_session_window_title'):
+                with patch('summary_inline_x11.session_for_outline', return_value={'id': 'test', 'summary': 'Original'}), patch('summary_inline_x11.decode_key', side_effect=keys), patch('summary_inline_x11.rename_summary', side_effect=lambda session_id, text, category=None: rename.rename_summary(session_id, text, category=category, root=root)), patch('summary_rename.apply_session_window_title'):
                     controller.poll({'acc-test': host})
                 self.assertEqual(sessions.get_session('test', root=root)['summary'], expected)
                 self.assertIsNone(controller.editor)
                 lib.XUngrabKeyboard.assert_called_once()
-                banner.return_value.destroy.assert_called_once()
+                if exit_key == 'Return' and not ((state & 1) and not edits):
+                    # A saved rename keeps the banner up briefly as the category notice.
+                    banner.return_value.destroy.assert_not_called()
+                    self.assertIsNotNone(controller.notice)
+                else:
+                    banner.return_value.destroy.assert_called_once()
         print(None)
 
     def test_inline_caret_navigation_and_escape_action(self):
@@ -365,7 +395,7 @@ class SummaryRenameTests(unittest.TestCase):
             lib.XNextEvent.side_effect = lambda dpy, pointer: C.memmove(pointer, C.byref(source), C.sizeof(source))
             controller = InlineSummaryController(display, lib, banner, MagicMock())
             host = SimpleNamespace(spec=SimpleNamespace(x11_id=42, note_id='acc-test'), last_frame=None)
-            with patch('summary_inline_x11.session_for_outline', return_value={'id': 'test', 'summary': 'alpha beta'}), patch('summary_inline_x11.decode_key', side_effect=keys), patch('summary_inline_x11.rename_summary', side_effect=lambda session_id, text: rename.rename_summary(session_id, text, root=root)), patch('summary_rename.apply_session_window_title'):
+            with patch('summary_inline_x11.session_for_outline', return_value={'id': 'test', 'summary': 'alpha beta'}), patch('summary_inline_x11.decode_key', side_effect=keys), patch('summary_inline_x11.rename_summary', side_effect=lambda session_id, text, category=None: rename.rename_summary(session_id, text, category=category, root=root)), patch('summary_rename.apply_session_window_title'):
                 controller.poll({'acc-test': host})
             self.assertEqual(sessions.get_session('test', root=root)['summary'], 'alpha z')
             self.assertIsNone(controller.editor)
@@ -480,7 +510,7 @@ class SummaryRenameTests(unittest.TestCase):
             lib.XNextEvent.side_effect = lambda dpy, pointer: C.memmove(pointer, C.byref(source), C.sizeof(source))
             controller = InlineSummaryController(display, lib, banner, MagicMock())
             host = SimpleNamespace(spec=SimpleNamespace(x11_id=42, note_id='acc-test'), last_frame=None)
-            with patch('summary_inline_x11.session_for_outline', return_value={'id': 'test', 'summary': 'alpha beta'}), patch('summary_inline_x11.decode_key', side_effect=keys), patch('summary_inline_x11.rename_summary', side_effect=lambda session_id, text: rename.rename_summary(session_id, text, root=root)), patch('summary_rename.apply_session_window_title'):
+            with patch('summary_inline_x11.session_for_outline', return_value={'id': 'test', 'summary': 'alpha beta'}), patch('summary_inline_x11.decode_key', side_effect=keys), patch('summary_inline_x11.rename_summary', side_effect=lambda session_id, text, category=None: rename.rename_summary(session_id, text, category=category, root=root)), patch('summary_rename.apply_session_window_title'):
                 controller.poll({'acc-test': host})
             self.assertEqual(sessions.get_session('test', root=root)['summary'], 'alpha z')
             self.assertIsNone(controller.editor)

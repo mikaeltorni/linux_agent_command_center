@@ -3,14 +3,17 @@
 import argparse
 import json
 import os
+import textwrap
 
 import pytest
 
 import acc_model_status_bar as model
 import agent_workflow_status as workflow
+from workflow_stage_segments import STAGE_DESCRIPTIONS, WRITE_CODE_DESCRIPTION
 from test_kitty_outline import _host_with_mock_display
 from test_native_workflow_start import native_event, native_fixture
 from test_workflow_followup_reset import session, submit_prompt, write_plan
+from test_workflow_stage_segments import expected_stage_section
 
 
 @pytest.fixture(autouse=True)
@@ -56,13 +59,19 @@ def test_completed_question_reports_unreported_stages(session, tmp_path, plan_ki
     assert progress['label'] == 'Complete'
     assert progress['skipped_text'] == ('Skipped (not reported): Investigate, Plan, Establish worktree, Write code, '
                                        'Write documentation · Turn ended without an updated workflow plan')
-    assert progress['segments'] == [{'phase': name, 'status': 'skipped'} for name in workflow.PHASE_NAMES]
+    assert progress['segments'] == [
+        {'phase': name, 'status': 'skipped', 'label': name,
+         'description': STAGE_DESCRIPTIONS.get(name, WRITE_CODE_DESCRIPTION)}
+        for name in workflow.PHASE_NAMES
+    ]
     assert progress['completed'] == progress['total'] == 0
     host, _ = _host_with_mock_display()
     host.set_workflow_project(str(plan))
-    assert host.workflow.spec.text().splitlines()[0] == progress['label']
-    assert ' '.join(host.workflow.spec.text().splitlines()[1:]) == progress['skipped_text']
-    assert all(len(line) <= 64 for line in host.workflow.spec.text().splitlines())
+    text_lines = host.workflow.spec.text().splitlines()
+    skip_lines = textwrap.wrap(progress['skipped_text'], width=64)
+    stage_lines = expected_stage_section(host.workflow.spec.progress)
+    assert text_lines == [progress['label'], *skip_lines, *stage_lines]
+    assert all(len(line) <= 64 for line in text_lines)
     assert host.workflow.spec.rectangles(100, now=0) == host.workflow.spec.rectangles(100, now=1)
     snapshot = model.build_model_status_payload(
         [{'kind': 'codex', 'phase': 'DONE', 'tmux_name': 'acc-first',
@@ -130,7 +139,10 @@ def test_explicit_skips_are_named_in_top_right(session):
     assert progress['skipped_text'] == 'Skipped: Establish worktree, Write documentation, 3.1 Write tests'
     host, _ = _host_with_mock_display()
     host.set_workflow_project(str(plan))
-    assert ' '.join(host.workflow.spec.text().splitlines()[1:]) == progress['skipped_text']
+    text_lines = host.workflow.spec.text().splitlines()
+    skip_lines = textwrap.wrap(progress['skipped_text'], width=64)
+    stage_lines = expected_stage_section(host.workflow.spec.progress)
+    assert text_lines == [progress['label'], *skip_lines, *stage_lines]
     print(None)
 
 

@@ -24,11 +24,11 @@ def test_antigravity_login(monkeypatch, tmp_path, command, flags, prefix):
     monkeypatch.setenv("HOME", str(tmp_path))
     project = tmp_path / "project"
     project.mkdir()
-    monkeypatch.setenv("AGENT_COMMAND_CENTER_SESSIONS", "1")
+    monkeypatch.setenv("ACC_SESSIONS", "1")
     monkeypatch.setenv("TMUX", "test")
-    note_key = "PHRASE_AUTOMATION_IN_PROGRESS_NOTE_ID"
-    path_key = "PHRASE_AUTOMATION_NOTES_FILE"
-    for key in (note_key, path_key, "PHRASE_AUTOMATION_STARTUP_RESTORE"):
+    note_key = "KBW_IN_PROGRESS_NOTE_ID"
+    path_key = "KBW_NOTES_FILE"
+    for key in (note_key, path_key, "KBW_STARTUP_RESTORE"):
         monkeypatch.delenv(key, raising=False)
     tracker = load_tracker_module()
     monkeypatch.setattr(tracker, "goal_default_enabled", lambda: True)
@@ -73,7 +73,7 @@ def test_antigravity_login(monkeypatch, tmp_path, command, flags, prefix):
     live.clear()
     create.reset_mock()
     spawn.reset_mock()
-    monkeypatch.setenv("PHRASE_AUTOMATION_STARTUP_RESTORE", "1")
+    monkeypatch.setenv("KBW_STARTUP_RESTORE", "1")
     for number, (row, native, note) in enumerate(bookmarks, 1):
         assert tracker.main(["sessions", "attach", row["id"]]) == 0
         assert create.call_count == spawn.call_count == number
@@ -100,8 +100,8 @@ def test_antigravity_note_exceptions(monkeypatch, tmp_path, argv):
     print(f"monkeypatch={monkeypatch} tmp_path={tmp_path} argv={argv}")
     tracker = load_tracker_module()
     monkeypatch.setattr(tracker, "goal_default_enabled", lambda: True)
-    note_key = "PHRASE_AUTOMATION_IN_PROGRESS_NOTE_ID"
-    path_key = "PHRASE_AUTOMATION_NOTES_FILE"
+    note_key = "KBW_IN_PROGRESS_NOTE_ID"
+    path_key = "KBW_NOTES_FILE"
     linked = "linked" in argv
     monkeypatch.setenv(note_key, "existing" if linked else "")
     monkeypatch.setenv(path_key, str(tmp_path / "notes.json") if linked else "")

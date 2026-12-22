@@ -14,11 +14,6 @@ try:
 except ModuleNotFoundError:
     from scripts.codex_model_definitions import CODEX_ACCOUNT_MODEL_COUNT, CODEX_MODELS, PERSISTENT_EFFORT, PERSISTENT_MODEL
 
-COMMIT_DEFAULT_MODELS = {
-    "codex": "gpt-6-astra",
-    "claude": "claude-haiku-4-5-20251001",
-}
-
 OPENCODE_DEEPSEEK_FLASH_FREE_MODEL = "opencode/deepseek-v4.1-flash-free"
 
 
@@ -409,19 +404,21 @@ MODEL_CATALOGS: dict[str, tuple[ModelSpec, ...]] = {
             "Claude Mythos Preview",
             "Project Glasswing invitation only",
         ),
+        ModelSpec("opus-5.6", "claude-opus-5-6", "Claude Opus 5.6", aliases=("opus",)),
         ModelSpec(
             "opus-5",
             "opus[1m]",
             "Claude Opus 5",
             "1M context",
-            aliases=("opus", "opus5", "claude-opus-5"),
+            aliases=("opus5", "claude-opus-5"),
         ),
+        ModelSpec("sonnet-5.6", "claude-sonnet-5-6", "Claude Sonnet 5.6", aliases=("sonnet",)),
         ModelSpec(
             "sonnet-5",
             "sonnet-5[1m]",
             "Claude Sonnet 5",
             "1M context",
-            aliases=("sonnet", "sonnet5", "claude-sonnet-5"),
+            aliases=("sonnet5", "claude-sonnet-5"),
         ),
         ModelSpec(
             "sonnet-4.6",
@@ -537,6 +534,36 @@ def resolve_model_effort_flag(kind: str, value: str) -> tuple[str, str] | None:
     return None
 
 
+def split_model_effort(kind: str | None, model: str | None) -> tuple[str, str]:
+    """Split a trailing reasoning-effort tier off a catalog model id.
+
+    Antigravity folds the tier into the native slug (``gemini-4-neon-high``)
+    while other harnesses pass it as a separate flag; display code uses this
+    to show the model label and the effort badge separately for every harness.
+    Parameters: kind - provider catalog key; model - model id, alias, or label.
+    Returns: (base model id, effort tier) with an empty tier when no known tier suffix is present.
+    """
+    print(f"kind={kind} model={model}", file=sys.stderr)
+    value = str(model or "").strip()
+    provider = str(kind or "").lower()
+    folded = value.casefold()
+    for spec in model_specs(provider):
+        stem = spec.model
+        # Drop the spec's own trailing tier (e.g. -medium) to reach the variant stem.
+        for tier in sorted(EFFORT_LADDER, key=len, reverse=True):
+            if stem.casefold().endswith(f"-{tier}"):
+                stem = stem[: -(len(tier) + 1)]
+                break
+        for tier in EFFORT_LADDER:
+            if folded == f"{stem}-{tier}":
+                result = (spec.model, tier)
+                print(result, file=sys.stderr)
+                return result
+    result = (value, "")
+    print(result, file=sys.stderr)
+    return result
+
+
 _SPOKEN_ACRONYMS = {"gpt": "GPT", "api": "API", "xs": "XS"}
 
 
@@ -590,8 +617,10 @@ def model_metadata_label(kind: str, model_id: str) -> str:
         print("", file=sys.stderr)
         return ""
     bare = normalized.removesuffix("[1m]")
+    base, _tier = split_model_effort(kind, normalized)
+    base_bare = base.removesuffix("[1m]")
     for spec in MODEL_CATALOGS.get(kind, ()):
-        if {normalized, bare} & {spec.model, spec.model.removesuffix("[1m]"), spec.flag, *spec.aliases}:
+        if {normalized, bare, base, base_bare} & {spec.model, spec.model.removesuffix("[1m]"), spec.flag, *spec.aliases}:
             result = _drop_vendor_prefix(kind, _space_model_label(spec.label))
             print(result, file=sys.stderr)
             return result
@@ -644,7 +673,6 @@ def display_model(kind: str | None, model: str | None) -> str:
     """
     print(f"kind={kind} model={model}", file=sys.stderr)
     value = re.sub(r"(?<=\d)\s+point\s+(?=\d)", ".", str(model or "").strip(), flags=re.IGNORECASE)
-    folded = value.casefold()
     result = value
     provider = str(kind or "").lower()
     if provider == "vibe":
@@ -653,6 +681,10 @@ def display_model(kind: str | None, model: str | None) -> str:
             vibe_label = strip_free_marker(vibe_label)
             print(vibe_label, file=sys.stderr)
             return vibe_label
+    base, tier = split_model_effort(provider, value)
+    folded = base.casefold()
+    if tier:
+        result = base
     for spec in MODEL_CATALOGS.get(provider, ()):
         if folded in {item.casefold() for item in (spec.label, *spec.spellings)} or (
             folded == _drop_vendor_prefix(provider, spec.label.replace("-", " ")).casefold()

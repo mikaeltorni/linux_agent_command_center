@@ -1,6 +1,6 @@
 """Shared pytest session hooks.
 
-Mutes real tracker and agent-tts audio for the duration of a test run so
+Disconnects the invoking desktop and mutes real tracker and agent-tts audio for the duration of a test run so
 unmocked code paths that reach the tracker do not speak real announcements.
 """
 
@@ -32,7 +32,7 @@ def _isolated_summary_cache(tmp_path, monkeypatch):
     monkeypatch.setenv("ACC_PROJECTS_FILE", str(tmp_path / "acc-projects.json"))
     monkeypatch.delenv("ACC_DEFAULT_WORKSPACE", raising=False)
     monkeypatch.setenv("OPENROUTER_SUMMARY_CACHE_DIR", str(tmp_path / "summary-cache"))
-    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path / "tracker-state"))
+    monkeypatch.setenv("ACC_TRACKER_STATE_DIR", str(tmp_path / "tracker-state"))
     # Skill discovery is intentionally filesystem-backed. Keep unrelated
     # runtime tests from inheriting the developer's live programming-prompts
     # checkout; tests that exercise discovery provide their own override.
@@ -42,10 +42,10 @@ def _isolated_summary_cache(tmp_path, monkeypatch):
     # identical in a plain terminal and inside an agent window. Tests that
     # cover those branches set the variables explicitly through monkeypatch.
     for name in (
-        "CODEX_AGENT_FEATURE_KEY",
-        "CODEX_AGENT_LABEL",
-        "AGENT_COMMAND_CENTER_SESSIONS",
-        "AGENT_COMMAND_CENTER_SESSION_RUN",
+        "ACC_FEATURE_KEY",
+        "ACC_LABEL",
+        "ACC_SESSIONS",
+        "ACC_SESSION_RUN",
         "ACC_TRANSFER_SOURCE_TMUX",
     ):
         monkeypatch.delenv(name, raising=False)
@@ -53,14 +53,28 @@ def _isolated_summary_cache(tmp_path, monkeypatch):
     print(None)
 
 def pytest_sessionstart(session) -> None:
-    """Mute tracker audio for the whole test session.
+    """Detach tests and their child processes from the desktop and mute tracker audio.
 
     Forces both the canonical ``ATTS_NO_AUDIO`` flag and the legacy
-    ``CODEX_AGENT_TRACKER_NO_AUDIO`` flag so any delegated or in-process code
+    ``ACC_TRACKER_NO_AUDIO`` flag so any delegated or in-process code
     path remains silent (clips are still generated/cached, never played, and
     the desktop fallback is suppressed too), regardless of the invoking
     shell's environment.
+
+    Parameters: session - pytest session or None for a direct check.
+    Returns: None.
     """
+    print(f"session={session}", file=sys.stderr)
+    # A missing WINDOWID alone makes placement target the active window.
+    # Empty DISPLAY and an invalid bus also block ensure_gui_session_env's
+    # fallback to desktop :0 and the real session bus. Xvfb fixtures can
+    # still set their own display after session startup.
+    for key in ("WINDOWID", "KITTY_WINDOW_ID", "KITTY_LISTEN_ON", "KITTY_PID",
+                "WAYLAND_DISPLAY", "WAYLAND_SOCKET", "XDG_ACTIVATION_TOKEN", "DESKTOP_STARTUP_ID"):
+        os.environ.pop(key, None)
+    os.environ["DISPLAY"] = os.environ.get("ACC_TEST_X11_DISPLAY", "")
+    os.environ["DBUS_SESSION_BUS_ADDRESS"] = "unix:path=/dev/null"
     os.environ["ATTS_NO_AUDIO"] = "1"
-    os.environ["CODEX_AGENT_TRACKER_NO_AUDIO"] = "1"
-    os.environ.setdefault("AGENT_COMMAND_CENTER_USE_EXTERNAL_KITTY_DESCRIPTION", "0")
+    os.environ["ACC_TRACKER_NO_AUDIO"] = "1"
+    os.environ.setdefault("ACC_USE_EXTERNAL_KITTY_DESCRIPTION", "0")
+    print(None, file=sys.stderr)

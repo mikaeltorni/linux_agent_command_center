@@ -76,7 +76,7 @@ def test_native_stop_without_end_hook_announces(tmp_path, monkeypatch, ending):
              "active_turn": True, "active_turn_id": "native-turn", "active_started_at": (current - timedelta(minutes=5)).isoformat()}
     state = {"agents": {"run": agent}}
     registry = [{"id": "session", "kind": "codex", "tmux_name": "acc-run",
-                 "launch_env": {"CODEX_AGENT_FEATURE_KEY": "fk", "ACC_CODEX_INSTANCE": "2"}}]
+                 "launch_env": {"ACC_FEATURE_KEY": "fk", "ACC_CODEX_INSTANCE": "2"}}]
     calls = []
     monkeypatch.setattr(publisher, "list_acc_tmux_session_starts", lambda: {})
     monkeypatch.setattr(publisher, "publish_model_status_bar", lambda *args, **kwargs: None)
@@ -141,7 +141,7 @@ def test_model_capacity_wait_keeps_completion_pending_and_publishes_elapsed_time
              "active_turn": True, "active_started_at": now.isoformat()}
     state = {"agents": {name: agent}}
     registry = [{"id": name, "kind": "codex", "tmux_name": name,
-                 "launch_env": {"CODEX_AGENT_FEATURE_KEY": name}}]
+                 "launch_env": {"ACC_FEATURE_KEY": name}}]
     working = "• Working (10s • esc to interrupt)\n› \n"
     capacity = ("• Reconnecting... 2/5 (20s • esc to interrupt)\n"
                 "  └ Selected model is at capacity. Please try a different model.\n"
@@ -223,7 +223,7 @@ def test_public_wrapper_exit_announces_zero_without_waiting_for_poll(tmp_path, m
     from importlib.machinery import SourceFileLoader
     import importlib.util
     from pathlib import Path
-    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("ACC_TRACKER_STATE_DIR", str(tmp_path))
     path = Path(__file__).resolve().parents[1] / "scripts/codex-agent-tracker"
     loader = SourceFileLoader("tracker_exit_transition", str(path))
     spec = importlib.util.spec_from_loader(loader.name, loader)
@@ -263,7 +263,7 @@ def test_native_start_and_end_in_one_public_scan_waits_for_end_hook(tmp_path, mo
     from importlib.machinery import SourceFileLoader
     import importlib.util
     from pathlib import Path
-    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("ACC_TRACKER_STATE_DIR", str(tmp_path))
     path = Path(__file__).resolve().parents[1] / "scripts/codex-agent-tracker"
     loader = SourceFileLoader("tracker_fast_native_transition", str(path))
     spec = importlib.util.spec_from_loader(loader.name, loader)
@@ -439,7 +439,7 @@ def test_two_vibe_turns_resumed_after_boot_keep_completion_armed(tmp_path, monke
     from pathlib import Path
     from types import SimpleNamespace
 
-    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("ACC_TRACKER_STATE_DIR", str(tmp_path))
     path = Path(__file__).resolve().parents[1] / "scripts/codex-agent-tracker"
     loader = SourceFileLoader("tracker_vibe_reboot_transition", str(path))
     tracker = importlib.util.module_from_spec(importlib.util.spec_from_loader(loader.name, loader))
@@ -490,7 +490,7 @@ def test_two_vibe_turns_resumed_after_boot_keep_completion_armed(tmp_path, monke
         plan.with_suffix(".request.json").write_text(json.dumps({
             "requested_at_ns": before_boot, "turn_id": f"turn-{index}", "mode": "task"}))
         plans.append(plan)
-        env = {"CODEX_AGENT_FEATURE_KEY": token, "CODEX_HOME": str(tmp_path), "ACC_WORKFLOW_FILE": str(plan)}
+        env = {"ACC_FEATURE_KEY": token, "CODEX_HOME": str(tmp_path), "ACC_WORKFLOW_FILE": str(plan)}
         registry.append({"id": token, "kind": "vibe", "tmux_name": name, "runtime_session_id": native_id,
                          "vibe_transcript_path": str(transcript), "project_path": str(project), "launch_env": env})
         agents[token] = {"token": token, "kind": "vibe", "feature_key": token,
@@ -583,7 +583,7 @@ def test_first_turn_keeps_speech_armed_while_scanner_saves_state(tmp_path, monke
     from threading import Event
     from types import SimpleNamespace
 
-    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("ACC_TRACKER_STATE_DIR", str(tmp_path))
     path = Path(__file__).resolve().parents[1] / "scripts/codex-agent-tracker"
     loader = SourceFileLoader("tracker_first_turn_transition", str(path))
     tracker = importlib.util.module_from_spec(importlib.util.spec_from_loader(loader.name, loader))
@@ -593,7 +593,7 @@ def test_first_turn_keeps_speech_armed_while_scanner_saves_state(tmp_path, monke
     name = "acc-codex-first"
     agent = {"token": token, "kind": "codex", "feature_key": "first", "pid": 0}
     registry = [{"id": "session", "kind": "codex", "tmux_name": name,
-                 "launch_env": {"CODEX_AGENT_FEATURE_KEY": "first"}}]
+                 "launch_env": {"ACC_FEATURE_KEY": "first"}}]
     tracker.STATE_FILE.write_text(json.dumps({"boot_id": tracker.boot_id(), "agents": {token: agent}}))
     ledger = tmp_path / "all-finished-transition.json"
     ledger.write_text(json.dumps({"boot_id": "previous-boot", "running": True, "running_tokens": ["old-run"]}))

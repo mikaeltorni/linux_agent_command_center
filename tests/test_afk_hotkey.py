@@ -251,7 +251,7 @@ def test_main_resolve_honors_env_and_settings(tmp_path, monkeypatch, capsys):
     """
     print(f"tmp_path={tmp_path} monkeypatch={monkeypatch} capsys={capsys}")
     module = _load()
-    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("ACC_TRACKER_STATE_DIR", str(tmp_path))
     run = _fake_run({"list-recursively": LIST_RECURSIVELY, f"get {module.MEDIA_KEYS_SCHEMA} {module.CUSTOM_KEYBINDINGS_KEY}": "@as []"})
     monkeypatch.setenv("ACC_AFK_STATUS_HOTKEY", "super+t")
     assert module.main(["resolve"], run=run) == 0

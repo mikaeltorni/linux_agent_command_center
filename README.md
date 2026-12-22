@@ -27,10 +27,10 @@ optional [TTS Announcements](https://github.com/mikaeltorni/linux_codex_claude_c
 ## Currently supported harnesses
 
 The harness instances that are currently maintained and actively tested are
-**Codex**, **Google Antigravity**, **Mistral Vibe**, and **OpenCode**.
+**Claude Code**, **Codex**, **Google Antigravity**, **Mistral Vibe**, and
+**OpenCode**.
 
-Contributions are always welcome to broaden this support — for example, making
-sure that harnesses such as **Claude Code** keep working properly too.
+Contributions are always welcome to broaden this support further.
 
 Other harnesses (such as Grok, Qwen/Local, OpenRouter, NVIDIA, Cline, and API)
 are still implemented in the codebase, but they are outdated and might not work
@@ -189,7 +189,8 @@ the optional taskbar model status menu, while `task_started_at` preserves the
 turn clock for workflow estimates. Active window outlines stay yellow. Active
 labels always show elapsed time; older payloads with an unknown start show
 `--:--` instead of the lifecycle word RUNNING. Claude sessions use their visible
-`/goal active` status line for the same color.
+`/goal active` status for the same color, either on its own line or at the end
+of a custom statusline row below the input box.
 The taskbar model menu and `acc model-status` show dotted versions such as
 `GPT-6.2 Sol`, including for previously tracked sessions. ACC's start, finish, and
 voice announcements pronounce numeric dots as “point”.
@@ -276,7 +277,7 @@ systemctl --user restart agent-command-center-tmux.service
 systemctl --user is-active agent-command-center-tmux.service
 ```
 
-ACC archives are under `$CODEX_AGENT_TRACKER_STATE_DIR/scrollback/monitor`
+ACC archives are under `$ACC_TRACKER_STATE_DIR/scrollback/monitor`
 (default `~/.local/state/codex-agent-tracker/scrollback/monitor`). Read the complete
 retained dashboard and stderr output in a scrollable viewer:
 
@@ -438,11 +439,40 @@ Every ACC launch also passes `showFeedbackSurvey: false` for the session, so
 Antigravity's "How's the CLI experience so far?" feedback prompt never appears
 in ACC-tracked sessions.
 
+ACC launches also set `AGY_CLI_HIDE_ACCOUNT_INFO=1` for the session, so the
+header at the top of an Antigravity session never shows your signed-in email
+or plan tier — Antigravity's built-in private mode for recordings and screen
+sharing. Export `AGY_CLI_HIDE_ACCOUNT_INFO=0` before launching to show them
+again for one run.
+
+When native hooks are active, `aa` and `ag` send status updates to ACC in the
+background. The Antigravity statusline can refresh while the tracker is busy.
+Token counts and question indicators may appear a moment later.
+
+If Antigravity reports that a background job is still running (`fullyIdle: false`),
+ACC keeps the current workflow step and timer active between invocations.
+For example, while a test suite runs in the background, the session stays
+**RUNNING** and ACC waits for the final stop before announcing completion.
+Cancellation and errors still end the turn immediately.
+
+In Kitty, the top-right timer follows the native turn in that `aa` or `ag`
+terminal. If you send a follow-up just after a turn finishes, the timer
+counts from the new turn’s start even while ACC is processing the previous
+finish. When the turn ends, the label switches back to an age such as
+`4s ago`. Git counts stay beside the clock.
+
 With speech enabled, tracked `aa` and `ag` sessions announce each completed
 turn once. If the tracker is busy, the finish announcement can arrive after
 the terminal shows the turn as done.
 
-Antigravity announcements use Kokoro `af_alloy` by default. Change its
+When Antigravity opens its question picker, ACC pauses the run timer and
+shows **INPUT** above the bottom taskbar in **Awaiting answers**. Click the
+tile to answer in the terminal. With speech enabled, ACC announces the
+request once using the same clarification voice and mute settings as Vibe.
+The indicator clears when the picker closes and work resumes. Run
+`acc model-status --json` to see `ATTN` with reason `awaiting-user-answer`.
+
+Antigravity completion announcements use Kokoro `af_alloy` by default. Change its
 `antigravity` entry in `~/.config/agent-tts/voices.json` to choose another voice.
 
 Use `aa -i "Describe this screenshot"` to attach a PNG or JPEG from the desktop
@@ -579,7 +609,7 @@ The standalone installer:
   `agent_model_catalog.py`, `acc_help.py`, and tracker helper modules to
   `~/.local/bin`. (OpenRouter summarization is no longer bundled here — it lives
   in `linux_kitty_terminal_description` and is reached through its CLI.)
-- Installs the linked [`linux_kitty_terminal_description`](https://github.com/mikaeltorni/linux_kitty_terminal_description) repository through its recommended (default-on) `kitty_titles` component — cloning it on demand into `~/projects/linux_kitty_terminal_description` and transferring `OPENROUTER_API_KEY` from this repo's `.env` into that tool's private env file. Deselecting the component leaves the tracker working with a neutral task title.
+- Installs the linked [`linux_kitty_terminal_description`](https://github.com/mikaeltorni/linux_kitty_terminal_description) repository through its recommended (default-on) `kitty_titles` component — cloning it on demand into `~/projects/linux_kitty_terminal_description` and transferring `OPENROUTER_API_KEY` from this repo's `.env` into that tool's private env file when present. Both the component and the OpenRouter key are **optional**: without `OPENROUTER_API_KEY`, ACC makes no OpenRouter API calls, skips AI naming and categorization, names sessions with the agent kind (such as `(codex)` or `(claude)`), and keeps the taskbar logo in its default white color.
 - Creates `agent-command-center-tmux.service` as a systemd user service.
 - Optional graphical-login startup for `acc s` is off by default. Select
   `bash install.sh --select agent_tracker,rate_limit_startup` to install and
@@ -639,6 +669,40 @@ The standalone installer:
 - Removes retired `codex1..codex10` and `qwen1..qwen10` wrappers, and generates optional numbered API wrappers `api1..api10`.
 - Installs the linked [`linux_codex_claude_code_tts_announcements`](https://github.com/mikaeltorni/linux_codex_claude_code_tts_announcements) repository through its optional `tts_announcements` component (off until selected), providing the `agent-tts` speech engine the tracker delegates to plus the notify hooks.
 
+### Optional OpenRouter setup
+
+An OpenRouter API key (`OPENROUTER_API_KEY`) is **optional**. It enables:
+
+- AI window and session naming (`kitty_titles` / `linux_kitty_terminal_description`)
+- Automatic task categorization and category-colored taskbar logos / idle clocks
+- Workflow code-action summaries
+- The optional `oa` / `openr` OpenRouter Codex agent
+
+If you do not want to configure or pay for OpenRouter, leave `OPENROUTER_API_KEY`
+unset (or skip creating `.env`):
+
+- ACC checks `.env` on every window-naming attempt and skips all OpenRouter API
+  calls and helper subprocesses when no key is configured, avoiding extra
+  overhead.
+- Window naming and task categorization are disabled.
+- Sessions and windows are named with the agent kind (for example `(codex)` or
+  `(claude)`).
+- No task category is stored, so the taskbar provider logo stays in its default
+  white color.
+
+You can add (or remove) the key at any time without reinstalling or restarting
+ACC:
+
+```bash
+install -m 0600 /dev/null ~/projects/linux_agent_command_center/.env
+printf 'OPENROUTER_API_KEY=sk-or-your-key-here\n' >> ~/projects/linux_agent_command_center/.env
+```
+
+Replace the path above with your primary ACC checkout path if cloned elsewhere.
+`.env` is listed in `.gitignore` and must stay private outside version control.
+As soon as `OPENROUTER_API_KEY` is present in `.env`, the next window-naming
+attempt picks it up automatically.
+
 TTS can be selected in the installer menu or installed explicitly:
 
 ```bash
@@ -656,7 +720,7 @@ verified Kokoro model/voice assets before reusing choices without prompting.
 On Ubuntu, missing `ffmpeg` or `libportaudio2` is reported as a separate
 `sudo apt-get install -y ffmpeg libportaudio2` step; user-level setup never
 runs sudo for those packages. The existing
-`AGENT_COMMAND_CENTER_INSTALL_TTS_ANNOUNCEMENTS=1` environment opt-in remains
+`ACC_INSTALL_TTS_ANNOUNCEMENTS=1` environment opt-in remains
 supported. No existing voice fallback is changed when no choice has been saved.
 
 ACC keeps its existing tracking, title updates, task summaries, lifecycle
@@ -752,7 +816,7 @@ saved help checks to stay current whenever the command interface changes.
 
 `va` and `vx` open the native Mistral Vibe agent in the current project; run either without a prompt to complete Vibe's first-time sign-in. `va "fix the tests"` and `vx "fix the tests"` start tracked sessions with a prompt. `va1`–`va9` and `vx1`–`vx9` are numbered launch shortcuts for separate concurrent sessions using the same Vibe home and login. Use `acc sessions browse` to reopen a tracked session. Set `VIBE_HOME` to use another Vibe configuration and login, and use `--model ALIAS` or `VIBE_ACTIVE_MODEL` to select a configured model alias.
 
-Vibe instances show their model in the AFK status and the taskbar model menu like other agents: ACC resolves it from `VIBE_ACTIVE_MODEL`/`--model` when selected, otherwise from the session transcript (`meta.json` or journal agent config) or the Vibe `active_model` default in `$VIBE_HOME/config.toml`, and maps known aliases (`-ml4`, `-53`, `-53f`) to labels such as `Mistral Large 4`. The reasoning effort is shown next to the model in the same places: ACC resolves it from a launch-time thinking override (`VIBE_MODELS__<alias>__THINKING` or `CODEX_AGENT_REASONING_EFFORT` in the launch environment), then the session transcript (`meta.json` config or the journal agent config's `reasoning_effort`), then the `thinking` default of the active model in `$VIBE_HOME/config.toml`.
+Vibe instances show their model in the AFK status and the taskbar model menu like other agents: ACC resolves it from `VIBE_ACTIVE_MODEL`/`--model` when selected, otherwise from the session transcript (`meta.json` or journal agent config) or the Vibe `active_model` default in `$VIBE_HOME/config.toml`, and maps known aliases (`-ml4`, `-53`, `-53f`) to labels such as `Mistral Large 4`. The reasoning effort is shown next to the model in the same places: ACC resolves it from a launch-time thinking override (`VIBE_MODELS__<alias>__THINKING` or `ACC_REASONING_EFFORT` in the launch environment), then the session transcript (`meta.json` config or the journal agent config's `reasoning_effort`), then the `thinking` default of the active model in `$VIBE_HOME/config.toml`.
 
 Type in an idle `va` or `vx` console to see `DRAFT` in the taskbar and on
 the console outline. One non-whitespace character is enough, including when
@@ -887,6 +951,8 @@ ca -g "ask the repo /goal question"
 ca "fix upload retries" -t "uPLOAD retry fix"  # uses "UPLOAD retry fix" as the title without AI summarization
 ga --image /tmp/screenshot.png "inspect this screenshot before fixing the issue"
 ca -i "inspect the image I copied"
+cca "review this change"    # Opus 5.6, medium effort
+cca -sonnet "review this change"  # Sonnet 5.6, medium effort
 cca -opus-5 "run with Claude Opus 5"
 cca -sonnet-5 "run with Claude Sonnet 5"
 cca -fable-5 "run with Claude Fable 5"
@@ -964,6 +1030,82 @@ session with the selected model and variant before the full TUI processes
 the existing session. In a wrapped tmux launch, ACC checks the full OpenCode
 editor twice and sends Enter once if the original goal is still waiting unchanged.
 An empty or edited draft is left alone.
+
+**Reopening OpenCode after a reboot.** Keep the linked note in **In Progress**
+and off the bench. At login, Linux Keyboard Workflows reopens the saved
+conversation even when bulk restore is off. ACC records the native ID when
+`oca` creates a goal. For older bookmarks it can recover the ID from the
+saved `--session` argument. ACC checks the original project and OpenCode
+database and skips missing or conflicting conversations at login.
+
+To reopen a window yourself, find the ACC ID with `acc sessions list --plain`
+and run `acc sessions attach SESSION_ID`. Optional `acc sessions restore`
+recreates detached panes for the configured harnesses. Reopening a rate-limited
+goal preserves its history without resubmitting the original prompt or
+resetting the provider's limit.
+
+In ACC's wrapped OpenCode terminals, the bottom-right tmux status line shows
+`Goal 0:12:34` for a goal or `Run 0:12:34` for ordinary work. It updates every
+second. A detected input or quota wait shows `Paused` with the elapsed time.
+When work ends, ACC restores the original status line. This requires a visible
+tmux status line and doesn't change standalone OpenCode outside ACC.
+
+For a bound OpenCode v2 session, ACC reads the current busy interval from
+OpenCode's local database. A redraw or tracker restart keeps that start time.
+A new busy interval after idle starts a new timer. The taskbar uses the same
+clock and shows a preview of the current goal. ACC uses the runtime session ID
+or the launch command's `--session` ID, so simultaneous sessions in one
+project stay separate. When the native interval is unavailable, ACC falls back
+to its existing hook and terminal observations. Inspect the published values
+with `acc model-status --json` (`run_started_at`, `goal_active`, `session_context`).
+
+**OpenCode free-tier tracking.** Without an OpenCode Go subscription, OpenCode
+serves free models (`opencode/*-free`) under a **daily (24h) request limit** —
+not the paid Go 5-hour rolling window (paid Go: 20% of the per-model monthly
+allowance per 5h, 50% weekly, 100% monthly). The TUI's "You've used today's
+free messages. They reset at …" reset epoch is stored locally in
+`~/.local/share/opencode/opencode.db` on every `provider.free-limit` error as
+`retryAfterMs`. The tracker recomputes this every 15 s in
+`scripts/opencode_free_usage.py` and publishes
+`~/.local/state/agentic-cli-status/opencode_free.json`, which the
+`agentic-cli-status` poller shows as the **`OC` taskbar segment**: `~NN`
+(estimated percent of the daily request cap left, scaled to ~tokens from the
+previous 24h window) plus the reset clock, with the details menu listing the
+window kind (`daily-24h` vs the paid `rolling-5h`), requests used/cap, tokens
+this/previous window and the ~tokens-left estimate. When free tier is detected
+(recent `opencode/*-free` usage and no recent `opencode-go` session), the
+subscription-era `opencode_go` segment is superseded. The daily request cap
+defaults to 200 (`OPENCODE_FREE_DAILY_REQUEST_CAP` to override).
+
+**Free-limit auto-continue.** ACC checks tracked `oca` sessions every five
+seconds by default. The shared OC usage estimate can reach zero while a
+finished window still shows `DONE`. Only a session whose latest idle result
+reports `provider.free-limit` gets the free-limit border and `RATE` tile.
+The terminal retry countdown and negative taskbar clock use that error's
+timestamp plus its `retryAfterMs`. Another rejection can supply a new deadline.
+Resuming work or completing the turn clears the wait.
+
+When the deadline passes, ACC checks that the limit is still visible, including
+during compaction. It submits a matching draft once or restores the last user
+prompt to an empty composer. A different draft delays the attempt until cleared.
+The tracker records successful sends in `opencode_free_continue.json` per pane
+and reset. Set `ACC_OPENCODE_FREE_AUTOCONTINUE=0` to disable the tracker worker.
+A disabled worker or missing deadline leaves the limit visible without a retry
+countdown.
+
+To inspect due attempts without sending keys, run
+`python3 scripts/opencode_free_continue.py --dry-run`. Standalone forms are
+
+```text
+python3 scripts/opencode_free_continue.py [--dry-run] [--db PATH] [--state-dir DIR]
+python3 scripts/opencode_free_continue.py --watch [--interval SECONDS] [--dry-run]
+python3 scripts/opencode_free_usage.py [--json] [--db PATH] [--state-home DIR] [--watch] [--interval SECONDS]
+```
+
+The standalone continuation command sends due prompts unless given
+`--dry-run`. Use the default tracker worker or one standalone watcher at a time.
+The continuation path overrides apply to single passes. The usage command
+publishes the shared estimate or prints it with `--json`.
 
 Local, Cline and OpenCode use configured-model aliases; add named models to
 their catalog to expose additional combined selectors automatically. Free
@@ -1093,7 +1235,10 @@ Use `--` if a literal prompt must start with an option-looking word.
   The usage bar keeps the account visible with a red line through it.
   Running Codex consoles keep their top-left `CXn` identity badge even when
   their account is restricted, while restricted failover destinations stay
-  hidden.
+  hidden. When a scheduled Codex failover destination has reached its 5h
+  failover reserve, ACC automatically redirects to another available Codex
+  instance (preferring the priority account, else the lowest available ID)
+  when one exists, or holds if no peer is available.
   At the weekly reset, the account becomes selectable again. CX1 is exempt
   from the weekly floor by default.
   ACC routes opted-in live panes on a restricted account and fresh bare
@@ -1116,7 +1261,10 @@ Use `--` if a literal prompt must start with an option-looking word.
   and lifecycle hooks, but never credentials or session history.
   To switch a running pane, use `acc ca instance retarget N --tmux acc-…`
   or the Notes `§` then `¨` picker. This keeps the terminal attached and
-  resumes the same conversation id. Only that conversation's rollout is
+  resumes the same conversation id. If the switch cuts off a running Codex turn,
+  ACC tells the reopened conversation to continue it. Finished or manually
+  interrupted turns stay idle, and an active goal resumes through Codex itself.
+  Only that conversation's rollout is
   hard-linked between account homes, preserving future messages when switching
   back. Its native goal is copied through SQLite before the switch, preserving
   the goal id, objective, status, token budget, usage counters, and continuation
@@ -1316,6 +1464,46 @@ Use `--` if a literal prompt must start with an option-looking word.
 
   Older labels, explicit `-t` titles and unavailable categories retain the
   neutral styling. Active, goal and reset clocks keep their lifecycle colors.
+- Every outlined agent terminal also renders a faint harness logo centered
+  behind its console text, using Kitty's per-window background image. The
+  bundled icons cover Codex, Claude, Cline, Grok, Local/Qwen, OpenRouter,
+  NVIDIA, OpenCode, Mistral Vibe, Antigravity and API harnesses, with
+  `generic` for unknown kinds. The Claude mark is a symmetric
+  burst of twelve equal rays, shared by the terminal logo and the window icon.
+  The logo is tinted with the same
+  `TASK_COLORS` task-category color as the panel logo, falling back to
+  neutral `#E4E7ED` when a session has no category. Opacity defaults to
+  `0.16`; set `ACC_KITTY_BACKGROUND_LOGO_OPACITY` to a
+  value in `(0, 1]`, or set `ACC_KITTY_BACKGROUND_LOGO=0`
+  (also `false`, `no`, or `off`) to disable the logos. The status publisher
+  sends a cached logo when the window, harness, category or opacity changes.
+  An F2 rename or `acc sessions rename` recolors its own terminal's logo as soon
+  as the category is resolved, without waiting for the publisher.
+  When you press **Super+T** from fullscreen or drag a window edge, Kitty
+  fits the artwork to half the shorter side of the console without waiting
+  for the next tracker update. In a single-window Kitty process, ACC shortens
+  the default resize delay from 100 ms to 10 ms and preserves custom delays.
+  The window title bar is outside the console. On Kitty 0.32 the centered
+  layout applies to the Kitty process. ACC sets the logo image only on
+  the matched window and leaves `kitty.conf` unchanged.
+  Rerun `bash install.sh` after updating. Both installers copy the SVGs
+  and fallback PNGs from `assets/afk-icons/` into
+  `~/.local/share/acc-afk-icons/`. Vector rendering uses system Python
+  with GdkPixbuf and librsvg. Without the SVG loader, ACC uses the smaller
+  PNGs. Tinted PNGs are cached in
+  `~/.local/state/codex-agent-tracker/kitty-background-logos/`.
+- OpenCode v2 paints an opaque screen by default. For standalone launches
+  through `oca "review the changes"`, `ocr`, `ocac` and restored sessions,
+  ACC selects the transparent `acc-kitty` theme for the child process.
+  Prompt boxes stay opaque. The theme is available under
+  `~/.config/opencode/themes/acc-kitty.json` by default, respecting
+  `XDG_CONFIG_HOME` and `OPENCODE_CONFIG_DIR`. ACC preserves an explicit
+  theme in `cli.json` or `OPENCODE_CLI_CONFIG_CONTENT`, which can hide the
+  logo. It also leaves settings alone if they cannot be read as JSON.
+  Running OpenCode sessions keep their theme until you select `acc-kitty`
+  with `/themes` or relaunch. Setting
+  `ACC_KITTY_BACKGROUND_LOGO=0` disables the automatic
+  theme selection. See `acc help oca` and `acc help env`.
 - Every outlined agent terminal also shows a `5m ago` label at the
   **top-right** of its titlebar, in the same style the notes app uses for its
   row ages. It measures when the session's **worktree files last changed** —
@@ -1405,8 +1593,9 @@ Use `--` if a literal prompt must start with an option-looking word.
   ignores opacity changes on these child borders. A completion on
   another workspace waits until its window is visible; restarting the tracker
   preserves confirmed unread completions and already selected ones.
-  The glow requires a native completion event or a final “Worked for” footer
-  after an observed run. Session startup, restoring an idle transcript, and
+  The glow requires a native completion event or a final footer after an
+  observed run: “Worked for” in Codex, or Claude Code's finish line such as
+  “✻ Cooked for 3m 56s · done 1:37 AM”. Session startup, restoring an idle transcript, and
   temporary quiet/redraw gaps cannot trigger it.
   Each completion gets one glow. Selecting the window changes it to a short
   green pulse just inside the teal focus outline, then clears it after eight
@@ -1448,7 +1637,10 @@ Use `--` if a literal prompt must start with an option-looking word.
 - `ca -<model>` and `cca -<model>` select an exact upstream model for that
   launch. Run `ca ls` or `cca ls` to print every supported flag and exact
   model ID. Bare `cca -opus`, `-sonnet`, and `-haiku` shorthands always target
-  the current flagship of each tier (Opus 5, Sonnet 5, and Haiku 4.5).
+  Opus 5.6, Sonnet 5.6, and Haiku 4.5 respectively. Fresh `cca` launches use
+  medium effort. With no model flag, `CLAUDE_MODEL` takes precedence over
+  Claude settings, then ACC falls back to Opus 5.6. Use `-opus-5.6` or
+  `-sonnet-5.6` to select the version explicitly and `-h` for high effort.
 - `ga` defaults to Grok 4.6 (`grok-4.6`). `ga -comp` selects Grok Composer
   2.5 (`grok-composer-2.5-fast`). `ga -grok47`, `ga -grok`, and
   `ga -grok-4.7` select Grok 4.7 (`grok-4.7`). `ga -grok46` /
@@ -1476,7 +1668,9 @@ Use `--` if a literal prompt must start with an option-looking word.
   For ACC agent terminals using X11 (including XWayland), a slim segmented
   progress bar sits beneath the window controls at the upper right, with the
   current phase below it. Completed blocks use green, blue, purple, teal and amber
-  phase colors. The current action is gold and remaining actions are charcoal.
+  phase colors in every state: the current action keeps its phase color and only
+  flashes toward white on the three-second cycle, and remaining actions show the
+  same phase hue dimmed toward the bar background.
   Wider gaps separate phases, medium gaps separate features, and each feature's
   3.1 tests, 3.2 code and 3.3 commit actions get separate cells. The caption
   identifies the current numbered substep, for example
@@ -1524,8 +1718,11 @@ Use `--` if a literal prompt must start with an option-looking word.
   `~/.gemini/antigravity-cli/history.jsonl` by conversation ID and time.
   For example, submit `/goal Add a search box` after the previous run ends
   to get a fresh plan. Send `Include keyboard navigation` while it runs to
-  add a follow-up to that plan. If ACC finds no matching submission, it
-  treats the invocation as an automatic continuation and keeps the plan.
+  add a follow-up to that plan. When Antigravity resumes an in-progress
+  plan in the same conversation without a new submission, ACC keeps the
+  original clock and skips the repeated “started” announcement. After a
+  confirmed finish with a completed plan, the next invocation archives
+  that plan and resets the count even if no prompt text arrived.
 
   Submitting a follow-up during active work keeps the current file and
   displays `Updating plan` with the existing task counts. ACC records the
@@ -1533,7 +1730,8 @@ Use `--` if a literal prompt must start with an option-looking word.
   The Kitty overlay and taskbar read those updates as they are saved. Questions
   can also show `Question` or `Question answered` without changing measured
   task counts. Left-click anywhere in a Kitty workflow box with details to
-  hide its Todo and Completed lists, skipped stages, and skill names during
+  hide its Stages explanations, Todo and Completed lists, skipped stages, and
+  skill names during
   or after a run. The compact box keeps the live progress strip, current
   headline, any time estimate, and a small down arrow. Click it again to
   reopen the latest details.
@@ -1545,11 +1743,42 @@ Use `--` if a literal prompt must start with an option-looking word.
   and taskbar publication rechecks them before writing. Other sessions remain
   independent. Regression checks:
   `python3 -m pytest tests/test_workflow_turn_plans.py tests/test_native_workflow_start.py -q`.
-  While a stage is `in_progress`, its yellow segment smoothly pulses from
-  100% opacity to 30% and back every three seconds. The overlay animates it
-  automatically; the caption and other segments stay steady. Completed,
-  pending, skipped and initial `Awaiting plan` indicators do not pulse. A
-  follow-up awaiting its plan update uses the active yellow pulse.
+  The progress strip gives each phase one equal-width block. A standard
+  plan has five blocks for Investigate, Plan, Establish worktree, Write code
+  and Write documentation. Repeated setup rows and additional features do
+  not add blocks. Tests (`3.1`), implementation (`3.2`) and commit (`3.3`)
+  share the teal Write code block. Kitty divides that block into three small
+  sections, or two if the plan lists only two steps. The gaps fit inside
+  the phase width. Each section follows its matching text marker, and only
+  the active section pulses. Plans without numbered steps keep a solid
+  block. Skipped actions appear dimmed and do not count toward progress.
+
+  While a stage is `in_progress`, its phase-colored segment flashes toward
+  white on a three-second wave. The overlay animates it automatically; the
+  caption and other segments stay steady. Completed stages keep the full phase
+  hue, and pending or skipped stages keep a dimmed phase hue. Initial
+  `Awaiting plan` indicators do not pulse. A follow-up awaiting its plan update
+  uses the active pulse.
+
+  The expanded Kitty hover panel includes a `Stages:` section listing each
+  consolidated stage with a status marker (`✓` complete, `▶` in progress, `○`
+  pending, `⊘` skipped), its label, and a short description of what the stage
+  does, for example:
+
+  ```text
+  Stages:
+  ✓ Investigate · Inspect code and logs; reproduce the issue
+  ✓ Plan · Choose the change, scope and verification checks
+  ✓ Establish worktree · Create an isolated task checkout
+  ▶ Write code · ✓ Tests · ▶ Implementation · ○ Commit
+  ○ Write documentation · Update, verify and commit the README
+  ```
+
+  Each marker on the Write code line summarizes that step across all
+  features. The numbered headline still identifies the current feature
+  and step, for example `4.2 Write code · 1 out of 3`.
+  Stage lines wrap to the panel width with a hanging indent for continuation
+  lines, while the compact collapsed box shows only the live headline.
 
   Once the agent has finished writing its plan (the outer `Plan` phase is
   `complete` and each feature has its test, code and commit rows), the panel
@@ -1617,7 +1846,7 @@ Use `--` if a literal prompt must start with an option-looking word.
   file-read evidence; observed reads do not prove that the agent followed them.
 
   Session observations and incremental transcript cursors are saved under
-  `$CODEX_AGENT_TRACKER_STATE_DIR/session-skills/`. Exact native runtime ids and
+  `$ACC_TRACKER_STATE_DIR/session-skills/`. Exact native runtime ids and
   account homes keep sessions separate. The status snapshot and
   `acc model-status --json` include `loaded_skills`; the window details printed
   by `acc w 1` include `skills=prompt_engineering,skill2,skill3`. These details
@@ -1625,7 +1854,7 @@ Use `--` if a literal prompt must start with an option-looking word.
   `python3 -m pytest tests/test_session_skills.py tests/test_session_skill_panel.py -q`.
 
   Generated descriptions for unqualified features and their request claims are cached in
-  `$CODEX_AGENT_TRACKER_STATE_DIR/workflow-summary-cache.sqlite3` (by default
+  `$ACC_TRACKER_STATE_DIR/workflow-summary-cache.sqlite3` (by default
   `~/.local/state/codex-agent-tracker/workflow-summary-cache.sqlite3`). Plans
   stay untouched. Each session/feature/code-text revision is requested once,
   including across helper restarts and concurrent readers. Changing a code
@@ -1721,8 +1950,11 @@ Use `--` if a literal prompt must start with an option-looking word.
   duration. The stage forecast sums the typical (median) cost of each remaining
   action; the upper quartile and maximum measured costs describe the
   conservative historical spread reported as the estimate's upper bound.
-  Missing stage history uses the average-action rate. Fast tests therefore do
-  not imply that measured implementation work has become equally cheap.
+  A stage can supply a forecast even when ACC missed the starts of those
+  workflows and has no whole-task samples. For stages without enough matching
+  observations, ACC uses the average-action rate. If only verified stages
+  are available, each observed workflow contributes one typical action cost
+  to that fallback. Fast tests alone cannot lower a measured implementation cost.
 
   Live pace compares completed active time with the measured costs of the
   same observed stages. When any completed owner lacks a sufficient profile,
@@ -1734,12 +1966,30 @@ Use `--` if a literal prompt must start with an option-looking word.
   low confidence even when the whole-task history is large.
 
   ACC keeps calibration and live timing observations in
-  `$CODEX_AGENT_TRACKER_STATE_DIR/task_time_history.sqlite3`, normally
+  `$ACC_TRACKER_STATE_DIR/task_time_history.sqlite3`, normally
   `~/.local/state/codex-agent-tracker/task_time_history.sqlite3`. It retains up
   to 2,000 completed samples and 2,000 stage-action records. The database is
-  local ACC state; estimates are
-  never added to `notes.json` or committed to the notes repository. A separate
-  worker imports confirmed native Codex-family turn start/end pairs for each
+  local ACC state. Estimates are never added to `notes.json` or committed to
+  the notes repository. A background worker also imports completed Vibe
+  workflows. The workflow checkpoint must identify the latest completed turn
+  in that same native session. ACC subtracts recorded input waits and clips
+  time to the request and final plan edit. It excludes child sessions and
+  matches the provider model ID and reasoning level recorded by Vibe.
+  For example, the Mistral Large 4 picker alias and its provider ID share
+  timing history, while High and Low keep separate histories.
+
+  Completed Claude workflows are imported from the session transcript's finished
+  turn durations, minus recorded question and quota waits. The task counts only
+  when every main reply inside it used one model and one effort. Subagent replies
+  are ignored. A running Claude session is matched by the model and effort of its
+  latest reply, so `opus` and `opus[1m]` launches share the history of the model
+  they resolve to. Before the first reply, the launch selectors apply.
+
+  Live measurement tolerates up to 90 seconds between monitor updates, because a
+  loaded monitor can publish almost a minute apart. Longer active gaps still
+  discard the affected pending records.
+
+  The worker imports confirmed native Codex-family turn start/end pairs for each
   completed private plan, bounded by its current prompt checkpoint and final
   plan edit. Without a checkpoint it retains the legacy conversation-launch
   lower bound. Earlier turns in a resumed conversation cannot supply timing or
@@ -1810,9 +2060,14 @@ Use `--` if a literal prompt must start with an option-looking word.
   observed learning, limitations, baseline failures and isolated history replay.
 
   The remaining-time clock pauses while the agent is idle or waiting; rate
-  limits and human review can make actual wall-clock completion later. A sparse
-  history hides the estimate while learning continues; the running/reset clock
-  remains visible. Numeric forecasts show only `~9m left` or `~1h 5m left`,
+  limits and human review can make actual wall-clock completion later.
+  When neither task nor stage history is sufficient, ACC can forecast from
+  active time spent on actions completed during this run. For example, one
+  action taking 60 seconds with three still pending gives `~3m left`. This
+  low-confidence estimate has `history_kind: "live pace"` and resets after
+  a missed active interval. Until ACC has timing evidence, the AFK card
+  shows `~est`. A queued retry keeps its separate reset countdown.
+  Numeric forecasts show only `~9m left` or `~1h 5m left`,
   without learning, overdue or recalibration messages. The timer, workflow
   caption and active feature rows also filter these phrases from legacy labels.
   Missing plans hide estimates, and
@@ -1874,7 +2129,7 @@ Use `--` if a literal prompt must start with an option-looking word.
     ISC_COMPONENT_LIB_DIR="$HOME/projects/linux_installation_scripts_functions" \
     PROGRAMMING_PROMPTS_DIR="$PWD/tmp/pytest-uninstalled-prompts" \
     .venv/bin/python -m pytest \
-    tests/test_task_backfill_windows.py \
+    tests/test_task_backfill_windows.py tests/test_sparse_task_estimation.py tests/test_claude_task_estimation.py \
     tests/test_quiet_task_estimates.py tests/test_stage_task_estimation.py \
     tests/test_evaluate_task_estimation.py \
     tests/test_estimate_accuracy.py tests/test_workflow_feature_estimates.py \
@@ -1910,13 +2165,20 @@ Use `--` if a literal prompt must start with an option-looking word.
 
   The optional ACC taskbar menu uses the same plan to put colored segments
   behind each task's text, matching the terminal workflow bar. Completed
-  actions use their phase color, the active action is gold, and pending actions
-  are charcoal; wider gaps separate phases. Legacy plans show one block per
-  phase. `agent-command-center model-status --json` exposes the measured
-  `workflow.segments` alongside completed/total actions and fraction. Numbered
-  code segments also carry `feature` and `stage` for the same measured identity.
+  phases retain their color, the active phase flashes toward white, and
+  pending phases appear dimmed. Legacy plans keep their original phase order.
+  `agent-command-center model-status --json` exposes one entry per phase in
+  `workflow.segments` with `phase`, `status`, `label` and `description`. The
+  code description includes the individual step markers for numbered plans.
+  Its optional `steps` object maps each measured step ID to its status,
+  for example `{"3.1":"complete","3.2":"in_progress","3.3":"pending"}`.
+  Read `workflow.label` for the live caption and `workflow.completed`,
+  `workflow.total` and `workflow.fraction` for action progress.
   The task badge shows a compact count before its live timer, for example `[1/4] 2:05`,
-  without the phase name. `workflow.phase_completed` and `workflow.phase_total`
+  without the phase name. If the last tracker snapshot still shows the
+  previous finish, ACC uses the new turn's timestamp once it has measured
+  progress. The next live tracker clock takes precedence.
+  `workflow.phase_completed` and `workflow.phase_total`
   measure the active phase's actionable microsteps; legacy phase-only plans
   use completed/enabled phase counts. Missing, empty or malformed plans show an
   “Awaiting plan” track immediately, even before a worktree exists; they omit
@@ -1964,6 +2226,21 @@ Use `--` if a literal prompt must start with an option-looking word.
   assigned checkout. Native policy snapshots load on the next normal launch
   or resume.
 
+  For Claude Code (`cca`), enabling `workflow` or `v2:workflow` also inserts a
+  top-of-file `claude-workflow-startup` policy into `~/.claude/CLAUDE.md` (and
+  `$CLAUDE_CONFIG_DIR/CLAUDE.md` when set). Claude's installed `SessionStart`
+  hook (`~/.claude/load_project_agents.py`) reads the managed global policy
+  list from `CLAUDE.md` and prints a concise plain-text startup summary
+  (including workflow and worktree contracts when selected) into Claude's
+  system turn, keeping startup instructions sharp even when `pxpipe` compresses
+  large user-message reminders; `cca -ns` exports `ACC_CLAUDE_NO_SKILLS=1` to
+  suppress that reminder for one launch. For per-project `AGENTS.md`, the hook
+  injects `AGENTS.md` whenever a project also ships `CLAUDE.md` (or
+  `.claude/CLAUDE.md`) without an `@AGENTS.md` import, and emits a concise
+  path pointer without duplicating large files when Claude Code loads
+  `AGENTS.md` natively (set `ACC_CLAUDE_FORCE_AGENTS_HOOK=1` to force full
+  stdout injection on older Claude Code releases).
+
   Reapplication refreshes an owned skill
   copy when it matches its prior managed block; user-modified copies are preserved.
   New `acc ca instance create` homes inherit every valid user-installed native
@@ -1988,7 +2265,7 @@ Use `--` if a literal prompt must start with an option-looking word.
   `ACC_PP_CLA`, `ACC_PP_QA`, `ACC_PP_OA`, `ACC_PP_NA`, `ACC_PP_OCA`, and
   `ACC_PP_GA` for ORIGINAL, plus `ACC_PP_V2_<HARNESS>` for V2. Values can be
   `enable`/`disable` or boolean `1`/`0`. The equivalent
-  `AGENT_COMMAND_CENTER_PP_<HARNESS>` and `AGENT_COMMAND_CENTER_PP_V2_<HARNESS>`
+  `ACC_PP_<HARNESS>` and `ACC_PP_V2_<HARNESS>`
   names are accepted as compatibility aliases. For Codex-derived harnesses,
   an explicit disabled state also filters globally discovered programming
   skills at launch, so plugin files outside the harness home cannot re-enable
@@ -2012,7 +2289,8 @@ Use `--` if a literal prompt must start with an option-looking word.
   commit complete` on finish. Prompt title summaries are delegated entirely to
   [`linux_kitty_terminal_description`](https://github.com/mikaeltorni/linux_kitty_terminal_description)
   via the `kitty-terminal-description` CLI; when it is absent the title falls
-  back to the raw prompt. Bare `cac` and `ccc` use economical fixed defaults;
+  back to the raw prompt. Bare `cac` uses the shared
+  Codex default (GPT-6.3 Astra) at low reasoning, and `ccc` uses Claude Haiku 4.5;
   Cline keeps its configured provider/model unless `clac --model ...` overrides
   it.
 - `ca/cr/qa/qr -sg/--supergoal "prompt"` searches the current Git remote (or this repo's default) for its supergoal, prefixes the prompt with `/goal`, and includes that research in the launch prompt. Use `<owner/repo>` or a GitHub URL before the prompt when you want another repository, for example `agent-command-center qa -sg mikaeltorni/linux_agent_command_center improve project direction`. For a print-only lookup, use `agent-command-center sg <repo>`.
@@ -2100,6 +2378,15 @@ updates. If its saved state is missing, old completions start acknowledged;
 only a confirmed finish within 30 seconds can create an initial unread mark.
 Saved unread turns continue glowing until selected across Shell reloads.
 
+If Vibe misses its end hook, ACC checks the saved result for the same session
+and turn once the terminal settles. A confirmed finish restores the original
+completion time so the unread taskbar tile pulses from green to white until
+you focus it. A quiet prompt alone cannot trigger the pulse.
+
+Claude Code tiles pulse the same way. ACC must first see Claude's live spinner,
+then its finish line (for example, `✻ Cooked for 3m 56s · done 1:37 AM`; the verb
+varies). A restored transcript or an interrupted turn does not pulse.
+
 Like Codex, Antigravity shows the elapsed time above a finished taskbar tile
 (for example, `8m ago`). ACC reads the end of the last turn from that launch's
 native status history, even if the whole turn happened between tracker polls.
@@ -2113,14 +2400,23 @@ In `model-status --json`, `lifecycle_observed_at` records when the tracker
 observed the terminal states. `updated_at` also advances on workflow-only
 updates, such as when a new prompt resets the taskbar progress.
 
-For Codex panes on the visible auto-continue screen, `model-status` shows a
-negative countdown such as `-4:01:42` until the queued turn resumes. Its JSON
-row carries `queued_reset_at`, derived from Codex's pane countdown so workspace
+When Codex, Local/Qwen, API, OpenRouter or NVIDIA shows a live footer such as
+`◦ Resuming in 16m 18s • esc to interrupt`, ACC pauses the run timer even if
+the auto-continue banner has scrolled away. The AFK dashboard, terminal and
+`acc model-status` show a negative countdown such as `-16:18`. The session
+leaves the running count until work resumes. Elapsed time excludes the
+observed wait. The wait still counts when Codex lists queued follow-ups,
+questions or approval requests below the countdown. Older countdowns above newer output and text typed into the
+composer do not start a wait. OpenCode and other terminals keep their own
+activity and provider signals.
+
+Run `acc model-status --json` to inspect `run_active` and `queued_reset_at`.
+ACC derives the deadline from Codex's pane countdown so workspace
 limits remain accurate even when the account-wide usage window differs. ACC
 keeps the earliest deadline observed while a detached pane's countdown is
 frozen and uses the rate-limit poller's reset when it closely agrees. A session
 queued while its account window was exhausted has no pane countdown of its own
-yet, so the account window's reset deadline is published instead; credit
+yet, so ACC publishes the account window's reset deadline. Credit
 blocks have no reset deadline and stay countdown-free. ACC
 publishes this status for sessions without a Linux Keyboard Workflows note as well.
 
@@ -2143,13 +2439,20 @@ use generated ``output_tokens`` (which already includes reasoning), treat
 reported zero-output records as zero, and use cumulative output deltas when a
 record lacks last-turn output. They exclude cached prompt context and use
 compact ``k``/``M`` labels. The same scan writes
-`$CODEX_AGENT_TRACKER_STATE_DIR/daily_token_usage.json` (`daily` and
+`$ACC_TRACKER_STATE_DIR/daily_token_usage.json` (`daily` and
 `by_project`) so Linux Keyboard Workflows's tokens-per-day graph can consume ACC's
 totals, including retained sources after a history file disappears. Daily and
 weekly graphs count **all processed tokens**: input (including reused cached
 context) plus output. Codex uses deltas of cumulative `total_tokens`, while
 Grok adds reported prompt tokens to completion and reasoning tokens. Cached
 input is already included in their prompt counters and is counted once.
+Claude totals combine transcripts with the pxpipe call log
+(`~/.pxpipe/events.jsonl`), because Claude Code leaves some side calls out of its
+transcripts and old transcripts may be gone. For each day ACC keeps the transcript
+total and adds only the amount by which the proxy total exceeds it, so shared
+calls count once. The added part has no project. Proxy totals are retained in
+`$ACC_TRACKER_STATE_DIR/pxpipe_token_usage.json`; without pxpipe, only
+transcripts are counted. Live tok/s rates still use transcripts only.
 OpenCode usage appears automatically in the daily hover under `OPENCODE`,
 including DeepSeek sessions. ACC reads `~/.local/share/opencode/opencode.db`
 read-only and counts each assistant message ID once across the legacy
@@ -2203,8 +2506,13 @@ closed. You need access to the configured Mistral admin workspace. Set
 to override the default `6b685734-9baf-462e-b0d0-4136b5dc5c63`.
 Set `ACC_VIBE_ADMIN_USAGE=0` to disable collection.
 
+Both Vibe login types are counted. Mistral reports calls made with an API-key
+login as usage type `vibe`, and calls made with a subscription login as `usage`.
+The `usage` type does not name the calling program, so any other billed API
+calls in the same workspace are included in the Vibe total too.
+
 ACC caches input, output and cached Vibe tokens by local date in
-`$CODEX_AGENT_TRACKER_STATE_DIR/vibe_admin_usage.json`. The token collector
+`$ACC_TRACKER_STATE_DIR/vibe_admin_usage.json`. The token collector
 merges the `vibe-admin://` source into `daily_token_usage.json` and publishes
 `daily_by_harness.vibe` and the `vibe_admin` status fields `enabled`,
 `login_required`, `fetched_day` and `error`.
@@ -2408,7 +2716,7 @@ state uses ACC's shared state directory, `~/.local/state/codex-agent-tracker`
 by default, and is stored in its `silent` file. Every speech call receives the
 same directory as the mute command, so a standalone `agent-tts` setting cannot
 accidentally override ACC mute. The directory follows
-`CODEX_AGENT_TRACKER_STATE_DIR`; `ATTS_STATE_DIR` can override the engine state
+`ACC_TRACKER_STATE_DIR`; `ATTS_STATE_DIR` can override the engine state
 directory. The `ATTS_SILENT` environment variable (legacy `ACC_SILENT` still
 honored) overrides the persisted flag for a single invocation
 (`ATTS_SILENT=1 …` mutes, `ATTS_SILENT=0 …` forces sound). While muted, voice
@@ -2439,7 +2747,7 @@ codex-agents-speed                  # print the current speed
 
 These commands delegate to the `agent-tts` engine; the state persists to
 `~/.local/state/agent-tts/tts-speed`. `ATTS_SPEED` (legacy
-`AGENT_COMMAND_CENTER_TTS_SPEED`) overrides it for a single invocation.
+`ACC_TTS_SPEED`) overrides it for a single invocation.
 
 ### TTS volume
 
@@ -2459,7 +2767,7 @@ These commands delegate to the `agent-tts` engine; the state persists to
 `~/.local/state/agent-tts/tts-volume`.
 
 To force a fixed volume for the running tmux service, set `ATTS_VOLUME_PERCENT`
-(legacy `AGENT_COMMAND_CENTER_TTS_VOLUME_PERCENT` still honored) before rerunning
+(legacy `ACC_TTS_VOLUME_PERCENT` still honored) before rerunning
 the installer and restart the tracker service; otherwise source the generated
 `.config/codex-agent-tracker/env` file in new shells and use `acc volume` to
 persist a per-user override.
@@ -2473,7 +2781,7 @@ Agent launches do not modify project `AGENTS.md` files or plugin caches.
 
 `lib/codex_agent_tracker.sh` is the shared installation boundary. The standalone installer calls `configure_codex_agent_tracker()` from this file, which keeps service generation and shell-helper creation single-sourced.
 
-Kitty prompt-title generation lives in the sibling [`linux_kitty_terminal_description`](https://github.com/mikaeltorni/linux_kitty_terminal_description) repository. ACC installs and uses it when available, copies `OPENROUTER_API_KEY` from this repository's `.env` to `~/.config/linux-kitty-terminal-description/openrouter.env`, and uses the neutral title `Task` if the command is absent or summarization fails. The title monitor promotes a session-scoped summary while preserving a manually chosen title. The original prompt remains available for copying. Successful initialization titles are cached for the runtime session and reused by finish TTS; session scoping prevents concurrent agents in the same project from crossing their announcements.
+Kitty prompt-title generation lives in the sibling [`linux_kitty_terminal_description`](https://github.com/mikaeltorni/linux_kitty_terminal_description) repository. ACC installs and uses it when available, checks `OPENROUTER_API_KEY` dynamically from this repository's private `.env` (or `OPENROUTER_API_KEY` / `OPENROUTER_ENV_FILE` / `~/.config/linux-kitty-terminal-description/openrouter.env`) on every attempt, and skips calling the helper or API when no key is configured. Without `OPENROUTER_API_KEY`, categorization is disabled (keeping the taskbar logo default white) and sessions/windows are named with the agent kind (such as `(codex)` or `(claude)`). When `OPENROUTER_API_KEY` is configured, ACC uses the neutral title `Task` while a summary is pending or if summarization fails. Adding `OPENROUTER_API_KEY` to `.env` later enables naming and categorization on the next attempt without restarting. The title monitor promotes a session-scoped summary while preserving a manually chosen title. The original prompt remains available for copying. Successful initialization titles are cached for the runtime session and reused by finish TTS; session scoping prevents concurrent agents in the same project from crossing their announcements.
 
 Launchers start the agent while automatic titles resolve in the background.
 The terminal shows `Task` while a summary is pending.
@@ -2483,7 +2791,7 @@ after one second. Missing credentials, billing errors, malformed replies, and
 a repeated throttle leave the neutral title in place.
 
 Local/Qwen starts as soon as the queue reserves an available slot. Set
-`AGENT_COMMAND_CENTER_QWEN_HANDOFF_DELAY` to add a handoff delay in seconds.
+`ACC_QWEN_HANDOFF_DELAY` to add a handoff delay in seconds.
 It defaults to zero. See `acc help env` for the runtime settings.
 
 Fresh terminal launches retain their linked Linux Keyboard Workflows In Progress note
@@ -2517,10 +2825,29 @@ updates the window title and the linked Linux Keyboard Workflows In Progress ent
 preserving the task text and worktree identity. In Notes, **F2** edits the AI
 summary only for a selected In Progress task with a registered ACC session.
 
+While the inline editor is open, the banner shows the changeable task
+categories with their hotkeys directly below the rename line —
+**Alt+1 feature**, **Alt+2 bugfix**, **Alt+3 docs**, **Alt+4 query**,
+**Alt+5 config**, **Alt+6 refactor**, **Alt+7 test**, **Alt+8 prompt**,
+**Alt+9 other** (pressing the same Alt+number again clears the pick), plus
+**performance** as a bare tenth entry — only Alt+1..Alt+9 exist, so the tenth
+category has no hotkey and is picked via `--category`, a title word, or the
+AI — plus a
+note that when none is selected the AI picks the category automatically from
+the new title and this session's prompt history. After **Enter** saves, the
+chosen category flashes for a moment at the window's top-left corner, e.g.
+`Category: bugfix (Alt+2)` or `Category: feature (AI picked from the new
+title and session context)`.
+
 From the GNOME ACC taskbar, hover a registered agent's instance tile and
 press **F2**. The title becomes an editable field in the same hover card,
-with the current title selected. Type the new title and press **Enter** to
-save, or **Esc** to cancel.
+with the current title selected. Below the field the reconfiguring component
+lists the same categories with their **Alt+1..Alt+9** hotkeys on the first
+nine and **performance** as a bare tenth entry, plus a hint
+that the AI picks one from the new title and the session context when none is
+selected. Type the new title, optionally press an Alt+number, then **Enter**
+to save, or **Esc** to cancel. The chosen category — manual or AI — flashes
+briefly at the top-left of the hover card.
 
 Hold **Super** over the tile to show the full first and latest user prompts
 from console history above the normal details. A one-prompt session shows its
@@ -2545,12 +2872,19 @@ selected session recorded editing. A session can have worktrees in several repos
 With the managed workflow enabled, the agent adds an `## Edited worktrees`
 section to its assigned workflow file after its first project edit and records
 each edited checkout's absolute Git root as a Markdown bullet. Paths can be plain
-text or enclosed in backticks. ACC publishes the latest editing turn’s declared
-paths as `review_worktrees`. A read-only follow-up retains that turn’s scope.
-The published current worktree and terminal title use those declarations when
-available, including when the CLI pane stays in its launch directory.
-Launching from a checkout or reading files
-there leaves the list empty. For Antigravity sessions whose workflow plan omits
+text or enclosed in backticks. Use the linked checkout's root, such as
+`/home/me/projects/.worktrees/app/app_fix-menu`. ACC skips primary checkouts
+and missing paths. A read-only follow-up or a list with no valid linked roots
+keeps the previous editing turn visible.
+
+ACC lists the newest valid turn first in `review_worktrees`. As background Git
+checks finish, ACC appends earlier worktrees from the same session that still
+have unpublished commits. Each checkout appears once. The first path sets the
+current checkout and terminal title even if the CLI stays in its launch directory.
+The ↑ badge counts unique unpublished commits across those paths. Completing
+another step or merging locally does not clear it.
+
+For Antigravity sessions whose workflow plan omits
 `## Edited worktrees`, ACC falls back to linked Git worktrees targeted by
 `edit_file` or `write_file` in that session's transcript (still excluding
 read-only activity and primary checkouts). Other older sessions without
@@ -2562,12 +2896,25 @@ was created.
 The same operation is available from the shared CLI:
 
 ```bash
-acc sessions rename SESSION_ID "New summary"
+acc sessions rename [--category CATEGORY] SESSION_ID "New summary"
 acc help sessions
 ```
 
 `SESSION_ID` is the stable ACC session id; quote multi-word summaries. Blank
 summaries and unknown ids are rejected. Summaries are limited to 180 characters.
+`--category` accepts one of `feature`, `bugfix`, `docs`, `query`, `config`,
+`refactor`, `test`, `prompt`, `other`, `performance` (the F2 editors map the
+first nine to Alt+1..Alt+9).
+Without `--category`, a category word named in the new title wins (so
+"largest bugfix ever" is a bugfix); otherwise a custom prompt classifies the
+new title together with the session's recent prompts through the
+`kitty-terminal-description generate-json` helper (a local keyword fallback
+covers offline runs). On success the command prints `category=` and
+`category_source=` (`manual`, `title`, `ai` or `fallback`) on stdout so the
+taskbar popup and the console banner can flash the choice, pushes the new
+title and category into the taskbar payload immediately (the periodic
+publisher would otherwise pick it up on its next tick), and stores the
+category beside the session's feature label for the status bar.
 
 `agent-command-center sessions worktrees` prints every repository identity
 together with its linked worktree name and path for the focused Kitty window's
@@ -2580,6 +2927,9 @@ worktree, then validated structured tool activity from that provider's session
 log. This lets an agent launched from a main checkout show the linked worktree
 where its tools actually operate, including a worktree in a routed sibling
 repository, without treating pasted paths or tool output as worktree evidence.
+For Vibe (`child-*` projection sessions) and Claude (`<session_id>/subagents/*.jsonl`),
+linked worktree discovery also follows child subagent transcripts so multi-repo
+work delegated to subagents is published with the parent session.
 Sessions launched directly inside a linked worktree, including context-transfer
 receivers, retain that assignment when their pane later returns to the main
 checkout for deployment.
@@ -2611,6 +2961,66 @@ an encoded-key state.
 
 Model-catalog generation uses `configs/lmstudio/defaults.py` from this repository. Installer-checkout defaults are kept only as a compatibility fallback for older layouts.
 
+## Environment variables
+
+All environment variables owned by this repository use the `ACC_` prefix.
+They were renamed from the legacy `AGENT_COMMAND_CENTER_*` and `CODEX_AGENT_*`
+names to `ACC_*` (for example `AGENT_COMMAND_CENTER_SESSIONS` → `ACC_SESSIONS`,
+`CODEX_AGENT_TRACKER_STATE_DIR` → `ACC_TRACKER_STATE_DIR`). Before the installer
+writes `~/.config/codex-agent-tracker/env` (sourced from `~/.bashrc`), it prints
+a notice when a variable already exists in the current environment, `~/.bashrc`,
+`~/.profile`, `~/.zshrc`, `/etc/environment`, the systemd user environment, or
+the existing env file (see `acc_env_notices` in `lib/codex_agent_tracker.sh` and
+the `ACC_SESSIONS*` notices in `lib/agent_sessions.sh`).
+
+The table below lists the owned variables; the most common shell overrides are
+also summarized under [Configuration](#configuration).
+
+| Variable | Meaning | Default | Where read/written |
+| --- | --- | --- | --- |
+| `ACC_DIR` | ACC checkout the installed wrappers/services run from | installer `SCRIPT_DIR` | `scripts/install_standalone.sh`, `lib/codex_agent_tracker.sh` |
+| `ACC_COMMAND` | command-center binary name | `agent-command-center` | `lib/codex_agent_tracker.sh` |
+| `ACC_SERVICE_NAME` | ACC systemd user unit | `agent-command-center-tmux.service` | `lib/codex_agent_tracker.sh`; written to tracker `env` file |
+| `ACC_STATE_DIR` | ACC state directory | `ACC_TRACKER_STATE_DIR` | `lib/codex_agent_tracker.sh`; written to tracker `env` file |
+| `ACC_TMUX_SESSION` / `ACC_TRACKER_TMUX_SESSION` | ACC tmux session / tracker tmux session | `agent_command_center` / `codex_agents` | `lib/codex_agent_tracker.sh`; written to tracker `env` file |
+| `ACC_TRACKER_COMMAND` / `ACC_TRACKER_SERVICE_NAME` | tracker binary / user unit name | `codex-agent-tracker` / `codex-agent-tracker-tmux.service` | `lib/codex_agent_tracker.sh`; written to tracker `env` file |
+| `ACC_TRACKER_STATE_DIR` | tracker state root (sessions, workflow, history) | `~/.local/state/codex-agent-tracker` | `scripts/codex-agent-tracker`, `lib/*`, `scripts/*.py`; written to tracker `env` file |
+| `ACC_TRACKER_STATUS_COMMAND` / `ACC_TRACKER_MONITOR_COMMAND` / `ACC_TRACKER_RESTART_COMMAND` | shell commands baked into the tracker env file | `codex-agents-status` / `tmux attach …` / `systemctl --user restart …` | written to tracker `env` file in `lib/codex_agent_tracker.sh` |
+| `ACC_TRACKER_LIB` / `ACC_TRACKER_NO_AUDIO` | tracker lib path / audio disable flag | per install | `lib/codex_agent_tracker.sh`, `scripts/codex-agent-tracker` |
+| `ACC_HARNESS_REFRESH_SERVICE_NAME` | boot unit that rebuilds harnesses | `acc-harness-refresh.service` | `lib/codex_agent_tracker.sh`, `lib/agent_sessions.sh` |
+| `ACC_QWEN_PARALLELISM` | concurrent Local/Qwen turns | `1` | `lib/codex_agent_tracker.sh`; written to tracker `env` file |
+| `ACC_QWEN_HANDOFF_DELAY` | delay before Qwen handoff | — | `lib/qwen_codex.sh` |
+| `ACC_SESSIONS` / `ACC_SESSIONS_RESTORE_ON_BOOT` | session wrap on/off; restore at boot | `1` / `0` | `lib/agent_sessions.sh`, `lib/codex_agent_tracker.sh`; written to tracker `env` file |
+| `ACC_SESSION_RUN` / `ACC_RAW_LAUNCH` / `ACC_SKIP_TRACKER` | launch-mode flags for wrappers | `0` | `lib/*_wrapper.sh`, `scripts/*.py` |
+| `ACC_TTS_SPEED` / `ACC_TTS_VOLUME_PERCENT` | default Kokoro speed / volume (ATTS_* wins) | `1.5` / `1000` | `lib/codex_agent_tracker.sh`; written to tracker `env` file when overridden |
+| `ACC_TTS_*` | other TTS knobs (voice etc.) | per engine | `lib/*`, `scripts/cat_tts.py` |
+| `ACC_ANNOUNCE_DEDUP_SECONDS` / `ACC_ANNOUNCE_WORKSPACE` | announcement de-dup window / workspace announcements | — | `scripts/agent_status_publisher*.py` |
+| `ACC_INSTALL_LMSTUDIO` / `ACC_INSTALL_TTS_ANNOUNCEMENTS` | installer component toggles | `0` | `installer/components.sh`, `scripts/install_standalone.sh` |
+| `ACC_KITTY_BACKGROUND_LOGO` / `ACC_KITTY_BACKGROUND_LOGO_OPACITY` | Kitty console background logos | `1` / `0.16` | `scripts/kitty_background_logo*.py` |
+| `ACC_USE_EXTERNAL_KITTY_DESCRIPTION` | use kitty-terminal-description for titles | `1` | `lib/*`, `scripts/*` |
+| `ACC_LOG_DIR` / `ACC_ACTIVATION_SCRIPT` / `ACC_MONITOR_COMMAND` / `ACC_TMUX_KEEPALIVE_SECONDS` / `ACC_PASTE_CONTINUE_TIMEOUT` | logging dir / activation script / monitor cmd / keepalive / paste timeout | per install / `10` / `0.08` | `lib/*`, `scripts/*` |
+| `ACC_RUN_ID` / `ACC_FEATURE_KEY` / `ACC_LABEL` / `ACC_INSTANCE` / `ACC_DISPLAY` | per-launch tracker metadata passed through the launch env | per launch | `lib/*_wrapper.sh`, `scripts/cat_launch_meta.py`, `scripts/codex-agent-tracker` |
+| `ACC_MODEL_NAME` / `ACC_MODEL_EXPLICIT` / `ACC_LMSTUDIO_MODEL` / `ACC_QWEN_CONSOLE_MODEL` / `ACC_REASONING_EFFORT` | model selection for tracked launches | per provider | `lib/codex_wrapper.sh`, `lib/qwen_codex.sh`, `lib/*_codex.sh`, `scripts/*.py` |
+| `ACC_AGENT_PROJECT_NAME` / `ACC_PROJECT_PATH` | project name/path passed to the tracker | per launch | `lib/*_wrapper.sh`, `scripts/cat_launch_meta.py` (renamed from `CODEX_AGENT_PROJECT_NAME` to avoid colliding with the existing `ACC_PROJECT_NAME` checkout variable) |
+| `ACC_QUEUE_ID` / `ACC_FOLLOWUP_CHAIN` / `ACC_COMPLETION_MESSAGE` / `ACC_TERMINAL_DEVICE` / `ACC_SELECTED_SESSION_FILE` / `ACC_WORKSPACE` | queue/follow-up/completion/terminal metadata for tracked launches | per launch | `lib/*_wrapper.sh`, `scripts/*.py` |
+| `ACC_PP_<HARNESS>` / `ACC_PP_V2_<HARNESS>` / `ACC_PP_CA` / `ACC_PP_DEFAULT_SKILLS` | per-harness prompt-action overrides / default skill set | see [Configuration](#configuration) | `scripts/programming_prompts_*.py`, `lib/codex_agent_tracker.sh` |
+
+Cross-repository variables ACC reads or writes are named with their owning
+repository's prefix, so this checkout never collides with the owner:
+
+| Variable | Owner | Purpose |
+| --- | --- | --- |
+| `KBW_NOTES_FILE` / `KBW_IN_PROGRESS_NOTE_ID` / `KBW_STARTUP_RESTORE` / `KBW_PROJECT_DIR` / `KBW_NOTES_GIT_CONFIG` | `linux_keyboard_workflows` | phrase-automation notes linkage (notes file, in-progress note id, startup restore flag, project dir, notes-git config) passed to tracked launches |
+| `LMLA_ADD_MODELS` / `LMLA_MAIN_MODEL` / `LMLA_USER_SERVICE_NAME` / `LMLA_BIN_DIR` / `LMLA_DOWNLOAD_MODELS` / `LMLA_ENABLE_LOCAL_SERVICE` / `LMLA_BOOT_CONTEXT` / `LMLA_BOOT_GPU` / `LMLA_BOOT_PARALLEL` / `LMLA_DAEMON_SETTLE_SECONDS` / `LMLA_SERVER_START_EXTRA` / `LMLA_CUDA_VISIBLE_DEVICES` / `LMLA_LLM_RUNTIME_ALIAS` | `linux_lmstudio_local_agents` | LM Studio local-agent serving knobs; `configs/lmstudio/defaults.sh` here mirrors the same names that repo defines |
+| `ACC_LMSTUDIO_LOCAL_AGENTS_DIR` / `ACC_LMSTUDIO_LOCAL_AGENTS_REPO_URL` | this repo | location/clone URL of the `linux_lmstudio_local_agents` checkout ACC delegates the optional model component to |
+| `ACC_CATALOG_LMSTUDIO_MODEL` | this repo | internal env pass from `lib/qwen_codex.sh` to `scripts/generate_model_catalog.py` (renamed from `LMSTUDIO_MODEL`; `ACC_LMSTUDIO_MODEL` is a separate per-launch var) |
+
+Names that are deliberately **not** env vars and keep their spelling:
+`LMSTUDIO_CODING_AGENT_*` / `LMSTUDIO_CONTEXT` / `LMSTUDIO_AUTOCOMPACT` are
+Codex `config.toml` keys, `LMSTUDIO_AUTOCOMPLETE_*` are keys of
+`linux_programming_setup`'s `configs/lmstudio/autocomplete.env` product file,
+and `PHRASE_AUTOMATION_ROOT` is a path constant to the separate
+`phrase_automation` repo.
 
 ## Configuration
 
@@ -2618,31 +3028,33 @@ Common environment overrides:
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
-| `AGENT_COMMAND_CENTER_TMUX_SESSION` | `agent_command_center` | tmux session name |
-| `CODEX_AGENT_TRACKER_TMUX_SESSION` | — | tmux session used by the tracker service (separate from the ACC session) |
-| `CODEX_AGENT_TRACKER_STATE_DIR` | `~/.local/state/codex-agent-tracker` | tracker state root (workflow plans, scrollback, history DBs) |
-| `AGENT_COMMAND_CENTER_STATE_DIR` / `AGENT_COMMAND_CENTER_SERVICE_NAME` | `~/.local/state/agent-command-center` / tracker service unit | ACC service state and unit name |
+| `ACC_TMUX_SESSION` | `agent_command_center` | tmux session name |
+| `ACC_TRACKER_TMUX_SESSION` | — | tmux session used by the tracker service (separate from the ACC session) |
+| `ACC_TRACKER_STATE_DIR` | `~/.local/state/codex-agent-tracker` | tracker state root (workflow plans, scrollback, history DBs) |
+| `ACC_STATE_DIR` / `ACC_SERVICE_NAME` | `~/.local/state/agent-command-center` / tracker service unit | ACC service state and unit name |
 | `ACC_CLI_WINDOW_ENV_FILE` | tracker `env` file | per-window env file read for `ACC_CLI_WINDOW_*` markers |
-| `AGENT_COMMAND_CENTER_QWEN_PARALLELISM` | `1` | concurrent Local/Qwen turns |
-| `AGENT_COMMAND_CENTER_TTS_SPEED` | `1.5` | default Kokoro speech speed before `acc speed` persists a value |
-| `AGENT_COMMAND_CENTER_TTS_VOLUME_PERCENT` | `1000` | default Kokoro voice volume before `acc volume` persists a value |
-| `CODEX_AGENT_TRACKER_STATE_DIR` | `~/.local/state/codex-agent-tracker` | tracker state/log directory |
+| `ACC_QWEN_PARALLELISM` | `1` | concurrent Local/Qwen turns |
+| `ACC_TTS_SPEED` | `1.5` | default Kokoro speech speed before `acc speed` persists a value |
+| `ACC_TTS_VOLUME_PERCENT` | `1000` | default Kokoro voice volume before `acc volume` persists a value |
+| `ACC_TRACKER_STATE_DIR` | `~/.local/state/codex-agent-tracker` | tracker state/log directory |
 | `ACC_PROJECT_DIR` | current checkout root | current Git checkout (or current directory outside Git), refreshed before each Bash prompt |
 | `ACC_PROJECT_NAME` | current checkout name | basename used to form the project-specific ACC variable |
 | `ACC_<PROJECT>_DIR` | set after visiting a project | project-specific path shorthand, such as `ACC_INSTALLATION_SCRIPTS_DIR` |
 | `ACC_PROJECT_SHORTCUT` | empty when unconfigured | current directory shortcut from the configured directory bindings, such as `kwad` |
 | `ACC_PROJECT_SHORTCUTS_FILE` | `~/projects/linux_keyboard_workflows/default.json` | JSON directory bindings such as `cpa`. Falls back to the former automation registry if the new checkout is absent. |
 | `ACC_CODEX_INSTANCE` | `1` | ChatGPT Codex account instance for `ca`/`cx`/`cr`/`cac` and bare `codex` (`ca2` or `cx2` sets this to 2; `1` is `~/.codex`) |
-| `AGENT_COMMAND_CENTER_USE_EXTERNAL_KITTY_DESCRIPTION` | `1` | use `kitty-terminal-description` for prompt title summaries when installed |
+| `ACC_USE_EXTERNAL_KITTY_DESCRIPTION` | `1` | use `kitty-terminal-description` for prompt title summaries when installed |
+| `ACC_KITTY_BACKGROUND_LOGO` | `1` | enable faint per-harness background logos in outlined Kitty agent consoles (`0`, `false`, `no`, or `off` disables) |
+| `ACC_KITTY_BACKGROUND_LOGO_OPACITY` | `0.16` | faint logo opacity in `(0, 1]` for Kitty console backgrounds |
 | `PROGRAMMING_PROMPTS_DIR` | `~/projects/programming_prompts` | source tree used by `acc pp`; skills are discovered below the configured family roots |
 | `ACC_WORKFLOW_FILE` | per wrapped session | stable path to the current plan in tracker state, refreshed for idle prompts and updated in place for active follow-ups |
 | `ACC_PP_DEFAULT_SKILLS` | `v2:commits,v2:worktree,v2:workflow,v2:docs,v2:testing,v2:srp,v2:commenting,v2:logging,v2:debug` | evidence-backed V2 policies enabled after provider setup across ACC harnesses; manually selected skills remain intact |
 | `ACC_PP_<HARNESS>` | unset | ORIGINAL per-harness prompt action override; use `CA`, `CCA`, `CLA`, `QA`, `OA`, `NA`, `OCA`, or `GA` |
 | `ACC_PP_V2_<HARNESS>` | unset | V2 per-harness prompt action override using the same harness suffixes |
 | `LMSTUDIO_CODING_AGENT_MODEL` | `qwen3.8-27b` | Local/Qwen coding model key used when the optional model component is selected |
-| `LMSTUDIO_DOWNLOAD_MODELS` | `1` | allow downloads of selected catalog models when the optional model component runs |
-| `LMSTUDIO_DAEMON_SETTLE_SECONDS` | `8` | wait after `lms daemon up` before loading models |
-| `LMSTUDIO_LLM_RUNTIME_ALIAS` | CUDA llama.cpp runtime alias | optional LM Studio runtime selection |
+| `LMLA_DOWNLOAD_MODELS` | `1` | allow downloads of selected catalog models when the optional model component runs (owned by `linux_lmstudio_local_agents`) |
+| `LMLA_DAEMON_SETTLE_SECONDS` | `8` | wait after `lms daemon up` before loading models (owned by `linux_lmstudio_local_agents`) |
+| `LMLA_LLM_RUNTIME_ALIAS` | CUDA llama.cpp runtime alias | optional LM Studio runtime selection (owned by `linux_lmstudio_local_agents`) |
 | `QWEN_CODEX_AUTO_COMPACT_TOKEN_LIMIT` | `86016` | Local/Qwen token count that triggers automatic context compaction |
 | `QWEN_CODEX_PICKER_HANDOFF_TIMEOUT` | `120` | seconds `qr` waits for a resume-picker selection before leaving Qwen in control |
 | `CLAUDE_MODEL` | `~/.claude/settings.json` model | Exact Claude model forwarded as `--model` and persisted across tracked tmux launches |
@@ -2650,6 +3062,8 @@ Common environment overrides:
 | `GROK_TTS_VOICE` | `af_kore` | Grok launch metadata voice override (energetic female; distinct from Local/Qwen `af_heart`) |
 | `GROK_CODEX_MODEL` | `grok-4.6` (when unset) | Exact Grok model forwarded by `ga`, resume aliases, and bare `grok` when no model flag overrides it |
 | `NVIDIA_CODEX_MODEL` | `deepseek-ai/deepseek-v4-pro` | NVIDIA Codex (`na`/`nvi`) model on the NVIDIA build API |
+| `OPENROUTER_API_KEY` | — | Optional OpenRouter API key (read dynamically from this repo's private `.env` or environment on every naming attempt; when unset, no API calls are made, sessions use agent-kind names such as `(codex)`, and the taskbar logo stays default white) |
+| `ACC_OPENROUTER_ENV_FILE` | `<primary checkout>/.env` | Private `.env` path checked dynamically on every window-naming attempt for optional `OPENROUTER_API_KEY` |
 | `NVIDIA_API_KEY` | — | NVIDIA build API key (from this repo's `.env` or the environment) |
 | `NVIDIA_CODEX_TTS_VOICE` | `af_sarah` | NVIDIA agent launch metadata voice override |
 
@@ -2720,6 +3134,10 @@ Use the dropdowns or the same shortcuts as Notes inside the menu.
 
 | Keys | Action |
 | --- | --- |
+| `Ctrl+V` | Paste text into the instructions, replacing any selection. |
+| `Ctrl+A`, `Shift+Home` / `Shift+End`, `Shift+←` / `Shift+→`, `Ctrl+Shift+←` / `Ctrl+Shift+→` | Select all, to either end, by character, or by word. |
+| `Ctrl+C` / `Ctrl+X` | Copy or cut the selected text. |
+| `Ctrl+Shift+V` | Attach the PNG or JPEG image on the clipboard. Repeat for more images. |
 | `Alt+K` / `Alt+L` | Select the previous or next model for the highlighted destination. |
 | `Alt+,` / `Alt+.` | Lower or raise reasoning effort by one supported level, stopping at either end. |
 | `Alt+M` / `Alt+E` | Cycle forward through models or effort levels. |
@@ -2727,6 +3145,16 @@ Use the dropdowns or the same shortcuts as Notes inside the menu.
 Switching CX accounts keeps your choices. Changing models keeps a compatible
 effort or selects the new model's default. Models without adjustable reasoning
 show **Not applicable**. These choices apply only to this transfer.
+
+Attached images appear as thumbnails under the instructions; click one to
+remove it. The receiver gets them the same way as `--image` files. If the
+clipboard has no usable image, the menu says why and stays open. Clicking a
+destination or dropdown leaves the text shortcuts working.
+
+To check these keys with real input, run
+`DISPLAY=:N /usr/bin/python3 tests/check_transfer_input.py` on a disposable X
+display such as Xvfb. It needs `xdotool` and `xclip`, and replaces that
+display's clipboard.
 
 For example, press **F6**, type the next step, highlight CX2, choose GPT-6.1
 Sol and Max, then press **Enter** to open the receiver's console.
@@ -2779,6 +3207,14 @@ still resolve a console whose displayed worktree label is older than its transcr
 When multiple live consoles share a title, use the session ID. Add `--json` to
 any of these forms for the title, chronological prompts, and discussion turns
 instead of the popup.
+
+F8 and `prompt-history --json` show the launch prompt once. Codex image
+references, Claude Code goal confirmations, and replayed Vibe messages do
+not add extra entries. Sending the same text again creates a separate turn.
+
+ACC commands save their compiled modules in `__pycache__` next to the installed
+scripts, so the hover preview and Kitty guide start faster after the first run.
+Python recompiles a module when its source file changes.
 
 Codex objectives recorded as user goal updates appear as `/goal` prompts in
 chronological order. When Codex omits the launch objective from its transcript,
@@ -2876,9 +3312,12 @@ reopens saved sessions for unbenched **In Progress** tasks, including sessions
 whose tmux panes disappeared. Recovery runs once per boot in the background
 and starts eligible attaches concurrently. Each saved session gets at most one
 window, and startup skips already attached windows. Automatic startup reopening
-avoids GNOME monitor 1. It keeps a remembered connected monitor other than 1
-and uses the primary display or another connected monitor when needed. If no alternative can be verified, the
-window is not reopened automatically. Manual reopening continues to use the
+returns each session to its remembered monitor, including GNOME monitor 1. A
+session whose remembered monitor is missing or unknown avoids monitor 1 and uses
+the primary display or another connected monitor. If no alternative can be
+verified, the window is not reopened automatically. ACC keeps the remembered
+monitor while that display is absent or windows are still being restored after
+standby. Manual reopening also uses the
 remembered monitor. Historical and ambiguous bookmarks are not launched; a
 note without an identifiable saved conversation remains available for explicit
 recovery. When Notes reopens sessions through `acc sessions attach SESSION_ID`
@@ -2886,7 +3325,8 @@ at login, skipped restores report a nonzero exit status without opening an
 error dialog. Each ACC attach reports its window IDs after mapping and placement.
 Once the concurrent attaches finish and placement is confirmed, Notes applies
 the Super+T grid in one background request across the restored windows'
-workspaces and monitors. An X11 terminal for a session hidden in the ACC taskbar
+workspaces and monitors. A terminal whose exact position the AFK watcher saved
+stays out of that grid and returns to its own position instead. An X11 terminal for a session hidden in the ACC taskbar
 starts minimized in Kitty and stays out of that grid. Each minimized console's
 ACC border, badges, and workflow panel disappear with its window. Open its
 workspace recovery menu in the taskbar and Ctrl-click its tile to show the
@@ -2898,13 +3338,13 @@ terminal and its overlays again.
 conversations. It never opens terminal windows. This applies to every harness,
 including Antigravity. Notes handles In Progress windows independently.
 
-Set `AGENT_COMMAND_CENTER_SESSIONS_RESTORE_ON_BOOT` in
+Set `ACC_SESSIONS_RESTORE_ON_BOOT` in
 `~/.config/codex-agent-tracker/env`. The default `0` disables bulk recovery.
 Use `1` for all harnesses or a comma-separated list of harness names to
 limit recovery. For example, to recover only Codex and Vibe panes at login, set
 
 ```sh
-export AGENT_COMMAND_CENTER_SESSIONS_RESTORE_ON_BOOT=codex,vibe
+export ACC_SESSIONS_RESTORE_ON_BOOT=codex,vibe
 ```
 
 The login service waits for the harness refresh, which preserves this setting
@@ -3244,9 +3684,24 @@ checks are recorded in [Grok wrapper lifecycle coverage](tests/grok_wrapper_life
 After changes to the wrapper, rerun the installer to regenerate it and restart
 `agent-command-center-tmux.service`.
 
-The pytest session hook suppresses production tracker audio for the duration of
-the run so tests and development commands do not speak live agent
-announcements.
+The pytest session hook mutes tracker announcements and disconnects tests
+from the invoking desktop. It clears inherited window IDs, Kitty control
+settings and display connections so a simulated launch cannot move the
+terminal you are typing in. Normal ACC launches still follow project
+workspace and monitor assignments.
+
+Run the placement isolation checks from the project root with
+
+```bash
+.venv/bin/python -m pytest -q tests/test_test_environment.py tests/test_agent_sessions_create_wrap.py
+```
+
+Tests that start their own Xvfb server can set `DISPLAY` in a fixture.
+For GUI checks that need an existing window manager, set the pytest-only
+`ACC_TEST_X11_DISPLAY` to a disposable X11 display for that command.
+For example, if a private GNOME test session runs on Xvfb display `:199`,
+use `ACC_TEST_X11_DISPLAY=:199 .venv/bin/python -m pytest -q tests/test_help_overlay_window.py`.
+Never point this variable at your working desktop.
 
 After editing `scripts/codex-agent-tracker` or imported runtime modules, update the installed copy and restart the user tracker service:
 
@@ -3319,6 +3774,45 @@ forwarding an interrupt.
 To leave Codex intentionally, enter `/exit`. Other agents keep their own quit
 commands. Ctrl+C works normally in the shell after the agent exits and in
 ordinary terminals outside ACC.
+
+### How do I move console sessions between computers?
+
+Install ACC on both computers with `bash install.sh --select agent_tracker`.
+Connect and mount a USB stick. The enabled `acc-usb-backup.service` checks
+every five seconds and makes an encrypted backup on each newly seen USB
+volume, including volumes present when the service starts. Wait for the
+finished `ACC-….acc` file before ejecting. Backups accumulate until you remove
+them. Inspect failures with `journalctl --user -u acc-usb-backup.service`.
+
+1. On the source, run `acc save` for an immediate extra snapshot. Both commands
+   require exactly one mounted USB volume. See `acc help save`, `acc help load`
+   or `acc help env`.
+2. Keep the recovery code separately. Read it privately on the source with
+   `cat ~/.local/state/codex-agent-tracker/transfer.key`. Losing it prevents
+   recovery. Console histories can contain sensitive text and tool output.
+3. On the destination, prepare the same projects and provider accounts.
+   Initialize OpenCode first if the save includes its database records.
+   Run `acc load`. Choose a number from the newest-first UTC list. A single
+   save is selected automatically. Enter the source recovery code when asked.
+   Only import saves you trust.
+4. Reopen imported sessions from the normal session browser. ACC keeps existing
+   files and session IDs, so loading a later save does not replace local work.
+   Each import keeps the encrypted file as `incoming.acc` and the previous
+   `registry.json` in a private timestamped directory under
+   `~/.local/state/codex-agent-tracker/backups/transfers/`. The tracker state
+   directory follows `ACC_TRACKER_STATE_DIR`.
+
+The export includes ACC console metadata, workflow files and matching native
+history in standard provider locations. It excludes project checkouts, sign-in
+files, Notes documents and running processes. Entries lacking a captured
+runtime ID or native history may have only metadata. Pause active writes for a
+consistent snapshot. Both computers need enough temporary space for the archive.
+
+ACC checks the installed transfer modules against the local checkout and
+checks known upstream session changes without fetching. Compatible code
+differences produce a warning. A stale installation or incompatible format
+stops transfer. Update the older checkout with `git pull --ff-only` when
+appropriate and rerun the installer before retrying.
 
 ### How do I find and reopen a tracked session?
 
@@ -3400,7 +3894,7 @@ those chords).
 
 Per-skill registrations and enablement are stored in
 `~/.local/state/codex-agent-tracker/settings.json` (or below
-`CODEX_AGENT_TRACKER_STATE_DIR`). Skills under the three managed source roots
+`ACC_TRACKER_STATE_DIR`). Skills under the three managed source roots
 are discovered automatically. To register a skill elsewhere, add an entry
 like this; `source` is relative to `PROGRAMMING_PROMPTS_DIR` unless absolute:
 
@@ -3652,15 +4146,38 @@ bash install.sh --uninstall codex_wrapper
 
 The `afk_indicator` installer component puts X11 monitors in standby after the
 configured monitor standby delay. Keyboard or pointer activity wakes the
-monitors. On GNOME X11, ACC briefly checks the display layout after wake. If the
-same monitors are connected and the primary is still inactive, ACC temporarily
-restores the pre-standby layout, including refresh rates and screen positions.
+monitors. On GNOME X11, ACC checks the display layout after wake. If the same
+monitors are connected but any of them stayed off or now mirrors another one, ACC
+restores the pre-standby layout, including refresh rates and screen positions. A
+waking monitor can drop its connection again, so ACC tries up to six times, at
+least five seconds apart. It does not change the saved GNOME layout in
+`~/.config/monitors.xml`.
 On multi-monitor GNOME X11 desktops, `acc-afk-indicator --watch` also remembers
-window positions in memory before standby. For 20 seconds after wake it checks
-for display changes. Once the original monitors and layout are stable again,
-it moves surviving windows that switched screens back to their saved frames.
+window positions before standby and refreshes them every minute while all
+monitors remain connected. After wake it watches for display changes for 20
+seconds, or up to 10 minutes while a monitor is still missing. Once the original
+monitors and layout are stable again, it returns surviving windows that moved,
+resized or changed maximized or fullscreen state to their saved placement.
 Each terminal window is tracked separately, even when several run the same CLI.
-Windows already on their original screen and newly opened windows stay put.
+Unchanged and newly opened windows stay put. The pending positions are kept in
+`afk-window-recovery.json` in the tracker state directory, so a watcher restart
+or a second standby does not lose them. They are discarded after recovery and
+are not reused after a reboot.
+
+The watcher also returns windows to their exact positions after a reboot. While
+you work it saves the workspace, monitor, frame and maximized or fullscreen state
+of ordinary application windows every minute in `afk-window-positions.json`. For
+10 minutes after login, each window that reopens returns to its saved position
+once it has stayed still for about 8 seconds; later moves are left alone. ACC
+terminals are matched by session. Other windows are matched by application and
+title, then by order after about 20 seconds, so several windows of one app whose
+titles changed may swap places. Only a hash of each title is stored. ACC does not
+reopen other applications itself; they must start at login or be opened within
+those 10 minutes.
+
+Positions are not saved while a known monitor is missing. If a monitor drops out
+without ACC standby, windows that moved return when it reconnects. After 30
+minutes of active use without it, the new layout becomes the saved one.
 
 Window recovery uses system Python with `python3-gi` and `gir1.2-wnck-3.0`.
 If these are missing, standby still works. Run
@@ -3670,43 +4187,59 @@ ACC also provides a dashboard with published agent statuses as color-coded cards
 Antigravity sessions appear in the working agents view while the native CLI
 reports an active turn. A pending Antigravity tool approval appears in
 **Awaiting answers**.
-Each card has a workspace badge in its top-right corner, such as `W4` or `W5`,
-using the bottom taskbar's colors. Unassigned sessions show a gray `W?` and
-sort last.
-Cards follow workspace order within each group and can share a row across
-workspaces. Sessions that need a reply flash in an **Awaiting answers** group
+Each card shows its task category in ALL CAPS in its top-right corner, such as `BUGFIX`,
+colored with the same category palette that tints the bottom taskbar logo
+(green `feature`, red `bugfix`, blue `docs`, sky `performance`, and so on). Uncategorized
+sessions show no badge.
+Cards still follow workspace order within each group and can share a row
+across workspaces. Sessions that need a reply flash in an **Awaiting answers** group
 above the running sessions, with vertical space between the groups. Sessions
 with a future auto-continue deadline sit below running sessions and show a
 countdown such as `-4:12`. Sessions blocked by model capacity also appear below
 running sessions with a red `! Model at capacity` notice, even without a retry
 countdown. The elapsed clock holds at the time the session entered the wait
-and resumes when work continues. The dashboard opens after **10 seconds of
+and resumes when work continues. The dashboard opens after **60 seconds of
 desktop idle** when an agent is running, awaiting an answer, scheduled to resume,
 or blocked by model capacity. Monitor standby has its own delay.
 Opening the same dashboard manually with the status hotkey paints it in a
 slightly green-shifted background shade, so the two triggers stay distinguishable.
 The dashboard stays hidden while ACC has the monitors in standby.
 Vibe sessions with a live activity spinner stay visible during quiet generation
-and long tool calls. Cards wrap into wider rows when space permits. Crowded
-displays cycle cards above the pinned activity grid.
-When the automatic dashboard is visible, playback and volume keys continue
-controlling media and ordinary keyboard or pointer activity dismisses it.
+and long tool calls. Claude Code sessions do too, including builds that draw the
+spinner as `●`. The dashboard keeps all running, waiting and
+scheduled cards visible together, with **Awaiting answers** at the top.
+It adjusts the number of columns and card size to fit the space above the
+activity grid. Scheduled sessions, including OpenCode retries, keep their
+countdowns visible until the scheduled time.
+While the automatic dashboard is visible, it checks for pointer movement
+and keyboard input every 16 ms, independently of the one-second data refresh.
+The first movement or ordinary keypress dismisses it. Playback and volume
+keys keep controlling media without closing the dashboard. A dashboard
+opened with **Super+F** stays open through movement and typing. Press
+**Super+F** again to close it immediately.
 On X11, display standby uses DPMS through `xset`, and media-key detection
 uses `xinput` and `xmodmap`. The `xinput` and `x11-xserver-utils` packages
 provide these tools. The installer reports missing packages.
 Each compact card uses its whole background as a segmented workflow progress
 bar, with the phase and progress details on the right. Muted phase colors and
 a brighter lower edge distinguish completed phases, the current step, and
-pending steps; wider gaps distinguish phases and features. An unavailable plan
-has a neutral background. Cards show provider logos, the observed or selected
+pending steps. The card divides the code phase into the same small sections
+as Kitty. An unavailable plan has a neutral background. Cards keep a uniform height without listing individual
+workflow plan lines below their details. Cards show provider logos, the observed or selected
 model, a color-coded reasoning effort beside it, and elapsed running time when
-the run start is known. In-session Codex reasoning changes appear when the
+the run start is known. The five maintained harnesses (Claude Code, Codex,
+Google Antigravity, Mistral Vibe, and OpenCode) draw their card logo in the
+original brand color — the same colors as the window and taskbar icons — while
+all other harnesses keep the neutral monochrome dashboard tint. A running
+dashboard picks up replaced logo files on its next redraw. In-session Codex reasoning changes appear when the
 tracker next reads the terminal footer. ACC uses the saved launch effort when
 the footer does not expose a recognizable reasoning label. When multiple Codex
 accounts are registered, their `CX1`, `CX2`, and other tags use the same colors
-as the status bar. Each card also shows an estimated remaining time when ACC has
-enough data; otherwise it says it is estimating. When available, a short active
-goal or latest human prompt appears below the session details; goal text is
+as the status bar. A running card shows remaining active work such as
+`~4m left` once ACC has enough timing data. It shows `~est` while learning.
+When available, a short active
+goal or latest human prompt appears below the session details for running,
+rate-limit queued, capacity-blocked, and unanswered-question cards; goal text is
 purple and prompt text is gray, without a separate label. AFK cards replace
 Codex image references — `image file:` paths (Codex goals), `<image …>…</image>`
 tags (Codex/Vibe attachments), and `[Image #N]` placeholders (Codex prompts) —
@@ -3737,9 +4270,12 @@ The top-left heading is the same trailing-24h summary line the Discord rich
 presence overlay publishes: `N running | N commits | N tokens | N total
 runtime | Model (effort) as favourite model`. A `RUNNING` session counts as soon
 as ACC reports an active turn or run clock, even while the card says
-**Awaiting plan** or **Estimating time**. A valid time estimate also counts
-for a `RUNNING` session without active flags. Queued and finished sessions
-stay out of the count.
+**Awaiting plan** or **Estimating time**. An active workflow or a valid
+time estimate also counts for a `RUNNING` session without active flags.
+`acc-afk-status` uses the same session list for cards and the running count.
+It includes taskbar starts while the tracker catches up and respects a
+newer finish. Scheduled retries keep their countdown cards and stay out
+of the running count.
 
 The heading aggregates the shared state
 files (`daily_token_usage.json`, `daily_activity.json`,
@@ -3764,7 +4300,7 @@ ACC itself is the source of GitHub star activity: the tracker monitor polls
 every registered project's origin stargazers through `gh` and records each
 `starred`, `unstarred`, and `forked` event — including the username of who
 removed a star — in
-`$CODEX_AGENT_TRACKER_STATE_DIR/github_activity.json`. The snapshot nets star
+`$ACC_TRACKER_STATE_DIR/github_activity.json`. The snapshot nets star
 changes per local day and user, so a user who stars and unstars on the same day
 cancels out, while a different remover keeps both visible: `daily.stars` counts
 gainers and `daily.minus_stars` counts removals, with `daily.star_actors`
@@ -3787,7 +4323,7 @@ service is configured. To apply a checkout update manually, run
 ### Daily agent time
 
 Both calendars read `daily.runtime` from
-`$CODEX_AGENT_TRACKER_STATE_DIR/daily_activity.json`. Each local date has
+`$ACC_TRACKER_STATE_DIR/daily_activity.json`. Each local date has
 `seconds`, a display `label`, its `color`, and an `estimated` flag.
 The calendars show the most recent twelve weeks where space allows. ACC
 adds the time of concurrent agents together and splits runs at local
@@ -3835,8 +4371,11 @@ The projection shows the time to depletion at the observed rate. If the
 reported percentage pauses after an increase, the poller continues to measure
 the elapsed time and moves the projection later as the observed rate slows.
 Fresh readings with no measured consumption show `Observed rate · 0%/h · no
-depletion`. The display says `estimating` while it needs a fresh measurement
-and `unavailable` when the account reading is stale.
+depletion`. `Observed rate · estimating` appears only until the poller has
+measured a first rate for the window. After that the last measured rate stays
+on screen for as long as a session runs, including across new turns, quota
+resets, late polls and stale readings. A stale account that was never measured
+shows `unavailable`. No rate is shown when no session runs on the account.
 Idle accounts still show their allowance and reset countdown. A window with
 0% remaining omits the rate detail. Weekly rate details appear for Pro
 accounts only: [OpenAI's
@@ -3845,6 +4384,17 @@ says Pro currently has no five-hour limit, while Plus and Standard Business do.
 Unknown plans do not show a weekly forecast; their weekly usage and reset remain
 visible. Enterprise/Edu flexible pricing has no fixed limits, but the account
 plan label alone does not identify whether flexible pricing applies.
+
+When Claude Code monitoring is enabled in the taskbar poller, `acc-afk-status`
+and the automatic dashboard show a `CC` row after the Codex accounts. It shows
+the remaining percentage, countdown and local reset time for the five-hour
+and weekly limits, even with no Claude Code session running. While waiting
+for fresh data, the row shows a refresh or retry message.
+While Claude Code is running, each window also shows its projected limit time
+once two usage readings show an increase, and `Observed rate · estimating`
+until then.
+Antigravity’s
+Claude/GPT quota stays in its own row.
 
 When the sibling taskbar poller has a current Mistral Vibe reading, the AFK
 display also shows a `Mistral Vibe` row styled like the Codex account rows:
@@ -3922,7 +4472,7 @@ putting the displays in standby.
 To change the automatic dashboard delay, use
 `systemctl --user edit acc-afk-indicator.service` to set the service environment.
 `ACC_AFK_SCREENSAVER_SECONDS` accepts a positive whole number of seconds and
-defaults to 10.
+defaults to 60.
 
 ```ini
 [Service]
@@ -3978,6 +4528,6 @@ setting shortcuts include `sp` (speech speed), `vol` (speech volume), `sil`
 
 Standby settings are persistent and changes apply to the running indicator on
 its next poll. The dashboard depends on ACC's tracker publishing its agent
-snapshot and model-status document. The quota projections use two recent
-readings from the same account and reset window. They expire when the poller's
-activity or usage evidence expires.
+snapshot and model-status document. The quota projections use
+readings from the same account and carry the last measured rate forward while a
+session runs. They disappear when the account's last session finishes.

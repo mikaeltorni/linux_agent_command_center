@@ -397,7 +397,7 @@ def test_every_effort_flag_is_listed_on_its_own_line() -> None:
 _ENV_SHELL_SOURCES = ("install.sh", "scripts/install_standalone.sh", "lib")
 
 _OVERRIDABLE_ENV = re.compile(
-    r"\$\{((?:AGENT_COMMAND_CENTER|CODEX_AGENT_TRACKER|ACC|ATTS)_[A-Z0-9_]+):-"
+    r"\$\{((?:ACC_TRACKER|ACC|ATTS)_[A-Z0-9_]+):-"
 )
 
 
@@ -450,7 +450,7 @@ def test_env_help_describes_the_afk_screensaver_delay() -> None:
     text = _reference("env")
     entry = re.search(r"^  ACC_AFK_SCREENSAVER_SECONDS\n      (.+)$", text, re.MULTILINE)
     assert entry is not None, "missing dashboard timeout in acc help env"
-    assert "dashboard" in entry[1] and "10 seconds" in entry[1], entry[1]
+    assert "dashboard" in entry[1] and "60 seconds" in entry[1], entry[1]
     print(None)
 
 
@@ -594,7 +594,7 @@ def test_sessions_help_documents_pane_only_login_restore():
         reference = " ".join(_reference(topic).split())
         assert "antigravity:SESSION_ID" not in reference, topic
         assert "detached tmux panes" in reference, topic
-        assert "AGENT_COMMAND_CENTER_SESSIONS_RESTORE_ON_BOOT" in reference, topic
+        assert "ACC_SESSIONS_RESTORE_ON_BOOT" in reference, topic
     print(None)
 
 
@@ -610,6 +610,20 @@ def test_antigravity_help_documents_native_initial_images():
         assert "aa -i PROMPT to attach the clipboard image" in help_text
         assert "repeat --image FILE to attach local images" in help_text
         assert "terminal must be interactive" in help_text
+    print(None)
+
+
+def test_antigravity_help_documents_hidden_account_header():
+    """Document the header private mode on both Antigravity aliases.
+
+    Parameters: none.
+    Returns: None.
+    """
+    print("parameters=none")
+    for topic in ("aa", "ag"):
+        help_text = " ".join(_reference(topic).split())
+        assert "AGY_CLI_HIDE_ACCOUNT_INFO" in help_text, topic
+        assert "account email" in help_text, topic
     print(None)
 
 
@@ -752,6 +766,8 @@ def test_kitty_guide_reads_kitty_socket_by_pid(monkeypatch, capsys):
     output = capsys.readouterr().out
     assert seen == [4242]
     assert "cca" in output and "Claude Code" in output
+    assert "Claude Opus 5.6" in output
+    assert "Claude Sonnet 5.6" in output
     assert "-opus-5" in output and "Claude Opus 5" in output
     print(None)
 
@@ -768,4 +784,30 @@ def test_kitty_guide_documented_in_acc_help():
     assert "--pid" in topic_help
     assert "--text" in topic_help
     assert "--command" in topic_help
+    print(None)
+
+
+def test_claude_no_skills_env_documented_in_acc_help():
+    """Document ACC_CLAUDE_NO_SKILLS in ACC help environment output.
+
+    Parameters: none.
+    Returns: None.
+    """
+    print("parameters=none")
+    env_help = _reference("env")
+    assert "ACC_CLAUDE_NO_SKILLS" in env_help
+    assert "cca -ns" in env_help
+    print(None)
+
+
+def test_claude_force_agents_hook_env_documented_in_acc_help():
+    """Document ACC_CLAUDE_FORCE_AGENTS_HOOK in ACC help environment output.
+
+    Parameters: none.
+    Returns: None.
+    """
+    print("parameters=none")
+    env_help = _reference("env")
+    assert "ACC_CLAUDE_FORCE_AGENTS_HOOK" in env_help
+    assert "AGENTS.md" in env_help
     print(None)

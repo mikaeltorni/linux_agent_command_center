@@ -209,6 +209,18 @@ def _content_to_text(content) -> str:
 def responses_to_chat(body: dict) -> dict:
     """Translate an OpenAI *Responses* request into a *Chat Completions* request.
 
+    Thin wrapper delegating to _responses_to_chat_impl.
+    Parameters: body.
+    Returns: the _responses_to_chat_impl result.
+    """
+    print(f"body={body}", file=sys.stderr)
+    _result = _responses_to_chat_impl(body)
+    print(_result, file=sys.stderr)
+    return _result
+
+def _responses_to_chat_impl(body: dict) -> dict:
+    """Translate an OpenAI *Responses* request into a *Chat Completions* request.
+
     Args:
         body: The parsed ``/v1/responses`` request JSON that Codex sent.
 
@@ -327,6 +339,18 @@ def _sse(event: dict) -> str:
 
 
 def build_responses_events(chunks, *, model: str, response_id: str):
+    """Translate accumulated Chat chunks into a Responses SSE event stream.
+
+    Thin wrapper delegating to _build_responses_events_impl.
+    Parameters: chunks, model, response_id.
+    Returns: the _build_responses_events_impl result.
+    """
+    print(f"chunks={chunks}, model={model}, response_id={response_id}", file=sys.stderr)
+    _gen_result = yield from _build_responses_events_impl(chunks, model=model, response_id=response_id)
+    print(_gen_result, file=sys.stderr)
+    return _gen_result
+
+def _build_responses_events_impl(chunks, *, model: str, response_id: str):
     """Translate accumulated Chat chunks into a Responses SSE event stream.
 
     Emits ``response.created``, incremental ``response.output_text.delta`` for

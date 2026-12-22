@@ -43,7 +43,7 @@ def native_session(monkeypatch, tmp_path):
     registry = [{
         "id": "session", "kind": "codex", "tmux_name": "acc-codex-closures",
         "runtime_session_id": "01a11752-9a8d-7c40-aae4-64125d3ede53",
-        "launch_env": {"CODEX_HOME": str(home), "CODEX_AGENT_FEATURE_KEY": "feature",
+        "launch_env": {"CODEX_HOME": str(home), "ACC_FEATURE_KEY": "feature",
                        "ACC_CODEX_INSTANCE": "2"},
     }]
     state = {
@@ -181,7 +181,7 @@ def test_first_native_turn_publishes_clock_before_detached_capture(
     runtime_id = registry[0]["runtime_session_id"]
     started = datetime.now(timezone.utc).replace(microsecond=0)
     workflow = tmp_path / "workflow" / "new-0.md"
-    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("ACC_TRACKER_STATE_DIR", str(tmp_path))
     monkeypatch.setattr(tracker, "STATE_DIR", tmp_path)
     for index in range(2 if scenario == "ambiguous-owner" else 1):
         feature = "other-feature" if index else agent["feature_key"]
@@ -191,7 +191,7 @@ def test_first_native_turn_publishes_clock_before_detached_capture(
             kind="codex", project_path="/repo", project_name="repo", summary="Check timer",
             tmux_name=f"acc-codex-first-{index}", session_id=f"new-{index}",
             launch_command=["codex", launch_prompt], copy_prompt=launch_prompt,
-            launch_env={"CODEX_HOME": str(home), "CODEX_AGENT_FEATURE_KEY": feature,
+            launch_env={"CODEX_HOME": str(home), "ACC_FEATURE_KEY": feature,
                         "ACC_WORKFLOW_FILE": str(workflow.with_name(f"new-{index}.md"))},
             root=tmp_path,
         )

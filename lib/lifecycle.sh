@@ -185,9 +185,9 @@ PY
 #     not disappear with the service.
 uninstall_agent_tracker() {
   local config_dir="$TARGET_HOME/.config/codex-agent-tracker"
-  local svc1="${CODEX_AGENT_TRACKER_SERVICE_NAME:-codex-agent-tracker-tmux.service}"
-  local svc2="${AGENT_COMMAND_CENTER_SERVICE_NAME:-agent-command-center-tmux.service}"
-  local svc3="${AGENT_COMMAND_CENTER_HARNESS_REFRESH_SERVICE_NAME:-acc-harness-refresh.service}"
+  local svc1="${ACC_TRACKER_SERVICE_NAME:-codex-agent-tracker-tmux.service}"
+  local svc2="${ACC_SERVICE_NAME:-agent-command-center-tmux.service}"
+  local svc3="${ACC_HARNESS_REFRESH_SERVICE_NAME:-acc-harness-refresh.service}"
   msg "Removing Codex agent tracker services"
   run_as_target systemctl --user disable --now "$svc1" 2>/dev/null || true
   run_as_target systemctl --user disable --now "$svc2" 2>/dev/null || true
@@ -204,7 +204,7 @@ uninstall_agent_tracker() {
 
 # uninstall_lm_studio - delegate removal to the linked LM Studio repository.
 uninstall_lm_studio() {
-  local dir="${LMSTUDIO_LOCAL_AGENTS_DIR:-$TARGET_HOME/projects/linux_lmstudio_local_agents}"
+  local dir="${ACC_LMSTUDIO_LOCAL_AGENTS_DIR:-$TARGET_HOME/projects/linux_lmstudio_local_agents}"
   if [ -f "$dir/install.sh" ]; then
     msg "Delegating LM Studio uninstall to $dir"
     run_as_target bash "$dir/install.sh" --uninstall lm_studio_app,models,serve || true

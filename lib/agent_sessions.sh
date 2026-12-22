@@ -14,17 +14,8 @@ command -v acc_hotkey_register >/dev/null 2>&1 || source "$ACC_SESSIONS_LIB_DIR/
 ACC_SESSIONS_KEY_PATH="/org/gnome/settings-daemon/plugins/media-keys/custom-keybindings/acc-agent-sessions/"
 # Kept as the schema name earlier revisions and tests reference.
 ACC_SESSIONS_GSETTINGS_SCHEMA="$ACC_HOTKEYS_GSETTINGS_SCHEMA"
-
-# Enable wrapped launches and register Super+S.
-# Parameters: none. Returns: successful session configuration status.
-configure_agent_sessions() {
-  printf 'parameters=none\n'
-  msg "Configuring agent tmux sessions and Super+S session list"
-
-  local bin_dir="$TARGET_HOME/.local/bin"
-  local config_dir="$TARGET_HOME/.config/codex-agent-tracker"
-  local env_file="$config_dir/env"
-  local scripts_source="${AGENT_COMMAND_CENTER_DIR:-$SCRIPT_DIR}/scripts"
+# Install the agent-session helper scripts and entrypoints.
+_configure_agent_sessions_install_scripts() {
   if [ ! -d "$scripts_source" ]; then
     scripts_source="$SCRIPT_DIR/scripts"
   fi
@@ -81,28 +72,42 @@ exec "${HOME}/.local/bin/agent-command-center" sessions worktrees --gui "$@"
 EOF
   run_as_target chmod +x "$bin_dir/acc-session-worktrees"
 
-  local systemd_dir="$TARGET_HOME/.config/systemd/user"
-  local restore_service="$systemd_dir/acc-agent-sessions-restore.service"
-  local harness_refresh_service="${AGENT_COMMAND_CENTER_HARNESS_REFRESH_SERVICE_NAME:-acc-harness-refresh.service}"
+}
+# Install the agent-session systemd units and enable them.
+_configure_agent_sessions_install_services() {
   run_as_target mkdir -p "$systemd_dir"
 
+  # Notify when the session-toggle variables already exist elsewhere in the
+  # user's system before this writes them into the tracker env file.
+  if declare -F acc_env_var_notice >/dev/null 2>&1; then
+    acc_env_var_notice ACC_SESSIONS
+    acc_env_var_notice ACC_SESSIONS_RESTORE_ON_BOOT
+  else
+    local _sessions_var
+    for _sessions_var in ACC_SESSIONS ACC_SESSIONS_RESTORE_ON_BOOT; do
+      if [ -n "${!_sessions_var+x}" ]; then
+        msg "Notice: $_sessions_var already exists in current environment ($_sessions_var=${!_sessions_var}) - the installer will keep it"
+      fi
+    done
+  fi
+
   if [ -f "$env_file" ]; then
-    if ! run_as_target grep -q '^export AGENT_COMMAND_CENTER_SESSIONS=' "$env_file" 2>/dev/null; then
+    if ! run_as_target grep -q '^export ACC_SESSIONS=' "$env_file" 2>/dev/null; then
       run_as_target tee -a "$env_file" >/dev/null <<'EOF'
-export AGENT_COMMAND_CENTER_SESSIONS=1
+export ACC_SESSIONS=1
 EOF
     else
-      run_as_target sed -i 's/^export AGENT_COMMAND_CENTER_SESSIONS=.*/export AGENT_COMMAND_CENTER_SESSIONS=1/' "$env_file"
+      run_as_target sed -i 's/^export ACC_SESSIONS=.*/export ACC_SESSIONS=1/' "$env_file"
     fi
-    if ! run_as_target grep -q '^export AGENT_COMMAND_CENTER_SESSIONS_RESTORE_ON_BOOT=' "$env_file" 2>/dev/null; then
+    if ! run_as_target grep -q '^export ACC_SESSIONS_RESTORE_ON_BOOT=' "$env_file" 2>/dev/null; then
       run_as_target tee -a "$env_file" >/dev/null <<'EOF'
-export AGENT_COMMAND_CENTER_SESSIONS_RESTORE_ON_BOOT=0
+export ACC_SESSIONS_RESTORE_ON_BOOT=0
 EOF
     fi
   else
     run_as_target tee "$env_file" >/dev/null <<'EOF'
-export AGENT_COMMAND_CENTER_SESSIONS=1
-export AGENT_COMMAND_CENTER_SESSIONS_RESTORE_ON_BOOT=0
+export ACC_SESSIONS=1
+export ACC_SESSIONS_RESTORE_ON_BOOT=0
 EOF
   fi
   # Keep the env file owner-only (0600) after any tee/sed write to it.
@@ -135,10 +140,31 @@ EOF
   printf '0\n'
 }
 
+
+
+
+
+# Enable wrapped launches and register Super+S.
+# Parameters: none. Returns: successful session configuration status.
+configure_agent_sessions() {
+  printf 'parameters=none\n'
+  msg "Configuring agent tmux sessions and Super+S session list"
+
+  local bin_dir="$TARGET_HOME/.local/bin"
+  local config_dir="$TARGET_HOME/.config/codex-agent-tracker"
+  local env_file="$config_dir/env"
+  local scripts_source="${ACC_DIR:-$SCRIPT_DIR}/scripts"
+  _configure_agent_sessions_install_scripts
+  local systemd_dir="$TARGET_HOME/.config/systemd/user"
+  local restore_service="$systemd_dir/acc-agent-sessions-restore.service"
+  local harness_refresh_service="${ACC_HARNESS_REFRESH_SERVICE_NAME:-acc-harness-refresh.service}"
+  _configure_agent_sessions_install_services
+}
+
 # detect_agent_sessions — true when session wrapping and the list helper exist.
 detect_agent_sessions() {
   [ -x "$TARGET_HOME/.local/bin/acc-agent-sessions" ] \
-    && grep -q '^export AGENT_COMMAND_CENTER_SESSIONS=1' "$TARGET_HOME/.config/codex-agent-tracker/env" 2>/dev/null \
+    && grep -q '^export ACC_SESSIONS=1' "$TARGET_HOME/.config/codex-agent-tracker/env" 2>/dev/null \
     && [ -f "$TARGET_HOME/.config/systemd/user/acc-agent-sessions-restore.service" ]
 }
 
@@ -152,8 +178,8 @@ uninstall_agent_sessions() {
   run_as_target rm -f "$TARGET_HOME/.config/systemd/user/acc-agent-sessions-restore.service"
   run_as_target systemctl --user daemon-reload 2>/dev/null || true
   if [ -f "$env_file" ]; then
-    run_as_target sed -i '/^export AGENT_COMMAND_CENTER_SESSIONS=/d' "$env_file"
-    run_as_target sed -i '/^export AGENT_COMMAND_CENTER_SESSIONS_RESTORE_ON_BOOT=/d' "$env_file"
+    run_as_target sed -i '/^export ACC_SESSIONS=/d' "$env_file"
+    run_as_target sed -i '/^export ACC_SESSIONS_RESTORE_ON_BOOT=/d' "$env_file"
   fi
   acc_hotkey_unregister "$ACC_SESSIONS_KEY_PATH"
 }
