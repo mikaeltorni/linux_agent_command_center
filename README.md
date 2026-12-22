@@ -4364,11 +4364,11 @@ The projection shows the time to depletion at the observed rate. If the
 reported percentage pauses after an increase, the poller continues to measure
 the elapsed time and moves the projection later as the observed rate slows.
 Fresh readings with no measured consumption show `Observed rate · 0%/h · no
-depletion`. A new run can show `Observed rate · estimating` until the poller
-has two readings from the same reset window. Once measured, the projection
-stays visible between quota readings while the tracker confirms activity.
-If the tracker stops updating for two minutes, the projection expires.
-A stale account reading shows `unavailable`.
+depletion`. `Observed rate · estimating` appears only until the poller has
+measured a first rate for the window. After that the last measured rate stays
+on screen for as long as a session runs, including across new turns, quota
+resets, late polls and stale readings. A stale account that was never measured
+shows `unavailable`. No rate is shown when no session runs on the account.
 Idle accounts still show their allowance and reset countdown. A window with
 0% remaining omits the rate detail. Weekly rate details appear for Pro
 accounts only: [OpenAI's
@@ -4521,6 +4521,6 @@ setting shortcuts include `sp` (speech speed), `vol` (speech volume), `sil`
 
 Standby settings are persistent and changes apply to the running indicator on
 its next poll. The dashboard depends on ACC's tracker publishing its agent
-snapshot and model-status document. The quota projections use two recent
-readings from the same account and reset window. They expire when the poller's
-activity or usage evidence expires.
+snapshot and model-status document. The quota projections use
+readings from the same account and carry the last measured rate forward while a
+session runs. They disappear when the account's last session finishes.
