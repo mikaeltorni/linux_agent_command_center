@@ -1440,7 +1440,11 @@ Use `--` if a literal prompt must start with an option-looking word.
   ACC declares `supports_images` on the model overlay. The other harnesses receive
   the validated absolute paths with instructions to use their image or file
   reader. Missing paths or a clipboard without a PNG/JPEG image fail before any
-  agent starts.
+  agent starts. Attached images are summarized as visible `🖼 N` markers in
+  `prompt-history` (including `prompt-history --json`), status/taskbar session
+  context, and AFK cards for every harness; native image blocks and launch
+  appendices are numbered once, adjacent markers group as `🖼 1,2`, and bounded
+  previews retain a trailing marker instead of clipping it away.
 - `ca -<model>` and `cca -<model>` select an exact upstream model for that
   launch. Run `ca ls` or `cca ls` to print every supported flag and exact
   model ID. Bare `cca -opus`, `-sonnet`, and `-haiku` shorthands always target
