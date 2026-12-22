@@ -9,7 +9,7 @@ import sys
 from functools import lru_cache
 from pathlib import Path
 from typing import Any, Iterable
-from agent_workflow_status import assigned_workflow_path
+from agent_workflow_status import assigned_workflow_path, workflow_agent_plans
 from worktree_behind import WorktreeBehindCache, compute_unpushed_commits
 
 # Share the publisher's asynchronous probes so resolving a title never waits for Git.
@@ -108,8 +108,8 @@ def _antigravity_edited_worktrees(session_id: str, antigravity_home: str = "") -
 def workflow_review_worktrees(registry_row: dict[str, Any]) -> tuple[str, ...]:
     """Keep the latest valid edits first, then earlier unpublished work from this session.
 
-    Checks explicit ``## Edited worktrees`` declarations in the session plan
-    and its archives first. For Antigravity sessions whose plan omits that
+    Checks explicit ``## Edited worktrees`` declarations in the session plan,
+    its subagent plans and their archives first. For Antigravity sessions whose plan omits that
     section, falls back to linked Git worktrees targeted by ``edit_file`` or
     ``write_file`` in the session's own transcript.
 
@@ -123,12 +123,14 @@ def workflow_review_worktrees(registry_row: dict[str, Any]) -> tuple[str, ...]:
         latest = ()
         earlier = set()
         for source in (plan, *archives):
-            try:
-                stat = source.stat()
-            except OSError:
-                continue
-            paths = _declared_review_worktrees(source, (stat.st_ino, stat.st_mtime_ns, stat.st_size))
-            roots = {path for path in paths if linked_worktree_root(path) == path}
+            roots = set()
+            for declared in (source, *workflow_agent_plans(source)):
+                try:
+                    stat = declared.stat()
+                except OSError:
+                    continue
+                paths = _declared_review_worktrees(declared, (stat.st_ino, stat.st_mtime_ns, stat.st_size))
+                roots.update(path for path in paths if linked_worktree_root(path) == path)
             if latest:
                 earlier.update(roots)
             elif roots:

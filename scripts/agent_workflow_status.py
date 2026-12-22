@@ -36,6 +36,6 @@ JOURNAL_STOP_MESSAGE_ID = 'd93fb3c9c24d451a97cea615ce59c00b'
 # name, module attribute and CLI entrypoint keeps working unchanged.
 from sibling_loader import load_siblings
 
-load_siblings(globals(), ['agent_workflow_status_model', 'agent_workflow_status_files', 'agent_workflow_status_request', 'agent_workflow_status_completion', 'agent_workflow_status_shutdown', 'agent_workflow_status_lifecycle', 'agent_workflow_status_native', 'agent_workflow_status_starts', 'agent_workflow_status_progress', 'agent_workflow_status_checkpoint', 'agent_workflow_status_tasks'])
+load_siblings(globals(), ['agent_workflow_status_model', 'agent_workflow_status_files', 'agent_workflow_status_agents', 'agent_workflow_status_request', 'agent_workflow_status_completion', 'agent_workflow_status_shutdown', 'agent_workflow_status_lifecycle', 'agent_workflow_status_native', 'agent_workflow_status_starts', 'agent_workflow_status_progress', 'agent_workflow_status_checkpoint', 'agent_workflow_status_tasks'])
 
 

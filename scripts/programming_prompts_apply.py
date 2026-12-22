@@ -71,7 +71,8 @@ def save_instruction_snapshot(
             "Record each repository you edit separately and keep the entries when updating the plan. "
             "Include newly created source or documentation. A launch directory, plan entry, "
             "read, test, or a worktree used by another agent does not establish an edit. "
-            "Keep this section empty or absent for read-only work.",
+            "Keep this section empty or absent for read-only work. "
+            "A subagent records its checkouts in the plan file its parent assigned instead.",
         ))
     if harness.name in {"va", "aa", "cca"}:
         startup_key = {
@@ -93,6 +94,7 @@ def save_instruction_snapshot(
                 "when ACC reports an overdue workflow checkpoint, update and read back your "
                 "assigned plan before continuing. Record observed evidence for the action it "
                 "verifies. Leave unverified steps pending, even if later work has started. "
+                "A subagent maintains only the plan file its parent assigned, never `ACC_WORKFLOW_FILE`. "
                 "For a continuation, read the same plan and resume its first unfinished action.",
             ))
     changed = []

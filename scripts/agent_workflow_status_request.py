@@ -84,6 +84,7 @@ def open_workflow_plan(plan: Path, requested_at_ns: int, last_receipt_ns: int = 
     if previous is not None and (previous.st_mtime_ns < requested_at_ns or previous.st_mtime_ns == last_receipt_ns):
         archive = plan.with_name(f'{plan.stem}.{requested_at_ns}.previous.md')
         plan.rename(archive)
+        archive_agent_plans(plan, archive)
     try:
         os.close(os.open(plan, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600))
     except FileExistsError:
