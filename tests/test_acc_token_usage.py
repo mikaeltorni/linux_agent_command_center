@@ -18,6 +18,7 @@ from acc_token_usage import (  # noqa: E402
     scan_token_increments,
     tokens_in_window,
 )
+from test_standalone_install_common import installed_tracker_modules
 
 NOW = datetime(2026, 9, 24, 12, 0, 0, tzinfo=timezone.utc)
 NOW_TS = NOW.timestamp()
@@ -487,11 +488,15 @@ def test_model_status_json_cli_twice_agrees_on_fixture_rates(tmp_path):
     assert "used_percent" not in first.stdout
 
 
-def test_installers_copy_the_token_usage_module():
-    root = Path(__file__).resolve().parent.parent
-    for relative in ("lib/codex_agent_tracker.sh", "scripts/install_standalone.sh"):
-        source = (root / relative).read_text(encoding="utf-8")
-        assert '"$bin_dir/acc_token_usage.py"' in source, relative
+def test_installers_copy_the_token_usage_module() -> None:
+    """The shared installer deploys the token usage module.
+
+    Parameters: none.
+    Returns: None.
+    """
+    print("parameters=none")
+    assert {"acc_token_usage.py"} <= installed_tracker_modules()
+    print(None)
 
 
 def _reported_codex_usage(total, output, stamp=STAMP):

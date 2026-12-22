@@ -55,6 +55,7 @@ from stale_pane_monitor import (
     list_live_acc_tmux_names,
     stale_pane_message,
     pane_model_at_capacity,
+    parse_iso_timestamp,
 )
 
 
@@ -256,7 +257,7 @@ def _claim_all_agents_finished_impl(
     print(f"snapshot={snapshot} state_dir={state_dir} awaiting_hooks={awaiting_hooks} completed_hook={completed_hook}")
     base = state_dir or default_state_dir()
     base.mkdir(parents=True, exist_ok=True)
-    stamp = _parse_iso(snapshot.get("updated_at")) or datetime.now(timezone.utc)
+    stamp = parse_iso_timestamp(snapshot.get("updated_at")) or datetime.now(timezone.utc)
     boot = Path("/proc/sys/kernel/random/boot_id").read_text().strip()
     path = base / "all-finished-transition.json"
     result = False
@@ -268,7 +269,7 @@ def _claim_all_agents_finished_impl(
             previous = {}
         if previous.get("boot_id") != boot:
             previous = {}
-        prior_stamp = _parse_iso(previous.get("updated_at"))
+        prior_stamp = parse_iso_timestamp(previous.get("updated_at"))
         covered = previous.get("covered_hooks", {})
         already_covered = completed_hook is not None and covered.get(completed_hook[0]) == completed_hook[1]
         if already_covered:
@@ -306,7 +307,7 @@ def _claim_all_agents_finished_impl(
                 }
                 result = rate_row
             elif result and pending:
-                waiting_since = _parse_iso(previous.get("waiting_since")) or stamp
+                waiting_since = parse_iso_timestamp(previous.get("waiting_since")) or stamp
                 if stamp - waiting_since < timedelta(seconds=10):
                     result = False
                     record.update(running=True, waiting_since=waiting_since.isoformat())
@@ -333,7 +334,7 @@ def hook_running_snapshot(state: dict[str, Any], *, state_dir: Path | None = Non
     """
     print(f"state={object.__repr__(state)} state_dir={state_dir}")
     snapshot = read_status_snapshot(snapshot_path(state_dir or default_state_dir()))
-    observed_at = _parse_iso(snapshot.get("updated_at"))
+    observed_at = parse_iso_timestamp(snapshot.get("updated_at"))
     boot_at = time.time() - time.clock_gettime(time.CLOCK_BOOTTIME)
     if observed_at is not None and observed_at.timestamp() < boot_at:
         # The first wrapper can register before the new monitor publishes.
@@ -344,15 +345,15 @@ def hook_running_snapshot(state: dict[str, Any], *, state_dir: Path | None = Non
     published = {row.get("run_token"): row for row in snapshot.get("entries", []) if row.get("run_token")}
     for token, agent in agents.items():
         row = published.get(token) or {}
-        started = _parse_iso(agent.get("active_started_at"))
-        ended = _parse_iso(agent.get("active_completed_at"))
+        started = parse_iso_timestamp(agent.get("active_started_at"))
+        ended = parse_iso_timestamp(agent.get("active_completed_at"))
         # A new prompt overrides an older blocked/idle snapshot. For the same
         # turn, preserve the publisher's blocked presentation.
         newer_turn = started is not None and (observed_at is None or started > observed_at)
         newer_end = ended is not None and (observed_at is None or ended > observed_at)
         running = bool(agent.get("active_turn")) and (not row or newer_turn or row.get("phase") == PHASE_RUNNING)
         goal_active = bool(agent.get("goal_completion_deferred"))
-        checked_at = _parse_iso(agent.get("goal_completion_checked_at"))
+        checked_at = parse_iso_timestamp(agent.get("goal_completion_checked_at"))
         # A newer native observation may see a paused/deleted goal even when
         # no further Stop hook arrives. Do not keep an old hook deferral alive.
         if row and observed_at is not None and checked_at is not None and observed_at > checked_at:
@@ -433,7 +434,7 @@ def announce_finished_transition(
         )
     if isinstance(claim, dict):
         agent = state.get("agents", {}).get(claim.get("run_token")) or {}
-        at = _parse_iso(snapshot["updated_at"])
+        at = parse_iso_timestamp(snapshot["updated_at"])
         deadline = claim["rate_speech_deadline"]
         message = rate_limit_announcement_text(claim, deadline, at)
         announce_zero_running_agents(state_dir, rate_limit_speech_text(message, deadline, at),

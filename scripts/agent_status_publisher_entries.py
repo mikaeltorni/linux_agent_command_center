@@ -63,6 +63,7 @@ from stale_pane_monitor import (
     list_live_acc_tmux_names,
     stale_pane_message,
     pane_model_at_capacity,
+    parse_iso_timestamp,
 )
 from session_prompt_history import CODEX_TRANSCRIPT_KINDS, vibe_goal_for_session, vibe_session_effort
 from agent_status_publisher_vibe import vibe_completion
@@ -217,7 +218,7 @@ def _build_agent_status_entries_impl(
             and footer_elapsed > previous_footer_elapsed
         )
         footer_progress_at = (
-            reference if footer_advancing else _parse_iso(previous_pane.get("footer_progress_at"))
+            reference if footer_advancing else parse_iso_timestamp(previous_pane.get("footer_progress_at"))
         )
         pane_write_at = update_pane_activity(
             tmux_name,
@@ -254,14 +255,14 @@ def _build_agent_status_entries_impl(
                 state_dir or default_state_dir(), str(agent.get("token") or ""), include_finish=True,
             )
             native_state = sample.get("state")
-            started = _parse_iso(sample.get("started_at"))
+            started = parse_iso_timestamp(sample.get("started_at"))
             if started:
                 agent = {**agent, "active_started_at": started.isoformat()}
             if native_state in ANTIGRAVITY_WORKING or native_state == "reviewing":
                 active_turn = True
             elif native_state in {"idle", "error"}:
                 active_turn = False
-                completed = _parse_iso(sample.get("completed_at"))
+                completed = parse_iso_timestamp(sample.get("completed_at"))
                 if completed and completed <= reference:
                     agent = {**agent, "active_completed_at": completed.isoformat()}
         pulse_at = pulses.get(note_id) if note_id else None
@@ -292,8 +293,8 @@ def _build_agent_status_entries_impl(
             # turn id, retain the final-footer fallback for missed Stop hooks.
             decision = LifecycleDecision(PHASE_RUNNING, "active-turn-hook")
         completed_footer = pane_completed_footer(pane_text)
-        confirmed_completion = _parse_iso(previous_pane.get("ready_completed_at"))
-        hook_start = _parse_iso((agent or {}).get("active_started_at"))
+        confirmed_completion = parse_iso_timestamp(previous_pane.get("ready_completed_at"))
+        hook_start = parse_iso_timestamp((agent or {}).get("active_started_at"))
         completed_stale_hook = (
             confirmed_completion is not None and hook_start is not None
             and hook_start <= confirmed_completion
@@ -312,7 +313,7 @@ def _build_agent_status_entries_impl(
             # A proven finish survives a scrolled-away footer and idle redraws;
             # a fresh countdown, spinner, new hook, draft, or attention takes priority.
             decision = LifecycleDecision(PHASE_DONE, "completed-footer")
-        hook_end = _parse_iso((agent or {}).get("active_completed_at"))
+        hook_end = parse_iso_timestamp((agent or {}).get("active_completed_at"))
         hook_ended = (
             not active_turn and hook_end is not None
             and (hook_start is None or hook_end >= hook_start)
@@ -448,14 +449,14 @@ def _build_agent_status_entries_impl(
                 # from the footer clock advancing across two
                 # samples; then hold that proof briefly across redraw gaps.
                 prior_start = work_history.get(tmux_name).working_since
-                recorded_start = _parse_iso(turn_started_at) if active_turn else None
+                recorded_start = parse_iso_timestamp(turn_started_at) if active_turn else None
                 inferred_start = (
                     reference - timedelta(seconds=footer_elapsed)
                     if decision.reason == "in-flight-footer"
                     and footer_advancing
                     else None
                 )
-                completed_at = _parse_iso(turn_ended_at)
+                completed_at = parse_iso_timestamp(turn_ended_at)
                 # A hook without its start timestamp can leave a provisional
                 # history start at the first poll. The live footer's elapsed
                 # counter corrects that start once its progress proves it live.
@@ -538,13 +539,13 @@ def _build_agent_status_entries_impl(
         # A quiet prompt can briefly look DONE during launch or redraw. Only
         # an actual end hook or final footer after a proven run earns a glow.
         ready_run_seen = bool(previous_pane.get("ready_run_seen"))
-        ready_stamp = _parse_iso(previous_pane.get("ready_completed_at"))
+        ready_stamp = parse_iso_timestamp(previous_pane.get("ready_completed_at"))
         # Claude rows record no turn start, so its live spinner proves the run.
         run_proven = observed_codex_footer or (
             kind == "claude" and decision.reason == "in-flight-footer"
         ) or (
             active_turn and decision.phase == PHASE_RUNNING
-            and _parse_iso(turn_started_at) is not None
+            and parse_iso_timestamp(turn_started_at) is not None
         )
         if decision.reason == "in-flight-footer":
             # The first spinner invalidates the prior finish immediately;
@@ -555,8 +556,8 @@ def _build_agent_status_entries_impl(
             ready_stamp = None
         ready_completed_at = None
         if decision.phase == PHASE_DONE:
-            hook_end = _parse_iso(turn_ended_at)
-            hook_start = _parse_iso(turn_started_at)
+            hook_end = parse_iso_timestamp(turn_ended_at)
+            hook_start = parse_iso_timestamp(turn_started_at)
             if completed_footer:
                 if ready_run_seen and new_footer:
                     ready_stamp = reference
@@ -596,8 +597,8 @@ def _build_agent_status_entries_impl(
         display_started_at = (goal_started_at if native_goal_active and task_started_at is not None
                               and goal_started_at is not None else task_started_at)
         previous_clock = previous_pane.get("run_clock") or {}
-        native_started_at = _parse_iso((agent or {}).get("active_started_at"))
-        previous_turn = _parse_iso(previous_clock.get("native_started_at"))
+        native_started_at = parse_iso_timestamp((agent or {}).get("active_started_at"))
+        previous_turn = parse_iso_timestamp(previous_clock.get("native_started_at"))
         model_at_capacity = decision.phase in {"RATE", PHASE_STOPPED} and (
             pane_model_at_capacity(pane_text) if pane_text.strip() else (
                 previous_pane.get("model_at_capacity") is True

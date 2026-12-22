@@ -1,12 +1,12 @@
 """Public regressions for a throttled mt_stack launch and late title recovery."""
 
 import pytest
-import subprocess
 from pathlib import Path
 
 import tracker_sessions as sessions
 from acc_model_status_bar import build_model_status_payload
 from tracker_project_context import window_title_description
+from test_standalone_install_common import ROOT_DIR, installed_tracker_modules
 
 REPORTED_PROMPT = (
     "/goal just like this repo, lets make a new one called mt_stack that we will gradually "
@@ -115,20 +115,11 @@ def test_title_recovery_modules_install_into_a_clean_home(tmp_path):
     Returns: None.
     """
     print(f"tmp_path={tmp_path}")
-    root = Path(__file__).resolve().parents[1]
-    for installer in ['lib/codex_agent_tracker.sh', 'scripts/install_standalone.sh']:
-        lines = [line for line in (root / installer).read_text().splitlines()
-                 if 'install -D' in line and any(
-                     f'"$bin_dir/{name}"' in line
-                     for name in ['tracker_sessions.py', 'acc_model_status_bar.py'])]
-        assert len(lines) == 2, installer
-        script = 'run_as_target() { "$@"; }\n' + '\n'.join(lines + lines)
-        subprocess.run(['bash', '-c', script], check=True, env={
-            'PATH': '/usr/bin:/bin', 'SCRIPT_DIR': str(root),
-            'scripts_source': str(root / 'scripts'), 'bin_dir': str(tmp_path / 'bin'),
-        })
-        for name in ['tracker_sessions.py', 'acc_model_status_bar.py']:
-            assert (tmp_path / 'bin' / name).read_bytes() == (root / 'scripts' / name).read_bytes()
+    destination = tmp_path / 'bin'
+    destination.mkdir()
+    installed_tracker_modules(destination)
+    for name in ['tracker_sessions.py', 'acc_model_status_bar.py']:
+        assert (destination / name).read_bytes() == (ROOT_DIR / 'scripts' / name).read_bytes()
     print(None)
 
 

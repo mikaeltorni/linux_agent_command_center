@@ -33,22 +33,9 @@ from agent_phase_resolve import (
     require_task_start,
     strip_live_text_box_draft,
 )
+from stale_pane_monitor import parse_iso_timestamp
 
 
-
-
-def _parse_iso(value: object) -> datetime | None:
-    """Parse an ISO-8601 timestamp into a UTC datetime, or None when unparsable."""
-    text = str(value or "").strip()
-    if not text:
-        return None
-    try:
-        parsed = datetime.fromisoformat(text.replace("Z", "+00:00"))
-    except ValueError:
-        return None
-    if parsed.tzinfo is None:
-        parsed = parsed.replace(tzinfo=timezone.utc)
-    return parsed.astimezone(timezone.utc)
 
 
 # Bare prompt glyphs left after strip_live_text_box_draft (not agent body).
@@ -297,7 +284,7 @@ def update_pane_activity(
     fingerprint = hashlib.sha256("\n".join(lines).encode("utf-8")).hexdigest()
     previous = store.get(name) or {}
     last_fp = str(previous.get("fingerprint") or "")
-    last_at = _parse_iso(previous.get("last_write_at"))
+    last_at = parse_iso_timestamp(previous.get("last_write_at"))
     prev_lines = previous.get("lines")
     if not isinstance(prev_lines, list):
         prev_lines = []
@@ -367,7 +354,7 @@ def load_attention_pulse_at(
         if not isinstance(entry, dict):
             continue
         note_id = str(entry.get("note_id") or "").strip()
-        at = _parse_iso(entry.get("at"))
+        at = parse_iso_timestamp(entry.get("at"))
         if not note_id or at is None:
             continue
         if (reference - at).total_seconds() > ttl:

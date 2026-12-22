@@ -10,6 +10,7 @@ import sys
 from pathlib import Path
 
 from test_standalone_install_common import (
+    installed_tracker_modules,
     ROOT_DIR,
     _CORE_PROBE,
     _TRACKER_UNINSTALL_PROBE,
@@ -24,9 +25,9 @@ from test_standalone_install_common import (
 def test_configure_installs_programming_prompt_module():
     """configure_codex_agent_tracker should install the lifecycle helper."""
     source = (ROOT_DIR / "lib" / "codex_agent_tracker.sh").read_text(encoding="utf-8")
-    assert "programming_prompts.py" in source
+    assert "programming_prompts.py" in installed_tracker_modules()
     assert "agent_command_center_activation.py" in source
-    assert "acc_logging_utils.py" in source
+    assert "acc_logging_utils.py" in installed_tracker_modules()
     assert "install -D -m 0644" in source
 
 
@@ -56,9 +57,7 @@ def test_tracker_env_file_writes_are_chmod_600() -> None:
 
 def test_configure_installs_tracker_project_context_module():
     """configure_codex_agent_tracker should install tracker project helpers."""
-    source = (ROOT_DIR / "lib" / "codex_agent_tracker.sh").read_text(encoding="utf-8")
-
-    assert "tracker_project_context.py" in source
+    assert {"tracker_project_context.py"} <= installed_tracker_modules()
 
 
 def test_prompt_history_reader_is_copied_by_both_install_paths():
@@ -68,19 +67,14 @@ def test_prompt_history_reader_is_copied_by_both_install_paths():
     Returns: None.
     """
     print("parameters=none")
-    shared = (ROOT_DIR / "lib" / "codex_agent_tracker.sh").read_text(encoding="utf-8")
-    standalone = (ROOT_DIR / "scripts" / "install_standalone.sh").read_text(encoding="utf-8")
-    for module in (
-        "session_prompt_history.py",
-        "session_prompt_images.py",
-        "session_prompt_image_files.py",
-        "session_prompt_antigravity.py",
-        "session_prompt_media.py",
-        "session_prompt_opencode.py",
+    assert {
+        "session_prompt_history.py", "session_prompt_images.py", "session_prompt_image_files.py",
+        "session_prompt_antigravity.py", "session_prompt_media.py", "session_prompt_opencode.py",
         "session_prompt_text.py",
-    ):
-        assert f'$scripts_source/{module}" "$bin_dir/{module}' in shared, module
-        assert f'$SCRIPT_DIR/scripts/{module}" "$bin_dir/{module}' in standalone, module
+    } <= installed_tracker_modules()
+    for path in ("lib/codex_agent_tracker.sh", "scripts/install_standalone.sh"):
+        assert "  install_tracker_modules " in (ROOT_DIR / path).read_text(encoding="utf-8"), path
+    print(None)
 
 
 def test_configure_installs_acc_project_environment_helper():
@@ -113,20 +107,12 @@ def test_configure_installs_workspace_monitor_runtime_dependencies():
 
 def test_configure_installs_tracker_phrase_automation_module():
     """configure_codex_agent_tracker should install phrase_automation helpers."""
-    tracker_source = (ROOT_DIR / "lib" / "codex_agent_tracker.sh").read_text(encoding="utf-8")
-    standalone_source = (ROOT_DIR / "scripts" / "install_standalone.sh").read_text(encoding="utf-8")
-
-    assert "tracker_phrase_automation.py" in tracker_source
-    assert "tracker_phrase_automation.py" in standalone_source
+    assert {"tracker_phrase_automation.py"} <= installed_tracker_modules()
 
 
 def test_configure_installs_agent_note_tags_module():
     """The tags titlebar box module is copied beside the outline helper."""
-    tracker_source = (ROOT_DIR / "lib" / "codex_agent_tracker.sh").read_text(encoding="utf-8")
-    standalone_source = (ROOT_DIR / "scripts" / "install_standalone.sh").read_text(encoding="utf-8")
-
-    assert "agent_note_tags.py" in tracker_source
-    assert "agent_note_tags.py" in standalone_source
+    assert {"agent_note_tags.py"} <= installed_tracker_modules()
 
 
 def test_configure_no_longer_installs_summarizer_modules():
@@ -201,9 +187,7 @@ def test_configure_does_not_install_bundled_skills():
 
 def test_workflow_overlay_reader_is_installed_with_the_outline_helper():
     """The installed X11 helper must retain its project-local plan reader."""
-    source = (ROOT_DIR / "lib/codex_agent_tracker.sh").read_text()
-    assert '"$scripts_source/agent_workflow_status.py" "$bin_dir/agent_workflow_status.py"' in source
-    assert '"$scripts_source/kitty_outline_helper.py" "$bin_dir/kitty_outline_helper.py"' in source
+    assert {"agent_workflow_status.py", "kitty_outline_helper.py"} <= installed_tracker_modules()
 
 
 def test_all_isolated_harnesses_leave_prompt_lifecycle_to_acc_pp():

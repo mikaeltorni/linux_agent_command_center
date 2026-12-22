@@ -10,6 +10,7 @@ import pytest
 from agent_task_estimation import TaskTimeHistory, workflow_source, read_plan_estimate
 from agent_workflow_status import WorkflowProgress, WorkflowMicrostep
 from kitty_outline_helper import WorkflowProgressSpec
+from test_standalone_install_common import installed_tracker_modules
 
 NOW = datetime(2026, 10, 7, 12, tzinfo=timezone.utc)
 
@@ -228,10 +229,15 @@ def test_plan_lookup_is_read_only_and_validates_private_path(tmp_path, monkeypat
     assert read_plan_estimate(path) == {}
 
 
-def test_install_manifests_ship_estimator():
-    root = Path(__file__).resolve().parents[1]
-    for filename in ("lib/codex_agent_tracker.sh", "scripts/install_standalone.sh"):
-        assert '/agent_task_estimation.py" "$bin_dir/agent_task_estimation.py"' in (root / filename).read_text()
+def test_install_manifests_ship_estimator() -> None:
+    """The shared installer deploys the task estimator.
+
+    Parameters: none.
+    Returns: None.
+    """
+    print("parameters=none")
+    assert {"agent_task_estimation.py"} <= installed_tracker_modules()
+    print(None)
 
 
 def test_publisher_attaches_local_estimates(tmp_path, monkeypatch):

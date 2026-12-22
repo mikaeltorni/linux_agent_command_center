@@ -71,12 +71,8 @@ LogFunction = Callable[[str], None]
 # The monolithic body of this script lives in the sibling modules below.
 # Each sibling is exec'd into this module's own namespace so every public
 # name, module attribute and CLI entrypoint keeps working unchanged.
-import os as _s_os
-from importlib.machinery import SourceFileLoader as _s_loader  # Reuses saved bytecode.
-_s_here = _s_os.path.dirname(_s_os.path.realpath(__file__))
-for _s_part in ['programming_prompts_specs', 'programming_prompts_harnesses', 'programming_prompts_settings', 'programming_prompts_discover', 'programming_prompts_skill_config', 'programming_prompts_deploy', 'programming_prompts_instruction', 'programming_prompts_selectors', 'programming_prompts_apply']:
-    _s_path = _s_os.path.join(_s_here, _s_part + '.py')
-    exec(_s_loader(_s_part, _s_path).get_code(_s_part), globals())
-del _s_os, _s_here, _s_part, _s_path, _s_loader
+from sibling_loader import load_siblings
+
+load_siblings(globals(), ['programming_prompts_specs', 'programming_prompts_harnesses', 'programming_prompts_settings', 'programming_prompts_discover', 'programming_prompts_skill_config', 'programming_prompts_deploy', 'programming_prompts_instruction', 'programming_prompts_selectors', 'programming_prompts_apply'])
 
 

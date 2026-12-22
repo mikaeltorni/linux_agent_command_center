@@ -18,6 +18,7 @@ from acc_workspace_placement import (
     resolve_project_monitor,
     resolve_project_placement,
 )
+from test_standalone_install_common import installed_tracker_modules
 
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -140,15 +141,15 @@ def test_resolve_project_monitor_skips_broken_document_for_later_candidate(tmp_p
     ) == 2
 
 
-def test_installers_deploy_workspace_placement_module():
-    """Every tracker/session install path must ship the imported helper."""
-    for relative in (
-        "scripts/install_standalone.sh",
-        "lib/codex_agent_tracker.sh",
-        "lib/agent_sessions.sh",
-    ):
-        source = (ROOT / relative).read_text(encoding="utf-8")
-        assert "acc_workspace_placement.py" in source, relative
+def test_installers_deploy_workspace_placement_module() -> None:
+    """The shared installer deploys the imported placement helper.
+
+    Parameters: none.
+    Returns: None.
+    """
+    print("parameters=none")
+    assert {"acc_workspace_placement.py"} <= installed_tracker_modules()
+    print(None)
 
 
 def test_place_terminal_process_on_monitor_targets_windows_without_activation():

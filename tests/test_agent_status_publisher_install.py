@@ -29,16 +29,9 @@ from test_agent_status_publisher_common import (
     _restore_history,
     assert_question_speech,
 )
+from test_standalone_install_common import installed_tracker_modules
 
 
 def test_status_publisher_import_dependencies_are_installed():
     """The publisher's local session-worktree import reaches installed runtime."""
-    install_source = (
-        Path(__file__).resolve().parents[1] / "scripts" / "install_standalone.sh"
-    ).read_text(encoding="utf-8")
-
-    for module in ("session_worktree", "agent_status_publisher"):
-        assert (
-            f'"$SCRIPT_DIR/scripts/{module}.py" "$bin_dir/{module}.py"'
-            in install_source
-        )
+    assert {"session_worktree.py", "agent_status_publisher.py"} <= installed_tracker_modules()

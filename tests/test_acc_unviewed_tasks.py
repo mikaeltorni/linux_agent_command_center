@@ -2,7 +2,6 @@
 
 import json
 import subprocess
-import shutil
 from pathlib import Path
 from dataclasses import replace
 
@@ -10,6 +9,7 @@ import pytest
 
 import acc_window_select
 from acc_window_index import IndexedWindow, publish_window_index
+from test_standalone_install_common import installed_tracker_modules
 
 
 def seed(tmp_path, monkeypatch, phases=('DONE', 'DONE'), unread=(True, True)):
@@ -145,14 +145,9 @@ def test_conflicting_modes_are_usage_errors(tmp_path, monkeypatch, args):
 
 def test_installed_selector_imports_and_runs_in_clean_home(tmp_path):
     """Exercise the shipped import graph without a checkout or GUI commands."""
-    root = Path(__file__).resolve().parents[1]
-    installer = (root / "lib/codex_agent_tracker.sh").read_text()
     bin_dir = tmp_path / ".local/bin"
     bin_dir.mkdir(parents=True)
-    for module in ("acc_logging_utils.py", "acc_window_grid.py", "acc_window_index.py",
-                   "acc_unviewed_tasks.py", "acc_window_select.py"):
-        assert f'"$scripts_source/{module}" "$bin_dir/{module}"' in installer
-        shutil.copyfile(root / "scripts" / module, bin_dir / module)
+    installed_tracker_modules(bin_dir)
     result = subprocess.run(
         ["/usr/bin/python3", str(bin_dir / "acc_window_select.py"), "--help"],
         cwd=tmp_path, env={"HOME": str(tmp_path), "PATH": "/usr/bin:/bin"},

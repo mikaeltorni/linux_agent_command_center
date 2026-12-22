@@ -147,55 +147,6 @@ except ImportError:  # pragma: no cover - keep helper best-effort
 
 LOGGER = get_logger("kitty_outline_helper")
 
-try:
-    from rate_limit_timer import cli_banner_identity, timer_text  # type: ignore
-except ImportError:  # pragma: no cover - banner disabled without the module
-    cli_banner_identity = lambda identity, _target, _forever: identity
-
-    def timer_text(prefix: str, deadline: int, now: float | None = None) -> str:
-        """Fallback banner text when the rate-limit module is unavailable."""
-        del deadline, now
-        return prefix
-
-
-try:
-    from agent_activity_age import (  # type: ignore
-        ACTIVITY_AGE_RGB,
-        activity_age_text,
-        format_age_with_commit_counts,
-        format_run_timer,
-        run_timer_text,
-        task_estimate_label,
-    )
-except ImportError:  # pragma: no cover - age label disabled without the module
-    ACTIVITY_AGE_RGB = (0x7D, 0x82, 0x8C)
-    format_age_with_commit_counts = lambda token, *_counts: token
-
-    def task_estimate_label(row: dict) -> str:
-        """Hide forecasts when the shared numeric-label formatter is unavailable.
-
-        Parameters: row - published metadata unavailable to the optional formatter.
-        Returns: empty display text.
-        """
-        print(f"row={row}")
-        print("")
-        return ""
-
-    def activity_age_text(since: int, now: float | None = None) -> str:
-        """Fallback age text when the shared activity module is unavailable."""
-        del since, now
-        return ""
-
-    def run_timer_text(since: int, now: float | None = None) -> str:
-        """Fallback run timer when the shared activity module is unavailable."""
-        del since, now
-        return ""
-
-    def format_run_timer(seconds: int) -> str:
-        """Fallback queued-reset timer when the shared module is unavailable."""
-        return "" if seconds < 0 else str(int(seconds))
-
-
 DEFAULT_THICKNESS = OUTLINE_THICKNESS
 DEFAULT_OPACITY = OUTLINE_OPACITY
 
@@ -242,13 +193,9 @@ SHAPE_SET = 0
 # The monolithic body of this script lives in the sibling modules below.
 # Each sibling is exec'd into this module's own namespace so every public
 # name, module attribute and CLI entrypoint keeps working unchanged.
-import os as _s_os
-from importlib.machinery import SourceFileLoader as _s_loader  # Reuses saved bytecode.
-_s_here = _s_os.path.dirname(_s_os.path.realpath(__file__))
-for _s_part in ['kitty_outline_helper_glyphs', 'kitty_outline_helper_x11', 'kitty_outline_helper_specs', 'kitty_outline_helper_display', 'kitty_outline_helper_banner_host', 'kitty_outline_helper_journals', 'kitty_outline_helper_frame_host', 'kitty_outline_helper_geometry', 'kitty_outline_helper_app', 'kitty_outline_helper_main']:
-    _s_path = _s_os.path.join(_s_here, _s_part + '.py')
-    exec(_s_loader(_s_part, _s_path).get_code(_s_part), globals())
-del _s_os, _s_here, _s_part, _s_path, _s_loader
+from sibling_loader import load_siblings
+
+load_siblings(globals(), ['kitty_outline_helper_glyphs', 'kitty_outline_helper_x11', 'kitty_outline_helper_specs', 'kitty_outline_helper_display', 'kitty_outline_helper_banner_host', 'kitty_outline_helper_journals', 'kitty_outline_helper_frame_host', 'kitty_outline_helper_geometry', 'kitty_outline_helper_app', 'kitty_outline_helper_main'])
 
 
 

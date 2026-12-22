@@ -5,6 +5,7 @@ import subprocess
 import sys
 from pathlib import Path
 from types import ModuleType, SimpleNamespace
+from test_standalone_install_common import installed_tracker_modules
 
 
 def test_kitty_title_updates_locked_os_window_and_only_target(tmp_path, monkeypatch):
@@ -36,8 +37,7 @@ def test_kitty_title_updates_locked_os_window_and_only_target(tmp_path, monkeypa
 def test_kitty_title_helper_is_deployed_with_tracker(tmp_path):
     """Every tracker install path copies the helper idempotently to a clean home."""
     root = Path(__file__).resolve().parents[1]
-    for name in ("lib/codex_agent_tracker.sh", "lib/agent_sessions.sh",
-                 "scripts/install_standalone.sh"):
+    for name in ("lib/agent_sessions.sh",):
         source = (root / name).read_text()
         line = next(line for line in source.splitlines()
                     if "install -D" in line and '"$bin_dir/kitty_session_title.py"' in line)
@@ -48,3 +48,4 @@ def test_kitty_title_helper_is_deployed_with_tracker(tmp_path):
         })
         assert (tmp_path / "bin/kitty_session_title.py").read_bytes() == (
             root / "scripts/kitty_session_title.py").read_bytes()
+    assert "kitty_session_title.py" in installed_tracker_modules()

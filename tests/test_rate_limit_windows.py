@@ -8,6 +8,7 @@ import time
 from pathlib import Path
 
 import acc_rate_limit_windows as W
+from test_standalone_install_common import installed_tracker_modules
 
 NOW = 1_000_000.0
 
@@ -289,12 +290,15 @@ def test_hide_command_reports_counts(tmp_path, capsys):
     assert "waiting=1" in out
 
 
-def test_installers_copy_the_rate_limit_window_module():
-    """Both ACC copy lists deploy the module so the console command imports."""
-    root = Path(__file__).resolve().parent.parent
-    for relative in ("lib/codex_agent_tracker.sh", "scripts/install_standalone.sh"):
-        source = (root / relative).read_text(encoding="utf-8")
-        assert '"$bin_dir/acc_rate_limit_windows.py"' in source, relative
+def test_installers_copy_the_rate_limit_window_module() -> None:
+    """The shared installer deploys the rate limit window module.
+
+    Parameters: none.
+    Returns: None.
+    """
+    print("parameters=none")
+    assert {"acc_rate_limit_windows.py"} <= installed_tracker_modules()
+    print(None)
 
 
 class RestoreRunner:
