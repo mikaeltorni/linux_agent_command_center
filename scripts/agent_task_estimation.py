@@ -877,6 +877,14 @@ def attach_task_estimates(snapshot: dict[str, Any], registry: list[dict[str, Any
             if preset:
                 model = preset[3]  # Completed turns store the provider id.
             effort = effort or vibe_session_effort(row)
+        elif row.get('kind') == 'claude':
+            from session_prompt_history_claude_timing import claude_live_selectors
+            try:
+                native_model, native_effort = claude_live_selectors(row)
+            except OSError:
+                native_model, native_effort = '', ''
+            # Launch aliases such as ``opus`` never match recorded model ids.
+            model, effort = native_model or model, native_effort or effort
         identity = (scope, progress.counts, progress.stage, bool(status.get('run_active')), model, effort)
         saved = cached.get(name)
         if not refresh and saved and saved[0] == identity:

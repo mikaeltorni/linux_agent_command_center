@@ -1,11 +1,14 @@
 """Read confirmed Claude Code turn timing for completed ACC workflows."""
 
 from datetime import datetime, timezone
+import json
 from pathlib import Path
 import sys
 
 from acc_runtime_history import claude_spans, timed_records, timestamp
 from session_worktree import _claude_session_files
+
+TAIL_BYTES = 256 * 1024
 
 
 def claude_transcript(row: dict) -> Path | None:
@@ -61,5 +64,38 @@ def claude_task_timing(row: dict, started: datetime, cutoff: datetime) -> tuple 
             intervals = [(datetime.fromtimestamp(start, timezone.utc), datetime.fromtimestamp(end, timezone.utc))
                          for _, start, end in claude_spans(path)]
             result = next(iter(selectors)), intervals
+    print(result, file=sys.stderr)
+    return result
+
+
+def claude_live_selectors(row: dict) -> tuple[str, str]:
+    """Read the model and effort of the latest main reply from the transcript's end.
+
+    Parameters: row - registry metadata.
+    Returns: native model and normalized effort, both empty before the first reply.
+    """
+    print("row=<private session>", file=sys.stderr)
+    result = "", ""
+    path = claude_transcript(row)
+    if path is not None:
+        with path.open("rb") as stream:
+            size = stream.seek(0, 2)
+            window = TAIL_BYTES
+            while not result[0]:
+                stream.seek(max(0, size - window))
+                for line in reversed(stream.read(window).splitlines()):
+                    if b'"assistant"' not in line:
+                        continue
+                    try:
+                        record = json.loads(line)
+                    except ValueError:
+                        continue  # the window may start inside a record
+                    model = native_model(record) if isinstance(record, dict) else ""
+                    if model:
+                        result = model, str(record.get("effort") or "").strip().lower()
+                        break
+                if window >= size:
+                    break
+                window *= 4
     print(result, file=sys.stderr)
     return result

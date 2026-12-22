@@ -2,10 +2,11 @@
 
 from datetime import timedelta
 import json
+from pathlib import Path
 
 import pytest
 
-from agent_task_estimation import TaskTimeHistory
+from agent_task_estimation import TaskTimeHistory, attach_task_estimates
 from test_task_time_estimation import NOW, progress, registry
 
 
@@ -125,4 +126,38 @@ def test_slow_monitor_ticks_still_measure_live_pace(tmp_path):
     assert result["history_kind"] == "live pace"
     assert result["observed_active_seconds"] == 110
     assert result["remaining_seconds"] == 330  # one action took 110 seconds; three remain
+    print(None)
+
+
+@pytest.mark.parametrize("records,expected", [
+    pytest.param([assistant(10)], ("estimated", "claude-opus-5-6", "high"), id="alias-resolved"),
+    pytest.param([assistant(10, model="claude-opus-5-5", effort="low"), assistant(20)],
+                 ("estimated", "claude-opus-5-6", "high"), id="latest-switch-wins"),
+    pytest.param([assistant(10), assistant(20, model="claude-haiku-4-5", isSidechain=True)],
+                 ("estimated", "claude-opus-5-6", "high"), id="subagent-ignored"),
+    pytest.param([assistant(10), {"type": "user", "output": "x" * 600_000}],
+                 ("estimated", "claude-opus-5-6", "high"), id="reply-behind-large-output"),
+    pytest.param([], ("learning", "opus", "medium"), id="no-reply-yet"),
+])
+def test_live_claude_forecast_uses_native_model(tmp_path, records, expected):
+    """Match a session launched by alias to history stored under its native model.
+
+    Parameters: tmp_path - isolated state; records - live transcript; expected - status, model, effort.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path} records={records} expected={expected}")
+    state = tmp_path / "state"
+    history = TaskTimeHistory(state)
+    for index in range(3):
+        history.record_completed(str(index), seconds=120, units=2, kind="claude",
+                                 model="claude-opus-5-6", effort="high")
+    row = claude_row(tmp_path, "live", records)
+    row["launch_command"] = ["claude", "--model", "opus", "--effort", "medium"]
+    Path(row["launch_env"]["ACC_WORKFLOW_FILE"]).write_text(
+        "## Tasks\n| 1 | Write code | in_progress | now |\n## Microsteps\n"
+        "| 1 | Write code | One | in_progress | - |\n| 2 | Write code | Two | pending | - |\n")
+    snapshot = {"entries": [{"tmux_name": row["tmux_name"], "run_active": True, "reasoning_effort": "medium"}]}
+    attach_task_estimates(snapshot, [row], state_dir=state, now=NOW)
+    result = snapshot["entries"][0]["task_time_estimate"]
+    assert (result["status"], result["model"], result["reasoning_effort"]) == expected
     print(None)
