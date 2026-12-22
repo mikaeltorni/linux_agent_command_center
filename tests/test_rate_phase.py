@@ -248,10 +248,46 @@ def test_live_resume_footer_pauses_and_releases_native_turn(kind, retry_session)
     print(None)
 
 
+@pytest.mark.parametrize("kind", ["codex"])
+@pytest.mark.parametrize("panel", [
+    "• Queued follow-up inputs\n  ? 1 question\n    shift+← to answer\n",
+    "• Queued follow-up inputs\n  ↳ Hello\n    › quoted prompt\n    …\n    shift+← edit last queued message\n",
+    "• Queued follow-up inputs\n" + "  ↳ Another message\n" * 40,
+    "• Messages to be submitted after next tool call (press esc to\n  interrupt and send immediately)\n  ↳ Go\n\n"
+    "• Messages to be submitted at end of turn\n  ↳ Retry\n\n• Queued follow-up inputs\n  ↳ Next\n",
+    "  ! Approval needed in worker\n    /subagents to review requests\n",
+])
+def test_input_panel_below_countdown_leaves_running_count(kind, retry_session, panel):
+    """Keep a limited session out of the running count while Codex shows pending input.
+
+    Parameters: kind - ACC harness; retry_session - tracked turn fixture; panel - rows between countdown and composer.
+    Returns: None.
+    """
+    print(f"kind={kind} retry_session={retry_session} panel={panel}")
+    from acc_model_status_bar import build_model_status_payload
+
+    start, state, registry, activity = retry_session
+    footer = "\n\n› Ask Codex to do anything\n\n  GPT-6.3-Astra high · Context 10% left\n  ← for agents · ? for shortcuts"
+    running = []
+    for status in ("• Resuming in 3h 37m 16s • esc to interrupt", "• Working (2m • esc to interrupt)"):
+        pane = f"{status}\n\n{panel}{footer}"
+        entry = build_agent_status_entries(
+            state, registry, now=start, capture_pane=lambda _: pane,
+            tmux_has_session=lambda _: True, tmux_session_starts=lambda: {},
+            rate_limit_status={}, activity_state=activity,
+        )[0]
+        row = entry.as_dict(now=start)
+        payload = build_model_status_payload([row], registry, now=start)
+        running.append((entry.phase, row["run_active"], payload["total_running"], bool(entry.queued_reset_at)))
+    assert running == [("RATE", False, 0, True), ("RUNNING", True, 1, False)]
+    print(None)
+
+
 @pytest.mark.parametrize("pane", [
     "› ◦ Resuming in 20m • esc to interrupt",
     "◦ Resuming in 20m • esc to interrupt\n• New output\n› ",
     "◦ Resuming in 20m • esc to interrupt\n─ Worked for 1m ─\n› ",
+    "◦ Resuming in 20m • esc to interrupt\n• New output\n\n• Queued follow-up inputs\n  ↳ Next\n› ",
     "◦ Resuming in 20m broken • esc to interrupt",
     "◦ Resuming in 9999999999d • esc to interrupt",
     "◦ Resuming in 0s • esc to interrupt",
