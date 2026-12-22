@@ -2,6 +2,8 @@
 
 from pathlib import Path
 
+import pytest
+
 from agent_workflow_status import (
     WorkflowMicrostep,
     WorkflowProgress,
@@ -105,7 +107,7 @@ Repair both repositories consistently
 
 
 def test_consolidated_stages_are_equal_width_and_deduplicated(tmp_path):
-    """Collapse duplicate setup phases and repeated coding stages into five equal bars.
+    """Collapse duplicate setup phases and repeated coding stages into five stages with one bar per feature.
 
     Parameters: tmp_path - isolated project root.
     Returns: None.
@@ -127,16 +129,16 @@ def test_consolidated_stages_are_equal_width_and_deduplicated(tmp_path):
     ]
     assert {stage.label: stage.description for stage in stages} == STAGE_COPY
     rectangles = WorkflowProgressSpec(progress.tasks, progress.microsteps).rectangles(700)
-    assert len(rectangles) == 7
+    assert len(rectangles) == 10
     assert [color for _, _, color in rectangles] == [
         (151, 196, 111), (92, 168, 255), (174, 129, 255),
-        (55, 211, 190), (55, 211, 190), (55, 211, 190), (238, 171, 87),
+        *[(55, 211, 190)] * 6, (238, 171, 87),
     ]
     widths = [width for _, width, _ in rectangles]
-    assert widths == [134, 134, 135, 43, 43, 44, 135]
-    assert sum(widths[3:6]) + 4 == 134
-    assert [rectangles[i + 1][0] - rectangles[i][0] - rectangles[i][1] for i in range(6)] == [
-        7, 7, 7, 2, 2, 7,
+    assert widths == [110, 111, 111, 35, 36, 36, 35, 36, 36, 111]
+    assert sum(widths[3:6]) + 4 == sum(widths[6:9]) + 4 == 111
+    assert [rectangles[i + 1][0] - rectangles[i][0] - rectangles[i][1] for i in range(9)] == [
+        7, 7, 7, 2, 2, 7, 2, 2, 7,
     ]
     assert rectangles[-1][0] + rectangles[-1][1] == 700
     print(None)
@@ -167,22 +169,23 @@ def test_payload_publishes_stage_copy_and_skipped_coding_stage(tmp_path):
          'description': STAGE_COPY['Plan']},
         {'phase': 'Establish worktree', 'status': 'complete', 'label': 'Establish worktree',
          'description': STAGE_COPY['Establish worktree']},
-        {'phase': 'Write code', 'status': 'complete', 'label': 'Write code',
-         'description': STAGE_COPY['Write code'],
-         'steps': {'3.1': 'complete', '3.2': 'complete', '3.3': 'complete'}},
+        *({'phase': 'Write code', 'status': 'complete', 'label': 'Write code',
+           'description': STAGE_COPY['Write code'], 'feature': feature,
+           'steps': {'3.1': 'complete', '3.2': 'complete', '3.3': 'complete'}}
+          for feature in ('first/repo', 'second/repo')),
         {'phase': 'Write documentation', 'status': 'complete', 'label': 'Write documentation',
          'description': STAGE_COPY['Write documentation']},
     ]
     import acc_afk_indicator as afk
     from workflow_stage_segments import workflow_payload_stage_lines
     bars = afk.workflow_segments({'segments': segments}, 673)
-    assert len(bars) == 7
-    assert bars[3][0] == 408 and bars[5][1] == 537
-    assert all(41 <= end - start <= 42 for start, end, _ in bars[3:6])
-    assert [bars[i + 1][0] - bars[i][1] for i in (3, 4)] == [2, 2]
+    assert len(bars) == 10
+    assert (bars[3][0], bars[8][1]) == pytest.approx((340, 559.667), abs=0.01)
+    assert [end - start for start, end, _ in bars[3:9]] == pytest.approx([34.1] * 6, abs=0.5)
+    assert [bars[i + 1][0] - bars[i][1] for i in range(3, 8)] == pytest.approx([2, 2, 7, 2, 2])
     lines = workflow_payload_stage_lines(segments, 113)
-    assert len(lines) == 5
-    assert lines[3] == '✓ Write code · ✓ Tests · ✓ Implementation · ✓ Commit'
+    assert len(lines) == 6
+    assert lines[3] == lines[4] == '✓ Write code · ✓ Tests · ✓ Implementation · ✓ Commit'
     all_skipped_path = tmp_path / 'tmp' / 'workflow' / 'skipped.md'
     all_skipped_path.write_text('''# Workflow
 ## Tasks

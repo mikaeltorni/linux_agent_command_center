@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import textwrap
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from agent_workflow_status import STAGE_LABELS, WorkflowMicrostep, WorkflowProgress
 
@@ -49,6 +49,7 @@ class WorkflowStage:
     completed: int
     total: int
     steps: tuple[tuple[str, str], ...] = ()
+    feature: str = ''
 
 
 def _stage_status(phase_status: str, steps: tuple[WorkflowMicrostep, ...], unreported: bool = False) -> str:
@@ -127,7 +128,8 @@ def workflow_bar_spans(segments, width):
         print([])
         return []
     # Older snapshots can still contain several top-level rows per phase.
-    gaps = [7 if a.phase != b.phase else 2 for a, b in zip(segments, segments[1:])]
+    gaps = [7 if (a.phase, a.feature) != (b.phase, b.feature) else 2
+            for a, b in zip(segments, segments[1:])]
     if width < count * 3 + sum(gaps):
         gaps = [1] * (count - 1)
     if width < count + sum(gaps):
@@ -158,6 +160,50 @@ def workflow_bar_spans(segments, width):
     return spans
 
 
+def _code_description(parts: tuple[tuple[str, str], ...]) -> str:
+    """Describe measured code steps with their status markers.
+
+    Parameters: parts - ordered step IDs and statuses.
+    Returns: marked step names, or the general description for legacy plans.
+    """
+    print(f'parts={parts}')
+    result = ' · '.join(
+        f'{STAGE_STATUS_MARKERS[status]} {CODE_STEP_LABELS[key]}' for key, status in parts
+    ) or WRITE_CODE_DESCRIPTION
+    print(result)
+    return result
+
+
+def workflow_progress_blocks(progress: WorkflowProgress) -> tuple[WorkflowStage, ...]:
+    """Split the code phase into one bar block per requested feature.
+
+    Parameters: progress - measured workflow tasks and microsteps.
+    Returns: ordered bar blocks; plans with fewer than two features keep one code block.
+    """
+    print(f'progress=<{len(progress.microsteps)} actions>')
+    code = tuple(step for step in progress.microsteps if step.phase == 'Write code')
+    features = tuple(dict.fromkeys(step.feature for step in code if step.stage in CODE_STEP_LABELS))
+    phase_status = dict(progress.tasks).get('Write code', 'pending')
+    unreported = 'Write code' in progress.unreported
+    result: list[WorkflowStage] = []
+    for stage in workflow_stage_segments(progress):
+        if stage.phase != 'Write code' or len(features) < 2:
+            result.append(stage)
+            continue
+        for feature in features:
+            steps = tuple(step for step in code if step.feature == feature)
+            completed, total = _stage_counts(steps)
+            parts = _code_steps(phase_status, steps, unreported)
+            result.append(replace(
+                stage, feature=feature, description=_code_description(parts),
+                status=_stage_status(phase_status, steps, unreported),
+                completed=completed, total=total, steps=parts,
+            ))
+    blocks = tuple(result)
+    print(blocks)
+    return blocks
+
+
 def workflow_stage_segments(progress: WorkflowProgress) -> tuple[WorkflowStage, ...]:
     """Group all measured actions into one equal-width block per phase.
 
@@ -177,9 +223,7 @@ def workflow_stage_segments(progress: WorkflowProgress) -> tuple[WorkflowStage, 
         parts = ()
         if phase == 'Write code':
             parts = _code_steps(phase_status, steps, unreported)
-            description = ' · '.join(
-                f'{STAGE_STATUS_MARKERS[status]} {CODE_STEP_LABELS[key]}' for key, status in parts
-            ) or WRITE_CODE_DESCRIPTION
+            description = _code_description(parts)
         else:
             description = STAGE_DESCRIPTIONS[phase]
         result.append(WorkflowStage(
@@ -196,7 +240,7 @@ def workflow_stage_payload(stage: WorkflowStage) -> dict:
     """Serialize one consolidated stage for the task menu and AFK display.
 
     Parameters: stage - consolidated stage dataclass.
-    Returns: phase, status, label, description and any measured step statuses.
+    Returns: phase, status, label, description and any feature and measured step statuses.
     """
     print(f'stage={stage}')
     result = {
@@ -207,6 +251,8 @@ def workflow_stage_payload(stage: WorkflowStage) -> dict:
     }
     if stage.steps:
         result['steps'] = dict(stage.steps)
+    if stage.feature:
+        result['feature'] = stage.feature
     if stage.stage:
         result['stage'] = stage.stage
     print(result)
@@ -239,6 +285,7 @@ def workflow_payload_stages(segments) -> tuple[WorkflowStage, ...]:
         result.append(WorkflowStage(
             phase=phase, stage=stage, label=label, description=description,
             status=str(item.get('status') or 'pending'), completed=0, total=0, steps=parts,
+            feature=str(item.get('feature') or ''),
         ))
     result_tuple = tuple(result)
     print(result_tuple)

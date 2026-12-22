@@ -23,6 +23,7 @@ from agent_workflow_status import (  # type: ignore
 from workflow_stage_segments import (  # type: ignore
     PHASE_RGB,
     workflow_bar_spans,
+    workflow_progress_blocks,
     workflow_stage_segments,
     workflow_stage_text_lines,
 )
@@ -378,7 +379,7 @@ class WorkflowProgressSpec:
             return result
         progress = self.progress
         question = self.interaction_mode == 'question'
-        segments = workflow_stage_segments(progress)
+        segments = workflow_progress_blocks(progress)
         rects = []
         for left, right, phase, status in workflow_bar_spans(segments, width):
             base = PHASE_RGB.get(phase, (48, 52, 64))
