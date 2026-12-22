@@ -79,7 +79,8 @@ def inspect_overlay(errors, image_path, action, windows):
             for pixel in pixels
         )
         assert (dialog.get_decorated(), blue_pixels > width * height / 2) == (False, True), blue_pixels
-        heading, guide, entry, scroll, fields = dialog.get_content_area().get_children()[:5]
+        heading, guide, entry, images, scroll, fields = dialog.get_content_area().get_children()[:6]
+        assert not images.get_visible()
         assert isinstance(entry, Gtk.Entry) and entry == dialog.get_focus()
         assert dialog.get_widget_for_response(Gtk.ResponseType.OK) is None
         caption, hint = guide.get_children()
@@ -144,9 +145,9 @@ if __name__ == "__main__":
         "ca": [("GPT-6.3 Astra — default", "astra", True), ("GPT-6.1 Sol", "sol", False), ("GPT-6 Luna", "luna", False)],
         "aa": [("Orchestrator", "orchestrator", True)],
     }
-    cx2 = ("ca", 2, "Continue here", "sol", "high")
+    cx2 = ("ca", 2, "Continue here", "sol", "high", [])
     for action, expected in (
-        ("default", ("ca", 1, "", "astra", "medium")),
+        ("default", ("ca", 1, "", "astra", "medium", [])),
         ("entry", cx2), ("keypad", cx2), ("row", cx2), ("cancel", None),
     ):
         windows = []
