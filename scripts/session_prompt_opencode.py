@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any
 
 from acc_logging_utils import get_logger
+from session_prompt_media import source_text
 from session_prompt_text import text_content as _text_content
 
 logger = get_logger(__name__)
@@ -124,6 +125,22 @@ def _opencode_synthetic_prompt(data: dict[str, Any]) -> str:
     return result
 
 
+def _opencode_file_images(files: Any) -> list[str]:
+    """Read pictures from OpenCode file attachments.
+
+    Parameters: files - v2 file records or legacy message parts.
+    Returns: one attachment source per image file.
+    """
+    print(f"files_type={type(files).__name__}", file=sys.stderr)
+    result = [
+        source_text(item) for item in files
+        if isinstance(item, dict) and item.get("type", "file") == "file"
+        and str(item.get("mime") or item.get("mimeType") or "").startswith("image/")
+    ] if isinstance(files, list) else []
+    print(f"images={len(result)}", file=sys.stderr)
+    return result
+
+
 def _opencode_v2_turns(
     runtime_id: str, env: dict[str, Any], *, include_metadata: bool = False,
 ) -> list[dict[str, str]] | None:
@@ -190,7 +207,9 @@ def _opencode_v2_turns(
                         text = "\n".join(part_texts)
                 if not text:
                     continue
-                turn: dict[str, str] = {"role": role, "text": text}
+                turn: dict[str, Any] = {"role": role, "text": text}
+                if role == "user" and (images := _opencode_file_images(data.get("files"))):
+                    turn["_images"] = images
                 if include_metadata and (stamp := _timestamp_text(created_at)):
                     turn["at"] = stamp
                 turns.append(turn)
@@ -202,53 +221,18 @@ def _opencode_v2_turns(
     return turns
 
 
-def opencode_prompts(runtime_id: str, env: dict[str, Any]) -> list[str]:
+def opencode_prompts(runtime_id: str, env: dict[str, Any]) -> list[tuple[str, list[str]]]:
     """Read user prompts from OpenCode's native SQLite session store.
 
     Parameters: runtime_id - exact OpenCode runtime session identifier;
         env - launch environment locating XDG_DATA_HOME/opencode/opencode.db.
-    Returns: chronological user prompt texts from v2 rows or legacy message/part rows.
+    Returns: chronological user prompt text and image-source pairs.
     """
     print(f"runtime_id={runtime_id} env_keys={sorted(env) if isinstance(env, dict) else type(env).__name__}", file=sys.stderr)
-    turns = _opencode_v2_turns(runtime_id, env, include_metadata=False)
-    if turns is not None:
-        prompts = [turn["text"] for turn in turns if turn["role"] == "user"]
-        print(f"prompts=<redacted count={len(prompts)}>", file=sys.stderr)
-        return prompts
-    path = _opencode_database_path(env)
-    prompts = []
-    if not path.is_file():
-        print(prompts, file=sys.stderr)
-        return prompts
-    try:
-        with sqlite3.connect(f"{path.as_uri()}?mode=ro", uri=True) as database:
-            rows = database.execute(
-                "SELECT m.id, m.data, p.data FROM message AS m "
-                "JOIN part AS p ON p.message_id = m.id "
-                "WHERE m.session_id = ? "
-                "ORDER BY m.time_created, m.rowid, p.time_created, p.rowid",
-                (runtime_id,),
-            )
-            current_id = ""
-            current_parts: list[str] = []
-            for message_id, message_data, part_data in rows:
-                if message_id != current_id:
-                    if current_parts:
-                        prompts.append("\n".join(current_parts))
-                    current_id, current_parts = message_id, []
-                try:
-                    message = json.loads(message_data)
-                    part = json.loads(part_data)
-                except (TypeError, json.JSONDecodeError):
-                    continue
-                if isinstance(message, dict) and message.get("role") == "user":
-                    text = _open_code_history_text(part)
-                    if text:
-                        current_parts.append(text)
-            if current_parts:
-                prompts.append("\n".join(current_parts))
-    except (OSError, sqlite3.Error) as exc:
-        logger.warning("opencode prompt history read failed id=%s error=%s", runtime_id, exc)
+    prompts = [
+        (turn["text"], turn.get("_images") or [])
+        for turn in opencode_conversation(runtime_id, env) if turn["role"] == "user"
+    ]
     print(f"prompts=<redacted count={len(prompts)}>", file=sys.stderr)
     return prompts
 
@@ -292,16 +276,23 @@ def opencode_conversation(
                 if role not in {"user", "assistant"}:
                     continue
                 text = _open_code_history_text(part)
-                if not text:
+                images = _opencode_file_images([part]) if role == "user" else []
+                if not text and not images:
                     continue
                 if message_id == current_id and turns:
-                    turns[-1]["text"] += "\n" + text
+                    turns[-1]["text"] = "\n".join(filter(None, (turns[-1]["text"], text)))
                 else:
                     turn = {"role": "agent" if role == "assistant" else "user", "text": text}
                     if include_metadata and (stamp := _timestamp_text(created_at)):
                         turn["at"] = stamp
                     turns.append(turn)
                     current_id = message_id
+                if images:
+                    turn = turns[-1]
+                    turn["_images"] = [*turn.get("_images", []), *images]
+                    mention = f"[Image {len(turn['_images'])}]"
+                    if mention not in turn["text"]:
+                        turn["text"] = f"{turn['text']} {mention}".strip()
     except (OSError, sqlite3.Error) as error:
         logger.warning("opencode conversation read failed id=%s error=%s", runtime_id, error)
     print(f"turns=<redacted count={len(turns)}>", file=sys.stderr)

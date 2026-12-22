@@ -67,8 +67,8 @@ def test_prompt_history_json_emits_exact_title_scoped_prompts(monkeypatch, capsy
     chosen = {"id": "chosen", "summary": "Popup"}
     monkeypatch.setattr(tracker, "resolve_transfer_session_by_window_title",
                         lambda title: chosen if title == "exact title" else None)
-    monkeypatch.setattr(tracker, "prompts_for_session",
-                        lambda _entry: ["/goal one", "further\ntext"])
+    monkeypatch.setattr(tracker, "prompt_records_for_session",
+                        lambda _entry: [("/goal one", []), ("further\ntext", [])])
     monkeypatch.setattr(tracker, "discussion_for_session",
                         lambda _entry: [{"role": "user", "text": "/goal one"},
                                         {"role": "agent", "text": "Done"}])
@@ -79,5 +79,6 @@ def test_prompt_history_json_emits_exact_title_scoped_prompts(monkeypatch, capsy
         title="exact title", session_id="", json=True)) == 0
     assert json.loads(capsys.readouterr().out) == {
         "title": "Prompt history — Popup", "prompts": ["/goal one", "further\ntext"],
+        "prompt_images": [[], []],
         "turns": [{"role": "user", "text": "/goal one"},
                   {"role": "agent", "text": "Done"}]}

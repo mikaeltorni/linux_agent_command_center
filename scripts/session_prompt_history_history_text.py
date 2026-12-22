@@ -110,11 +110,11 @@ def _transcript_files(entry: dict[str, Any]) -> list[Path]:
     return result
 
 
-def _cline_prompts(runtime_id: str, env: dict[str, Any]) -> list[tuple[str, int]]:
+def _cline_prompts(runtime_id: str, env: dict[str, Any]) -> list[tuple[str, list[str]]]:
     """Read Cline's per-session messages document with native image counts.
 
     Parameters: runtime_id - exact Cline session identifier; env - launch environment mapping.
-    Returns: user message text and image-count pairs, excluding tool messages.
+    Returns: user message text and image-source pairs, excluding tool messages.
     """
     print(f"runtime_id={runtime_id} env_keys={sorted(env) if isinstance(env, dict) else type(env).__name__}", file=sys.stderr)
     home = Path(str(env.get("CLINE_HOME") or Path.home() / ".cline")).expanduser()
@@ -127,7 +127,7 @@ def _cline_prompts(runtime_id: str, env: dict[str, Any]) -> list[tuple[str, int]
         return []
     messages = data.get("messages") if isinstance(data, dict) else []
     result = [
-        (text, content_image_count(message.get("content")))
+        (text, content_image_sources(message.get("content")))
         for message in messages
         if isinstance(message, dict) and message.get("role") == "user"
         if (text := _text_content(message.get("content")))

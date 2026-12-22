@@ -27,22 +27,48 @@ _CODEX_USER_GOAL = re.compile(
 )
 
 
+def _codex_goal_objective(text: str) -> str:
+    """Decode a native, provenance-checked Codex goal objective.
+
+    Parameters: text - extracted user.goal record text.
+    Returns: the recorded objective including attachment references, or empty.
+    """
+    print(f"text_length={len(text)}", file=sys.stderr)
+    result = ""
+    if match := _CODEX_USER_GOAL.fullmatch(text):
+        try:
+            objective = json.loads(match["objective"])
+        except json.JSONDecodeError:
+            objective = None
+        if isinstance(objective, str):
+            result = objective.strip()
+    print(f"objective_length={len(result)}", file=sys.stderr)
+    return result
+
+
+def _codex_goal_images(text: str) -> list[str]:
+    """Read the attachment paths Codex appends to a goal objective.
+
+    Parameters: text - extracted user.goal record text.
+    Returns: referenced image paths in order.
+    """
+    print(f"text_length={len(text)}", file=sys.stderr)
+    match = _CODEX_GOAL_IMAGES.search(_codex_goal_objective(text))
+    result = [line.partition("]: ")[2] for line in match[0].splitlines() if line.startswith("- ")] if match else []
+    print(f"images={len(result)}", file=sys.stderr)
+    return result
+
+
 def _codex_goal_prompt(text: str) -> str:
-    """Decode a native, provenance-checked Codex goal objective for display.
+    """Show a native Codex goal objective as its authored command.
 
     Parameters: text - extracted user.goal record text.
     Returns: the authored objective as a /goal prompt, or empty for a non-objective update.
     """
     print(f"text_length={len(text)}", file=sys.stderr)
     prompt = ""
-    if match := _CODEX_USER_GOAL.fullmatch(text):
-        try:
-            objective = json.loads(match["objective"])
-        except json.JSONDecodeError:
-            objective = None
-        if isinstance(objective, str) and objective.strip():
-            objective = _CODEX_GOAL_IMAGES.sub("", objective.strip()).rstrip()
-            prompt = f"/goal {objective}"
+    if objective := _codex_goal_objective(text):
+        prompt = f"/goal {_CODEX_GOAL_IMAGES.sub('', objective).rstrip()}"
     print(f"prompt_length={len(prompt)}", file=sys.stderr)
     return prompt
 

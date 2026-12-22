@@ -47,10 +47,11 @@ from session_prompt_antigravity import (
     antigravity_transcript_files,
     antigravity_turns,
 )
+from session_prompt_image_files import launch_image_sources, prompt_image_sources
 from session_prompt_media import (
-    codex_content_image_count,
-    codex_event_image_count,
-    content_image_count,
+    codex_content_image_sources,
+    codex_event_image_sources,
+    content_image_sources,
     grok_content,
     grok_stream_content,
 )
