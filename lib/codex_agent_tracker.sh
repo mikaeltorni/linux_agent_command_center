@@ -225,106 +225,22 @@ configure_codex_agent_tracker() {
     return 1
   fi
   install_acc_entrypoint "$scripts_source/agent-command-center" "$command_center_script" || return 1
-  run_as_target install -D -m 0644 "$scripts_source/programming_prompts.py" "$bin_dir/programming_prompts.py"
   install_global_instruction_tool
   # Retire the old prompt-injection helper; no harness should receive a skill
   # command from an installed ACC runtime.
   run_as_target rm -f "$bin_dir/agent_command_center_activation.py"
-  run_as_target install -D -m 0644 "$scripts_source/agent_model_catalog.py" "$bin_dir/agent_model_catalog.py"
-  run_as_target install -D -m 0644 "$scripts_source/agent_parameter_catalog.py" "$bin_dir/agent_parameter_catalog.py"
-  run_as_target install -D -m 0644 "$scripts_source/codex_model_definitions.py" "$bin_dir/codex_model_definitions.py"
   source "$scripts_source/../lib/install_portable_sessions.sh"
   install_portable_sessions "$scripts_source" || return 1
+  source "$scripts_source/../lib/install_tracker_modules.sh"
+  install_tracker_modules "$scripts_source" "$bin_dir" || return 1
   run_as_target install -D -m 0644 "$scripts_source/../configs/acc-usb-backup.service" "$systemd_dir/acc-usb-backup.service" || return 1
-  run_as_target install -D -m 0644 "$scripts_source/acc_help.py" "$bin_dir/acc_help.py"
-  run_as_target install -D -m 0644 "$scripts_source/active_harnesses.py" "$bin_dir/active_harnesses.py"
   run_as_target install -D -m 0755 "$scripts_source/acc_help_overlay.py" "$bin_dir/acc-help-overlay"
-  run_as_target install -D -m 0644 "$scripts_source/acc_logging_utils.py" "$bin_dir/acc_logging_utils.py"
-  run_as_target install -D -m 0644 "$scripts_source/sibling_loader.py" "$bin_dir/sibling_loader.py"
-  run_as_target install -D -m 0644 "$scripts_source/acc_window_icons.py" "$bin_dir/acc_window_icons.py"
-  run_as_target install -D -m 0644 "$scripts_source/tracker_project_context.py" "$bin_dir/tracker_project_context.py"
-  run_as_target install -D -m 0644 "$scripts_source/openrouter_key.py" "$bin_dir/openrouter_key.py"
-  run_as_target install -D -m 0644 "$scripts_source/tracker_formatting.py" "$bin_dir/tracker_formatting.py"
-  run_as_target install -D -m 0644 "$scripts_source/tracker_research.py" "$bin_dir/tracker_research.py"
-  run_as_target install -D -m 0644 "$scripts_source/session_worktree.py" "$bin_dir/session_worktree.py"
-  run_as_target install -D -m 0644 "$scripts_source/tracker_sessions.py" "$bin_dir/tracker_sessions.py"
   run_as_target install -D -m 0755 "$scripts_source/antigravity_status.py" "$bin_dir/antigravity_status.py"
   run_as_target install -D -m 0755 "$scripts_source/vibe_session_hook.py" "$bin_dir/acc-vibe-hook"
   run_as_target install -D -m 0644 "$scripts_source/acc-opencode-lifecycle.js" "$TARGET_HOME/.config/opencode/plugins/acc-opencode-lifecycle.js"
   run_as_target rm -f "$TARGET_HOME/.config/opencode/commands/goal.md"
-  run_as_target install -D -m 0644 "$scripts_source/session_prompt_history.py" "$bin_dir/session_prompt_history.py"
-  run_as_target install -D -m 0644 "$scripts_source/session_prompt_images.py" "$bin_dir/session_prompt_images.py"
-  run_as_target install -D -m 0644 "$scripts_source/session_prompt_image_files.py" "$bin_dir/session_prompt_image_files.py"
-  run_as_target install -D -m 0644 "$scripts_source/session_prompt_antigravity.py" "$bin_dir/session_prompt_antigravity.py"
-  run_as_target install -D -m 0644 "$scripts_source/session_prompt_media.py" "$bin_dir/session_prompt_media.py"
-  run_as_target install -D -m 0644 "$scripts_source/session_prompt_opencode.py" "$bin_dir/session_prompt_opencode.py"
-  run_as_target install -D -m 0644 "$scripts_source/session_prompt_text.py" "$bin_dir/session_prompt_text.py"
-  run_as_target install -D -m 0644 "$scripts_source/session_skills.py" "$bin_dir/session_skills.py"
-  run_as_target install -D -m 0644 "$scripts_source/tracker_phrase_automation.py" "$bin_dir/tracker_phrase_automation.py"
-  run_as_target install -D -m 0644 "$scripts_source/stale_pane_monitor.py" "$bin_dir/stale_pane_monitor.py"
-  run_as_target install -D -m 0644 "$scripts_source/agent_phase_resolve.py" "$bin_dir/agent_phase_resolve.py"
-  run_as_target install -D -m 0644 "$scripts_source/agent_run_start.py" "$bin_dir/agent_run_start.py"
-  run_as_target install -D -m 0644 "$scripts_source/agent_work_history.py" "$bin_dir/agent_work_history.py"
-  run_as_target install -D -m 0644 "$scripts_source/agent_task_estimation.py" "$bin_dir/agent_task_estimation.py"
-  run_as_target install -D -m 0644 "$scripts_source/opencode_status.py" "$bin_dir/opencode_status.py"
-  run_as_target install -D -m 0644 "$scripts_source/opencode_free_usage.py" "$bin_dir/opencode_free_usage.py"
-  run_as_target install -D -m 0644 "$scripts_source/opencode_free_continue.py" "$bin_dir/opencode_free_continue.py"
-  run_as_target install -D -m 0644 "$scripts_source/agent_status_publisher.py" "$bin_dir/agent_status_publisher.py"
-  run_as_target install -D -m 0644 "$scripts_source/acc_model_status_bar.py" "$bin_dir/acc_model_status_bar.py"
-  run_as_target install -D -m 0644 "$scripts_source/acc_token_usage.py" "$bin_dir/acc_token_usage.py"
-  run_as_target install -D -m 0644 "$scripts_source/vibe_admin_usage.py" "$bin_dir/vibe_admin_usage.py"
-  run_as_target install -D -m 0644 "$scripts_source/acc_activity_stats.py" "$bin_dir/acc_activity_stats.py"
-  run_as_target install -D -m 0644 "$scripts_source/acc_github_activity.py" "$bin_dir/acc_github_activity.py"
-  run_as_target install -D -m 0644 "$scripts_source/acc_daily_runtime.py" "$bin_dir/acc_daily_runtime.py"
-  run_as_target install -D -m 0644 "$scripts_source/acc_runtime_history.py" "$bin_dir/acc_runtime_history.py"
-  run_as_target install -D -m 0644 "$scripts_source/acc_workspace_placement.py" "$bin_dir/acc_workspace_placement.py"
-  run_as_target install -D -m 0644 "$scripts_source/acc_session_monitors.py" "$bin_dir/acc_session_monitors.py"
-  run_as_target install -D -m 0644 "$scripts_source/acc_project_registry.py" "$bin_dir/acc_project_registry.py"
-  run_as_target install -D -m 0644 "$scripts_source/acc_project_commands.py" "$bin_dir/acc_project_commands.py"
-  run_as_target install -D -m 0644 "$scripts_source/codex_account_instances.py" "$bin_dir/codex_account_instances.py"
-  run_as_target install -D -m 0644 "$scripts_source/codex_failover.py" "$bin_dir/codex_failover.py"
-  run_as_target install -D -m 0644 "$scripts_source/rate_limit_timer.py" "$bin_dir/rate_limit_timer.py"
-  run_as_target install -D -m 0644 "$scripts_source/acc_rate_limit_windows.py" "$bin_dir/acc_rate_limit_windows.py"
   acc_install_rate_limit_window_hotkeys "$bin_dir"
-  run_as_target install -D -m 0644 "$scripts_source/agent_activity_age.py" "$bin_dir/agent_activity_age.py"
-  run_as_target install -D -m 0644 "$scripts_source/agent_workflow_status.py" "$bin_dir/agent_workflow_status.py"
-  run_as_target install -D -m 0644 "$scripts_source/workflow_code_summaries.py" "$bin_dir/workflow_code_summaries.py"
-  run_as_target install -D -m 0644 "$scripts_source/workflow_stage_segments.py" "$bin_dir/workflow_stage_segments.py"
-  run_as_target install -D -m 0644 "$scripts_source/agent_note_tags.py" "$bin_dir/agent_note_tags.py"
-  run_as_target install -D -m 0644 "$scripts_source/worktree_activity.py" "$bin_dir/worktree_activity.py"
-  run_as_target install -D -m 0644 "$scripts_source/worktree_behind.py" "$bin_dir/worktree_behind.py"
-  run_as_target install -D -m 0644 "$scripts_source/acc_window_grid.py" "$bin_dir/acc_window_grid.py"
-  run_as_target install -D -m 0644 "$scripts_source/acc_window_index.py" "$bin_dir/acc_window_index.py"
-  run_as_target install -D -m 0644 "$scripts_source/acc_window_select.py" "$bin_dir/acc_window_select.py"
-  run_as_target install -D -m 0644 "$scripts_source/acc_unviewed_tasks.py" "$bin_dir/acc_unviewed_tasks.py"
   acc_install_window_select_hotkeys "$bin_dir"
-  run_as_target install -D -m 0644 "$scripts_source/kitty_outline.py" "$bin_dir/kitty_outline.py"
-  run_as_target install -D -m 0644 "$scripts_source/kitty_background_logo.py" "$bin_dir/kitty_background_logo.py"
-  run_as_target install -D -m 0644 "$scripts_source/kitty_session_title.py" "$bin_dir/kitty_session_title.py"
-  run_as_target install -D -m 0644 "$scripts_source/summary_rename.py" "$bin_dir/summary_rename.py"
-  run_as_target install -D -m 0644 "$scripts_source/task_category.py" "$bin_dir/task_category.py"
-  run_as_target install -D -m 0644 "$scripts_source/summary_inline_x11.py" "$bin_dir/summary_inline_x11.py"
-  run_as_target install -D -m 0644 "$scripts_source/kitty_outline_helper.py" "$bin_dir/kitty_outline_helper.py"
-  run_as_target install -D -m 0644 "$scripts_source/acc_cli_windows.py" "$bin_dir/acc_cli_windows.py"
-  run_as_target install -D -m 0644 "$scripts_source/worktree_transfer.py" "$bin_dir/worktree_transfer.py"
-  # Install the focused sibling modules that the script facades above exec at
-  # runtime (each facade loads its <name>_* helpers from its own directory).
-  # One install process copies them all: a process per file slowed every login.
-  local _acc_sibling
-  local -a _acc_siblings=()
-  for _acc_sibling in "$scripts_source"/tracker_sessions_*.py "$scripts_source"/kitty_outline_*.py \
-      "$scripts_source"/kitty_background_logo_*.py \
-      "$scripts_source"/acc_afk_*.py "$scripts_source"/agent_status_publisher_*.py \
-      "$scripts_source"/programming_prompts_*.py "$scripts_source"/session_worktree_*.py \
-      "$scripts_source"/codex_account_instances_*.py "$scripts_source"/session_prompt_history_*.py \
-      "$scripts_source"/agent_workflow_status_*.py "$scripts_source"/acc_help_*.py \
-      "$scripts_source"/acc_model_status_bar_*.py "$scripts_source"/acc_workspace_placement_*.py \
-      "$scripts_source"/acc_token_usage_*.py "$scripts_source"/rate_limit_timer_*.py \
-      "$scripts_source"/acc_cli_windows_*.py "$scripts_source"/agent_phase_resolve_*.py \
-      "$scripts_source"/acc_rate_limit_windows_*.py "$scripts_source"/cat_*.py; do
-    [ -e "$_acc_sibling" ] && _acc_siblings+=("$_acc_sibling")
-  done
-  run_as_target install -m 0644 -t "$bin_dir" "${_acc_siblings[@]}" || return 1
   local bg_logo_icon_dir="$TARGET_HOME/.local/share/acc-afk-icons"
   run_as_target mkdir -p "$bg_logo_icon_dir" || return 1
   run_as_target cp "$scripts_source"/../assets/afk-icons/*.{png,svg} "$bg_logo_icon_dir/" || return 1

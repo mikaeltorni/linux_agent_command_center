@@ -12,6 +12,7 @@ from agent_workflow_status import (
 from workflow_stage_segments import workflow_stage_segments
 from acc_model_status_bar import agent_workflow_payload
 from kitty_outline_helper import WorkflowProgressSpec
+from test_standalone_install_common import installed_tracker_modules
 
 
 STAGE_COPY = {
@@ -330,10 +331,6 @@ def test_installers_deploy_stage_segment_module():
     Parameters: none.
     Returns: None.
     """
-    print('parameters=none')
-    root = Path(__file__).resolve().parents[1]
-    tracker = (root / 'lib' / 'codex_agent_tracker.sh').read_text()
-    standalone = (root / 'scripts' / 'install_standalone.sh').read_text()
-    assert '"$scripts_source/workflow_stage_segments.py" "$bin_dir/workflow_stage_segments.py"' in tracker
-    assert '"$SCRIPT_DIR/scripts/workflow_stage_segments.py" "$bin_dir/workflow_stage_segments.py"' in standalone
+    print("parameters=none")
+    assert {"workflow_stage_segments.py"} <= installed_tracker_modules()
     print(None)

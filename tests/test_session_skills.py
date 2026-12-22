@@ -11,6 +11,7 @@ import pytest
 from agent_workflow_status import read_workflow_progress
 from kitty_outline_helper import WorkflowProgressSpec
 from test_workflow_feature_cycle import cycle_plan
+from test_standalone_install_common import installed_tracker_modules
 
 
 def record_call(path, call_id, command, *, nested=False, exit_code=0):
@@ -182,10 +183,8 @@ def test_installer_includes_skill_reader():
     Parameters: none.
     Returns: None.
     """
-    print('parameters=none')
-    root = Path(__file__).resolve().parents[1]
-    for relative in ('lib/codex_agent_tracker.sh', 'scripts/install_standalone.sh'):
-        assert 'scripts/session_skills.py' in (root / relative).read_text() or 'scripts_source/session_skills.py' in (root / relative).read_text()
+    print("parameters=none")
+    assert {"session_skills.py"} <= installed_tracker_modules()
     print(None)
 
 

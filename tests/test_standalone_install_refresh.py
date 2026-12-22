@@ -10,6 +10,7 @@ import sys
 from pathlib import Path
 
 from test_standalone_install_common import (
+    installed_tracker_modules,
     ROOT_DIR,
     _CORE_PROBE,
     _TRACKER_UNINSTALL_PROBE,
@@ -37,8 +38,7 @@ def test_standalone_installer_refreshes_tracker_before_delegated_setup():
 
     assert preinstall_call < component_call
     assert "$SCRIPT_DIR/scripts/codex-agent-tracker" in installer
-    assert "$SCRIPT_DIR/scripts/acc_logging_utils.py" in installer
-    assert "$bin_dir/acc_logging_utils.py" in installer
+    assert "acc_logging_utils.py" in installed_tracker_modules()
     print(None)
 
 
