@@ -4174,7 +4174,10 @@ pending steps. The card divides the code phase into the same small sections
 as Kitty. An unavailable plan has a neutral background. Cards keep a uniform height without listing individual
 workflow plan lines below their details. Cards show provider logos, the observed or selected
 model, a color-coded reasoning effort beside it, and elapsed running time when
-the run start is known. In-session Codex reasoning changes appear when the
+the run start is known. The five maintained harnesses (Claude Code, Codex,
+Google Antigravity, Mistral Vibe, and OpenCode) draw their card logo in the
+original brand color — the same colors as the window and taskbar icons — while
+all other harnesses keep the neutral monochrome dashboard tint. In-session Codex reasoning changes appear when the
 tracker next reads the terminal footer. ACC uses the saved launch effort when
 the footer does not expose a recognizable reasoning label. When multiple Codex
 accounts are registered, their `CX1`, `CX2`, and other tags use the same colors
