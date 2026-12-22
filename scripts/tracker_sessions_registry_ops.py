@@ -131,6 +131,7 @@ def _record_session_impl(
                 existing["launch_env"] = updated_env
                 data["sessions"][existing_id] = existing
                 displaced_session_ids.append(existing_id)
+        attach_transfer_source(data["sessions"], entry)
         data["sessions"][session_id] = entry
     if displaced_session_ids:
         logger.info(

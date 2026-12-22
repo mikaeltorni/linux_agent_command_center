@@ -91,8 +91,8 @@ def _codex_work_intervals(entry: dict[str, Any]) -> list[tuple[datetime, datetim
     return intervals
 
 
-def prompts_for_session(entry: dict[str, Any]) -> list[str]:
-    """Return all available human prompts for one ACC registry row, oldest first.
+def _recorded_prompts(entry: dict[str, Any]) -> list[str]:
+    """Return the prompts recorded by one session itself, oldest first.
 
     Parameters: entry - registered session identifying the provider and transcript.
     Returns: chronological human prompts with generated launch context removed and image markers shown.

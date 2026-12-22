@@ -180,9 +180,9 @@ def _conversation_for_session_impl(
     elif kind == "antigravity":
         turns = antigravity_turns(entry)
         if not turns:
-            turns = [{"role": "user", "text": text} for text in prompts_for_session(entry)]
+            turns = [{"role": "user", "text": text} for text in _recorded_prompts(entry)]
     else:
-        turns = [{"role": "user", "text": text} for text in prompts_for_session(entry)]
+        turns = [{"role": "user", "text": text} for text in _recorded_prompts(entry)]
 
     visible_turns = []
     for turn in turns:
@@ -201,7 +201,7 @@ def _conversation_for_session_impl(
 
 
 
-def discussion_for_session(entry: dict[str, Any]) -> list[dict[str, str]]:
+def _recorded_discussion(entry: dict[str, Any]) -> list[dict[str, str]]:
     """Keep completed replies, turn times, model settings, and confirmed work.
 
     Model and effort values follow each recorded Codex-family turn context.
