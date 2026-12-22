@@ -8,7 +8,7 @@ from agent_run_start import parse_iso_instant
 from agent_workflow_status import (AWAITING_WORKFLOW_LABEL, INVESTIGATE_PHASE, WorkflowProgress,
                                    read_workflow_progress, read_workflow_request, workflow_interaction)
 from agent_task_estimation import workflow_source
-from workflow_stage_segments import workflow_stage_payload, workflow_stage_segments
+from workflow_stage_segments import workflow_progress_blocks, workflow_stage_payload
 
 
 
@@ -34,7 +34,7 @@ def agent_workflow_payload(registry_entry: dict[str, Any]) -> dict[str, Any]:
             result['task_complete'] = False
         print(result)
         return result
-    segments = [workflow_stage_payload(stage) for stage in workflow_stage_segments(progress)]
+    segments = [workflow_stage_payload(stage) for stage in workflow_progress_blocks(progress)]
     phase_completed, phase_total = progress.phase_counts(progress.stage)
     if not phase_total:
         phase_completed, phase_total = completed, total

@@ -8,6 +8,7 @@ import os
 import shutil
 import sqlite3
 import subprocess
+from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 from pathlib import Path
@@ -16,6 +17,27 @@ from agent_workflow_status import (
     STAGE_LABELS, _plan_path, read_workflow_progress, workflow_feature_numbers, workflow_phase_order,
 )
 from openrouter_key import openrouter_subprocess_env
+
+
+def completed_preview_lines(completed: list[tuple[int, str]], features: set[str], limit: int) -> list[str]:
+    """Preview recent completions, giving requested features slots before README actions.
+
+    Parameters: completed - plan positions and labels; features - labels of requested features;
+        limit - maximum distinct labels to show.
+    Returns: labels in plan order with repeat counts and any omitted total.
+    """
+    print(f'completed={completed} features={features} limit={limit}')
+    history = [line for _, line in reversed(sorted(completed, key=lambda entry: entry[0]))]
+    counts = Counter(history)
+    distinct = list(dict.fromkeys(history))
+    kept = set(sorted(distinct, key=lambda line: line not in features)[:limit])
+    result = [f'{line} ×{counts[line]}' if counts[line] > 1 else line
+              for line in reversed(distinct) if line in kept]
+    earlier = len(completed) - sum(counts[line] for line in kept)
+    if earlier:
+        result.append(f'… {earlier} earlier completions')
+    print(result)
+    return result
 
 
 def summarize_code_action(action: str, project: str) -> str:
