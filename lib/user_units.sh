@@ -19,7 +19,7 @@ user_unit_is_current() {
 #   Parameters: none. Returns: 0 always.
 reload_systemd_daemon() {
   if [ "${ACC_HARNESS_REFRESH_ONLY:-0}" = 1 ]; then
-    ACC_UNIT_RELOAD_PENDING=1
+    unit_reload_pending=1
     return 0
   fi
   run_as_target systemctl --user daemon-reload || true
@@ -28,7 +28,7 @@ reload_systemd_daemon() {
 # flush_systemd_reload - perform the single reload deferred by a refresh.
 #   Parameters: none. Returns: 0 always.
 flush_systemd_reload() {
-  [ "${ACC_UNIT_RELOAD_PENDING:-0}" = 1 ] || return 0
-  ACC_UNIT_RELOAD_PENDING=0
+  [ "${unit_reload_pending:-0}" = 1 ] || return 0
+  unit_reload_pending=0
   run_as_target systemctl --user daemon-reload || true
 }
