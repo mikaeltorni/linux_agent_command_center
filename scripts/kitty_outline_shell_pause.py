@@ -26,7 +26,7 @@ class ShellRestartPause:
         """
         print(f"self={object.__repr__(self)}", file=sys.stderr)
         self._seen = False
-        self._paused = False
+        self.active = False
         self._ready_since: float | None = None
         print(None, file=sys.stderr)
 
@@ -40,16 +40,16 @@ class ShellRestartPause:
         """
         print(f"self={object.__repr__(self)} ready={ready} now={now}", file=sys.stderr)
         if not ready:
-            self._paused = self._seen
+            self.active = self._seen
             self._ready_since = None
         else:
             self._seen = True
             if self._ready_since is None:
                 self._ready_since = now
-            if self._paused and now - self._ready_since >= SETTLE_SECONDS:
-                self._paused = False
-        print(self._paused, file=sys.stderr)
-        return self._paused
+            if self.active and now - self._ready_since >= SETTLE_SECONDS:
+                self.active = False
+        print(self.active, file=sys.stderr)
+        return self.active
 
 
 def window_manager_ready(x11: Any, dpy: Any, screen: int, root: int) -> bool:

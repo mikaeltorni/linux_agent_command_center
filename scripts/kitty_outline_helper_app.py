@@ -104,24 +104,24 @@ class OutlineHelperApp:
         stdin_fd = sys.stdin.fileno()
         buffer = ""
         last_poll = 0.0
-        paused = False
         while True:
             now = time.monotonic()
             poll_due = now - last_poll >= POLL_SECONDS
-            if paused or poll_due:
-                paused = self.shell_pause.update(self.display.window_manager_ready(), now)
-            if not paused:
-                if self._apply_lines(buffer):
+            if self.shell_pause.active or poll_due:
+                self._shell_restarting()
+            if not self.shell_pause.active:
+                stopped, buffer = self._apply_lines(buffer)
+                if stopped:
                     print(0)
                     return 0
-                buffer = buffer.rpartition("\n")[2]
+            if not self.shell_pause.active:
                 self.summary_editor.poll(self.frames)
                 if poll_due:
                     self._poll_geometries()
                     last_poll = now
             # Wait only until the next poll is due — never a 50ms floor that
             # would cap a 120 Hz outline path at ~20 Hz.
-            timeout = PAUSED_POLL_SECONDS if paused else outline_select_timeout(
+            timeout = PAUSED_POLL_SECONDS if self.shell_pause.active else outline_select_timeout(
                 POLL_SECONDS, time.monotonic() - last_poll
             )
             ready, _, _ = select.select([stdin_fd], [], [], timeout)
@@ -130,32 +130,43 @@ class OutlineHelperApp:
                 if not chunk:
                     break
                 buffer += chunk.decode("utf-8", errors="replace")
-                quitting = any(line.strip().upper() == "QUIT" for line in buffer.split("\n")[:-1])
-                if not paused or quitting:
-                    if self._apply_lines(buffer):
-                        print(0)
-                        return 0
-                    buffer = buffer.rpartition("\n")[2]
+                # Quit at once even while other lines are held back.
+                if any(line.strip().upper() == "QUIT" for line in buffer.split("\n")[:-1]):
+                    break
         self.summary_editor.finish()
         self._shutdown()
         print(0)
         return 0
 
-    def _apply_lines(self, buffer: str) -> bool:
-        """Apply every complete buffered line and shut down on QUIT.
+    def _shell_restarting(self) -> bool:
+        """Sample the window manager and update the restart pause.
+
+        Checked between terminals and lines because one pass can take many
+        seconds while the Shell restarts.
+        Parameters: self - the helper application.
+        Returns: True while outline work must wait.
+        """
+        print(f"self={object.__repr__(self)}", file=sys.stderr)
+        result = self.shell_pause.update(self.display.window_manager_ready(), time.monotonic())
+        print(result, file=sys.stderr)
+        return result
+
+    def _apply_lines(self, buffer: str) -> tuple[bool, str]:
+        """Apply complete buffered lines until a restart begins or QUIT arrives.
 
         Parameters: self - the helper application; buffer - received protocol text.
-        Returns: True when a line stopped the helper.
+        Returns: whether a line stopped the helper, and the text not yet applied.
         """
         print(f"self={object.__repr__(self)} buffer={buffer!r}", file=sys.stderr)
-        for line in buffer.split("\n")[:-1]:
+        while "\n" in buffer and not self._shell_restarting():
+            line, buffer = buffer.split("\n", 1)
             if self._handle_line(line.rstrip("\r")):
                 self.summary_editor.finish()
                 self._shutdown()
-                print(True, file=sys.stderr)
-                return True
-        print(False, file=sys.stderr)
-        return False
+                print((True, buffer), file=sys.stderr)
+                return True, buffer
+        print((False, buffer), file=sys.stderr)
+        return False, buffer
 
     def _handle_line(self, line: str) -> bool:
         """Handle one protocol line.
@@ -641,19 +652,25 @@ class OutlineHelperApp:
     def _place_all(self) -> bool:
         """Sample every frame once, renumber the badges, and place the strips.
 
+        Stops early when GNOME Shell starts restarting.
         Parameters: self - the outline helper.
 
         Returns: True when any frame's geometry jumped.
         """
         print(f"self={object.__repr__(self)}")
-        samples = {
-            note_id: self._sample_host(host)
-            for note_id, host in list(self.frames.items())
-        }
+        samples = {}
+        for note_id, host in list(self.frames.items()):
+            if self._shell_restarting():
+                print(False)
+                return False
+            samples[note_id] = self._sample_host(host)
         self._apply_indexes(samples)
         self._apply_cli_ids(samples)
         jumped = False
         for note_id, host in list(self.frames.items()):
+            if self._shell_restarting():
+                print(False)
+                return False
             if self._place_host(host, samples.get(note_id)):
                 jumped = True
         print(jumped)

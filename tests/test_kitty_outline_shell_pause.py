@@ -75,7 +75,7 @@ def test_run_defers_x11_work_while_paused(monkeypatch: pytest.MonkeyPatch, last_
     app._poll_geometries.assert_not_called()
     app.summary_editor.poll.assert_not_called()
     app._shutdown.assert_called_once_with()
-    assert handled == (["REMOVE n1", "QUIT"] if last_line else [])
+    assert handled == []
     print(None)
 
 
@@ -88,9 +88,11 @@ def test_run_applies_deferred_lines_after_pause(monkeypatch: pytest.MonkeyPatch)
     print(f"monkeypatch={monkeypatch}")
     app = object.__new__(helper.OutlineHelperApp)
     app.frames, app.display, app.summary_editor = {}, MagicMock(), MagicMock()
-    app.shell_pause = MagicMock()
-    states = iter([True, True, False])
-    app.shell_pause.update.side_effect = lambda *_args: next(states, False)
+    monkeypatch.setattr("kitty_outline_shell_pause.SETTLE_SECONDS", 0.0)
+    app.shell_pause = ShellRestartPause()
+    app.shell_pause.update(True, 0.0)
+    states = iter([False, False])
+    app.display.window_manager_ready.side_effect = lambda: next(states, True)
     app._poll_geometries, app._shutdown = MagicMock(), MagicMock()
     handled: list[str] = []
     read_fd, write_fd = os.pipe()
@@ -115,4 +117,47 @@ def test_run_applies_deferred_lines_after_pause(monkeypatch: pytest.MonkeyPatch)
         assert app.run() == 0
     assert handled == ["REMOVE n1", "REMOVE n2"]
     assert app._poll_geometries.called
+    print(None)
+
+
+@pytest.mark.parametrize(
+    ("ready_checks", "sampled", "placed"),
+    [(1, 1, 0), (4, 3, 1), (6, 3, 3)],
+    ids=["while-sampling", "while-placing", "no-restart"],
+)
+def test_pass_stops_when_shell_restarts(ready_checks: int, sampled: int, placed: int) -> None:
+    """Stop a running pass at the next terminal once the window manager is gone.
+
+    Parameters: ready_checks - successful checks before the restart;
+        sampled - terminals read; placed - terminals placed.
+    Returns: None.
+    """
+    print(f"ready_checks={ready_checks} sampled={sampled} placed={placed}")
+    app = object.__new__(helper.OutlineHelperApp)
+    app.frames, app.display = {name: MagicMock() for name in ("n1", "n2", "n3")}, MagicMock()
+    app.shell_pause = ShellRestartPause()
+    states = iter([True] * ready_checks)
+    app.display.window_manager_ready.side_effect = lambda: next(states, False)
+    app._sample_host = MagicMock(return_value=(0, (0, 0, 10, 10)))
+    app._place_host = MagicMock(return_value=False)
+    app._apply_indexes, app._apply_cli_ids = MagicMock(), MagicMock()
+    assert app._place_all() is False
+    assert (app._sample_host.call_count, app._place_host.call_count) == (sampled, placed)
+    print(None)
+
+
+def test_lines_after_restart_begins_are_kept() -> None:
+    """Return unapplied lines when the Shell restarts between two updates.
+
+    Parameters: none.
+    Returns: None.
+    """
+    print("parameters=none")
+    app = object.__new__(helper.OutlineHelperApp)
+    app.display, app.summary_editor = MagicMock(), MagicMock()
+    app.display.window_manager_ready.side_effect = [True, False]
+    app.shell_pause = ShellRestartPause()
+    app._handle_line = MagicMock(return_value=False)
+    assert app._apply_lines("REMOVE n1\nREMOVE n2\npart") == (False, "REMOVE n2\npart")
+    app._handle_line.assert_called_once_with("REMOVE n1")
     print(None)
