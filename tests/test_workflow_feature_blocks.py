@@ -102,3 +102,25 @@ def test_published_segments_keep_features_separate_on_afk_card(tmp_path):
     bars = afk.workflow_segments({'segments': segments}, 440)
     assert [len(block) for block in teal_blocks(bars[3:9])] == [3, 3]
     print(None)
+
+
+@pytest.mark.parametrize('names,expected', [
+    (['one', 'two'], ['3 · Change one', '4 · Change two', 'Commit README', '… 1 earlier completions']),
+    (['one', 'two', 'three'], ['3 · Change one', '4 · Change two', '5 · Change three',
+                               '… 2 earlier completions']),
+    (['one', 'two', 'three', 'four'], ['4 · Change two', '5 · Change three', '6 · Change four',
+                                       '… 3 earlier completions']),
+])
+def test_completed_list_prefers_features_over_readme_rows(tmp_path, names, expected):
+    """List finished features before README actions when the preview is full.
+
+    Parameters: tmp_path - isolated project; names - finished features; expected - Completed rows.
+    Returns: None.
+    """
+    print(f'tmp_path={tmp_path} names={names} expected={expected}')
+    progress = read_workflow_progress(feature_plan(tmp_path, names))
+    summaries = tuple({'number': f'{index}.2', 'status': 'complete', 'summary': f'Change {name}'}
+                      for index, name in enumerate(names, 3))
+    lines = WorkflowProgressSpec(progress.tasks, progress.microsteps, code_summaries=summaries).text().splitlines()
+    assert lines[lines.index('Completed:') + 1:] == expected
+    print(None)

@@ -5,7 +5,6 @@ from __future__ import annotations
 import re
 import textwrap
 import time
-from collections import Counter
 from dataclasses import dataclass, replace
 from functools import cached_property
 from agent_workflow_status import (  # type: ignore
@@ -27,6 +26,7 @@ from workflow_stage_segments import (  # type: ignore
     workflow_stage_segments,
     workflow_stage_text_lines,
 )
+from workflow_code_summaries import completed_preview_lines  # type: ignore
 
 try:
     from rate_limit_timer import cli_banner_identity, timer_text  # type: ignore
@@ -416,11 +416,12 @@ def workflow_description_lines(progress: WorkflowProgress, code_summaries: tuple
     forecast = feature_estimates.get(current.feature) if isinstance(feature_estimates, dict) and current else None
     forecast_label = task_estimate_label({'task_time_estimate': forecast})
     suffix = f' · {forecast_label}' if forecast_label else ''
-    active, todo, completed = [], [], []
+    active, todo, completed, features = [], [], [], set()
     for row in rows:
         line = f"{row['number'].partition('.')[0]} · {row['summary']}"
         if row.get('status') == 'complete':
             completed.append((code_order.get(row['number'], 0), line))
+            features.add(line)
         elif row['number'] == current_number:
             active.append(f"{numbers[current.feature]} · {row['summary']}{suffix}")
         else:
@@ -437,16 +438,7 @@ def workflow_description_lines(progress: WorkflowProgress, code_summaries: tuple
         if remaining > 0:
             result.append(f'… {remaining} more pending')
     if completed:
-        history = [line for _, line in reversed(sorted(completed, key=lambda entry: entry[0]))]
-        counts = Counter(history)
-        latest = list(dict.fromkeys(history))[:WORKFLOW_LIST_PREVIEW_LIMIT]
-        result.extend(['', 'Completed:'])
-        for line in reversed(latest):
-            count = counts[line]
-            result.append(f'{line} ×{count}' if count > 1 else line)
-        earlier = len(completed) - sum(counts[line] for line in latest)
-        if earlier:
-            result.append(f'… {earlier} earlier completions')
+        result.extend(['', 'Completed:', *completed_preview_lines(completed, features, WORKFLOW_LIST_PREVIEW_LIMIT)])
     print(result)
     return result
 
