@@ -1,0 +1,110 @@
+"""Public regressions for Claude task-time history and live forecasts."""
+
+from datetime import timedelta
+import json
+
+import pytest
+
+from agent_task_estimation import TaskTimeHistory
+from test_task_time_estimation import NOW, progress, registry
+
+
+def assistant(seconds, model="claude-opus-5-6", effort="high", **fields):
+    """Build one native Claude assistant record.
+
+    Parameters: seconds - offset from NOW; model - native model id; effort - reasoning effort;
+        fields - extra top-level record values.
+    Returns: a transcript record.
+    """
+    print(f"seconds={seconds} model={model} effort={effort} fields={fields}")
+    result = {"type": "assistant", "timestamp": (NOW + timedelta(seconds=seconds)).isoformat(),
+              "effort": effort, "message": {"model": model, "content": []}, **fields}
+    print(result)
+    return result
+
+
+def turn_end(seconds, duration):
+    """Build one native Claude turn-duration record.
+
+    Parameters: seconds - finish offset from NOW; duration - turn length in seconds.
+    Returns: a transcript record.
+    """
+    print(f"seconds={seconds} duration={duration}")
+    result = {"type": "system", "subtype": "turn_duration", "uuid": f"turn-{seconds}",
+              "timestamp": (NOW + timedelta(seconds=seconds)).isoformat(), "durationMs": duration * 1000}
+    print(result)
+    return result
+
+
+def claude_row(tmp_path, name, records):
+    """Create a completed Claude plan with its isolated native transcript.
+
+    Parameters: tmp_path - isolated storage; name - session identity; records - transcript rows.
+    Returns: registry metadata launched with the ambiguous ``opus`` alias.
+    """
+    print(f"tmp_path={tmp_path} name={name} records={len(records)}")
+    row = registry(tmp_path, name)
+    home = tmp_path / "claude"
+    path = home / "projects" / "project" / f"{name}.jsonl"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("\n".join(map(json.dumps, records)))
+    row.update(kind="claude", runtime_session_id=name, tmux_name=f"acc-claude-{name}",
+               launch_command=["claude", "--model", "opus", "--effort", "high"])
+    row["launch_env"]["CLAUDE_CONFIG_DIR"] = str(home)
+    print(row)
+    return row
+
+
+def test_backfill_learns_completed_claude_turns(tmp_path):
+    """Forecast from three finished Claude tasks under the model that really ran.
+
+    Parameters: tmp_path - isolated plans, transcripts and history.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path}")
+    history = TaskTimeHistory(tmp_path / "state")
+    rows = [claude_row(tmp_path, f"done-{index}", [assistant(60), turn_end(120, 120)]) for index in range(3)]
+    assert history.backfill(rows) == 3
+    assert history.backfill(rows) == 0
+    result = history.estimate(progress(), kind="claude", model="claude-opus-5-6", effort="high")
+    assert result["status"] == "estimated"
+    assert result["sample_count"] == 3
+    assert result["remaining_seconds"] == 180  # 120 seconds / 2 actions * 3 remaining
+    print(None)
+
+
+@pytest.mark.parametrize("records", [
+    pytest.param([assistant(60)], id="unfinished-turn"),
+    pytest.param([assistant(30), assistant(60, effort="low"), turn_end(120, 120)], id="mixed-effort"),
+    pytest.param([assistant(30), assistant(60, model="claude-opus-5-5"), turn_end(120, 120)], id="mixed-model"),
+    pytest.param([assistant(7300), turn_end(7400, 100)], id="after-plan-finished"),
+    pytest.param([turn_end(120, 120)], id="no-model-evidence"),
+])
+def test_backfill_rejects_unproven_claude_turns(tmp_path, records):
+    """Leave history empty when a Claude turn cannot be timed or attributed.
+
+    Parameters: tmp_path - isolated storage; records - insufficient transcript evidence.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path} records={records}")
+    history = TaskTimeHistory(tmp_path / "state")
+    assert history.backfill([claude_row(tmp_path, "rejected", records)]) == 0
+    result = history.estimate(progress(), kind="claude", model="claude-opus-5-6", effort="high")
+    assert (result["status"], result["sample_count"]) == ("learning", 0)
+    print(None)
+
+
+def test_backfill_ignores_subagent_and_synthetic_models(tmp_path):
+    """Attribute the task to its main model despite helper and error records.
+
+    Parameters: tmp_path - isolated storage.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path}")
+    history = TaskTimeHistory(tmp_path / "state")
+    records = [assistant(20, model="claude-haiku-4-5", isSidechain=True), assistant(30, model="<synthetic>"),
+               assistant(60), turn_end(120, 120)]
+    assert history.backfill([claude_row(tmp_path, "helpers", records)]) == 1
+    result = history.estimate(progress(), kind="claude", model="claude-opus-5-6", effort="high")
+    assert result["sample_count"] == 1
+    print(None)
