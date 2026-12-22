@@ -28,7 +28,7 @@ from agent_run_start import parse_iso_instant, run_phase_is_active
 from agent_model_catalog import display_model
 from agent_task_estimation import task_time_dimensions
 from rate_limit_timer import codex_weekly_restrictions
-from session_prompt_history import compact_context_images, vibe_session_effort, vibe_session_model
+from session_prompt_history import compact_context_preview, vibe_session_effort, vibe_session_model
 
 
 DEFAULT_SCREENSAVER_SECONDS = 10
@@ -1895,7 +1895,7 @@ def draw_dashboard(canvas, snapshot, viewport=None):
     Parameters: canvas - Tk drawing surface; snapshot - published agent status document; viewport - target pixel dimensions when supplied by the window.
     Returns: list of (x0, y0, x1, y1, row) hit boxes for the drawn agent cards.
     """
-    print(f"canvas={canvas} snapshot={snapshot} viewport={viewport}")
+    print(f"canvas={canvas} snapshot=<redacted> viewport={viewport}")
     canvas.delete("all")
     if "_afk_frame_images" in canvas.__dict__:
         canvas._afk_frame_images.clear()
@@ -2160,13 +2160,13 @@ def draw_dashboard(canvas, snapshot, viewport=None):
         context = row.get("session_context")
         if isinstance(context, dict) and isinstance(context.get("text"), str) and context["text"].strip():
             is_goal = context.get("kind") == "goal"
-            context_text = clip_card_text(compact_context_images(context["text"]), max(20, int((card_width - 40 * scale) / (7 * scale))))
+            context_text = compact_context_preview(context["text"], max(20, int((card_width - 40 * scale) / (7 * scale))))
             canvas.create_text(x + 20 * scale, y + 121 * scale, anchor="nw", text=fit_card_text(canvas, context_text, card_width - 40 * scale, int(10 * scale)), fill="#c59af4" if is_goal else "#a9bac8", font=("Sans", int(10 * scale)), width=card_width - 40 * scale)
     canvas.create_rectangle(0, footer_top, width, height, fill=bg, outline="")
     draw_daily_activity(canvas, activity, footer_top, width, scale, presence=snapshot.get("presence"))
     canvas.configure(scrollregion=(0, 0, width, height))
     canvas._afk_card_regions = regions
-    print(regions)
+    print(f"regions=<redacted count={len(regions)}>")
     return regions
 
 

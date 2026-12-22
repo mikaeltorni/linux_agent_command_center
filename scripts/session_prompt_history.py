@@ -34,11 +34,25 @@ from session_worktree import (
 )
 from session_prompt_images import (
     IMAGE_CONTEXT_HEADER,
+    append_native_image_marker,
     appendix_image_marker,
     compact_context_images,
     compact_context_preview,
     history_prompt_identity,
     split_image_appendix,
+)
+from session_prompt_antigravity import (
+    antigravity_launch_images,
+    antigravity_prompts,
+    antigravity_transcript_files,
+    antigravity_turns,
+)
+from session_prompt_media import (
+    codex_content_image_count,
+    codex_event_image_count,
+    content_image_count,
+    grok_content,
+    grok_stream_content,
 )
 from session_prompt_opencode import (
     opencode_conversation as _opencode_conversation,
@@ -180,27 +194,28 @@ _LEGACY_SKILL_PREFIX = re.compile(
 )
 
 
-def _clean_history_prompt(text: str, kind: str) -> str:
+def _clean_history_prompt(text: str, kind: str, native_images: int = 0) -> str:
     """Remove recognized launch and provider wrappers from one extracted user turn.
 
-    Parameters: text - extracted transcript or launch text; kind - native harness.
-    Returns: user text with internal formatting intact, or empty for an automatic turn.
+    Parameters: text - extracted transcript or launch text; kind - native harness;
+        native_images - number of native image blocks recorded with this turn.
+    Returns: user text with internal formatting intact and visible image markers, or empty for an automatic turn.
     """
-    print(f"text=<redacted length={len(text)}> kind={kind}", file=sys.stderr)
+    print(f"text=<redacted length={len(text)}> kind={kind} native_images={native_images}", file=sys.stderr)
     text = text.strip()
     if kind == "cline" and (match := _CLINE_USER_INPUT.fullmatch(text)):
         text = match[1].strip()
     text = _WORKFLOW_SUFFIX.sub("", text).rstrip()
     # Only a final list of launch-generated path lines marks an image appendix.
     text, paths = split_image_appendix(text)
-    marker = appendix_image_marker(paths) if paths and kind == "opencode" else ""
+    marker = appendix_image_marker(paths) if paths else ""
     text = _LEGACY_SKILL_SUFFIX.sub("", text).rstrip()
     text = _LEGACY_SKILL_PREFIX.sub("", text)
     if marker:
         text = f"{text} {marker}".strip()
-    if kind == "opencode" and text:
-        compacted = compact_context_images(text)
-        text = compacted
+    if text:
+        text = compact_context_images(text, include_tags=False)
+    text = append_native_image_marker(text, native_images)
     if (text == BOOT_CONTINUATION_PROMPT or _is_codex_internal_content(text)
             or (kind == "grok" and text.startswith("<system-reminder>") and text.endswith("</system-reminder>"))):
         text = ""
@@ -240,7 +255,7 @@ def _transcript_files(entry: dict[str, Any]) -> list[Path]:
     Parameters: entry - ACC registry row with kind, runtime id and launch env.
     Returns: provider transcript paths for that exact runtime id, possibly empty.
     """
-    print(f"entry={object.__repr__(entry)}", file=sys.stderr)
+    print(f"session_id={entry.get('id')} kind={entry.get('kind')} runtime_id={entry.get('runtime_session_id')}", file=sys.stderr)
     kind = str(entry.get("kind") or "")
     runtime_id = str(entry.get("runtime_session_id") or "").strip()
     result: list[Path] = []
@@ -277,28 +292,36 @@ def _transcript_files(entry: dict[str, Any]) -> list[Path]:
             runtime_id,
             str(env.get("VIBE_HOME") or env.get("CODEX_HOME") or ""),
         )
+    elif kind == "antigravity":
+        result = antigravity_transcript_files(entry)
     print(result, file=sys.stderr)
     return result
 
 
-def _cline_prompts(runtime_id: str, env: dict[str, Any]) -> list[str]:
-    """Read Cline's per-session messages document, excluding tool messages."""
+def _cline_prompts(runtime_id: str, env: dict[str, Any]) -> list[tuple[str, int]]:
+    """Read Cline's per-session messages document with native image counts.
+
+    Parameters: runtime_id - exact Cline session identifier; env - launch environment mapping.
+    Returns: user message text and image-count pairs, excluding tool messages.
+    """
+    print(f"runtime_id={runtime_id} env_keys={sorted(env) if isinstance(env, dict) else type(env).__name__}", file=sys.stderr)
     home = Path(str(env.get("CLINE_HOME") or Path.home() / ".cline")).expanduser()
     path = home / "data" / "sessions" / runtime_id / f"{runtime_id}.messages.json"
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError) as exc:
         logger.debug("cline prompt history unavailable id=%s error=%s", runtime_id, exc)
+        print([], file=sys.stderr)
         return []
     messages = data.get("messages") if isinstance(data, dict) else []
-    if not isinstance(messages, list):
-        return []
-    return [
-        text
+    result = [
+        (text, content_image_count(message.get("content")))
         for message in messages
         if isinstance(message, dict) and message.get("role") == "user"
         if (text := _text_content(message.get("content")))
-    ]
+    ] if isinstance(messages, list) else []
+    print(f"prompts={len(result)}", file=sys.stderr)
+    return result
 
 
 def _records(files: Iterable[Path]) -> Iterable[dict[str, Any]]:
@@ -364,9 +387,9 @@ def prompts_for_session(entry: dict[str, Any]) -> list[str]:
     """Return all available human prompts for one ACC registry row, oldest first.
 
     Parameters: entry - registered session identifying the provider and transcript.
-    Returns: chronological human prompts with generated launch context removed.
+    Returns: chronological human prompts with generated launch context removed and image markers shown.
     """
-    print(f"entry={object.__repr__(entry)}", file=sys.stderr)
+    print(f"session_id={entry.get('id')} kind={entry.get('kind')} runtime_id={entry.get('runtime_session_id')}", file=sys.stderr)
     kind = str(entry.get("kind") or "")
     initial = _clean_history_prompt(str(entry.get("copy_prompt") or ""), kind)
     runtime_id = str(entry.get("runtime_session_id") or "").strip()
@@ -381,10 +404,22 @@ def prompts_for_session(entry: dict[str, Any]) -> list[str]:
     if valid_runtime_id and kind == "cline":
         prompts = _cline_prompts(runtime_id, env)
     elif valid_runtime_id and kind == "opencode":
-        prompts = _opencode_prompts(runtime_id, env)
+        prompts = [(text, 0) for text in _opencode_prompts(runtime_id, env)]
+    elif kind == "claude":
+        prompts = []
+        for record in _records(_transcript_files(entry)):
+            message = record.get("message")
+            if (record.get("type") != "user" or record.get("isMeta")
+                    or not isinstance(message, dict) or message.get("role") != "user"):
+                continue
+            content = message.get("content")
+            text = _text_content(content)
+            images = content_image_count(content)
+            if text or images:
+                prompts.append((text, images))
     elif kind in CODEX_TRANSCRIPT_KINDS:
         prompts = [
-            turn["text"]
+            (turn["text"], int(turn.get("_images") or 0))
             for turn in _codex_history_turns(_records(_transcript_files(entry)),
                                              include_metadata=False, include_agent=False)
         ]
@@ -392,47 +427,72 @@ def prompts_for_session(entry: dict[str, Any]) -> list[str]:
         prompts = []
         chunk_index: object = None
         chunks: list[str] = []
+        chunk_images = 0
         for record in _records(_transcript_files(entry)):
             params = record.get("params")
             update = params.get("update") if isinstance(params, dict) else None
             if not isinstance(update, dict):
                 update = {}
-            if update.get("sessionUpdate") == "user_message_chunk":
+            event = update.get("sessionUpdate")
+            if event == "user_message_chunk":
                 index = (update.get("_meta") or {}).get("promptIndex")
                 content = update.get("content")
                 if isinstance(content, dict) and content.get("type") == "text":
-                    text = str(content.get("text") or "")
+                    text, images = grok_stream_content(content)
                 else:
                     text = _user_prompt(record, kind)
+                    images = content_image_count(content)
                 if index != chunk_index and chunks:
-                    prompts.append("".join(chunks).strip())
+                    prompts.append(("".join(chunks).strip(), chunk_images))
                     chunks = []
+                    chunk_images = 0
                 chunk_index = index
                 if text:
                     chunks.append(text)
+                chunk_images += images
                 continue
             if chunks:
-                prompts.append("".join(chunks).strip())
+                prompts.append(("".join(chunks).strip(), chunk_images))
                 chunks = []
+                chunk_images = 0
                 chunk_index = None
-            if text := _user_prompt(record, kind):
-                prompts.append(text)
+            if event == "user_message":
+                text, images = grok_content(update.get("content") or update.get("text"))
+            elif record.get("role") == "user":
+                text, images = grok_content(record.get("content"))
+            else:
+                text, images = "", 0
+            if text or images:
+                prompts.append((text, images))
         if chunks:
-            prompts.append("".join(chunks).strip())
+            prompts.append(("".join(chunks).strip(), chunk_images))
     elif kind == "vibe":
         prompts = []
         for record in _vibe_chat_records(entry):
             message = record["message"]
             if message.get("role") == "user" and record.get("source") != "injection":
-                if text := _text_content(message.get("content")):
-                    prompts.append(text)
+                content = message.get("content")
+                text = _text_content(content)
+                images = content_image_count(content)
+                if text or images:
+                    prompts.append((text, images))
+    elif kind == "antigravity":
+        prompts = antigravity_prompts(entry)
+        if not prompts:
+            launch_images = len(antigravity_launch_images(entry))
+            if launch_images:
+                prompts = [(str(entry.get("copy_prompt") or ""), launch_images)]
     else:
         prompts = [
-            prompt
+            (prompt, 0)
             for record in _records(_transcript_files(entry))
             if (prompt := _user_prompt(record, kind))
         ]
-    prompts = [text for prompt in prompts if (text := _clean_history_prompt(prompt, kind))]
+    cleaned_prompts = []
+    for prompt, images in prompts:
+        if text := _clean_history_prompt(prompt, kind, native_images=images):
+            cleaned_prompts.append(text)
+    prompts = cleaned_prompts
     if initial and (not prompts or history_prompt_identity(prompts[0]) != history_prompt_identity(initial)):
         prompts.insert(0, initial)
     logger.info(
@@ -451,7 +511,7 @@ def _vibe_journal_prompt(path: Path, modified_ns: int, size: int) -> tuple[str, 
         size - file size for cache invalidation.
     Returns: prompt text and image count, or empty text and zero for a segment without a prompt.
     """
-    print(f"path={path} modified_ns={modified_ns} size={size}")
+    print(f"path={path} modified_ns={modified_ns} size={size}", file=sys.stderr)
     content = []
     for record in _records([path]):
         if record.get("type") != "core_input":
@@ -472,7 +532,7 @@ def _vibe_journal_prompt(path: Path, modified_ns: int, size: int) -> tuple[str, 
         ):
             images += 1
     result = _text_content(content), images
-    print(result)
+    print(f"text=<redacted length={len(result[0])}> images={images}", file=sys.stderr)
     return result
 
 
@@ -480,9 +540,9 @@ def vibe_prompt_context(entry: dict[str, Any]) -> tuple[bool, str, int]:
     """Read the latest Vibe prompt for session status, retaining native image counts.
 
     Parameters: entry - ACC registry row for the exact Vibe conversation.
-    Returns: whether the prompt is a goal, its display text, and its number of native images.
+    Returns: whether the prompt is a goal, its display text with image markers, and its number of native images.
     """
-    print(f"entry={object.__repr__(entry)}")
+    print(f"session_id={entry.get('id')} kind={entry.get('kind')} runtime_id={entry.get('runtime_session_id')}", file=sys.stderr)
     runtime_id = str(entry.get("runtime_session_id") or "").strip()
     saved_path = Path(str(entry.get("vibe_transcript_path") or ""))
     files = _transcript_files(entry)
@@ -504,10 +564,10 @@ def vibe_prompt_context(entry: dict[str, Any]) -> tuple[bool, str, int]:
     if not text and not images:
         prompts = prompts_for_session(entry)
         text = prompts[-1] if prompts else ""
-    text = _clean_history_prompt(text, "vibe")
+    text = _clean_history_prompt(text, "vibe", native_images=images)
     is_goal = text.startswith(VIBE_GOAL_PREFIX)
     result = is_goal, text.removeprefix(VIBE_GOAL_PREFIX).strip(), images
-    print(result)
+    print(f"is_goal={is_goal} text=<redacted length={len(result[1])}> images={images}", file=sys.stderr)
     return result
 
 
@@ -809,20 +869,21 @@ def vibe_goal_for_session(entry: dict[str, Any]) -> str:
 
 def _codex_history_turns(
     records: Iterable[dict[str, Any]], *, include_metadata: bool, include_agent: bool,
-) -> list[dict[str, str]]:
+) -> list[dict[str, Any]]:
     """Select user and assistant history from the Codex transcript in record order.
 
     Parameters: records - parsed rollout records; include_metadata - attach turn
         timestamps, model and effort; include_agent - include assistant replies.
-    Returns: ordered history turns before launch-prompt fallback and display cleaning.
+    Returns: ordered history turns before launch-prompt fallback and display cleaning;
+        user turns retain an internal native image count.
     """
-    print(f"records={records} include_metadata={include_metadata} include_agent={include_agent}",
+    print(f"records=<redacted> include_metadata={include_metadata} include_agent={include_agent}",
           file=sys.stderr)
-    turns: list[dict[str, str]] = []
-    typed_users: list[tuple[int, str, str, str, str]] = []
-    event_users: list[tuple[int, str, str, str, str]] = []
-    plain_users: list[tuple[int, str, str, str, str]] = []
-    goals: list[tuple[int, str, str, str, str]] = []
+    turns: list[dict[str, Any]] = []
+    typed_users: list[tuple[int, str, int, str, str, str]] = []
+    event_users: list[tuple[int, str, int, str, str, str]] = []
+    plain_users: list[tuple[int, str, int, str, str, str]] = []
+    goals: list[tuple[int, str, int, str, str, str]] = []
     agents: list[tuple[int, str, str, str, str, str]] = []
     current_model = ""
     current_effort = ""
@@ -841,7 +902,8 @@ def _codex_history_turns(
         if record.get("type") == "event_msg" and payload.get("type") == "user_message":
             if text := _text_content(payload.get("message")):
                 if not _is_codex_internal_content(text):
-                    event_users.append((index, text, stamp, current_model, current_effort))
+                    images = codex_event_image_count(payload)
+                    event_users.append((index, text, images, stamp, current_model, current_effort))
         if record.get("type") != "response_item" or payload.get("type") != "message":
             continue
         role = payload.get("role")
@@ -853,32 +915,36 @@ def _codex_history_turns(
                 ))
         if role != "user":
             continue
-        text = _codex_user_text(payload.get("content"))
+        content = payload.get("content")
+        text = _codex_user_text(content)
+        images = codex_content_image_count(content)
         metadata = payload.get("internal_chat_message_metadata_passthrough")
         kinds = metadata.get("content_item_kinds") if isinstance(metadata, dict) else None
         if kinds == ["user.goal"]:
             if prompt := _codex_goal_prompt(text):
-                goals.append((index, prompt, stamp, current_model, current_effort))
+                goals.append((index, prompt, images, stamp, current_model, current_effort))
         elif text and not _is_codex_internal_content(text):
             if isinstance(kinds, list):
                 if any(isinstance(item, str) and item.startswith("user.")
                        and item not in {"user.goal", "user.goal.omitted"} for item in kinds):
-                    typed_users.append((index, text, stamp, current_model, current_effort))
+                    typed_users.append((index, text, images, stamp, current_model, current_effort))
             else:
-                plain_users.append((index, text, stamp, current_model, current_effort))
+                plain_users.append((index, text, images, stamp, current_model, current_effort))
     # Goal edits have their own provenance and coexist with legacy input
     # events. Ordinary Codex input can appear in both event and response form.
     users = (typed_users or event_users or plain_users) + goals
     ordered = [
-        (index, "user", text, "", stamp, model, effort)
-        for index, text, stamp, model, effort in users
+        (index, "user", text, images, "", stamp, model, effort)
+        for index, text, images, stamp, model, effort in users
     ]
     ordered.extend(
-        (index, "agent", text, phase, stamp, model, effort)
+        (index, "agent", text, 0, phase, stamp, model, effort)
         for index, text, phase, stamp, model, effort in agents
     )
-    for _, role, text, phase, stamp, model, effort in sorted(ordered):
-        turn = {"role": role, "text": text}
+    for _, role, text, images, phase, stamp, model, effort in sorted(ordered):
+        turn: dict[str, Any] = {"role": role, "text": text}
+        if role == "user" and images:
+            turn["_images"] = images
         if include_metadata:
             if phase:
                 turn["phase"] = phase
@@ -903,22 +969,25 @@ def conversation_for_session(
     /goal prompts. Tool calls, tool results, and injected context are omitted.
     Parameters: entry - exact registered session; include_metadata - retain per-turn
         timestamps, phases, model ids and reasoning effort when recorded.
-    Returns: conversation turns with generated user-turn context removed.
+    Returns: conversation turns with generated user-turn context removed and image markers shown.
     """
-    print(f"entry={object.__repr__(entry)} include_metadata={include_metadata}", file=sys.stderr)
+    print(f"session_id={entry.get('id')} kind={entry.get('kind')} runtime_id={entry.get('runtime_session_id')} include_metadata={include_metadata}", file=sys.stderr)
     kind = str(entry.get("kind") or "")
-    records = list(_records(_transcript_files(entry))) if kind not in {"cline", "opencode", "vibe"} else []
-    turns: list[dict[str, str]] = []
+    records = list(_records(_transcript_files(entry))) if kind not in {"cline", "opencode", "vibe", "antigravity"} else []
+    turns: list[dict[str, Any]] = []
     if kind in CODEX_TRANSCRIPT_KINDS:
         turns = _codex_history_turns(records, include_metadata=include_metadata, include_agent=True)
     elif kind == "claude":
         seen_assistant_ids: set[str] = set()
         for record in records:
             role = record.get("type")
+            message = record.get("message")
+            images = 0
             if role == "user":
                 text = _user_prompt(record, kind)
+                if isinstance(message, dict):
+                    images = content_image_count(message.get("content"))
             elif role == "assistant":
-                message = record.get("message")
                 text = _text_content(message.get("content")) if isinstance(message, dict) else ""
                 if not text:
                     continue
@@ -929,8 +998,10 @@ def conversation_for_session(
                     seen_assistant_ids.add(identifier)
             else:
                 continue
-            if text:
+            if text or images:
                 turn = {"role": "agent" if role == "assistant" else "user", "text": text}
+                if role == "user" and images:
+                    turn["_images"] = images
                 if include_metadata and role == "assistant" and isinstance(message, dict):
                     if stop_reason := message.get("stop_reason"):
                         turn["phase"] = str(stop_reason)
@@ -948,8 +1019,11 @@ def conversation_for_session(
                 messages = data.get("messages", []) if isinstance(data, dict) else []
                 for message in messages if isinstance(messages, list) else []:
                     if isinstance(message, dict) and message.get("role") in {"user", "assistant"}:
-                        if text := _text_content(message.get("content")):
+                        content = message.get("content")
+                        if text := _text_content(content):
                             turn = {"role": "agent" if message["role"] == "assistant" else "user", "text": text}
+                            if message["role"] == "user" and (images := content_image_count(content)):
+                                turn["_images"] = images
                             if include_metadata and (stamp := _timestamp_text(message.get("timestamp") or message.get("createdAt") or message.get("ts"))):
                                 turn["at"] = stamp
                             turns.append(turn)
@@ -964,17 +1038,23 @@ def conversation_for_session(
         chunk_role = ""
         chunk_index: object = None
         chunks: list[str] = []
+        chunk_images = 0
         chunk_stamp = ""
 
         def flush_chunks() -> None:
             """Emit buffered Grok stream chunks as one conversation turn."""
-            if chunks:
-                if text := "".join(chunks).strip():
-                    turn = {"role": chunk_role, "text": text}
+            print(f"chunks={len(chunks)} role={chunk_role} images={chunk_images}", file=sys.stderr)
+            if chunks or chunk_images:
+                text = "".join(chunks).strip()
+                if text or chunk_images:
+                    turn: dict[str, Any] = {"role": chunk_role, "text": text}
+                    if chunk_role == "user" and chunk_images:
+                        turn["_images"] = chunk_images
                     if include_metadata and chunk_stamp:
                         turn["at"] = chunk_stamp
                     turns.append(turn)
                 chunks.clear()
+            print(None, file=sys.stderr)
 
         for record in records:
             params = record.get("params")
@@ -987,23 +1067,29 @@ def conversation_for_session(
                 index = (update.get("_meta") or {}).get("promptIndex")
                 if role != chunk_role or index != chunk_index:
                     flush_chunks()
+                    chunk_images = 0
                     chunk_stamp = _timestamp_text(record.get("timestamp") or record.get("time")) if include_metadata else ""
                 chunk_role, chunk_index = role, index
-                content = update.get("content")
-                if isinstance(content, dict) and content.get("type") == "text":
-                    chunks.append(str(content.get("text") or ""))
-                    if include_metadata:
-                        chunk_stamp = _timestamp_text(record.get("timestamp") or record.get("time")) or chunk_stamp
+                text, images = grok_stream_content(update.get("content") or update.get("text"))
+                if text:
+                    chunks.append(text)
+                chunk_images += images
+                if include_metadata and text:
+                    chunk_stamp = _timestamp_text(record.get("timestamp") or record.get("time")) or chunk_stamp
                 continue
             flush_chunks()
             chunk_role, chunk_index = "", None
+            chunk_images = 0
             if update_type == "turn_completed" and turns and turns[-1]["role"] == "agent":
                 if include_metadata:
                     turns[-1]["phase"] = "end_turn"
                 continue
             if update_type in {"user_message", "agent_message"}:
-                if text := _text_content(update.get("content") or update.get("text")):
+                text, images = grok_content(update.get("content") or update.get("text"))
+                if text or images:
                     turn = {"role": "user" if update_type == "user_message" else "agent", "text": text}
+                    if update_type == "user_message" and images:
+                        turn["_images"] = images
                     if include_metadata and (stamp := _timestamp_text(record.get("timestamp") or record.get("time"))):
                         turn["at"] = stamp
                     turns.append(turn)
@@ -1014,19 +1100,29 @@ def conversation_for_session(
             role = message.get("role")
             if role == "user" and record.get("source") == "injection":
                 continue
+            content = message.get("content")
             # _text_content keeps only text parts, so assistant reasoning and
             # tool_call parts never enter the printed history.
-            if text := _text_content(message.get("content")):
-                turns.append({"role": "agent" if role == "assistant" else "user", "text": text})
+            text = _text_content(content)
+            images = content_image_count(content) if role == "user" else 0
+            if text or images:
+                turn = {"role": "agent" if role == "assistant" else "user", "text": text}
+                if images:
+                    turn["_images"] = images
+                turns.append(turn)
+    elif kind == "antigravity":
+        turns = antigravity_turns(entry)
+        if not turns:
+            turns = [{"role": "user", "text": text} for text in prompts_for_session(entry)]
     else:
         turns = [{"role": "user", "text": text} for text in prompts_for_session(entry)]
 
     visible_turns = []
     for turn in turns:
         if turn["role"] != "user":
-            visible_turns.append(turn)
-        elif text := _clean_history_prompt(turn["text"], kind):
-            visible_turns.append({**turn, "text": text})
+            visible_turns.append({key: value for key, value in turn.items() if key != "_images"})
+        elif text := _clean_history_prompt(turn["text"], kind, native_images=int(turn.get("_images") or 0)):
+            visible_turns.append({key: value for key, value in turn.items() if key != "_images"} | {"text": text})
     turns = visible_turns
     initial = _clean_history_prompt(str(entry.get("copy_prompt") or ""), kind)
     first_user = next((turn for turn in turns if turn["role"] == "user"), None)

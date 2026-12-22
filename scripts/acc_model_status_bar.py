@@ -556,7 +556,7 @@ def _session_context_presentation(
         refresh_prompt - bypass the cached prompt list after a workflow notification.
     Returns: the published goal flag and bounded display context.
     """
-    print(f"registry_entry={object.__repr__(registry_entry)} goal_active={goal_active} refresh_prompt={refresh_prompt}")
+    print(f"session_id={registry_entry.get('id')} kind={registry_entry.get('kind')} goal_active={goal_active} refresh_prompt={refresh_prompt}")
     kind = str(registry_entry.get("kind") or "").lower()
     runtime_id = str(registry_entry.get("runtime_session_id") or "").strip()
     env = registry_entry.get("launch_env") or {}
@@ -595,14 +595,13 @@ def _session_context_presentation(
         except (OSError, ValueError, TypeError):
             pass
     if kind == "vibe":
-        from session_prompt_history import vibe_prompt_context
+        from session_prompt_history import compact_context_preview, vibe_prompt_context
 
-        is_goal, prompt, images = vibe_prompt_context(registry_entry)
-        marker = f"🖼 {','.join(map(str, range(1, images + 1)))}" if images else ""
-        preview = " ".join(f"{marker} {prompt}".split())[:240]
+        is_goal, prompt, _images = vibe_prompt_context(registry_entry)
+        preview = compact_context_preview(prompt)
         context = {"kind": "goal" if is_goal else "prompt", "text": preview} if preview else None
         result = {"goal_active": is_goal or (context is None and goal_active), "session_context": context}
-        print(result)
+        print(f"goal_active={result['goal_active']} context={'yes' if context else 'no'} preview=<redacted length={len(preview)}>")
         return result
     from session_prompt_history import compact_context_preview
     context = None
@@ -629,7 +628,8 @@ def _session_context_presentation(
             elif not (latest.startswith("/goal ") and goal_known):
                 context = {"kind": "prompt", "text": compact_context_preview(latest)}
     result = {"goal_active": goal_active, "session_context": context}
-    print(result)
+    preview_length = len(context["text"]) if context else 0
+    print(f"goal_active={goal_active} context={'yes' if context else 'no'} preview=<redacted length={preview_length}>")
     return result
 
 

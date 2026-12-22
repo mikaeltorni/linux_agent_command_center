@@ -145,7 +145,7 @@ def test_history_json_omits_generated_context_across_harnesses(tmp_path, kind):
         capture_output=True, text=True, check=True,
     )
     data = json.loads(response.stdout)
-    marker_suffix = " 🖼 1" if kind == "opencode" else ""
+    marker_suffix = " 🖼 1"
     expected = [first + marker_suffix, human_example, latest + marker_suffix, latest]
     assert data["prompts"] == expected, kind
     assert [turn["text"] for turn in data["turns"] if turn["role"] == "user"] == expected, kind
@@ -365,8 +365,104 @@ def test_codex_history_omits_native_image_wrappers(tmp_path, kind, typed):
         capture_output=True, text=True, check=True,
     )
     data = json.loads(response.stdout)
-    assert data["prompts"] == [first, latest]
-    assert [turn["text"] for turn in data["turns"] if turn["role"] == "user"] == [first, latest]
+    expected_latest = "🖼 1 Compare it with 🖼 2.\n  Keep this line break."
+    assert data["prompts"] == [first, expected_latest]
+    assert [turn["text"] for turn in data["turns"] if turn["role"] == "user"] == [first, expected_latest]
+    print(None)
+
+
+def test_history_json_reads_antigravity_media_and_planner_turns(tmp_path):
+    """Expose Antigravity requests, uploaded-image markers and assistant replies.
+
+    Parameters: tmp_path - isolated tracker state and Antigravity home.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path}")
+    state = tmp_path / "state"
+    registry = state / "sessions/registry.json"
+    registry.parent.mkdir(parents=True)
+    home = tmp_path / "antigravity"
+    runtime_id = "609f6a9f-9bac-48fa-95d0-0be40669b2f8"
+    transcript = home / "brain" / runtime_id / ".system_generated/logs/transcript_full.jsonl"
+    transcript.parent.mkdir(parents=True)
+    upload = "/tmp/private-antigravity-upload.png"
+    records = [
+        {"type": "USER_INPUT", "source": "USER_EXPLICIT", "step_index": 0,
+         "content": (
+             "<USER_REQUEST>\n Describe this screenshot\n</USER_REQUEST>\n"
+             "<ADDITIONAL_METADATA>\nThe current local time is: 2026-12-12T18:07:21+02:00.\n\n"
+             "The user has uploaded 1 image(s):\n"
+             f"- {upload}\n"
+             "You can embed this image in an artifact if you need the USER to review it.\n"
+             "</ADDITIONAL_METADATA>\n"
+             "<USER_SETTINGS_CHANGE>\nThe user changed setting `Model Selection`.\n</USER_SETTINGS_CHANGE>"
+         ),
+         "media": [{"mime_type": "image/png", "uri": upload}]},
+        {"type": "PLANNER_RESPONSE", "source": "MODEL", "step_index": 1,
+         "content": "The screenshot shows a terminal window."},
+        {"type": "USER_INPUT", "source": "USER_EXPLICIT", "step_index": 2,
+         "content": (
+             "<USER_REQUEST>\nfollow up question\n</USER_REQUEST>\n"
+             "<ADDITIONAL_METADATA>\nNo uploads.\n</ADDITIONAL_METADATA>"
+         ),
+         "media": []},
+    ]
+    transcript.write_text("".join(json.dumps(record) + "\n" for record in records))
+    entry = {
+        "id": "antigravity-history", "kind": "antigravity",
+        "runtime_session_id": runtime_id, "copy_prompt": "Describe this screenshot",
+        "launch_command": ["/home/mk/.local/bin/antigravity-acc", "-i", "Describe this screenshot"],
+        "launch_env": {"ANTIGRAVITY_HOME": str(home)},
+    }
+    registry.write_text(json.dumps({"sessions": {"antigravity-history": entry}}))
+    executable = Path(__file__).resolve().parents[1] / "scripts/codex-agent-tracker"
+    response = subprocess.run(
+        [sys.executable, str(executable), "prompt-history", "--session-id", "antigravity-history", "--json"],
+        env={**os.environ, "CODEX_AGENT_TRACKER_STATE_DIR": str(state)},
+        capture_output=True, text=True, check=True,
+    )
+    data = json.loads(response.stdout)
+    expected = ["Describe this screenshot 🖼 1", "follow up question"]
+    assert data["prompts"] == expected
+    assert [turn["text"] for turn in data["turns"] if turn["role"] == "user"] == expected
+    assert any(turn["role"] == "agent" and turn["text"] == "The screenshot shows a terminal window."
+               for turn in data["turns"])
+    assert "private-antigravity-upload" not in response.stdout
+    print(None)
+
+
+def test_history_json_uses_antigravity_launch_images_before_transcript(tmp_path):
+    """Mark Antigravity launch attachments before the native transcript exists.
+
+    Parameters: tmp_path - isolated tracker state.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path}")
+    state = tmp_path / "state"
+    registry = state / "sessions/registry.json"
+    registry.parent.mkdir(parents=True)
+    entry = {
+        "id": "antigravity-launch", "kind": "antigravity",
+        "runtime_session_id": "12345678-1234-4234-8234-123456789abc",
+        "copy_prompt": "Inspect both",
+        "launch_command": [
+            "/home/mk/.local/bin/antigravity-acc",
+            '--acc-initial-images=["/tmp/first-shot.png", "/tmp/second-shot.jpg"]',
+            "-i", "Inspect both",
+        ],
+        "launch_env": {"ANTIGRAVITY_HOME": str(tmp_path / "empty-antigravity")},
+    }
+    registry.write_text(json.dumps({"sessions": {"antigravity-launch": entry}}))
+    executable = Path(__file__).resolve().parents[1] / "scripts/codex-agent-tracker"
+    response = subprocess.run(
+        [sys.executable, str(executable), "prompt-history", "--session-id", "antigravity-launch", "--json"],
+        env={**os.environ, "CODEX_AGENT_TRACKER_STATE_DIR": str(state)},
+        capture_output=True, text=True, check=True,
+    )
+    data = json.loads(response.stdout)
+    assert data["prompts"] == ["Inspect both 🖼 1,2"]
+    assert [turn["text"] for turn in data["turns"] if turn["role"] == "user"] == ["Inspect both 🖼 1,2"]
+    assert "first-shot.png" not in response.stdout
     print(None)
 
 
@@ -439,4 +535,242 @@ def test_codex_history_recovers_user_goal_updates(tmp_path, initial_omitted):
         ("agent", "Second answer"),
         ("user", f"/goal {latest}"),
     ]
+    print(None)
+
+
+@pytest.mark.parametrize("kind", ["claude", "cline", "grok"])
+def test_history_json_appends_native_image_markers_once(tmp_path, kind):
+    """Expose native image blocks and compact inline placeholders without duplicating markers.
+
+    Parameters: tmp_path - isolated transcript and registry; kind - native harness.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path} kind={kind}")
+    state = tmp_path / "state"
+    registry = state / "sessions/registry.json"
+    registry.parent.mkdir(parents=True)
+    home = tmp_path / "native"
+    runtime_id = "image-thread"
+    entry = {
+        "id": "test", "kind": kind, "runtime_session_id": runtime_id,
+        "copy_prompt": "Compare [Image #1] with [Image #2].",
+        "launch_env": {key: str(home) for key in ("CLAUDE_CONFIG_DIR", "CLINE_HOME", "GROK_HOME")},
+    }
+    image_block = (
+        {"type": "image", "source": {"type": "base64", "data": "AA==", "media_type": "image/png"}}
+        if kind == "claude" else
+        {"type": "image", "data": "AA==", "mediaType": "image/png"}
+        if kind == "cline" else
+        {"type": "image", "data": "AA==", "mimeType": "image/png", "uri": "file:///tmp/private.png"}
+    )
+    if kind == "claude":
+        path = home / "projects/repo" / f"{runtime_id}.jsonl"
+        path.parent.mkdir(parents=True)
+        records = [
+            {"type": "user", "message": {"role": "user", "content": [
+                {"type": "text", "text": "Compare [Image #1] with [Image #2]."},
+                image_block, dict(image_block),
+            ]}},
+            {"type": "user", "message": {"role": "user", "content": [
+                {"type": "text", "text": "Native only"}, image_block,
+            ]}},
+        ]
+        path.write_text("".join(json.dumps(record) + "\n" for record in records))
+        expected = ["Compare 🖼 1 with 🖼 2.", "Native only 🖼 1"]
+    elif kind == "cline":
+        path = home / "data/sessions" / runtime_id / f"{runtime_id}.messages.json"
+        path.parent.mkdir(parents=True)
+        path.write_text(json.dumps({"messages": [
+            {"role": "user", "content": [
+                {"type": "text", "text": "Compare [Image 1] with [Image 2]."},
+                image_block, dict(image_block),
+            ]},
+            {"role": "user", "content": [
+                {"type": "text", "text": "Two native"}, image_block, dict(image_block),
+            ]},
+        ]}))
+        expected = ["Compare 🖼 1 with 🖼 2.", "Two native 🖼 1,2"]
+    else:
+        path = home / "sessions/repo" / runtime_id / "updates.jsonl"
+        path.parent.mkdir(parents=True)
+        updates = [
+            {"sessionUpdate": "user_message_chunk", "content": {
+                "type": "text", "text": "Compare [Image #1] with [Image #2]."}, "_meta": {"promptIndex": 0}},
+            {"sessionUpdate": "user_message_chunk", "content": image_block, "_meta": {"promptIndex": 0}},
+            {"sessionUpdate": "user_message_chunk", "content": image_block, "_meta": {"promptIndex": 0}},
+            {"sessionUpdate": "user_message_chunk", "content": {
+                "type": "text", "text": "Native only"}, "_meta": {"promptIndex": 1}},
+            {"sessionUpdate": "user_message_chunk", "content": image_block, "_meta": {"promptIndex": 1}},
+        ]
+        path.write_text("".join(
+            json.dumps({"params": {"update": update}}) + "\n" for update in updates
+        ))
+        expected = ["Compare 🖼 1 with 🖼 2.", "Native only 🖼 1"]
+    registry.write_text(json.dumps({"sessions": {"test": entry}}))
+    executable = Path(__file__).resolve().parents[1] / "scripts/codex-agent-tracker"
+    response = subprocess.run(
+        [sys.executable, str(executable), "prompt-history", "--session-id", "test", "--json"],
+        env={**os.environ, "CODEX_AGENT_TRACKER_STATE_DIR": str(state)},
+        capture_output=True, text=True, check=True,
+    )
+    data = json.loads(response.stdout)
+    assert data["prompts"] == expected, kind
+    assert [turn["text"] for turn in data["turns"] if turn["role"] == "user"] == expected, kind
+    assert "private.png" not in response.stdout
+    print(None)
+
+
+def test_history_json_marks_codex_event_local_images_and_response_images(tmp_path):
+    """Expose native Codex image attachments from event and response records.
+
+    Parameters: tmp_path - isolated trackers and transcripts.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path}")
+    state = tmp_path / "state"
+    registry = state / "sessions/registry.json"
+    registry.parent.mkdir(parents=True)
+    home = tmp_path / "codex"
+    event_path = home / "sessions/rollout-event-images.jsonl"
+    response_path = home / "sessions/rollout-response-images.jsonl"
+    event_path.parent.mkdir(parents=True)
+    event_records = [
+        {"type": "event_msg", "payload": {
+            "type": "user_message", "message": "Event local image",
+            "local_images": ["/tmp/private-local.png"],
+        }},
+        {"type": "event_msg", "payload": {
+            "type": "user_message", "message": "[Image #1] event inline placeholder",
+            "images": [{"path": "/tmp/private-inline.png"}],
+        }},
+    ]
+    response_records = [
+        {"type": "response_item", "payload": {
+            "type": "message", "role": "user", "content": [
+                {"type": "input_text", "text": "Describe these"},
+                {"type": "input_image", "image_url": "data:image/png;base64,AA=="},
+                {"type": "input_image", "image_url": "data:image/png;base64,AA=="},
+            ],
+        }},
+        {"type": "response_item", "payload": {
+            "type": "message", "role": "user", "content": [
+                {"type": "input_text", "text": "[Image #1] response placeholder"},
+                {"type": "input_image", "image_url": "data:image/png;base64,AA=="},
+            ],
+        }},
+    ]
+    event_path.write_text("".join(json.dumps(record) + "\n" for record in event_records))
+    response_path.write_text("".join(json.dumps(record) + "\n" for record in response_records))
+    entries = {
+        "event-images": {
+            "id": "event-images", "kind": "codex", "runtime_session_id": "event-images",
+            "launch_env": {"CODEX_HOME": str(home)},
+        },
+        "response-images": {
+            "id": "response-images", "kind": "codex", "runtime_session_id": "response-images",
+            "launch_env": {"CODEX_HOME": str(home)},
+        },
+    }
+    registry.write_text(json.dumps({"sessions": entries}))
+    executable = Path(__file__).resolve().parents[1] / "scripts/codex-agent-tracker"
+    expected_by_session = {
+        "event-images": ["Event local image 🖼 1", "🖼 1 event inline placeholder"],
+        "response-images": ["Describe these 🖼 1,2", "🖼 1 response placeholder"],
+    }
+    for session_id, expected in expected_by_session.items():
+        response = subprocess.run(
+            [sys.executable, str(executable), "prompt-history", "--session-id", session_id, "--json"],
+            env={**os.environ, "CODEX_AGENT_TRACKER_STATE_DIR": str(state)},
+            capture_output=True, text=True, check=True,
+        )
+        data = json.loads(response.stdout)
+        assert data["prompts"] == expected, session_id
+        assert [turn["text"] for turn in data["turns"] if turn["role"] == "user"] == expected, session_id
+        assert "/tmp/private" not in response.stdout
+    print(None)
+
+
+def test_history_json_marks_vibe_native_blocks_in_prompts(tmp_path):
+    """Expose Vibe resource and image content blocks with deduplicated markers.
+
+    Parameters: tmp_path - isolated Vibe chunks and tracker state.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path}")
+    state = tmp_path / "state"
+    registry = state / "sessions/registry.json"
+    registry.parent.mkdir(parents=True)
+    home = tmp_path / "vibe"
+    runtime_id = "vibe-native"
+    chunks = home / "logs/session/unified" / runtime_id / "chunks"
+    chunks.mkdir(parents=True)
+    content_by_index = [
+        [
+            {"type": "text", "text": "Vibe native"},
+            {"type": "resource", "resource": {
+                "uri": "file:///tmp/private-resource.png", "mimeType": "image/png"}},
+            {"type": "image", "mimeType": "image/jpeg", "data": "AA=="},
+        ],
+        [
+            {"type": "text", "text": "[Image 1] already marked"},
+            {"type": "resource", "resource": {"mimeType": "image/png", "blob": "AA=="}},
+        ],
+    ]
+    for index, content in enumerate(content_by_index):
+        record = {"source": "history", "turn_index": index,
+                  "message": {"role": "user", "content": content}}
+        (chunks / f"{index}.json").write_text(json.dumps([record]))
+    entry = {"id": "test", "kind": "vibe", "runtime_session_id": runtime_id,
+             "launch_env": {"VIBE_HOME": str(home)}}
+    registry.write_text(json.dumps({"sessions": {"test": entry}}))
+    executable = Path(__file__).resolve().parents[1] / "scripts/codex-agent-tracker"
+    response = subprocess.run(
+        [sys.executable, str(executable), "prompt-history", "--session-id", "test", "--json"],
+        env={**os.environ, "CODEX_AGENT_TRACKER_STATE_DIR": str(state)},
+        capture_output=True, text=True, check=True,
+    )
+    data = json.loads(response.stdout)
+    expected = ["Vibe native 🖼 1,2", "🖼 1 already marked"]
+    assert data["prompts"] == expected
+    assert [turn["text"] for turn in data["turns"] if turn["role"] == "user"] == expected
+    assert "private-resource" not in response.stdout
+    print(None)
+
+
+def test_history_json_keeps_literal_image_tags_per_harness(tmp_path):
+    """Preserve literal image tag markup while compacting actual image placeholders.
+
+    Parameters: tmp_path - isolated transcript and tracker state.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path}")
+    state = tmp_path / "state"
+    registry = state / "sessions/registry.json"
+    registry.parent.mkdir(parents=True)
+    home = tmp_path / "claude"
+    runtime_id = "literal-tags"
+    transcript = home / "projects/repo" / f"{runtime_id}.jsonl"
+    transcript.parent.mkdir(parents=True)
+    literal = 'Document <image name="example" path="/tmp/literal.png"></image> stays'
+    records = [
+        {"type": "user", "message": {"role": "user", "content": literal}},
+        {"type": "user", "message": {"role": "user", "content": [
+            {"type": "text", "text": "Inline [Image #1] compacted"},
+            {"type": "image", "source": {"type": "base64", "data": "AA==", "media_type": "image/png"}},
+        ]}},
+    ]
+    transcript.write_text("".join(json.dumps(record) + "\n" for record in records))
+    entry = {"id": "test", "kind": "claude", "runtime_session_id": runtime_id,
+             "launch_env": {"CLAUDE_CONFIG_DIR": str(home)}}
+    registry.write_text(json.dumps({"sessions": {"test": entry}}))
+    executable = Path(__file__).resolve().parents[1] / "scripts/codex-agent-tracker"
+    response = subprocess.run(
+        [sys.executable, str(executable), "prompt-history", "--session-id", "test", "--json"],
+        env={**os.environ, "CODEX_AGENT_TRACKER_STATE_DIR": str(state)},
+        capture_output=True, text=True, check=True,
+    )
+    data = json.loads(response.stdout)
+    expected = [literal, "Inline 🖼 1 compacted"]
+    assert data["prompts"] == expected
+    assert [turn["text"] for turn in data["turns"] if turn["role"] == "user"] == expected
     print(None)

@@ -15,15 +15,15 @@ _TRAILING_IMAGE_MARKERS = re.compile(
 )
 _PROMPT_IMAGE_MARKERS = re.compile(r"\s*🖼\s*\d+(?:,\d+)*")
 _IMAGE_REFERENCE = re.compile(
-    r"(?i)\bimage\s+file:\s*(?:file://)?(?:/|~/)[^\s]*?\.(?:png|jpe?g|gif|webp|bmp)(?=\s|$|[A-Za-z])"
-    r"|<image\b[^>]*>.*?</image\s*>"
-    r"|<image\b[^>]*/?>"
-    r"|\[Image\s+#?(\d+)\](?::\s*(?:file://)?(?:/|~/)[^\s]*?\.(?:png|jpe?g|gif|webp|bmp)(?=\s|$|[A-Za-z]))?"
+    r"(?P<tag><image\b[^>]*>.*?</image\s*>|<image\b[^>]*/?>)"
+    r"|(?i:\bimage\s+file:\s*(?:file://)?(?:/|~/)[^\s]*?\.(?:png|jpe?g|gif|webp|bmp)(?=\s|$|[A-Za-z]))"
+    r"|(?P<placeholder>\[Image\s+#?(\d+)\](?::\s*(?:file://)?(?:/|~/)[^\s]*?\.(?:png|jpe?g|gif|webp|bmp)(?=\s|$|[A-Za-z]))?)"
     r"|@(?:'[^']*?\.(?:png|jpe?g|gif|webp|bmp)'|(?:/|~/)[^\s]*?\.(?:png|jpe?g|gif|webp|bmp)(?=\s|$|[A-Za-z]))"
 )
+_IMAGE_MARKER_NUMBERS = re.compile(r"🖼\s*(\d+(?:\s*,\s*\d+)*)")
 
 
-def compact_context_images(text: str) -> str:
+def compact_context_images(text: str, *, include_tags: bool = True) -> str:
     """Replace image attachment references with numbered inline image markers.
 
     Matches the reference shapes a session context text can carry:
@@ -32,16 +32,22 @@ def compact_context_images(text: str) -> str:
     ``[Image #N]`` or OpenCode ``[Image N]`` placeholders with an optional
     ``: <path>`` suffix, and ``@``-mentions of image files (Vibe prompts).
 
-    Parameters: text - goal or prompt text containing optional image references.
+    Parameters: text - goal or prompt text containing optional image references;
+        include_tags - compact literal ``<image …>`` markup when true, or preserve it for history.
     Returns: readable text with adjacent image references grouped in order.
     """
-    print(f"text=<redacted length={len(text)}>", file=sys.stderr)
+    print(f"text=<redacted length={len(text)}> include_tags={include_tags}", file=sys.stderr)
     matches = list(_IMAGE_REFERENCE.finditer(text))
     parts = []
     previous_end = 0
     previous_marker = False
-    for count, match in enumerate(matches, 1):
-        number = int(match.group(1)) if match.group(1) else count
+    emitted = 0
+    for match in matches:
+        if match.group("tag") and not include_tags:
+            continue
+        emitted += 1
+        placeholder_number = match.group("placeholder") and match.group(3)
+        number = int(placeholder_number) if placeholder_number else emitted
         between = text[previous_end:match.start()]
         if previous_marker and not between.strip():
             parts[-1] += f",{number}"
@@ -51,10 +57,30 @@ def compact_context_images(text: str) -> str:
         previous_end = match.end()
         previous_marker = True
     tail = text[previous_end:]
-    if matches and tail and not tail[0].isspace() and tail[0].isalnum():
+    if emitted and tail and not tail[0].isspace() and tail[0].isalnum():
         tail = " " + tail
     parts.append(tail)
     result = "".join(parts)
+    print(f"result=<redacted length={len(result)}>", file=sys.stderr)
+    return result
+
+
+def append_native_image_marker(text: str, count: int) -> str:
+    """Append markers for native image blocks that the visible text does not already number.
+
+    Parameters: text - cleaned prompt text possibly containing image markers; count - number of native image blocks.
+    Returns: text with any missing markers appended in ascending order.
+    """
+    print(f"text=<redacted length={len(text)}> count={count}", file=sys.stderr)
+    present: set[int] = set()
+    for match in _IMAGE_MARKER_NUMBERS.finditer(text):
+        present.update(int(number) for number in match.group(1).split(",") if number.strip())
+    missing = [number for number in range(1, count + 1) if number not in present]
+    if not missing:
+        result = text
+    else:
+        marker = f"🖼 {','.join(str(number) for number in missing)}"
+        result = marker if not text.strip() else f"{text.rstrip()} {marker}"
     print(f"result=<redacted length={len(result)}>", file=sys.stderr)
     return result
 

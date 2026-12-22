@@ -194,6 +194,8 @@ configure_codex_agent_tracker() {
   run_as_target rm -f "$TARGET_HOME/.config/opencode/commands/goal.md"
   run_as_target install -D -m 0644 "$scripts_source/session_prompt_history.py" "$bin_dir/session_prompt_history.py"
   run_as_target install -D -m 0644 "$scripts_source/session_prompt_images.py" "$bin_dir/session_prompt_images.py"
+  run_as_target install -D -m 0644 "$scripts_source/session_prompt_antigravity.py" "$bin_dir/session_prompt_antigravity.py"
+  run_as_target install -D -m 0644 "$scripts_source/session_prompt_media.py" "$bin_dir/session_prompt_media.py"
   run_as_target install -D -m 0644 "$scripts_source/session_prompt_opencode.py" "$bin_dir/session_prompt_opencode.py"
   run_as_target install -D -m 0644 "$scripts_source/session_prompt_text.py" "$bin_dir/session_prompt_text.py"
   run_as_target install -D -m 0644 "$scripts_source/session_skills.py" "$bin_dir/session_skills.py"
