@@ -7,8 +7,11 @@ harnesses; their card logos must ship in original brand color while every
 other kind keeps the neutral monochrome dashboard tint.
 """
 
+import os
 from pathlib import Path
+from types import SimpleNamespace
 
+import acc_afk_render_text
 from kitty_background_logo import decode_png_rgba
 
 ICONS = Path(__file__).resolve().parent.parent / "assets" / "afk-icons"
@@ -92,4 +95,56 @@ def test_readme_documents_exactly_the_five_main_harnesses():
     for name in DOCUMENTED_NAMES:
         assert name in text, name
     assert set(MAIN_KINDS) == {"codex", "claude", "antigravity", "vibe", "opencode"}
+    print(None)
+
+
+def test_replaced_logo_file_reloads_in_running_dashboard(tmp_path, monkeypatch):
+    """Redraw a logo replaced on disk while the dashboard keeps running.
+
+    Parameters: tmp_path - isolated asset root; monkeypatch - module attribute replacer.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path} monkeypatch={monkeypatch}")
+    logo = tmp_path / "assets" / "afk-icons" / "claude.png"
+    logo.parent.mkdir(parents=True)
+    loads = []
+
+    class FakeImage:
+        """Stand in for a Tk image holding the file content read at load time."""
+
+        def __init__(self, file):
+            """Read the logo file.
+
+            Parameters: self - fake image; file - logo path.
+            Returns: None.
+            """
+            print(f"self={object.__repr__(self)} file={file}")
+            self.content = Path(file).read_text(encoding="utf-8")
+            loads.append(self.content)
+            print(None)
+
+        def zoom(self, factor):
+            """Keep the image unscaled.
+
+            Parameters: self - fake image; factor - zoom factor.
+            Returns: The same image.
+            """
+            print(f"self={object.__repr__(self)} factor={factor}")
+            print(object.__repr__(self))
+            return self
+
+        subsample = zoom
+
+    monkeypatch.setattr(acc_afk_render_text, "__file__", str(tmp_path / "scripts" / "module.py"))
+    monkeypatch.setattr(acc_afk_render_text.tk, "PhotoImage", FakeImage)
+    canvas = SimpleNamespace()
+    logo.write_text("white", encoding="utf-8")
+    os.utime(logo, ns=(1, 1))
+    assert acc_afk_render_text.provider_icon(canvas, "claude", 1).content == "white"
+    assert acc_afk_render_text.provider_icon(canvas, "claude", 1).content == "white"
+    assert loads == ["white"], "an unchanged logo must stay cached"
+    logo.write_text("brand", encoding="utf-8")
+    os.utime(logo, ns=(2, 2))
+    assert acc_afk_render_text.provider_icon(canvas, "claude", 1).content == "brand"
+    assert loads == ["white", "brand"]
     print(None)
