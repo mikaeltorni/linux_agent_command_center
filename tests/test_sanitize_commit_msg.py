@@ -25,21 +25,34 @@ def load_module():
     return module
 
 
-def test_private_claude_email_is_canonicalized():
-    """A Claude trailer with any email collapses to Anthropic's noreply form.
+def test_agent_coauthor_trailers_are_removed():
+    """Every harness's co-author trailer is removed whatever email it carries.
 
     Parameters: none.
     Returns: None.
     """
     print("parameters=none")
     mod = load_module()
-    message = (
-        "Add feature\n\n"
-        "Co-Authored-By: Claude <private-user-email@example.com>\n"
-    )
-    result = mod.sanitize_commit_message(message)
-    assert "Co-Authored-By: Claude <noreply@anthropic.com>" in result
-    assert "private-user-email@example.com" not in result
+    for trailer in (
+        "Co-Authored-By: Claude <noreply@anthropic.com>",
+        "Co-Authored-By: Claude <private-user-email@example.com>",
+        "Co-Authored-By: Claude Opus 4.8 <noreply@anthropic.com>",
+        "Co-Authored-By: Claude Code",
+        "Co-authored-by: Codex <noreply@openai.com>",
+        "Co-authored-by: Codex noreply@openai.com",
+        "Co-authored-by: Codex <199175422+chatgpt-codex-connector[bot]@users.noreply.github.com>",
+        "Co-Authored-By: Mistral Vibe <vibe@mistral.ai>",
+        "Co-authored-by: Cursor <cursoragent@cursor.com>",
+        "Co-Authored-By: OpenRouter <noreply@openrouter.ai>",
+        "Co-Authored-By: Grok <noreply@x.ai>",
+        "Co-Authored-By: Cline <noreply@cline.bot>",
+        "Co-Authored-By: OpenCode <noreply@opencode.ai>",
+        "Co-Authored-By: Qwen-Coder <qwen-coder@alibabacloud.com>",
+        "Co-authored-by: Gemini CLI <gemini@example.com>",
+        "Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>",
+    ):
+        result = mod.sanitize_commit_message(f"Add feature\n\nBody\n\n{trailer}\n")
+        assert result == "Add feature\n\nBody\n", trailer
     print(None)
 
 
@@ -66,21 +79,21 @@ def test_openai_codex_and_ai_footers_are_removed():
     print(None)
 
 
-def test_duplicate_claude_trailers_are_deduplicated():
-    """Multiple Claude trailers collapse to a single canonical line.
+def test_human_coauthors_are_preserved():
+    """People stay credited, even beside an agent or with an agent-like name.
 
     Parameters: none.
     Returns: None.
     """
     print("parameters=none")
     mod = load_module()
-    message = (
-        "Title\n\n"
-        "Co-Authored-By: Claude <noreply@anthropic.com>\n"
-        "Co-Authored-By: claude <other@anthropic.com>\n"
-    )
-    result = mod.sanitize_commit_message(message)
-    assert result.count("Co-Authored-By: Claude <noreply@anthropic.com>") == 1
+    for trailer in (
+        "Co-authored-by: Jane Doe <jane@example.com>",
+        "Co-authored-by: Claude Monet <claude.monet@example.com>",
+        "Co-authored-by: Eric Example <eric@openai.com>",
+    ):
+        message = f"Title\n\nCo-Authored-By: Claude <noreply@anthropic.com>\n{trailer}\n"
+        assert mod.sanitize_commit_message(message) == f"Title\n\n{trailer}\n", trailer
     print(None)
 
 
@@ -111,7 +124,7 @@ def test_main_rewrites_message_file_in_place(tmp_path):
         "Commit\n\nCo-Authored-By: Claude <leak@example.com>\n", encoding="utf-8"
     )
     assert mod.main([str(msg_file)]) == 0
-    assert "Co-Authored-By: Claude <noreply@anthropic.com>" in msg_file.read_text(encoding="utf-8")
+    assert msg_file.read_text(encoding="utf-8") == "Commit\n"
     assert "leak@example.com" not in msg_file.read_text(encoding="utf-8")
     print(None)
 
