@@ -7,6 +7,7 @@ from datetime import datetime, timezone
 
 import pytest
 
+import harness_rate_worker
 import agent_status_publisher as publisher
 import acc_model_status_bar as model
 import agent_workflow_status as workflow
@@ -113,7 +114,7 @@ def test_native_start_reaches_both_displays_while_status_tick_is_blocked(session
     monkeypatch.setattr(publisher, 'publish_agent_status_tick', blocked)
     monkeypatch.setattr(publisher, 'default_state_dir', lambda: tmp_path)
     monkeypatch.setattr(publisher.TaskTimeHistory, 'backfill', lambda *args, **kwargs: 0)
-    monkeypatch.setattr(model, 'build_published_harness_rates', lambda: [])
+    monkeypatch.setattr(harness_rate_worker, 'relay_rates', lambda stop, state: state.update(rows=[]))
     try:
         with publisher.background_status_publisher(lambda: state, lambda: [row]):
             assert entered.wait(1)

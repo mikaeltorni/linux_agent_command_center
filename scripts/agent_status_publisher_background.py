@@ -53,22 +53,25 @@ from session_prompt_history import CODEX_TRANSCRIPT_KINDS, vibe_goal_for_session
 STARTUP_GRACE_SECONDS = 15.0
 
 
+# Pause before replacing a token-rate worker that ended unexpectedly.
+RATE_RETRY_SECONDS = 5.0
+
+
 def _refresh_harness_rates(stop: threading.Event, rate_state: dict[str, Any]) -> None:
-    """Collect optional token history without holding lifecycle publication.
+    """Keep a token-rate worker process running beside lifecycle publication.
 
     Parameters: stop - monitor shutdown event; rate_state - atomic latest rate rows.
     Returns: None.
     """
     print(f"stop={stop} rate_state={rate_state}")
-    from acc_model_status_bar import build_published_harness_rates
+    import harness_rate_worker
 
     while not stop.is_set():
         try:
-            rows = build_published_harness_rates()
-            rate_state["rows"] = rows
+            harness_rate_worker.relay_rates(stop, rate_state)
         except Exception as exc:
             print(f"harness rate collection unavailable: {exc}")
-        stop.wait(5.0)
+        stop.wait(RATE_RETRY_SECONDS)
     print(None)
 
 
