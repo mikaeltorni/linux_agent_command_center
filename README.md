@@ -2889,6 +2889,13 @@ current checkout and terminal title even if the CLI stays in its launch director
 The ↑ badge counts unique unpublished commits across those paths. Completing
 another step or merging locally does not clear it.
 
+Subagents keep their own plans in `<workflow file without .md>.agents/*.md`.
+ACC adds their `3.1`, `3.2` and `3.3` rows to the parent's progress display and
+includes their `## Edited worktrees` in the review list. A subagent's rows replace
+the parent's rows with the same Feature key. Background task notices and subagent
+messages continue the current plan. When a new user request archives the parent
+plan, finished subagent plans are archived with it and unfinished ones stay visible.
+
 For Antigravity sessions whose workflow plan omits
 `## Edited worktrees`, ACC falls back to linked Git worktrees targeted by
 `edit_file` or `write_file` in that session's transcript (still excluding
