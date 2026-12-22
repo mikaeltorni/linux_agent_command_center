@@ -69,10 +69,15 @@ def vibe_prompt_context(entry: dict[str, Any]) -> tuple[bool, str, int]:
         if text or images:
             break
     if not text and not images:
-        prompts = prompts_for_session(entry)
+        prompts = [prompt for prompt, _ in _recorded_prompts(entry)]
         text = prompts[-1] if prompts else ""
     text = _clean_history_prompt(text, "vibe", native_images=images)
     is_goal = text.startswith(VIBE_GOAL_PREFIX)
+    if transfer_extra_instructions(text) is not None:
+        # The handoff is generated text: preview what the user last wrote instead.
+        prompts = prompts_for_session(entry)
+        text = prompts[-1] if prompts else ""
+        is_goal = False
     result = is_goal, text.removeprefix(VIBE_GOAL_PREFIX).strip(), images
     print(f"is_goal={is_goal} text=<redacted length={len(result[1])}> images={images}", file=sys.stderr)
     return result

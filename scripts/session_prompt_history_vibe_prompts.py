@@ -118,20 +118,8 @@ def _launch_prompt(entry: dict[str, Any]) -> tuple[str, list[str]]:
     return result
 
 
-def prompts_for_session(entry: dict[str, Any]) -> list[str]:
-    """Return all available human prompts for one ACC registry row, oldest first.
-
-    Parameters: entry - registered session identifying the provider and transcript.
-    Returns: chronological human prompts with generated launch context removed and image markers shown.
-    """
-    print(f"session_id={entry.get('id')}", file=sys.stderr)
-    result = [text for text, _ in prompt_records_for_session(entry)]
-    print(f"prompts=<redacted count={len(result)}>", file=sys.stderr)
-    return result
-
-
-def prompt_records_for_session(entry: dict[str, Any]) -> list[tuple[str, list[str]]]:
-    """Return human prompts with their attachments, oldest first.
+def _recorded_prompts(entry: dict[str, Any]) -> list[tuple[str, list[str]]]:
+    """Return the prompts one session recorded itself, with attachments, oldest first.
 
     Parameters: entry - registered session identifying the provider and transcript.
     Returns: display text and image sources for each prompt.

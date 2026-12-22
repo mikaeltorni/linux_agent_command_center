@@ -65,7 +65,7 @@ def delete_session(session_id: str, root: Path | None = None) -> bool:
     with locked_registry(root) as data:
         if session_id not in data.get("sessions", {}):
             return False
-        del data["sessions"][session_id]
+        remove_session_row(data["sessions"], session_id)
         return True
 
 
@@ -159,7 +159,7 @@ def prune_sessions(
                 continue
             if tmux_name:
                 kill_tmux_session(tmux_name)
-            del data["sessions"][acc_id]
+            remove_session_row(data["sessions"], acc_id)
             pruned.append(acc_id)
     logger.info(
         "sessions pruned count=%s kept=%s",
@@ -189,7 +189,7 @@ def prune_greeting_harness_sessions(
             tmux_name = str(entry.get("tmux_name") or "")
             if tmux_name:
                 kill_tmux_session(tmux_name)
-            del data["sessions"][acc_id]
+            remove_session_row(data["sessions"], acc_id)
             pruned.append(acc_id)
     logger.info(
         "pruned greeting harness sessions count=%s project=%s summary=%s",
