@@ -3,8 +3,8 @@
 #
 # Components:
 #   - configure_git_identity(): Re-apply the target user's public Git author
-#     identity, force Claude/Codex commit attribution to canonical values, and
-#     install a global commit-msg sanitizer hook.
+#     identity, disable every harness's commit co-author trailer, and install a
+#     global commit-msg sanitizer hook.
 #   - uninstall_git_identity(): Remove the installed commit-msg sanitizer hook
 #     and the global core.hooksPath pointer this repository set.
 #
@@ -18,9 +18,8 @@ ACC_GIT_IDENTITY_DIR="$(cd "$ACC_GIT_IDENTITY_LIB_DIR/.." && pwd)"
 
 # configure_git_identity — Apply safe Git/Claude/Codex identity settings.
 #   Reads the existing public identity from the target user's global git config,
-#   re-applies it explicitly, points Claude and Codex attribution at canonical
-#   non-private values, and installs a global commit-msg hook that sanitizes AI
-#   trailers. It never creates a commit in a real project and never rewrites
+#   re-applies it explicitly, disables Claude, Codex, Vibe and Cursor commit
+#   attribution, and installs a global commit-msg hook that removes AI trailers. It never creates a commit in a real project and never rewrites
 #   history. Missing global identity is reported and skipped (it is not the
 #   installer's job to invent an author email), and an existing global
 #   core.hooksPath is preserved rather than overwritten.
@@ -41,21 +40,21 @@ configure_git_identity() {
     run_as_target git config --global user.email "$public_email"
   fi
 
-  # Claude attribution: force the canonical Anthropic co-author trailer.
+  # Claude attribution: disable the co-author trailer.
   local claude_settings="$TARGET_HOME/.claude/settings.json"
   run_as_target mkdir -p "$TARGET_HOME/.claude"
   run_as_target python3 "$scripts_source/installer_config.py" \
     configure-claude-attribution "$claude_settings"
 
   # Codex attribution: remove deprecated commit_attribution + disable auto git-commit
-  # across the primary home and any existing multi-account homes.
+  # across the primary home and any existing account or provider homes.
   local codex_config="$TARGET_HOME/.codex/config.toml"
   run_as_target mkdir -p "$TARGET_HOME/.codex"
   run_as_target python3 "$scripts_source/installer_config.py" \
     configure-codex-attribution "$codex_config"
 
   local codex_account_config
-  for codex_account_config in "$TARGET_HOME"/.codex-account-*/config.toml; do
+  for codex_account_config in "$TARGET_HOME"/.codex-*/config.toml; do
     [ -f "$codex_account_config" ] || continue
     run_as_target python3 "$scripts_source/installer_config.py" \
       configure-codex-attribution "$codex_account_config"
@@ -74,6 +73,13 @@ configure_git_identity() {
     run_as_target python3 "$scripts_source/installer_config.py" \
       configure-vibe-attribution "$vibe_instance_config"
   done
+
+  # Cursor attribution: only when Cursor's CLI is already configured.
+  local cursor_config="$TARGET_HOME/.cursor/cli-config.json"
+  if [ -f "$cursor_config" ]; then
+    run_as_target python3 "$scripts_source/installer_config.py" \
+      configure-cursor-attribution "$cursor_config"
+  fi
 
   install_commit_msg_sanitizer "$scripts_source"
 }
@@ -103,7 +109,7 @@ install_commit_msg_sanitizer() {
 
   run_as_target tee "$hooks_dir/commit-msg" >/dev/null <<'HOOK'
 #!/usr/bin/env bash
-# commit-msg — Normalize AI co-author trailers via the bundled sanitizer.
+# commit-msg — Remove AI co-author trailers via the bundled sanitizer.
 set -euo pipefail
 exec python3 "$(dirname "$0")/sanitize_commit_msg.py" "$1"
 HOOK

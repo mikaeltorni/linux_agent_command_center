@@ -72,8 +72,8 @@ def test_configure_claude_notifications_removes_legacy_notify_and_preserves_hook
     print(None)
 
 
-def test_configure_claude_attribution_forces_canonical_values_and_keeps_keys(tmp_path):
-    """Claude attribution should be canonical while unrelated keys survive.
+def test_configure_claude_attribution_disables_coauthor_and_keeps_keys(tmp_path):
+    """Claude's co-author trailer is disabled while unrelated keys survive.
 
     Parameters: tmp_path - pytest temporary directory path.
     Returns: None.
@@ -97,9 +97,9 @@ def test_configure_claude_attribution_forces_canonical_values_and_keeps_keys(tmp
 
     settings = json.loads(settings_file.read_text(encoding="utf-8"))
     assert settings["model"] == "claude-opus-5"
-    assert settings["includeCoAuthoredBy"] is True
+    assert settings["includeCoAuthoredBy"] is False
     assert settings["attribution"] == {
-        "commit": "Co-Authored-By: Claude <noreply@anthropic.com>",
+        "commit": "",
         "pr": "Generated with Claude Code",
         "sessionUrl": False,
     }
@@ -123,7 +123,7 @@ def test_configure_claude_attribution_backs_up_invalid_file(tmp_path):
     backup = settings_file.with_suffix(".json.invalid.bak")
     assert backup.read_text(encoding="utf-8") == "{not valid json"
     settings = json.loads(settings_file.read_text(encoding="utf-8"))
-    assert settings["attribution"]["commit"] == "Co-Authored-By: Claude <noreply@anthropic.com>"
+    assert settings["attribution"]["commit"] == ""
     print(None)
 
 
@@ -276,4 +276,46 @@ def test_configure_vibe_attribution_creates_missing_config(tmp_path):
 
     parsed = tomllib.loads(config_file.read_text(encoding="utf-8"))
     assert parsed == {"include_commit_signature": False}
+    print(None)
+
+
+def test_configure_cursor_attribution_disables_commit_trailer(tmp_path):
+    """Cursor commit attribution is disabled and its other settings survive.
+
+    Parameters: tmp_path - pytest temporary directory.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path}")
+    mod = load_module()
+    config_file = tmp_path / "cli-config.json"
+    config_file.write_text(
+        json.dumps({"version": 1, "attribution": {"attributeCommitsToAgent": True, "attributePRsToAgent": True}}),
+        encoding="utf-8",
+    )
+
+    assert mod.main(["configure-cursor-attribution", str(config_file)]) == 0
+
+    assert json.loads(config_file.read_text(encoding="utf-8")) == {
+        "version": 1,
+        "attribution": {"attributeCommitsToAgent": False, "attributePRsToAgent": True},
+    }
+    print(None)
+
+
+def test_configure_cursor_attribution_backs_up_invalid_file(tmp_path):
+    """An unreadable Cursor config is backed up before being rewritten.
+
+    Parameters: tmp_path - pytest temporary directory.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path}")
+    mod = load_module()
+    config_file = tmp_path / "cli-config.json"
+    config_file.write_text("{not valid json", encoding="utf-8")
+
+    mod.configure_cursor_attribution(config_file)
+
+    assert config_file.with_suffix(".json.invalid.bak").read_text(encoding="utf-8") == "{not valid json"
+    settings = json.loads(config_file.read_text(encoding="utf-8"))
+    assert settings["attribution"]["attributeCommitsToAgent"] is False
     print(None)

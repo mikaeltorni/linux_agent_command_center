@@ -24,11 +24,10 @@ except ModuleNotFoundError:  # Imported as part of the ``scripts`` package.
 
 logger = get_logger(__name__)
 
-# Canonical Claude attribution enforced in ~/.claude/settings.json so commits and
-# PRs always credit Claude with Anthropic's noreply address and never leak a
-# private auth email.
+# Claude attribution enforced in ~/.claude/settings.json. An empty commit value
+# disables the co-author trailer.
 CLAUDE_ATTRIBUTION = {
-    "commit": "Co-Authored-By: Claude <noreply@anthropic.com>",
+    "commit": "",
     "pr": "Generated with Claude Code",
     "sessionUrl": False,
 }
@@ -139,11 +138,11 @@ def configure_claude_notifications(settings_file: Path, agents_script: Path) -> 
 
 
 def configure_claude_attribution(settings_file: Path) -> None:
-    """Force Claude's commit/PR attribution to Anthropic's canonical values.
+    """Disable Claude's commit co-author trailer.
 
-    Writes the ``attribution`` block (canonical co-author trailer, PR footer,
-    and ``sessionUrl: false``) and keeps the deprecated ``includeCoAuthoredBy``
-    flag enabled for older Claude Code versions. Unrelated keys are preserved,
+    Writes the ``attribution`` block (empty commit trailer, PR footer, and
+    ``sessionUrl: false``) and turns off the deprecated ``includeCoAuthoredBy``
+    flag for older Claude Code versions. Unrelated keys are preserved,
     and an unreadable settings file is backed up before being rewritten so an
     invalid file is never silently destroyed.
 
@@ -166,7 +165,7 @@ def configure_claude_attribution(settings_file: Path) -> None:
 
     settings = _read_settings(settings_file)
     settings["attribution"] = dict(CLAUDE_ATTRIBUTION)
-    settings["includeCoAuthoredBy"] = True
+    settings["includeCoAuthoredBy"] = False
 
     settings_file.parent.mkdir(parents=True, exist_ok=True)
     settings_file.write_text(json.dumps(settings, indent=2) + "\n", encoding="utf-8")
@@ -273,6 +272,28 @@ def configure_vibe_attribution(config_file: Path) -> str:
     return text
 
 
+def configure_cursor_attribution(config_file: Path) -> None:
+    """Disable Cursor's commit co-author trailer in its ``cli-config.json``.
+
+    Other settings, including pull request attribution, are preserved. An
+    unreadable file is backed up before being rewritten.
+
+    Parameters: config_file - path to the Cursor cli-config.json file.
+    Returns: None.
+    """
+    print(f"config_file={config_file}")
+    settings = _read_settings(config_file)
+    if config_file.exists() and not settings:
+        config_file.with_suffix(".json.invalid.bak").write_bytes(config_file.read_bytes())
+    attribution = settings.get("attribution")
+    if not isinstance(attribution, dict):
+        attribution = settings["attribution"] = {}
+    attribution["attributeCommitsToAgent"] = False
+    config_file.write_text(json.dumps(settings, indent=2) + "\n", encoding="utf-8")
+    logger.info("Disabled Cursor commit attribution in %s", config_file)
+    print(None)
+
+
 def build_parser() -> argparse.ArgumentParser:
     """Create the installer config CLI parser.
 
@@ -296,6 +317,9 @@ def build_parser() -> argparse.ArgumentParser:
     vibe_attr = subcommands.add_parser("configure-vibe-attribution")
     vibe_attr.add_argument("config_file", type=Path)
 
+    cursor_attr = subcommands.add_parser("configure-cursor-attribution")
+    cursor_attr.add_argument("config_file", type=Path)
+
     print(parser)
     return parser
 
@@ -316,6 +340,8 @@ def main(argv: list[str] | None = None) -> int:
         configure_codex_attribution(args.config_file)
     elif args.command == "configure-vibe-attribution":
         configure_vibe_attribution(args.config_file)
+    elif args.command == "configure-cursor-attribution":
+        configure_cursor_attribution(args.config_file)
     result = 0
     print(result)
     return result
