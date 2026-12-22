@@ -1696,7 +1696,8 @@ Use `--` if a literal prompt must start with an option-looking word.
   The documentation phase stays unfinished until the docs commit is delivered;
   explicit skipped steps keep their skip explanation. These stored outer phase and `3.1`/`3.2`/`3.3` stage IDs
   stay the same for every feature; the UI derives sequential display numbers
-  without rewriting the plan. Non-code rows use `-` for Feature and Stage. Agents update
+  without rewriting the plan. Non-code rows use `-` for Feature and Stage; a feature
+  label on such a row is accepted and ignored, so the step stays visible. Agents update
   this same file at every transition. Retained four-phase plans, legacy five-column
   microsteps, and phase-only plans retain their earlier captions.
   When ACC has an assigned source and is waiting for a tracked request, it shows
@@ -1741,8 +1742,11 @@ Use `--` if a literal prompt must start with an option-looking word.
   The prompt hook, native scanner and independent observer share session-owned
   checkpoints. Changed plans/checkpoints refresh on the next terminal frame,
   and taskbar publication rechecks them before writing. Other sessions remain
-  independent. Regression checks:
-  `python3 -m pytest tests/test_workflow_turn_plans.py tests/test_native_workflow_start.py -q`.
+  independent. Claude prompts reach ACC only through the installed prompt hook.
+  If a Claude plan has no `.request.json` after a new prompt, refresh the hooks
+  with `bash install.sh --sync-harnesses` in `linux_codex_claude_code_tts_announcements`.
+  Regression checks:
+  `python3 -m pytest tests/test_workflow_turn_plans.py tests/test_native_workflow_start.py tests/test_workflow_feature_cycle.py -q`.
   The progress strip gives each phase one equal-width block. A standard
   plan has five blocks for Investigate, Plan, Establish worktree, Write code
   and Write documentation. Repeated setup rows and additional features do
@@ -2185,8 +2189,9 @@ Use `--` if a literal prompt must start with an option-looking word.
   the bracketed count because no measured actions are available.
   Progress updates while the menu is open without replacing its click targets.
   The background status publisher collects optional harness token rates in a
-  separate worker. A slow history scan cannot delay a native task-start clock,
-  completion update or the task menu JSON. Rates are absent until the collector
+  separate worker. A history scan does not block a native task-start clock,
+  completion update or the task menu JSON, but it shares CPU time with them, so
+  a busy monitor publishes less often. Rates are absent until the collector
   has its first result, then refresh independently about every five seconds;
   synchronous standalone `publish_model_status` calls retain their token scan.
   A confirmed finish removes the fill in the same update that applies the
