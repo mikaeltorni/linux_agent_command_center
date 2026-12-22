@@ -27,7 +27,8 @@ from agent_workflow_status_timing import (
 )
 
 HISTORY_FILENAME = 'task_time_history.sqlite3'
-MAX_OBSERVATION_GAP = 30.0
+# Loaded monitors were measured publishing up to 56 seconds apart.
+MAX_OBSERVATION_GAP = 90.0
 
 
 def workflow_source(row: dict[str, Any]) -> Path | None:

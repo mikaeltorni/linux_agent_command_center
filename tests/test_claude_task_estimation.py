@@ -108,3 +108,21 @@ def test_backfill_ignores_subagent_and_synthetic_models(tmp_path):
     result = history.estimate(progress(), kind="claude", model="claude-opus-5-6", effort="high")
     assert result["sample_count"] == 1
     print(None)
+
+
+def test_slow_monitor_ticks_still_measure_live_pace(tmp_path):
+    """Show a live-pace forecast although a loaded monitor polls only every 55 seconds.
+
+    Parameters: tmp_path - isolated timing history without completed tasks.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path}")
+    history = TaskTimeHistory(tmp_path)
+    for tick, done in enumerate((0, 0, 1)):
+        result = history.observe("slow", progress(done), working=True, now=NOW + timedelta(seconds=55 * tick),
+                                 kind="claude", model="claude-opus-5-6", effort="low", run_started_at=NOW)
+    assert result["status"] == "estimated"
+    assert result["history_kind"] == "live pace"
+    assert result["observed_active_seconds"] == 110
+    assert result["remaining_seconds"] == 330  # one action took 110 seconds; three remain
+    print(None)
