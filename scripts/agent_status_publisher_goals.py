@@ -54,6 +54,7 @@ from stale_pane_monitor import (
     list_live_acc_tmux_names,
     stale_pane_message,
     pane_model_at_capacity,
+    parse_iso_timestamp,
 )
 from session_prompt_history import CODEX_TRANSCRIPT_KINDS, vibe_goal_for_session, vibe_session_effort
 
@@ -104,7 +105,7 @@ def _parse_grok_goal_clock(goal_state: Any) -> tuple[bool, datetime | None]:
     print(f"goal_state={goal_state}")
     result = (False, None)
     if isinstance(goal_state, dict) and goal_state.get("status") == "active":
-        result = (True, _parse_iso(goal_state.get("created_at")))
+        result = (True, parse_iso_timestamp(goal_state.get("created_at")))
     print(result)
     return result
 
@@ -267,8 +268,8 @@ def _resolve_provider_wait_impl(
           f"limit_timer={limit_timer} now={now} native_turn_active={native_turn_active}")
     expired = False
     provider_error = provider_error_message(pane_text)
-    prior_limit = _parse_iso(previous_pane.get("rate_limit_deadline"))
-    prior_reset = _parse_iso(previous_pane.get("queued_reset_at"))
+    prior_limit = parse_iso_timestamp(previous_pane.get("rate_limit_deadline"))
+    prior_reset = parse_iso_timestamp(previous_pane.get("queued_reset_at"))
     if not pane_text.strip() and reset_at is None and prior_reset is not None and prior_reset > now:
         reset_at = prior_reset
     if limit_timer is not None and limit_timer.deadline > now.timestamp():

@@ -454,8 +454,12 @@ def _stopped_announcement_key(token: str, reason: str) -> str:
     return hashlib.sha256(material).hexdigest()
 
 
-def _parse_iso(value: object) -> datetime | None:
-    """Parse an ISO-8601 timestamp into a UTC datetime, or None when unparsable."""
+def parse_iso_timestamp(value: object) -> datetime | None:
+    """Parse an ISO-8601 timestamp into a UTC datetime.
+
+    Parameters: value - timestamp text or any stored value.
+    Returns: the UTC datetime, or None when unparsable.
+    """
     text = str(value or "").strip()
     if not text:
         return None
@@ -490,7 +494,7 @@ def _stopped_already_announced(
     time alone must never turn an old blocked state into a new event.
     """
     key = _stopped_announcement_key(token, reason)
-    parsed = _parse_iso(_stopped_announcements(state).get(key))
+    parsed = parse_iso_timestamp(_stopped_announcements(state).get(key))
     return parsed is not None
 
 
@@ -611,9 +615,9 @@ def blocked_announcement_reason(agent: dict[str, Any], phase: str, reason: str) 
     if phase == INTERRUPTED_RUN_PHASE:
         # A pane can detect an abort before JSONL catches up. Its native start
         # remains the same, so receiving the exact abort cannot repeat speech.
-        event = (_parse_iso(agent.get("active_started_at"))
-                 or _parse_iso(agent.get("interrupted_at"))
-                 or _parse_iso(agent.get("stopped_at")))
+        event = (parse_iso_timestamp(agent.get("active_started_at"))
+                 or parse_iso_timestamp(agent.get("interrupted_at"))
+                 or parse_iso_timestamp(agent.get("stopped_at")))
         result = f"INTERRUPTED:{event.isoformat() if event else reason}"
     print(result)
     return result
@@ -634,8 +638,8 @@ def interruption_has_resumed(agent: dict[str, Any]) -> bool:
     Returns: True only when an accepted start is newer than the interruption.
     """
     print(f"agent={agent}")
-    interrupted_at = _parse_iso(agent.get("interrupted_at") or agent.get("stopped_at"))
-    started_at = _parse_iso(agent.get("active_started_at"))
+    interrupted_at = parse_iso_timestamp(agent.get("interrupted_at") or agent.get("stopped_at"))
+    started_at = parse_iso_timestamp(agent.get("active_started_at"))
     result = bool(interrupted_at and started_at and started_at > interrupted_at)
     print(result)
     return result
@@ -656,7 +660,7 @@ def native_interruption_times(state: dict[str, Any]) -> dict[str, datetime]:
         turn = context.get("turn_id")
         if not token or not turn or context.get("last_completed_turn_id") != turn:
             continue
-        ended = _parse_iso(context.get("task_completed_at"))
+        ended = parse_iso_timestamp(context.get("task_completed_at"))
         if ended is not None and (token not in result or ended > result[token]):
             result[token] = ended
     print(result)
@@ -779,7 +783,7 @@ def _update_stopped_agents_from_panes_impl(
         if not token:
             continue
         native_end = native_ends.get(token)
-        started = _parse_iso(agent.get("active_started_at"))
+        started = parse_iso_timestamp(agent.get("active_started_at"))
         native_blocked = native_end is not None and (started is None or started <= native_end)
         if native_blocked:
             agent["native_interrupted_at"] = native_end.isoformat()
