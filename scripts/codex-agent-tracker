@@ -44,12 +44,12 @@ from programming_prompts import (
 # Each sibling is exec'd into this module's own namespace so every public
 # name, module attribute and CLI entrypoint keeps working unchanged.
 import os as _s_os
+from importlib.machinery import SourceFileLoader as _s_loader  # Reuses saved bytecode.
 _s_here = _s_os.path.dirname(_s_os.path.realpath(__file__))
 for _s_part in ['cat_parser_register_a', 'cat_parser_register_b', 'cat_imports', 'cat_runtime_guard', 'cat_launch_args', 'cat_tts', 'cat_state', 'cat_commit', 'cat_time_shell', 'cat_codex_cmd', 'cat_sessions_cmds', 'cat_transfer_cmds', 'cat_title_kitty', 'cat_argv', 'cat_launch_meta', 'cat_process_scan', 'cat_watch', 'cat_turns', 'cat_queue_print', 'cat_mgmt_cmds', 'cat_monitor', 'cat_voice', 'cat_titles', 'cat_instance_login', 'cat_probes', 'cat_rate_limit_cmd', 'cat_launch_cmds', 'cat_cline', 'cat_queue_cmds', 'cat_turn_cmds', 'cat_misc_cmds', 'cat_pp_inject']:
     _s_path = _s_os.path.join(_s_here, _s_part + '.py')
-    with open(_s_path, encoding='utf-8') as _s_fh:
-        exec(compile(_s_fh.read(), _s_path, 'exec'), globals())
-del _s_os, _s_here, _s_part, _s_path, _s_fh
+    exec(_s_loader(_s_part, _s_path).get_code(_s_part), globals())
+del _s_os, _s_here, _s_part, _s_path, _s_loader
 
 AGENT_TYPES = {
     "antigravity": {

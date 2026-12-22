@@ -153,12 +153,12 @@ _CLAUDE_RESUME_FLAGS = frozenset(
 # Each sibling is exec'd into this module's own namespace so every public
 # name, module attribute and CLI entrypoint keeps working unchanged.
 import os as _s_os
+from importlib.machinery import SourceFileLoader as _s_loader  # Reuses saved bytecode.
 _s_here = _s_os.path.dirname(_s_os.path.realpath(__file__))
 for _s_part in ['tracker_sessions_registry', 'tracker_sessions_launch', 'tracker_sessions_restore_opts', 'tracker_sessions_boot', 'tracker_sessions_registry_ops', 'tracker_sessions_sessions', 'tracker_sessions_titles', 'tracker_sessions_attach', 'tracker_sessions_spawn', 'tracker_sessions_restore', 'tracker_sessions_transfer_ui']:
     _s_path = _s_os.path.join(_s_here, _s_part + '.py')
-    with open(_s_path, encoding='utf-8') as _s_fh:
-        exec(compile(_s_fh.read(), _s_path, 'exec'), globals())
-del _s_os, _s_here, _s_part, _s_path, _s_fh
+    exec(_s_loader(_s_part, _s_path).get_code(_s_part), globals())
+del _s_os, _s_here, _s_part, _s_path, _s_loader
 
 
 

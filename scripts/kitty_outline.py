@@ -107,11 +107,11 @@ _GEOMETRY_VERBS = frozenset(
 # Each sibling is exec'd into this module's own namespace so every public
 # name, module attribute and CLI entrypoint keeps working unchanged.
 import os as _s_os
+from importlib.machinery import SourceFileLoader as _s_loader  # Reuses saved bytecode.
 _s_here = _s_os.path.dirname(_s_os.path.realpath(__file__))
 for _s_part in ['kitty_outline_colors', 'kitty_outline_place', 'kitty_outline_frame', 'kitty_outline_labels', 'kitty_outline_specs', 'kitty_outline_resolve', 'kitty_outline_xrandr', 'kitty_outline_build', 'kitty_outline_env', 'kitty_outline_targets', 'kitty_outline_sync', 'kitty_outline_session_env', 'kitty_outline_outliner', 'kitty_outline_notes']:
     _s_path = _s_os.path.join(_s_here, _s_part + '.py')
-    with open(_s_path, encoding='utf-8') as _s_fh:
-        exec(compile(_s_fh.read(), _s_path, 'exec'), globals())
-del _s_os, _s_here, _s_part, _s_path, _s_fh
+    exec(_s_loader(_s_part, _s_path).get_code(_s_part), globals())
+del _s_os, _s_here, _s_part, _s_path, _s_loader
 
 
