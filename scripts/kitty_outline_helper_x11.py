@@ -53,6 +53,8 @@ _X11.XSync.argtypes = [DisplayPtr, ctypes.c_int]
 _X11.XStoreName.argtypes = [DisplayPtr, Window, ctypes.c_char_p]
 _X11.XInternAtom.argtypes = [DisplayPtr, ctypes.c_char_p, ctypes.c_int]
 _X11.XInternAtom.restype = Atom
+_X11.XGetSelectionOwner.argtypes = [DisplayPtr, Atom]
+_X11.XGetSelectionOwner.restype = Window
 _X11.XChangeProperty.argtypes = [
     DisplayPtr,
     Window,

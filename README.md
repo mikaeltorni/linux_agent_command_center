@@ -3757,6 +3757,9 @@ ps aux | grep codex-agent-tracker | grep -v grep
 - If `agent_status_publisher.log` repeatedly reports a Kitty border color
   error, refresh the `agent_tracker` component with
   `bash install.sh --select agent_tracker` and restart the monitor service.
+- Terminal outlines pause while GNOME Shell restarts in place on X11 and resume
+  about five seconds after its window list returns. Updates received meanwhile
+  are applied afterwards. Without the pause, outline work slowed the restart.
 - Attach monitor: `tmux attach -t agent_command_center`
 - The monitor service should show `active (running)` and `tmux list-sessions`
   should include `agent_command_center`; the service runner recreates that tmux
