@@ -3286,7 +3286,8 @@ at login, skipped restores report a nonzero exit status without opening an
 error dialog. Each ACC attach reports its window IDs after mapping and placement.
 Once the concurrent attaches finish and placement is confirmed, Notes applies
 the Super+T grid in one background request across the restored windows'
-workspaces and monitors. An X11 terminal for a session hidden in the ACC taskbar
+workspaces and monitors. A terminal whose exact position the AFK watcher saved
+stays out of that grid and returns to its own position instead. An X11 terminal for a session hidden in the ACC taskbar
 starts minimized in Kitty and stays out of that grid. Each minimized console's
 ACC border, badges, and workflow panel disappear with its window. Open its
 workspace recovery menu in the taskbar and Ctrl-click its tile to show the
@@ -4120,6 +4121,21 @@ Unchanged and newly opened windows stay put. The pending positions are kept in
 `afk-window-recovery.json` in the tracker state directory, so a watcher restart
 or a second standby does not lose them. They are discarded after recovery and
 are not reused after a reboot.
+
+The watcher also returns windows to their exact positions after a reboot. While
+you work it saves the workspace, monitor, frame and maximized or fullscreen state
+of ordinary application windows every minute in `afk-window-positions.json`. For
+10 minutes after login, each window that reopens returns to its saved position
+once it has stayed still for about 8 seconds; later moves are left alone. ACC
+terminals are matched by session. Other windows are matched by application and
+title, then by order after about 20 seconds, so several windows of one app whose
+titles changed may swap places. Only a hash of each title is stored. ACC does not
+reopen other applications itself; they must start at login or be opened within
+those 10 minutes.
+
+Positions are not saved while a known monitor is missing. If a monitor drops out
+without ACC standby, windows that moved return when it reconnects. After 30
+minutes of active use without it, the new layout becomes the saved one.
 
 Window recovery uses system Python with `python3-gi` and `gir1.2-wnck-3.0`.
 If these are missing, standby still works. Run
