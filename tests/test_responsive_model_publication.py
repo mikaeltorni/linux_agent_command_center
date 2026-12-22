@@ -5,6 +5,7 @@ import threading
 from datetime import datetime, timezone
 
 import pytest
+import harness_rate_worker
 import acc_model_status_bar as model
 import agent_status_publisher as publisher
 
@@ -72,7 +73,7 @@ def test_native_start_updates_menu_while_usage_scan_is_blocked(tmp_path, monkeyp
         print(result)
         return result
 
-    monkeypatch.setattr(model, 'build_published_harness_rates', collect)
+    monkeypatch.setattr(harness_rate_worker, 'relay_rates', lambda stop, state: state.update(rows=collect()))
     monkeypatch.setattr(publisher, 'publish_agent_status_tick', publish)
     monkeypatch.setattr(publisher, 'default_state_dir', lambda: tmp_path)
     monkeypatch.setattr(publisher.TaskTimeHistory, 'backfill', lambda *_args, **_kwargs: 0)

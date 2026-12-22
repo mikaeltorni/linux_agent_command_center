@@ -2191,7 +2191,7 @@ Use `--` if a literal prompt must start with an option-looking word.
   the bracketed count because no measured actions are available.
   Progress updates while the menu is open without replacing its click targets.
   The background status publisher collects optional harness token rates in a
-  separate worker. A history scan does not block a native task-start clock,
+  separate low-priority process (`harness_rate_worker.py`), which ends with the monitor. A history scan does not block a native task-start clock,
   completion update or the task menu JSON, but it shares CPU time with them, so
   a busy monitor publishes less often. Rates are absent until the collector
   has its first result, then refresh independently about every five seconds;

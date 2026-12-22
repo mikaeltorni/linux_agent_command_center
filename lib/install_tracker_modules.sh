@@ -27,7 +27,7 @@ install_tracker_modules() {
     session_worktree sibling_loader stale_pane_monitor summary_inline_x11 summary_rename
     task_category tracker_formatting tracker_phrase_automation tracker_project_context
     tracker_research tracker_sessions vibe_admin_usage workflow_code_summaries
-    workflow_stage_segments worktree_activity worktree_behind worktree_transfer
+    workflow_stage_segments worktree_activity harness_rate_worker worktree_behind worktree_transfer
   )
   # Scripts split into <name>_*.py siblings, which sibling_loader.py reads at runtime.
   local -a split_scripts=(

@@ -12,6 +12,7 @@ from datetime import datetime, timezone
 import pytest
 
 import kitty_outline_helper as outline
+import harness_rate_worker
 import agent_status_publisher as publisher
 import acc_model_status_bar as model
 from agent_workflow_status import read_workflow_progress, read_workflow_request_time, record_workflow_request
@@ -482,7 +483,7 @@ def test_background_taskbar_publication_does_not_wait_for_lifecycle_lock(session
     monkeypatch.setattr(publisher, "publish_agent_status_tick", publish)
     monkeypatch.setattr(publisher, "default_state_dir", lambda: destination)
     monkeypatch.setattr(publisher.TaskTimeHistory, "backfill", lambda *args, **kwargs: 0)
-    monkeypatch.setattr(model, "build_published_harness_rates", lambda: [])
+    monkeypatch.setattr(harness_rate_worker, 'relay_rates', lambda stop, state: state.update(rows=[]))
     worker = threading.Thread(target=submit)
     try:
         with publisher.background_status_publisher(lambda: copy.deepcopy(state), lambda: registry):
