@@ -20,10 +20,41 @@ from session_worktree import (
 
 
 
-_CLAUDE_GOAL_COMMAND = re.compile(
-    r"<command-name>/goal</command-name>\s*<command-message>goal</command-message>"
-    r"\s*<command-args>(.+)</command-args>", re.DOTALL,
+_CLAUDE_COMMAND = re.compile(
+    r"(?:<command-message>[^<]*</command-message>\s*)?<command-name>(/[^<\s]+)</command-name>"
+    r"(?:\s*<command-message>[^<]*</command-message>)?(?:\s*<command-args>(.*)</command-args>)?", re.DOTALL,
 )
+_CLAUDE_INJECTED_TEXT = re.compile(
+    r"<task-notification>.*</task-notification>|<local-command-(stdout|stderr)>.*</local-command-\1>"
+    r"|\[Request interrupted by user[^\]\n]*\]", re.DOTALL,
+)
+
+
+def _claude_prompt_text(record: dict[str, Any], text: str) -> str:
+    """Keep what the user sent from one Claude user record.
+
+    Claude Code stores background task notices, command output and interrupt
+    markers as user records. A recorded origin decides; text shape is used only
+    for records without one, so a user can still quote that markup.
+
+    Parameters: record - Claude user record; text - its message text.
+    Returns: the prompt, a slash command as typed, or an empty string.
+    """
+    print(f"record=<private transcript item> text=<redacted length={len(text)}>", file=sys.stderr)
+    origin = record.get("origin")
+    source = origin.get("kind") if isinstance(origin, dict) else None
+    stripped = text.strip()
+    result = text
+    if source:
+        result = text if source == "human" else ""
+    elif _CLAUDE_INJECTED_TEXT.fullmatch(stripped):
+        result = ""
+    elif match := _CLAUDE_COMMAND.fullmatch(stripped):
+        # Local commands such as /usage act on the CLI; only /goal carries a prompt.
+        is_prompt = record.get("rowSource") != "local" or (match[1] == "/goal" and match[2])
+        result = f"{match[1]} {match[2] or ''}".rstrip() if is_prompt else ""
+    print(f"result_length={len(result)}", file=sys.stderr)
+    return result
 
 
 def _user_prompt(record: dict[str, Any], kind: str) -> str:
@@ -43,12 +74,7 @@ def _user_prompt(record: dict[str, Any], kind: str) -> str:
         message = record.get("message")
         if record.get("type") == "user" and isinstance(message, dict):
             if message.get("role") == "user" and not record.get("isMeta"):
-                result = _text_content(message.get("content"))
-                if record.get("rowSource") == "local":
-                    if match := _CLAUDE_GOAL_COMMAND.fullmatch(result):
-                        result = f"/goal {match[1]}"
-                    elif result.startswith("<local-command-stdout>Goal set: ") and result.endswith("</local-command-stdout>"):
-                        result = ""
+                result = _claude_prompt_text(record, _text_content(message.get("content")))
     elif kind == "grok":
         if record.get("role") == "user":
             result = _text_content(record.get("content"))
