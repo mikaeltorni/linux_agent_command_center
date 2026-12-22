@@ -1747,13 +1747,13 @@ Use `--` if a literal prompt must start with an option-looking word.
   with `bash install.sh --sync-harnesses` in `linux_codex_claude_code_tts_announcements`.
   Regression checks:
   `python3 -m pytest tests/test_workflow_turn_plans.py tests/test_native_workflow_start.py tests/test_workflow_feature_cycle.py -q`.
-  The progress strip gives each phase one equal-width block. A standard
-  plan has five blocks for Investigate, Plan, Establish worktree, Write code
-  and Write documentation. Repeated setup rows and additional features do
-  not add blocks. Tests (`3.1`), implementation (`3.2`) and commit (`3.3`)
-  share the teal Write code block. Kitty divides that block into three small
+  The progress strip uses equal-width blocks: one for each phase, and one teal
+  Write code block for each requested feature. A plan with one feature has five
+  blocks; a plan with two features has six, two of them teal. Repeated setup
+  rows do not add blocks. Tests (`3.1`), implementation (`3.2`) and commit
+  (`3.3`) share their feature's teal block. Kitty divides that block into three small
   sections, or two if the plan lists only two steps. The gaps fit inside
-  the phase width. Each section follows its matching text marker, and only
+  the block width. Each section follows its feature's own step status, and only
   the active section pulses. Plans without numbered steps keep a solid
   block. Skipped actions appear dimmed and do not count toward progress.
 
@@ -1882,8 +1882,8 @@ Use `--` if a literal prompt must start with an option-looking word.
   as the console grows. Under `Skipped:`, the panel names explicitly skipped
   phases and combines repeated skips by stage or action, such as
   `Write tests ×4`. `Todo:` previews the next three entries. `Completed:`
-  previews up to three distinct entries from the end of the plan and counts
-  repeated labels. Counts indicate when the panel omits more entries. Open
+  previews up to three distinct entries, choosing the latest finished features
+  before README actions, and counts repeated labels. Counts indicate when the panel omits more entries. Open
   the session's `ACC_WORKFLOW_FILE` for every action and its saved evidence,
   including the reasons for explicit skips. Task completion follows the saved
   plan. ACC records response completion separately. Without a plan, a
@@ -4244,8 +4244,8 @@ provide these tools. The installer reports missing packages.
 Each compact card uses its whole background as a segmented workflow progress
 bar, with the phase and progress details on the right. Muted phase colors and
 a brighter lower edge distinguish completed phases, the current step, and
-pending steps. The card divides the code phase into the same small sections
-as Kitty. An unavailable plan has a neutral background. Cards keep a uniform height without listing individual
+pending steps. The card shows the same teal block per feature, with the same
+small sections, as Kitty. An unavailable plan has a neutral background. Cards keep a uniform height without listing individual
 workflow plan lines below their details. Cards show provider logos, the observed or selected
 model, a color-coded reasoning effort beside it, and elapsed running time when
 the run start is known. The five maintained harnesses (Claude Code, Codex,
