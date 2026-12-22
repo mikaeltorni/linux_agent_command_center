@@ -1,0 +1,83 @@
+"""scripts/agent_workflow_status.py — subagent plan slice.
+"""
+from __future__ import annotations
+
+from dataclasses import replace
+from pathlib import Path
+
+
+
+
+def workflow_agent_plans(plan: Path) -> tuple[Path, ...]:
+    """List the plans subagents maintain beside one parent plan or its archive.
+
+    Parameters: plan - parent Markdown plan; its subagents write to ``<stem>.agents/*.md``.
+    Returns: regular Markdown files in name order, empty when nothing was delegated.
+    """
+    print(f'plan={plan}')
+    result = tuple(path for path in sorted(plan.with_suffix('.agents').glob('*.md'))
+                   if path.is_file() and not path.is_symlink())
+    print(result)
+    return result
+
+
+def _agent_code_steps(path: Path) -> tuple[WorkflowMicrostep, ...]:
+    """Read the feature cycles from one subagent plan.
+
+    Parameters: path - subagent Markdown plan.
+    Returns: its Write code rows, empty when the file is unreadable or oversized.
+    """
+    print(f'path={path}')
+    result = ()
+    try:
+        if path.stat().st_size <= PLAN_SIZE_LIMIT:
+            progress = _parse_workflow_content(path.read_text(encoding='utf-8'))
+            result = tuple(s for s in progress.microsteps if s.phase == 'Write code' and s.stage in STAGE_LABELS)
+    except (OSError, UnicodeError):
+        pass
+    print(result)
+    return result
+
+
+def merge_agent_plans(plan: Path, progress: WorkflowProgress) -> WorkflowProgress:
+    """Show each subagent's current steps as part of the parent's plan.
+
+    A subagent's rows replace parent rows for the same Feature because the
+    subagent reports them first. Running subagents keep Write code active.
+
+    Parameters: plan - parent Markdown plan; progress - its parsed rows.
+    Returns: parent progress with the subagent cycles added.
+    """
+    print(f'plan={plan} progress={progress}')
+    delegated = [step for path in workflow_agent_plans(plan) for step in _agent_code_steps(path)]
+    result = progress
+    if delegated:
+        features = {step.feature for step in delegated}
+        own = [s for s in progress.microsteps if s.phase != 'Write code' or s.feature not in features]
+        first = max((s.step for s in own), default=0) + 1
+        running = any(s.status == 'in_progress' for s in delegated)
+        tasks = tuple((name, 'in_progress' if running and name == 'Write code' else status)
+                      for name, status in progress.tasks)
+        result = replace(progress, tasks=tasks, microsteps=tuple(own) + tuple(
+            replace(step, step=number) for number, step in enumerate(delegated, first)))
+    print(result)
+    return result
+
+
+def archive_agent_plans(plan: Path, archive: Path) -> None:
+    """Move finished subagent plans beside the archived parent plan.
+
+    Unfinished plans stay in place because their subagents may still be
+    running and writing to them after the user sends a new prompt.
+
+    Parameters: plan - active parent plan path; archive - its new archive path.
+    Returns: None.
+    """
+    print(f'plan={plan} archive={archive}')
+    target = archive.with_suffix('.agents')
+    for path in workflow_agent_plans(plan):
+        if any(step.status in {'pending', 'in_progress'} for step in _agent_code_steps(path)):
+            continue
+        target.mkdir(mode=0o700, exist_ok=True)
+        path.rename(target / path.name)
+    print(None)

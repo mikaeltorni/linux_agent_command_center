@@ -61,3 +61,33 @@ def test_edited_sibling_is_recompiled(tmp_path):
     sibling.write_text(sibling.read_text() + "\nprint('UPDATED SIBLING')\n")
     assert "UPDATED SIBLING" in run_script(script, cache, "--help").stdout
     print(None)
+
+
+def test_symlinked_script_loads_siblings(tmp_path):
+    """Load siblings beside the real script when it is started through a symlink.
+
+    Parameters: tmp_path - directory holding only the symlink and the bytecode cache.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path}")
+    link = tmp_path / "bin" / "session_prompt_history.py"
+    link.parent.mkdir()
+    link.symlink_to(SCRIPTS / "session_prompt_history.py")
+    result = run_script(link, tmp_path / "cache", "--help")
+    assert result.returncode == 0, result.stderr
+    print(None)
+
+
+def test_sibling_loading_has_one_owner():
+    """Keep sibling loading in ``sibling_loader.py`` instead of pasted blocks.
+
+    Parameters: none.
+    Returns: None.
+    """
+    print("parameters=none")
+    owners = {
+        path.name for path in SCRIPTS.iterdir()
+        if path.is_file() and "SourceFileLoader(" in path.read_text(encoding="utf-8")
+    }
+    assert owners == {"sibling_loader.py"}
+    print(None)

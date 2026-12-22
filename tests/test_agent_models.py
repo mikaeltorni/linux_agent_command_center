@@ -9,6 +9,7 @@ import sys
 from contextlib import contextmanager, redirect_stdout
 from importlib.machinery import SourceFileLoader
 from pathlib import Path
+from test_standalone_install_common import installed_tracker_modules
 
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -650,18 +651,15 @@ def test_catalog_resolve_grok_short_flags():
     assert catalog.DEFAULT_MODELS.get("grok") == "grok-4.6"
 
 
-def test_installer_copies_model_catalog_module():
-    """Verify both installer paths copy the model catalog and its data module.
+def test_installer_copies_model_catalog_module() -> None:
+    """The shared installer deploys the model catalog and its data module.
 
     Parameters: none.
     Returns: None.
     """
-    print("parameters=none", file=sys.stderr)
-    for path in (ROOT / "lib" / "codex_agent_tracker.sh", ROOT / "scripts" / "install_standalone.sh"):
-        source = path.read_text(encoding="utf-8")
-        for name in ("agent_model_catalog.py", "codex_model_definitions.py"):
-            assert f'{name}" "$bin_dir/{name}"' in source, (path, name)
-    print(None, file=sys.stderr)
+    print("parameters=none")
+    assert {"agent_model_catalog.py", "codex_model_definitions.py"} <= installed_tracker_modules()
+    print(None)
 
 
 def test_spoken_model_name_uses_catalog_labels():

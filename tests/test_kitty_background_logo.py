@@ -19,6 +19,7 @@ import pytest
 import kitty_background_logo as logo
 from agent_status_publisher import AgentStatusEntry, apply_outlines_from_entries
 from kitty_outline import DEFAULT_KITTY_LISTEN_ON, KittyOutlineTarget
+from test_standalone_install_common import installed_tracker_modules
 
 
 def _png_chunk(kind: bytes, data: bytes) -> bytes:
@@ -488,8 +489,7 @@ def test_installers_ship_background_logo_module_and_harness_assets():
     root = Path(__file__).resolve().parents[1]
     tracker = (root / "lib" / "codex_agent_tracker.sh").read_text(encoding="utf-8")
     standalone = (root / "scripts" / "install_standalone.sh").read_text(encoding="utf-8")
-    assert "kitty_background_logo.py" in tracker
-    assert "kitty_background_logo.py" in standalone
+    assert "kitty_background_logo.py" in installed_tracker_modules()
     assert "assets/afk-icons" in tracker
     assert "acc-afk-icons" in tracker
     for installer in (tracker, standalone):

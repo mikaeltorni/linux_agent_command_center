@@ -62,6 +62,7 @@ from stale_pane_monitor import (
     list_live_acc_tmux_names,
     stale_pane_message,
     pane_model_at_capacity,
+    parse_iso_timestamp,
 )
 import codex_failover
 from session_skills import attach_session_skills
@@ -185,7 +186,7 @@ def _publish_agent_status_tick_impl(
                 # Older publishers exposed hook-only proof in the live row
                 # without copying it to the readiness record.
                 entry = (previous.get("by_tmux") or {}).get(name) or {}
-                if _parse_iso(entry.get("ready_completed_at")) is not None:
+                if parse_iso_timestamp(entry.get("ready_completed_at")) is not None:
                     readiness["ready_completed_at"] = entry["ready_completed_at"]
             if readiness:
                 pane_store[name] = {**readiness, "session_id": registered[name]}

@@ -11,6 +11,7 @@ from test_workflow_stage_segments import expected_stage_section
 from agent_workflow_status import read_workflow_progress
 from kitty_outline_helper import WorkflowProgressSpec
 import workflow_code_summaries as summaries
+from test_standalone_install_common import installed_tracker_modules
 
 
 class ImmediateExecutor:
@@ -127,9 +128,8 @@ def test_installer_deploys_summary_module():
     Parameters: none.
     Returns: None.
     """
-    print('parameters=none')
-    source = (Path(__file__).resolve().parents[1] / 'lib' / 'codex_agent_tracker.sh').read_text()
-    assert '"$scripts_source/workflow_code_summaries.py" "$bin_dir/workflow_code_summaries.py"' in source
+    print("parameters=none")
+    assert {"workflow_code_summaries.py"} <= installed_tracker_modules()
     print(None)
 
 

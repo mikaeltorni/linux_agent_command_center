@@ -1,22 +1,46 @@
 """codex-agent-tracker — turn lifecycle and afk/cx-floor commands.
 """
 import os
+import re
 import sys
 import time
 
 
 
 
-def reset_prompt_workflow(agent: dict, turn_id: str, prompt: str, submitted_at: str) -> bool:
+# Claude Code submits these through the prompt hook, although no user typed them.
+_AUTOMATIC_NOTICE = re.compile(
+    r"\s*(?:<task-notification>\s*<task-id>|Another Claude session sent a message:\s*<agent-message\s)"
+)
+
+
+def is_automatic_notice(prompt: str) -> bool:
+    """Recognize background task results and agent messages delivered as prompts.
+
+    The hook may clip long text, so only the opening markup is checked.
+
+    Parameters: prompt - text received by the prompt hook.
+    Returns: True when the text is a harness notice instead of a user request.
+    """
+    print("prompt=<redacted>")
+    result = _AUTOMATIC_NOTICE.match(prompt) is not None
+    print(result)
+    return result
+
+
+def reset_prompt_workflow(agent: dict, turn_id: str, prompt: str, submitted_at: str,
+                          keep_plan: bool = False) -> bool:
     """Publish an accepted prompt without requiring the lifecycle write lock.
 
     Promptless hooks keep unfinished work, but start fresh after a completed plan.
 
     Parameters: agent - snapshot or locked agent record; turn_id - native turn id;
-        prompt - submitted text; submitted_at - hook receipt timestamp.
+        prompt - submitted text; submitted_at - hook receipt timestamp;
+        keep_plan - continue the saved plan even when it is complete.
     Returns: True when this accepted prompt advances its UI checkpoint.
     """
-    print(f"agent=<redacted> turn_id={turn_id} prompt=<redacted> submitted_at={submitted_at}")
+    print(f"agent=<redacted> turn_id={turn_id} prompt=<redacted> submitted_at={submitted_at} "
+          f"keep_plan={keep_plan}")
     duplicate = bool(agent.get("active_turn") and
                      (not turn_id or agent.get("active_turn_id", "") == turn_id))
     timestamp = parse_time(submitted_at)
@@ -24,8 +48,8 @@ def reset_prompt_workflow(agent: dict, turn_id: str, prompt: str, submitted_at: 
         print(False)
         return False
     boot_continuation = agent.get("kind") != "codex" and prompt == BOOT_CONTINUATION_PROMPT
-    retain_plan = False
-    if not prompt and not duplicate and not boot_continuation:
+    retain_plan = keep_plan
+    if not keep_plan and not prompt and not duplicate and not boot_continuation:
         for row in list_sessions():
             env = row.get("launch_env") or {}
             if isinstance(env, dict) and env.get("ACC_FEATURE_KEY") == agent.get("feature_key"):
@@ -60,6 +84,10 @@ def cmd_turn_start(args) -> int:
     token = getattr(args, "token", "") or ""
     turn_id = getattr(args, "turn_id", "") or ""
     prompt = getattr(args, "prompt", "") or ""
+    # A subagent report starts a turn but continues the plan that launched it.
+    notice = is_automatic_notice(prompt)
+    if notice:
+        prompt = ""
     if not token:
         print(0)
         return 0
@@ -72,7 +100,8 @@ def cmd_turn_start(args) -> int:
                 os.environ.get("ACC_OPENCODE_SESSION_ID", ""), preview.get("feature_key", ""), native_id,
             )
     native_vibe_resume = preview.get("kind") == "vibe" and bool(turn_id) and not prompt
-    preview_reset = not native_vibe_resume and reset_prompt_workflow(preview, turn_id, prompt, submitted_at)
+    preview_reset = not native_vibe_resume and reset_prompt_workflow(
+        preview, turn_id, prompt, submitted_at, notice)
     with locked_state() as state:
         agent = state.get("agents", {}).get(token)
         if not agent:
@@ -100,7 +129,7 @@ def cmd_turn_start(args) -> int:
         if prompt:
             maybe_mark_phrase_automation_note_done(agent, prompt, log=append_log)
         if not native_vibe_resume:
-            reset_prompt_workflow(agent, turn_id, prompt, submitted_at)
+            reset_prompt_workflow(agent, turn_id, prompt, submitted_at, notice)
         from antigravity_status import is_antigravity_continuation
 
         resumed = not prompt and is_antigravity_continuation(agent.get("kind"), turn_id)

@@ -14,23 +14,10 @@ from stale_pane_monitor import (
     INTERRUPTED_RUN_PHASE,
     STOPPED_RUN_PHASE,
     pane_run_phase,
+    parse_iso_timestamp,
 )
 
 
-
-
-def parse_iso_timestamp(value: object) -> datetime | None:
-    """Parse ISO timestamps into timezone-aware UTC datetimes."""
-    text = str(value or "").strip()
-    if not text:
-        return None
-    try:
-        parsed = datetime.fromisoformat(text.replace("Z", "+00:00"))
-    except ValueError:
-        return None
-    if parsed.tzinfo is None:
-        parsed = parsed.replace(tzinfo=timezone.utc)
-    return parsed.astimezone(timezone.utc)
 
 
 def resolve_last_activity_at(

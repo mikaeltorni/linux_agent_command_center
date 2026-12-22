@@ -2786,7 +2786,7 @@ persist a per-user override.
 `scripts/agent_command_center_activation.py` owns prompt instruction lookup.
 Agent launches do not modify project `AGENTS.md` files or plugin caches.
 
-`lib/codex_agent_tracker.sh` is the shared installation boundary. The standalone installer calls `configure_codex_agent_tracker()` from this file, which keeps service generation and shell-helper creation single-sourced.
+`lib/codex_agent_tracker.sh` is the shared installation boundary. The standalone installer calls `configure_codex_agent_tracker()` from this file, which keeps service generation and shell-helper creation single-sourced. Both installation paths deploy the Python modules through `lib/install_tracker_modules.sh`; add a new importable script to its list once. Split scripts load their `<name>_*.py` siblings through `scripts/sibling_loader.py`.
 
 Kitty prompt-title generation lives in the sibling [`linux_kitty_terminal_description`](https://github.com/mikaeltorni/linux_kitty_terminal_description) repository. ACC installs and uses it when available, checks `OPENROUTER_API_KEY` dynamically from this repository's private `.env` (or `OPENROUTER_API_KEY` / `OPENROUTER_ENV_FILE` / `~/.config/linux-kitty-terminal-description/openrouter.env`) on every attempt, and skips calling the helper or API when no key is configured. Without `OPENROUTER_API_KEY`, categorization is disabled (keeping the taskbar logo default white) and sessions/windows are named with the agent kind (such as `(codex)` or `(claude)`). When `OPENROUTER_API_KEY` is configured, ACC uses the neutral title `Task` while a summary is pending or if summarization fails. Adding `OPENROUTER_API_KEY` to `.env` later enables naming and categorization on the next attempt without restarting. The title monitor promotes a session-scoped summary while preserving a manually chosen title. The original prompt remains available for copying. Successful initialization titles are cached for the runtime session and reused by finish TTS; session scoping prevents concurrent agents in the same project from crossing their announcements.
 
@@ -2890,6 +2890,13 @@ have unpublished commits. Each checkout appears once. The first path sets the
 current checkout and terminal title even if the CLI stays in its launch directory.
 The ↑ badge counts unique unpublished commits across those paths. Completing
 another step or merging locally does not clear it.
+
+Subagents keep their own plans in `<workflow file without .md>.agents/*.md`.
+ACC adds their `3.1`, `3.2` and `3.3` rows to the parent's progress display and
+includes their `## Edited worktrees` in the review list. A subagent's rows replace
+the parent's rows with the same Feature key. Background task notices and subagent
+messages continue the current plan. When a new user request archives the parent
+plan, finished subagent plans are archived with it and unfinished ones stay visible.
 
 For Antigravity sessions whose workflow plan omits
 `## Edited worktrees`, ACC falls back to linked Git worktrees targeted by
@@ -3989,14 +3996,16 @@ the proxy dashboard.
 
 The `git_identity` component re-applies your existing public Git author
 identity (read only from `git config --global user.name`/`user.email` — never
-from Claude, OpenAI, GitHub, SSH, or token credentials), forces Claude's
-attribution to `Co-Authored-By: Claude <noreply@anthropic.com>`, removes
+from Claude, OpenAI, GitHub, SSH, or token credentials), disables Claude's
+commit co-author trailer in `~/.claude/settings.json`, removes
 deprecated `commit_attribution` entries and disables `codex_git_commit` across
-`~/.codex/config.toml` and any `~/.codex-account-*/config.toml`, disables
+`~/.codex/config.toml` and any `~/.codex-*/config.toml`, disables
 Mistral Vibe commit attribution (`include_commit_signature = false`) across
-`~/.vibe/config.toml` and any `~/.vibe-*/config.toml`, and installs a global
-`commit-msg` sanitizer hook (`~/.git-hooks/`) that canonicalizes Claude
-trailers and strips OpenAI/Codex and Mistral/Vibe attribution. It never creates
+`~/.vibe/config.toml` and any `~/.vibe-*/config.toml`, disables Cursor commit
+attribution in an existing `~/.cursor/cli-config.json`, and installs a global
+`commit-msg` sanitizer hook (`~/.git-hooks/`) that strips co-author trailers
+from every agent (Claude, Codex, Vibe, Cursor, Grok, Cline, OpenCode, Qwen,
+OpenRouter and others) while keeping human co-authors. It never creates
 a commit or rewrites history. If a global `core.hooksPath` is already set
 elsewhere it is preserved, and a missing global identity is reported and
 skipped rather than invented.
@@ -4004,7 +4013,7 @@ skipped rather than invented.
 Uninstalling `git_identity` removes the sanitizer hook and the `core.hooksPath`
 pointer this installer set (a hooks path you redirected elsewhere, and any other
 file in `~/.git-hooks/`, is left alone). Your author identity and the
-Claude/Codex/Vibe attribution settings are deliberately **not** reverted:
+Claude/Codex/Vibe/Cursor attribution settings are deliberately **not** reverted:
 putting them back would re-enable AI co-author trailers and private-email
 attribution you never asked for.
 

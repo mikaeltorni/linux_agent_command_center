@@ -40,13 +40,9 @@ DASHBOARD_BG_MANUAL = "#0c2422"
 # The monolithic body of this script lives in the sibling modules below.
 # Each sibling is exec'd into this module's own namespace so every public
 # name, module attribute and CLI entrypoint keeps working unchanged.
-import os as _s_os
-from importlib.machinery import SourceFileLoader as _s_loader  # Reuses saved bytecode.
-_s_here = _s_os.path.dirname(_s_os.path.realpath(__file__))
-for _s_part in ['acc_afk_snapshot', 'acc_afk_quota_rate', 'acc_afk_format', 'acc_afk_render_text', 'acc_afk_spotify', 'acc_afk_presence', 'acc_afk_daily', 'acc_afk_cards', 'acc_afk_activity_socket', 'acc_afk_media', 'acc_afk_x11', 'acc_afk_recovery', 'acc_afk_positions', 'acc_afk_watch', 'acc_afk_main']:
-    _s_path = _s_os.path.join(_s_here, _s_part + '.py')
-    exec(_s_loader(_s_part, _s_path).get_code(_s_part), globals())
-del _s_os, _s_here, _s_part, _s_path, _s_loader
+from sibling_loader import load_siblings
+
+load_siblings(globals(), ['acc_afk_snapshot', 'acc_afk_quota_rate', 'acc_afk_format', 'acc_afk_render_text', 'acc_afk_spotify', 'acc_afk_presence', 'acc_afk_daily', 'acc_afk_cards', 'acc_afk_activity_socket', 'acc_afk_media', 'acc_afk_x11', 'acc_afk_recovery', 'acc_afk_positions', 'acc_afk_watch', 'acc_afk_main'])
 
 
 

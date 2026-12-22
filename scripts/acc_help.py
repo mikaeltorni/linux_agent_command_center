@@ -481,12 +481,8 @@ _EFFORT_DESTS = frozenset({"reasoning_effort", "opencode_variant"})
 # The monolithic body of this script lives in the sibling modules below.
 # Each sibling is exec'd into this module's own namespace so every public
 # name, module attribute and CLI entrypoint keeps working unchanged.
-import os as _s_os
-from importlib.machinery import SourceFileLoader as _s_loader  # Reuses saved bytecode.
-_s_here = _s_os.path.dirname(_s_os.path.realpath(__file__))
-for _s_part in ['acc_help_harness_names', 'acc_help_render_rows', 'acc_help_render_flags', 'acc_help_sections', 'acc_help_overview', 'acc_help_topics', 'acc_help_kitty_regexes', 'acc_help_kitty_screen', 'acc_help_kitty_guide']:
-    _s_path = _s_os.path.join(_s_here, _s_part + '.py')
-    exec(_s_loader(_s_part, _s_path).get_code(_s_part), globals())
-del _s_os, _s_here, _s_part, _s_path, _s_loader
+from sibling_loader import load_siblings
+
+load_siblings(globals(), ['acc_help_harness_names', 'acc_help_render_rows', 'acc_help_render_flags', 'acc_help_sections', 'acc_help_overview', 'acc_help_topics', 'acc_help_kitty_regexes', 'acc_help_kitty_screen', 'acc_help_kitty_guide'])
 
 

@@ -729,9 +729,6 @@ def _select_transfer_agent_interactive_impl(
 # --- Focused sub-sibling module ------------------------------------------
 # The remaining transfer UI lives in tracker_sessions_transfer_ui_b.py, exec'd
 # into this module's namespace so all public names keep working unchanged.
-import os as _t_os
-from importlib.machinery import SourceFileLoader as _t_loader  # Reuses saved bytecode.
-_t_here = _t_os.path.dirname(_t_os.path.realpath(__file__))
-_t_path = _t_os.path.join(_t_here, 'tracker_sessions_transfer_ui_b.py')
-exec(_t_loader('tracker_sessions_transfer_ui_b', _t_path).get_code('tracker_sessions_transfer_ui_b'), globals())
-del _t_os, _t_here, _t_path, _t_loader
+from sibling_loader import load_siblings
+
+load_siblings(globals(), ['tracker_sessions_transfer_ui_b'])

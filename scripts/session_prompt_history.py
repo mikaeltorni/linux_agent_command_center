@@ -73,12 +73,8 @@ CODEX_TRANSCRIPT_KINDS = frozenset({"codex", "qwen", "openrouter", "nvidia", "ap
 # The monolithic body of this script lives in the sibling modules below.
 # Each sibling is exec'd into this module's own namespace so every public
 # name, module attribute and CLI entrypoint keeps working unchanged.
-import os as _s_os
-from importlib.machinery import SourceFileLoader as _s_loader  # Reuses saved bytecode.
-_s_here = _s_os.path.dirname(_s_os.path.realpath(__file__))
-for _s_part in ['session_prompt_history_text', 'session_prompt_history_codex_prompt', 'session_prompt_history_markers', 'session_prompt_history_history_text', 'session_prompt_history_vibe_prompts', 'session_prompt_history_prompts', 'session_prompt_history_vibe_roots', 'session_prompt_history_vibe_meta', 'session_prompt_history_vibe_goal', 'session_prompt_history_conversations', 'session_prompt_history_transfer', 'session_prompt_history_popup', 'session_prompt_history_popup_images', 'session_prompt_history_popup_run', 'session_prompt_history_popup_show']:
-    _s_path = _s_os.path.join(_s_here, _s_part + '.py')
-    exec(_s_loader(_s_part, _s_path).get_code(_s_part), globals())
-del _s_os, _s_here, _s_part, _s_path, _s_loader
+from sibling_loader import load_siblings
+
+load_siblings(globals(), ['session_prompt_history_text', 'session_prompt_history_codex_prompt', 'session_prompt_history_markers', 'session_prompt_history_history_text', 'session_prompt_history_vibe_prompts', 'session_prompt_history_prompts', 'session_prompt_history_vibe_roots', 'session_prompt_history_vibe_meta', 'session_prompt_history_vibe_goal', 'session_prompt_history_conversations', 'session_prompt_history_transfer', 'session_prompt_history_popup', 'session_prompt_history_popup_images', 'session_prompt_history_popup_run', 'session_prompt_history_popup_show'])
 
 

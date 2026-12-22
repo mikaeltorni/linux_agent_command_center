@@ -257,58 +257,6 @@ def _backup_private_repositories_impl(projects_root: Path) -> bool:
     return True
 
 
-def poweroff(no_push: bool | None = None) -> bool:
-    """Optionally back up private repositories and request the guarded poweroff.
-
-    Parameters: no_push - skip backup, or None to read the armed request.
-    Returns: True if the guarded poweroff succeeded, otherwise False.
-    """
-    print(f"no_push={no_push}")
-    append_log("poweroff requested")
-    STATE_DIR.mkdir(parents=True, exist_ok=True)
-    with (STATE_DIR / "shutdown.lock").open("a") as lock:
-        try:
-            fcntl.flock(lock.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError:
-            print("Shutdown preparation is already running.")
-            print(False)
-            return False
-        with locked_state() as state:
-            request_time = state.get("shutdown_requested_at") if state.get("shutdown_requested") else None
-            if no_push is None:
-                no_push = bool(state.get("shutdown_no_push", False))
-        command = Path.home() / ".local" / "bin" / "safe-system-action"
-        if not command.is_file():
-            append_log(f"poweroff refused: countdown helper missing path={command}")
-            print(f"Unable to request shutdown: safety helper missing at {command}.", file=sys.stderr)
-            print(False)
-            return False
-        if not no_push and not backup_private_repositories(Path.home() / "projects"):
-            with locked_state() as state:
-                if state.get("shutdown_requested_at") == request_time:
-                    state["shutdown_requested"] = False
-                    state["shutdown_requested_at"] = None
-            print(False)
-            return False
-        if request_time is not None:
-            with locked_state() as state:
-                if not state.get("shutdown_requested") or state.get("shutdown_requested_at") != request_time or active_agents(state):
-                    print("Shutdown request was cancelled or an agent started during backup.")
-                    print(False)
-                    return False
-        print("All tracked sessions are done. Starting the abortable shutdown countdown.", flush=True)
-        try:
-            subprocess.run([str(command), "poweroff"], check=True)
-        except Exception as exc:
-            append_log(f"guarded poweroff failed command={command} error={exc}")
-            print("Guarded shutdown was cancelled or failed.", file=sys.stderr)
-            print(False)
-            return False
-    print(True)
-    return True
-
-
-
 def announce_start_async(
     label: str,
     voice: str,

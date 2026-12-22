@@ -12,6 +12,7 @@ import os
 import re
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
@@ -31,6 +32,26 @@ def _sibling_checkout(name: str, marker: str) -> Path | None:
     return None
 
 
+def installed_tracker_modules(destination: Path | None = None) -> set[str]:
+    """Run the shared module installer and list the files it deploys.
+
+    Parameters: destination - existing target directory, or None for a temporary one.
+    Returns: the installed file names.
+    """
+    print(f"destination={destination}")
+    with tempfile.TemporaryDirectory() as temporary:
+        target = destination or Path(temporary)
+        script = (
+            'set -euo pipefail\nrun_as_target() { "$@"; }\n'
+            'source "$1/lib/install_tracker_modules.sh"\n'
+            'install_tracker_modules "$1/scripts" "$2"\n'
+        )
+        subprocess.run(["bash", "-c", script, "bash", str(ROOT_DIR), str(target)], check=True, capture_output=True)
+        names = {path.name for path in target.iterdir() if path.is_file()}
+    print(names)
+    return names
+
+
 def _python_modules_installed_by_tracker_config(source: str) -> set[str]:
     """Return Python module names copied beside the installed tracker.
 
@@ -47,10 +68,11 @@ def _python_modules_installed_by_tracker_config(source: str) -> set[str]:
     )
     if 'install -D -m 0755 "$scripts_source/codex-agent-tracker"' in source:
         copied.add("codex-agent-tracker")
-    # The tracker also installs sibling modules in loops, including the
-    # background renderer and the separately sourced portable session family.
+    if "install_tracker_modules " in source:
+        copied.update(Path(name).stem for name in installed_tracker_modules())
+    # Portable sessions come from their own shared installer.
     scripts = ROOT_DIR / "scripts"
-    patterns = re.findall(r'"\$scripts_source"/(\w+_\*\.py)', source)
+    patterns = []
     if 'install_portable_sessions "$scripts_source"' in source:
         portable = (ROOT_DIR / "lib/install_portable_sessions.sh").read_text()
         patterns.extend(re.findall(r'"\$source"/(\w+_\*\.py)', portable))

@@ -63,7 +63,7 @@ def _plan_path(source: str | Path) -> Path:
 
 
 def workflow_file_signature(source: str | Path) -> tuple:
-    """Detect plan and prompt-checkpoint replacement without parsing Markdown.
+    """Detect plan, subagent plan and prompt-checkpoint replacement without parsing Markdown.
 
     Parameters: source - absolute project or session plan path.
     Returns: file identities used to invalidate a display's cached progress.
@@ -71,7 +71,8 @@ def workflow_file_signature(source: str | Path) -> tuple:
     print(f'source={source}')
     plan = _plan_path(source)
     identities = []
-    for path in (plan, plan.with_suffix('.request.json'), plan.with_suffix('.completion.json')):
+    for path in (plan, plan.with_suffix('.request.json'), plan.with_suffix('.completion.json'),
+                 *workflow_agent_plans(plan)):
         try:
             metadata = path.stat()
             identities.append((metadata.st_ino, metadata.st_mtime_ns, metadata.st_size))

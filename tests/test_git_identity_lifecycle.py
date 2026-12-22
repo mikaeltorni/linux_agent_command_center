@@ -228,3 +228,34 @@ def test_configure_git_identity_disables_vibe_commit_attribution(tmp_path: Path)
         assert 'theme = "tokyo-night"' in text
         assert text.index("include_commit_signature = false") < text.index("[[models]]")
     print(None)
+
+
+def test_configure_git_identity_commits_without_agent_trailers(tmp_path: Path) -> None:
+    """A real commit after setup has the owner's email and no agent co-author.
+
+    Parameters: tmp_path - pytest temporary directory.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path}")
+    home = tmp_path / "home"
+    provider = home / ".codex-openrouter" / "config.toml"
+    provider.parent.mkdir(parents=True)
+    provider.write_text('model = "m"\n', encoding="utf-8")
+    cursor = home / ".cursor" / "cli-config.json"
+    cursor.parent.mkdir(parents=True)
+    cursor.write_text('{"attribution": {"attributeCommitsToAgent": true}}', encoding="utf-8")
+
+    result = _run(
+        "git config --global user.name Owner; git config --global user.email owner@example.com\n"
+        "configure_git_identity\n"
+        'git init -q "$TARGET_HOME/repo"; cd "$TARGET_HOME/repo"\n'
+        "git commit -q --allow-empty -m Title -m 'Co-Authored-By: Claude <noreply@anthropic.com>'\n"
+        "git log -1 --format='LOG:%ae|%ce|%B' | tr -d '\\n'",
+        home,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.endswith("LOG:owner@example.com|owner@example.com|Title")
+    assert "codex_git_commit = false" in provider.read_text(encoding="utf-8")
+    assert '"attributeCommitsToAgent": false' in cursor.read_text(encoding="utf-8")
+    print(None)

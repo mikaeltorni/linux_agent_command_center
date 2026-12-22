@@ -34,12 +34,8 @@ JOURNAL_STOP_MESSAGE_ID = 'd93fb3c9c24d451a97cea615ce59c00b'
 # The monolithic body of this script lives in the sibling modules below.
 # Each sibling is exec'd into this module's own namespace so every public
 # name, module attribute and CLI entrypoint keeps working unchanged.
-import os as _s_os
-from importlib.machinery import SourceFileLoader as _s_loader  # Reuses saved bytecode.
-_s_here = _s_os.path.dirname(_s_os.path.realpath(__file__))
-for _s_part in ['agent_workflow_status_model', 'agent_workflow_status_files', 'agent_workflow_status_request', 'agent_workflow_status_completion', 'agent_workflow_status_shutdown', 'agent_workflow_status_lifecycle', 'agent_workflow_status_native', 'agent_workflow_status_starts', 'agent_workflow_status_progress', 'agent_workflow_status_checkpoint', 'agent_workflow_status_tasks']:
-    _s_path = _s_os.path.join(_s_here, _s_part + '.py')
-    exec(_s_loader(_s_part, _s_path).get_code(_s_part), globals())
-del _s_os, _s_here, _s_part, _s_path, _s_loader
+from sibling_loader import load_siblings
+
+load_siblings(globals(), ['agent_workflow_status_model', 'agent_workflow_status_files', 'agent_workflow_status_agents', 'agent_workflow_status_request', 'agent_workflow_status_completion', 'agent_workflow_status_shutdown', 'agent_workflow_status_lifecycle', 'agent_workflow_status_native', 'agent_workflow_status_starts', 'agent_workflow_status_progress', 'agent_workflow_status_checkpoint', 'agent_workflow_status_tasks'])
 
 
