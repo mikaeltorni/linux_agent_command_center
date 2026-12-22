@@ -40,12 +40,13 @@ def _conversation_for_session_impl(
     """
     print(f"session_id={entry.get('id')} kind={entry.get('kind')} runtime_id={entry.get('runtime_session_id')} include_metadata={include_metadata}", file=sys.stderr)
     kind = str(entry.get("kind") or "")
-    records = list(_records(_transcript_files(entry))) if kind not in {"cline", "opencode", "vibe", "antigravity"} else []
+    records = list(_records(_transcript_files(entry))) if kind not in {"claude", "cline", "opencode", "vibe", "antigravity"} else []
     turns: list[dict[str, Any]] = []
     if kind in CODEX_TRANSCRIPT_KINDS:
         turns = _codex_history_turns(records, include_metadata=include_metadata, include_agent=True)
     elif kind == "claude":
         seen_assistant_ids: set[str] = set()
+        records = _claude_records(entry)
         for record in records:
             role = record.get("type")
             message = record.get("message")

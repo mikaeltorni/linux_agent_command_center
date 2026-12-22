@@ -150,3 +150,24 @@ def _records(files: Iterable[Path]) -> Iterable[dict[str, Any]]:
                         yield record
         except OSError as exc:
             logger.warning("prompt history transcript read failed path=%s error=%s", path, exc)
+
+
+def _claude_records(entry: dict[str, Any]) -> list[dict[str, Any]]:
+    """Read Claude records with human messages sent mid-turn as ordinary user records.
+
+    Parameters: entry - registered Claude session.
+    Returns: transcript records in order.
+    """
+    print(f"session_id={entry.get('id')}", file=sys.stderr)
+    result = []
+    for record in _records(_transcript_files(entry)):
+        queued = record.get("attachment")
+        if record.get("type") == "attachment" and isinstance(queued, dict):
+            origin = queued.get("origin")
+            if (queued.get("type") == "queued_command" and queued.get("commandMode") == "prompt"
+                    and isinstance(origin, dict) and origin.get("kind") == "human"):
+                record = {"type": "user", "timestamp": record.get("timestamp"),
+                          "message": {"role": "user", "content": queued.get("prompt")}}
+        result.append(record)
+    print(f"records={len(result)}", file=sys.stderr)
+    return result

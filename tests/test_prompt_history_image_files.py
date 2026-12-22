@@ -200,3 +200,30 @@ def test_history_shows_launch_images_before_a_transcript_exists(tmp_path: Path) 
         "CODEX_HOME": str(tmp_path / "home")}})
     assert [Path(path).read_bytes() for path in data["prompt_images"][0]] == [PNG]
     print(None)
+
+
+def test_claude_history_includes_prompts_sent_while_working(tmp_path: Path) -> None:
+    """Show human messages queued mid-turn with their image, but not task notifications.
+
+    Parameters: tmp_path - isolated Claude transcript.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path}")
+    block = {"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": DATA}}
+    queued = [
+        {"type": "attachment", "attachment": {"type": "queued_command", "commandMode": mode, "prompt": prompt,
+                                              "origin": {"kind": origin}}}
+        for mode, origin, prompt in (
+            ("prompt", "human", [{"type": "text", "text": "[Image #2] also this"}, block]),
+            ("prompt", "human", "plain follow-up"),
+            ("task-notification", "task-notification", "task finished"))]
+    _lines(tmp_path / "home/projects/repo/run-1.jsonl", [
+        {"type": "user", "message": {"role": "user", "content": "start"}}, *queued])
+    data = _history(tmp_path, {"kind": "claude", "runtime_session_id": "run-1",
+                               "launch_env": {"CLAUDE_CONFIG_DIR": str(tmp_path / "home")}})
+    assert len(data["prompts"]) == 3
+    assert data["prompts"][0] == "start" and data["prompts"][2] == "plain follow-up"
+    assert "also this" in data["prompts"][1]
+    assert [len(images) for images in data["prompt_images"]] == [0, 1, 0]
+    assert [turn["text"] for turn in data["turns"] if turn["role"] == "user"] == data["prompts"]
+    print(None)

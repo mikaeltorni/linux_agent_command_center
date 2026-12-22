@@ -153,7 +153,7 @@ def prompt_records_for_session(entry: dict[str, Any]) -> list[tuple[str, list[st
         prompts = _opencode_prompts(runtime_id, env)
     elif kind == "claude":
         prompts = []
-        for record in _records(_transcript_files(entry)):
+        for record in _claude_records(entry):
             message = record.get("message")
             if (record.get("type") != "user" or record.get("isMeta")
                     or not isinstance(message, dict) or message.get("role") != "user"):
