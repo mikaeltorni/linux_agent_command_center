@@ -4,21 +4,17 @@ from __future__ import annotations
 from acc_cli_windows import assign_in_progress_ids, identify_cli_windows
 
 from test_acc_cli_windows_common import _publish_display_ids
+from test_standalone_install_common import installed_tracker_modules
 
 
-def test_installers_copy_the_cli_window_module():
-    """Check that both installers deploy the module the outline helper imports.
+def test_installers_copy_the_cli_window_module() -> None:
+    """The shared installer deploys the module the outline helper imports.
 
     Parameters: none.
     Returns: None.
     """
     print("parameters=none")
-    from pathlib import Path
-
-    root = Path(__file__).resolve().parent.parent
-    for relative in ("lib/codex_agent_tracker.sh", "scripts/install_standalone.sh"):
-        source = (root / relative).read_text(encoding="utf-8")
-        assert '"$bin_dir/acc_cli_windows.py"' in source, relative
+    assert {"acc_cli_windows.py"} <= installed_tracker_modules()
     print(None)
 
 

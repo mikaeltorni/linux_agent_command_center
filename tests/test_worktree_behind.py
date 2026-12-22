@@ -12,6 +12,7 @@ import subprocess
 from pathlib import Path
 
 from worktree_behind import WorktreeBehindCache, compute_behind_count, compute_unpushed_commits
+from test_standalone_install_common import installed_tracker_modules
 
 
 
@@ -224,11 +225,15 @@ def test_cache_prime_schedules_without_running_git(tmp_path):
     assert cache.peek(tmp_path) is None
 
 
-def test_both_installers_ship_shared_behind_module():
-    root = Path(__file__).resolve().parents[1]
-    for name in ('lib/codex_agent_tracker.sh', 'scripts/install_standalone.sh'):
-        source = (root/name).read_text()
-        assert '/worktree_behind.py" "$bin_dir/worktree_behind.py"' in source
+def test_both_installers_ship_shared_behind_module() -> None:
+    """The shared installer deploys the behind-count module.
+
+    Parameters: none.
+    Returns: None.
+    """
+    print("parameters=none")
+    assert {"worktree_behind.py"} <= installed_tracker_modules()
+    print(None)
 
 
 def test_behind_supports_main_branch_spaces_and_merge(tmp_path):

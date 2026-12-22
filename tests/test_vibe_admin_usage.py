@@ -13,6 +13,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
 import vibe_admin_usage as vibe  # noqa: E402
+from test_standalone_install_common import installed_tracker_modules
 
 NOW = datetime(2026, 11, 25, 12, 0, 0).timestamp()  # naive local noon
 TODAY = datetime.fromtimestamp(NOW).date().isoformat()
@@ -433,18 +434,15 @@ def test_collect_usage_removes_stale_vibe_source_when_disabled(monkeypatch, tmp_
     return None
 
 
-def test_installers_copy_the_vibe_admin_module():
-    """Installers must ship vibe_admin_usage.py beside acc_token_usage.py.
+def test_installers_copy_the_vibe_admin_module() -> None:
+    """The shared installer deploys vibe_admin_usage.py beside acc_token_usage.py.
+
     Parameters: none.
-    Returns: None; asserts both installer scripts copy the module.
+    Returns: None.
     """
     print("parameters=none")
-    root = Path(__file__).resolve().parent.parent
-    for relative in ("lib/codex_agent_tracker.sh", "scripts/install_standalone.sh"):
-        source = (root / relative).read_text(encoding="utf-8")
-        assert '"$bin_dir/vibe_admin_usage.py"' in source, relative
+    assert {"vibe_admin_usage.py"} <= installed_tracker_modules()
     print(None)
-    return None
 
 
 def test_main_prints_cached_state(tmp_path, capsys):
