@@ -110,7 +110,8 @@ def test_effort_poll_saves_changes_while_dashboard_tick_is_blocked(tmp_path, mon
         publisher, "capture_pane_tail",
         lambda *_args, **_kwargs: f"› Ask Codex to do anything\n\n  GPT-6.2-Sol {hotkey_selection[0]}\n",
     )
-    with publisher.background_status_publisher(lambda: {"agents": {}}, tracker_sessions.list_sessions):
+    with publisher.background_status_publisher(
+            lambda: {"agents": {}}, tracker_sessions.list_sessions, startup_grace=0.0):
         try:
             assert entered.wait(1.0), "the dashboard did not start"
             for effort in ("medium", "high"):

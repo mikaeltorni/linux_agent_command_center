@@ -618,7 +618,9 @@ The standalone installer:
 - Enables `acc-harness-refresh.service`, a non-destructive boot refresh that
   regenerates every installed ACC front-end and provider launcher from the
   current checkout before the monitor starts. This keeps generated commands
-  such as `oa` synchronized after updates and reboots.
+  such as `oa` synchronized after updates and reboots. The monitor waits for
+  this refresh, so it copies sibling modules in one step, reloads systemd at
+  most once, and leaves units that are already enabled and running alone.
   NVIDIA's login refresh regenerates configuration and launchers using the
   installed runtime; native Codex builds remain part of explicit installation.
   Run `bash install.sh --refresh-harnesses` to apply this refresh manually,
@@ -3598,8 +3600,10 @@ Qwen shell snapshot, interrupts the Codex TUI, and returns to the normal
 within `QWEN_CODEX_PICKER_HANDOFF_TIMEOUT`, Qwen remains in control.
 
 Agent window statuses are sampled independently of process scanning, log watching,
-and announcements, with a 200 ms target polling interval. Slow external probes
-can extend a tick. Saved sessions are checked against one live tmux inventory;
+and announcements, with a 200 ms target polling interval. After a login or
+monitor restart, the first status tick runs before scanning and the optional
+collectors start, so the taskbar refreshes first; a blocked first tick holds them
+back for at most 15 seconds. Slow external probes can extend a tick. Saved sessions are checked against one live tmux inventory;
 closed bookmarks do not add individual tmux probes. Draft status appears on its
 own console once the live composer contains one non-whitespace character;
 untouched placeholders and whitespace-only input do not count. The account

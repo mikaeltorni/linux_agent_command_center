@@ -1,6 +1,7 @@
 """codex-agent-tracker — console monitor loop and idle quota probes.
 """
 import fcntl
+import io
 import json
 import math
 import os
@@ -14,6 +15,53 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 
+
+
+class DiscardedText(io.TextIOBase):
+    """Text stream that drops Python prints in memory.
+
+    A print to ``/dev/null`` is a system call that releases the interpreter
+    lock, so each trace line let a busy worker thread run for a whole switch
+    interval and multiplied status latency many times over.
+    """
+
+    encoding = "utf-8"
+
+    def __init__(self, descriptor: int) -> None:
+        """Remember the null descriptor offered to code that needs a real file.
+
+        Parameters: self - sink; descriptor - open null-device descriptor.
+        Returns: None.
+        """
+        print(f"self={object.__repr__(self)} descriptor={descriptor}")
+        super().__init__()
+        self._descriptor = descriptor
+        print(None)
+
+    # The stream methods below implement print itself and must not call it.
+    def fileno(self) -> int:
+        """Return the null descriptor.
+
+        Parameters: self - sink.
+        Returns: descriptor that discards child output.
+        """
+        return self._descriptor
+
+    def writable(self) -> bool:
+        """Report that text is accepted.
+
+        Parameters: self - sink.
+        Returns: True.
+        """
+        return True
+
+    def write(self, text: str) -> int:
+        """Drop text without a system call.
+
+        Parameters: self - sink; text - discarded text.
+        Returns: number of characters accepted.
+        """
+        return len(text)
 
 
 @contextmanager
@@ -34,7 +82,7 @@ def monitor_console():
         console = native_console if descriptor == 1 else original
         os.dup2(diagnostics.fileno(), 1)
         try:
-            with redirect_stdout(diagnostics):
+            with redirect_stdout(DiscardedText(diagnostics.fileno())):
                 yield console
         finally:
             try:

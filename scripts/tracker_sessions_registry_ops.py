@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import pickle
 import re
 import sqlite3
 import subprocess
@@ -273,6 +274,10 @@ def touch_last_opened(session_id: str, root: Path | None = None) -> dict[str, An
         return dict(entry)
 
 
+# Registry path -> (file generation, pickled normalized rows), private to this process.
+_SESSION_ROWS_CACHE: dict[str, tuple[tuple[int, ...], bytes]] = {}
+
+
 @log_call(logger)
 def list_sessions(root: Path | None = None) -> list[dict[str, Any]]:
     """Read registry entries sorted by ``last_opened_at`` descending.
@@ -281,15 +286,26 @@ def list_sessions(root: Path | None = None) -> list[dict[str, Any]]:
     without taking the write lock. Status polling must not wait on a launcher
     holding that lock or rewrite thousands of unchanged bookmarks every tick.
     Missing registries are empty; other read failures propagate to the caller.
+    An unchanged generation is served from memory, since normalizing thousands
+    of rows several times per second starves the taskbar publisher.
     """
+    path = registry_path(root)
     try:
-        data = json.loads(registry_path(root).read_text(encoding="utf-8"))
+        with path.open(encoding="utf-8") as stream:
+            info = os.fstat(stream.fileno())
+            generation = (info.st_dev, info.st_ino, info.st_mtime_ns, info.st_size)
+            cached = _SESSION_ROWS_CACHE.get(str(path))
+            if cached is not None and cached[0] == generation:
+                # Unpickling gives every caller rows it may freely mutate.
+                return pickle.loads(cached[1])
+            data = json.load(stream)
     except FileNotFoundError:
         return []
     if not isinstance(data, dict):
         data = _empty_registry()
     rows = [normalize_session_entry(item) for item in data.get("sessions", {}).values()]
     rows.sort(key=lambda item: str(item.get("last_opened_at") or ""), reverse=True)
+    _SESSION_ROWS_CACHE[str(path)] = (generation, pickle.dumps(rows, pickle.HIGHEST_PROTOCOL))
     return rows
 
 
