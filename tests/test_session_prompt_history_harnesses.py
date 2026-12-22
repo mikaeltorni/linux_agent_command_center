@@ -33,6 +33,54 @@ def test_claude_history_excludes_tool_results(tmp_path):
     ]
 
 
+def test_claude_history_shows_only_prompts_the_user_sent(tmp_path):
+    """Keep the user's latest prompt last when Claude Code adds its own user records.
+
+    Parameters: tmp_path - isolated Claude home.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path}")
+    home = tmp_path / "claude"
+    notification = "<task-notification>\n<task-id>b1</task-id>\n</task-notification>"
+    quoted = f"{notification}\nwhy is this shown?"
+
+    def user(content, **fields):
+        """Build one Claude user record.
+
+        Parameters: content - message content; fields - extra record fields.
+        Returns: the transcript record.
+        """
+        print(f"content={content!r} fields={fields!r}")
+        result = {"type": "user", "message": {"role": "user", "content": content}, **fields}
+        print(f"result={result!r}")
+        return result
+
+    _write(home / "projects" / "-repo" / "claude-injected.jsonl", [
+        user("start"),
+        user(quoted, origin={"kind": "human"}),
+        user("<command-message>review</command-message>\n<command-name>/review</command-name>\n"
+             "<command-args>the diff</command-args>"),
+        user("<command-message>init</command-message>\n<command-name>/init</command-name>"),
+        user("latest", origin={"kind": "human"}),
+        user(notification, origin={"kind": "task-notification"}, promptSource="system"),
+        user([{"type": "text", "text": notification}]),
+        user("<command-name>/usage</command-name>\n<command-message>usage</command-message>\n"
+             "<command-args></command-args>", rowSource="local"),
+        user("<local-command-stdout>Login successful</local-command-stdout>", rowSource="local"),
+        user([{"type": "text", "text": "[Request interrupted by user for tool use]"}]),
+    ])
+    entry = {
+        "kind": "claude", "runtime_session_id": "claude-injected",
+        "launch_env": {"CLAUDE_CONFIG_DIR": str(home)}, "copy_prompt": "start",
+    }
+    expected = ["start", quoted, "/review the diff", "/init", "latest"]
+
+    assert session_prompt_history.prompts_for_session(entry) == expected
+    assert [turn["text"] for turn in session_prompt_history.conversation_for_session(entry)] == expected
+    assert [turn["text"] for turn in session_prompt_history.discussion_for_session(entry)] == expected
+    print(None)
+
+
 def test_claude_discussion_waits_for_end_turn_and_keeps_text_after_thinking(tmp_path):
     home = tmp_path / "claude"
     path = home / "projects" / "-repo" / "claude-summary.jsonl"
