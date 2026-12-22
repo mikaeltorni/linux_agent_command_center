@@ -4191,7 +4191,8 @@ model, a color-coded reasoning effort beside it, and elapsed running time when
 the run start is known. The five maintained harnesses (Claude Code, Codex,
 Google Antigravity, Mistral Vibe, and OpenCode) draw their card logo in the
 original brand color — the same colors as the window and taskbar icons — while
-all other harnesses keep the neutral monochrome dashboard tint. In-session Codex reasoning changes appear when the
+all other harnesses keep the neutral monochrome dashboard tint. A running
+dashboard picks up replaced logo files on its next redraw. In-session Codex reasoning changes appear when the
 tracker next reads the terminal footer. ACC uses the saved launch effort when
 the footer does not expose a recognizable reasoning label. When multiple Codex
 accounts are registered, their `CX1`, `CX2`, and other tags use the same colors
