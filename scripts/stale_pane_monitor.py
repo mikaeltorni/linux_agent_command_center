@@ -188,10 +188,34 @@ _RESUME_COUNTDOWN = re.compile(
 
 
 # Codex draws these panels between its live status line and the composer.
+# A terminal broadcast scrolls the screen unseen by Codex, which then paints its
+# spinner (column 0) and timer (column 14 on) over a lower row. Match only the
+# header and composer text between those columns.
 _CODEX_INPUT_PANEL_HEADER = re.compile(
-    r"• (?:Queued follow-up inputs|Messages to be submitted (?:after next|at end of))\b|"
-    r"  ! Approval needed in "
+    r"^(?:[\u2022\u25e6] (?:Queued follo|Messages to )|  ! Approval needed in )"
 )
+_CODEX_COMPOSER_RE = re.compile(r"^(?:\u203a|[\u2022\u25e6] Ask Codex to)")
+_CODEX_TRANSCRIPT_RE = re.compile(r"^[\u2022\u25e6\u2500]")
+
+
+def _with_bare_codex_composer(pane_text: str) -> str:
+    """Reduce the composer and any footer or broadcast text below it to a bare prompt.
+
+    Parameters: pane_text - terminal capture including the composer.
+    Returns: the rows above the composer plus one empty prompt row, or the full capture
+        when new output follows the composer.
+    """
+    print("pane_text=<redacted>")
+    lines = pane_text.splitlines()
+    result = pane_text
+    for index in range(len(lines) - 1, -1, -1):
+        if _CODEX_COMPOSER_RE.match(lines[index]):
+            result = "\n".join([*lines[:index], "›"])
+            break
+        if _CODEX_TRANSCRIPT_RE.match(lines[index]):
+            break
+    print("<redacted>")
+    return result
 
 
 def _without_codex_input_panels(pane_text: str) -> str:
@@ -227,7 +251,7 @@ def codex_resume_seconds(pane_text: str) -> int | None:
         print(None)
         return None
     # Queued input can be taller than the tail, so drop its panels first.
-    tail = _without_codex_input_panels(pane_text).rstrip().splitlines()[-32:]
+    tail = _without_codex_input_panels(_with_bare_codex_composer(pane_text)).rstrip().splitlines()[-32:]
     # Codex can replace the quota banner with a tip below the live spinner.
     body = "\n".join(line for line in tail if not line.lstrip().startswith("└ Tip:"))
     candidate = _last_line_before_text_box(body) or ""
