@@ -12,7 +12,7 @@ def show_prompt_history_popup(title: str, prompts: list[str | dict[str, str]]) -
     ensure_gui_session_env()
     body, message_starts = _popup_message_layout(prompts)
     try:
-        status = _run_history_popup(title, body, message_starts)
+        status = _run_history_popup(title, body, message_starts, _popup_image_offsets(prompts, message_starts))
     except Exception as exc:
         logger.error("prompt history popup failed: %s", exc)
         return 2

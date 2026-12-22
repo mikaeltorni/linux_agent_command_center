@@ -3208,6 +3208,13 @@ When multiple live consoles share a title, use the session ID. Add `--json` to
 any of these forms for the title, chronological prompts, and discussion turns
 instead of the popup.
 
+The popup shows attached images as thumbnails below their prompt; click one to
+open it in the default image viewer. Existing sessions work too, as long as the
+image is still in the transcript or its file still exists. Otherwise only the
+`[Image #1]` marker remains. `--json` lists image files per prompt in
+`prompt_images` and per user turn in `images`. The files are private copies in
+`~/.local/state/codex-agent-tracker/prompt-images/`.
+
 F8 and `prompt-history --json` show the launch prompt once. Codex image
 references, Claude Code goal confirmations, and replayed Vibe messages do
 not add extra entries. Sending the same text again creates a separate turn.

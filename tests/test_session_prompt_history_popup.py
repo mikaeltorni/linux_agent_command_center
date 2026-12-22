@@ -20,7 +20,7 @@ def test_popup_passes_formatted_history_and_message_offsets_to_dialog(monkeypatc
     monkeypatch.setattr(session_prompt_history, "ensure_gui_session_env", lambda: None)
     monkeypatch.setattr(
         session_prompt_history, "_run_history_popup",
-        lambda title, body, starts: calls.append((title, body, starts)) or 0,
+        lambda title, body, starts, _images: calls.append((title, body, starts)) or 0,
     )
 
     session_prompt_history.show_prompt_history_popup("A <title>", ["one", "two\nlines"])
@@ -33,7 +33,7 @@ def test_popup_displays_agent_and_user_turns_in_order(monkeypatch):
     monkeypatch.setattr(session_prompt_history, "ensure_gui_session_env", lambda: None)
     monkeypatch.setattr(
         session_prompt_history, "_run_history_popup",
-        lambda title, body, starts: calls.append((body, starts)) or 0,
+        lambda title, body, starts, _images: calls.append((body, starts)) or 0,
     )
     session_prompt_history.show_prompt_history_popup("History", [
         {"role": "user", "text": "hello"}, {"role": "agent", "text": "hi"},
@@ -100,6 +100,7 @@ def test_popup_size_tracks_focused_window_geometry(monkeypatch):
         Display=SimpleNamespace(get_default=Mock(return_value=display)),
         Screen=SimpleNamespace(get_default=Mock(return_value=screen)),
         ModifierType=SimpleNamespace(CONTROL_MASK=1),
+        WindowHints=SimpleNamespace(MAX_SIZE=4),
         Geometry=_FakeGeometry,
         keyval_name=Mock(),
     )

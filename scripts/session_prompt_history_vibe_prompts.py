@@ -91,15 +91,53 @@ def _codex_work_intervals(entry: dict[str, Any]) -> list[tuple[datetime, datetim
     return intervals
 
 
+def _visible_prompt(text: str, kind: str, images: list[str]) -> tuple[str, list[str]]:
+    """Clean one raw prompt while keeping its attachments.
+
+    Parameters: text - raw prompt; kind - harness identifier; images - native attachment sources.
+    Returns: display text with image markers, and sources available for viewing.
+    """
+    print(f"text=<redacted length={len(text)}> kind={kind} images={len(images)}", file=sys.stderr)
+    # OpenCode text already numbers its images among all attached files.
+    count = 0 if kind == "opencode" else len(images)
+    result = (_clean_history_prompt(text, kind, native_images=count), prompt_image_sources(text, images))
+    print(f"text=<redacted length={len(result[0])}> sources={len(result[1])}", file=sys.stderr)
+    return result
+
+
+def _launch_prompt(entry: dict[str, Any]) -> tuple[str, list[str]]:
+    """Read the prompt and images saved when ACC launched the session.
+
+    Parameters: entry - registered session row.
+    Returns: display text and launch image sources, both empty without a saved prompt.
+    """
+    print(f"session_id={entry.get('id')}", file=sys.stderr)
+    raw = str(entry.get("copy_prompt") or "")
+    result = _visible_prompt(raw, str(entry.get("kind") or ""), launch_image_sources(entry)) if raw else ("", [])
+    print(f"text=<redacted length={len(result[0])}> sources={len(result[1])}", file=sys.stderr)
+    return result
+
+
 def prompts_for_session(entry: dict[str, Any]) -> list[str]:
     """Return all available human prompts for one ACC registry row, oldest first.
 
     Parameters: entry - registered session identifying the provider and transcript.
     Returns: chronological human prompts with generated launch context removed and image markers shown.
     """
+    print(f"session_id={entry.get('id')}", file=sys.stderr)
+    result = [text for text, _ in prompt_records_for_session(entry)]
+    print(f"prompts=<redacted count={len(result)}>", file=sys.stderr)
+    return result
+
+
+def prompt_records_for_session(entry: dict[str, Any]) -> list[tuple[str, list[str]]]:
+    """Return human prompts with their attachments, oldest first.
+
+    Parameters: entry - registered session identifying the provider and transcript.
+    Returns: display text and image sources for each prompt.
+    """
     print(f"session_id={entry.get('id')} kind={entry.get('kind')} runtime_id={entry.get('runtime_session_id')}", file=sys.stderr)
     kind = str(entry.get("kind") or "")
-    initial = _clean_history_prompt(str(entry.get("copy_prompt") or ""), kind)
     runtime_id = str(entry.get("runtime_session_id") or "").strip()
     if not runtime_id and kind in {"opencode", "claude"}:
         runtime_id = assigned_runtime_session_id(entry)
@@ -112,22 +150,22 @@ def prompts_for_session(entry: dict[str, Any]) -> list[str]:
     if valid_runtime_id and kind == "cline":
         prompts = _cline_prompts(runtime_id, env)
     elif valid_runtime_id and kind == "opencode":
-        prompts = [(text, 0) for text in _opencode_prompts(runtime_id, env)]
+        prompts = _opencode_prompts(runtime_id, env)
     elif kind == "claude":
         prompts = []
-        for record in _records(_transcript_files(entry)):
+        for record in _claude_records(entry):
             message = record.get("message")
             if (record.get("type") != "user" or record.get("isMeta")
                     or not isinstance(message, dict) or message.get("role") != "user"):
                 continue
             content = message.get("content")
             text = _user_prompt(record, kind)
-            images = content_image_count(content)
+            images = content_image_sources(content)
             if text or images:
                 prompts.append((text, images))
     elif kind in CODEX_TRANSCRIPT_KINDS:
         prompts = [
-            (turn["text"], int(turn.get("_images") or 0))
+            (turn["text"], turn.get("_images") or [])
             for turn in _codex_history_turns(_records(_transcript_files(entry)),
                                              include_metadata=False, include_agent=False)
         ]
@@ -135,7 +173,7 @@ def prompts_for_session(entry: dict[str, Any]) -> list[str]:
         prompts = []
         chunk_index: object = None
         chunks: list[str] = []
-        chunk_images = 0
+        chunk_images = []
         for record in _records(_transcript_files(entry)):
             params = record.get("params")
             update = params.get("update") if isinstance(params, dict) else None
@@ -149,30 +187,30 @@ def prompts_for_session(entry: dict[str, Any]) -> list[str]:
                     text, images = grok_stream_content(content)
                 else:
                     text = _user_prompt(record, kind)
-                    images = content_image_count(content)
-                if index != chunk_index and chunks:
+                    images = content_image_sources(content)
+                if index != chunk_index and (chunks or chunk_images):
                     prompts.append(("".join(chunks).strip(), chunk_images))
                     chunks = []
-                    chunk_images = 0
+                    chunk_images = []
                 chunk_index = index
                 if text:
                     chunks.append(text)
                 chunk_images += images
                 continue
-            if chunks:
+            if chunks or chunk_images:
                 prompts.append(("".join(chunks).strip(), chunk_images))
                 chunks = []
-                chunk_images = 0
+                chunk_images = []
                 chunk_index = None
             if event == "user_message":
                 text, images = grok_content(update.get("content") or update.get("text"))
             elif record.get("role") == "user":
                 text, images = grok_content(record.get("content"))
             else:
-                text, images = "", 0
+                text, images = "", []
             if text or images:
                 prompts.append((text, images))
-        if chunks:
+        if chunks or chunk_images:
             prompts.append(("".join(chunks).strip(), chunk_images))
     elif kind == "vibe":
         prompts = []
@@ -181,28 +219,30 @@ def prompts_for_session(entry: dict[str, Any]) -> list[str]:
             if message.get("role") == "user" and record.get("source") != "injection":
                 content = message.get("content")
                 text = _text_content(content)
-                images = content_image_count(content)
+                images = content_image_sources(content)
                 if text or images:
                     prompts.append((text, images))
     elif kind == "antigravity":
         prompts = antigravity_prompts(entry)
         if not prompts:
-            launch_images = len(antigravity_launch_images(entry))
+            launch_images = antigravity_launch_images(entry)
             if launch_images:
                 prompts = [(str(entry.get("copy_prompt") or ""), launch_images)]
     else:
         prompts = [
-            (prompt, 0)
+            (prompt, [])
             for record in _records(_transcript_files(entry))
             if (prompt := _user_prompt(record, kind))
         ]
-    cleaned_prompts = []
-    for prompt, images in prompts:
-        if text := _clean_history_prompt(prompt, kind, native_images=images):
-            cleaned_prompts.append(text)
-    prompts = cleaned_prompts
-    if initial and (not prompts or history_prompt_identity(prompts[0]) != history_prompt_identity(initial)):
-        prompts.insert(0, initial)
+    prompts = [
+        record for prompt, images in prompts
+        if (record := _visible_prompt(prompt, kind, images))[0]
+    ]
+    initial, launch_images = _launch_prompt(entry)
+    if initial and (not prompts or history_prompt_identity(prompts[0][0]) != history_prompt_identity(initial)):
+        prompts.insert(0, (initial, launch_images))
+    elif initial and launch_images and not prompts[0][1]:
+        prompts[0] = (prompts[0][0], launch_images)
     logger.info(
         "prompt history read session=%s kind=%s prompts=%s",
         entry.get("id") or "(unknown)", kind, len(prompts),
