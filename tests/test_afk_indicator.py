@@ -93,7 +93,7 @@ from test_afk_indicator_rate_limits import (
     test_afk_explains_missing_codex_limits,
     test_limit_forecasts_show_local_time_color_and_reset_difference,
     test_projected_limit_line_shows_countdown_timer_in_panel_format,
-    test_afk_hides_unmeasured_and_expired_limit_projections,
+    test_afk_retains_late_and_hides_unmeasured_limit_projections,
     test_afk_shows_both_reset_times_and_missing_values,
     test_reset_label_format_follows_remaining_distance,
     test_limit_windows_share_each_account_row,

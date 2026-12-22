@@ -349,44 +349,6 @@ def reset_countdown(value, now):
     return result
 
 
-def quota_rate_text(window, now, stale, active):
-    """Format the projected depletion countdown or the measured zero-rate outcome for a quota window.
-
-    Parameters: window - published rate-limit window; now - current epoch seconds; stale - stale account flag; active - whether a session is running on this account.
-    Returns: rate detail or None, with the display color; a projected limit also carries the panel-format countdown to its exhaustion time.
-    """
-    print(f"window={window} now={now} stale={stale} active={active}")
-    deadline = finite_number(window.get("exhaustion_at"))
-    expires = finite_number(window.get("exhaustion_valid_until"))
-    state = window.get("exhaustion_state")
-    reference = finite_number(now)
-    result = (None, "#b6c8d8")
-    if not stale and state in ("active", "after_reset") and deadline is not None and expires is not None and reference is not None and min(deadline, expires) > reference:
-        when = local_timestamp(deadline)
-        if when is not None:
-            timer = format_usage_duration(deadline - reference)
-            reset = finite_number(window.get("resets_at"))
-            color = "#b6c8d8"
-            difference = ""
-            if reset is not None:
-                delta = deadline - reset
-                offset = format_usage_duration(abs(delta))
-                direction = "before" if delta < 0 else "after" if delta > 0 else "at"
-                difference = f" · {offset} {direction} reset"
-                color = "#ff7185" if delta < 0 else "#42e68b"
-            result = (f"Projected limit {when}  ·  {timer}{difference}", color)
-    if result[0] is None and active:
-        if stale:
-            rate = "unavailable"
-        elif state == "flat" and expires is not None and expires > now:
-            rate = "0%/h · no depletion"
-        else:
-            rate = "estimating"
-        result = (f"Observed rate · {rate}", "#b6c8d8")
-    print(result)
-    return result
-
-
 def codex_instance_tag(instance, count):
     """Match the bottom bar's numbered Codex account label and gradient.
 

@@ -98,3 +98,33 @@ def rendered_rates(afk, snapshot, published, deadline):
     rates = [label for label in labels if label.startswith(("Projected limit", "Observed rate"))]
     print(rates)
     return rates
+
+
+def test_rate_detail_is_continuous_while_running_and_hidden_when_idle():
+    """Keep the last measured rate through poller gaps and hide every rate without a session.
+
+    Parameters: none.
+    Returns: None.
+    """
+    print("parameters=none")
+    afk = _load_afk_module("afk_continuous_rate")
+    now = 1794480000
+    projected = {"used_percent": 40, "resets_at": now + 10800, "usage_rate": 0.01, "exhaustion_state": "active",
+                 "exhaustion_at": now + 6000, "exhaustion_valid_until": now + 30}
+    idle = {**projected, "exhaustion_state": "idle", "exhaustion_at": None, "exhaustion_valid_until": None}
+    cases = [
+        ("fresh", projected, "Projected limit"),
+        ("late poller", {**projected, "exhaustion_valid_until": now - 300}, "Projected limit"),
+        ("poller has not seen the new session", idle, "Projected limit"),
+        ("overdue between readings", {**projected, "exhaustion_at": now - 5}, "Projected limit"),
+        ("late flat", {**idle, "usage_rate": 0.0, "exhaustion_state": "flat"}, "Observed rate · 0%/h · no depletion"),
+        ("never measured", {**idle, "usage_rate": None, "exhaustion_state": "estimating"}, "Observed rate · estimating"),
+    ]
+    for label in ("5h", "week"):
+        for name, window, expected in cases:
+            text, _ = afk.quota_rate_text({**window, "label": label}, now, False, True)
+            assert text.startswith(expected), (label, name, text)
+            assert afk.quota_rate_text({**window, "label": label}, now, False, False)[0] is None, (label, name)
+    retained, _ = afk.quota_rate_text(idle, now, False, True)
+    assert "1h40m" in retained, retained
+    print(None)

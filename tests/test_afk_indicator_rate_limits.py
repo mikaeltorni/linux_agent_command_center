@@ -115,8 +115,8 @@ def test_afk_shows_observed_rate_for_each_running_codex_account(monkeypatch, tmp
         "CX1": "Observed rate · 0%/h · no depletion",
         "CX2": "Projected limit",
         "CX3": None,
-        "CX4": "Observed rate · estimating",
-        "CX5": "Observed rate · unavailable",
+        "CX4": "Observed rate · 0%/h · no depletion",
+        "CX5": "Observed rate · 0%/h · no depletion",
     }
     for account, rate in expected.items():
         account_label = next(call for call in calls if call.kwargs.get("text") == account)
@@ -136,7 +136,8 @@ def test_afk_shows_observed_rate_for_each_running_codex_account(monkeypatch, tmp
     canvas.create_text.reset_mock()
     window.after.call_args.args[1]()
     texts = [str(call.kwargs.get("text", "")) for call in canvas.create_text.call_args_list]
-    assert all(not text.startswith("Observed rate · 0%/h") for text in texts)
+    # CX1 finished; only the late CX4 and stale CX5 sessions still show their flat rate.
+    assert sum(text.startswith("Observed rate · 0%/h") for text in texts) == 2, texts
     assert any(text.startswith("Projected limit") for text in texts)
     print(None)
 
@@ -165,7 +166,7 @@ def test_afk_estimated_rate_time_shares_each_instance_row(monkeypatch, tmp_path)
     monkeypatch.setattr(module, "start_desktop_media_monitor", lambda: None)
     monkeypatch.setenv("ACC_TRACKER_STATE_DIR", str(tmp_path))
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
-    (tmp_path / "agent_status_snapshot.json").write_text(json.dumps({"entries": [{"phase": "RUNNING", "kind": "codex"}]}))
+    (tmp_path / "agent_status_snapshot.json").write_text(json.dumps({"entries": [{"phase": "RUNNING", "kind": "codex", "codex_instance": str(index)} for index in (1, 2, 3)]}))
     now = 1795600987
     monkeypatch.setattr(module.time, "time", lambda: now)
     five_hour = {"label": "5h", "used_percent": 40, "resets_at": now + 10800,
@@ -217,7 +218,7 @@ def test_afk_forecasts_are_visible_without_hover(monkeypatch, tmp_path):
     monkeypatch.setattr(module, "idle_milliseconds", lambda: 400000)
     monkeypatch.setenv("ACC_TRACKER_STATE_DIR", str(tmp_path / "tracker"))
     (tmp_path / "tracker").mkdir()
-    (tmp_path / "tracker/agent_status_snapshot.json").write_text(json.dumps({"entries":[{"phase":"RUNNING", "tmux_name":"active"}]}))
+    (tmp_path / "tracker/agent_status_snapshot.json").write_text(json.dumps({"entries": [{"phase": "RUNNING", "kind": "codex", "codex_instance": str(index)} for index in (1,)]}))
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
     status = tmp_path / "agentic-cli-status/status.json"
     status.parent.mkdir()
@@ -287,7 +288,7 @@ def test_limit_forecasts_show_local_time_color_and_reset_difference(monkeypatch,
     monkeypatch.setattr(module, "idle_milliseconds", lambda: 400000)
     monkeypatch.setenv("ACC_TRACKER_STATE_DIR", str(tmp_path))
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
-    (tmp_path / "agent_status_snapshot.json").write_text(json.dumps({"entries": [{"phase": "RUNNING", "kind": "codex"}]}))
+    (tmp_path / "agent_status_snapshot.json").write_text(json.dumps({"entries": [{"phase": "RUNNING", "kind": "codex", "codex_instance": str(index)} for index in (1,)]}))
     now = 1794480000
     monkeypatch.setattr(module.time, "time", lambda: now)
     status = {"generated_at": now, "clis": {"codex": {"instances": [{"id": 1, "plan": "pro", "observed_at": now, "windows": [
@@ -341,8 +342,8 @@ def test_projected_limit_line_shows_countdown_timer_in_panel_format():
     print(None)
 
 
-def test_afk_hides_unmeasured_and_expired_limit_projections(monkeypatch, tmp_path):
-    """Keep current forecasts green at reset and hide unsupported projections.
+def test_afk_retains_late_and_hides_unmeasured_limit_projections(monkeypatch, tmp_path):
+    """Keep measured forecasts through late or stale polls and hide unmeasured ones.
 
     Parameters: monkeypatch - isolated desktop probes; tmp_path - isolated tracker state.
     Returns: None.
@@ -362,7 +363,7 @@ def test_afk_hides_unmeasured_and_expired_limit_projections(monkeypatch, tmp_pat
     monkeypatch.setattr(module, "idle_milliseconds", lambda: 400000)
     monkeypatch.setenv("ACC_TRACKER_STATE_DIR", str(tmp_path))
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
-    (tmp_path / "agent_status_snapshot.json").write_text(json.dumps({"entries": [{"phase": "RUNNING"}]}))
+    (tmp_path / "agent_status_snapshot.json").write_text(json.dumps({"entries": [{"phase": "RUNNING", "kind": "codex", "codex_instance": str(index)} for index in (1, 2, 3, 4)]}))
     now = 1794480000
     monkeypatch.setattr(module.time, "time", lambda: now)
     measured = {"exhaustion_state": "active", "exhaustion_at": now + 3600,
@@ -393,9 +394,10 @@ def test_afk_hides_unmeasured_and_expired_limit_projections(monkeypatch, tmp_pat
     calls = canvas.create_text.call_args_list
     texts = [str(call.kwargs.get("text", "")) for call in calls]
     projections = [call for call in calls if "Projected limit" in str(call.kwargs.get("text", ""))]
-    assert len(projections) == 1, texts
-    assert "00:00 at reset" in projections[0].kwargs["text"]
-    assert projections[0].kwargs["fill"] == "#42e68b"
+    # Accounts 1, 2 (late poll) and 4 (stale) were measured; the other windows never were.
+    assert len(projections) == 3, texts
+    assert all("00:00 at reset" in call.kwargs["text"] for call in projections)
+    assert all(call.kwargs["fill"] == "#42e68b" for call in projections)
     for remaining in (60, 10, 20, 30, 40, 50):
         assert any(f"{remaining}% left" in text and "reset" in text for text in texts), texts
     assert not any("estimating rate" in text or "rate unavailable" in text for text in texts), texts
@@ -606,7 +608,7 @@ def test_pro_account_displays_weekly_forecast_without_five_hour_window(monkeypat
     monkeypatch.setattr(module, "idle_milliseconds", lambda: 400000)
     monkeypatch.setenv("ACC_TRACKER_STATE_DIR", str(tmp_path))
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
-    (tmp_path / "agent_status_snapshot.json").write_text(json.dumps({"entries": [{"phase": "RUNNING"}]}))
+    (tmp_path / "agent_status_snapshot.json").write_text(json.dumps({"entries": [{"phase": "RUNNING", "kind": "codex", "codex_instance": str(index)} for index in (1,)]}))
     now = 1794480000
     monkeypatch.setattr(module.time, "time", lambda: now)
     status = {"generated_at": now, "clis": {"codex": {"instances": [{"id": 1, "plan": "pro", "windows": [
@@ -644,7 +646,7 @@ def test_weekly_forecast_is_only_shown_for_pro_per_account(monkeypatch, tmp_path
     monkeypatch.setattr(module, "idle_milliseconds", lambda: 400000)
     monkeypatch.setenv("ACC_TRACKER_STATE_DIR", str(tmp_path))
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
-    (tmp_path / "agent_status_snapshot.json").write_text(json.dumps({"entries": [{"phase": "RUNNING"}]}))
+    (tmp_path / "agent_status_snapshot.json").write_text(json.dumps({"entries": [{"phase": "RUNNING", "kind": "codex", "codex_instance": str(index)} for index in range(1, 6)]}))
     now = 1794480000
     monkeypatch.setattr(module.time, "time", lambda: now)
     accounts = []
@@ -745,7 +747,7 @@ def test_afk_hides_forecast_when_displayed_remaining_is_zero(monkeypatch, tmp_pa
     monkeypatch.setattr(module.time, "time", lambda: 1794480000)
     monkeypatch.setenv("ACC_TRACKER_STATE_DIR", str(tmp_path))
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
-    (tmp_path / "agent_status_snapshot.json").write_text(json.dumps({"entries": [{"phase": "RUNNING"}]}))
+    (tmp_path / "agent_status_snapshot.json").write_text(json.dumps({"entries": [{"phase": "RUNNING", "kind": "codex", "codex_instance": str(index)} for index in (1, 2)]}))
     path = tmp_path / "agentic-cli-status/status.json"
     path.parent.mkdir()
     now = 1794480000
@@ -916,13 +918,13 @@ def test_afk_dashboard_vibe_line_shows_rate_estimation(monkeypatch):
                  "exhaustion_at": now + 3600, "exhaustion_valid_until": now + 30, "exhaustion_state": "active"}
     when = datetime.fromtimestamp(now + 3600).astimezone().strftime("%a %H:%M")
     canvas.reset_mock()
-    module.draw_dashboard(canvas, {"codex_status": {"clis": {"vibe": {"available": True, "windows": [projected]}}}})
+    running = {"entries": [{"kind": "vibe", "phase": "RUNNING", "workspace": 1, "title": "Vibe session"}]}
+    module.draw_dashboard(canvas, {**running, "codex_status": {"clis": {"vibe": {"available": True, "windows": [projected]}}}})
     texts = {call.kwargs.get("text") for call in canvas.create_text.call_args_list}
     assert "Mistral Vibe" in texts and any(text.startswith("month 50% left") for text in texts), texts
     assert any(text.startswith("Projected limit") and when in text and " · 12d12h before reset" in text for text in texts), texts
 
     canvas.reset_mock()
-    running = {"entries": [{"kind": "vibe", "phase": "RUNNING", "workspace": 1, "title": "Vibe session"}]}
     plain = {"available": True, "windows": [{"label": "month", "used_percent": 50, "resets_at": reset}]}
     module.draw_dashboard(canvas, {**running, "codex_status": {"clis": {"vibe": plain}}})
     texts = {call.kwargs.get("text") for call in canvas.create_text.call_args_list}
