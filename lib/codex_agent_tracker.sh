@@ -308,6 +308,9 @@ configure_codex_agent_tracker() {
   run_as_target install -D -m 0644 "$scripts_source/worktree_transfer.py" "$bin_dir/worktree_transfer.py"
   # Install the focused sibling modules that the script facades above exec at
   # runtime (each facade loads its <name>_* helpers from its own directory).
+  # One install process copies them all: a process per file slowed every login.
+  local _acc_sibling
+  local -a _acc_siblings=()
   for _acc_sibling in "$scripts_source"/tracker_sessions_*.py "$scripts_source"/kitty_outline_*.py \
       "$scripts_source"/kitty_background_logo_*.py \
       "$scripts_source"/acc_afk_*.py "$scripts_source"/agent_status_publisher_*.py \
@@ -318,9 +321,9 @@ configure_codex_agent_tracker() {
       "$scripts_source"/acc_token_usage_*.py "$scripts_source"/rate_limit_timer_*.py \
       "$scripts_source"/acc_cli_windows_*.py "$scripts_source"/agent_phase_resolve_*.py \
       "$scripts_source"/acc_rate_limit_windows_*.py "$scripts_source"/cat_*.py; do
-    [ -e "$_acc_sibling" ] || continue
-    run_as_target install -D -m 0644 "$_acc_sibling" "$bin_dir/${_acc_sibling##*/}" || return 1
+    [ -e "$_acc_sibling" ] && _acc_siblings+=("$_acc_sibling")
   done
+  run_as_target install -m 0644 -t "$bin_dir" "${_acc_siblings[@]}" || return 1
   local bg_logo_icon_dir="$TARGET_HOME/.local/share/acc-afk-icons"
   run_as_target mkdir -p "$bg_logo_icon_dir" || return 1
   run_as_target cp "$scripts_source"/../assets/afk-icons/*.{png,svg} "$bg_logo_icon_dir/" || return 1
@@ -552,8 +555,9 @@ EOF
   run_as_target cp "$service_file" "$command_center_service_file"
   # Enable the refresh hook for future boots without starting a nested refresh
   # while the current installer is still generating the same files.
-  run_as_target systemctl --user daemon-reload || true
-  run_as_target systemctl --user enable "$harness_refresh_service_name" || true
+  reload_systemd_daemon
+  user_unit_is_current "$harness_refresh_service_name" ||
+    run_as_target systemctl --user enable "$harness_refresh_service_name" || true
 
   # Shell helper commands include Grok's distinct g-prefixed family.
   # All-repos resume pickers: cra, ccra, clra, qra, gra
@@ -787,10 +791,14 @@ EOF
   # Enable systemd services. Boot refresh is ordered before the monitor, and
   # the refresh-only invocation must not recursively start either service.
   reload_systemd_daemon
-  run_as_target systemctl --user disable "$ACC_TRACKER_SERVICE_NAME" >/dev/null 2>&1 || true
+  if [ "${ACC_HARNESS_REFRESH_ONLY:-0}" != 1 ] || user_unit_is_current "$ACC_TRACKER_SERVICE_NAME"; then
+    run_as_target systemctl --user disable "$ACC_TRACKER_SERVICE_NAME" >/dev/null 2>&1 || true
+  fi
   if [ "${ACC_SKIP_SERVICE_START-0}" = "1" ]; then
-    run_as_target systemctl --user enable "$ACC_SERVICE_NAME" || true
-    run_as_target systemctl --user enable acc-usb-backup.service || true
+    user_unit_is_current "$ACC_SERVICE_NAME" ||
+      run_as_target systemctl --user enable "$ACC_SERVICE_NAME" || true
+    user_unit_is_current acc-usb-backup.service ||
+      run_as_target systemctl --user enable acc-usb-backup.service || true
   else
     enable_systemd_service "$ACC_SERVICE_NAME"
     enable_systemd_service acc-usb-backup.service

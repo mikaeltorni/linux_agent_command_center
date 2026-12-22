@@ -61,7 +61,7 @@ def _run_helpers(script: str) -> subprocess.CompletedProcess[str]:
 def test_vendored_helpers_carry_repo_url_allowlist():
     """The vendored copy declares ISC_REPO_URL_ALLOWLIST + isc_repo_url_allowed."""
     source = HELPERS.read_text(encoding="utf-8")
-    assert 'declare -ar ISC_REPO_URL_ALLOWLIST=("${ISC_REPO_URL_ALLOWLIST[@]:-https://github.com/mikaeltorni/}")' in source
+    assert 'declare -gar ISC_REPO_URL_ALLOWLIST=("${ISC_REPO_URL_ALLOWLIST[@]:-https://github.com/mikaeltorni/}")' in source
     assert "isc_repo_url_allowed()" in source
     assert "if ! isc_repo_url_allowed \"$repo_url\"; then" in source
 

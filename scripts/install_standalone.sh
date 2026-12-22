@@ -261,6 +261,9 @@ preinstall_agent_command_center_runtime() {
   run_as_target install -D -m 0644 "$SCRIPT_DIR/scripts/worktree_transfer.py" "$bin_dir/worktree_transfer.py"
   # Install the focused sibling modules that the script facades above exec at
   # runtime (each facade loads its <name>_* helpers from its own directory).
+  # One install process copies them all: a process per file slowed every login.
+  local _acc_sibling
+  local -a _acc_siblings=()
   for _acc_sibling in "$SCRIPT_DIR/scripts"/tracker_sessions_*.py "$SCRIPT_DIR/scripts"/kitty_outline_*.py \
       "$SCRIPT_DIR/scripts"/kitty_background_logo_*.py \
       "$SCRIPT_DIR/scripts"/acc_afk_*.py "$SCRIPT_DIR/scripts"/agent_status_publisher_*.py \
@@ -271,9 +274,9 @@ preinstall_agent_command_center_runtime() {
       "$SCRIPT_DIR/scripts"/acc_token_usage_*.py "$SCRIPT_DIR/scripts"/rate_limit_timer_*.py \
       "$SCRIPT_DIR/scripts"/acc_cli_windows_*.py "$SCRIPT_DIR/scripts"/agent_phase_resolve_*.py \
       "$SCRIPT_DIR/scripts"/acc_rate_limit_windows_*.py "$SCRIPT_DIR/scripts"/cat_*.py; do
-    [ -e "$_acc_sibling" ] || continue
-    run_as_target install -D -m 0644 "$_acc_sibling" "$bin_dir/${_acc_sibling##*/}" || return 1
+    [ -e "$_acc_sibling" ] && _acc_siblings+=("$_acc_sibling")
   done
+  run_as_target install -m 0644 -t "$bin_dir" "${_acc_siblings[@]}" || return 1
   run_as_target env HOME="$TARGET_HOME" python3 "$bin_dir/acc_window_icons.py" --install-all
   local bg_logo_icon_dir="$TARGET_HOME/.local/share/acc-afk-icons"
   run_as_target mkdir -p "$bg_logo_icon_dir" || return 1
@@ -394,6 +397,7 @@ refresh_harnesses_from_source() {
       && detect_agent_sessions; then
     configure_agent_sessions
   fi
+  flush_systemd_reload
   unset ACC_SKIP_SERVICE_START ACC_HARNESS_REFRESH_ONLY
   printf '0\n'
   return 0
@@ -505,11 +509,6 @@ apt_install() {
   DEBIAN_FRONTEND=noninteractive apt-get install -y "${missing[@]}"
 }
 
-# Reload the target user systemd manager.
-reload_systemd_daemon() {
-  run_as_target systemctl --user daemon-reload || true
-}
-
 # Enable and start a target user service.
 enable_systemd_service() {
   local service_name="$1"
@@ -608,6 +607,7 @@ install_lmstudio_local_agents() {
 # previously sourced inside main(); they are pulled up so component_main can
 # resolve each component's install function for --select and --default runs.
 # shellcheck source=/dev/null
+source "$SCRIPT_DIR/lib/user_units.sh"
 source "$SCRIPT_DIR/lib/repo_paths.sh"
 # shellcheck source=/dev/null
 source "$SCRIPT_DIR/lib/codex_main_runtime.sh"
