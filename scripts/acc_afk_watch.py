@@ -100,6 +100,7 @@ def _watch_impl(manual=False):
     closed = False
     state = Path(os.environ.get("ACC_TRACKER_STATE_DIR", Path.home() / ".local/state/codex-agent-tracker"))
     recovery = WindowRecovery(state / "afk-window-recovery.json") if manage_power else None
+    positions = WindowPositions(state / "afk-window-positions.json") if manage_power else None
     status_root = Path(os.environ.get("XDG_STATE_HOME", Path.home() / ".local/state"))
 
     requested = manual
@@ -384,6 +385,9 @@ def _watch_impl(manual=False):
                     power_saved = None
             if not power_saved:
                 recovery.tick()
+                # Standby recovery owns the windows until it finishes.
+                if recovery.deadline is None:
+                    positions.tick(idle_seconds)
         show_status = idle_seconds >= screensaver_seconds and not power_saved
         sources = dashboard_sources(state) if show_status or hotkey is not None else ({}, {})
         automatic = show_status and dashboard_entries(sources[0], datetime.now(timezone.utc))

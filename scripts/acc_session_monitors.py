@@ -269,6 +269,24 @@ def window_recovery_pending(root: Path | None = None) -> bool:
     return result
 
 
+def has_saved_position(tmux_name: str, root: Path | None = None) -> bool:
+    """Check whether the AFK watcher will return a session's terminal to an exact position.
+
+    Parameters: tmux_name - recorded tmux session; root - optional tracker state root.
+    Returns: whether a position is saved for the session.
+    """
+    print(f'tmux_name={tmux_name} root={root}', file=sys.stderr)
+    from tracker_sessions import state_dir
+    try:
+        data = json.loads(((root or state_dir()) / 'afk-window-positions.json').read_text())
+        records = [*data['windows'].values(), *data.get('closed', []), *data['pending']]
+        result = any(record['key'] == f'tmux:{tmux_name}' for record in records)
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        result = False
+    print(result, file=sys.stderr)
+    return result
+
+
 def saved_display_absent(saved: object, layout: list[dict]) -> bool:
     """Check whether a valid remembered display is missing from the current desktop.
 

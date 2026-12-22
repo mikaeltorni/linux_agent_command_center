@@ -88,14 +88,16 @@ def test_transfer_window_uses_desktop_picker_before_launch(
 
     selection = ("gpt-6.1-sol", "max") if target == "ca" else (None, None)
 
-    def pick(title, destinations, models, efforts):
+    def pick(title, destinations, models, efforts, capture_image):
         """Check the offered cross-harness rows and simulate a selection.
 
-        Parameters: title - menu title; destinations - displayed choices; models - catalog; efforts - tier lookup.
-        Returns: the selected harness, account, instructions, model and effort, or None.
+        Parameters: title - menu title; destinations - displayed choices; models - catalog; efforts - tier lookup;
+            capture_image - clipboard image reader.
+        Returns: the selected harness, account, instructions, model, effort and images, or None.
         """
-        print(f"title={title} destinations={destinations} models={models} efforts={efforts}")
+        print(f"title={title} destinations={destinations} models={models} efforts={efforts} capture_image={capture_image}")
         assert title == "Transfer Provider migration"
+        assert capture_image is tracker.capture_clipboard_image
         expected = {
             "codex": [("va", None)], "vibe": [("ca", 1), ("ca", 2)],
         }[source_kind] if target else []
@@ -110,19 +112,19 @@ def test_transfer_window_uses_desktop_picker_before_launch(
             assert [row[1] for row in efforts(target, "gpt-6.1-sol")] == [
                 "low", "medium", "high", "xhigh", "max",
             ]
-        result = (target, account, "Continue here", *selection) if confirm and target else None
+        result = (target, account, "Continue here", *selection, ["/cache/shot.png"]) if confirm and target else None
         print(result)
         return result
 
-    def launch(session_id, harness, prompt, codex_instance, model, effort):
+    def launch(session_id, harness, prompt, codex_instance, model, effort, image_paths):
         """Capture the existing transfer pipeline's dispatch.
 
         Parameters: session_id - source id; harness - receiver; prompt - guidance;
-            codex_instance - CX account; model - model override; effort - effort override.
+            codex_instance - CX account; model - model override; effort - effort override; image_paths - attached images.
         Returns: transfer status.
         """
-        print(f"session_id={session_id} harness={harness} prompt={prompt} codex_instance={codex_instance} model={model} effort={effort}")
-        events.append((session_id, harness, prompt, codex_instance, model, effort))
+        print(f"session_id={session_id} harness={harness} prompt={prompt} codex_instance={codex_instance} model={model} effort={effort} image_paths={image_paths}")
+        events.append((session_id, harness, prompt, codex_instance, model, effort, image_paths))
         assert "KITTY_WINDOW_ID" not in tracker.os.environ
         print(0)
         return 0
@@ -143,7 +145,7 @@ def test_transfer_window_uses_desktop_picker_before_launch(
 
     assert result == 0
     assert events == (
-        ["menu", ("source-id", target, "Continue here", account, *selection)]
+        ["menu", ("source-id", target, "Continue here", account, *selection, ["/cache/shot.png"])]
         if confirm and target else ["menu"]
     )
     print(None)
@@ -191,13 +193,14 @@ def test_transfer_window_ignores_duplicate_until_closed(monkeypatch, tmp_path):
     args = tracker.parse_args(["transfer-window", "--title", "Source window"])
     launches = []
 
-    def pick(title, destinations, models, efforts):
+    def pick(title, destinations, models, efforts, capture_image):
         """Simulate a still-open transfer and press its hotkey again.
 
-        Parameters: title - menu title; destinations - displayed choices; models - catalog; efforts - tier lookup.
+        Parameters: title - menu title; destinations - displayed choices; models - catalog; efforts - tier lookup;
+            capture_image - clipboard image reader.
         Returns: None to close the menu.
         """
-        print(f"title={title} destinations={destinations} models={models} efforts={efforts}")
+        print(f"title={title} destinations={destinations} models={models} efforts={efforts} capture_image={capture_image}")
         launches.append(title)
         if len(launches) == 1:
             assert tracker.cmd_transfer_window(args) == 0
@@ -267,7 +270,7 @@ def test_transfer_window_reopens_after_receiver_console_detaches(monkeypatch, tm
     monkeypatch.setattr(tracker_sessions, "_tmux_client_sessions", lambda: clients)
     menu_titles = []
     monkeypatch.setattr(tracker, "pick_focused_transfer_destination",
-                        lambda title, destinations, *_: menu_titles.append(title))
+                        lambda title, destinations, *_, **_options: menu_titles.append(title))
     source = tracker.parse_args(["transfer-window", "--title", "source"])
     other = tracker.parse_args(["transfer-window", "--title", "other"])
     assert tracker.cmd_transfer_window(source) == 0
@@ -443,8 +446,9 @@ def test_desktop_antigravity_tier(monkeypatch, tmp_path):
     monkeypatch.setitem(command.__globals__, "_focused_transfer_destinations",
                         lambda kind: [("Google Antigravity", "aa", None, [])])
     monkeypatch.setitem(command.__globals__, "pick_focused_transfer_destination",
-                        lambda *_: ("aa", None, "", "gemini-4-neon-medium", "high"))
+                        lambda *_, **_options: ("aa", None, "", "gemini-4-neon-medium", "high", ["/cache/shot.png"]))
     monkeypatch.setitem(command.__globals__, "cmd_transfer", lambda args: launches.append(args) or 0)
     assert command(module["parse_args"](["transfer-window", "--session-id", "demo"])) == 0
-    assert [(args.model, args.effort) for args in launches] == [("gemini-4-neon-high", "")]
+    assert [(args.model, args.effort, args.images) for args in launches] == [
+        ("gemini-4-neon-high", "", ["/cache/shot.png"])]
     print(None)

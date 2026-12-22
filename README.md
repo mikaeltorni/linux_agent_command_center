@@ -3118,6 +3118,10 @@ Use the dropdowns or the same shortcuts as Notes inside the menu.
 
 | Keys | Action |
 | --- | --- |
+| `Ctrl+V` | Paste text into the instructions, replacing any selection. |
+| `Ctrl+A`, `Shift+Home` / `Shift+End`, `Shift+←` / `Shift+→`, `Ctrl+Shift+←` / `Ctrl+Shift+→` | Select all, to either end, by character, or by word. |
+| `Ctrl+C` / `Ctrl+X` | Copy or cut the selected text. |
+| `Ctrl+Shift+V` | Attach the PNG or JPEG image on the clipboard. Repeat for more images. |
 | `Alt+K` / `Alt+L` | Select the previous or next model for the highlighted destination. |
 | `Alt+,` / `Alt+.` | Lower or raise reasoning effort by one supported level, stopping at either end. |
 | `Alt+M` / `Alt+E` | Cycle forward through models or effort levels. |
@@ -3125,6 +3129,16 @@ Use the dropdowns or the same shortcuts as Notes inside the menu.
 Switching CX accounts keeps your choices. Changing models keeps a compatible
 effort or selects the new model's default. Models without adjustable reasoning
 show **Not applicable**. These choices apply only to this transfer.
+
+Attached images appear as thumbnails under the instructions; click one to
+remove it. The receiver gets them the same way as `--image` files. If the
+clipboard has no usable image, the menu says why and stays open. Clicking a
+destination or dropdown leaves the text shortcuts working.
+
+To check these keys with real input, run
+`DISPLAY=:N /usr/bin/python3 tests/check_transfer_input.py` on a disposable X
+display such as Xvfb. It needs `xdotool` and `xclip`, and replaces that
+display's clipboard.
 
 For example, press **F6**, type the next step, highlight CX2, choose GPT-6.1
 Sol and Max, then press **Enter** to open the receiver's console.
@@ -3295,7 +3309,8 @@ at login, skipped restores report a nonzero exit status without opening an
 error dialog. Each ACC attach reports its window IDs after mapping and placement.
 Once the concurrent attaches finish and placement is confirmed, Notes applies
 the Super+T grid in one background request across the restored windows'
-workspaces and monitors. An X11 terminal for a session hidden in the ACC taskbar
+workspaces and monitors. A terminal whose exact position the AFK watcher saved
+stays out of that grid and returns to its own position instead. An X11 terminal for a session hidden in the ACC taskbar
 starts minimized in Kitty and stays out of that grid. Each minimized console's
 ACC border, badges, and workflow panel disappear with its window. Open its
 workspace recovery menu in the taskbar and Ctrl-click its tile to show the
@@ -4130,6 +4145,21 @@ Unchanged and newly opened windows stay put. The pending positions are kept in
 or a second standby does not lose them. They are discarded after recovery and
 are not reused after a reboot.
 
+The watcher also returns windows to their exact positions after a reboot. While
+you work it saves the workspace, monitor, frame and maximized or fullscreen state
+of ordinary application windows every minute in `afk-window-positions.json`. For
+10 minutes after login, each window that reopens returns to its saved position
+once it has stayed still for about 8 seconds; later moves are left alone. ACC
+terminals are matched by session. Other windows are matched by application and
+title, then by order after about 20 seconds, so several windows of one app whose
+titles changed may swap places. Only a hash of each title is stored. ACC does not
+reopen other applications itself; they must start at login or be opened within
+those 10 minutes.
+
+Positions are not saved while a known monitor is missing. If a monitor drops out
+without ACC standby, windows that moved return when it reconnects. After 30
+minutes of active use without it, the new layout becomes the saved one.
+
 Window recovery uses system Python with `python3-gi` and `gir1.2-wnck-3.0`.
 If these are missing, standby still works. Run
 `sudo apt install python3-gi gir1.2-wnck-3.0` to enable recovery.
@@ -4178,7 +4208,11 @@ pending steps. The card divides the code phase into the same small sections
 as Kitty. An unavailable plan has a neutral background. Cards keep a uniform height without listing individual
 workflow plan lines below their details. Cards show provider logos, the observed or selected
 model, a color-coded reasoning effort beside it, and elapsed running time when
-the run start is known. In-session Codex reasoning changes appear when the
+the run start is known. The five maintained harnesses (Claude Code, Codex,
+Google Antigravity, Mistral Vibe, and OpenCode) draw their card logo in the
+original brand color — the same colors as the window and taskbar icons — while
+all other harnesses keep the neutral monochrome dashboard tint. A running
+dashboard picks up replaced logo files on its next redraw. In-session Codex reasoning changes appear when the
 tracker next reads the terminal footer. ACC uses the saved launch effort when
 the footer does not expose a recognizable reasoning label. When multiple Codex
 accounts are registered, their `CX1`, `CX2`, and other tags use the same colors

@@ -199,7 +199,7 @@ def measure_card_text(canvas, value, size, bold=False):
 
 
 def provider_icon(canvas, kind, scale):
-    """Load and retain the matching bundled provider mark for one canvas.
+    """Load and retain the matching provider mark, reloading it when its file changes.
 
     Parameters: canvas - Tk drawing surface; kind - provider identifier; scale - dashboard scale.
     Returns: Tk image, or None when artwork is unavailable.
@@ -211,17 +211,23 @@ def provider_icon(canvas, kind, scale):
     size = max(1, round(20 * scale))
     cache = canvas.__dict__.setdefault("_afk_icons", {})
     key = (name, size)
-    if key not in cache:
-        source = Path(__file__).resolve().parent.parent / "assets" / "afk-icons" / f"{name}.png"
-        installed = Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local/share")) / "acc-afk-icons" / f"{name}.png"
-        default_installed = Path.home() / ".local/share/acc-afk-icons" / f"{name}.png"
-        path = source if source.is_file() else installed if installed.is_file() else default_installed
+    source = Path(__file__).resolve().parent.parent / "assets" / "afk-icons" / f"{name}.png"
+    installed = Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local/share")) / "acc-afk-icons" / f"{name}.png"
+    default_installed = Path.home() / ".local/share/acc-afk-icons" / f"{name}.png"
+    path = source if source.is_file() else installed if installed.is_file() else default_installed
+    # The installer can replace artwork without restarting this process.
+    try:
+        version = (str(path), path.stat().st_mtime_ns)
+    except OSError:
+        version = (str(path), None)
+    if key not in cache or cache[key][0] != version:
         try:
             image = tk.PhotoImage(file=str(path))
             divisor = math.gcd(64, size)
-            cache[key] = image.zoom(size // divisor).subsample(64 // divisor)
+            image = image.zoom(size // divisor).subsample(64 // divisor)
         except (AttributeError, OSError, TclError):
-            cache[key] = None
-    result = cache[key]
+            image = None
+        cache[key] = (version, image)
+    result = cache[key][1]
     print(result)
     return result

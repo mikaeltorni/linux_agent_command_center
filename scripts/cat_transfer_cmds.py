@@ -381,6 +381,7 @@ def _cmd_transfer_impl(args) -> int:
             reasoning_effort=effort,
             model=plan.model,
             note_text=note_text,
+            image_paths=getattr(args, "images", None) or [],
         )
     except SystemExit as exc:
         # Wrapped sessions exit their launcher after opening a new terminal.

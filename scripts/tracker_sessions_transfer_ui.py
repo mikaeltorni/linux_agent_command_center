@@ -19,6 +19,9 @@ from typing import Any, Callable, Mapping, Sequence
 
 from acc_logging_utils import get_logger, log_call
 from rate_limit_timer import gradient_rgb
+from tracker_sessions_transfer_input import (
+    ImageAttachments, focus_editor_for_shortcut, is_image_paste, keep_editor_focus,
+)
 
 
 
@@ -97,15 +100,16 @@ def pick_focused_transfer_destination(
     title: str, destinations: Sequence[tuple[str, str, int | None, list[tuple[str, int]]]],
     models_by_harness: Mapping[str, Sequence[tuple[str, str, bool]]],
     efforts_for_selection: Callable[[str, str | None], Sequence[tuple[str, str, bool]]],
-) -> tuple[str, int | None, str, str | None, str | None] | None:
+    capture_image: Callable[[], str] | None = None,
+) -> tuple[str, int | None, str, str | None, str | None, list[str]] | None:
     """Choose one transfer destination in a centered blue desktop overlay.
 
     Thin wrapper delegating to _pick_focused_transfer_destination_impl.
-    Parameters: title, destinations, models_by_harness, efforts_for_selection.
+    Parameters: title, destinations, models_by_harness, efforts_for_selection, capture_image.
     Returns: the _pick_focused_transfer_destination_impl result.
     """
-    print(f"title={title}, destinations={destinations}, models_by_harness={models_by_harness}, efforts_for_selection={efforts_for_selection}", file=sys.stderr)
-    _result = _pick_focused_transfer_destination_impl(title, destinations, models_by_harness, efforts_for_selection)
+    print(f"title={title}, destinations={destinations}, models_by_harness={models_by_harness}, efforts_for_selection={efforts_for_selection}, capture_image={capture_image}", file=sys.stderr)
+    _result = _pick_focused_transfer_destination_impl(title, destinations, models_by_harness, efforts_for_selection, capture_image)
     print(_result, file=sys.stderr)
     return _result
 
@@ -113,15 +117,17 @@ def _pick_focused_transfer_destination_impl(
     title: str, destinations: Sequence[tuple[str, str, int | None, list[tuple[str, int]]]],
     models_by_harness: Mapping[str, Sequence[tuple[str, str, bool]]],
     efforts_for_selection: Callable[[str, str | None], Sequence[tuple[str, str, bool]]],
-) -> tuple[str, int | None, str, str | None, str | None] | None:
+    capture_image: Callable[[], str] | None = None,
+) -> tuple[str, int | None, str, str | None, str | None, list[str]] | None:
     """Choose one transfer destination in a centered blue desktop overlay.
 
     Parameters: title - menu title; destinations - label, harness, optional CX account and quota windows per row.
-        models_by_harness - receiver catalogs; efforts_for_selection - supported tiers for a model.
-    Returns: harness, optional CX account, instructions, model and effort, or None when closed.
+        models_by_harness - receiver catalogs; efforts_for_selection - supported tiers for a model;
+        capture_image - saves the clipboard image and returns its path, or raises ValueError.
+    Returns: harness, optional CX account, instructions, model, effort and image paths, or None when closed.
     """
     print(f"title=<redacted> destinations={destinations} "
-          f"models_by_harness={models_by_harness} efforts_for_selection={efforts_for_selection}", file=sys.stderr)
+          f"models_by_harness={models_by_harness} efforts_for_selection={efforts_for_selection} capture_image={capture_image}", file=sys.stderr)
     if not destinations:
         notify_message("No transfer destinations available.")
         print(None, file=sys.stderr)
@@ -278,7 +284,10 @@ def _pick_focused_transfer_destination_impl(
         modifiers = event.state & Gtk.accelerator_get_default_mod_mask()
         if modifiers == Gdk.ModifierType.MOD1_MASK and event.keyval in shortcuts:
             step_selector(*shortcuts[event.keyval])
+        elif is_image_paste(event.keyval, modifiers):
+            attachments.paste()
         elif modifiers:
+            focus_editor_for_shortcut(instructions, event.keyval, modifiers)
             handled = False
         elif event.keyval in (Gdk.KEY_Return, Gdk.KEY_KP_Enter):
             window.response(Gtk.ResponseType.OK)
@@ -303,10 +312,12 @@ def _pick_focused_transfer_destination_impl(
     scroll.set_max_content_height(260)
     scroll.add(view)
     instructions = Gtk.Entry()
+    keep_editor_focus(view, (models, efforts))
+    attachments = ImageAttachments(capture_image)
     guide = Gtk.Box(spacing=12)
     caption = Gtk.Label(label="Instructions (optional)", xalign=0)
     caption.set_mnemonic_widget(instructions)
-    hint = Gtk.Label(label="↑ / ↓  Destination     Enter  Transfer     Esc  Cancel", xalign=1)
+    hint = Gtk.Label(label="↑ / ↓  Destination     Ctrl+Shift+V  Image     Enter  Transfer     Esc  Cancel", xalign=1)
     guide.get_style_context().add_class("transfer-field")
     guide.pack_start(caption, False, False, 0)
     guide.pack_end(hint, False, False, 0)
@@ -316,7 +327,7 @@ def _pick_focused_transfer_destination_impl(
     heading = Gtk.Label(label=title, xalign=0, ellipsize=Pango.EllipsizeMode.END)
     heading.set_tooltip_text(title)
     heading.get_style_context().add_class("transfer-title")
-    for index, widget in enumerate((heading, guide, instructions, scroll, fields)):
+    for index, widget in enumerate((heading, guide, instructions, attachments.box, scroll, fields)):
         content.pack_start(widget, widget is scroll, True, 0)
         content.reorder_child(widget, index)
 
@@ -326,14 +337,20 @@ def _pick_focused_transfer_destination_impl(
     Gtk.StyleContext.add_provider_for_screen(screen, style, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
     try:
         dialog.show_all()
+        # Attached images must grow the window instead of squeezing the list.
+        scroll.set_min_content_height(min(260, view.get_preferred_height()[1]))
         instructions.grab_focus()
-        if dialog.run() == Gtk.ResponseType.OK:
+        response = dialog.run()
+        while response == Gtk.ResponseType.OK and not attachments.settle():
+            response = dialog.run()
+        if response == Gtk.ResponseType.OK:
             model, row = view.get_selection().get_selected()
             if row is not None:
                 index = model.get_path(row).get_indices()[0]
                 _label, harness, account, _limits = destinations[index]
                 destination = (harness, account, instructions.get_text(),
-                               models.get_active_id() or None, efforts.get_active_id() or None)
+                               models.get_active_id() or None, efforts.get_active_id() or None,
+                               list(attachments.paths))
     finally:
         dialog.destroy()
         # Receiver startup can block for seconds without another GTK iteration.

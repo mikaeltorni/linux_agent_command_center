@@ -252,6 +252,7 @@ uninstall_afk_indicator() {
   run_as_target rm -f "$TARGET_HOME/.config/systemd/user/acc-afk-indicator.service" \
     "$TARGET_HOME/.local/bin/acc-afk-indicator" \
     "$TARGET_HOME/.local/bin/afk_windows.py" \
+    "$TARGET_HOME/.local/state/codex-agent-tracker/afk-window-positions.json" \
     "$TARGET_HOME/.local/bin/acc-afk-status" \
     "$TARGET_HOME/.local/bin/acc_afk_hotkey.py" || { printf '1\n' >&2; return 1; }
   run_as_target systemctl --user daemon-reload || { printf '1\n' >&2; return 1; }
