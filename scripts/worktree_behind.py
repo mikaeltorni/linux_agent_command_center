@@ -13,6 +13,7 @@ import subprocess
 import sys
 import threading
 import time
+from collections import deque
 from collections.abc import Iterable
 from logging import Logger
 from pathlib import Path
@@ -28,6 +29,8 @@ _GIT_TIMEOUT_SECONDS = 1.0
 # Git essentially idle while still feeling live for a human watching a merge
 # land in another window.
 _BEHIND_TTL_SECONDS = 60.0
+# A cold cache lists every open checkout at once; one thread each starves the UI.
+_MAX_REFRESH_WORKERS = 4
 
 
 def _run_git(runner, cwd: str, args: list[str], *, timeout: float) -> str:
@@ -236,6 +239,8 @@ class WorktreeBehindCache:
         self._lock = threading.Lock()
         # path -> (value, computed_at_monotonic, refresh_in_flight)
         self._entries: dict[str, tuple[int | frozenset[str] | None, float, bool]] = {}
+        self._pending: deque[str] = deque()
+        self._workers = 0
         print(None, file=sys.stderr)
 
     def peek(self, worktree_path: str | Path | None) -> int | frozenset[str] | None:
@@ -305,7 +310,7 @@ class WorktreeBehindCache:
             self._entries[key] = (behind, time.monotonic(), False)
 
     def _spawn_refresh(self, key: str) -> None:
-        """Start the background worker that recomputes ``key``.
+        """Queue ``key`` and start a worker unless enough are already running.
 
         Args:
             key: Resolved checkout path, already marked in flight.
@@ -313,13 +318,31 @@ class WorktreeBehindCache:
         if self._thread_factory is not None:
             self._thread_factory(lambda: self._refresh_one(key))
             return
-        worker = threading.Thread(
-            target=self._refresh_one,
-            args=(key,),
-            name=f"worktree-behind-{Path(key).name}",
-            daemon=True,
-        )
-        worker.start()
+        with self._lock:
+            self._pending.append(key)
+            if self._workers >= _MAX_REFRESH_WORKERS:
+                return
+            self._workers += 1
+        threading.Thread(target=self._drain_pending, name="worktree-behind", daemon=True).start()
+
+    def _drain_pending(self) -> None:
+        """Recompute queued paths until none remain.
+
+        Parameters: self - cache owning the queue and worker count.
+        Returns: None.
+        """
+        print(f"self={object.__repr__(self)}", file=sys.stderr)
+        while True:
+            with self._lock:
+                if not self._pending:
+                    self._workers -= 1
+                    break
+                key = self._pending.popleft()
+            try:
+                self._refresh_one(key)
+            except Exception as error:  # one bad path must not strand the queue
+                self._logger.warning("worktree refresh failed path=%s error=%s", key, error)
+        print(None, file=sys.stderr)
 
     def _refresh_one(self, key: str) -> None:
         """Recompute one path's count and clear its in-flight flag.

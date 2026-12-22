@@ -49,6 +49,10 @@ from session_prompt_history import CODEX_TRANSCRIPT_KINDS, vibe_goal_for_session
 
 
 
+# Longest time a blocked first status tick may hold back the other workers.
+STARTUP_GRACE_SECONDS = 15.0
+
+
 def _refresh_harness_rates(stop: threading.Event, rate_state: dict[str, Any]) -> None:
     """Collect optional token history without holding lifecycle publication.
 
@@ -96,15 +100,16 @@ def background_status_publisher(
     read_state: Callable[[], dict[str, Any]],
     read_registry: Callable[[], list[dict[str, Any]]],
     completion_text: Callable[[dict[str, Any]], str] | None = None,
+    startup_grace: float = STARTUP_GRACE_SECONDS,
 ):
     """Publish lifecycle status and sample live effort on independent workers.
 
     Thin wrapper delegating to _background_status_publisher_impl.
-    Parameters: read_state, read_registry, completion_text.
+    Parameters: read_state, read_registry, completion_text; startup_grace - longest wait for the first tick.
     Returns: the _background_status_publisher_impl result.
     """
-    print(f"read_state={read_state}, read_registry={read_registry}, completion_text={completion_text}", file=sys.stderr)
-    _gen_result = yield from _background_status_publisher_impl(read_state, read_registry, completion_text)
+    print(f"read_state={read_state}, read_registry={read_registry}, completion_text={completion_text}, startup_grace={startup_grace}", file=sys.stderr)
+    _gen_result = yield from _background_status_publisher_impl(read_state, read_registry, completion_text, startup_grace)
     print(_gen_result, file=sys.stderr)
     return _gen_result
 
@@ -112,20 +117,27 @@ def _background_status_publisher_impl(
     read_state: Callable[[], dict[str, Any]],
     read_registry: Callable[[], list[dict[str, Any]]],
     completion_text: Callable[[dict[str, Any]], str] | None = None,
+    startup_grace: float = STARTUP_GRACE_SECONDS,
 ):
     """Publish lifecycle status and sample live effort on independent workers.
+
+    The first tick runs alone: every other worker, and the caller, starts once
+    it finishes, because they would otherwise compete with it for one
+    interpreter lock and leave the taskbar empty for many seconds after login.
 
     Parameters: read_state - read an atomically saved tracker snapshot without acquiring
             the scanner's long-held write lock. The worker never saves it.
         read_registry: Read the current session registry, including new panes.
         completion_text: Optional final-agent speech resolver for a missing end hook.
+        startup_grace: Longest seconds to hold other work for a blocked first tick.
 
     Returns: Context yielding the sole status-publishing thread owned by this monitor. The caller
         must not also publish ticks while it is alive. Shutdown wakes its wait
         immediately; a blocked external probe cannot prevent process exit.
     """
-    print(f"read_state={read_state} read_registry={read_registry} completion_text={completion_text}")
+    print(f"read_state={read_state} read_registry={read_registry} completion_text={completion_text} startup_grace={startup_grace}")
     stop = threading.Event()
+    first_tick = threading.Event()
     rate_state: dict[str, Any] = {"rows": []}
 
     def observe_starts() -> None:
@@ -195,6 +207,7 @@ def _background_status_publisher_impl(
                 ledger.observe(reference.timestamp(), active_counts)
             except Exception as exc:  # best-effort display boundary
                 logger.warning("background status publish failed: %s", exc)
+            first_tick.set()
             # Avoid busy-spinning when a tick itself takes longer than 200 ms.
             stop.wait(max(0.02, 0.2 - (time.monotonic() - started)))
         logger.info("background status publisher stopped")
@@ -232,13 +245,10 @@ def _background_status_publisher_impl(
         print(None)
 
     calibration = threading.Thread(target=calibrate, name="acc-task-time-calibration", daemon=True)
-    calibration.start()
     rates_worker = threading.Thread(target=_refresh_harness_rates, args=(stop, rate_state),
                                     name="acc-harness-rate-collector", daemon=True)
-    rates_worker.start()
     free_worker = threading.Thread(target=refresh_opencode_free,
                                    name="acc-opencode-free-usage", daemon=True)
-    free_worker.start()
 
     def run_opencode_free_continue() -> None:
         """Auto-continue opencode panes once the free-tier daily reset passes.
@@ -262,22 +272,22 @@ def _background_status_publisher_impl(
 
     continue_worker = threading.Thread(target=run_opencode_free_continue,
                                        name="acc-opencode-free-continue", daemon=True)
-    continue_worker.start()
     worker = threading.Thread(target=run, name="acc-status-publisher", daemon=True)
     starts_worker = threading.Thread(target=observe_starts, name="acc-workflow-starts", daemon=True)
-    starts_worker.start()
     effort_worker = threading.Thread(target=observe_efforts, name="acc-reasoning-effort", daemon=True)
-    effort_worker.start()
+    optional_workers = (starts_worker, effort_worker, calibration, rates_worker, free_worker, continue_worker)
+    started_workers = []
     worker.start()
     try:
+        if not first_tick.wait(startup_grace):
+            logger.warning("first status tick still running after %.1fs; starting other workers", startup_grace)
+        for optional in optional_workers:
+            optional.start()
+            started_workers.append(optional)
         yield worker
     finally:
         stop.set()
         worker.join(timeout=2.0)
-        starts_worker.join(timeout=0.2)
-        effort_worker.join(timeout=0.2)
-        calibration.join(timeout=0.2)
-        rates_worker.join(timeout=0.2)
-        free_worker.join(timeout=0.2)
-        continue_worker.join(timeout=0.2)
+        for optional in started_workers:
+            optional.join(timeout=0.2)
     print(None)
