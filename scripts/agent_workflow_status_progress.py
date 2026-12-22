@@ -71,6 +71,7 @@ def read_workflow_progress(source: str | Path) -> WorkflowProgress:
     plan_requested_at_ns = request.get('plan_requested_at_ns', 0)
     progress = _read_current_workflow_plan(plan, plan_requested_at_ns)
     if progress.tasks:
+        progress = merge_agent_plans(plan, progress)
         progress = replace(progress, tasks=effective_phase_tasks(progress.tasks, progress.microsteps))
     completion = read_workflow_completion(plan)
     result = _completed_workflow_progress(progress, requested_at_ns, completion)

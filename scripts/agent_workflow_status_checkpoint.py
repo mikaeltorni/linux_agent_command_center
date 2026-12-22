@@ -13,13 +13,14 @@ def workflow_checkpoint_due(plan: Path, requested_at_ns: int, now_ns: int) -> bo
 
     Parameters: plan - absolute path of the current unfinished plan;
         requested_at_ns - start time of its current request in nanoseconds; now_ns - current time in nanoseconds.
-    Returns: whether both the request and its latest plan update are at least 15 minutes old.
+    Returns: whether both the request and its latest plan or subagent plan update are at least 15 minutes old.
     """
     print(f'plan={plan} requested_at_ns={requested_at_ns} now_ns={now_ns}')
     result = False
     if requested_at_ns and now_ns - requested_at_ns >= WORKFLOW_CHECKPOINT_INTERVAL_NS:
         try:
-            result = now_ns - plan.stat().st_mtime_ns >= WORKFLOW_CHECKPOINT_INTERVAL_NS
+            updated_ns = max(path.stat().st_mtime_ns for path in (plan, *workflow_agent_plans(plan)))
+            result = now_ns - updated_ns >= WORKFLOW_CHECKPOINT_INTERVAL_NS
         except OSError:
             pass
     print(result)
