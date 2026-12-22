@@ -3223,6 +3223,8 @@ image is still in the transcript or its file still exists. Otherwise only the
 F8 and `prompt-history --json` show the launch prompt once. Codex image
 references, Claude Code goal confirmations, and replayed Vibe messages do
 not add extra entries. Sending the same text again creates a separate turn.
+Claude Code background task notifications, local command output (such as `/usage`),
+and interrupt markers are left out, so the last prompt is always one the user sent.
 
 ACC commands save their compiled modules in `__pycache__` next to the installed
 scripts, so the hover preview and Kitty guide start faster after the first run.
