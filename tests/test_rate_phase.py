@@ -336,3 +336,48 @@ def test_other_terminals_pause_only_for_their_own_provider_wait(kind, retry_sess
             assert entry.phase == "RUNNING", seconds
             assert entry.run_started_at == now - timedelta(seconds=elapsed)
     print(None)
+
+
+BROADCAST_PANE = (
+        "\u25e6 Resuming in 3h 13m 13s \u2022 esc to interrupt\n"
+        "\n"
+        "\u2022 Queued follow-u08in49ts\n"
+        "  ? 1 question\n"
+        "    shift+\u2190 to answer\n"
+        "\n"
+        "\n"
+        "\u203a Ask Codex to do anything\n"
+        "Broadcast message from root@host on pts/63 (Tue 2026-12-22 02:40:56 EET):\n"
+        "  GPT-6.3-Astra high \xb7 Context 10% left \xb7 +11581 -2496 \xb7 971K used \xb7 29.6M in \xb7 54.9K out\n"
+        "The system will power off at Tue 2026-12-22 03:50:56 EET!                                   Pursuing goal (54m) \xb7 \u26a0 8 warnings \xb7 f2 to view\n"
+        "\n"
+        "                                                                                                            9     \u26a0 8 warnings \xb7 f2 to view\n"
+)
+
+
+@pytest.mark.parametrize(("pane", "limited"), [
+    (BROADCAST_PANE, True),
+    (BROADCAST_PANE.replace("Queued follow-u", "Queued follo2-u"), True),
+    ("\u25e6 Resuming in 20m 10s \u2022 esc to interrupt\n\n"
+     "\u2022 Messages to 19m59sbmitted at end of turn\n  \u21b3 Next\n\n\u203a Ask Codex to do anything\n", True),
+    ("\u25e6 Resuming in 20m 10s \u2022 esc to interrupt\n\n"
+     "\u2022 Ask Codex to do09any37ing\nBroadcast message from root@host on pts/1:\n"
+     "The system will power off soon!\n", True),
+    ("\u25e6 Resuming in 20m 10s \u2022 esc to interrupt\n\n"
+     "\u203a submitted prompt\n\n\u2022 New output\n", False),
+    ("\u25e6 Resuming in 20m 10s \u2022 esc to interrupt\n\n"
+     "\u2022 New output\n\n\u203a Ask Codex to do anything\n"
+     "Broadcast message from root@host on pts/1:\n", False),
+])
+def test_terminal_broadcast_keeps_countdown(pane, limited):
+    """Read a live countdown after a system broadcast shifts Codex's screen.
+
+    Parameters: pane - captured terminal text; limited - whether the wait is live.
+    Returns: None.
+    """
+    print(f"pane={pane} limited={limited}")
+    from stale_pane_monitor import codex_resume_seconds
+
+    seconds = codex_resume_seconds(pane)
+    assert (seconds is not None) is limited
+    print(None)
