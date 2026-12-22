@@ -4142,9 +4142,12 @@ bash install.sh --uninstall codex_wrapper
 
 The `afk_indicator` installer component puts X11 monitors in standby after the
 configured monitor standby delay. Keyboard or pointer activity wakes the
-monitors. On GNOME X11, ACC briefly checks the display layout after wake. If the
-same monitors are connected and the primary is still inactive, ACC temporarily
-restores the pre-standby layout, including refresh rates and screen positions.
+monitors. On GNOME X11, ACC checks the display layout after wake. If the same
+monitors are connected but any of them stayed off or now mirrors another one, ACC
+restores the pre-standby layout, including refresh rates and screen positions. A
+waking monitor can drop its connection again, so ACC tries up to six times, at
+least five seconds apart. It does not change the saved GNOME layout in
+`~/.config/monitors.xml`.
 On multi-monitor GNOME X11 desktops, `acc-afk-indicator --watch` also remembers
 window positions before standby and refreshes them every minute while all
 monitors remain connected. After wake it watches for display changes for 20

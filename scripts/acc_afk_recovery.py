@@ -10,6 +10,9 @@ RECOVERY_SETTLE_SECONDS = X11_WAKE_CHECK_SECONDS
 # Slow or manually switched displays may return minutes after the first input.
 RECOVERY_LIMIT_SECONDS = 600
 SNAPSHOT_REFRESH_SECONDS = 60
+# Enabling a waking display can drop its link again, so the layout is retried a few times.
+LAYOUT_RETRY_SECONDS = 5
+LAYOUT_ATTEMPTS = 6
 
 
 def boot_identity():
@@ -91,7 +94,7 @@ class WindowRecovery:
         self.limit = None
         self.refresh_at = None
         self.previous_layout = None
-        self.attempted_layout = None
+        self.layout_attempts = self.next_attempt = 0
         self.restored_serial = None
         pending = read_recovery(path)
         if pending:
@@ -154,7 +157,7 @@ class WindowRecovery:
             self.layout = current
             if current and current.arguments and len(current.positions) > 1:
                 self.capture(current)
-        self.deadline = self.previous_layout = self.attempted_layout = None
+        self.deadline = self.previous_layout = None
         self.refresh_at = time.monotonic() + SNAPSHOT_REFRESH_SECONDS
         print(None)
 
@@ -183,6 +186,7 @@ class WindowRecovery:
             now = time.monotonic()
             self.deadline = now + RECOVERY_SETTLE_SECONDS
             self.limit = now + RECOVERY_LIMIT_SECONDS
+            self.layout_attempts = self.next_attempt = 0
             if self.windows:
                 write_recovery(self.path, self.layout, self.windows)
         print(None)
@@ -217,14 +221,15 @@ class WindowRecovery:
             return
         current = read_x11_display_layout()
         self.observe(current)
-        if current and self.windows and not complete_desktop(self.layout, current):
+        if current and not complete_desktop(self.layout, current):
             self.deadline = min(self.limit, now + RECOVERY_SETTLE_SECONDS)
-        # Let Mutter settle for a tick and handle each stable configuration once.
+        # Let Mutter settle for a tick before acting on a configuration.
         if current and current == self.previous_layout:
-            if self.attempted_layout != current and primary_needs_restore(self.layout, current):
-                self.attempted_layout = current
-                if restore_x11_display_layout(self.layout, current) and not self.windows:
-                    self.finish()
+            if layout_needs_restore(self.layout, current):
+                if self.layout_attempts < LAYOUT_ATTEMPTS and now >= self.next_attempt:
+                    self.layout_attempts += 1
+                    self.next_attempt = now + LAYOUT_RETRY_SECONDS
+                    restore_x11_display_layout(self.layout, current)
             elif (self.windows and self.restored_serial != current.serial
                   and matching_desktop(self.layout, current)):
                 if exchange_window_positions(self.windows):

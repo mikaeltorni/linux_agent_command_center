@@ -152,17 +152,21 @@ def exchange_window_positions(snapshot):
     return result
 
 
-def primary_needs_restore(saved, current):
-    """Allow recovery only for a changed layout that left a known primary inactive.
+def layout_needs_restore(saved, current):
+    """Detect a reconnected desktop that left a saved display off or mirroring another one.
 
     Parameters: saved - layout captured before standby; current - latest layout reported after wake.
     Returns: whether the old layout can be reapplied without disabling a newly active display.
     """
     print(f"saved={saved} current={current}")
+    # Displays that shared a position before standby were mirrored on purpose.
+    mirrored = (len({place[:2] for place in current.positions.values()})
+                < len({saved.positions[name][:2] for name in current.positions if name in saved.positions}))
     result = (
-        same_display_set(saved, current)
+        saved.connected == current.connected
+        and saved.layout_mode == current.layout_mode
         and current.active <= saved.active
-        and not saved.primary <= current.active
+        and (current.active != saved.active or mirrored)
     )
     print(result)
     return result
