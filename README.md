@@ -3985,14 +3985,16 @@ the proxy dashboard.
 
 The `git_identity` component re-applies your existing public Git author
 identity (read only from `git config --global user.name`/`user.email` — never
-from Claude, OpenAI, GitHub, SSH, or token credentials), forces Claude's
-attribution to `Co-Authored-By: Claude <noreply@anthropic.com>`, removes
+from Claude, OpenAI, GitHub, SSH, or token credentials), disables Claude's
+commit co-author trailer in `~/.claude/settings.json`, removes
 deprecated `commit_attribution` entries and disables `codex_git_commit` across
-`~/.codex/config.toml` and any `~/.codex-account-*/config.toml`, disables
+`~/.codex/config.toml` and any `~/.codex-*/config.toml`, disables
 Mistral Vibe commit attribution (`include_commit_signature = false`) across
-`~/.vibe/config.toml` and any `~/.vibe-*/config.toml`, and installs a global
-`commit-msg` sanitizer hook (`~/.git-hooks/`) that canonicalizes Claude
-trailers and strips OpenAI/Codex and Mistral/Vibe attribution. It never creates
+`~/.vibe/config.toml` and any `~/.vibe-*/config.toml`, disables Cursor commit
+attribution in an existing `~/.cursor/cli-config.json`, and installs a global
+`commit-msg` sanitizer hook (`~/.git-hooks/`) that strips co-author trailers
+from every agent (Claude, Codex, Vibe, Cursor, Grok, Cline, OpenCode, Qwen,
+OpenRouter and others) while keeping human co-authors. It never creates
 a commit or rewrites history. If a global `core.hooksPath` is already set
 elsewhere it is preserved, and a missing global identity is reported and
 skipped rather than invented.
@@ -4000,7 +4002,7 @@ skipped rather than invented.
 Uninstalling `git_identity` removes the sanitizer hook and the `core.hooksPath`
 pointer this installer set (a hooks path you redirected elsewhere, and any other
 file in `~/.git-hooks/`, is left alone). Your author identity and the
-Claude/Codex/Vibe attribution settings are deliberately **not** reverted:
+Claude/Codex/Vibe/Cursor attribution settings are deliberately **not** reverted:
 putting them back would re-enable AI co-author trailers and private-email
 attribution you never asked for.
 
