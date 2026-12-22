@@ -47,12 +47,8 @@ _SESSION_ALL_WORKTREES: dict[tuple[str, str, str, str], set[str]] = {}
 # The monolithic body of this script lives in the sibling modules below.
 # Each sibling is exec'd into this module's own namespace so every public
 # name, module attribute and CLI entrypoint keeps working unchanged.
-import os as _s_os
-from importlib.machinery import SourceFileLoader as _s_loader  # Reuses saved bytecode.
-_s_here = _s_os.path.dirname(_s_os.path.realpath(__file__))
-for _s_part in ['session_worktree_checkpoints', 'session_worktree_decode', 'session_worktree_linked', 'session_worktree_kinds', 'session_worktree_list', 'session_worktree_latest', 'session_worktree_grok', 'session_worktree_tools', 'session_worktree_vibe', 'session_worktree_antigravity', 'session_worktree_evidence', 'session_worktree_review']:
-    _s_path = _s_os.path.join(_s_here, _s_part + '.py')
-    exec(_s_loader(_s_part, _s_path).get_code(_s_part), globals())
-del _s_os, _s_here, _s_part, _s_path, _s_loader
+from sibling_loader import load_siblings
+
+load_siblings(globals(), ['session_worktree_checkpoints', 'session_worktree_decode', 'session_worktree_linked', 'session_worktree_kinds', 'session_worktree_list', 'session_worktree_latest', 'session_worktree_grok', 'session_worktree_tools', 'session_worktree_vibe', 'session_worktree_antigravity', 'session_worktree_evidence', 'session_worktree_review'])
 
 

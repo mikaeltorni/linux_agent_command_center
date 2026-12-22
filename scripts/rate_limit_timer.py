@@ -57,12 +57,8 @@ _RATE_LIMIT_ERROR = re.compile(
 # The monolithic body of this script lives in the sibling modules below.
 # Each sibling is exec'd into this module's own namespace so every public
 # name, module attribute and CLI entrypoint keeps working unchanged.
-import os as _s_os
-from importlib.machinery import SourceFileLoader as _s_loader  # Reuses saved bytecode.
-_s_here = _s_os.path.dirname(_s_os.path.realpath(__file__))
-for _s_part in ['rate_limit_timer_errors', 'rate_limit_timer_floor', 'rate_limit_timer_gradient', 'rate_limit_timer_select', 'rate_limit_timer_instances', 'rate_limit_timer_quota', 'rate_limit_timer_priority', 'rate_limit_timer_quota_model', 'rate_limit_timer_timers', 'rate_limit_timer_banners']:
-    _s_path = _s_os.path.join(_s_here, _s_part + '.py')
-    exec(_s_loader(_s_part, _s_path).get_code(_s_part), globals())
-del _s_os, _s_here, _s_part, _s_path, _s_loader
+from sibling_loader import load_siblings
+
+load_siblings(globals(), ['rate_limit_timer_errors', 'rate_limit_timer_floor', 'rate_limit_timer_gradient', 'rate_limit_timer_select', 'rate_limit_timer_instances', 'rate_limit_timer_quota', 'rate_limit_timer_priority', 'rate_limit_timer_quota_model', 'rate_limit_timer_timers', 'rate_limit_timer_banners'])
 
 

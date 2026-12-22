@@ -109,12 +109,8 @@ class UsageSnapshot:
 # The monolithic body of this script lives in the sibling modules below.
 # Each sibling is exec'd into this module's own namespace so every public
 # name, module attribute and CLI entrypoint keeps working unchanged.
-import os as _s_os
-from importlib.machinery import SourceFileLoader as _s_loader  # Reuses saved bytecode.
-_s_here = _s_os.path.dirname(_s_os.path.realpath(__file__))
-for _s_part in ['acc_token_usage_paths', 'acc_token_usage_parse', 'acc_token_usage_increments', 'acc_token_usage_more_increments', 'acc_token_usage_vibe', 'acc_token_usage_projects', 'acc_token_usage_io', 'acc_token_usage_merge2', 'acc_token_usage_proxy', 'acc_token_usage_collect', 'acc_token_usage_rates']:
-    _s_path = _s_os.path.join(_s_here, _s_part + '.py')
-    exec(_s_loader(_s_part, _s_path).get_code(_s_part), globals())
-del _s_os, _s_here, _s_part, _s_path, _s_loader
+from sibling_loader import load_siblings
+
+load_siblings(globals(), ['acc_token_usage_paths', 'acc_token_usage_parse', 'acc_token_usage_increments', 'acc_token_usage_more_increments', 'acc_token_usage_vibe', 'acc_token_usage_projects', 'acc_token_usage_io', 'acc_token_usage_merge2', 'acc_token_usage_proxy', 'acc_token_usage_collect', 'acc_token_usage_rates'])
 
 
