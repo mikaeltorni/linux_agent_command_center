@@ -713,8 +713,8 @@ def _select_transfer_agent_interactive_impl(
 # The remaining transfer UI lives in tracker_sessions_transfer_ui_b.py, exec'd
 # into this module's namespace so all public names keep working unchanged.
 import os as _t_os
+from importlib.machinery import SourceFileLoader as _t_loader  # Reuses saved bytecode.
 _t_here = _t_os.path.dirname(_t_os.path.realpath(__file__))
 _t_path = _t_os.path.join(_t_here, 'tracker_sessions_transfer_ui_b.py')
-with open(_t_path, encoding='utf-8') as _t_fh:
-    exec(compile(_t_fh.read(), _t_path, 'exec'), globals())
-del _t_os, _t_here, _t_path, _t_fh
+exec(_t_loader('tracker_sessions_transfer_ui_b', _t_path).get_code('tracker_sessions_transfer_ui_b'), globals())
+del _t_os, _t_here, _t_path, _t_loader

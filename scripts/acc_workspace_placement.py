@@ -63,12 +63,12 @@ AUTOMATIC_TILING_PATH = "/org/gnome/shell/extensions/automatic_window_tiling"
 # Each sibling is exec'd into this module's own namespace so every public
 # name, module attribute and CLI entrypoint keeps working unchanged.
 import os as _s_os
+from importlib.machinery import SourceFileLoader as _s_loader  # Reuses saved bytecode.
 _s_here = _s_os.path.dirname(_s_os.path.realpath(__file__))
 for _s_part in ['acc_workspace_placement_candidates', 'acc_workspace_placement_normalize', 'acc_workspace_placement_documents', 'acc_workspace_placement_resolve', 'acc_workspace_placement_window_ids', 'acc_workspace_placement_settle', 'acc_workspace_placement_tile', 'acc_workspace_placement_place', 'acc_workspace_placement_current', 'acc_workspace_placement_process', 'acc_workspace_placement_schedule', 'acc_workspace_placement_main']:
     _s_path = _s_os.path.join(_s_here, _s_part + '.py')
-    with open(_s_path, encoding='utf-8') as _s_fh:
-        exec(compile(_s_fh.read(), _s_path, 'exec'), globals())
-del _s_os, _s_here, _s_part, _s_path, _s_fh
+    exec(_s_loader(_s_part, _s_path).get_code(_s_part), globals())
+del _s_os, _s_here, _s_part, _s_path, _s_loader
 
 
 

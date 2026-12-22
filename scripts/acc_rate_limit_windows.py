@@ -92,12 +92,12 @@ WATCH_INTERVAL_ENV = "ACC_RATE_LIMIT_WATCH_INTERVAL"
 # Each sibling is exec'd into this module's own namespace so every public
 # name, module attribute and CLI entrypoint keeps working unchanged.
 import os as _s_os
+from importlib.machinery import SourceFileLoader as _s_loader  # Reuses saved bytecode.
 _s_here = _s_os.path.dirname(_s_os.path.realpath(__file__))
 for _s_part in ['acc_rate_limit_windows_model', 'acc_rate_limit_windows_state', 'acc_rate_limit_windows_process', 'acc_rate_limit_windows_rate_limited', 'acc_rate_limit_windows_hide_restore', 'acc_rate_limit_windows_show', 'acc_rate_limit_windows_watch', 'acc_rate_limit_windows_commands', 'acc_rate_limit_windows_main']:
     _s_path = _s_os.path.join(_s_here, _s_part + '.py')
-    with open(_s_path, encoding='utf-8') as _s_fh:
-        exec(compile(_s_fh.read(), _s_path, 'exec'), globals())
-del _s_os, _s_here, _s_part, _s_path, _s_fh
+    exec(_s_loader(_s_part, _s_path).get_code(_s_part), globals())
+del _s_os, _s_here, _s_part, _s_path, _s_loader
 
 
 
