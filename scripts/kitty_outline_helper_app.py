@@ -48,6 +48,7 @@ from acc_cli_windows import (  # type: ignore
     paint_cli_window_id,
     publish_cli_window_ids,
 )
+from kitty_outline_shell_pause import PAUSED_POLL_SECONDS, ShellRestartPause  # type: ignore
 
 
 
@@ -66,6 +67,7 @@ class OutlineHelperApp:
         self.display = X11Display()
         from summary_inline_x11 import InlineSummaryController
         self.summary_editor = InlineSummaryController(self.display, _X11, TerminalBannerHost, BannerSpec)
+        self.shell_pause = ShellRestartPause()
         self.ready_journal = ReadyGlowJournal()
         self.frames: dict[str, OutlineFrameHost] = {}
         self._current_desktop_cache: int | None = None
@@ -94,6 +96,7 @@ class OutlineHelperApp:
     def run(self) -> int:
         """Block on stdin and poll terminal geometry and summary input.
 
+        While GNOME Shell restarts, protocol lines are kept and applied afterwards.
         Parameters: self - the helper application.
         Returns: zero after clean shutdown.
         """
@@ -101,15 +104,24 @@ class OutlineHelperApp:
         stdin_fd = sys.stdin.fileno()
         buffer = ""
         last_poll = 0.0
+        paused = False
         while True:
-            self.summary_editor.poll(self.frames)
             now = time.monotonic()
-            if now - last_poll >= POLL_SECONDS:
-                self._poll_geometries()
-                last_poll = now
+            poll_due = now - last_poll >= POLL_SECONDS
+            if paused or poll_due:
+                paused = self.shell_pause.update(self.display.window_manager_ready(), now)
+            if not paused:
+                if self._apply_lines(buffer):
+                    print(0)
+                    return 0
+                buffer = buffer.rpartition("\n")[2]
+                self.summary_editor.poll(self.frames)
+                if poll_due:
+                    self._poll_geometries()
+                    last_poll = now
             # Wait only until the next poll is due — never a 50ms floor that
             # would cap a 120 Hz outline path at ~20 Hz.
-            timeout = outline_select_timeout(
+            timeout = PAUSED_POLL_SECONDS if paused else outline_select_timeout(
                 POLL_SECONDS, time.monotonic() - last_poll
             )
             ready, _, _ = select.select([stdin_fd], [], [], timeout)
@@ -118,17 +130,32 @@ class OutlineHelperApp:
                 if not chunk:
                     break
                 buffer += chunk.decode("utf-8", errors="replace")
-                while "\n" in buffer:
-                    line, buffer = buffer.split("\n", 1)
-                    if self._handle_line(line.rstrip("\r")):
-                        self.summary_editor.finish()
-                        self._shutdown()
+                quitting = any(line.strip().upper() == "QUIT" for line in buffer.split("\n")[:-1])
+                if not paused or quitting:
+                    if self._apply_lines(buffer):
                         print(0)
                         return 0
+                    buffer = buffer.rpartition("\n")[2]
         self.summary_editor.finish()
         self._shutdown()
         print(0)
         return 0
+
+    def _apply_lines(self, buffer: str) -> bool:
+        """Apply every complete buffered line and shut down on QUIT.
+
+        Parameters: self - the helper application; buffer - received protocol text.
+        Returns: True when a line stopped the helper.
+        """
+        print(f"self={object.__repr__(self)} buffer={buffer!r}", file=sys.stderr)
+        for line in buffer.split("\n")[:-1]:
+            if self._handle_line(line.rstrip("\r")):
+                self.summary_editor.finish()
+                self._shutdown()
+                print(True, file=sys.stderr)
+                return True
+        print(False, file=sys.stderr)
+        return False
 
     def _handle_line(self, line: str) -> bool:
         """Handle one protocol line.

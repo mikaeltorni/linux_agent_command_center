@@ -25,6 +25,7 @@ from kitty_outline import (  # type: ignore
     titlebar_button_zone_px,
 )
 
+from kitty_outline_shell_pause import window_manager_ready  # type: ignore
 from acc_window_grid import (  # type: ignore
     MonitorRect,
     assign_monitor_ranks,
@@ -287,6 +288,17 @@ class X11Display:
         if not status:
             return None
         return int(parent_ret.value)
+
+    def window_manager_ready(self) -> bool:
+        """Check whether the window manager has published its windows.
+
+        Parameters: self - open X11 display.
+        Returns: False while GNOME Shell is restarting.
+        """
+        print(f"self={object.__repr__(self)}")
+        result = window_manager_ready(_X11, self.dpy, self.screen, self.root)
+        print(result)
+        return result
 
     def window_is_hidden(self, win: int) -> bool:
         """Read the window manager's EWMH hidden state on the existing connection.
