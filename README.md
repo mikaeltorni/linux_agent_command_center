@@ -2390,7 +2390,8 @@ When Codex, Local/Qwen, API, OpenRouter or NVIDIA shows a live footer such as
 the auto-continue banner has scrolled away. The AFK dashboard, terminal and
 `acc model-status` show a negative countdown such as `-16:18`. The session
 leaves the running count until work resumes. Elapsed time excludes the
-observed wait. Older countdowns above newer output and text typed into the
+observed wait. The wait still counts when Codex lists queued follow-ups,
+questions or approval requests below the countdown. Older countdowns above newer output and text typed into the
 composer do not start a wait. OpenCode and other terminals keep their own
 activity and provider signals.
 
