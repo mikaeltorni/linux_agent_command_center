@@ -731,3 +731,23 @@ def test_opencode_v2_daily_usage(tmp_path, legacy):
     assert payload["daily_by_harness"]["opencode"] == {day: 32444}
     assert payload["by_project"]["/project"] == {day: 32444}
     print(None)
+
+
+def test_collect_usage_diagnostics_stay_bounded(tmp_path, capsys):
+    """Summarize the snapshot on stderr instead of printing every token increment.
+
+    Parameters: tmp_path - isolated home; capsys - captured diagnostics.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path} capsys={capsys}")
+    from acc_token_usage import collect_usage
+
+    rows = [_codex_token_count(100 * step) for step in range(1, 301)]
+    _jsonl(tmp_path / ".codex/sessions/2026/09/24/rollout-many.jsonl", rows)
+    capsys.readouterr()
+    snapshot = collect_usage(tmp_path, state_dir=tmp_path / "state")
+    diagnostics = capsys.readouterr().err
+    assert len(snapshot.increments) >= 299
+    assert "TokenIncrement(" not in diagnostics
+    assert f"increments={len(snapshot.increments)}" in diagnostics
+    print(None)

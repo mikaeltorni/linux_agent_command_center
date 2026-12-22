@@ -32,6 +32,8 @@ def _provider_worktree_evidence(
     counts: Counter[str] = Counter()
     last_seen: dict[str, int] = {}
     sequence = 0
+    # Transcripts repeat a few paths thousands of times; resolve each once per scan.
+    resolved: dict[str, str] = {}
     load = loader or _jsonl_records
     for record in load(files, tail_only=tail_only):
         sequence += 1
@@ -46,7 +48,7 @@ def _provider_worktree_evidence(
             values = _antigravity_tool_inputs(record)
         else:
             values = list(_grok_tool_inputs(record))
-        for root in _record_linked_roots(values):
+        for root in _record_linked_roots(values, resolved):
             counts[root] += 1
             last_seen[root] = sequence
     result = (counts, last_seen)

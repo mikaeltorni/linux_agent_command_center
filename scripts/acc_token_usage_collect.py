@@ -25,7 +25,9 @@ def collect_usage(
     """
     print(f"home={home}, state_dir={state_dir}", file=sys.stderr)
     _result = _collect_usage_impl(home, state_dir=state_dir)
-    print(_result, file=sys.stderr)
+    # The snapshot holds every retained increment; its full repr is tens of megabytes per refresh.
+    print(f"increments={len(_result.increments)} daily={len(_result.daily)} "
+          f"by_project={len(_result.by_project)}", file=sys.stderr)
     return _result
 
 def _collect_usage_impl(
