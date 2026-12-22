@@ -1974,6 +1974,17 @@ Use `--` if a literal prompt must start with an option-looking word.
   For example, the Mistral Large 4 picker alias and its provider ID share
   timing history, while High and Low keep separate histories.
 
+  Completed Claude workflows are imported from the session transcript's finished
+  turn durations, minus recorded question and quota waits. The task counts only
+  when every main reply inside it used one model and one effort. Subagent replies
+  are ignored. A running Claude session is matched by the model and effort of its
+  latest reply, so `opus` and `opus[1m]` launches share the history of the model
+  they resolve to. Before the first reply, the launch selectors apply.
+
+  Live measurement tolerates up to 90 seconds between monitor updates, because a
+  loaded monitor can publish almost a minute apart. Longer active gaps still
+  discard the affected pending records.
+
   The worker imports confirmed native Codex-family turn start/end pairs for each
   completed private plan, bounded by its current prompt checkpoint and final
   plan edit. Without a checkpoint it retains the legacy conversation-launch
@@ -2114,7 +2125,7 @@ Use `--` if a literal prompt must start with an option-looking word.
     ISC_COMPONENT_LIB_DIR="$HOME/projects/linux_installation_scripts_functions" \
     PROGRAMMING_PROMPTS_DIR="$PWD/tmp/pytest-uninstalled-prompts" \
     .venv/bin/python -m pytest \
-    tests/test_task_backfill_windows.py tests/test_sparse_task_estimation.py \
+    tests/test_task_backfill_windows.py tests/test_sparse_task_estimation.py tests/test_claude_task_estimation.py \
     tests/test_quiet_task_estimates.py tests/test_stage_task_estimation.py \
     tests/test_evaluate_task_estimation.py \
     tests/test_estimate_accuracy.py tests/test_workflow_feature_estimates.py \
