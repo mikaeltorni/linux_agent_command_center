@@ -558,9 +558,10 @@ def test_codex_history_recovers_user_goal_updates(tmp_path, launch):
         capture_output=True, text=True, check=True,
     )
     data = json.loads(response.stdout)
-    assert data["prompts"] == [f"/goal {first}", "Ordinary follow-up", f"/goal {latest}"]
+    shown_first = f"/goal {first} 🖼 1,2" if launch == "images" else f"/goal {first}"
+    assert data["prompts"] == [shown_first, "Ordinary follow-up", f"/goal {latest}"]
     assert [(turn["role"], turn["text"]) for turn in data["turns"] if turn["role"] != "work"] == [
-        ("user", f"/goal {first}"),
+        ("user", shown_first),
         ("agent", "First answer"),
         ("user", "Ordinary follow-up"),
         ("agent", "Second answer"),

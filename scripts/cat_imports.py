@@ -81,9 +81,11 @@ from tracker_phrase_automation import (
 from session_prompt_history import (
     IMAGE_CONTEXT_HEADER,
     discussion_for_session,
+    prompt_records_for_session,
     prompts_for_session,
     show_prompt_history_popup,
 )
+from session_prompt_image_files import turns_with_viewable_images, viewable_images
 from stale_pane_monitor import capture_pane_tail, native_interruption_times, resolve_agent_workspace_number, update_stopped_agents_from_panes
 from active_harnesses import read_current_harness_status
 from rate_limit_timer import (

@@ -50,12 +50,15 @@ def cmd_prompt_history(args) -> int:
     append_log(f"prompt history requested session={entry.get('id')}")
     label = str(entry.get("summary") or entry.get("project_name") or "Agent session")
     popup_title = f"Prompt history — {label}"
+    image_dir = STATE_DIR / "prompt-images"
     if getattr(args, "json", False):
-        prompts = prompts_for_session(entry)
-        print(json.dumps({"title": popup_title, "prompts": prompts,
-                          "turns": discussion_for_session(entry)}, ensure_ascii=False))
+        records = prompt_records_for_session(entry)
+        print(json.dumps({"title": popup_title, "prompts": [text for text, _ in records],
+                          "prompt_images": [viewable_images(sources, image_dir) for _, sources in records],
+                          "turns": turns_with_viewable_images(discussion_for_session(entry), image_dir)}, ensure_ascii=False))
         return 0
-    return show_prompt_history_popup(popup_title, discussion_for_session(entry))
+    return show_prompt_history_popup(
+        popup_title, turns_with_viewable_images(discussion_for_session(entry), image_dir))
 
 
 def cmd_sessions_attach(args) -> int:
