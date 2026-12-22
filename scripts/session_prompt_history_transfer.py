@@ -59,21 +59,34 @@ def _transfer_source(entry: dict[str, Any]) -> dict[str, Any] | None:
     return result
 
 
-def prompts_for_session(entry: dict[str, Any]) -> list[str]:
-    """Return human prompts oldest first, including those inherited by transfer.
+def prompt_records_for_session(entry: dict[str, Any]) -> list[tuple[str, list[str]]]:
+    """Return human prompts with attachments, including those inherited by transfer.
 
     Parameters: entry - registered session identifying the provider and transcript.
-    Returns: source prompts followed by this session's prompts, without generated handoff text.
+    Returns: display text and image sources, source prompts first, without generated handoff text.
     """
     print(f"session_id={entry.get('id')}", file=sys.stderr)
     source = _transfer_source(entry)
-    prompts = prompts_for_session(source) if source else []
-    for prompt in _recorded_prompts(entry):
+    records = prompt_records_for_session(source) if source else []
+    for prompt, images in _recorded_prompts(entry):
         extra = transfer_extra_instructions(prompt)
-        if text := prompt if extra is None else extra:
-            prompts.append(text)
-    print(f"prompts=<redacted count={len(prompts)}>", file=sys.stderr)
-    return prompts
+        text = prompt if extra is None else extra
+        if text:
+            records.append((text, images))
+    print(f"records=<redacted count={len(records)}>", file=sys.stderr)
+    return records
+
+
+def prompts_for_session(entry: dict[str, Any]) -> list[str]:
+    """Return human prompt text oldest first, including text inherited by transfer.
+
+    Parameters: entry - registered session identifying the provider and transcript.
+    Returns: source prompts followed by this session's prompts, with image markers shown.
+    """
+    print(f"session_id={entry.get('id')}", file=sys.stderr)
+    result = [text for text, _ in prompt_records_for_session(entry)]
+    print(f"prompts=<redacted count={len(result)}>", file=sys.stderr)
+    return result
 
 
 def discussion_for_session(entry: dict[str, Any]) -> list[dict[str, str]]:

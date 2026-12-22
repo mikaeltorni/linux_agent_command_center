@@ -333,7 +333,8 @@ def _recover_registered_session_turns_impl(state: dict, files: list[Path]) -> No
             continue
         root = Path(home).expanduser() / "sessions"
         for path in files:
-            if not path.is_relative_to(root) or not path.name.endswith(f"{runtime_id}.jsonl"):
+            # Compare names first: this runs under the state lock for every rollout and session.
+            if not path.name.endswith(f"{runtime_id}.jsonl") or not path.is_relative_to(root):
                 continue
             key = str(path)
             context = contexts.setdefault(key, {})

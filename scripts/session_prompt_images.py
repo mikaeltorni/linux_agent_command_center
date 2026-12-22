@@ -23,6 +23,18 @@ _IMAGE_REFERENCE = re.compile(
 _IMAGE_MARKER_NUMBERS = re.compile(r"🖼\s*(\d+(?:\s*,\s*\d+)*)")
 
 
+def image_reference_texts(text: str) -> list[str]:
+    """List the attachment references that display cleaning turns into markers.
+
+    Parameters: text - prompt text containing optional image references.
+    Returns: matched reference texts in order.
+    """
+    print(f"text=<redacted length={len(text)}>", file=sys.stderr)
+    result = [match.group(0) for match in _IMAGE_REFERENCE.finditer(text)]
+    print(f"references={len(result)}", file=sys.stderr)
+    return result
+
+
 def compact_context_images(text: str, *, include_tags: bool = True) -> str:
     """Replace image attachment references with numbered inline image markers.
 

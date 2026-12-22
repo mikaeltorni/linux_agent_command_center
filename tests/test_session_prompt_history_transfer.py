@@ -174,3 +174,22 @@ def test_registry_keeps_source_after_it_is_closed_and_receiver_rerecorded(tmp_pa
     saved = tracker_sessions.get_session("receiver", root=tmp_path)["transfer_source"]
     assert (saved["runtime_session_id"], saved["copy_prompt"]) == ("late-id", "Build it")
     print(None, file=sys.stderr)
+
+
+def test_receiver_inherits_source_launch_images(tmp_path):
+    """A source snapshot keeps the pictures attached at launch.
+
+    Parameters: tmp_path - isolated root.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path}", file=sys.stderr)
+    image = str(tmp_path / "shot.png")
+    source = _source(tmp_path / "home") | {"launch_command": ["vibe", "--image", image, "--", "Build it"]}
+    entry = _receiver(tmp_path, _handoff("Fix this"))
+    entry["launch_env"][tracker_sessions.ACC_TRANSFER_SOURCE_TMUX_ENV] = SOURCE_TMUX
+    sessions = {"source": source, "receiver": entry}
+    tracker_sessions.attach_transfer_source(sessions, entry)
+    records = session_prompt_history.prompt_records_for_session(entry)
+    assert records[0][1] == [image]
+    assert records[-1] == ("Fix this", [])
+    print(None, file=sys.stderr)

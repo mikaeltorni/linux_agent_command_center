@@ -9,14 +9,24 @@ from typing import Any, Iterable
 
 
 
-def _record_linked_roots(values: Iterable[Any]) -> set[str]:
-    """Return linked worktree roots referenced by one tool-action record."""
+def _record_linked_roots(values: Iterable[Any], resolved: dict[str, str] | None = None) -> set[str]:
+    """Return linked worktree roots referenced by one tool-action record.
+
+    Parameters: values - tool inputs from one record; resolved - lookups shared within one scan.
+    Returns: distinct linked worktree roots.
+    """
+    print(f"values={len(values) if isinstance(values, list) else type(values).__name__} "
+          f"resolved={None if resolved is None else len(resolved)}", file=sys.stderr)
+    resolved = {} if resolved is None else resolved
     roots: set[str] = set()
     for value in values:
         for raw_path in _absolute_paths_from_value(value):
-            root = linked_worktree_root(raw_path)
-            if root:
-                roots.add(root)
+            key = str(raw_path)
+            if key not in resolved:
+                resolved[key] = linked_worktree_root(raw_path)
+            if resolved[key]:
+                roots.add(resolved[key])
+    print(roots, file=sys.stderr)
     return roots
 
 

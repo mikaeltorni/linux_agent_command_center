@@ -121,7 +121,7 @@ def _user_turn(record: dict[str, Any]) -> dict[str, Any] | None:
     """Extract one explicit Antigravity user request and its native image count.
 
     Parameters: record - decoded transcript record.
-    Returns: user turn with an internal ``_images`` count, or None for other records.
+    Returns: user turn with internal ``_images`` sources, or None for other records.
     """
     print(f"record_type={record.get('type')}", file=sys.stderr)
     result = None
@@ -130,13 +130,13 @@ def _user_turn(record: dict[str, Any]) -> dict[str, Any] | None:
         match = _USER_REQUEST.search(content)
         text = match.group(1).strip() if match else ""
         media = record.get("media")
-        media_images = sum(
-            1 for item in media
+        images = [
+            str(item.get("uri") or "") for item in media
             if isinstance(item, dict) and str(item.get("mime_type") or "").startswith("image/")
-        ) if isinstance(media, list) else 0
+        ] if isinstance(media, list) else []
         upload_match = _UPLOAD_COUNT.search(content)
         upload_images = int(upload_match.group(1)) if upload_match else 0
-        images = max(media_images, upload_images)
+        images += [""] * (upload_images - len(images))
         if text or images:
             result = {"role": "user", "text": text, "_images": images}
     print(f"turn={'yes' if result else 'no'}", file=sys.stderr)
@@ -163,7 +163,7 @@ def antigravity_turns(entry: dict[str, Any]) -> list[dict[str, Any]]:
     """Read ordered Antigravity user and assistant turns for one registry row.
 
     Parameters: entry - ACC registry row for the exact Antigravity conversation.
-    Returns: ordered turns; user turns retain an internal native image count.
+    Returns: ordered turns; user turns retain internal native image sources.
     """
     print(f"entry={object.__repr__(entry)}", file=sys.stderr)
     turns = []
@@ -175,15 +175,15 @@ def antigravity_turns(entry: dict[str, Any]) -> list[dict[str, Any]]:
     return turns
 
 
-def antigravity_prompts(entry: dict[str, Any]) -> list[tuple[str, int]]:
-    """Read Antigravity user prompts with their native image counts.
+def antigravity_prompts(entry: dict[str, Any]) -> list[tuple[str, list[str]]]:
+    """Read Antigravity user prompts with their native images.
 
     Parameters: entry - ACC registry row for the exact Antigravity conversation.
-    Returns: ordered user prompt text and image-count pairs.
+    Returns: ordered user prompt text and image-source pairs.
     """
     print(f"entry={object.__repr__(entry)}", file=sys.stderr)
     result = [
-        (str(turn.get("text") or ""), int(turn.get("_images") or 0))
+        (str(turn.get("text") or ""), turn.get("_images") or [])
         for turn in antigravity_turns(entry)
         if turn.get("role") == "user"
     ]

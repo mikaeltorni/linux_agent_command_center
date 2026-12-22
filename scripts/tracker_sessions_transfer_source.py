@@ -5,7 +5,8 @@ import sys
 from typing import Any
 
 _TRANSFER_SOURCE_FIELDS = (
-    "id", "kind", "tmux_name", "project_path", "created_at", "copy_prompt", "launch_env",
+    "id", "kind", "tmux_name", "project_path", "created_at", "copy_prompt", "launch_command",
+    "observed_model", "observed_reasoning_effort", "thinking", "launch_env",
     "runtime_session_id", "pre_launch_runtime_session_id", "vibe_transcript_path", "transfer_source",
 )
 

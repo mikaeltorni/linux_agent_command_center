@@ -213,6 +213,7 @@ preinstall_agent_command_center_runtime() {
   run_as_target install -D -m 0644 "$SCRIPT_DIR/scripts/acc-opencode-lifecycle.js" "$TARGET_HOME/.config/opencode/plugins/acc-opencode-lifecycle.js"
   run_as_target install -D -m 0644 "$SCRIPT_DIR/scripts/session_prompt_history.py" "$bin_dir/session_prompt_history.py"
   run_as_target install -D -m 0644 "$SCRIPT_DIR/scripts/session_prompt_images.py" "$bin_dir/session_prompt_images.py"
+  run_as_target install -D -m 0644 "$SCRIPT_DIR/scripts/session_prompt_image_files.py" "$bin_dir/session_prompt_image_files.py"
   run_as_target install -D -m 0644 "$SCRIPT_DIR/scripts/session_prompt_antigravity.py" "$bin_dir/session_prompt_antigravity.py"
   run_as_target install -D -m 0644 "$SCRIPT_DIR/scripts/session_prompt_media.py" "$bin_dir/session_prompt_media.py"
   run_as_target install -D -m 0644 "$SCRIPT_DIR/scripts/session_prompt_opencode.py" "$bin_dir/session_prompt_opencode.py"

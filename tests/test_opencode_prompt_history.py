@@ -75,7 +75,8 @@ def test_opencode_v2_messages_parts_and_session_resolution(tmp_path):
         "/goal inspect this screenshot 🖼 1", "🖼 1 second request",
     ]
     assert session_prompt_history.conversation_for_session(entry) == [
-        {"role": "user", "text": "/goal inspect this screenshot 🖼 1"},
+        {"role": "user", "text": "/goal inspect this screenshot 🖼 1",
+         "image_sources": ["/tmp/shot.png"]},
         {"role": "agent", "text": "visible answer one"},
         {"role": "user", "text": "🖼 1 second request"},
         {"role": "agent", "text": "visible answer two"},

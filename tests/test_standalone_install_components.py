@@ -73,6 +73,7 @@ def test_prompt_history_reader_is_copied_by_both_install_paths():
     for module in (
         "session_prompt_history.py",
         "session_prompt_images.py",
+        "session_prompt_image_files.py",
         "session_prompt_antigravity.py",
         "session_prompt_media.py",
         "session_prompt_opencode.py",

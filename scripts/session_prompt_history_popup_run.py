@@ -45,27 +45,34 @@ def _popup_geometry(rect, screen_rect) -> tuple[int, int, int, int]:
     return result
 
 
-def _run_history_popup(title: str, body: str, message_starts: list[int]) -> int:
+def _run_history_popup(
+    title: str, body: str, message_starts: list[int],
+    images: list[tuple[int, list[str]]] | None = None,
+) -> int:
     """Show conversation with live line counts and message navigation.
 
     Thin wrapper delegating to __run_history_popup_impl.
-    Parameters: title, body, message_starts.
+    Parameters: title, body, message_starts; images - insertion offsets and picture paths.
     Returns: the __run_history_popup_impl result.
     """
     print(f"title={title}, body={body}, message_starts={message_starts}", file=sys.stderr)
-    _result = __run_history_popup_impl(title, body, message_starts)
+    _result = __run_history_popup_impl(title, body, message_starts, images or [])
     print(_result, file=sys.stderr)
     return _result
 
-def __run_history_popup_impl(title: str, body: str, message_starts: list[int]) -> int:
+def __run_history_popup_impl(
+    title: str, body: str, message_starts: list[int], images: list[tuple[int, list[str]]],
+) -> int:
     """Show conversation with live line counts and message navigation.
 
-    Parameters: title - popup title; body - formatted conversation; message_starts - offsets of each conversation entry.
+    Parameters: title - popup title; body - formatted conversation; message_starts - offsets of each conversation entry;
+        images - insertion offsets and picture paths.
     Returns: normalized GTK dismissal status.
     """
     print(f"title={title} body={body} message_starts={message_starts}")
     import gi
 
+    gi.require_version("Gdk", "3.0")
     gi.require_version("Gtk", "3.0")
     from gi.repository import Gdk, Gtk, Pango
 
@@ -87,7 +94,7 @@ def __run_history_popup_impl(title: str, body: str, message_starts: list[int]) -
     hints = Gdk.Geometry()
     hints.max_width = max_width
     hints.max_height = max_height
-    dialog.set_geometry_hints(None, hints)
+    dialog.set_geometry_hints(None, hints, Gdk.WindowHints.MAX_SIZE)
     dialog.add_button("Close", Gtk.ResponseType.CLOSE)
 
     scrolled = Gtk.ScrolledWindow()
@@ -104,6 +111,7 @@ def __run_history_popup_impl(title: str, body: str, message_starts: list[int]) -
     text_view.modify_font(Pango.FontDescription("Monospace 11"))
     buffer = text_view.get_buffer()
     buffer.set_text(body.rstrip("\n"))
+    message_starts = _insert_popup_images(text_view, message_starts, images)
     scrolled.add(text_view)
 
     above_label = Gtk.Label()

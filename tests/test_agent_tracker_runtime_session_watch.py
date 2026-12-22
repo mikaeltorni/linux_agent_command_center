@@ -344,3 +344,49 @@ def test_startup_waits_for_exact_registry_identity_then_recovers(monkeypatch, tm
     assert tracker.parse_time(agent["active_started_at"]) == tracker.parse_time(started)
     assert sibling["active_turn_id"] == "sibling-turn"
     assert sibling["active_started_at"] == "keep"
+
+
+def test_turn_recovery_checks_paths_only_for_matching_names(monkeypatch, tmp_path):
+    """Unrelated rollouts must not cost a path comparison while the state lock is held.
+
+    Parameters: monkeypatch - replaces tracker readers; tmp_path - isolated rollout home.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch} tmp_path={tmp_path}")
+    tracker = load_tracker_module()
+    thread = "01a0f6cc-3331-7161-a961-d8023e2100d8"
+    home = tmp_path / ".codex"
+    sessions = home / "sessions"
+    sessions.mkdir(parents=True)
+    path = sessions / f"rollout-{thread}.jsonl"
+    path.write_text(json.dumps({"timestamp": "2026-10-01T13:49:36.029Z", "type": "event_msg",
+                                "payload": {"type": "task_started", "turn_id": "new"}}) + "\n")
+    foreign = tmp_path / "elsewhere" / path.name
+    unrelated = [sessions / f"rollout-{index}.jsonl" for index in range(50)]
+    agent = {"token": "one", "kind": "codex", "cwd": "/repo", "feature_key": "fk", "active_turn": False}
+    state = {"agents": {"one": agent}, "session_context": {str(path): {"cwd": "/repo"}}}
+    monkeypatch.setattr(tracker, "list_sessions", lambda: [
+        {"kind": "codex", "runtime_session_id": thread,
+         "launch_env": {"CODEX_HOME": str(home), "ACC_FEATURE_KEY": "fk"}}])
+    monkeypatch.setattr(tracker, "append_log", lambda _: None)
+    compared = []
+    original = Path.is_relative_to
+
+    def counted(self, *other):
+        """Record each compared path.
+
+        Parameters: self - candidate path; other - comparison roots.
+        Returns: the original comparison result.
+        """
+        print(f"self={self} other={other}")
+        compared.append(self)
+        result = original(self, *other)
+        print(result)
+        return result
+
+    monkeypatch.setattr(Path, "is_relative_to", counted)
+    tracker.recover_registered_session_turns(state, [*unrelated, foreign, path])
+    assert agent["active_turn_id"] == "new"
+    assert str(foreign) not in state["session_context"]
+    assert not set(unrelated) & set(compared)
+    print(None)

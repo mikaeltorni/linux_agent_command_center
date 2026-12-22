@@ -366,3 +366,48 @@ def test_codex_workdir_can_select_sibling_repository_worktree(tmp_path):
     assert session_worktree.latest_worktree_for_session(
         "session", str(launch_repo), str(codex_home)
     ) == str(owner_worktree.resolve())
+
+
+def test_evidence_scan_resolves_each_path_once(monkeypatch, tmp_path):
+    """Repeated records reuse one lookup per scan, and a later scan looks again.
+
+    Parameters: monkeypatch - counts root lookups; tmp_path - isolated candidate path.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch} tmp_path={tmp_path}")
+    import session_worktree
+
+    target = str(tmp_path / "linked")
+    lookups = []
+
+    def resolve(path):
+        """Record one lookup.
+
+        Parameters: path - candidate path.
+        Returns: the linked root.
+        """
+        print(f"path={path}")
+        lookups.append(str(path))
+        print(target)
+        return target
+
+    def load(files, *, tail_only):
+        """Supply repeated tool records.
+
+        Parameters: files - transcript paths; tail_only - bounded read flag.
+        Returns: twenty identical records.
+        """
+        print(f"files={files} tail_only={tail_only}")
+        records = [{"cwd": target}] * 20
+        print(records)
+        return records
+
+    monkeypatch.setattr(session_worktree, "linked_worktree_root", resolve)
+    counts, last_seen = session_worktree._provider_worktree_evidence(
+        "claude", [], tail_only=False, loader=load)
+    assert counts == {target: 20}
+    assert last_seen == {target: 20}
+    assert lookups == [target]
+    session_worktree._provider_worktree_evidence("claude", [], tail_only=False, loader=load)
+    assert lookups == [target, target]
+    print(None)
