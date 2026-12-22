@@ -3221,6 +3221,15 @@ chronological order. When Codex omits the launch objective from its transcript,
 ACC can still show the original prompt saved in the session registry. Hold
 Super over the session's bottom-bar tile to preview the first and latest prompts.
 
+A transferred session inherits the prompts and replies of its source, including
+earlier transfers in the chain. The generated handoff prompt is never shown in
+the Super preview, F8, or `prompt-history`. The conversation history has a separate
+`Transferred from <agent> session` row instead, and any extra instructions
+given with the transfer appear after it as a normal user message. ACC saves the
+source's history location on the receiver, so inherited prompts remain after the
+source session is closed. Receivers whose source was closed before this was
+added show `Session transferred` and only their own prompts.
+
 The popup takes at most three quarters (75%) of the screen: it uses 75% of the
 focused window’s width and height and is centered over it, leaving about 12.5%
 on each edge, and when no active window is available it uses 75% of the primary
