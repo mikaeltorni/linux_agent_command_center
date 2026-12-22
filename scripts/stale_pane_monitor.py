@@ -187,6 +187,35 @@ _RESUME_COUNTDOWN = re.compile(
 )
 
 
+# Codex draws these panels between its live status line and the composer.
+_CODEX_INPUT_PANEL_HEADER = re.compile(
+    r"• (?:Queued follow-up inputs|Messages to be submitted (?:after next|at end of))\b|"
+    r"  ! Approval needed in "
+)
+
+
+def _without_codex_input_panels(pane_text: str) -> str:
+    """Drop Codex's pending-input and approval panels from a capture.
+
+    Parameters: pane_text - terminal capture including the composer.
+    Returns: the capture without panel headers and their indented rows.
+    """
+    print("pane_text=<redacted>")
+    kept = []
+    in_panel = False
+    for line in pane_text.splitlines():
+        if _CODEX_INPUT_PANEL_HEADER.match(line):
+            in_panel = True
+        elif line.strip() and not line.startswith("  "):
+            # The composer and transcript start at the left edge and end a panel.
+            in_panel = False
+        if not in_panel:
+            kept.append(line)
+    result = "\n".join(kept)
+    print("<redacted>")
+    return result
+
+
 def codex_resume_seconds(pane_text: str) -> int | None:
     """Parse the current Codex retry footer, including older banner-backed waits.
 
@@ -197,7 +226,8 @@ def codex_resume_seconds(pane_text: str) -> int | None:
     if "Resuming in" not in (pane_text or ""):
         print(None)
         return None
-    tail = pane_text.rstrip().splitlines()[-32:]
+    # Queued input can be taller than the tail, so drop its panels first.
+    tail = _without_codex_input_panels(pane_text).rstrip().splitlines()[-32:]
     # Codex can replace the quota banner with a tip below the live spinner.
     body = "\n".join(line for line in tail if not line.lstrip().startswith("└ Tip:"))
     candidate = _last_line_before_text_box(body) or ""
