@@ -4367,7 +4367,7 @@ Fresh readings with no measured consumption show `Observed rate · 0%/h · no
 depletion`. A new run can show `Observed rate · estimating` until the poller
 has two readings from the same reset window. Once measured, the projection
 stays visible between quota readings while the tracker confirms activity.
-If the tracker stops updating for 30 seconds, the projection expires.
+If the tracker stops updating for two minutes, the projection expires.
 A stale account reading shows `unavailable`.
 Idle accounts still show their allowance and reset countdown. A window with
 0% remaining omits the rate detail. Weekly rate details appear for Pro
@@ -4382,7 +4382,11 @@ When Claude Code monitoring is enabled in the taskbar poller, `acc-afk-status`
 and the automatic dashboard show a `CC` row after the Codex accounts. It shows
 the remaining percentage, countdown and local reset time for the five-hour
 and weekly limits, even with no Claude Code session running. While waiting
-for fresh data, the row shows a refresh or retry message. Antigravity’s
+for fresh data, the row shows a refresh or retry message.
+While Claude Code is running, each window also shows its projected limit time
+once two usage readings show an increase, and `Observed rate · estimating`
+until then.
+Antigravity’s
 Claude/GPT quota stays in its own row.
 
 When the sibling taskbar poller has a current Mistral Vibe reading, the AFK
