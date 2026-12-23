@@ -175,7 +175,7 @@ def test_status_contains_published_context(tmp_path):
     """
     print(f"tmp_path={tmp_path}")
     (tmp_path / "agent_status_snapshot.json").write_text(json.dumps({"entries": [{"tmux_name": "acc-one", "phase": "RUNNING", "kind": "codex", "project_path": "/work/project", "last_activity_ago": "2m"}]}))
-    result = subprocess.run([sys.executable, str(SCRIPT)], env={**os.environ, "ACC_TRACKER_STATE_DIR": str(tmp_path)}, capture_output=True, text=True)
+    result = subprocess.run([sys.executable, str(SCRIPT)], env={**os.environ, "ACC_TRACKER_STATE_DIR": str(tmp_path), "PYTHONPATH": os.pathsep.join(sys.path)}, capture_output=True, text=True)
     assert result.returncode == 0, result.stderr
     assert "acc-one: RUNNING · codex · /work/project · 2m" in result.stdout
     print(None)

@@ -20,8 +20,9 @@ enforces both requirements in `tests/test_function_documentation.py`.
 ## Release checks
 
 Run the locked test environment with `uv run --locked --extra test pytest -q`.
-On Ubuntu, the AFK dashboard tests also need `python3-tk` for the Python
-interpreter used by pytest, and the Cairo and Pango runtime libraries.
+The AFK dashboard tests need the Cairo and Pango runtime libraries. Without
+`python3-tk`, they use the stand-in in `tests/stubs/tkinter`, and tests that
+open a real window are skipped.
 
 Run `python3 -m pytest -q -s tests/test_harness_startup.py` to time launch
 through the shared dispatcher into a dummy runtime. The check uses isolated
