@@ -122,13 +122,13 @@ def test_stop_hook_does_not_finish_a_background_agent_wait(tmp_path, ended_ago, 
     print(None)
 
 
-def test_visible_draft_does_not_end_a_background_agent_wait(tmp_path):
+def test_visible_draft_does_not_end_a_background_agent_wait():
     """Keep RUNNING when the draft is visible because no agent list is shown.
 
-    Parameters: tmp_path - isolated tracker directory.
+    Parameters: none.
     Returns: None.
     """
-    print(f"tmp_path={tmp_path}")
+    print("parameters=none")
     pane = f"{waiting(2)}\n{RULE}\n❯\u00a0keep going\n{RULE}\n  ⏵⏵ bypass permissions on"
     ended = NOW - timedelta(seconds=30)
     state = {"agents": {"run": {
@@ -140,7 +140,7 @@ def test_visible_draft_does_not_end_a_background_agent_wait(tmp_path):
                  "launch_env": {"ACC_FEATURE_KEY": "wait"}}]
     entry = build_agent_status_entries(
         state, registry, now=NOW, capture_pane=lambda _: pane, tmux_has_session=lambda _: True,
-        work_history=WorkHistory(tmp_path / "work_history.json"), activity_state={},
+        work_history=WorkHistory(), activity_state={},
         tmux_session_starts=lambda: {},
     )[0]
     assert (entry.phase, entry.phase_reason) == ("RUNNING", "in-flight-footer")
