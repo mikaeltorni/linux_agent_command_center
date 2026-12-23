@@ -330,7 +330,10 @@ through the dependency's installer. A sibling checkout, a checkout in
 `~/projects`, or `CODEX_TOKEN_COUNTER_DIR` works offline. An authorized
 clone is available once the dependency repository is published. ACC discovers
 numbered Codex homes and retains their totals with other provider usage.
-For tests from a source checkout, put the dependency checkout on `PYTHONPATH`.
+Tests find the dependency checkout in the same places: `CODEX_TOKEN_COUNTER_DIR`,
+a sibling checkout, then `~/projects`. Run them with `.venv/bin/python -m pytest -q`.
+The Kitty logo artwork tests render with `/usr/bin/python3` and are skipped when
+it lacks `python3-gi` or `librsvg2-common`.
 
 ## Optional OpenRouter setup
 

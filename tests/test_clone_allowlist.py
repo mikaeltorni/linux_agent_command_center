@@ -14,6 +14,7 @@ Usage:
 
 import hashlib
 import json
+import re
 import subprocess
 import tempfile
 from pathlib import Path
@@ -301,7 +302,11 @@ def test_standalone_installer_repo_urls_are_allowlisted_and_gated():
         print(f"name={name}")
         line = next(l for l in source.splitlines() if l.startswith(f"{name}="))
         assert f':-{OWNER_PREFIX}' in line, (name, line)
-    assert source.count("acc_ensure_linked_repository \\\n") == 4, source.count("acc_ensure_linked_repository")
+    # Four calls pass the variables above; the Codex token counter passes its URL directly.
+    calls = source.split("acc_ensure_linked_repository \\\n")[1:]
+    assert len(calls) == 5, len(calls)
+    literal_urls = [url for call in calls for url in re.findall(r'"(https://[^"]+)"', call.splitlines()[0])]
+    assert literal_urls == [f"{OWNER_PREFIX}linux_codex_token_counter_dep.git"], literal_urls
     assert "GIT_TERMINAL_PROMPT=0 git clone" not in source
     print(None)
 

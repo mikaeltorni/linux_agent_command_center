@@ -27,6 +27,17 @@ def test_history_json_is_clean_for_session_and_window_title(tmp_path):
     transcript.write_text(json.dumps({"type": "event_msg", "payload": {"type": "user_message", "message": "hello"}}) + "\n")
     entry = {"id": "one", "kind": "codex", "summary": "Example", "project_path": "/tmp/history-project", "runtime_session_id": "thread-1", "launch_env": {"CODEX_HOME": str(home)}}
     entry["launch_env"]["ACC_WORKFLOW_FILE"] = str(state / "workflow" / "one.md")
+    # A saved plan with a subagent plan exercises the workflow readers that the title lookup calls.
+    plan = state / "workflow" / "one.md"
+    subagent_plan = plan.with_suffix(".agents") / "task.md"
+    subagent_plan.parent.mkdir(parents=True)
+    table = (
+        "## Microsteps\n| Step | Phase | Feature | Stage | Action | Status | Evidence |\n"
+        "| --- | --- | --- | --- | --- | --- | --- |\n"
+        "| 1 | Write code | app/export | 3.1 | Check export | in_progress | - |\n"
+    )
+    plan.write_text(table)
+    subagent_plan.write_text(table)
     registry.write_text(json.dumps({"sessions": {"one": entry}}))
     env = {**os.environ, "ACC_TRACKER_STATE_DIR": str(state)}
     executable = Path(__file__).resolve().parents[1] / "scripts" / "codex-agent-tracker"
