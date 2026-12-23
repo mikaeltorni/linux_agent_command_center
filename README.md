@@ -201,6 +201,12 @@ keeps the taskbar running count and shared elapsed timer active during quiet
 work. Interior blank rows and the bounded footer window are preserved so old
 transcript markers do not become current run evidence.
 
+A Claude session also stays RUNNING while it shows `Waiting for N background
+agents to finish`, even though its own turn has ended and its Stop hook has
+fired. Text typed into the prompt box does not change this. The agent list below
+the prompt box is not counted toward the 15 footer lines, so any number of agents
+can be listed.
+
 **Quota colors.** ACC reserves pink (`#f472b6`) taskbar quota badges and
 terminal borders for confirmed exhaustion across the window’s provider.
 For Codex, every registered login must have an exhausted quota window or a
