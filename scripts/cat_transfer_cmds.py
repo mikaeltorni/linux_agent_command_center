@@ -5,6 +5,7 @@ import argparse
 import json
 import os
 import sys
+from contextlib import redirect_stdout
 from datetime import datetime, timezone
 
 
@@ -29,12 +30,13 @@ def cmd_copy_window(args) -> int:
     return status
 
 
-def cmd_prompt_history(args) -> int:
-    """Open or emit the user-prompt history for one registered session.
+def _prompt_history_entry(args) -> dict | None:
+    """Find the session selected by title, id or the current tmux session.
 
-    A console can identify itself through its tmux session; desktop hotkeys can
-    pass its exact published title. Neither path falls back to a recent session.
+    Parameters: args - parsed history selectors.
+    Returns: the registry entry, or None when nothing matches.
     """
+    print(f"args={args}", file=sys.stderr)
     title = str(getattr(args, "title", "") or "").strip()
     session_id = str(getattr(args, "session_id", "") or "").strip()
     if title:
@@ -43,22 +45,61 @@ def cmd_prompt_history(args) -> int:
         entry = get_session(session_id)
     else:
         entry = get_session_by_tmux_name(current_tmux_session_name())
+    print(f"matched={entry is not None}", file=sys.stderr)
+    return entry
+
+
+def _prompt_history_payload(entry: dict, popup_title: str, image_dir) -> dict:
+    """Collect the history fields read by the desktop overlays.
+
+    Parameters: entry - registry row; popup_title - heading; image_dir - viewable image cache.
+    Returns: the JSON-ready title, prompts, prompt images and turns.
+    """
+    print(f"entry=<private session> popup_title={popup_title} image_dir={image_dir}", file=sys.stderr)
+    records = prompt_records_for_session(entry)
+    payload = {
+        "title": popup_title,
+        "prompts": [text for text, _ in records],
+        "prompt_images": [viewable_images(sources, image_dir) for _, sources in records],
+        "turns": turns_with_viewable_images(discussion_for_session(entry), image_dir),
+    }
+    print(f"payload=<redacted prompts={len(records)}>", file=sys.stderr)
+    return payload
+
+
+def cmd_prompt_history(args) -> int:
+    """Open or emit the user-prompt history for one registered session.
+
+    A console can identify itself through its tmux session; desktop hotkeys can
+    pass its exact published title. Neither path falls back to a recent session.
+    With ``--json``, stdout carries only the JSON document.
+
+    Parameters: args - parsed history selectors and output mode.
+    Returns: 0 on success, 2 when no session matches, or the popup status.
+    """
+    print(f"args={args}", file=sys.stderr)
+    # Shared readers print diagnostics to stdout, which would corrupt the JSON.
+    with redirect_stdout(sys.stderr):
+        entry = _prompt_history_entry(args)
     if entry is None:
         print("prompt history: no matching ACC session", file=sys.stderr)
         append_log("prompt history refused: no matching ACC session")
+        print(2, file=sys.stderr)
         return 2
     append_log(f"prompt history requested session={entry.get('id')}")
     label = str(entry.get("summary") or entry.get("project_name") or "Agent session")
     popup_title = f"Prompt history — {label}"
     image_dir = STATE_DIR / "prompt-images"
     if getattr(args, "json", False):
-        records = prompt_records_for_session(entry)
-        print(json.dumps({"title": popup_title, "prompts": [text for text, _ in records],
-                          "prompt_images": [viewable_images(sources, image_dir) for _, sources in records],
-                          "turns": turns_with_viewable_images(discussion_for_session(entry), image_dir)}, ensure_ascii=False))
+        with redirect_stdout(sys.stderr):
+            payload = _prompt_history_payload(entry, popup_title, image_dir)
+        print(json.dumps(payload, ensure_ascii=False))
+        print(0, file=sys.stderr)
         return 0
-    return show_prompt_history_popup(
+    status = show_prompt_history_popup(
         popup_title, turns_with_viewable_images(discussion_for_session(entry), image_dir))
+    print(status, file=sys.stderr)
+    return status
 
 
 def cmd_sessions_attach(args) -> int:
