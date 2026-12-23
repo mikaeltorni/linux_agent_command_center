@@ -439,11 +439,18 @@ def test_qwen_front_end_carries_raw_prompt_through_the_queue(monkeypatch, tracke
 def test_opencode_front_end_uses_raw_prompt_for_note_registration(
     monkeypatch, tracker
 ):
-    """The ``oca`` path records and forwards the raw prompt."""
+    """The ``oca`` path records and forwards the raw prompt.
+
+    Parameters: monkeypatch - launch overrides; tracker - loaded tracker module.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch} tracker={tracker.__name__}")
     state = {"agents": {}}
     captured: dict[str, object] = {}
 
     monkeypatch.setattr(tracker, "resolve_project_root", lambda cwd=None: "/repo")
+    # The default free model only launches in a verified public repository.
+    monkeypatch.setattr(tracker, "verify_public_repository", lambda _path: (True, "acme/repo"))
     monkeypatch.setattr(tracker, "human_project_name", lambda path: "Repo")
     monkeypatch.setattr(tracker, "active_project_instance_number", lambda *args: 1)
     monkeypatch.setattr(tracker, "agent_metadata_env", lambda *args: {})
@@ -480,6 +487,7 @@ def test_opencode_front_end_uses_raw_prompt_for_note_registration(
     assert result == 127
     assert captured["note_text"] == "raw open code"
     assert captured["resume"] is False
+    print(None)
 
 
 def _codex_user_message_state(tmp_path, agent_fields: dict) -> tuple[dict, Path]:
