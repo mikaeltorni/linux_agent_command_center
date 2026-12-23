@@ -250,7 +250,7 @@ the same change set, and keep the slug plus its short display label in sync:
    - `lib/openrouter_codex.sh` — documentation comment of the default slug.
    - `scripts/generate_model_catalog.py` — `_KNOWN_DISPLAY_NAMES` short label
      used by the status bar / model catalog.
-   - `README.md` — documented default.
+   - `docs/installation.md` — documented default.
    - `tests/test_openrouter_codex_lib.py`, `tests/test_model_catalog.py`,
      `tests/test_agent_sessions.py` — expected slug/label assertions.
 2. `linux_codex_claude_code_setup`
