@@ -19,6 +19,7 @@ from agent_phase_resolve import (
     resolve_lifecycle_decision,
 )
 from antigravity_status import ACTIVE as ANTIGRAVITY_WORKING
+from agent_work_history import run_evidence_survives_startup
 from stale_pane_monitor import parse_iso_timestamp
 
 
@@ -68,6 +69,28 @@ def _tracked_phase(
         # historical footers and redraws cannot end it. Without a bound
         # turn id, retain the final-footer fallback for missed Stop hooks.
         decision = LifecycleDecision(PHASE_RUNNING, "active-turn-hook")
+    return decision
+
+
+def _settle_startup_paint(
+    decision: LifecycleDecision, turn: _TurnView, session_started_at: datetime | None,
+) -> LifecycleDecision:
+    """Stop a new terminal's own first paint from reading as a running agent.
+
+    Parameters: decision - phase so far; turn - effective turn; session_started_at - terminal creation time, or None when unknown.
+    Returns: DONE when the last pane change is only startup paint, otherwise the decision unchanged.
+    """
+    print(f"decision={decision} turn={object.__repr__(turn)} session_started_at={session_started_at}")
+    # Age is measured at the last change, not now: a setup screen that stays
+    # still must not become a run once the startup window has passed.
+    if decision.phase == PHASE_RUNNING and not run_evidence_survives_startup(
+        decision.reason,
+        active_turn=turn.active,
+        session_started_at=session_started_at,
+        now=turn.observed_activity,
+    ):
+        decision = LifecycleDecision(PHASE_DONE, "startup-paint")
+    print(decision)
     return decision
 
 
@@ -133,6 +156,9 @@ def _terminal_phase(
     Returns: the settled decision and its completion evidence.
     """
     decision = _tracked_phase(poll, pane, turn, note_id)
+    decision = _settle_startup_paint(
+        decision, turn, poll.session_starts.get(pane.tmux_name)
+    )
     completed_footer = pane_completed_footer(pane.text)
     confirmed_completion = parse_iso_timestamp(pane.previous.get("ready_completed_at"))
     hook_start = parse_iso_timestamp((turn.agent or {}).get("active_started_at"))

@@ -581,3 +581,55 @@ def test_confirmed_completion_outlives_stale_active_hook_when_footer_hidden(tmp_
     )[0]
     assert row.phase == "DONE"
     assert row.ready_completed_at == now
+
+
+@pytest.mark.parametrize(
+    ("label", "pane_at", "active_turn", "expected"),
+    [
+        ("welcome screen", lambda s: "loading\n" if s < 22 else "Welcome to Mistral Vibe\nEnter continue\n",
+         False, {22: "DONE", 60: "DONE", 95: "DONE", 140: "DONE"}),
+        ("output after startup", lambda s: "loading\n" if s < 100 else "new output\n",
+         False, {22: "DONE", 100: "RUNNING"}),
+        ("hooked turn", lambda s: "loading\n" if s < 22 else "resumed work\n",
+         True, {22: "RUNNING", 60: "RUNNING"}),
+        ("live spinner", lambda s: "loading\n" if s < 22 else "⠸ Generating… (26m39s Esc/Ctrl+C to interrupt)\n",
+         False, {22: "RUNNING", 60: "RUNNING"}),
+    ],
+)
+def test_startup_paint_alone_is_not_published_as_running(
+    tmp_path: Path, monkeypatch, label, pane_at, active_turn, expected
+):
+    """Regression: a restored Vibe setup screen was counted as a running agent.
+
+    Parameters: tmp_path - isolated state; monkeypatch - patch fixture; label - case name; pane_at - screen by session age; active_turn - hook state; expected - phase by session age.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path} monkeypatch={monkeypatch} label={label} pane_at={pane_at} active_turn={active_turn} expected={expected}")
+    monkeypatch.setenv("ACC_TRACKER_STATE_DIR", str(tmp_path))
+    opened = _now()
+    monkeypatch.setattr(
+        publisher, "list_acc_tmux_session_starts", lambda: {"acc-vibe-s1": opened}
+    )
+    agent = {
+        "token": "tok", "kind": "vibe", "feature_key": "fk",
+        "active_turn": active_turn, "started_at": opened.isoformat(),
+        "active_started_at": opened.isoformat() if active_turn else "",
+    }
+    registry = [{"id": "s1", "kind": "vibe", "tmux_name": "acc-vibe-s1",
+                 "launch_env": {"ACC_FEATURE_KEY": "fk"}}]
+    activity: dict[str, dict[str, object]] = {}
+    history = WorkHistory.load(state_dir=tmp_path)
+    for age in sorted({4, 10, *expected}):
+        row = publish_agent_status_tick(
+            {"agents": {"tok": agent}}, registry,
+            now=opened + timedelta(seconds=age),
+            capture_pane=lambda _n: pane_at(age),
+            tmux_has_session=lambda _n: True,
+            state_dir=tmp_path, apply_outlines=False,
+            activity_state=activity, work_history=history,
+        )["by_tmux"]["acc-vibe-s1"]
+        if age in expected:
+            assert (row["phase"], row["run_active"]) == (
+                expected[age], expected[age] == "RUNNING"
+            ), (label, age, row["phase_reason"])
+    print(None)

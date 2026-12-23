@@ -91,6 +91,8 @@ A Codex project becomes active only after a recorded task-start event;
 restored output, pane redraws, and advancing `Working` counters cannot activate
 it on their own. If a confirmed start lacks its timestamp, a stable provisional
 clock starts at its first observation and survives redraws and monitor restarts.
+For every harness, screen changes in a terminal's first 90 seconds do not count as
+running unless a turn hook or live spinner confirms the work.
 An advancing `Working` counter can then recover the precise turn start. Repeated reports for a tracked turn keep its first start time, including
 when multiple Codex windows share one checkout. The watcher reads every
 registered Codex account's session directory and binds each conversation by
