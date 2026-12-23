@@ -5,11 +5,11 @@ import json
 import sys
 import io
 import os
-from contextlib import contextmanager
 from importlib.machinery import SourceFileLoader
 from pathlib import Path
 
 import pytest
+from tracker_test_support import locked_state_stub
 
 
 @pytest.fixture
@@ -203,23 +203,12 @@ def launch_spy(tracker, monkeypatch):
     state = {"agents": {}, "qwen_queue": [], "settings": {"qwen_parallelism": 1}}
     calls = []
 
-    @contextmanager
-    def fake_state():
-        """Provide this test's tracker state without filesystem or locks.
-
-        Parameters: none.
-        Returns: a context yielding the isolated state.
-        """
-        print("parameters=none", file=sys.stderr)
-        yield state
-        print(None, file=sys.stderr)
-
     monkeypatch.setenv("QWEN_CODEX_LMSTUDIO_MODEL", "local-fixture")
     monkeypatch.setenv("CLINE_MODEL", "provider/cline-fixture")
     monkeypatch.setenv("OPENCODE_MODEL", "provider/opencode-fixture")
     monkeypatch.setenv("OPENCODE_VARIANT", "high")
     monkeypatch.delenv("ACC_CODEX_INSTANCE", raising=False)
-    monkeypatch.setattr(tracker, "locked_state", fake_state)
+    monkeypatch.setattr(tracker, "locked_state", locked_state_stub(state))
     monkeypatch.setattr(tracker, "resolve_project_root", lambda cwd=None: "/repo")
     monkeypatch.setattr(tracker, "resolve_resume_project_root", lambda cwd=None: "/repo")
     monkeypatch.setattr(tracker, "human_project_name", lambda path: "Repo")

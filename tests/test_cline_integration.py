@@ -4,9 +4,9 @@ from __future__ import annotations
 
 import importlib.util
 import sys
-from contextlib import contextmanager
 from importlib.machinery import SourceFileLoader
 from pathlib import Path
+from tracker_test_support import empty_locked_state
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -53,16 +53,11 @@ def test_cla_launch_forwards_native_cline_arguments(monkeypatch) -> None:
     tracker = load_tracker("acc_cline_launch_test")
     commands = []
 
-    @contextmanager
-    def fake_locked_state():
-        """Provide empty tracker state for launch command construction."""
-        yield {"agents": {}}
-
     monkeypatch.setattr(tracker, "resolve_project_root", lambda cwd=None: "/repo")
     monkeypatch.setattr(tracker, "human_project_name", lambda path: "Repo")
     monkeypatch.setattr(tracker, "active_project_instance_number", lambda *args: 1)
     monkeypatch.setattr(tracker, "agent_metadata_env", lambda *args: {})
-    monkeypatch.setattr(tracker, "locked_state", fake_locked_state)
+    monkeypatch.setattr(tracker, "locked_state", empty_locked_state)
     monkeypatch.setattr(
         tracker,
         "exec_agent_command",
@@ -107,16 +102,11 @@ def test_cla_launch_accepts_single_word_prompt(monkeypatch) -> None:
     tracker = load_tracker("acc_cline_single_word_test")
     commands = []
 
-    @contextmanager
-    def fake_locked_state():
-        """Provide empty tracker state for launch command construction."""
-        yield {"agents": {}}
-
     monkeypatch.setattr(tracker, "resolve_project_root", lambda cwd=None: "/repo")
     monkeypatch.setattr(tracker, "human_project_name", lambda path: "Repo")
     monkeypatch.setattr(tracker, "active_project_instance_number", lambda *args: 1)
     monkeypatch.setattr(tracker, "agent_metadata_env", lambda *args: {})
-    monkeypatch.setattr(tracker, "locked_state", fake_locked_state)
+    monkeypatch.setattr(tracker, "locked_state", empty_locked_state)
     monkeypatch.setattr(
         tracker,
         "exec_agent_command",
@@ -139,16 +129,11 @@ def test_launch_agent_interactive_cline_requests_tui_unpadded(monkeypatch) -> No
     tracker = load_tracker("acc_cline_interactive_launch_test")
     commands = []
 
-    @contextmanager
-    def fake_locked_state():
-        """Provide empty tracker state for launch command construction."""
-        yield {"agents": {}}
-
     monkeypatch.setattr(tracker, "resolve_project_root", lambda cwd=None: "/repo")
     monkeypatch.setattr(tracker, "human_project_name", lambda path: "Repo")
     monkeypatch.setattr(tracker, "active_project_instance_number", lambda *args: 1)
     monkeypatch.setattr(tracker, "agent_metadata_env", lambda *args: {})
-    monkeypatch.setattr(tracker, "locked_state", fake_locked_state)
+    monkeypatch.setattr(tracker, "locked_state", empty_locked_state)
     monkeypatch.setattr(
         tracker,
         "exec_agent_command",

@@ -1,11 +1,11 @@
 """Exercise shutdown backup through the public ACC command without power or network access."""
-from contextlib import contextmanager
 from importlib.machinery import SourceFileLoader
 from pathlib import Path
 import importlib.util
 import subprocess
 import sys
 import pytest
+from tracker_test_support import locked_state_stub
 
 
 class Terminal:
@@ -56,17 +56,6 @@ def test_shutdown_pushes_private_repositories_only(tmp_path, monkeypatch, failur
     helper.touch()
     calls = []
     state = {"agents": {}, "shutdown_requested": failure == "cancel", "shutdown_requested_at": "request" if failure == "cancel" else None}
-
-    @contextmanager
-    def state_context():
-        """Supply isolated empty agent state.
-
-        Parameters: none.
-        Returns: context yielding state.
-        """
-        print("parameters=none")
-        yield state
-        print(None)
 
     def run(command, **kwargs):
         """Stub GitHub, Git and guarded poweroff commands.
@@ -123,7 +112,7 @@ def test_shutdown_pushes_private_repositories_only(tmp_path, monkeypatch, failur
         return result
 
     monkeypatch.setattr(Path, "home", lambda: tmp_path)
-    monkeypatch.setattr(tracker, "locked_state", state_context)
+    monkeypatch.setattr(tracker, "locked_state", locked_state_stub(state))
     monkeypatch.setattr(tracker, "clean_stale_agents", lambda state: None)
     monkeypatch.setattr(tracker, "scan_live_agents", lambda state: None)
     monkeypatch.setattr(tracker, "process_pending_qwen_interrupts", lambda state: None)
@@ -243,17 +232,6 @@ def test_finish_shutdown_ignores_idle_sessions_but_respects_new_work(tmp_path, m
     state = {"shutdown_requested": True, "shutdown_requested_at": "request", "agents": {"finished": {}, "idle": {"active_turn": False}}}
     calls = []
 
-    @contextmanager
-    def state_context():
-        """Yield isolated tracker state.
-
-        Parameters: none.
-        Returns: context yielding the test state.
-        """
-        print("parameters=none")
-        yield state
-        print(None)
-
     def backup(projects_root):
         """Simulate completed backup and optionally start another turn.
 
@@ -280,7 +258,7 @@ def test_finish_shutdown_ignores_idle_sessions_but_respects_new_work(tmp_path, m
         return result
 
     monkeypatch.setattr(Path, "home", lambda: tmp_path)
-    monkeypatch.setattr(tracker, "locked_state", state_context)
+    monkeypatch.setattr(tracker, "locked_state", locked_state_stub(state))
     monkeypatch.setattr(tracker, "clean_stale_agents", lambda state: [])
     monkeypatch.setattr(tracker, "append_log", lambda message: None)
     monkeypatch.setattr(tracker, "backup_private_repositories", backup)

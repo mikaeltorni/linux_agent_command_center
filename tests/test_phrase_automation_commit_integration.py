@@ -7,11 +7,11 @@ import importlib.util
 import json
 import subprocess
 import sys
-from contextlib import contextmanager
 from importlib.machinery import SourceFileLoader
 from pathlib import Path
 
 import pytest
+from tracker_test_support import locked_state_stub
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPTS = ROOT / "scripts"
@@ -210,11 +210,7 @@ def test_cmd_start_persists_phrase_automation_linkage(monkeypatch, tracker):
     monkeypatch.setenv("KBW_NOTES_FILE", "/tmp/notes.json")
     state = {"agents": {}}
 
-    @contextmanager
-    def fake_locked_state():
-        yield state
-
-    monkeypatch.setattr(tracker, "locked_state", fake_locked_state)
+    monkeypatch.setattr(tracker, "locked_state", locked_state_stub(state))
     monkeypatch.setattr(tracker, "announce_start_async", lambda *args, **kwargs: None)
 
     tracker.cmd_start(
@@ -253,15 +249,11 @@ def test_launch_agent_registers_raw_note_linkage_and_skips_resume(monkeypatch, t
     launches: list[dict[str, str]] = []
     additions: list[dict[str, object]] = []
 
-    @contextmanager
-    def fake_locked_state():
-        yield state
-
     monkeypatch.setattr(tracker, "resolve_project_root", lambda cwd=None: "/repo")
     monkeypatch.setattr(tracker, "human_project_name", lambda path: "Repo")
     monkeypatch.setattr(tracker, "active_project_instance_number", lambda *args: 1)
     monkeypatch.setattr(tracker, "agent_metadata_env", lambda *args: {})
-    monkeypatch.setattr(tracker, "locked_state", fake_locked_state)
+    monkeypatch.setattr(tracker, "locked_state", locked_state_stub(state))
     monkeypatch.setattr(
         tracker,
         "exec_agent_command",
@@ -298,10 +290,6 @@ def test_launch_agent_preserves_notes_menu_linkage_without_duplicate(monkeypatch
     launches: list[dict[str, str]] = []
     additions: list[dict[str, object]] = []
 
-    @contextmanager
-    def fake_locked_state():
-        yield state
-
     def prelinked_env(*_args, **_kwargs):
         return {
             "KBW_IN_PROGRESS_NOTE_ID": "note-from-menu",
@@ -312,7 +300,7 @@ def test_launch_agent_preserves_notes_menu_linkage_without_duplicate(monkeypatch
     monkeypatch.setattr(tracker, "human_project_name", lambda path: "Repo")
     monkeypatch.setattr(tracker, "active_project_instance_number", lambda *args: 1)
     monkeypatch.setattr(tracker, "agent_metadata_env", prelinked_env)
-    monkeypatch.setattr(tracker, "locked_state", fake_locked_state)
+    monkeypatch.setattr(tracker, "locked_state", locked_state_stub(state))
     monkeypatch.setattr(
         tracker,
         "exec_agent_command",
@@ -455,15 +443,11 @@ def test_opencode_front_end_uses_raw_prompt_for_note_registration(
     state = {"agents": {}}
     captured: dict[str, object] = {}
 
-    @contextmanager
-    def fake_locked_state():
-        yield state
-
     monkeypatch.setattr(tracker, "resolve_project_root", lambda cwd=None: "/repo")
     monkeypatch.setattr(tracker, "human_project_name", lambda path: "Repo")
     monkeypatch.setattr(tracker, "active_project_instance_number", lambda *args: 1)
     monkeypatch.setattr(tracker, "agent_metadata_env", lambda *args: {})
-    monkeypatch.setattr(tracker, "locked_state", fake_locked_state)
+    monkeypatch.setattr(tracker, "locked_state", locked_state_stub(state))
     monkeypatch.setattr(
         tracker,
         "prompt_from_args_or_stdin",
@@ -587,11 +571,7 @@ def _turn_start_state(agent_fields: dict) -> dict:
 
 
 def _patch_turn_start(monkeypatch, tracker, state):
-    @contextmanager
-    def fake_locked_state():
-        yield state
-
-    monkeypatch.setattr(tracker, "locked_state", fake_locked_state)
+    monkeypatch.setattr(tracker, "locked_state", locked_state_stub(state))
     monkeypatch.setattr(tracker, "announce_prompt_start_async", lambda *args, **kwargs: None)
 
 

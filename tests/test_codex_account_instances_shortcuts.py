@@ -9,7 +9,7 @@ import sqlite3
 import subprocess
 import sys
 import threading
-from contextlib import closing, contextmanager
+from contextlib import closing
 from importlib.machinery import SourceFileLoader
 from pathlib import Path
 import pytest
@@ -28,6 +28,7 @@ from test_codex_account_instances_common import (
     isolated_home,
     load_tracker,
 )
+from tracker_test_support import empty_locked_state
 
 
 def test_ca2_shortcut_selects_instance_two(isolated_home):
@@ -109,16 +110,11 @@ def test_no_flag_ca1_argv_pins_astra_medium(isolated_home, monkeypatch):
     list_instances()
     commands = []
 
-    @contextmanager
-    def fake_locked_state():
-        """Provide empty state for launch command construction."""
-        yield {"agents": {}}
-
     monkeypatch.setattr(tracker, "goal_default_enabled", lambda: False)
     monkeypatch.setattr(tracker, "resolve_project_root", lambda cwd=None: "/repo")
     monkeypatch.setattr(tracker, "human_project_name", lambda path: "Repo")
     monkeypatch.setattr(tracker, "active_project_instance_number", lambda *args: 1)
-    monkeypatch.setattr(tracker, "locked_state", fake_locked_state)
+    monkeypatch.setattr(tracker, "locked_state", empty_locked_state)
     monkeypatch.setattr(tracker, "set_terminal_prompt_title", lambda *a, **k: None)
     monkeypatch.setattr(tracker, "summarized_prompt_title", lambda *a, **k: "title")
     monkeypatch.setattr(tracker, "attach_phrase_automation_linkage", lambda *a, **k: None)
@@ -149,16 +145,11 @@ def test_ca1_forwards_explicit_high_on_argv(isolated_home, monkeypatch):
     list_instances()
     commands = []
 
-    @contextmanager
-    def fake_locked_state():
-        """Provide empty state for launch command construction."""
-        yield {"agents": {}}
-
     monkeypatch.setattr(tracker, "goal_default_enabled", lambda: False)
     monkeypatch.setattr(tracker, "resolve_project_root", lambda cwd=None: "/repo")
     monkeypatch.setattr(tracker, "human_project_name", lambda path: "Repo")
     monkeypatch.setattr(tracker, "active_project_instance_number", lambda *args: 1)
-    monkeypatch.setattr(tracker, "locked_state", fake_locked_state)
+    monkeypatch.setattr(tracker, "locked_state", empty_locked_state)
     monkeypatch.setattr(tracker, "set_terminal_prompt_title", lambda *a, **k: None)
     monkeypatch.setattr(tracker, "summarized_prompt_title", lambda *a, **k: "title")
     monkeypatch.setattr(tracker, "attach_phrase_automation_linkage", lambda *a, **k: None)

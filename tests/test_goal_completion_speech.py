@@ -1,5 +1,4 @@
 """Public completion regressions for native goals continuing between turns."""
-from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 import sqlite3
 
@@ -7,6 +6,7 @@ import pytest
 
 import agent_status_publisher as publisher
 from test_agent_tracker_runtime import load_tracker_module
+from tracker_test_support import locked_state_stub
 
 
 def goal_account(home, status):
@@ -44,18 +44,7 @@ def test_goal_hooks_stay_silent_until_goal_completed(tmp_path, monkeypatch, pend
                  launch_env={'ACC_FEATURE_KEY':'launch-key', 'CODEX_HOME':str(home)})]
     speech, workflows = [], []
 
-    @contextmanager
-    def locked():
-        """Expose isolated tracker state to the command handler.
-
-        Parameters: none.
-        Returns: context yielding mutable state.
-        """
-        print('parameters=none')
-        yield state
-        print(None)
-
-    monkeypatch.setattr(tracker, 'locked_state', locked)
+    monkeypatch.setattr(tracker, 'locked_state', locked_state_stub(state))
     monkeypatch.setattr(tracker, 'list_sessions', lambda: rows)
     monkeypatch.setattr(tracker, 'append_log', lambda _: None)
     monkeypatch.setattr(tracker, 'finish_agent_workflow', lambda *args: workflows.append(args))
@@ -101,20 +90,9 @@ def test_first_hook_uses_native_thread_before_registry_binding(tmp_path, monkeyp
     state = {'agents':{'first':agent}}
     calls = []
 
-    @contextmanager
-    def locked():
-        """Yield the first turn's isolated state.
-
-        Parameters: none.
-        Returns: context yielding mutable tracker state.
-        """
-        print('parameters=none')
-        yield state
-        print(None)
-
     monkeypatch.setenv('ACC_RUN_ID', 'first')
     monkeypatch.setenv('CODEX_THREAD_ID', 'goal-thread')
-    monkeypatch.setattr(tracker, 'locked_state', locked)
+    monkeypatch.setattr(tracker, 'locked_state', locked_state_stub(state))
     monkeypatch.setattr(tracker, 'list_sessions', lambda: [])
     monkeypatch.setattr(tracker, 'append_log', lambda _: None)
     monkeypatch.setattr(tracker, 'announce_finish_async', lambda *args, **kwargs: calls.append(args))

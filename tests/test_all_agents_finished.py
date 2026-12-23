@@ -1,5 +1,4 @@
 """Verify final-agent wording through public lifecycle commands without audio."""
-from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 import json
 from importlib.machinery import SourceFileLoader
@@ -9,6 +8,7 @@ from pathlib import Path
 import pytest
 
 import agent_status_publisher as publisher
+from tracker_test_support import locked_state_stub
 
 
 @pytest.mark.parametrize("other_active", [False, True])
@@ -33,19 +33,8 @@ def test_last_turn_combines_all_agents_finished(monkeypatch, tmp_path, other_act
         "idle": {"token": "idle", "active_turn": False, "show_until": tracker.now()},
     }}
 
-    @contextmanager
-    def locked():
-        """Provide isolated mutable lifecycle state.
-
-        Parameters: none.
-        Returns: context yielding tracker state.
-        """
-        print("parameters=none")
-        yield state
-        print(None)
-
     calls = []
-    monkeypatch.setattr(tracker, "locked_state", locked)
+    monkeypatch.setattr(tracker, "locked_state", locked_state_stub(state))
     monkeypatch.setattr(tracker, "load_state", lambda: state)
     monkeypatch.setattr(tracker, "append_log", lambda *args: None)
     monkeypatch.setattr(tracker, "reset_prompt_workflow", lambda *args: False)

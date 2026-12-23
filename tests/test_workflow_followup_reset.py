@@ -21,6 +21,7 @@ from acc_model_status_bar import agent_workflow_payload, build_model_status_payl
 from test_agent_tracker_runtime import load_tracker_module
 from test_workflow_stage_segments import expected_stage_section
 from test_kitty_outline import _host_with_mock_display
+from tracker_test_support import locked_state_stub
 
 
 PLAN = """# Workflow
@@ -88,18 +89,7 @@ def session(tmp_path, monkeypatch):
     state = {"agents": {"owned": agent}, "settings": {}, "qwen_queue": []}
     clock = {"epoch": datetime(2026, 6, 10, 12, tzinfo=timezone.utc).timestamp(), "poll": 10.0}
 
-    @contextmanager
-    def locked_state():
-        """Expose only this test's tracker state.
-
-        Parameters: none.
-        Returns: context yielding the isolated state.
-        """
-        print("parameters=none")
-        yield state
-        print(None)
-
-    monkeypatch.setattr(tracker, "locked_state", locked_state)
+    monkeypatch.setattr(tracker, "locked_state", locked_state_stub(state))
     monkeypatch.setattr(tracker, "load_state", lambda: copy.deepcopy(state))
     monkeypatch.setattr(tracker, "list_sessions", lambda: [row, other])
     monkeypatch.setattr(tracker, "best_agent_for_session", lambda *args: agent)

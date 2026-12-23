@@ -11,7 +11,7 @@ import time
 import tomllib
 from types import SimpleNamespace
 import pytest
-from contextlib import redirect_stdout, contextmanager
+from contextlib import redirect_stdout
 from datetime import datetime
 from importlib.machinery import SourceFileLoader
 from pathlib import Path
@@ -28,6 +28,7 @@ from test_agent_tracker_runtime_common import (
     _write_lmstudio_selection,
     load_tracker_module,
 )
+from tracker_test_support import locked_state_stub
 
 
 def test_codex_session_complete_waits_for_end_hook(monkeypatch, tmp_path):
@@ -73,13 +74,8 @@ def test_codex_session_complete_waits_for_end_hook(monkeypatch, tmp_path):
         )
         captured.update(kwargs)
 
-    @contextmanager
-    def fake_locked_state():
-        """Share the watched state with the hook command."""
-        yield state
-
     monkeypatch.setattr(tracker, "announce_finish_once", fake_announce_finish_once)
-    monkeypatch.setattr(tracker, "locked_state", fake_locked_state)
+    monkeypatch.setattr(tracker, "locked_state", locked_state_stub(state))
 
     tracker.process_session_line(state, path, json.dumps({"timestamp": "2026-06-10T11:59:59Z", "type": "turn_context", "payload": {"cwd": "/home/mk/projects/agent_command_center", "turn_id": "turn-1"}}))
     tracker.process_session_line(state, path, json.dumps({"timestamp": "2026-06-10T12:00:00Z", "type": "event_msg", "payload": {"type": "user_message", "message": "fix the tests"}}))
@@ -130,11 +126,6 @@ def test_turn_complete_accepts_codex_agent_run_token(monkeypatch):
     }
     captured = {}
 
-    @contextmanager
-    def fake_locked_state():
-        """Provide the tracker state used by cmd_turn_complete."""
-        yield state
-
     def fake_announce_finish_once(*args, **kwargs):
         """Capture completion announcements."""
         captured.update(
@@ -147,7 +138,7 @@ def test_turn_complete_accepts_codex_agent_run_token(monkeypatch):
         )
         captured.update(kwargs)
 
-    monkeypatch.setattr(tracker, "locked_state", fake_locked_state)
+    monkeypatch.setattr(tracker, "locked_state", locked_state_stub(state))
     monkeypatch.setattr(tracker, "announce_finish_once", fake_announce_finish_once)
 
     args = type(
@@ -184,11 +175,7 @@ def test_turn_complete_ignores_hook_before_prompt_start(monkeypatch):
     state = {"agents": {"codex-run": agent}, "qwen_queue": [], "settings": {}}
     announcements = []
 
-    @contextmanager
-    def fake_locked_state():
-        yield state
-
-    monkeypatch.setattr(tracker, "locked_state", fake_locked_state)
+    monkeypatch.setattr(tracker, "locked_state", locked_state_stub(state))
     monkeypatch.setattr(
         tracker, "announce_finish_once", lambda *args, **kwargs: announcements.append(args)
     )
@@ -304,12 +291,7 @@ def test_turn_complete_announces_every_prompt_of_a_session(monkeypatch, tmp_path
     state = {"agents": {"codex-run": agent}, "qwen_queue": [], "settings": {}}
     played = []
 
-    @contextmanager
-    def fake_locked_state():
-        """Provide the tracker state used by cmd_turn_complete."""
-        yield state
-
-    monkeypatch.setattr(tracker, "locked_state", fake_locked_state)
+    monkeypatch.setattr(tracker, "locked_state", locked_state_stub(state))
     monkeypatch.setattr(tracker, "announce_finish_async", lambda *a, **k: played.append(a))
     monkeypatch.setattr(tracker, "stored_completion_message", lambda *a, **k: "")
     monkeypatch.setattr(tracker, "append_log", lambda message: None)
@@ -351,11 +333,7 @@ def test_turn_complete_ignores_stale_turn_id(monkeypatch):
     state = {"agents": {"codex-run": agent}, "qwen_queue": [], "settings": {}}
     announcements = []
 
-    @contextmanager
-    def fake_locked_state():
-        yield state
-
-    monkeypatch.setattr(tracker, "locked_state", fake_locked_state)
+    monkeypatch.setattr(tracker, "locked_state", locked_state_stub(state))
     monkeypatch.setattr(
         tracker, "announce_finish_once", lambda *args, **kwargs: announcements.append(args)
     )
@@ -397,12 +375,7 @@ def test_turn_start_rearms_claude_finish_announcements(monkeypatch):
     finishes = []
     starts = []
 
-    @contextmanager
-    def fake_locked_state():
-        """Provide the tracker state used by the turn commands."""
-        yield state
-
-    monkeypatch.setattr(tracker, "locked_state", fake_locked_state)
+    monkeypatch.setattr(tracker, "locked_state", locked_state_stub(state))
     monkeypatch.setattr(tracker, "announce_finish_async", lambda *a, **k: finishes.append(a))
     monkeypatch.setattr(tracker, "announce_prompt_start_async", lambda a: starts.append(a))
     monkeypatch.setattr(tracker, "stored_completion_message", lambda *a, **k: "")
