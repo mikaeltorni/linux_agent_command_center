@@ -17,7 +17,7 @@ from agent_workflow_status import (  # type: ignore
     workflow_current_code_step,
     workflow_feature_numbers,
     workflow_phase_order,
-    STAGE_LABELS,
+    is_code_stage,
 )
 from workflow_stage_segments import (  # type: ignore
     PHASE_RGB,
@@ -406,7 +406,7 @@ def workflow_description_lines(progress: WorkflowProgress, code_summaries: tuple
             if step.phase == 'Write documentation']
     if len(docs) < 2 or dict(progress.tasks).get('Write documentation') == 'skipped':
         docs = []
-    cycles = [s for s in progress.microsteps if s.phase == 'Write code' and s.stage in STAGE_LABELS]
+    cycles = [s for s in progress.microsteps if s.phase == 'Write code' and is_code_stage(s.stage)]
     current = workflow_current_code_step(cycles) if progress.stage == 'Write code' else None
     numbers = workflow_feature_numbers(cycles, workflow_phase_order(progress.tasks))
     code_order = {f'{numbers[step.feature]}.2': index

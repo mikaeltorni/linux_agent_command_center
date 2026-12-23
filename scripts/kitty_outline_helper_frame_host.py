@@ -44,7 +44,7 @@ from agent_workflow_status import (  # type: ignore
     workflow_current_code_step,
     workflow_feature_numbers,
     workflow_phase_order,
-    STAGE_LABELS,
+    is_code_stage,
 )
 
 

@@ -49,7 +49,7 @@ def expected_stage_section(progress):
                                                             ('complete', '✓'), ('skipped', '⊘')]
                                   if status in statuses)
                     labels.append(f'{symbol} {name}')
-            description = ' · '.join(labels) or 'Write tests, implement and commit each feature'
+            description = ' · '.join(labels) or 'Write tests, code, test and commit each feature'
         marker = STAGE_MARKERS[stage.status]
         lines.append(f'{marker} {stage.label} · {description}')
     print(lines)

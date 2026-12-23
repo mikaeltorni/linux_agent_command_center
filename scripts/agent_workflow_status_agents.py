@@ -32,7 +32,7 @@ def _agent_code_steps(path: Path) -> tuple[WorkflowMicrostep, ...]:
     try:
         if path.stat().st_size <= PLAN_SIZE_LIMIT:
             progress = _parse_workflow_content(path.read_text(encoding='utf-8'))
-            result = tuple(s for s in progress.microsteps if s.phase == 'Write code' and s.stage in STAGE_LABELS)
+            result = tuple(s for s in progress.microsteps if s.phase == 'Write code' and is_code_stage(s.stage))
     except (OSError, UnicodeError):
         pass
     print(result)

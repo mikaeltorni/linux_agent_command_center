@@ -20,12 +20,14 @@ from statistics import median, quantiles
 from typing import Any, Callable
 
 from agent_workflow_status import (WorkflowProgress, assigned_workflow_path, read_workflow_progress, read_workflow_request,
-                                   workflow_current_code_step, STAGE_LABELS)
+                                   workflow_current_code_step, workflow_code_roles, is_code_stage)
 from agent_model_catalog import split_model_effort, vibe_model_preset
 from agent_workflow_status_timing import (
     MIN_SAMPLES, _matching_cohort, live_rate, measured_seconds, stage_profiles, task_rates,
 )
 
+# Saved samples used these IDs before the cycle gained testing and debugging.
+HISTORY_STAGES = {'tests': '3.1', 'code': '3.2', 'commit': '3.3'}
 HISTORY_FILENAME = 'task_time_history.sqlite3'
 # Loaded monitors were measured publishing up to 56 seconds apart.
 MAX_OBSERVATION_GAP = 90.0
@@ -244,13 +246,16 @@ def _timing_actions(progress: WorkflowProgress) -> list[dict[str, Any]]:
     """
     print(f"progress=<private workflow>")
     result = []
+    roles = workflow_code_roles([s for s in progress.microsteps
+                                 if s.phase == 'Write code' and is_code_stage(s.stage)])
     for phase, status in progress.tasks:
         if status == 'skipped' and phase not in progress.unreported:
             continue
         steps = [step for step in progress.microsteps if step.phase == phase]
         for step in steps:
             if step.status != 'skipped':
-                owner = f'{phase}/{step.stage}' if phase == 'Write code' and step.stage in STAGE_LABELS else phase
+                role = roles.get(step.step)
+                owner = f'{phase}/{HISTORY_STAGES.get(role, role)}' if role else phase
                 result.append({'step': step.step, 'owner': owner, 'feature': step.feature,
                                'status': step.status})
         if not steps and status != 'skipped':
@@ -337,7 +342,7 @@ def _feature_estimates(progress: WorkflowProgress, estimate: dict[str, Any]) -> 
     """
     print(f"progress=<private workflow> estimate={estimate}")
     cycles = [step for step in progress.microsteps
-              if step.phase == 'Write code' and step.stage in STAGE_LABELS]
+              if step.phase == 'Write code' and is_code_stage(step.stage)]
     current = workflow_current_code_step(cycles) if progress.stage == 'Write code' else None
     if current is None or estimate['status'] != 'estimated':
         print({})

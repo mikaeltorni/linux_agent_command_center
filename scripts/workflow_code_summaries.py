@@ -14,7 +14,8 @@ from contextlib import closing
 from pathlib import Path
 
 from agent_workflow_status import (
-    STAGE_LABELS, _plan_path, read_workflow_progress, workflow_feature_numbers, workflow_phase_order,
+    _plan_path, is_code_stage, read_workflow_progress, workflow_code_cycles, workflow_code_roles,
+    workflow_feature_numbers, workflow_phase_order,
 )
 from openrouter_key import openrouter_subprocess_env
 
@@ -67,6 +68,20 @@ def summarize_code_action(action: str, project: str) -> str:
     return label
 
 
+def _complete_cycle(cycle) -> bool:
+    """Check that a cycle has every step up to its commit.
+
+    Parameters: cycle - one feature's code rows from one pass, in plan order.
+    Returns: whether the steps run 3.1 to 3.3, or to 3.4 plus three per repair.
+    """
+    print(f'cycle={cycle}')
+    total = len(cycle)
+    result = ([s.stage for s in cycle] == [f'3.{number}' for number in range(1, total + 1)]
+              and (total == 3 or (total > 3 and total % 3 == 1)))
+    print(result)
+    return result
+
+
 def _ready_code_rows(progress) -> tuple[dict, ...]:
     """Validate authored plan readiness and classify its distinct code features.
 
@@ -80,19 +95,24 @@ def _ready_code_rows(progress) -> tuple[dict, ...]:
             or tasks.get('Plan') != 'complete' or tasks.get('Write code') == 'skipped'):
         print(())
         return ()
-    cycles = [s for s in progress.microsteps if s.phase == 'Write code' and s.stage in STAGE_LABELS]
+    cycles = [s for s in progress.microsteps if s.phase == 'Write code' and is_code_stage(s.stage)]
     numbers = workflow_feature_numbers(cycles, phases)
-    for feature in numbers:
-        stages = [s.stage for s in cycles if s.feature == feature]
-        if len(stages) % 3 or any(stages[start:start + 3] != list(STAGE_LABELS)
-                                 for start in range(0, len(stages), 3)):
+    roles = workflow_code_roles(cycles)
+    rows = []
+    for feature, number in numbers.items():
+        repeated = workflow_code_cycles([s for s in cycles if s.feature == feature])
+        if not all(_complete_cycle(cycle) for cycle in repeated):
             print(())
             return ()
-    # Focused followups keep their feature identity and replace its description.
-    latest_code = {step.feature: step for step in cycles if step.stage == '3.2'}
-    result = tuple({'number': f'{numbers[step.feature]}.2', 'feature': step.feature,
-                    'status': step.status, 'action': ' '.join(step.action.split())}
-                   for step in latest_code.values() if step.status != 'skipped')
+        # Focused followups keep their feature identity and replace its description.
+        work = [s for s in repeated[-1] if roles[s.step] in {'code', 'test', 'debug'}]
+        if work[0].status == 'skipped':
+            continue
+        # The feature stays open until its last test run or repair is finished.
+        status = next((s.status for s in work if s.status not in {'complete', 'skipped'}), 'complete')
+        rows.append({'number': f'{number}.2', 'feature': feature, 'status': status,
+                     'action': ' '.join(work[0].action.split())})
+    result = tuple(rows)
     print(result)
     return result
 
