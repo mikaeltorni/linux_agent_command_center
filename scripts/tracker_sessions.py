@@ -154,7 +154,7 @@ _CLAUDE_RESUME_FLAGS = frozenset(
 # name, module attribute and CLI entrypoint keeps working unchanged.
 from sibling_loader import load_siblings
 
-load_siblings(globals(), ['tracker_sessions_registry', 'tracker_sessions_launch', 'tracker_sessions_restore_opts', 'tracker_sessions_boot', 'tracker_sessions_transfer_source', 'tracker_sessions_registry_ops', 'tracker_sessions_sessions', 'tracker_sessions_titles', 'tracker_sessions_attach', 'tracker_sessions_spawn', 'tracker_sessions_restore', 'tracker_sessions_transfer_ui'])
+load_siblings(globals(), ['tracker_sessions_registry', 'tracker_sessions_launch', 'tracker_sessions_restore_opts', 'tracker_sessions_boot', 'tracker_sessions_transfer_source', 'tracker_sessions_registry_ops', 'tracker_sessions_sessions', 'tracker_sessions_titles', 'tracker_sessions_attach', 'tracker_sessions_spawn', 'tracker_sessions_restore_identity', 'tracker_sessions_restore_continuation', 'tracker_sessions_restore_pane', 'tracker_sessions_restore', 'tracker_sessions_transfer_ui'])
 
 
 

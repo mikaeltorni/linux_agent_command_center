@@ -16,11 +16,10 @@ from acc_session_monitors import has_saved_position, read_monitor_layout, rememb
 from session_worktree import (
     latest_codex_effort_checkpoint,
     latest_worktree_for_kind,
-    linked_worktrees_for_kind,
     linked_worktree_root,
-    workflow_review_worktrees,
-    vibe_projection_checkpoint,
+    linked_worktrees_for_kind,
     with_worktree_count_mark,
+    workflow_review_worktrees,
 )
 
 
@@ -95,131 +94,32 @@ def _restore_session_impl(
     if retry_queued_turn and not _can_retry_queued_turn(live, replace_live, kind, override_id, stored_id):
         print(False, file=sys.stderr)
         return False
-    runtime_id = override_id
-    validated_stored_id = False
-    if not override_id and (kind in {"cline", "claude"} or kind in {"antigravity", "opencode"} and not stored_id):
-        explicit_id = _explicit_resume_id(kind, list(entry.get("launch_command") or []))
-        if explicit_id:
-            validated_stored_id = runtime_id_validator is not None and runtime_id_validator(entry, explicit_id)
-            if not validated_stored_id and (login_recovery or runtime_id_validator is not None):
-                logger.warning("session restore could not validate explicit session id=%s kind=%s", session_id, kind)
-                print(False, file=sys.stderr)
-                return False
-            runtime_id = explicit_id
-            if runtime_id != stored_id:
-                entry = update_runtime_session_id(
-                    session_id, runtime_id, root=root, require_unclaimed=kind in {"antigravity", "opencode"},
-                    preserve_existing=kind == "opencode",
-                )
-                if entry is None:
-                    print(False, file=sys.stderr)
-                    return False
-    if not runtime_id and stored_id:
-        assigned_id = assigned_runtime_session_id(entry)
-        validated_stored_id = runtime_id_validator is not None and runtime_id_validator(entry, stored_id)
-        if assigned_id == stored_id:
-            runtime_id = stored_id
-            if runtime_id_validator is not None and not validated_stored_id:
-                logger.info(
-                    "session restore retaining assigned runtime id=%s acc=%s",
-                    stored_id,
-                    session_id,
-                )
-        elif validated_stored_id or (runtime_id_validator is None and not login_recovery):
-            runtime_id = stored_id
-        else:
-            logger.info(
-                "session restore ignoring stale runtime id=%s acc=%s",
-                stored_id,
-                session_id,
-            )
-    if not runtime_id and kind == "opencode" and (stored_id or entry.get("opencode_hook_session_id")):
-        logger.warning("session restore could not validate the native OpenCode session id=%s", session_id)
-        print(False)
-        return False
-    # Login can recover an uncaptured provider rollout when the dispatcher can
-    # match its original prompt. Project-wide "latest" is only for manual use.
-    original_prompt = str(entry.get("copy_prompt") or "")
-    launch_command = entry.get("launch_command") or []
-    matchable_provider_launch = (
-        kind in LAUNCHER_MODEL_KINDS and bool(original_prompt) and bool(launch_command)
-        and str(launch_command[-1]).startswith(original_prompt)
+    request = _RestoreRequest(
+        session_id=session_id, root=root, kind=kind, tmux_name=tmux_name, live=live,
+        replace_live=replace_live, automatic=automatic_restore, login_recovery=login_recovery,
+        stored_id=stored_id, resolver=runtime_id_resolver, validator=runtime_id_validator,
     )
-    if not runtime_id and runtime_id_resolver and (not login_recovery or matchable_provider_launch):
-        candidate = str(runtime_id_resolver(entry) or "").strip()
-        if candidate:
-            if (runtime_id_validator is None and not login_recovery
-                    or runtime_id_validator is not None and runtime_id_validator(entry, candidate)):
-                updated_entry = update_runtime_session_id(
-                    session_id, candidate, root=root, require_unclaimed=automatic_restore,
-                )
-                if updated_entry is not None or not automatic_restore:
-                    runtime_id = candidate
-                if automatic_restore and updated_entry is not None:
-                    entry = updated_entry
-            else:
-                logger.info(
-                    "session restore ignoring resolver runtime id=%s acc=%s",
-                    candidate,
-                    session_id,
-                )
+    identity = _restore_identity(request, entry, override_id)
+    if identity is None:
+        return False
+    entry, runtime_id = identity.entry, identity.runtime_id
     if automatic_restore and kind == "codex":
         entry = _prepare_codex_startup_account(entry, runtime_id, root)
         if entry is None:
             print(False, file=sys.stderr)
             return False
     restore_path, restore_env = session_restore_context(entry, runtime_id)
-    if kind == "antigravity":
-        restore_env["ACC_TRACKER_STATE_DIR"] = str(root or state_dir())
-        restore_env["ACC_ANTIGRAVITY_SESSION_ID"] = session_id if runtime_id else ""
-    if kind == "vibe":
-        vibe_home = vibe_home_at_project(
-            restore_env.get("VIBE_HOME") or restore_env.get("CODEX_HOME") or "", restore_path,
-        )
-        restore_env["VIBE_HOME"] = restore_env["CODEX_HOME"] = vibe_home
-    continuation = ""
-    vibe_turn_to_watch = ""
-    boot_at = 0
+    _apply_native_restore_env(request, runtime_id, restore_path, restore_env)
+    continuation: _BootContinuation | None = _BootContinuation()
     if login_recovery:
-        unique = False
-        if runtime_id:
-            if kind in {"cline", "claude"}:
-                unique = _explicit_resume_owns_login_restore(entry, runtime_id, root)
-            else:
-                unique = runtime_id not in claimed_runtime_session_ids(
-                    str(entry.get("project_path") or ""), kind, exclude_session_id=session_id, root=root,
-                )
-        if not unique:
-            logger.warning("session login restore has no unique validated conversation id=%s kind=%s", session_id, kind)
-            print(False, file=sys.stderr)
+        continuation = _login_continuation(request, identity, restore_env)
+        if continuation is None:
             return False
-        if kind == "vibe":
-            saved = vibe_projection_checkpoint(
-                runtime_id, restore_env.get("VIBE_HOME") or restore_env.get("CODEX_HOME") or "",
-                transcript_path=entry.get("vibe_transcript_path") or "",
-                storage_root=restore_env.get("VIBE_SESSION_LOGGING__SAVE_DIR") or "",
-            )
-            if saved is not None:
-                native_root, _ = saved
-                if native_root.parent.name == "unified":
-                    restore_env["VIBE_SESSION_LOGGING__SAVE_DIR"] = str(native_root.parent.parent)
-        if validated_stored_id or runtime_id != stored_id:
-            boot_at = time.time_ns() - time.clock_gettime_ns(time.CLOCK_BOOTTIME)
-            continuation, vibe_turn_to_watch = _boot_continuation(entry, runtime_id, boot_at, root or state_dir())
-    retry_command = []
+    retry_command: list[str] = []
     if kind == "vibe" and not runtime_id and not login_recovery and not replace_live:
-        retry_command = _saved_vibe_transfer_command(entry)
-        if retry_command:
-            if not _confirm_vibe_transfer_retry():
-                print(False, file=sys.stderr)
-                return False
-            if tmux_has_session(tmux_name):
-                print(True, file=sys.stderr)
-                return True
-            if get_session(session_id, root=root) != entry:
-                print(f"Vibe transfer changed during retry confirmation id={session_id}", file=sys.stderr)
-                print(False, file=sys.stderr)
-                return False
+        retry_command, finished = _confirmed_vibe_retry(request, entry)
+        if finished is not None:
+            return finished
     if kind == "vibe":
         if runtime_id or retry_command:
             restore_env["ACC_VIBE_SESSION_ID"] = session_id
@@ -236,7 +136,7 @@ def _restore_session_impl(
             else ""
         ),
         continuation_prompt=(
-            "Continue the interrupted turn from where it stopped." if retry_queued_turn else continuation
+            "Continue the interrupted turn from where it stopped." if retry_queued_turn else continuation.prompt
         ),
     )
     if not restore_command:
@@ -251,28 +151,10 @@ def _restore_session_impl(
         restore_env,
         restore_command,
     )
-    reopened_at_ns = time.time_ns() if vibe_turn_to_watch else 0
-    if live:
-        try:
-            result = subprocess.run(
-                ["tmux", "respawn-pane", "-k", "-t", f"={tmux_name}:0.0",
-                 "-c", restore_path, "bash", "-lc", build_persistent_shell_command(inner)],
-                check=False, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
-                text=True,
-            )
-            rc = result.returncode
-            if rc:
-                logger.warning("session respawn failed id=%s: %s", session_id, result.stderr)
-        except OSError as exc:
-            logger.warning("session respawn failed id=%s: %s", session_id, exc)
-            print(False)
-            return False
-    else:
-        rc = create_tmux_agent_session(tmux_name, restore_path, inner)
-        if rc and automatic_restore and kind == "codex" and tmux_has_session(tmux_name):
-            # The other login entrypoint may have created the pane first.
-            print(True, file=sys.stderr)
-            return True
+    reopened_at_ns = time.time_ns() if continuation.vibe_turn else 0
+    rc, finished = _open_restored_pane(request, restore_path, inner)
+    if finished is not None:
+        return finished
     if rc == 0:
         logger.info(
             "session restored id=%s tmux=%s runtime=%s",
@@ -280,36 +162,7 @@ def _restore_session_impl(
             tmux_name,
             runtime_id or "(latest)",
         )
-        if kind == "cline" and continuation:
-            from agent_workflow_status import update_workflow_recovery, workflow_request_source
-
-            # Cline 3 discards positional prompts on --id resume. Deliver the
-            # prompt after its chat composer opens and retain the same workflow.
-            submitted_at = time.time_ns()
-            if _submit_boot_prompt(tmux_name, continuation):
-                plan = workflow_request_source(entry)
-                if plan is not None:
-                    update_workflow_recovery(plan, boot_continuation_ns=submitted_at)
-                logger.info("session boot continuation requested id=%s", session_id)
-            else:
-                logger.warning("Cline boot continuation did not reach a detached chat pane id=%s", session_id)
-        elif vibe_turn_to_watch:
-            from session_worktree import vibe_turn_recovery_state
-
-            submitted = _submit_boot_prompt(
-                tmux_name, BOOT_CONTINUATION_PROMPT,
-                vibe_interrupted=lambda: vibe_turn_recovery_state(
-                    runtime_id, vibe_turn_to_watch, restore_env.get("VIBE_HOME") or restore_env.get("CODEX_HOME") or "",
-                    boot_ns=boot_at, transcript_path=entry.get("vibe_transcript_path") or "",
-                    reopened_at_ns=reopened_at_ns,
-                    storage_root=restore_env.get("VIBE_SESSION_LOGGING__SAVE_DIR") or "",
-                )[0] == "prompt",
-            )
-            if submitted:
-                print(f"session boot continuation requested id={session_id} after Vibe ended its recovered turn",
-                      file=sys.stderr)
-        elif continuation:
-            logger.info("session boot continuation requested id=%s", session_id)
+        _deliver_continuation(request, identity, continuation, restore_env, reopened_at_ns)
     print(rc == 0, file=sys.stderr)
     return rc == 0
 

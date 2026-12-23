@@ -162,6 +162,6 @@ _NATIVE_QUESTION_STATUS = re.compile(
 # name, module attribute and CLI entrypoint keeps working unchanged.
 from sibling_loader import load_siblings
 
-load_siblings(globals(), ['agent_status_publisher_goals', 'agent_status_publisher_runtime', 'agent_status_publisher_registry', 'agent_status_publisher_pane', 'agent_status_publisher_entry', 'agent_status_publisher_worktree', 'agent_status_publisher_entries', 'agent_status_publisher_phases', 'agent_status_publisher_snapshot', 'agent_status_publisher_outline', 'agent_status_publisher_status_bar', 'agent_status_publisher_announce', 'agent_status_publisher_tick', 'agent_status_publisher_background'])
+load_siblings(globals(), ['agent_status_publisher_goals', 'agent_status_publisher_runtime', 'agent_status_publisher_registry', 'agent_status_publisher_pane', 'agent_status_publisher_entry', 'agent_status_publisher_worktree', 'agent_status_publisher_poll', 'agent_status_publisher_terminal_phase', 'agent_status_publisher_quota', 'agent_status_publisher_run_record', 'agent_status_publisher_entries', 'agent_status_publisher_phases', 'agent_status_publisher_snapshot', 'agent_status_publisher_outline', 'agent_status_publisher_status_bar', 'agent_status_publisher_announce', 'agent_status_publisher_readiness', 'agent_status_publisher_rate_actions', 'agent_status_publisher_tick', 'agent_status_publisher_background'])
 
 
