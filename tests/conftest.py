@@ -6,6 +6,7 @@ unmocked code paths that reach the tracker do not speak real announcements.
 
 from __future__ import annotations
 
+import importlib.util
 import os
 import sys
 from pathlib import Path
@@ -15,6 +16,32 @@ import pytest
 _REPO_ROOT = Path(__file__).resolve().parent.parent
 _SCRIPTS_DIR = _REPO_ROOT / "scripts"
 sys.path.insert(0, str(_SCRIPTS_DIR))
+
+
+def _add_token_counter_checkout() -> str | None:
+    """Make the shared Codex collector importable from its source checkout.
+
+    An importable collector wins. Otherwise use the installer's lookup order:
+    CODEX_TOKEN_COUNTER_DIR, a sibling checkout, then ~/projects.
+    Parameters: none.
+    Returns: the checkout added to sys.path, or None when none was added.
+    """
+    print("parameters=none", file=sys.stderr)
+    module = "linux_codex_token_counter"
+    result = None
+    if importlib.util.find_spec(module) is None:
+        override = os.environ.get("CODEX_TOKEN_COUNTER_DIR")
+        owner = f"{module}_dep"
+        candidates = [Path(override)] if override else [_REPO_ROOT.parent / owner, Path.home() / "projects" / owner]
+        checkout = next((path for path in candidates if (path / f"{module}.py").is_file()), None)
+        if checkout is not None:
+            result = str(checkout)
+            sys.path.append(result)
+    print(result, file=sys.stderr)
+    return result
+
+
+_add_token_counter_checkout()
 
 
 @pytest.fixture(autouse=True)
