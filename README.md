@@ -1083,8 +1083,9 @@ free messages. They reset at …" reset epoch is stored locally in
 previous 24h window) plus the reset clock, with the details menu listing the
 window kind (`daily-24h` vs the paid `rolling-5h`), requests used/cap, tokens
 this/previous window and the ~tokens-left estimate. When free tier is detected
-(recent `opencode/*-free` usage and no recent `opencode-go` session), the
-subscription-era `opencode_go` segment is superseded. The daily request cap
+(`opencode/*-free` usage with no later successful `opencode-go` reply and no
+`opencode-go` session in the last 6 hours), the subscription-era `opencode_go`
+segment is superseded. Idle days keep the `OC` segment visible. The daily request cap
 defaults to 200 (`OPENCODE_FREE_DAILY_REQUEST_CAP` to override).
 
 **Free-limit auto-continue.** ACC checks tracked `oca` sessions every five

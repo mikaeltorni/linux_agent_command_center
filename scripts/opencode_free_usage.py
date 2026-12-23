@@ -247,25 +247,27 @@ def _window_counts(
     return result
 
 
-def _free_recent(db: sqlite3.Connection, now_ms: int) -> bool:
-    """Detect any free-model request or free-limit error in the last 24h.
-    Parameters: db - read-only database; now_ms - current time in milliseconds.
-    Returns: True when free-tier activity exists in the trailing 24 hours.
+def _free_is_current(db: sqlite3.Connection) -> bool:
+    """Detect whether the free tier is the last OpenCode provider that worked.
+    Idle days keep the free tier; only a later successful paid Go reply ends it.
+    Parameters: db - read-only database.
+    Returns: True when free activity exists and no paid Go reply succeeded after it.
     """
-    print(f"now_ms={now_ms}")
-    row = db.execute(
-        "SELECT 1 FROM session_message sm JOIN session_v2 s ON s.id=sm.session_id "
-        "WHERE sm.type='assistant' AND " + _FREE_MODEL_FILTER +
-        " AND sm.time_created > ? LIMIT 1",
-        (now_ms - WINDOW_SECONDS * 1000,),
-    ).fetchone()
-    error = db.execute(
-        "SELECT 1 FROM session_message sm "
-        "WHERE json_extract(sm.data,'$.error.type')='provider.free-limit' "
-        "AND sm.time_created > ? LIMIT 1",
-        (now_ms - WINDOW_SECONDS * 1000,),
-    ).fetchone()
-    result = row is not None or error is not None
+    print("db=open")
+    free_at = db.execute(
+        "SELECT MAX(sm.time_created) FROM session_message sm "
+        "JOIN session_v2 s ON s.id=sm.session_id "
+        "WHERE sm.type='assistant' AND ((" + _FREE_MODEL_FILTER + ") "
+        "OR json_extract(sm.data,'$.error.type')='provider.free-limit')",
+    ).fetchone()[0]
+    paid_at = db.execute(
+        "SELECT MAX(sm.time_created) FROM session_message sm "
+        "JOIN session_v2 s ON s.id=sm.session_id "
+        "WHERE sm.type='assistant' AND json_extract(s.model,'$.providerID')=? "
+        "AND json_extract(sm.data,'$.error.type') IS NULL",
+        (PAID_GO_PROVIDER_ID,),
+    ).fetchone()[0]
+    result = free_at is not None and (paid_at is None or free_at > paid_at)
     print(result)
     return result
 
@@ -289,8 +291,7 @@ def compute_reading(
     try:
         paid_go_active = _paid_go_active(db, now_ms)
         resets_at = _free_limit_reset(db, now_s)
-        free_recent = _free_recent(db, now_ms)
-        free_tier = free_recent and not paid_go_active
+        free_tier = _free_is_current(db) and not paid_go_active
         if resets_at is not None and resets_at > now_s:
             window_end_ms = int(resets_at * 1000)
         else:
