@@ -59,6 +59,83 @@ def workflow_current_code_step(cycles: list[WorkflowMicrostep]) -> WorkflowMicro
     return result
 
 
+def is_code_stage(stage: str) -> bool:
+    """Recognize one numbered step of a feature's code cycle.
+
+    Parameters: stage - Stage cell from the plan.
+    Returns: whether the cell is 3.1, 3.2 and so on without extra words.
+    """
+    print(f'stage={stage}')
+    result = re.fullmatch(r'3\.[1-9][0-9]*', stage, re.ASCII) is not None
+    print(result)
+    return result
+
+
+def _code_step_number(step: WorkflowMicrostep) -> int:
+    """Read a code step's place in its cycle.
+
+    Parameters: step - accepted code-cycle row.
+    Returns: the number after 3.
+    """
+    print(f'step={step}')
+    result = int(step.stage.partition('.')[2])
+    print(result)
+    return result
+
+
+def workflow_code_cycles(steps: list[WorkflowMicrostep]) -> list[list[WorkflowMicrostep]]:
+    """Separate one feature's repeated cycles, each starting again at 3.1.
+
+    Parameters: steps - accepted code rows of one feature in plan order.
+    Returns: the feature's cycles in plan order.
+    """
+    print(f'steps={steps}')
+    result: list[list[WorkflowMicrostep]] = []
+    for step in steps:
+        if not result or _code_step_number(step) <= _code_step_number(result[-1][-1]):
+            result.append([])
+        result[-1].append(step)
+    print(result)
+    return result
+
+
+def _code_role(number: int, total: int) -> str:
+    """Name a step by its place in the test, debug and commit loop.
+
+    Parameters: number - step number within the cycle; total - the cycle's last step number.
+    Returns: tests, code, test, debug or commit.
+    """
+    print(f'number={number} total={total}')
+    if number <= 2:
+        result = 'tests' if number == 1 else 'code'
+    elif number == total and (total == 3 or total % 3 == 1):
+        # Plans saved before the testing step commit at 3.3.
+        result = 'commit'
+    else:
+        result = ('debug', 'code', 'test')[(number - 1) % 3]
+    print(result)
+    return result
+
+
+def workflow_code_roles(cycles: list[WorkflowMicrostep]) -> dict[int, str]:
+    """Name every code row, including repairs after a failed test run.
+
+    Parameters: cycles - accepted code-cycle rows of all features in plan order.
+    Returns: microstep IDs mapped to tests, code, test, debug or commit.
+    """
+    print(f'cycles={cycles}')
+    features: dict[str, list[WorkflowMicrostep]] = {}
+    for step in cycles:
+        features.setdefault(step.feature, []).append(step)
+    result = {}
+    for steps in features.values():
+        for cycle in workflow_code_cycles(steps):
+            total = _code_step_number(cycle[-1])
+            result.update({step.step: _code_role(_code_step_number(step), total) for step in cycle})
+    print(result)
+    return result
+
+
 def _workflow_action_label(phase: str, cycles: list[WorkflowMicrostep], phases: tuple[str, ...]) -> str:
     """Number setup phases and feature cycles for the current plan format.
 
@@ -72,7 +149,7 @@ def _workflow_action_label(phase: str, cycles: list[WorkflowMicrostep], phases: 
     if phase == 'Write code' and current is not None:
         major = numbers[current.feature]
         substep = current.stage.rsplit('.', 1)[1]
-        result = f'{major}.{substep} {STAGE_LABELS[current.stage]}'
+        result = f'{major}.{substep} {STAGE_LABELS[workflow_code_roles(cycles)[current.step]]}'
     elif phase in phases and (cycles or phases == PHASE_NAMES):
         major = phases.index(phase) + 1
         if phase == 'Write documentation':
@@ -109,23 +186,25 @@ class WorkflowProgress:
         print(f'self={object.__repr__(self)}')
         tasks = dict(self.tasks)
         names = [phase for phase, status in self.tasks if status == 'skipped' and phase not in self.unreported]
-        cycles = [s for s in self.microsteps if s.phase == 'Write code' and s.stage in STAGE_LABELS]
+        cycles = [s for s in self.microsteps if s.phase == 'Write code' and is_code_stage(s.stage)]
         numbers = workflow_feature_numbers(cycles, workflow_phase_order(self.tasks)) if cycles else {}
+        roles = workflow_code_roles(cycles)
         groups: dict[tuple[str, str], list[WorkflowMicrostep]] = {}
         for step in self.microsteps:
             if step.status == 'skipped' and tasks.get(step.phase) != 'skipped':
-                key = (step.stage, '') if step.stage in STAGE_LABELS else ('', step.action)
+                role = roles.get(step.step, '')
+                key = (role, '') if role else ('', step.action)
                 groups.setdefault(key, []).append(step)
         hidden = 0
-        for index, ((stage, action), steps) in enumerate(groups.items()):
+        for index, ((role, action), steps) in enumerate(groups.items()):
             if index >= SKIPPED_STEP_PREVIEW_LIMIT:
                 hidden += len(steps)
                 continue
-            label = STAGE_LABELS[stage] if stage else action
+            label = STAGE_LABELS[role] if role else action
             if len(steps) > 1:
                 label += f' ×{len(steps)}'
-            elif stage:
-                label = f'{numbers[steps[0].feature]}.{stage[-1]} {label}'
+            elif role:
+                label = f"{numbers[steps[0].feature]}.{steps[0].stage.partition('.')[2]} {label}"
             names.append(label)
         if hidden:
             names.append(f'{hidden} more in plan')
@@ -211,7 +290,7 @@ class WorkflowProgress:
             return result
         phase = self.stage
         completed, total = self.phase_counts(phase)
-        cycles = [s for s in self.microsteps if s.phase == 'Write code' and s.stage in STAGE_LABELS]
+        cycles = [s for s in self.microsteps if s.phase == 'Write code' and is_code_stage(s.stage)]
         phases = workflow_phase_order(self.tasks)
         label = _workflow_action_label(phase, cycles, phases)
         docs = [s for s in self.microsteps if s.phase == 'Write documentation']

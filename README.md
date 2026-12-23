@@ -1683,11 +1683,16 @@ Use `--` if a literal prompt must start with an option-looking word.
   flashes toward white on the three-second cycle, and remaining actions show the
   same phase hue dimmed toward the bar background.
   Wider gaps separate phases, medium gaps separate features, and each feature's
-  3.1 tests, 3.2 code and 3.3 commit actions get separate cells. The caption
+  3.1 tests, 3.2 code, 3.3 testing and 3.4 commit actions get separate cells.
+  When a test run fails, the commit step becomes debugging and three steps
+  follow it: 3.4 debug, 3.5 code, 3.6 testing, 3.7 commit. Each further failure
+  adds three more, and the bar gains matching cells. The panel marks the failed
+  run `✗ Testing`. Step names come from their position, so plans saved with only
+  three steps still show 3.3 as the commit. The caption
   identifies the current numbered substep, for example
   `4.2 Write code · 1 out of 6`. Internal feature identifiers such as `F1`
   stay in the plan. Feature numbers advance after the three startup phases.
-  The second feature uses `5.1`, `5.2`, and `5.3`. Numbers follow each feature's
+  The second feature uses `5.1`, `5.2`, and so on. Numbers follow each feature's
   first appearance in the plan, including skipped features, and documentation
   uses the next number after the last feature. Counts measure completed code
   actions across the planned features; skipped actions are excluded.
@@ -1698,14 +1703,14 @@ Use `--` if a literal prompt must start with an option-looking word.
   `Step`, `Phase`, `Feature`, `Stage`, `Action`, `Status`, and `Evidence`.
   The outer order is 1 Investigate, 2 Plan, 3 Establish worktree, 4 Write code,
   and 5 Write documentation. Within Write code, each feature finishes 3.1 saved
-  checks and baseline, 3.2 implementation and cumulative checks, then 3.3 commit
+  checks and baseline, 3.2 implementation, 3.3 cumulative checks, then 3.4 commit
   and required delivery before the next feature begins. Documentation follows
   all feature cycles, with separate `Write documentation` microsteps for
   writing/verifying the README and committing/delivering it. Both use `-` for
   Feature and Stage. The panel lists these actions in Todo/Completed and names
   the current docs action in its caption, including `Commit documentation`.
   The documentation phase stays unfinished until the docs commit is delivered;
-  explicit skipped steps keep their skip explanation. These stored outer phase and `3.1`/`3.2`/`3.3` stage IDs
+  explicit skipped steps keep their skip explanation. These stored outer phase and `3.1`, `3.2`, ... stage IDs
   stay the same for every feature; the UI derives sequential display numbers
   without rewriting the plan. Non-code rows use `-` for Feature and Stage; a feature
   label on such a row is accepted and ignored, so the step stays visible. Agents update
@@ -1757,13 +1762,13 @@ Use `--` if a literal prompt must start with an option-looking word.
   If a Claude plan has no `.request.json` after a new prompt, refresh the hooks
   with `bash install.sh --sync-harnesses` in `linux_codex_claude_code_tts_announcements`.
   Regression checks:
-  `python3 -m pytest tests/test_workflow_turn_plans.py tests/test_native_workflow_start.py tests/test_workflow_feature_cycle.py -q`.
+  `python3 -m pytest tests/test_workflow_turn_plans.py tests/test_native_workflow_start.py tests/test_workflow_feature_cycle.py tests/test_workflow_debug_loop.py -q`.
   The progress strip uses equal-width blocks: one for each phase, and one teal
   Write code block for each requested feature. A plan with one feature has five
   blocks; a plan with two features has six, two of them teal. Repeated setup
-  rows do not add blocks. Tests (`3.1`), implementation (`3.2`) and commit
-  (`3.3`) share their feature's teal block. Kitty divides that block into three small
-  sections, or two if the plan lists only two steps. The gaps fit inside
+  rows do not add blocks. Tests (`3.1`), implementation (`3.2`), testing
+  (`3.3`), commit (`3.4`) and any debug loop share their feature's teal block.
+  Kitty divides that block into one small section per listed step. The gaps fit inside
   the block width. Each section follows its feature's own step status, and only
   the active section pulses. Plans without numbered steps keep a solid
   block. Skipped actions appear dimmed and do not count toward progress.
@@ -1809,7 +1814,7 @@ Use `--` if a literal prompt must start with an option-looking word.
   and Completed sections. Those descriptions are available as soon as the
   plan is ready and wrap to fit narrow terminals.
   Description rows use whole feature numbers (`3`, `4`, etc.); the status
-  caption keeps its substep number (`3.1`, `3.2`, or `3.3`). When timing history
+  caption keeps its substep number (`3.1`, `3.2`, and so on). When timing history
   is available, the running description has its own `~3m left` suffix to the
   right. This approximates remaining active work through that feature's commit
   and delivery, excluding later features and final documentation. It sums
@@ -1958,7 +1963,9 @@ Use `--` if a literal prompt must start with an option-looking word.
   this is a rough forecast rather than a promised finish time.
 
   Stage history separates tests (`Write code/3.1`), implementation
-  (`Write code/3.2`), commit/delivery (`Write code/3.3`) and documentation.
+  (`Write code/3.2`), test runs (`Write code/test`), debugging
+  (`Write code/debug`), commit/delivery (`Write code/3.3`) and documentation.
+  Commits keep the `3.3` key so samples saved before the testing step still count.
   Each owner needs three independently completed workflows on matching
   harness/model/effort selectors; project matching follows the existing fallback.
   Multiple actions of the same owner in one workflow contribute one median
@@ -2186,7 +2193,8 @@ Use `--` if a literal prompt must start with an option-looking word.
   `workflow.segments` with `phase`, `status`, `label` and `description`. The
   code description includes the individual step markers for numbered plans.
   Its optional `steps` object maps each measured step ID to its status,
-  for example `{"3.1":"complete","3.2":"in_progress","3.3":"pending"}`.
+  for example `{"3.1":"complete","3.2":"in_progress","3.3":"pending","3.4":"pending"}`.
+  A debug loop adds `3.5` and later IDs; order them by number, not as text.
   Read `workflow.label` for the live caption and `workflow.completed`,
   `workflow.total` and `workflow.fraction` for action progress.
   The task badge shows a compact count before its live timer, for example `[1/4] 2:05`,
@@ -2901,7 +2909,7 @@ The ↑ badge counts unique unpublished commits across those paths. Completing
 another step or merging locally does not clear it.
 
 Subagents keep their own plans in `<workflow file without .md>.agents/*.md`.
-ACC adds their `3.1`, `3.2` and `3.3` rows to the parent's progress display and
+ACC adds their numbered code rows to the parent's progress display and
 includes their `## Edited worktrees` in the review list. A subagent's rows replace
 the parent's rows with the same Feature key. Background task notices and subagent
 messages continue the current plan. When a new user request archives the parent
