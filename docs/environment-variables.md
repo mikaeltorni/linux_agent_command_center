@@ -1,0 +1,130 @@
+# ACC environment variables
+
+The complete variable reference. Most people need only the short table in the [README](../README.md#configuration).
+
+[Back to the README](../README.md)
+
+- [Variables owned by ACC](#variables-owned-by-acc)
+- [Common environment overrides](#common-environment-overrides)
+- [Current project variables](#current-project-variables)
+
+## Variables owned by ACC
+
+All environment variables owned by this repository use the `ACC_` prefix.
+They were renamed from the legacy `AGENT_COMMAND_CENTER_*` and `CODEX_AGENT_*`
+names to `ACC_*` (for example `AGENT_COMMAND_CENTER_SESSIONS` → `ACC_SESSIONS`,
+`CODEX_AGENT_TRACKER_STATE_DIR` → `ACC_TRACKER_STATE_DIR`). Before the installer
+writes `~/.config/codex-agent-tracker/env` (sourced from `~/.bashrc`), it prints
+a notice when a variable already exists in the current environment, `~/.bashrc`,
+`~/.profile`, `~/.zshrc`, `/etc/environment`, the systemd user environment, or
+the existing env file (see `acc_env_notices` in `lib/codex_agent_tracker.sh` and
+the `ACC_SESSIONS*` notices in `lib/agent_sessions.sh`).
+
+The table below lists the owned variables; the most common shell overrides are
+also summarized under [Configuration](#common-environment-overrides).
+
+| Variable | Meaning | Default | Where read/written |
+| --- | --- | --- | --- |
+| `ACC_DIR` | ACC checkout the installed wrappers/services run from | installer `SCRIPT_DIR` | `scripts/install_standalone.sh`, `lib/codex_agent_tracker.sh` |
+| `ACC_COMMAND` | command-center binary name | `agent-command-center` | `lib/codex_agent_tracker.sh` |
+| `ACC_SERVICE_NAME` | ACC systemd user unit | `agent-command-center-tmux.service` | `lib/codex_agent_tracker.sh`; written to tracker `env` file |
+| `ACC_STATE_DIR` | ACC state directory | `ACC_TRACKER_STATE_DIR` | `lib/codex_agent_tracker.sh`; written to tracker `env` file |
+| `ACC_TMUX_SESSION` / `ACC_TRACKER_TMUX_SESSION` | ACC tmux session / tracker tmux session | `agent_command_center` / `codex_agents` | `lib/codex_agent_tracker.sh`; written to tracker `env` file |
+| `ACC_TRACKER_COMMAND` / `ACC_TRACKER_SERVICE_NAME` | tracker binary / user unit name | `codex-agent-tracker` / `codex-agent-tracker-tmux.service` | `lib/codex_agent_tracker.sh`; written to tracker `env` file |
+| `ACC_TRACKER_STATE_DIR` | tracker state root (sessions, workflow, history) | `~/.local/state/codex-agent-tracker` | `scripts/codex-agent-tracker`, `lib/*`, `scripts/*.py`; written to tracker `env` file |
+| `ACC_TRACKER_STATUS_COMMAND` / `ACC_TRACKER_MONITOR_COMMAND` / `ACC_TRACKER_RESTART_COMMAND` | shell commands baked into the tracker env file | `codex-agents-status` / `tmux attach …` / `systemctl --user restart …` | written to tracker `env` file in `lib/codex_agent_tracker.sh` |
+| `ACC_TRACKER_LIB` / `ACC_TRACKER_NO_AUDIO` | tracker lib path / audio disable flag | per install | `lib/codex_agent_tracker.sh`, `scripts/codex-agent-tracker` |
+| `ACC_HARNESS_REFRESH_SERVICE_NAME` | boot unit that rebuilds harnesses | `acc-harness-refresh.service` | `lib/codex_agent_tracker.sh`, `lib/agent_sessions.sh` |
+| `ACC_QWEN_PARALLELISM` | concurrent Local/Qwen turns | `1` | `lib/codex_agent_tracker.sh`; written to tracker `env` file |
+| `ACC_QWEN_HANDOFF_DELAY` | delay before Qwen handoff | — | `lib/qwen_codex.sh` |
+| `ACC_SESSIONS` / `ACC_SESSIONS_RESTORE_ON_BOOT` | session wrap on/off; restore at boot | `1` / `0` | `lib/agent_sessions.sh`, `lib/codex_agent_tracker.sh`; written to tracker `env` file |
+| `ACC_SESSION_RUN` / `ACC_RAW_LAUNCH` / `ACC_SKIP_TRACKER` | launch-mode flags for wrappers | `0` | `lib/*_wrapper.sh`, `scripts/*.py` |
+| `ACC_TTS_SPEED` / `ACC_TTS_VOLUME_PERCENT` | default Kokoro speed / volume (ATTS_* wins) | `1.5` / `1000` | `lib/codex_agent_tracker.sh`; written to tracker `env` file when overridden |
+| `ACC_TTS_*` | other TTS knobs (voice etc.) | per engine | `lib/*`, `scripts/cat_tts.py` |
+| `ACC_ANNOUNCE_DEDUP_SECONDS` / `ACC_ANNOUNCE_WORKSPACE` | announcement de-dup window / workspace announcements | — | `scripts/agent_status_publisher*.py` |
+| `ACC_INSTALL_LMSTUDIO` / `ACC_INSTALL_TTS_ANNOUNCEMENTS` | installer component toggles | `0` | `installer/components.sh`, `scripts/install_standalone.sh` |
+| `ACC_KITTY_BACKGROUND_LOGO` / `ACC_KITTY_BACKGROUND_LOGO_OPACITY` | Kitty console background logos | `1` / `0.16` | `scripts/kitty_background_logo*.py` |
+| `ACC_USE_EXTERNAL_KITTY_DESCRIPTION` | use kitty-terminal-description for titles | `1` | `lib/*`, `scripts/*` |
+| `ACC_LOG_DIR` / `ACC_ACTIVATION_SCRIPT` / `ACC_MONITOR_COMMAND` / `ACC_TMUX_KEEPALIVE_SECONDS` / `ACC_PASTE_CONTINUE_TIMEOUT` | logging dir / activation script / monitor cmd / keepalive / paste timeout | per install / `10` / `0.08` | `lib/*`, `scripts/*` |
+| `ACC_RUN_ID` / `ACC_FEATURE_KEY` / `ACC_LABEL` / `ACC_INSTANCE` / `ACC_DISPLAY` | per-launch tracker metadata passed through the launch env | per launch | `lib/*_wrapper.sh`, `scripts/cat_launch_meta.py`, `scripts/codex-agent-tracker` |
+| `ACC_MODEL_NAME` / `ACC_MODEL_EXPLICIT` / `ACC_LMSTUDIO_MODEL` / `ACC_QWEN_CONSOLE_MODEL` / `ACC_REASONING_EFFORT` | model selection for tracked launches | per provider | `lib/codex_wrapper.sh`, `lib/qwen_codex.sh`, `lib/*_codex.sh`, `scripts/*.py` |
+| `ACC_AGENT_PROJECT_NAME` / `ACC_PROJECT_PATH` | project name/path passed to the tracker | per launch | `lib/*_wrapper.sh`, `scripts/cat_launch_meta.py` (renamed from `CODEX_AGENT_PROJECT_NAME` to avoid colliding with the existing `ACC_PROJECT_NAME` checkout variable) |
+| `ACC_QUEUE_ID` / `ACC_FOLLOWUP_CHAIN` / `ACC_COMPLETION_MESSAGE` / `ACC_TERMINAL_DEVICE` / `ACC_SELECTED_SESSION_FILE` / `ACC_WORKSPACE` | queue/follow-up/completion/terminal metadata for tracked launches | per launch | `lib/*_wrapper.sh`, `scripts/*.py` |
+| `ACC_PP_<HARNESS>` / `ACC_PP_V2_<HARNESS>` / `ACC_PP_CA` / `ACC_PP_DEFAULT_SKILLS` | per-harness prompt-action overrides / default skill set | see [Configuration](#common-environment-overrides) | `scripts/programming_prompts_*.py`, `lib/codex_agent_tracker.sh` |
+
+Cross-repository variables ACC reads or writes are named with their owning
+repository's prefix, so this checkout never collides with the owner:
+
+| Variable | Owner | Purpose |
+| --- | --- | --- |
+| `KBW_NOTES_FILE` / `KBW_IN_PROGRESS_NOTE_ID` / `KBW_STARTUP_RESTORE` / `KBW_PROJECT_DIR` / `KBW_NOTES_GIT_CONFIG` | `linux_keyboard_workflows` | phrase-automation notes linkage (notes file, in-progress note id, startup restore flag, project dir, notes-git config) passed to tracked launches |
+| `LMLA_ADD_MODELS` / `LMLA_MAIN_MODEL` / `LMLA_USER_SERVICE_NAME` / `LMLA_BIN_DIR` / `LMLA_DOWNLOAD_MODELS` / `LMLA_ENABLE_LOCAL_SERVICE` / `LMLA_BOOT_CONTEXT` / `LMLA_BOOT_GPU` / `LMLA_BOOT_PARALLEL` / `LMLA_DAEMON_SETTLE_SECONDS` / `LMLA_SERVER_START_EXTRA` / `LMLA_CUDA_VISIBLE_DEVICES` / `LMLA_LLM_RUNTIME_ALIAS` | `linux_lmstudio_local_agents` | LM Studio local-agent serving knobs; `configs/lmstudio/defaults.sh` here mirrors the same names that repo defines |
+| `ACC_LMSTUDIO_LOCAL_AGENTS_DIR` / `ACC_LMSTUDIO_LOCAL_AGENTS_REPO_URL` | this repo | location/clone URL of the `linux_lmstudio_local_agents` checkout ACC delegates the optional model component to |
+| `ACC_CATALOG_LMSTUDIO_MODEL` | this repo | internal env pass from `lib/qwen_codex.sh` to `scripts/generate_model_catalog.py` (renamed from `LMSTUDIO_MODEL`; `ACC_LMSTUDIO_MODEL` is a separate per-launch var) |
+
+Names that are deliberately **not** env vars and keep their spelling:
+`LMSTUDIO_CODING_AGENT_*` / `LMSTUDIO_CONTEXT` / `LMSTUDIO_AUTOCOMPACT` are
+Codex `config.toml` keys, `LMSTUDIO_AUTOCOMPLETE_*` are keys of
+`linux_programming_setup`'s `configs/lmstudio/autocomplete.env` product file,
+and `PHRASE_AUTOMATION_ROOT` is a path constant to the separate
+`phrase_automation` repo.
+
+## Common environment overrides
+
+Common environment overrides:
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `ACC_TMUX_SESSION` | `agent_command_center` | tmux session name |
+| `ACC_TRACKER_TMUX_SESSION` | — | tmux session used by the tracker service (separate from the ACC session) |
+| `ACC_TRACKER_STATE_DIR` | `~/.local/state/codex-agent-tracker` | tracker state root (workflow plans, scrollback, history DBs) |
+| `ACC_STATE_DIR` / `ACC_SERVICE_NAME` | `~/.local/state/agent-command-center` / tracker service unit | ACC service state and unit name |
+| `ACC_CLI_WINDOW_ENV_FILE` | tracker `env` file | per-window env file read for `ACC_CLI_WINDOW_*` markers |
+| `ACC_QWEN_PARALLELISM` | `1` | concurrent Local/Qwen turns |
+| `ACC_TTS_SPEED` | `1.5` | default Kokoro speech speed before `acc speed` persists a value |
+| `ACC_TTS_VOLUME_PERCENT` | `1000` | default Kokoro voice volume before `acc volume` persists a value |
+| `ACC_TRACKER_STATE_DIR` | `~/.local/state/codex-agent-tracker` | tracker state/log directory |
+| `ACC_PROJECT_DIR` | current checkout root | current Git checkout (or current directory outside Git), refreshed before each Bash prompt |
+| `ACC_PROJECT_NAME` | current checkout name | basename used to form the project-specific ACC variable |
+| `ACC_<PROJECT>_DIR` | set after visiting a project | project-specific path shorthand, such as `ACC_INSTALLATION_SCRIPTS_DIR` |
+| `ACC_PROJECT_SHORTCUT` | empty when unconfigured | current directory shortcut from the configured directory bindings, such as `kwad` |
+| `ACC_PROJECT_SHORTCUTS_FILE` | `~/projects/linux_keyboard_workflows/default.json` | JSON directory bindings such as `cpa`. Falls back to the former automation registry if the new checkout is absent. |
+| `ACC_CODEX_INSTANCE` | `1` | ChatGPT Codex account instance for `ca`/`cx`/`cr`/`cac` and bare `codex` (`ca2` or `cx2` sets this to 2; `1` is `~/.codex`) |
+| `ACC_USE_EXTERNAL_KITTY_DESCRIPTION` | `1` | use `kitty-terminal-description` for prompt title summaries when installed |
+| `ACC_KITTY_BACKGROUND_LOGO` | `1` | enable faint per-harness background logos in outlined Kitty agent consoles (`0`, `false`, `no`, or `off` disables) |
+| `ACC_KITTY_BACKGROUND_LOGO_OPACITY` | `0.16` | faint logo opacity in `(0, 1]` for Kitty console backgrounds |
+| `PROGRAMMING_PROMPTS_DIR` | `~/projects/programming_prompts` | source tree used by `acc pp`; skills are discovered below the configured family roots |
+| `ACC_WORKFLOW_FILE` | per wrapped session | stable path to the current plan in tracker state, refreshed for idle prompts and updated in place for active follow-ups |
+| `ACC_PP_DEFAULT_SKILLS` | `v2:commits,v2:worktree,v2:workflow,v2:docs,v2:testing,v2:srp,v2:commenting,v2:logging,v2:debug` | evidence-backed V2 policies enabled after provider setup across ACC harnesses; manually selected skills remain intact |
+| `ACC_PP_<HARNESS>` | unset | ORIGINAL per-harness prompt action override; use `CA`, `CCA`, `CLA`, `QA`, `OA`, `NA`, `OCA`, or `GA` |
+| `ACC_PP_V2_<HARNESS>` | unset | V2 per-harness prompt action override using the same harness suffixes |
+| `LMSTUDIO_CODING_AGENT_MODEL` | `qwen3.8-27b` | Local/Qwen coding model key used when the optional model component is selected |
+| `LMLA_DOWNLOAD_MODELS` | `1` | allow downloads of selected catalog models when the optional model component runs (owned by `linux_lmstudio_local_agents`) |
+| `LMLA_DAEMON_SETTLE_SECONDS` | `8` | wait after `lms daemon up` before loading models (owned by `linux_lmstudio_local_agents`) |
+| `LMLA_LLM_RUNTIME_ALIAS` | CUDA llama.cpp runtime alias | optional LM Studio runtime selection (owned by `linux_lmstudio_local_agents`) |
+| `QWEN_CODEX_AUTO_COMPACT_TOKEN_LIMIT` | `86016` | Local/Qwen token count that triggers automatic context compaction |
+| `QWEN_CODEX_PICKER_HANDOFF_TIMEOUT` | `120` | seconds `qr` waits for a resume-picker selection before leaving Qwen in control |
+| `CLAUDE_MODEL` | `~/.claude/settings.json` model | Exact Claude model forwarded as `--model` and persisted across tracked tmux launches |
+| `CODEX_TTS_VOICE` | `af_aoede` | Codex launch metadata voice override (energetic female; distinct from every other harness voice) |
+| `GROK_TTS_VOICE` | `af_kore` | Grok launch metadata voice override (energetic female; distinct from Local/Qwen `af_heart`) |
+| `GROK_CODEX_MODEL` | `grok-4.6` (when unset) | Exact Grok model forwarded by `ga`, resume aliases, and bare `grok` when no model flag overrides it |
+| `NVIDIA_CODEX_MODEL` | `deepseek-ai/deepseek-v4-pro` | NVIDIA Codex (`na`/`nvi`) model on the NVIDIA build API |
+| `OPENROUTER_API_KEY` | — | Optional OpenRouter API key (read dynamically from this repo's private `.env` or environment on every naming attempt; when unset, no API calls are made, sessions use agent-kind names such as `(codex)`, and the taskbar logo stays default white) |
+| `ACC_OPENROUTER_ENV_FILE` | `<primary checkout>/.env` | Private `.env` path checked dynamically on every window-naming attempt for optional `OPENROUTER_API_KEY` |
+| `NVIDIA_API_KEY` | — | NVIDIA build API key (from this repo's `.env` or the environment) |
+| `NVIDIA_CODEX_TTS_VOICE` | `af_sarah` | NVIDIA agent launch metadata voice override |
+
+## Current project variables
+
+ACC exposes the current project path directly in interactive shells. From a
+project or one of its subdirectories, use `echo "$ACC_PROJECT_DIR"` to print
+the checkout root or `cd "$ACC_PROJECT_DIR"` to return to it. ACC also keeps a
+project-specific variable after you visit that project, so the installation
+scripts checkout can be reused with `cd "$ACC_INSTALLATION_SCRIPTS_DIR"`.
+Names are derived from the directory name, uppercased, and prefixed with
+`ACC_`; for example, `webar-demo` becomes `ACC_WEBAR_DEMO_DIR`. These variables
+are owned by ACC and do not replace Linux Keyboard Workflows's environment variables.
+When the current directory matches a configured directory binding, use
+`echo "$ACC_PROJECT_SHORTCUT"` to print its shortcut—for example, `kwad` for
+`webar-demo`. ACC reads the existing directory-binding JSON when available and
+leaves the variable empty when no binding matches.

@@ -228,7 +228,7 @@ def test_graphify_component_keeps_claude_and_removes_codex_registration(tmp_path
     components = (ROOT_DIR / "installer" / "components.sh").read_text(encoding="utf-8")
     installer = (ROOT_DIR / "scripts" / "install_standalone.sh").read_text(encoding="utf-8")
     lib = (ROOT_DIR / "lib" / "graphify.sh").read_text(encoding="utf-8")
-    readme = (ROOT_DIR / "README.md").read_text(encoding="utf-8")
+    readme = (ROOT_DIR / "docs" / "installation.md").read_text(encoding="utf-8")
 
     line = next(
         line for line in components.splitlines() if line.strip().startswith('"graphify|')
@@ -279,7 +279,7 @@ def test_graphify_component_keeps_claude_and_removes_codex_registration(tmp_path
     assert "hook-guard search" in lib
     assert "hook-guard read" in lib
     assert "| `graphify` |" in readme
-    assert "graphify hook-guard" in readme, "README must document how to confirm it is on"
+    assert "graphify hook-guard" in readme, "installation docs must document how to confirm it is on"
     assert "supported AI coding CLIs" not in readme
     assert "Claude Code is always registered; Gemini CLI" not in readme
 

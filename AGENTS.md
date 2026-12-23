@@ -80,7 +80,8 @@ help output with saved checks in `tests/test_acc_help.py` or a focused help test
 such as `tests/test_workspace_help.py`; run checks without launching agents,
 opening windows, or modifying user metadata. After delivery, refresh installed
 harnesses and verify the installed `acc help` matches the merged source.
-Update the root README's terminal examples after the feature cycles finish.
+Update the matching `docs/` page after the feature cycles finish, and the root
+README when a common command, requirement, or setting changes.
 
 ## Taskbar hover and console shortcuts
 
@@ -290,7 +291,7 @@ Update these locations in the same change:
      supported effort, and legacy alias used by the transfer menu.
    - `scripts/tracker_sessions.py` — normalize previously observed Sol model
      labels to the canonical id.
-   - `README.md` and `tests/test_agent_models.py`,
+   - `docs/commands.md` and `tests/test_agent_models.py`,
      `tests/test_agent_sessions.py`, `tests/test_agent_status_publisher.py`,
      `tests/test_phrase_automation_commit_integration.py`, and
      `tests/test_session_prompt_history.py` — public model names and fixtures.
