@@ -309,7 +309,7 @@ def test_standalone_installer_registers_git_identity_component():
     source = (ROOT_DIR / "scripts" / "install_standalone.sh").read_text(encoding="utf-8")
     components = (ROOT_DIR / "installer" / "components.sh").read_text(encoding="utf-8")
     lib = (ROOT_DIR / "lib" / "git_identity.sh").read_text(encoding="utf-8")
-    readme = (ROOT_DIR / "README.md").read_text(encoding="utf-8")
+    readme = (ROOT_DIR / "docs" / "installation.md").read_text(encoding="utf-8")
 
     assert 'source "$SCRIPT_DIR/lib/git_identity.sh"' in source
     assert "git_identity|" in components
@@ -331,7 +331,7 @@ def test_pxpipe_proxy_is_optional_tweaks_component_with_package_detection():
     )
     pxpipe_lib = (ROOT_DIR / "lib" / "pxpipe_proxy.sh").read_text(encoding="utf-8")
     helper = (ROOT_DIR / "scripts" / "acc-pxpipe-proxy").read_text(encoding="utf-8")
-    readme = (ROOT_DIR / "README.md").read_text(encoding="utf-8")
+    readme = (ROOT_DIR / "docs" / "installation.md").read_text(encoding="utf-8")
 
     entry = next(
         line for line in components.splitlines() if line.strip().startswith('"pxpipe_proxy|')
