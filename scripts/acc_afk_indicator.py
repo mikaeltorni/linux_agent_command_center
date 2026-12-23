@@ -42,7 +42,7 @@ DASHBOARD_BG_MANUAL = "#0c2422"
 # name, module attribute and CLI entrypoint keeps working unchanged.
 from sibling_loader import load_siblings
 
-load_siblings(globals(), ['acc_afk_snapshot', 'acc_afk_quota_rate', 'acc_afk_format', 'acc_afk_render_text', 'acc_afk_spotify', 'acc_afk_presence', 'acc_afk_daily', 'acc_afk_cards', 'acc_afk_activity_socket', 'acc_afk_media', 'acc_afk_x11', 'acc_afk_recovery', 'acc_afk_positions', 'acc_afk_watch', 'acc_afk_main'])
+load_siblings(globals(), ['acc_afk_snapshot', 'acc_afk_quota_rate', 'acc_afk_format', 'acc_afk_render_text', 'acc_afk_spotify', 'acc_afk_presence', 'acc_afk_daily', 'acc_afk_cards', 'acc_afk_activity_socket', 'acc_afk_media', 'acc_afk_x11', 'acc_afk_recovery', 'acc_afk_positions', 'acc_afk_idle', 'acc_afk_standby', 'acc_afk_dashboard_load', 'acc_afk_watch', 'acc_afk_main'])
 
 
 

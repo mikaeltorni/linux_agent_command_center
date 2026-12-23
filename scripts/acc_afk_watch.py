@@ -3,8 +3,6 @@
 import sys
 import select
 from concurrent.futures import ThreadPoolExecutor
-import time
-import math
 import os
 import subprocess
 import tkinter as tk
@@ -85,8 +83,6 @@ def _watch_impl(manual=False):
     """
     print(f"manual={manual}")
     manage_power = not manual and os.environ.get("XDG_SESSION_TYPE") == "x11"
-    # None allows a request this idle period, False records a failed request.
-    power_saved = None
     window = tk.Tk()
     window.withdraw()
     window.overrideredirect(True)
@@ -99,8 +95,8 @@ def _watch_impl(manual=False):
     visible = False
     closed = False
     state = Path(os.environ.get("ACC_TRACKER_STATE_DIR", Path.home() / ".local/state/codex-agent-tracker"))
-    recovery = WindowRecovery(state / "afk-window-recovery.json") if manage_power else None
-    positions = WindowPositions(state / "afk-window-positions.json") if manage_power else None
+    standby = _MonitorStandby(state) if manage_power else None
+    clock = _IdleClock()
     status_root = Path(os.environ.get("XDG_STATE_HOME", Path.home() / ".local/state"))
 
     requested = manual
@@ -116,7 +112,7 @@ def _watch_impl(manual=False):
         Returns: None.
         """
         print("parameters=none")
-        nonlocal closed, visible, requested, last_captured, cancel_input
+        nonlocal closed, visible, requested, cancel_input
         if visible and not closed:
             requested = False
             visible = False
@@ -129,7 +125,7 @@ def _watch_impl(manual=False):
                 window.destroy()
             else:
                 window.withdraw()
-                last_captured = time.monotonic()
+                clock.dismissed()
         print(None)
 
     def on_card_click(event):
@@ -158,36 +154,6 @@ def _watch_impl(manual=False):
         ))
     receiver = None if manual else activity_socket()
     media_monitor = None if manual else start_desktop_media_monitor()
-    last_captured = None
-    previous_idle = None
-    idle_offset = 0
-    media_pending = None
-    pending_reset = None
-
-    def load_dashboard(sources):
-        """Read monitor and dashboard sources without accessing Tk.
-
-        Parameters: sources - paired dashboard status and taskbar documents.
-        Returns: monitor geometry and joined dashboard snapshot.
-        """
-        print("sources=<redacted>")
-        status, bar = sources
-        monitor = primary_geometry()
-        entries = status.get("entries")
-        tmux_names = {
-            str(row["tmux_name"])
-            for row in (entries if isinstance(entries, list) else ())
-            if isinstance(row, dict) and row.get("tmux_name")
-        }
-        models, efforts = read_session_metadata(state / "sessions/registry.json", tmux_names)
-        snapshot = workspace_snapshot(status, bar, models, efforts)
-        snapshot["codex_status"] = read_snapshot(status_root / "agentic-cli-status/status.json")
-        snapshot["daily_activity"] = read_snapshot(state / "daily_activity.json")
-        snapshot["presence"] = activity_presence_line(state, status, bar, snapshot["daily_activity"], time.time())
-        snapshot["spotify_title"] = spotify_playback_title(force=not visible and hotkey is None)
-        result = monitor, snapshot
-        print("result=<redacted dashboard>")
-        return result
 
     def prepare_dashboard(monitor, snapshot):
         """Draw a complete frame at the target monitor size without mapping it.
@@ -270,12 +236,12 @@ def _watch_impl(manual=False):
         Returns: None.
         """
         print(f"source={source} mask={mask}")
-        nonlocal requested, last_captured
+        nonlocal requested
         if captured_activity(source, toggle=True):
             if visible:
                 close_window()
             else:
-                last_captured = time.monotonic()
+                clock.dismissed()
                 requested = True
                 show_dashboard()
         print(None)
@@ -288,7 +254,9 @@ def _watch_impl(manual=False):
         """
         print("parameters=none")
         if not closed:
-            prepare_dashboard(*load_dashboard(dashboard_sources(state)))
+            prepare_dashboard(*_load_dashboard(
+                dashboard_sources(state), state, status_root, not visible and hotkey is None,
+            ))
             show_dashboard()
             window.after(1000, refresh_manual)
         print(None)
@@ -313,8 +281,7 @@ def _watch_impl(manual=False):
         """
         print("parameters=none")
         nonlocal pending_frame, cancel_input
-        nonlocal visible, last_captured, previous_idle, idle_offset, media_pending, pending_reset
-        nonlocal power_saved
+        nonlocal visible
         if closed:
             print(None)
             return
@@ -328,76 +295,28 @@ def _watch_impl(manual=False):
         # Keep the song cache fresh in the background and re-query instantly
         # when a media key was pressed, so the window opens on the current song.
         spotify_playback_title(force=any(message.startswith(b"media") for message in activity))
-        if b"activity" in activity:
-            last_captured = time.monotonic()
-            idle_offset = 0
-            media_pending = None
-            pending_reset = None
-        elif visible:
-            received_at = time.monotonic()
-            media_times = [received_at] if b"media" in activity else []
-            for message in activity:
-                if message.startswith(b"media:"):
-                    try:
-                        timestamp = float(message[6:])
-                    except ValueError:
-                        continue
-                    if math.isfinite(timestamp) and received_at - 5 <= timestamp <= received_at:
-                        media_times.append(timestamp)
-            if media_times:
-                media_pending = max(media_times)
-        if pending_reset is not None:
-            saved_idle, reset_time = pending_reset
-            idle_offset = saved_idle if (media_pending is not None and abs(media_pending - reset_time) < 0.35 and b"activity" not in activity) else 0
-            pending_reset = None
-            media_pending = None
-        if idle is not None:
-            if previous_idle is not None and idle < previous_idle:
-                if media_pending is not None and abs(time.monotonic() - idle / 1000 - media_pending) < 0.35:
-                    idle_offset += previous_idle
-                elif visible and (receiver is not None or media_monitor is not None) and not activity:
-                    pending_reset = (idle_offset + previous_idle, time.monotonic() - idle / 1000)
-                    media_pending = None
-                    previous_idle = idle
-                    window.after(350, tick)
-                    print(None)
-                    return
-                else:
-                    idle_offset = 0
-                media_pending = None
-            previous_idle = idle
-            idle += idle_offset
-        idle_seconds = idle / 1000 if idle is not None else 0
-        if last_captured is not None:
-            idle_seconds = min(idle_seconds, time.monotonic() - last_captured)
-        if manage_power:
-            standby_seconds = read_afk_timeout(state / "settings.json")
-            standby_due = idle_seconds >= standby_seconds
-            if standby_due and power_saved is None:
-                recovery.standby()
-                power_saved = set_x11_display_power(awake=False)
-            elif standby_due and power_saved:
-                recovery.refresh()
-            elif not standby_due and (idle is not None or b"activity" in activity):
-                if not power_saved or set_x11_display_power(awake=True):
-                    if power_saved:
-                        recovery.wake()
-                    power_saved = None
-            if not power_saved:
-                recovery.tick()
-                # Standby recovery owns the windows until it finishes.
-                if recovery.deadline is None:
-                    positions.tick(idle_seconds)
+        idle_seconds = clock.idle_seconds(
+            idle, activity, visible=visible, sees_input=receiver is not None or media_monitor is not None,
+        )
+        if idle_seconds is None:
+            window.after(350, tick)
+            print(None)
+            return
+        if standby is not None:
+            standby.update(idle_seconds, input_known=idle is not None or b"activity" in activity)
+        power_saved = standby is not None and standby.saved
         show_status = idle_seconds >= screensaver_seconds and not power_saved
         sources = dashboard_sources(state) if show_status or hotkey is not None else ({}, {})
         automatic = show_status and dashboard_entries(sources[0], datetime.now(timezone.utc))
         if loader is not None:
             if pending_frame is None and not power_saved:
-                pending_frame = loader.submit(load_dashboard, sources)
+                pending_frame = loader.submit(_load_dashboard, sources, state, status_root, False)
                 window.after(16, finish_refresh)
         elif automatic or hotkey is not None:
             # Prime the canvas once before accepting hotkeys.
-            prepare_dashboard(*load_dashboard(sources))
+            prepare_dashboard(*_load_dashboard(
+                sources, state, status_root, not visible and hotkey is None,
+            ))
         if requested or automatic:
             show_dashboard()
         elif visible:
@@ -424,7 +343,7 @@ def _watch_impl(manual=False):
     finally:
         if cancel_input is not None:
             cancel_input()
-        if power_saved:
+        if standby is not None and standby.saved:
             set_x11_display_power(awake=True)
         if hotkey is not None:
             if loader is not None:
