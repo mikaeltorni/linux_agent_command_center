@@ -30,7 +30,7 @@ def test_status_snapshot_is_visible(tmp_path):
         {"tmux_name": "acc-one", "phase": "RUNNING", "kind": "codex"},
         {"tmux_name": "acc-two", "phase": "DONE", "kind": "grok"},
     ]}))
-    result = subprocess.run([sys.executable, str(SCRIPT)], env={**os.environ, "ACC_TRACKER_STATE_DIR": str(tmp_path)}, capture_output=True, text=True)
+    result = subprocess.run([sys.executable, str(SCRIPT)], env={**os.environ, "ACC_TRACKER_STATE_DIR": str(tmp_path), "PYTHONPATH": os.pathsep.join(sys.path)}, capture_output=True, text=True)
     assert result.returncode == 0, result.stderr
     assert "acc-one" in result.stdout and "RUNNING" in result.stdout
     assert "acc-two" in result.stdout and "DONE" in result.stdout
@@ -44,7 +44,7 @@ def test_missing_snapshot_is_explained(tmp_path):
     Returns: None.
     """
     print(f"tmp_path={tmp_path}")
-    result = subprocess.run([sys.executable, str(SCRIPT)], env={**os.environ, "ACC_TRACKER_STATE_DIR": str(tmp_path)}, capture_output=True, text=True)
+    result = subprocess.run([sys.executable, str(SCRIPT)], env={**os.environ, "ACC_TRACKER_STATE_DIR": str(tmp_path), "PYTHONPATH": os.pathsep.join(sys.path)}, capture_output=True, text=True)
     assert result.returncode == 0, result.stderr
     assert "No agents" in result.stdout
     print(None)

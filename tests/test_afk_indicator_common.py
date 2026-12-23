@@ -319,28 +319,13 @@ def _bg_canvas_spy():
 
 
 def _load_indicator_with_stubbed_tk(name):
-    """Load acc_afk_indicator, stubbing tkinter only when the real module is unavailable.
+    """Load acc_afk_indicator; tests/stubs supplies tkinter when it is not installed.
 
     Parameters: name - module name for importlib.
     Returns: the loaded module.
     """
     print(f"name={name}")
     import importlib.util
-    import types
-    try:
-        import tkinter  # noqa: F401
-    except ModuleNotFoundError:
-        if "tkinter" not in sys.modules:
-            tk_stub = types.ModuleType("tkinter")
-            tk_stub.Canvas = type("Canvas", (), {})
-            tk_stub.Tk = type("Tk", (), {})
-            tk_stub.Toplevel = type("Toplevel", (), {})
-            tk_stub.TclError = type("TclError", (Exception,), {})
-            font_stub = types.ModuleType("tkinter.font")
-            font_stub.Font = type("Font", (), {})
-            tk_stub.font = font_stub
-            sys.modules["tkinter"] = tk_stub
-            sys.modules["tkinter.font"] = font_stub
     spec = importlib.util.spec_from_file_location(name, SCRIPT)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)

@@ -16,6 +16,8 @@ import pytest
 _REPO_ROOT = Path(__file__).resolve().parent.parent
 _SCRIPTS_DIR = _REPO_ROOT / "scripts"
 sys.path.insert(0, str(_SCRIPTS_DIR))
+# Last on the path, so an installed tkinter always wins over the stand-in.
+sys.path.append(str(_REPO_ROOT / "tests" / "stubs"))
 
 
 def _add_token_counter_checkout() -> str | None:
