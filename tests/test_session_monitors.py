@@ -391,6 +391,8 @@ def test_saved_monitor_resolves_from_provider_venv(tmp_path, monkeypatch, runtim
     monkeypatch.setattr(sys, 'base_prefix', '/usr')
     monkeypatch.setattr(sys, 'prefix', str(tmp_path) if runtime == 'linked-venv' else '/usr')
     monkeypatch.setitem(sys.modules, 'gi', None)
+    # An earlier test may have loaded the real bindings already.
+    monkeypatch.setitem(sys.modules, 'gi.repository', None)
     monkeypatch.setattr(monitors.subprocess, 'run', lambda argv, **kw:
         calls.append(argv) or subprocess.CompletedProcess(argv, 0, json.dumps(display_state()), ''))
     target = monitors.saved_monitor_target({'connector': 'DP-4', 'vendor': 'Vendor',
