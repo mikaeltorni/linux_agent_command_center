@@ -11,7 +11,7 @@ import time
 import tomllib
 from types import SimpleNamespace
 import pytest
-from contextlib import redirect_stdout, contextmanager
+from contextlib import redirect_stdout
 from datetime import datetime
 from importlib.machinery import SourceFileLoader
 from pathlib import Path
@@ -28,6 +28,7 @@ from test_agent_tracker_runtime_common import (
     _write_lmstudio_selection,
     load_tracker_module,
 )
+from tracker_test_support import locked_state_stub
 
 
 def test_cmd_voice_delegates_to_agent_tts(monkeypatch):
@@ -71,12 +72,7 @@ def test_start_registration_is_silent_until_prompt_hook(monkeypatch):
     calls = _capture_agent_tts(monkeypatch, tracker)
     state = tracker.default_state()
 
-    @contextmanager
-    def fake_locked_state():
-        """Provide isolated tracker state for the start registration."""
-        yield state
-
-    monkeypatch.setattr(tracker, "locked_state", fake_locked_state)
+    monkeypatch.setattr(tracker, "locked_state", locked_state_stub(state))
     monkeypatch.setattr(tracker, "append_log", lambda message: None)
 
     tracker.cmd_start(
@@ -142,12 +138,7 @@ def test_cmd_announce_refired_finish_dedups_without_resummarizing(monkeypatch):
     calls = _capture_agent_tts(monkeypatch, tracker)
     state = {}
 
-    @contextmanager
-    def fake_locked_state():
-        """Provide a shared in-memory state for the dedup helper."""
-        yield state
-
-    monkeypatch.setattr(tracker, "locked_state", fake_locked_state)
+    monkeypatch.setattr(tracker, "locked_state", locked_state_stub(state))
 
     summary_calls = {"count": 0}
 
@@ -189,12 +180,7 @@ def test_cmd_announce_distinct_claude_tasks_inside_dedup_window_both_speak(monke
     calls = _capture_agent_tts(monkeypatch, tracker)
     state = {}
 
-    @contextmanager
-    def fake_locked_state():
-        """Provide a shared in-memory state for the dedup helper."""
-        yield state
-
-    monkeypatch.setattr(tracker, "locked_state", fake_locked_state)
+    monkeypatch.setattr(tracker, "locked_state", locked_state_stub(state))
     monkeypatch.setattr(
         tracker,
         "summarized_completion_message",
@@ -266,12 +252,7 @@ def test_announce_recently_spoken_suppresses_refired_hook(monkeypatch):
     monkeypatch.setenv("ACC_ANNOUNCE_DEDUP_SECONDS", "300")
     state = {}
 
-    @contextmanager
-    def fake_locked_state():
-        """Provide a shared in-memory state for the dedup helper."""
-        yield state
-
-    monkeypatch.setattr(tracker, "locked_state", fake_locked_state)
+    monkeypatch.setattr(tracker, "locked_state", locked_state_stub(state))
 
     text = "Project demo done with Fix TTS on workspace 4"
     # First utterance speaks; an identical repeat within the window is suppressed.
@@ -288,12 +269,7 @@ def test_announce_recently_spoken_disabled_with_zero_window(monkeypatch):
     monkeypatch.setenv("ACC_ANNOUNCE_DEDUP_SECONDS", "0")
     state = {}
 
-    @contextmanager
-    def fake_locked_state():
-        """Provide a shared in-memory state for the dedup helper."""
-        yield state
-
-    monkeypatch.setattr(tracker, "locked_state", fake_locked_state)
+    monkeypatch.setattr(tracker, "locked_state", locked_state_stub(state))
 
     text = "Project demo done with Fix TTS on workspace 4"
     assert tracker.announce_recently_spoken("finish", "demo", text) is False

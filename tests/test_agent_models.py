@@ -6,10 +6,11 @@ from __future__ import annotations
 import importlib.util
 import io
 import sys
-from contextlib import contextmanager, redirect_stdout
+from contextlib import redirect_stdout
 from importlib.machinery import SourceFileLoader
 from pathlib import Path
 from test_standalone_install_common import installed_tracker_modules
+from tracker_test_support import empty_locked_state
 
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -312,16 +313,11 @@ def _assert_codex_argv_pins_model_effort(command, model: str, effort: str) -> No
 def _stub_codex_launch_exec(tracker, monkeypatch, commands: list) -> None:
     """Stub process spawn so ca/cx tests drive argv without tmux or Codex."""
 
-    @contextmanager
-    def fake_locked_state():
-        """Provide empty state for launch command construction."""
-        yield {"agents": {}}
-
     monkeypatch.setattr(tracker, "resolve_project_root", lambda cwd=None: "/repo")
     monkeypatch.setattr(tracker, "human_project_name", lambda path: "Repo")
     monkeypatch.setattr(tracker, "active_project_instance_number", lambda *args: 1)
     monkeypatch.setattr(tracker, "agent_metadata_env", lambda *args: {})
-    monkeypatch.setattr(tracker, "locked_state", fake_locked_state)
+    monkeypatch.setattr(tracker, "locked_state", empty_locked_state)
     monkeypatch.setattr(tracker, "set_terminal_prompt_title", lambda *a, **k: None)
     monkeypatch.setattr(tracker, "summarized_prompt_title", lambda *a, **k: "title")
     monkeypatch.setattr(tracker, "attach_phrase_automation_linkage", lambda *a, **k: None)
@@ -474,16 +470,11 @@ def test_launch_agent_uses_selected_model_and_native_flags(monkeypatch):
     tracker = load_module("codex_agent_tracker_model_launch", SCRIPTS / "codex-agent-tracker")
     commands = []
 
-    @contextmanager
-    def fake_locked_state():
-        """Provide empty state for launch command construction."""
-        yield {"agents": {}}
-
     monkeypatch.setattr(tracker, "resolve_project_root", lambda cwd=None: "/repo")
     monkeypatch.setattr(tracker, "human_project_name", lambda path: "Repo")
     monkeypatch.setattr(tracker, "active_project_instance_number", lambda *args: 1)
     monkeypatch.setattr(tracker, "agent_metadata_env", lambda *args: {})
-    monkeypatch.setattr(tracker, "locked_state", fake_locked_state)
+    monkeypatch.setattr(tracker, "locked_state", empty_locked_state)
     monkeypatch.setattr(
         tracker,
         "exec_agent_command",
@@ -523,11 +514,6 @@ def test_default_codex_launch_pins_astra_for_selected_account(monkeypatch):
     tracker = load_module("codex_agent_tracker_gpt6_default", SCRIPTS / "codex-agent-tracker")
     commands = []
 
-    @contextmanager
-    def fake_locked_state():
-        """Provide empty state for launch command construction."""
-        yield {"agents": {}}
-
     monkeypatch.setattr(tracker, "resolve_project_root", lambda cwd=None: "/repo")
     monkeypatch.setattr(tracker, "human_project_name", lambda path: "Repo")
     monkeypatch.setattr(tracker, "active_project_instance_number", lambda *args: 1)
@@ -536,7 +522,7 @@ def test_default_codex_launch_pins_astra_for_selected_account(monkeypatch):
         "agent_metadata_env",
         lambda *args: {tracker.ACC_CODEX_INSTANCE_ENV: "3"},
     )
-    monkeypatch.setattr(tracker, "locked_state", fake_locked_state)
+    monkeypatch.setattr(tracker, "locked_state", empty_locked_state)
     monkeypatch.setattr(
         tracker,
         "exec_agent_command",
@@ -563,11 +549,6 @@ def test_default_codex_launch_uses_astra_when_account_has_capacity(monkeypatch):
     tracker = load_module("codex_agent_tracker_gpt6_healthy_default", SCRIPTS / "codex-agent-tracker")
     commands = []
 
-    @contextmanager
-    def fake_locked_state():
-        """Provide empty state for launch command construction."""
-        yield {"agents": {}}
-
     monkeypatch.setattr(tracker, "resolve_project_root", lambda cwd=None: "/repo")
     monkeypatch.setattr(tracker, "human_project_name", lambda path: "Repo")
     monkeypatch.setattr(tracker, "active_project_instance_number", lambda *args: 1)
@@ -576,7 +557,7 @@ def test_default_codex_launch_uses_astra_when_account_has_capacity(monkeypatch):
         "agent_metadata_env",
         lambda *args: {tracker.ACC_CODEX_INSTANCE_ENV: "3"},
     )
-    monkeypatch.setattr(tracker, "locked_state", fake_locked_state)
+    monkeypatch.setattr(tracker, "locked_state", empty_locked_state)
     monkeypatch.setattr(
         tracker,
         "exec_agent_command",

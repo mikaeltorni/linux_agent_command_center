@@ -11,7 +11,7 @@ import time
 import tomllib
 from types import SimpleNamespace
 import pytest
-from contextlib import redirect_stdout, contextmanager
+from contextlib import redirect_stdout
 from datetime import datetime
 from importlib.machinery import SourceFileLoader
 from pathlib import Path
@@ -28,6 +28,7 @@ from test_agent_tracker_runtime_common import (
     _write_lmstudio_selection,
     load_tracker_module,
 )
+from tracker_test_support import locked_state_stub
 
 
 @pytest.mark.parametrize("agent_env", [
@@ -114,12 +115,7 @@ def test_tracker_finish_does_not_announce_on_wrapper_exit(monkeypatch):
     }
     announcements = []
 
-    @contextmanager
-    def fake_locked_state():
-        """Provide the tracked agent state used by cmd_finish."""
-        yield state
-
-    monkeypatch.setattr(tracker, "locked_state", fake_locked_state)
+    monkeypatch.setattr(tracker, "locked_state", locked_state_stub(state))
     monkeypatch.setattr(tracker, "announce_finish_once", lambda *a, **k: announcements.append(a))
 
     result = tracker.cmd_finish(type("Args", (), {"token": "run-1", "status": 0, "quiet": True})())
@@ -154,12 +150,7 @@ def test_tracker_finish_ignores_stored_completion_message_without_hook(monkeypat
     }
     spawned = []
 
-    @contextmanager
-    def fake_locked_state():
-        """Provide the tracked agent state used by cmd_finish."""
-        yield state
-
-    monkeypatch.setattr(tracker, "locked_state", fake_locked_state)
+    monkeypatch.setattr(tracker, "locked_state", locked_state_stub(state))
     monkeypatch.setattr(tracker, "agent_tts_available", lambda: True)
     monkeypatch.setattr(tracker, "spawn_agent_tts", lambda args: spawned.append(args))
 
@@ -181,12 +172,7 @@ def test_end_hook_can_announce_after_wrapper_exit(monkeypatch):
     state = {"agents": {"run-1": agent}, "qwen_queue": [], "settings": {}}
     announcements = []
 
-    @contextmanager
-    def fake_locked_state():
-        """Share state across wrapper exit and the delayed hook."""
-        yield state
-
-    monkeypatch.setattr(tracker, "locked_state", fake_locked_state)
+    monkeypatch.setattr(tracker, "locked_state", locked_state_stub(state))
     monkeypatch.setattr(tracker, "maybe_capture_wrapped_runtime_session_id", lambda *args: None)
     monkeypatch.setattr(tracker, "announce_finish_once", lambda *args: announcements.append(args))
 
@@ -214,12 +200,7 @@ def test_expired_retired_turn_cannot_announce(monkeypatch):
     }
     announcements = []
 
-    @contextmanager
-    def fake_locked_state():
-        """Supply an expired turn to the hook command."""
-        yield state
-
-    monkeypatch.setattr(tracker, "locked_state", fake_locked_state)
+    monkeypatch.setattr(tracker, "locked_state", locked_state_stub(state))
     monkeypatch.setattr(tracker, "announce_finish_once", lambda *args: announcements.append(args))
     args = argparse.Namespace(queue_id="", token="old-run", turn_id="turn-1", status=0)
     assert tracker.cmd_turn_complete(args) == 0

@@ -1,5 +1,4 @@
 """Public interrupted speech delivery, dedupe and completion-hook regressions."""
-from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 import json
@@ -8,6 +7,7 @@ import pytest
 from stale_pane_monitor import update_stopped_agents_from_panes
 from agent_status_publisher import build_agent_status_entries
 from test_agent_tracker_runtime import load_tracker_module
+from tracker_test_support import locked_state_stub
 
 NOW = datetime(2026, 10, 14, 7, tzinfo=timezone.utc)
 PANE = (Path(__file__).parent/'fixtures/reported_interrupted_pane.txt').read_text()
@@ -132,18 +132,7 @@ def test_late_completion_hook_does_not_say_interrupted_work_finished(monkeypatch
     agent.update(session_completion_pending_hook=True,session_completion_turn_id='first')
     calls=[]
 
-    @contextmanager
-    def locked():
-        """Yield the isolated live-shaped tracker state.
-
-        Parameters: none.
-        Returns: context yielding mutable state.
-        """
-        print('parameters=none')
-        yield state
-        print(None)
-
-    monkeypatch.setattr(tracker,'locked_state',locked)
+    monkeypatch.setattr(tracker,'locked_state',locked_state_stub(state))
     monkeypatch.setattr(tracker,'append_log',lambda _:None)
     monkeypatch.setattr(tracker,'finish_agent_workflow',lambda *_:False)
     monkeypatch.setattr(tracker,'update_all_finished_announcement',lambda *_:None)

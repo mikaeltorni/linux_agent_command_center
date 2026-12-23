@@ -11,7 +11,7 @@ import time
 import tomllib
 from types import SimpleNamespace
 import pytest
-from contextlib import redirect_stdout, contextmanager
+from contextlib import redirect_stdout
 from datetime import datetime
 from importlib.machinery import SourceFileLoader
 from pathlib import Path
@@ -28,6 +28,7 @@ from test_agent_tracker_runtime_common import (
     _write_lmstudio_selection,
     load_tracker_module,
 )
+from tracker_test_support import locked_state_stub
 
 
 def test_launch_feature_key_is_process_stable_and_never_inherited(monkeypatch):
@@ -74,12 +75,7 @@ def test_cmd_start_records_the_feature_key_from_the_launch_environment(monkeypat
     tracker = load_tracker_module()
     state = {"agents": {}}
 
-    @contextmanager
-    def fake_locked_state():
-        """Provide the in-memory tracker state used by cmd_start."""
-        yield state
-
-    monkeypatch.setattr(tracker, "locked_state", fake_locked_state)
+    monkeypatch.setattr(tracker, "locked_state", locked_state_stub(state))
     monkeypatch.setattr(tracker, "announce_start_async", lambda *a, **k: None)
     monkeypatch.setenv("ACC_FEATURE_KEY", "launch-env-key")
 

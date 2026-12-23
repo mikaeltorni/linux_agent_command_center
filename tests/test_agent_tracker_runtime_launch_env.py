@@ -11,7 +11,7 @@ import time
 import tomllib
 from types import SimpleNamespace
 import pytest
-from contextlib import redirect_stdout, contextmanager
+from contextlib import redirect_stdout
 from datetime import datetime
 from importlib.machinery import SourceFileLoader
 from pathlib import Path
@@ -28,6 +28,7 @@ from test_agent_tracker_runtime_common import (
     _write_lmstudio_selection,
     load_tracker_module,
 )
+from tracker_test_support import empty_locked_state, locked_state_stub
 
 
 def test_agent_metadata_env_uses_codex_agent_display(monkeypatch):
@@ -172,14 +173,9 @@ def test_launch_agent_attaches_completion_message_to_runtime_env(monkeypatch):
     launched_envs = []
     state = {"agents": {}, "qwen_queue": [], "settings": {}}
 
-    @contextmanager
-    def fake_locked_state():
-        """Provide a test double for locked state."""
-        yield state
-
     monkeypatch.setattr(tracker, "resolve_project_root", lambda cwd=None: "/repo/example_project")
     monkeypatch.setattr(tracker, "human_project_name", lambda path: "Project X")
-    monkeypatch.setattr(tracker, "locked_state", fake_locked_state)
+    monkeypatch.setattr(tracker, "locked_state", locked_state_stub(state))
 
     def fake_agent_metadata_env(*args):
         """Capture the base runtime metadata returned by agent_metadata_env."""
@@ -209,14 +205,9 @@ def test_launch_agent_passes_project_metadata_for_qa_and_ca(monkeypatch):
     launches = []
     state = {"agents": {}, "qwen_queue": [], "settings": {}}
 
-    @contextmanager
-    def fake_locked_state():
-        """Provide a test double for locked state."""
-        yield state
-
     monkeypatch.setattr(tracker, "resolve_project_root", lambda cwd=None: "/repo/example_project")
     monkeypatch.setattr(tracker, "human_project_name", lambda path: "Example Project")
-    monkeypatch.setattr(tracker, "locked_state", fake_locked_state)
+    monkeypatch.setattr(tracker, "locked_state", locked_state_stub(state))
     monkeypatch.setattr(tracker, "active_project_instance_number", lambda state, path, kind: 1)
     monkeypatch.setattr(
         tracker,
@@ -240,14 +231,9 @@ def test_launch_agent_places_reasoning_override_before_resume(monkeypatch):
     launched = {}
     state = {"agents": {}, "qwen_queue": [], "settings": {}}
 
-    @contextmanager
-    def fake_locked_state():
-        """Provide a test double for locked state."""
-        yield state
-
     monkeypatch.setattr(tracker, "resolve_project_root", lambda cwd=None: "/repo")
     monkeypatch.setattr(tracker, "human_project_name", lambda path: "Repo")
-    monkeypatch.setattr(tracker, "locked_state", fake_locked_state)
+    monkeypatch.setattr(tracker, "locked_state", locked_state_stub(state))
     monkeypatch.setattr(tracker, "active_project_instance_number", lambda state, path, kind: 1)
     monkeypatch.setattr(
         tracker,
@@ -286,15 +272,10 @@ def test_launch_agent_filters_global_programming_skills_when_ca_is_disabled(monk
     monkeypatch.setenv("PROGRAMMING_PROMPTS_DIR", str(tmp_path / "programming-prompts"))
     state = {"agents": {}, "qwen_queue": [], "settings": {}}
 
-    @contextmanager
-    def fake_locked_state():
-        """Provide isolated tracker state for command construction."""
-        yield state
-
     monkeypatch.setattr(tracker, "SETTINGS_FILE", settings)
     monkeypatch.setattr(tracker, "resolve_project_root", lambda cwd=None: "/repo")
     monkeypatch.setattr(tracker, "human_project_name", lambda path: "Repo")
-    monkeypatch.setattr(tracker, "locked_state", fake_locked_state)
+    monkeypatch.setattr(tracker, "locked_state", locked_state_stub(state))
     monkeypatch.setattr(tracker, "active_project_instance_number", lambda state, path, kind: 1)
     monkeypatch.setattr(
         tracker,
@@ -394,21 +375,11 @@ def test_launch_agent_preserves_prompt_with_native_skill_delivery(monkeypatch, t
     )
     state = {"agents": {}, "qwen_queue": [], "settings": {}}
 
-    @contextmanager
-    def fake_locked_state():
-        """Provide isolated tracker state for command construction.
-        Parameters: none.
-        Returns: the yielded mutable tracker state.
-        """
-        print('parameters=none')
-        yield state
-        print(None)
-
     monkeypatch.setattr(tracker, "SETTINGS_FILE", settings)
     monkeypatch.setenv("PROGRAMMING_PROMPTS_DIR", str(prompts))
     monkeypatch.setattr(tracker, "resolve_project_root", lambda cwd=None: "/repo")
     monkeypatch.setattr(tracker, "human_project_name", lambda path: "Repo")
-    monkeypatch.setattr(tracker, "locked_state", fake_locked_state)
+    monkeypatch.setattr(tracker, "locked_state", locked_state_stub(state))
     monkeypatch.setattr(
         tracker,
         "active_project_instance_number",
@@ -455,16 +426,11 @@ def test_launch_agent_no_skills_preserves_vanilla_prompt_and_skill_config(
     )
     state = {"agents": {}, "qwen_queue": [], "settings": {}}
 
-    @contextmanager
-    def fake_locked_state():
-        """Provide isolated tracker state for command construction."""
-        yield state
-
     monkeypatch.setattr(tracker, "SETTINGS_FILE", settings)
     monkeypatch.setenv("PROGRAMMING_PROMPTS_DIR", str(prompts))
     monkeypatch.setattr(tracker, "resolve_project_root", lambda cwd=None: "/repo")
     monkeypatch.setattr(tracker, "human_project_name", lambda path: "Repo")
-    monkeypatch.setattr(tracker, "locked_state", fake_locked_state)
+    monkeypatch.setattr(tracker, "locked_state", locked_state_stub(state))
     monkeypatch.setattr(tracker, "active_project_instance_number", lambda state, path, kind: 1)
     monkeypatch.setattr(
         tracker,
@@ -566,14 +532,9 @@ def test_codex_style_resumes_pin_default_project(monkeypatch, kind):
     launched = {}
     state = {"agents": {}, "qwen_queue": [], "settings": {}}
 
-    @contextmanager
-    def fake_locked_state():
-        """Provide isolated tracker state for command construction."""
-        yield state
-
     monkeypatch.setattr(tracker, "resolve_resume_project_root", lambda cwd=None: "/repo")
     monkeypatch.setattr(tracker, "human_project_name", lambda path: "Repo")
-    monkeypatch.setattr(tracker, "locked_state", fake_locked_state)
+    monkeypatch.setattr(tracker, "locked_state", locked_state_stub(state))
     monkeypatch.setattr(
         tracker, "active_project_instance_number", lambda state, path, runtime: 1
     )
@@ -599,14 +560,9 @@ def test_grok_interactive_launch_uses_positional_prompt(monkeypatch):
     launched = {}
     state = {"agents": {}, "qwen_queue": [], "settings": {}}
 
-    @contextmanager
-    def fake_locked_state():
-        """Provide isolated tracker state for command construction."""
-        yield state
-
     monkeypatch.setattr(tracker, "resolve_project_root", lambda cwd=None: "/repo")
     monkeypatch.setattr(tracker, "human_project_name", lambda path: "Repo")
-    monkeypatch.setattr(tracker, "locked_state", fake_locked_state)
+    monkeypatch.setattr(tracker, "locked_state", locked_state_stub(state))
     monkeypatch.setattr(tracker, "active_project_instance_number", lambda state, path, kind: 1)
     monkeypatch.setattr(
         tracker,
@@ -631,17 +587,12 @@ def test_claude_launch_uses_native_effort_and_resume_flags(monkeypatch):
     tracker = load_tracker_module()
     commands = []
 
-    @contextmanager
-    def fake_locked_state():
-        """Provide an empty tracker state for the Claude launch."""
-        yield {"agents": {}}
-
     monkeypatch.setattr(tracker, "resolve_project_root", lambda cwd=None: "/repo")
     monkeypatch.setattr(tracker, "human_project_name", lambda path: "Repo")
     monkeypatch.setattr(tracker, "active_project_instance_number", lambda *args: 1)
     monkeypatch.setattr(tracker, "agent_metadata_env", lambda *args: {})
     monkeypatch.setattr(tracker, "exec_agent_command", lambda kind, path, env, command: commands.append(command))
-    monkeypatch.setattr(tracker, "locked_state", fake_locked_state)
+    monkeypatch.setattr(tracker, "locked_state", empty_locked_state)
     monkeypatch.setenv("CLAUDE_MODEL", "sonnet-5[1m]")
 
     tracker.launch_agent("claude", "continue work", resume=True, reasoning_effort="high")
@@ -688,17 +639,6 @@ def test_claude_launch_sets_no_skills_env_only_when_requested(monkeypatch):
     tracker = load_tracker_module()
     captured = []
 
-    @contextmanager
-    def fake_locked_state():
-        """Provide an empty tracker state for the Claude launch.
-
-        Parameters: none.
-        Returns: yields an empty state dictionary.
-        """
-        print("parameters=none")
-        yield {"agents": {}}
-        print(None)
-
     def capture_exec(kind, path, env, command):
         """Record the environment passed to exec_agent_command.
 
@@ -714,7 +654,7 @@ def test_claude_launch_sets_no_skills_env_only_when_requested(monkeypatch):
     monkeypatch.setattr(tracker, "active_project_instance_number", lambda *args: 1)
     monkeypatch.setattr(tracker, "agent_metadata_env", lambda *args: {})
     monkeypatch.setattr(tracker, "exec_agent_command", capture_exec)
-    monkeypatch.setattr(tracker, "locked_state", fake_locked_state)
+    monkeypatch.setattr(tracker, "locked_state", empty_locked_state)
     monkeypatch.setattr(tracker, "default_model_for_kind", lambda kind: "opus[1m]")
 
     tracker.launch_agent("claude", "fix it", no_skills=True)

@@ -28,6 +28,7 @@ from test_agent_tracker_runtime_common import (
     _write_lmstudio_selection,
     load_tracker_module,
 )
+from tracker_test_support import locked_state_stub
 
 
 def test_qr_without_prompt_launches_cwd_resume_picker(monkeypatch):
@@ -76,13 +77,8 @@ def test_qr_prompt_direct_launch_marks_followup_chain(monkeypatch):
     state = {"agents": {}, "qwen_queue": [], "settings": {"qwen_parallelism": 1}}
     launched = {}
 
-    @contextmanager
-    def fake_locked_state():
-        """Provide a test double for locked state."""
-        yield state
-
     monkeypatch.setattr(tracker, "resolve_project_root", lambda cwd=None: "/repo")
-    monkeypatch.setattr(tracker, "locked_state", fake_locked_state)
+    monkeypatch.setattr(tracker, "locked_state", locked_state_stub(state))
     monkeypatch.setattr(tracker, "read_pending_tty_paste", lambda: "")
     monkeypatch.setattr(tracker, "clean_stale_agents", lambda state: None)
     monkeypatch.setattr(tracker, "scan_live_agents", lambda state: None)
@@ -132,16 +128,6 @@ def test_qr_direct_launch_preserves_prompt_with_native_skill_delivery(monkeypatc
         encoding="utf-8",
     )
 
-    @contextmanager
-    def fake_locked_state():
-        """Yield private tracker state.
-        Parameters: none.
-        Returns: the yielded mutable tracker state.
-        """
-        print('parameters=none')
-        yield state
-        print(None)
-
     monkeypatch.setattr(tracker, "SETTINGS_FILE", settings)
     monkeypatch.setenv("PROGRAMMING_PROMPTS_DIR", str(prompts))
     monkeypatch.setattr(tracker, "resolve_project_root", lambda cwd=None: "/repo")
@@ -153,7 +139,7 @@ def test_qr_direct_launch_preserves_prompt_with_native_skill_delivery(monkeypatc
     monkeypatch.setattr(tracker, "mark_running_queue_done", lambda state: None)
     monkeypatch.setattr(tracker, "running_qwen_count", lambda state: 0)
     monkeypatch.setattr(tracker, "active_project_instance_number", lambda *_args, **_kwargs: 1)
-    monkeypatch.setattr(tracker, "locked_state", fake_locked_state)
+    monkeypatch.setattr(tracker, "locked_state", locked_state_stub(state))
     monkeypatch.setattr(tracker, "goal_default_enabled", lambda: False)
     monkeypatch.setattr(
         tracker,
@@ -178,14 +164,9 @@ def test_qr_without_prompt_queues_cwd_picker_when_slot_busy(monkeypatch):
     state = {"agents": {"busy": {"kind": "qwen", "active_turn": True}}, "qwen_queue": [], "settings": {"qwen_parallelism": 1}}
     queued = {}
 
-    @contextmanager
-    def fake_locked_state():
-        """Provide a test double for locked state."""
-        yield state
-
     monkeypatch.setattr(tracker.sys, "stdin", _TtyStdin())
     monkeypatch.setattr(tracker, "resolve_project_root", lambda cwd=None: "/repo")
-    monkeypatch.setattr(tracker, "locked_state", fake_locked_state)
+    monkeypatch.setattr(tracker, "locked_state", locked_state_stub(state))
     monkeypatch.setattr(tracker, "clean_stale_agents", lambda state: None)
     monkeypatch.setattr(tracker, "scan_live_agents", lambda state: None)
     monkeypatch.setattr(tracker, "process_pending_qwen_interrupts", lambda state: None)
