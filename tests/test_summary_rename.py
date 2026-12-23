@@ -11,6 +11,38 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts'))
 import tracker_sessions as sessions
 import summary_rename as rename
 
+def _decode_key_press(state, name, keysym, payload):
+    """Decode one simulated X11 key press through the inline editor.
+
+    Parameters: state - modifier mask; name - key name; keysym - X11 key symbol;
+        payload - text bytes reported by the lookup.
+    Returns: the decoded key and text.
+    """
+    print(f"state={state} name={name} keysym={keysym} payload={payload}")
+    from summary_inline_x11 import decode_key, KeyEvent
+
+    lib = MagicMock()
+    def lookup(_event, buffer, _size, symbol_ptr, _unused):
+        """Imitate XLookupString by filling the text buffer and key symbol.
+
+        Parameters: _event - ignored event; buffer - text output; _size - ignored size;
+            symbol_ptr - key symbol output; _unused - ignored compose status.
+        Returns: the payload length.
+        """
+        print(f"_event={_event} buffer={buffer} _size={_size} symbol_ptr={symbol_ptr} _unused={_unused}")
+        buffer.raw = payload + b'\x00' * (64 - len(payload))
+        symbol_ptr._obj.value = keysym
+        print(len(payload))
+        return len(payload)
+    lib.XLookupString.side_effect = lookup
+    lib.XKeysymToString.return_value = name
+    event = KeyEvent()
+    event.state = state
+    result = decode_key(lib, event)
+    print(f"result={result}")
+    return result
+
+
 class SummaryRenameTests(unittest.TestCase):
     def setUp(self):
         """Disable the external AI helper so rename tests stay offline.
@@ -350,26 +382,12 @@ class SummaryRenameTests(unittest.TestCase):
         Returns: None.
         """
         print(f'self={object.__repr__(self)}')
-        from summary_inline_x11 import decode_key, KeyEvent
-
-        def decode(state, name, keysym, payload):
-            lib = MagicMock()
-            def lookup(_event, buffer, _size, symbol_ptr, _unused):
-                buffer.raw = payload + b'\x00' * (64 - len(payload))
-                symbol_ptr._obj.value = keysym
-                return len(payload)
-            lib.XLookupString.side_effect = lookup
-            lib.XKeysymToString.return_value = name
-            event = KeyEvent()
-            event.state = state
-            return decode_key(lib, event)
-
-        self.assertEqual(decode(0, b'Left', 0xFF51, b''), ('Left', ''))
-        self.assertEqual(decode(4, b'Left', 0xFF51, b''), ('Ctrl+left', ''))
-        self.assertEqual(decode(5, b'Left', 0xFF51, b''), ('Ctrl+Shift+left', ''))
-        self.assertEqual(decode(1, b'Left', 0xFF51, b''), ('Shift+left', ''))
-        self.assertEqual(decode(1, b'A', 0x41, b'A'), ('A', 'A'))
-        self.assertEqual(decode(8, b'b', 0x62, b'b'), ('Alt+b', 'b'))
+        self.assertEqual(_decode_key_press(0, b'Left', 0xFF51, b''), ('Left', ''))
+        self.assertEqual(_decode_key_press(4, b'Left', 0xFF51, b''), ('Ctrl+left', ''))
+        self.assertEqual(_decode_key_press(5, b'Left', 0xFF51, b''), ('Ctrl+Shift+left', ''))
+        self.assertEqual(_decode_key_press(1, b'Left', 0xFF51, b''), ('Shift+left', ''))
+        self.assertEqual(_decode_key_press(1, b'A', 0x41, b'A'), ('A', 'A'))
+        self.assertEqual(_decode_key_press(8, b'b', 0x62, b'b'), ('Alt+b', 'b'))
         print(None)
 
     def test_inline_editor_console_keys_drive_rename(self):
@@ -467,24 +485,10 @@ class SummaryRenameTests(unittest.TestCase):
         Returns: None.
         """
         print(f'self={object.__repr__(self)}')
-        from summary_inline_x11 import decode_key, KeyEvent
-
-        def decode(state, name, keysym, payload):
-            lib = MagicMock()
-            def lookup(_event, buffer, _size, symbol_ptr, _unused):
-                buffer.raw = payload + b'\x00' * (64 - len(payload))
-                symbol_ptr._obj.value = keysym
-                return len(payload)
-            lib.XLookupString.side_effect = lookup
-            lib.XKeysymToString.return_value = name
-            event = KeyEvent()
-            event.state = state
-            return decode_key(lib, event)
-
-        self.assertEqual(decode(5, b'Left', 0xFF51, b''), ('Ctrl+Shift+left', ''))
-        self.assertEqual(decode(5, b'Right', 0xFF53, b''), ('Ctrl+Shift+right', ''))
-        self.assertEqual(decode(5, b'Home', 0xFF50, b''), ('Ctrl+Shift+home', ''))
-        self.assertEqual(decode(5, b'End', 0xFF57, b''), ('Ctrl+Shift+end', ''))
+        self.assertEqual(_decode_key_press(5, b'Left', 0xFF51, b''), ('Ctrl+Shift+left', ''))
+        self.assertEqual(_decode_key_press(5, b'Right', 0xFF53, b''), ('Ctrl+Shift+right', ''))
+        self.assertEqual(_decode_key_press(5, b'Home', 0xFF50, b''), ('Ctrl+Shift+home', ''))
+        self.assertEqual(_decode_key_press(5, b'End', 0xFF57, b''), ('Ctrl+Shift+end', ''))
         print(None)
 
     def test_inline_editor_ctrl_shift_word_select_drives_rename(self):
