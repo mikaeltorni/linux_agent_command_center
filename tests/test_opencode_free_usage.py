@@ -169,6 +169,43 @@ def test_paid_go_active_marks_not_free_tier(tmp_path: Path) -> None:
     print(None)
 
 
+def test_idle_day_keeps_free_tier(tmp_path: Path) -> None:
+    """An idle day keeps the free tier with an unused current window.
+    Parameters: tmp_path - pytest fixture.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path}")
+    db_path = make_db(tmp_path / "opencode.db")
+    idle_since = NOW_MS - 34 * 3600 * 1000
+    add_session(db_path, "ses_go", GO_MODEL, NOW_MS - 30 * DAY_MS)
+    add_message(db_path, "ses_go", "assistant", NOW_MS - 30 * DAY_MS, assistant_payload())
+    add_session(db_path, "ses_free", FREE_MODEL, idle_since)
+    add_message(db_path, "ses_free", "assistant", idle_since, assistant_payload())
+    reading = ofu.compute_reading(db_path, now=NOW, cap=200)
+    assert reading["free_tier"] is True
+    assert reading["requests_used"] == 0
+    assert reading["used_percent"] == 0.0
+    print(None)
+
+
+def test_later_paid_success_ends_free_tier(tmp_path: Path) -> None:
+    """Only a successful later paid Go reply replaces the free tier.
+    Parameters: tmp_path - pytest fixture.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path}")
+    db_path = make_db(tmp_path / "opencode.db")
+    add_session(db_path, "ses_free", FREE_MODEL, NOW_MS - 20 * 3600 * 1000)
+    add_message(db_path, "ses_free", "assistant", NOW_MS - 20 * 3600 * 1000, assistant_payload())
+    add_session(db_path, "ses_go", GO_MODEL, NOW_MS - 10 * 3600 * 1000)
+    add_message(db_path, "ses_go", "assistant", NOW_MS - 10 * 3600 * 1000,
+                assistant_payload(error={"type": "provider.auth"}))
+    assert ofu.compute_reading(db_path, now=NOW, cap=200)["free_tier"] is True
+    add_message(db_path, "ses_go", "assistant", NOW_MS - 9 * 3600 * 1000, assistant_payload())
+    assert ofu.compute_reading(db_path, now=NOW, cap=200)["free_tier"] is False
+    print(None)
+
+
 def test_no_free_activity_is_not_free_tier(tmp_path: Path) -> None:
     """An empty database yields free_tier false and no reset.
     Parameters: tmp_path - pytest fixture.
