@@ -38,3 +38,23 @@ def empty_locked_state():
     print("parameters=none", file=sys.stderr)
     yield {"agents": {}}
     print(None, file=sys.stderr)
+
+
+def stub_agent_launch(tracker, monkeypatch, captured):
+    """Neutralize launch side effects and capture the resulting launch call.
+
+    Parameters: tracker - loaded tracker module; monkeypatch - scoped patches;
+        captured - dictionary updated with the launch kind, prompt and options.
+    Returns: None.
+    """
+    print("tracker=<module> monkeypatch=<fixture> captured=<dict>", file=sys.stderr)
+    monkeypatch.setattr(tracker, "resolve_project_root", lambda cwd=None: "/repo")
+    monkeypatch.setattr(tracker, "set_terminal_prompt_title", lambda *a, **k: None)
+    monkeypatch.setattr(tracker, "summarized_prompt_title", lambda *a, **k: "title")
+    monkeypatch.setattr(tracker, "inject_programming_instructions", lambda prompt, path, **kwargs: prompt)
+    monkeypatch.setattr(
+        tracker,
+        "launch_agent",
+        lambda kind, prompt, **kwargs: captured.update(kind=kind, prompt=prompt, **kwargs) or 0,
+    )
+    print(None, file=sys.stderr)
