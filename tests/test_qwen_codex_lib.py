@@ -31,6 +31,28 @@ QWEN_TERMINAL_LIB = ROOT_DIR / "lib" / "qwen_terminal.sh"
 ACC_TRACKER_LIB = ROOT_DIR / "lib" / "codex_agent_tracker.sh"
 
 
+def _read_until(master_fd: int, output: bytearray, marker: bytes, timeout: float) -> bool:
+    """Read terminal output until a marker appears or time expires.
+
+    Parameters: master_fd - pseudo-terminal to read; output - buffer extended in place;
+        marker - bytes to wait for; timeout - maximum wait in seconds.
+    Returns: whether the marker appeared.
+    """
+    print(f"master_fd={master_fd} output={output} marker={marker} timeout={timeout}")
+    deadline = time.monotonic() + timeout
+    while marker not in output and time.monotonic() < deadline:
+        readable, _, _ = select.select([master_fd], [], [], 0.05)
+        if not readable:
+            continue
+        try:
+            output.extend(os.read(master_fd, 4096))
+        except OSError:
+            break
+    found = marker in output
+    print(found)
+    return found
+
+
 def test_qwen_codex_lib_exists_with_expected_functions():
     """Moved qwen_codex.sh should define all installer-facing helper functions."""
     assert QWEN_CODEX_LIB.is_file()
@@ -538,28 +560,15 @@ def test_qwen_followup_reader_waits_for_tty_input():
 
     output = bytearray()
 
-    def read_until(marker: bytes, timeout: float) -> bool:
-        """Read terminal output until a marker appears or time expires."""
-        deadline = time.monotonic() + timeout
-        while marker not in output and time.monotonic() < deadline:
-            readable, _, _ = select.select([master_fd], [], [], 0.05)
-            if not readable:
-                continue
-            try:
-                output.extend(os.read(master_fd, 4096))
-            except OSError:
-                break
-        return marker in output
-
     try:
-        assert read_until(b"READY", 2), bytes(output)
+        assert _read_until(master_fd, output, b"READY", 2), bytes(output)
         time.sleep(0.2)
         exited_pid, _ = os.waitpid(pid, os.WNOHANG)
         assert exited_pid == 0, bytes(output)
         assert b"FAILED" not in output
 
         os.write(master_fd, b"write tests for installer_helpers.sh\n")
-        assert read_until(b"FOLLOWUP=write tests for installer_helpers.sh", 2), bytes(output)
+        assert _read_until(master_fd, output, b"FOLLOWUP=write tests for installer_helpers.sh", 2), bytes(output)
     finally:
         try:
             exited_pid, _ = os.waitpid(pid, os.WNOHANG)
@@ -594,28 +603,15 @@ def test_qwen_followup_reader_moves_cursor_before_editing():
 
     output = bytearray()
 
-    def read_until(marker: bytes, timeout: float) -> bool:
-        """Read terminal output until a marker appears or time expires."""
-        deadline = time.monotonic() + timeout
-        while marker not in output and time.monotonic() < deadline:
-            readable, _, _ = select.select([master_fd], [], [], 0.05)
-            if not readable:
-                continue
-            try:
-                output.extend(os.read(master_fd, 4096))
-            except OSError:
-                break
-        return marker in output
-
     try:
-        assert read_until(b"READY", 2), bytes(output)
+        assert _read_until(master_fd, output, b"READY", 2), bytes(output)
         time.sleep(0.2)
         exited_pid, _ = os.waitpid(pid, os.WNOHANG)
         assert exited_pid == 0, bytes(output)
         assert b"FAILED" not in output
 
         os.write(master_fd, b"hello world\x1b[1D\x7fX\r")
-        assert read_until(b"FOLLOWUP=helloXworld", 2), bytes(output)
+        assert _read_until(master_fd, output, b"FOLLOWUP=helloXworld", 2), bytes(output)
     finally:
         try:
             exited_pid, _ = os.waitpid(pid, os.WNOHANG)
@@ -648,28 +644,15 @@ def test_qwen_followup_reader_handles_utf8_sequence():
 
     output = bytearray()
 
-    def read_until(marker: bytes, timeout: float) -> bool:
-        """Read terminal output until a marker appears or time expires."""
-        deadline = time.monotonic() + timeout
-        while marker not in output and time.monotonic() < deadline:
-            readable, _, _ = select.select([master_fd], [], [], 0.05)
-            if not readable:
-                continue
-            try:
-                output.extend(os.read(master_fd, 4096))
-            except OSError:
-                break
-        return marker in output
-
     try:
-        assert read_until(b"READY", 2), bytes(output)
+        assert _read_until(master_fd, output, b"READY", 2), bytes(output)
         time.sleep(0.1)
         exited_pid, _ = os.waitpid(pid, os.WNOHANG)
         assert exited_pid == 0, bytes(output)
         assert b"FAILED" not in output
 
         os.write(master_fd, b"hello \xc3\xb6\r")
-        assert read_until(b"FOLLOWUP=hello \xc3\xb6", 2), bytes(output)
+        assert _read_until(master_fd, output, b"FOLLOWUP=hello \xc3\xb6", 2), bytes(output)
     finally:
         try:
             exited_pid, _ = os.waitpid(pid, os.WNOHANG)

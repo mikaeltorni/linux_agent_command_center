@@ -11,7 +11,7 @@ import time
 import tomllib
 from types import SimpleNamespace
 import pytest
-from contextlib import redirect_stdout, contextmanager
+from contextlib import redirect_stdout
 from datetime import datetime
 from importlib.machinery import SourceFileLoader
 from pathlib import Path
@@ -28,6 +28,7 @@ from test_agent_tracker_runtime_common import (
     _write_lmstudio_selection,
     load_tracker_module,
 )
+from tracker_test_support import locked_state_stub
 
 
 def test_queue_commands_log_state_transitions(monkeypatch):
@@ -44,12 +45,7 @@ def test_queue_commands_log_state_transitions(monkeypatch):
         "settings": {},
     }
 
-    @contextmanager
-    def fake_locked_state():
-        """Provide mutable queue state for command handlers."""
-        yield state
-
-    monkeypatch.setattr(tracker, "locked_state", fake_locked_state)
+    monkeypatch.setattr(tracker, "locked_state", locked_state_stub(state))
     monkeypatch.setattr(tracker, "append_log", logged.append)
 
     assert tracker.cmd_queue_cancel(type("Args", (), {"id": "queued-1"})()) == 0
@@ -156,11 +152,6 @@ def test_queued_qwen_turn_preserves_selector_model_env(monkeypatch):
     state = {"agents": {}, "qwen_queue": [], "settings": {"qwen_parallelism": 1}}
     launched = []
 
-    @contextmanager
-    def fake_locked_state():
-        """Provide shared queue state for the enqueue and exec phases."""
-        yield state
-
     def fake_exec(kind, project_path, env, command):
         """Capture the would-be exec payload without replacing the test process."""
         launched.append((kind, project_path, env, command))
@@ -169,7 +160,7 @@ def test_queued_qwen_turn_preserves_selector_model_env(monkeypatch):
     monkeypatch.setenv("ACC_QWEN_HANDOFF_DELAY", "0")
     monkeypatch.setattr(tracker, "resolve_project_root", lambda cwd=None: "/repo")
     monkeypatch.setattr(tracker, "human_project_name", lambda path: "Repo")
-    monkeypatch.setattr(tracker, "locked_state", fake_locked_state)
+    monkeypatch.setattr(tracker, "locked_state", locked_state_stub(state))
     monkeypatch.setattr(tracker, "clean_stale_agents", lambda state: None)
     monkeypatch.setattr(tracker, "scan_live_agents", lambda state: None)
     monkeypatch.setattr(tracker, "process_pending_qwen_interrupts", lambda state: None)
@@ -193,15 +184,10 @@ def test_queued_qwen_resume_pins_default_project(monkeypatch):
     state = {"agents": {}, "qwen_queue": [], "settings": {"qwen_parallelism": 1}}
     launched = []
 
-    @contextmanager
-    def fake_locked_state():
-        """Provide shared queue state for enqueue and handoff."""
-        yield state
-
     monkeypatch.setenv("ACC_QWEN_HANDOFF_DELAY", "0")
     monkeypatch.setattr(tracker, "resolve_resume_project_root", lambda cwd=None: "/repo")
     monkeypatch.setattr(tracker, "human_project_name", lambda path: "Repo")
-    monkeypatch.setattr(tracker, "locked_state", fake_locked_state)
+    monkeypatch.setattr(tracker, "locked_state", locked_state_stub(state))
     monkeypatch.setattr(tracker, "clean_stale_agents", lambda state: None)
     monkeypatch.setattr(tracker, "scan_live_agents", lambda state: None)
     monkeypatch.setattr(tracker, "process_pending_qwen_interrupts", lambda state: None)

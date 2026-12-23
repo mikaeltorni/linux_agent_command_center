@@ -16,12 +16,13 @@ import time
 import tomllib
 from types import SimpleNamespace
 import pytest
-from contextlib import redirect_stdout, contextmanager
+from contextlib import redirect_stdout
 from datetime import datetime
 from importlib.machinery import SourceFileLoader
 from pathlib import Path
 import tracker_project_context
 import tracker_sessions
+from tracker_test_support import locked_state_stub
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -55,14 +56,9 @@ def load_tracker_module():
 def _patch_qr_direct_launch(monkeypatch, tracker, state, launched):
     """Wire a no-slot-contention direct qwen launch for resume-picker tests."""
 
-    @contextmanager
-    def fake_locked_state():
-        """Provide a test double for locked state."""
-        yield state
-
     monkeypatch.setattr(tracker.sys, "stdin", _TtyStdin())
     monkeypatch.setattr(tracker, "resolve_project_root", lambda cwd=None: "/repo")
-    monkeypatch.setattr(tracker, "locked_state", fake_locked_state)
+    monkeypatch.setattr(tracker, "locked_state", locked_state_stub(state))
     monkeypatch.setattr(tracker, "clean_stale_agents", lambda state: None)
     monkeypatch.setattr(tracker, "scan_live_agents", lambda state: None)
     monkeypatch.setattr(tracker, "process_pending_qwen_interrupts", lambda state: None)

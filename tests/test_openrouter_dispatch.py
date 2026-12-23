@@ -9,6 +9,7 @@ subcommand", no default goal, dead ``-l/-m/-h``) cannot come back.
 """
 
 from pathlib import Path
+from tracker_test_support import stub_agent_launch
 import importlib.util
 
 
@@ -31,19 +32,6 @@ def load_tracker():
     return module
 
 
-def _stub_launch(tracker, monkeypatch, captured):
-    """Neutralize side effects and capture the resulting launch call."""
-    monkeypatch.setattr(tracker, "resolve_project_root", lambda cwd=None: "/repo")
-    monkeypatch.setattr(tracker, "set_terminal_prompt_title", lambda *a, **k: None)
-    monkeypatch.setattr(tracker, "summarized_prompt_title", lambda *a, **k: "title")
-    monkeypatch.setattr(tracker, "inject_programming_instructions", lambda prompt, path, **kwargs: prompt)
-    monkeypatch.setattr(
-        tracker,
-        "launch_agent",
-        lambda kind, prompt, **kwargs: captured.update(kind=kind, prompt=prompt, **kwargs) or 0,
-    )
-
-
 def test_oa_routes_to_codex_family_launch_with_openrouter_kind() -> None:
     """``oa`` reuses the shared codex launch handler with the openrouter kind."""
     tracker = load_tracker()
@@ -57,7 +45,7 @@ def test_oa_joins_multi_word_prompt(monkeypatch) -> None:
     tracker = load_tracker()
     monkeypatch.setattr(tracker, "goal_default_enabled", lambda: False)
     captured = {}
-    _stub_launch(tracker, monkeypatch, captured)
+    stub_agent_launch(tracker, monkeypatch, captured)
 
     result = tracker.cmd_launch_codex(tracker.parse_args(["oa", "test", "test"]))
 
@@ -71,7 +59,7 @@ def test_oa_applies_default_goal_without_flag(monkeypatch) -> None:
     tracker = load_tracker()
     monkeypatch.setattr(tracker, "goal_default_enabled", lambda: True)
     captured = {}
-    _stub_launch(tracker, monkeypatch, captured)
+    stub_agent_launch(tracker, monkeypatch, captured)
 
     tracker.cmd_launch_codex(tracker.parse_args(["oa", "fix", "the", "bug"]))
 
@@ -84,7 +72,7 @@ def test_oa_reasoning_effort_flags(monkeypatch) -> None:
     monkeypatch.setattr(tracker, "goal_default_enabled", lambda: False)
     for flag, effort in (("-l", "low"), ("-m", "medium"), ("-h", "high"), ("-xh", "xhigh")):
         captured = {}
-        _stub_launch(tracker, monkeypatch, captured)
+        stub_agent_launch(tracker, monkeypatch, captured)
         tracker.cmd_launch_codex(tracker.parse_args(["oa", flag, "do", "it"]))
         assert captured["reasoning_effort"] == effort, flag
         assert captured["prompt"] == "do it"
@@ -102,7 +90,7 @@ def test_oa_ls_is_a_normal_prompt_not_a_model_list(monkeypatch) -> None:
     tracker = load_tracker()
     monkeypatch.setattr(tracker, "goal_default_enabled", lambda: False)
     captured = {}
-    _stub_launch(tracker, monkeypatch, captured)
+    stub_agent_launch(tracker, monkeypatch, captured)
 
     result = tracker.cmd_launch_codex(tracker.parse_args(["oa", "ls"]))
 
