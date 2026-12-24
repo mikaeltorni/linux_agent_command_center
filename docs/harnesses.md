@@ -5,6 +5,7 @@ Setup and behavior that is specific to one coding agent (a "harness").
 [Back to the README](../README.md)
 
 - [Claude Code authentication persistence](#claude-code-authentication-persistence)
+- [Claude Code permission prompts](#claude-code-permission-prompts)
 - [Google Antigravity](#google-antigravity)
 - [Mistral Vibe](#mistral-vibe)
 - [OpenCode usage limits and auto-continue](#opencode-usage-limits-and-auto-continue)
@@ -33,6 +34,16 @@ to normal subscription login:
 
 This is a local mitigation, not a guarantee against Anthropic revocation or
 service outages. The normal Claude login flow remains unchanged when the file
+
+## Claude Code permission prompts
+
+When Claude Code asks for permission to run something, the session appears in
+the **Awaiting answers** row above the bottom taskbar. Click its tile to focus
+the terminal and answer there. The tile clears when the prompt closes, whether
+you answer it or Claude Code blocks the request itself in an unattended session.
+
+Run `acc model-status --json` to check the session: a waiting one shows `ATTN`
+with reason `awaiting-user-answer`.
 
 ## Google Antigravity
 
