@@ -573,7 +573,7 @@ def test_automatic_s_checks_work_in_open_codex_sessions(
     monkeypatch.setattr(tracker, "list_sessions", lambda: [
         {"kind": "codex", "tmux_name": "acc-codex-fixture", "launch_env": env},
     ])
-    monkeypatch.setattr(tracker, "tmux_has_session", lambda name: name == "acc-codex-fixture")
+    monkeypatch.setattr(tracker, "live_tmux_session_names", lambda: {"acc-codex-fixture"})
     monkeypatch.setattr(tracker, "_status_poller_panes", lambda: set())
     monkeypatch.setattr(tracker, "all_processes", lambda: {
         10: {"pid": 10, "ppid": 9, "cmdline": ["bash", "/home/test/.local/bin/codex"]},
@@ -701,7 +701,7 @@ def test_worker_recovers_native_completion_without_tracker_receipt(monkeypatch, 
     monkeypatch.setattr(tracker, "list_sessions", lambda: [
         {"kind": "codex", "tmux_name": "acc-codex-fixture", "launch_env": env},
     ])
-    monkeypatch.setattr(tracker, "tmux_has_session", lambda name: name == "acc-codex-fixture")
+    monkeypatch.setattr(tracker, "live_tmux_session_names", lambda: {"acc-codex-fixture"})
     monkeypatch.setattr(tracker, "_status_poller_panes", lambda: set())
     monkeypatch.setattr(tracker, "all_processes", lambda: {
         10: {"pid": 10, "ppid": 9, "cmdline": ["bash", "/home/test/.local/bin/codex"]},

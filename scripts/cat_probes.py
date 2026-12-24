@@ -680,11 +680,14 @@ def _codex_account_has_live_instance(account: dict) -> bool:
     if busy - idle_wrappers:
         print(True, file=sys.stderr)
         return True
-    for row in list_sessions():
-        if str(row.get("kind") or "").lower() != "codex":
-            continue
-        name = str(row.get("tmux_name") or "")
-        if not name or not tmux_has_session(name):
+    # Bookmarks number in the thousands, so ask tmux once instead of per row.
+    bookmarks = [
+        row for row in list_sessions()
+        if str(row.get("kind") or "").lower() == "codex" and row.get("tmux_name")
+    ]
+    live_names = live_tmux_session_names() if bookmarks else set()
+    for row in bookmarks:
+        if str(row["tmux_name"]) not in live_names:
             continue
         env = row.get("launch_env") or {}
         if not isinstance(env, dict):

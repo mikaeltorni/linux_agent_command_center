@@ -8,6 +8,7 @@ from pathlib import Path
 import pytest
 
 import tracker_sessions
+from test_acc_rate_limit_refresh import load_tracker_module
 
 
 def _fake_tmux(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, live: list[str]) -> Path:
@@ -75,5 +76,34 @@ def test_live_lookup_uses_one_tmux_call(tmp_path, monkeypatch, live, exclude, ex
     _save_bookmarks(tmp_path / "state", ["", *(f"acc-claude-{n}" for n in range(40))])
     rows = tracker_sessions.live_wrapped_sessions(tmp_path / "state", exclude_tmux_name=exclude)
     assert {row["tmux_name"] for row in rows} == expected
+    assert calls.read_text(encoding="utf-8").split() == ["list-sessions"]
+    print(None)
+
+
+@pytest.mark.parametrize(
+    ("live", "expected"),
+    [(["acc-codex-3"], True), (["acc-codex-4"], False), ([], False)],
+    ids=["same-account", "other-account", "none-live"],
+)
+def test_account_live_check_uses_one_tmux_call(tmp_path, monkeypatch, live, expected) -> None:
+    """The rate-limit worker checks an account without probing every bookmark.
+
+    Parameters: tmp_path - isolated directory; monkeypatch - pytest patcher;
+        live - running session names; expected - whether account 1 is in use.
+    Returns: None.
+    """
+    print(f"live={live} expected={expected}")
+    tracker = load_tracker_module()
+    calls = _fake_tmux(tmp_path, monkeypatch, live)
+    rows = [
+        {"kind": "codex", "tmux_name": f"acc-codex-{n}", "launch_env": {tracker.ACC_CODEX_INSTANCE_ENV: "1" if n == 3 else "2"}}
+        for n in range(40)
+    ]
+    monkeypatch.setattr(tracker, "list_sessions", lambda: rows)
+    monkeypatch.setattr(tracker, "load_state", lambda: {"agents": {}})
+    monkeypatch.setattr(tracker, "all_processes", lambda: {})
+    monkeypatch.setattr(tracker, "_status_poller_panes", lambda: set())
+    account = {"id": 1, "home": str(tmp_path / "account-1")}
+    assert tracker._codex_account_has_live_instance(account) is expected
     assert calls.read_text(encoding="utf-8").split() == ["list-sessions"]
     print(None)
