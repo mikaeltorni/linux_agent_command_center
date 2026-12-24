@@ -121,9 +121,9 @@ The ↑ badge counts unique unpublished commits across those paths. Completing
 another step or merging locally does not clear it.
 
 Subagents keep their own plans in `<workflow file without .md>.agents/*.md`.
-ACC adds their numbered code rows to the parent's progress display and
+ACC adds their numbered code and documentation rows to the parent's progress display and
 includes their `## Edited worktrees` in the review list. A subagent's rows replace
-the parent's rows with the same Feature key. Background task notices and subagent
+the parent's rows with the same Feature key, even if the parent used another phase. Background task notices and subagent
 messages continue the current plan. When a new user request archives the parent
 plan, finished subagent plans are archived with it and unfinished ones stay visible.
 

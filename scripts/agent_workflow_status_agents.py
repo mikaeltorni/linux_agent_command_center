@@ -21,18 +21,18 @@ def workflow_agent_plans(plan: Path) -> tuple[Path, ...]:
     return result
 
 
-def _agent_code_steps(path: Path) -> tuple[WorkflowMicrostep, ...]:
+def _agent_cycle_steps(path: Path) -> tuple[WorkflowMicrostep, ...]:
     """Read the feature cycles from one subagent plan.
 
     Parameters: path - subagent Markdown plan.
-    Returns: its Write code rows, empty when the file is unreadable or oversized.
+    Returns: its numbered code and documentation rows, empty when the file is unreadable or oversized.
     """
     print(f'path={path}')
     result = ()
     try:
         if path.stat().st_size <= PLAN_SIZE_LIMIT:
             progress = _parse_workflow_content(path.read_text(encoding='utf-8'))
-            result = tuple(s for s in progress.microsteps if s.phase == 'Write code' and is_code_stage(s.stage))
+            result = tuple(s for s in progress.microsteps if s.phase in CYCLE_PHASES and is_code_stage(s.stage))
     except (OSError, UnicodeError):
         pass
     print(result)
@@ -43,20 +43,21 @@ def merge_agent_plans(plan: Path, progress: WorkflowProgress) -> WorkflowProgres
     """Show each subagent's current steps as part of the parent's plan.
 
     A subagent's rows replace parent rows for the same Feature because the
-    subagent reports them first. Running subagents keep Write code active.
+    subagent reports them first, even when the parent filed them under another
+    phase. Running subagents keep the phase they work in active.
 
     Parameters: plan - parent Markdown plan; progress - its parsed rows.
     Returns: parent progress with the subagent cycles added.
     """
     print(f'plan={plan} progress={progress}')
-    delegated = [step for path in workflow_agent_plans(plan) for step in _agent_code_steps(path)]
+    delegated = [step for path in workflow_agent_plans(plan) for step in _agent_cycle_steps(path)]
     result = progress
     if delegated:
         features = {step.feature for step in delegated}
-        own = [s for s in progress.microsteps if s.phase != 'Write code' or s.feature not in features]
+        own = [s for s in progress.microsteps if s.feature not in features]
         first = max((s.step for s in own), default=0) + 1
-        running = any(s.status == 'in_progress' for s in delegated)
-        tasks = tuple((name, 'in_progress' if running and name == 'Write code' else status)
+        running = {s.phase for s in delegated if s.status == 'in_progress'}
+        tasks = tuple((name, 'in_progress' if name in running else status)
                       for name, status in progress.tasks)
         result = replace(progress, tasks=tasks, microsteps=tuple(own) + tuple(
             replace(step, step=number) for number, step in enumerate(delegated, first)))
@@ -76,7 +77,7 @@ def archive_agent_plans(plan: Path, archive: Path) -> None:
     print(f'plan={plan} archive={archive}')
     target = archive.with_suffix('.agents')
     for path in workflow_agent_plans(plan):
-        if any(step.status in {'pending', 'in_progress'} for step in _agent_code_steps(path)):
+        if any(step.status in {'pending', 'in_progress'} for step in _agent_cycle_steps(path)):
             continue
         target.mkdir(mode=0o700, exist_ok=True)
         path.rename(target / path.name)

@@ -136,14 +136,58 @@ def workflow_code_roles(cycles: list[WorkflowMicrostep]) -> dict[int, str]:
     return result
 
 
-def _workflow_action_label(phase: str, cycles: list[WorkflowMicrostep], phases: tuple[str, ...]) -> str:
+def workflow_cycle_steps(microsteps: tuple[WorkflowMicrostep, ...], phase: str) -> list[WorkflowMicrostep]:
+    """Select one phase's numbered feature-cycle rows.
+
+    Parameters: microsteps - accepted rows in plan order; phase - outer phase name.
+    Returns: the phase's rows staged 3.1, 3.2 and so on.
+    """
+    print(f'microsteps={microsteps} phase={phase}')
+    result = [s for s in microsteps if s.phase == phase and is_code_stage(s.stage)]
+    print(result)
+    return result
+
+
+def _documentation_steps(microsteps: tuple[WorkflowMicrostep, ...]) -> list[WorkflowMicrostep]:
+    """Order documentation work with feature cycles before the closing README rows.
+
+    Parameters: microsteps - accepted rows in plan order.
+    Returns: numbered documentation rows, then the remaining documentation rows.
+    """
+    print(f'microsteps={microsteps}')
+    docs = [s for s in microsteps if s.phase == 'Write documentation']
+    result = sorted(docs, key=lambda s: not is_code_stage(s.stage))
+    print(result)
+    return result
+
+
+def _documentation_label(docs: list[WorkflowMicrostep], major: int) -> str:
+    """Number the active documentation feature after the features before it.
+
+    Parameters: docs - ordered documentation rows; major - the phase's first display number.
+    Returns: a numbered phase caption, with the substep while a feature cycle runs.
+    """
+    print(f'docs={docs} major={major}')
+    current = workflow_current_code_step(docs)
+    substep = ''
+    if current is not None:
+        major += list(dict.fromkeys(s.feature for s in docs)).index(current.feature)
+        if is_code_stage(current.stage):
+            substep = f'.{_code_step_number(current)}'
+    result = f'{major}{substep} Write documentation'
+    print(result)
+    return result
+
+
+def _workflow_action_label(phase: str, cycles: list[WorkflowMicrostep], phases: tuple[str, ...],
+                           docs: list[WorkflowMicrostep]) -> str:
     """Number setup phases and feature cycles for the current plan format.
 
     Parameters: phase - active outer phase; cycles - accepted code-cycle rows in plan order;
-        phases - plan's display order.
+        phases - plan's display order; docs - ordered documentation rows.
     Returns: current numbered action or the compatible outer phase caption.
     """
-    print(f'phase={phase} cycles={cycles} phases={phases}')
+    print(f'phase={phase} cycles={cycles} phases={phases} docs={docs}')
     numbers = workflow_feature_numbers(cycles, phases)
     current = workflow_current_code_step(cycles)
     if phase == 'Write code' and current is not None:
@@ -152,9 +196,9 @@ def _workflow_action_label(phase: str, cycles: list[WorkflowMicrostep], phases: 
         result = f'{major}.{substep} {STAGE_LABELS[workflow_code_roles(cycles)[current.step]]}'
     elif phase in phases and (cycles or phases == PHASE_NAMES):
         major = phases.index(phase) + 1
-        if phase == 'Write documentation':
-            major += max(0, len(numbers) - 1)
         result = f'{major} {phase}'
+        if phase == 'Write documentation':
+            result = _documentation_label(docs, major + max(0, len(numbers) - 1))
     else:
         result = phase
     print(result)
@@ -186,7 +230,7 @@ class WorkflowProgress:
         print(f'self={object.__repr__(self)}')
         tasks = dict(self.tasks)
         names = [phase for phase, status in self.tasks if status == 'skipped' and phase not in self.unreported]
-        cycles = [s for s in self.microsteps if s.phase == 'Write code' and is_code_stage(s.stage)]
+        cycles = workflow_cycle_steps(self.microsteps, 'Write code')
         numbers = workflow_feature_numbers(cycles, workflow_phase_order(self.tasks)) if cycles else {}
         roles = workflow_code_roles(cycles)
         groups: dict[tuple[str, str], list[WorkflowMicrostep]] = {}
@@ -290,10 +334,10 @@ class WorkflowProgress:
             return result
         phase = self.stage
         completed, total = self.phase_counts(phase)
-        cycles = [s for s in self.microsteps if s.phase == 'Write code' and is_code_stage(s.stage)]
+        cycles = workflow_cycle_steps(self.microsteps, 'Write code')
         phases = workflow_phase_order(self.tasks)
-        label = _workflow_action_label(phase, cycles, phases)
-        docs = [s for s in self.microsteps if s.phase == 'Write documentation']
+        docs = _documentation_steps(self.microsteps)
+        label = _workflow_action_label(phase, cycles, phases, docs)
         if phase == 'Write documentation' and len(docs) > 1:
             current = workflow_current_code_step(docs)
             if current is not None:

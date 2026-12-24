@@ -51,8 +51,13 @@ the current docs action in its caption, including `Commit documentation`.
 The documentation phase stays unfinished until the docs commit is delivered;
 explicit skipped steps keep their skip explanation. These stored outer phase and `3.1`, `3.2`, ... stage IDs
 stay the same for every feature; the UI derives sequential display numbers
-without rewriting the plan. Non-code rows use `-` for Feature and Stage; a feature
-label on such a row is accepted and ignored, so the step stays visible. Agents update
+without rewriting the plan. Other rows use `-` for Feature and Stage; a feature
+label on such a row is accepted and ignored, so the step stays visible.
+
+When the requested work is documentation, its features use the same `3.1` to
+`3.4` rows with `Write documentation` as Phase, in the parent plan or in subagent
+plans. They stay in the documentation phase, and the caption numbers them, for
+example `6.2 Write documentation · Rewrite README.md · 5 out of 12`. Agents update
 this same file at every transition. Retained four-phase plans, legacy five-column
 microsteps, and phase-only plans retain their earlier captions.
 When ACC has an assigned source and is waiting for a tracked request, it shows
@@ -111,6 +116,8 @@ Kitty divides that block into one small section per listed step. The gaps fit in
 the block width. Each section follows its feature's own step status, and only
 the active section pulses. Plans without numbered steps keep a solid
 block. Skipped actions appear dimmed and do not count toward progress.
+Documentation features get the same treatment in amber: one block per feature,
+divided by step, plus one closing block for README rows without a feature.
 
 While a stage is `in_progress`, its phase-colored segment flashes toward
 white on a three-second wave. The overlay animates it automatically; the
