@@ -11,6 +11,7 @@ import select
 import sys
 import time
 from pathlib import Path
+from typing import Any
 from kitty_outline import (  # type: ignore
     OUTLINE_OPACITY,
     OUTLINE_THICKNESS,
@@ -48,6 +49,7 @@ from acc_cli_windows import (  # type: ignore
     paint_cli_window_id,
     publish_cli_window_ids,
 )
+from kitty_outline_poll_pace import PollPace  # type: ignore
 from kitty_outline_shell_pause import PAUSED_POLL_SECONDS, ShellRestartPause  # type: ignore
 
 
@@ -104,9 +106,11 @@ class OutlineHelperApp:
         stdin_fd = sys.stdin.fileno()
         buffer = ""
         last_poll = 0.0
+        pace = PollPace(POLL_SECONDS)
+        interval = POLL_SECONDS
         while True:
             now = time.monotonic()
-            poll_due = now - last_poll >= POLL_SECONDS
+            poll_due = now - last_poll >= interval
             if self.shell_pause.active or poll_due:
                 self._shell_restarting()
             if not self.shell_pause.active:
@@ -117,12 +121,13 @@ class OutlineHelperApp:
             if not self.shell_pause.active:
                 self.summary_editor.poll(self.frames)
                 if poll_due:
-                    self._poll_geometries()
+                    pace.seen(self._poll_geometries(), now)
                     last_poll = now
+                interval = pace.interval(now, self.summary_editor.host is not None)
             # Wait only until the next poll is due — never a 50ms floor that
-            # would cap a 120 Hz outline path at ~20 Hz.
+            # would cap a moving 120 Hz outline path at ~20 Hz.
             timeout = PAUSED_POLL_SECONDS if self.shell_pause.active else outline_select_timeout(
-                POLL_SECONDS, time.monotonic() - last_poll
+                interval, time.monotonic() - last_poll
             )
             ready, _, _ = select.select([stdin_fd], [], [], timeout)
             if ready:
@@ -634,7 +639,7 @@ class OutlineHelperApp:
             return False
         current_desktop = self._current_desktop_cache
         if current_desktop is None:
-            current_desktop = read_current_desktop()
+            current_desktop = read_current_desktop(self.display)
             self._current_desktop_cache = current_desktop
         on_workspace = outline_visible_on_workspace(window_desktop, current_desktop)
         hidden = on_workspace and self.display.window_is_hidden(host.spec.x11_id)
@@ -664,6 +669,7 @@ class OutlineHelperApp:
                 print(False)
                 return False
             samples[note_id] = self._sample_host(host)
+        self._samples = samples
         self._apply_indexes(samples)
         self._apply_cli_ids(samples)
         jumped = False
@@ -676,8 +682,14 @@ class OutlineHelperApp:
         print(jumped)
         return jumped
 
-    def _poll_geometries(self) -> None:
-        """Re-sample every frame's window geometry and re-place strips that moved."""
+    def _poll_geometries(self) -> tuple[Any, ...]:
+        """Re-sample every frame's window geometry and re-place strips that moved.
+
+        Parameters: self - the outline helper.
+        Returns: workspace, focused frame and window samples, to compare between polls.
+        """
+        print(f"self={object.__repr__(self)}")
+        self._samples = {}
         # Refresh current desktop each poll so workspace switches hide strips.
         self._current_desktop_cache = read_current_desktop(self.display)
         # ACC colored outlines yield to the selector only for the focused
@@ -687,6 +699,9 @@ class OutlineHelperApp:
         # strips catch the settled frame without waiting another full poll.
         if self._place_all():
             self._place_all()
+        snapshot = (self._current_desktop_cache, self._focused_toplevel_cache, self._samples)
+        print(snapshot)
+        return snapshot
 
     def _shutdown(self) -> None:
         """Destroy every frame and close the X11 display before exit."""

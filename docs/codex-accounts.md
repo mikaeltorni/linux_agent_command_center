@@ -235,7 +235,8 @@ Run several ChatGPT Codex logins side by side and choose which one new work uses
   `acc s -nn` runs the same refresh; probe turns do not create Linux Keyboard Workflows
   notes. The optional graphical-login startup uses the same checks.
   While the ACC tracker is running, it checks existing Codex usage observations
-  every two seconds. If a 5h or weekly window expires, the worker starts the next
+  every two seconds. Each account check reads the live tmux sessions once,
+  however many sessions are saved. If a 5h or weekly window expires, the worker starts the next
   timer once it verifies the rollover and the account has no active or
   unverified work. Tracked Codex terminals can stay open after their turns
   finish. If ACC missed the completion, the worker can verify it in the Codex

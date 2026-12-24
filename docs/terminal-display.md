@@ -116,7 +116,10 @@ What the labels, colors, logos, and outlines around a tracked terminal mean.
   screens beside it. The X11 outline helper recomputes the numbers from live
   geometry on its own poll (shared rule in `scripts/acc_window_grid.py`), so
   retiling a terminal, dragging it, or sending it to another workspace or
-  monitor renumbers the badges immediately.
+  monitor renumbers the badges immediately. The helper polls at the fastest
+  monitor's refresh rate while a window moves, the focus or workspace changes,
+  or you edit a title. After half a second without a change it drops to 30 polls
+  per second to save CPU, so the first movement can show up to 33 ms late.
 - **`Ctrl+Super+<number>` focuses the badge you press.** `Ctrl+Super+1`…`9`
   and `Ctrl+Super+0` select terminals 1–10 of the current workspace, and the
   `Shift` variants (`Shift+Ctrl+Super+1`…`0`) reach 11–20 — the keyboard side

@@ -121,6 +121,7 @@ from openrouter_key import (
 )
 from opencode_status import project_session_id as latest_opencode_session_id
 from tracker_sessions import (
+    live_tmux_session_names,
     live_wrapped_sessions,
     BOOT_CONTINUATION_PROMPT,
     vibe_home_at_project,
