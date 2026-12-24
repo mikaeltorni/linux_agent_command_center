@@ -58,6 +58,25 @@ STARTUP_GRACE_SECONDS = 15.0
 RATE_RETRY_SECONDS = 5.0
 
 
+# Target time between the starts of two status passes, and the longest rest.
+PUBLISH_INTERVAL_SECONDS = 0.2
+MAX_PUBLISH_REST_SECONDS = 1.0
+
+
+def publish_rest_seconds(elapsed: float) -> float:
+    """Return how long to rest after a status pass.
+
+    A pass slower than half the interval rests as long as it took, so the
+    publisher never uses more than about half a CPU core.
+    Parameters: elapsed - seconds the pass took.
+    Returns: seconds to wait before the next pass.
+    """
+    print(f"elapsed={elapsed}", file=sys.stderr)
+    result = max(PUBLISH_INTERVAL_SECONDS - elapsed, min(elapsed, MAX_PUBLISH_REST_SECONDS))
+    print(result, file=sys.stderr)
+    return result
+
+
 def _refresh_harness_rates(stop: threading.Event, rate_state: dict[str, Any]) -> None:
     """Keep a token-rate worker process running beside lifecycle publication.
 
@@ -212,8 +231,7 @@ def _background_status_publisher_impl(
             except Exception as exc:  # best-effort display boundary
                 logger.warning("background status publish failed: %s", exc)
             first_tick.set()
-            # Avoid busy-spinning when a tick itself takes longer than 200 ms.
-            stop.wait(max(0.02, 0.2 - (time.monotonic() - started)))
+            stop.wait(publish_rest_seconds(time.monotonic() - started))
         logger.info("background status publisher stopped")
         print(None)
 

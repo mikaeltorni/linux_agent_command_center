@@ -186,3 +186,37 @@ def test_worktree_refreshes_are_bounded(tmp_path):
     assert len(done) == 24
     assert peak[0] <= 4
     print(None)
+
+
+def test_publisher_rests_as_long_as_a_slow_pass(monkeypatch, tmp_path):
+    """A pass slower than the polling interval is followed by an equal rest.
+
+    Parameters: monkeypatch - isolated publisher hooks; tmp_path - tracker state directory.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch} tmp_path={tmp_path}")
+    monkeypatch.setenv("ACC_TRACKER_STATE_DIR", str(tmp_path))
+    passes, finished = [], threading.Event()
+
+    def tick(state, rows, **options):
+        """Take longer than the polling interval and record when the pass ran.
+
+        Parameters: state - tracker state; rows - registry; options - tick parameters.
+        Returns: an empty snapshot.
+        """
+        print(f"state={state} rows={rows} options={options}")
+        started = time.monotonic()
+        time.sleep(0.3)
+        passes.append((started, time.monotonic()))
+        if len(passes) == 3:
+            finished.set()
+        result = {"entries": []}
+        print(result)
+        return result
+
+    monkeypatch.setattr(publisher, "publish_agent_status_tick", tick)
+    with publisher.background_status_publisher(lambda: {}, lambda: [], startup_grace=5.0):
+        assert finished.wait(10)
+    rests = [later[0] - earlier[1] for earlier, later in zip(passes, passes[1:])]
+    assert min(rests) >= 0.28, rests
+    print(None)
