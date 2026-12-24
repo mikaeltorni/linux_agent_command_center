@@ -16,7 +16,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Mapping, Sequence
 
-from acc_logging_utils import get_logger, log_call
+from acc_logging_utils import get_logger, log_call, report_failure
 from openrouter_key import fallback_session_label
 
 
@@ -85,7 +85,7 @@ def store_task_category(root: Path, project_path: str, feature_key: str, categor
             temporary.write_text(category, encoding="utf-8")
             temporary.replace(path)
         except OSError as exc:
-            print(f"Category cache unavailable: {exc}", file=sys.stderr)
+            report_failure(f"Category cache unavailable: {exc}")
     print(None, file=sys.stderr)
 
 

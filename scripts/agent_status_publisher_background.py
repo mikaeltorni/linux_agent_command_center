@@ -9,6 +9,7 @@ from contextlib import closing, contextmanager, nullcontext
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Callable, Mapping
+from acc_logging_utils import report_failure
 from agent_task_estimation import TaskTimeHistory, attach_task_estimates, task_time_dimensions
 from tracker_sessions import read_task_category, save_observed_reasoning_efforts
 from agent_phase_resolve import (
@@ -180,7 +181,7 @@ def _background_status_publisher_impl(
             try:
                 _poll_live_reasoning_efforts(read_registry(), root, observed_at)
             except (OSError, TypeError, ValueError) as exc:
-                print(f"ACC reasoning effort poll failed: {exc}", file=sys.stderr)
+                report_failure(f"ACC reasoning effort poll failed: {exc}")
             stop.wait(max(0.02, 2.0 - (time.monotonic() - started)))
         print(None)
 

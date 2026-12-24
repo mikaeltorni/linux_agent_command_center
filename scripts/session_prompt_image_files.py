@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import unquote, urlparse
 
+from acc_logging_utils import report_failure
 from session_prompt_antigravity import antigravity_launch_images
 from session_prompt_images import IMAGE_CONTEXT_HEADER, image_reference_texts, split_image_appendix
 
@@ -62,7 +63,7 @@ def _source_bytes(source: str) -> bytes:
             if path.is_absolute() and path.is_file() and path.stat().st_size <= _MAX_IMAGE_BYTES:
                 result = path.read_bytes()
     except (OSError, RuntimeError, ValueError, binascii.Error) as error:
-        print(f"attachment unavailable: {type(error).__name__}", file=sys.stderr)
+        report_failure(f"attachment unavailable: {type(error).__name__}")
     if len(result) > _MAX_IMAGE_BYTES:
         result = b""
     print(f"bytes={len(result)}", file=sys.stderr)
@@ -92,7 +93,7 @@ def viewable_images(sources: list[str], cache_dir: Path) -> list[str]:
                     output.write(data)
                 os.replace(temporary, path)
         except OSError as error:
-            print(f"image cache unavailable: {type(error).__name__}", file=sys.stderr)
+            report_failure(f"image cache unavailable: {type(error).__name__}")
             continue
         result.append(str(path))
     print(f"images={len(result)}", file=sys.stderr)

@@ -14,6 +14,8 @@ from contextlib import contextmanager, nullcontext, redirect_stdout
 from datetime import datetime, timezone
 from pathlib import Path
 
+from acc_logging_utils import drop_stderr_traces
+
 
 
 
@@ -66,7 +68,7 @@ class DiscardedText(io.TextIOBase):
 
 @contextmanager
 def monitor_console():
-    """Keep one dashboard stream while discarding worker and child stdout.
+    """Keep one dashboard stream while discarding stdout and routine stderr traces.
 
     Parameters: none.
     Returns: context yielding the original dashboard console.
@@ -82,7 +84,8 @@ def monitor_console():
         console = native_console if descriptor == 1 else original
         os.dup2(diagnostics.fileno(), 1)
         try:
-            with redirect_stdout(DiscardedText(diagnostics.fileno())):
+            sink = DiscardedText(diagnostics.fileno())
+            with redirect_stdout(sink), drop_stderr_traces(sink):
                 yield console
         finally:
             try:
@@ -304,7 +307,7 @@ def cmd_auto_rate_limit_worker(args) -> int:
 
 
 def cmd_monitor(_args) -> int:
-    """Run the dashboard without sending internal stdout traces through tmux.
+    """Run the dashboard without sending internal traces through tmux.
 
     Parameters: _args - parsed zero-operand monitor options.
     Returns: monitor exit status.
@@ -314,7 +317,7 @@ def cmd_monitor(_args) -> int:
     print("Codex/Local tracker monitor. Detach tmux with Ctrl-b, then d.", flush=True)
     # The monitor owns this process and its workers. Full diagnostic prints
     # must not compete with interactive panes on the shared tmux server.
-    # Keep stderr untouched, and join workers before restoring stdout.
+    # Log records and failures keep stderr; join workers before restoring stdout.
     with monitor_console() as output:
         with background_status_publisher(load_state, list_sessions, agent_completion_text), background_activity_publisher(), background_github_activity_monitor(), background_idle_codex_probes():
             result = _monitor_loop(runtime_guard, output=output)

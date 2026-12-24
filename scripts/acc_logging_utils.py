@@ -32,8 +32,11 @@ import functools
 import inspect
 import logging
 import sys
+import threading
+import traceback
+from contextlib import contextmanager, redirect_stderr
 from pathlib import Path
-from typing import Any, Callable, TypeVar
+from typing import Any, Callable, Iterator, TextIO, TypeVar
 
 # Records are formatted with an ISO-like timestamp, level, logger name, and
 # message so the resulting files are greppable and machine-parseable.
@@ -52,6 +55,60 @@ _LEVEL_BY_NAME = {
     "warning": logging.WARNING,
     "error": logging.ERROR,
 }
+
+
+# Set while routine stderr traces are dropped, so failures still have a stream.
+_preserved_stderr: TextIO | None = None
+
+
+def failure_stream() -> TextIO:
+    """Return the stream that shows failures even while traces are dropped.
+
+    Parameters: none.
+    Returns: preserved stderr, or the current stderr outside a dropped scope.
+    """
+    return sys.stderr if _preserved_stderr is None else _preserved_stderr
+
+
+def report_failure(message: str) -> None:
+    """Show one failure that must stay visible in a long-running monitor.
+
+    Parameters: message - failure text without private content.
+    Returns: None.
+    """
+    print(message, file=failure_stream(), flush=True)
+
+
+def _report_thread_crash(args: Any) -> None:
+    """Show an uncaught worker exception on the failure stream.
+
+    Parameters: args - threading.excepthook arguments.
+    Returns: None.
+    """
+    if args.exc_type is SystemExit:
+        return
+    name = args.thread.name if args.thread else "unknown"
+    details = "".join(traceback.format_exception(args.exc_type, args.exc_value, args.exc_traceback))
+    report_failure(f"Exception in thread {name}:\n{details.rstrip()}")
+
+
+@contextmanager
+def drop_stderr_traces(sink: TextIO) -> Iterator[None]:
+    """Send routine stderr prints to a sink while failures stay visible.
+
+    Parameters: sink - stream that receives routine traces.
+    Returns: context restoring stderr and the thread crash hook on exit.
+    """
+    global _preserved_stderr
+    previous, hook = _preserved_stderr, threading.excepthook
+    _preserved_stderr = failure_stream()
+    threading.excepthook = _report_thread_crash
+    try:
+        with redirect_stderr(sink):
+            yield
+    finally:
+        threading.excepthook = hook
+        _preserved_stderr = previous
 
 
 def log_directory() -> Path:
@@ -138,7 +195,7 @@ def get_logger(name: str, level: int = logging.INFO) -> logging.Logger:
     file_handler.setFormatter(formatter)
     logger.addHandler(file_handler)
 
-    stream_handler = logging.StreamHandler(sys.stderr)
+    stream_handler = logging.StreamHandler(failure_stream())
     stream_handler.setFormatter(formatter)
     logger.addHandler(stream_handler)
 

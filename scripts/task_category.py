@@ -19,6 +19,7 @@ import subprocess
 import sys
 from pathlib import Path
 from typing import Any
+from acc_logging_utils import report_failure
 
 from agent_activity_age import TASK_COLORS
 from tracker_sessions import store_task_category
@@ -273,7 +274,7 @@ def classify_category_with_ai(name: str, context_prompts: list[str]) -> str:
             text=True, timeout=CATEGORY_AI_TIMEOUT_SECONDS, check=False,
         )
     except (OSError, subprocess.TimeoutExpired) as exc:
-        print(f"classification helper failed: {exc}", file=sys.stderr)
+        report_failure(f"classification helper failed: {exc}")
         print("", file=sys.stderr)
         return ""
     if completed.returncode != 0:
@@ -303,7 +304,7 @@ def session_context_prompts(entry: dict, *, limit: int = CATEGORY_CONTEXT_PROMPT
         prompts = prompts_for_session(entry)
         result = [str(prompt) for prompt in (prompts or [])][-limit:] if prompts else []
     except Exception as exc:  # history is best-effort context, never a rename blocker
-        print(f"prompt history unavailable: {exc}", file=sys.stderr)
+        report_failure(f"prompt history unavailable: {exc}")
         result = []
     print(f"prompts={len(result)}", file=sys.stderr)
     return result
