@@ -91,7 +91,9 @@ probes are excluded. Vibe uses its native agent hooks.
 
 An agent CLI that another agent runs, such as `vibe -p` or `claude -p` started
 from a Claude session, stays silent. Its starts, finishes, questions and title
-changes do not affect the outer session, which keeps its own announcements.
+changes do not affect the outer session, which keeps its own announcements,
+status and top-right timer. This also holds for a `vibe -p` run left in the
+background.
 
 When the last running agent completes, ACC plays one announcement, such as
 “All agents finished with Project widget done with testing.” The tracker uses
