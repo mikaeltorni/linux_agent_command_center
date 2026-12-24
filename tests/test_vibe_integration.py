@@ -299,6 +299,8 @@ def test_vibe_runtime_forwards_model_as_environment(monkeypatch):
     monkeypatch.setattr(tracker, "set_terminal_prompt_title", lambda *args: None)
     monkeypatch.setattr(tracker, "summarized_prompt_title", lambda *args, **kwargs: "test")
     for alias, flag, model, provider_id, levels, vision in (
+        ("va", "-m5f", "mistral-5-0-flash", "mistral-5-0-flash", ("low", "high", "max"), True),
+        ("vx", "-m5n", "mistral-5-0-nano", "mistral-5-0-nano", ("low", "high", "max"), True),
         ("va", "-ml4", "mistral-large-4-0-3", "mistral-large-4-0", ("low", "medium", "high"), True),
         ("vx1", "-53", "glm-5-3", "zai-glm-5-3", ("low", "high", "max"), False),
         ("vx2", "-53f", "zai-glm-5-3-flash", "zai-glm-5-3-flash", ("low", "high", "max"), True),
@@ -326,7 +328,7 @@ def test_vibe_runtime_forwards_model_as_environment(monkeypatch):
     print(None)
 
 
-def test_vibe_effort_flag_alone_uses_default_ml4_model(monkeypatch):
+def test_vibe_effort_flag_alone_uses_default_flash_model(monkeypatch):
     """Apply a thinking flag without a model flag to Vibe's default model.
 
     Parameters: monkeypatch - isolated substitutes for env, state and process launch.
@@ -354,28 +356,33 @@ def test_vibe_effort_flag_alone_uses_default_ml4_model(monkeypatch):
     args = tracker.parse_args(["va", "-l", "fix", "tests"])
     assert args.func(args) == 127
     _, env, command = calls[-1]
-    assert env["VIBE_ACTIVE_MODEL"] == "mistral-large-4-0-3"
-    prefix = "VIBE_MODELS__mistral-large-4-0-3__"
+    assert env["VIBE_ACTIVE_MODEL"] == "mistral-5-0-flash"
+    prefix = "VIBE_MODELS__mistral-5-0-flash__"
     assert env[prefix + "THINKING"] == "low"
-    assert env[prefix + "NAME"] == "mistral-large-4-0"
+    assert env[prefix + "NAME"] == "mistral-5-0-flash"
     assert env[prefix + "SUPPORTS_IMAGES"] == "true"
     assert command[-1].endswith("fix tests")
-    # An effort-only launch builds exactly the same environment as -ml4 -l.
-    args = tracker.parse_args(["va", "-ml4", "-l", "fix", "tests"])
+    # An effort-only launch builds exactly the same environment as -m5f -l.
+    args = tracker.parse_args(["va", "-m5f", "-l", "fix", "tests"])
     assert args.func(args) == 127
     assert calls[-1][1] == env
-    # VIBE_ACTIVE_MODEL holding the provider id also resolves to the ml4 preset.
-    monkeypatch.setenv("VIBE_ACTIVE_MODEL", "mistral-large-4-0")
+    # VIBE_ACTIVE_MODEL holding the provider id also resolves to the Flash preset.
+    monkeypatch.setenv("VIBE_ACTIVE_MODEL", "mistral-5-0-flash")
     args = tracker.parse_args(["vx", "-h", "fix", "tests"])
     assert args.func(args) == 127
-    assert calls[-1][1]["VIBE_ACTIVE_MODEL"] == "mistral-large-4-0-3"
+    assert calls[-1][1]["VIBE_ACTIVE_MODEL"] == "mistral-5-0-flash"
     assert calls[-1][1][prefix + "THINKING"] == "high"
     monkeypatch.delenv("VIBE_ACTIVE_MODEL", raising=False)
     # An effort the default model does not support is still rejected.
-    args = tracker.parse_args(["va", "-max", "fix", "tests"])
+    args = tracker.parse_args(["va", "-m", "fix", "tests"])
     count = len(calls)
     assert args.func(args) == 2
     assert len(calls) == count
+    # A launch without flags uses Flash on high thinking.
+    args = tracker.parse_args(["va", "fix", "tests"])
+    assert args.func(args) == 127
+    assert calls[-1][1]["VIBE_ACTIVE_MODEL"] == "mistral-5-0-flash"
+    assert calls[-1][1][prefix + "THINKING"] == "high"
     print(None)
 
 

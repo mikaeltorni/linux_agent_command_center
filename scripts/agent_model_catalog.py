@@ -92,14 +92,17 @@ EFFORT_LADDER = tuple(effort.name for effort in REASONING_EFFORTS)
 # without it the env overlay leaves supports_images unset and Vibe offers the
 # active model no images.
 VIBE_MODELS = (
+    ("-m5f", "Mistral 5 Flash", "mistral-5-0-flash", "mistral-5-0-flash", ("low", "high", "max"), True),
+    ("-m5n", "Mistral 5 Nano", "mistral-5-0-nano", "mistral-5-0-nano", ("low", "high", "max"), True),
     ("-ml4", "Mistral Large 4", "mistral-large-4-0-3", "mistral-large-4-0", ("low", "medium", "high"), True),
     ("-53", "GLM-5.3", "glm-5-3", "zai-glm-5-3", ("low", "high", "max"), False),
     ("-53f", "GLM-5.3 Flash", "zai-glm-5-3-flash", "zai-glm-5-3-flash", ("low", "high", "max"), True),
 )
 
-# Vibe's default active model is the first catalog row (Mistral Large 4), so a
+# Vibe's default active model is the first catalog row (Mistral 5 Flash), so a
 # thinking flag without a model flag applies to it instead of failing.
 VIBE_DEFAULT_MODEL = VIBE_MODELS[0]
+VIBE_DEFAULT_EFFORT = "high"
 
 
 def vibe_model_preset(model: str | None) -> tuple | None:
@@ -114,7 +117,12 @@ def vibe_model_preset(model: str | None) -> tuple | None:
     result = None
     for row in VIBE_MODELS:
         flag, label, alias, provider_id, _levels, _vision = row
-        spellings = {item.casefold() for item in (flag, flag.lstrip("-"), label, alias, provider_id) if item}
+        # The label slug covers undated ids such as mistral-5-flash.
+        spellings = {
+            item.casefold()
+            for item in (flag, flag.lstrip("-"), label, label.replace(" ", "-"), alias, provider_id)
+            if item
+        }
         if folded in spellings or folded == label.replace("-", " ").casefold():
             result = row
             break
@@ -127,7 +135,7 @@ def vibe_model_environment(model: str | None, effort: str | None) -> dict[str, s
 
     Parameters: model - explicit Vibe alias; effort - requested thinking level.
         Without a model, the VIBE_ACTIVE_MODEL override or the default model
-        (Mistral Large 4) receives the thinking flag.
+        (Mistral 5 Flash) receives the thinking flag.
     Returns: overrides for the Vibe process and tracked session, including the
     model's SUPPORTS_IMAGES flag so vision-capable models receive image input.
     """
@@ -137,7 +145,8 @@ def vibe_model_environment(model: str | None, effort: str | None) -> dict[str, s
         selected = model or os.environ.get("VIBE_ACTIVE_MODEL") or VIBE_DEFAULT_MODEL[2]
         preset = vibe_model_preset(selected)
         if preset is None:
-            raise ValueError("Vibe thinking flags require -ml4, -53, -53f or the corresponding model alias")
+            flags = ", ".join(row[0] for row in VIBE_MODELS)
+            raise ValueError(f"Vibe thinking flags require {flags} or the corresponding model alias")
         flag, label, alias, provider_id, levels, supports_images = preset
         if effort not in levels:
             raise ValueError(f"{label} ({flag}) supports {', '.join(levels)} thinking")
@@ -153,6 +162,26 @@ def vibe_model_environment(model: str | None, effort: str | None) -> dict[str, s
             prefix + "THINKING": effort,
             prefix + "SUPPORTS_IMAGES": "true" if supports_images else "false",
         })
+    print(result, file=sys.stderr)
+    return result
+
+
+def vibe_launch_selection(model: str | None, effort: str | None, continuing: bool) -> tuple[str | None, str | None]:
+    """Choose the model and thinking level for a Vibe launch.
+
+    Parameters: model - explicit model or None; effort - explicit thinking level or None;
+        continuing - whether an existing conversation is being resumed.
+    Returns: the model and effort, with the default model at high thinking for a
+        new session that selects neither a model nor VIBE_ACTIVE_MODEL.
+    """
+    print(f"model={model} effort={effort} continuing={continuing}", file=sys.stderr)
+    selected = model or os.environ.get("VIBE_ACTIVE_MODEL")
+    if not continuing and not effort:
+        if not selected:
+            model, effort = VIBE_DEFAULT_MODEL[2], VIBE_DEFAULT_EFFORT
+        elif vibe_model_preset(selected) == VIBE_DEFAULT_MODEL:
+            effort = VIBE_DEFAULT_EFFORT
+    result = (model, effort)
     print(result, file=sys.stderr)
     return result
 
