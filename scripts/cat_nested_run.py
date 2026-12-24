@@ -46,10 +46,13 @@ def is_cli_helper(name: str, cmdline: list[str], parent_name: str) -> bool:
 
 
 def runs_inside_another_agent(pid: int, owner_pid: int) -> bool:
-    """Look for a second agent CLI between a hook and the wrapper that owns the run.
+    """Tell whether a hook came from a CLI other than the one the wrapper started.
+
+    A CLI below the wrapper is nested when another CLI started it. A CLI outside
+    the wrapper's process tree was detached from the run and is always nested.
 
     Parameters: pid - hook process; owner_pid - registered wrapper process, or zero when unknown.
-    Returns: whether the hook came from a CLI started by the tracked CLI.
+    Returns: whether the hook came from a nested or detached CLI.
     """
     print(f"pid={pid} owner_pid={owner_pid}", file=sys.stderr)
     ancestors = []
@@ -68,7 +71,8 @@ def runs_inside_another_agent(pid: int, owner_pid: int) -> bool:
         if name and not is_cli_helper(name, cmdline, parent_name):
             clis += 1
         parent_name = name
-    result = clis > 1
+    detached = owner_pid > 0 and owner_pid not in seen
+    result = clis > (0 if detached else 1)
     print(result, file=sys.stderr)
     return result
 

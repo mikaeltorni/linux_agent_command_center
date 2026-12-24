@@ -42,10 +42,11 @@ def outer_run(tmp_path):
     env = {key: value for key, value in os.environ.items() if not key.startswith(("ACC_", "ATTS_", "TMUX"))}
     env.update(HOME=str(home), ACC_TRACKER_STATE_DIR=str(state_dir), ACC_RUN_ID=TOKEN)
 
-    def send(arguments, *clis):
+    def send(arguments, *clis, detached=False):
         """Send one hook command from the innermost of the given CLIs.
 
-        Parameters: arguments - tracker arguments; clis - program names, outermost first.
+        Parameters: arguments - tracker arguments; clis - program names, outermost first;
+            detached - whether to leave the outer run's process tree.
         Returns: None.
         """
         print(f"arguments={arguments} clis={clis}")
@@ -55,6 +56,8 @@ def outer_run(tmp_path):
             program, *options = name.split()
             path = write_executable(tmp_path / f"bin{depth}" / program, '[ "$1" = serve ] && shift\n"$@"\nexit $?')
             command = [str(path), *options, *command]
+        if detached:
+            command = ["setsid", "--fork", *command]
         result = subprocess.run(command, env=env, cwd=tmp_path, capture_output=True, text=True, timeout=30)
         assert result.returncode == 0, result.stderr
         print(None)
@@ -145,4 +148,45 @@ def test_own_cli_processes_keep_announcing(outer_run, own):
     send(FINISH, *own)
     assert agent()["active_turn"] is False
     assert len(spoken(2)) == 2
+    print(None)
+
+
+@pytest.mark.parametrize("nested", [
+    ("claude",), ("codex", "codex-native"), ("opencode",), ("vibe", "vibe-app-server"),
+], ids=" > ".join)
+def test_detached_cli_neither_speaks_nor_changes_the_outer_turn(outer_run, nested):
+    """Keep a CLI that left the outer process tree away from the outer run.
+
+    Parameters: outer_run - tracked run helpers; nested - process names, outermost first.
+    Returns: None.
+    """
+    print(f"outer_run=<helpers> nested={nested}")
+    send, spoken, agent = outer_run
+    send(START, "claude")
+    assert len(spoken(1)) == 1
+    before = agent()
+    send([*START, "--turn-id", "turn-nested", "--prompt", "nested work"], *nested, detached=True)
+    send(["clarify", *SPEECH, "--question", "Nested?"], *nested, detached=True)
+    send(["announce", "--event", "finish", "--label", "claude", *SPEECH], *nested, detached=True)
+    send([*FINISH, "--turn-id", "turn-nested"], *nested, detached=True)
+    lines = spoken()
+    assert len(lines) == 1, lines
+    assert agent() == before
+    send(FINISH, "claude")
+    assert agent()["active_turn"] is False
+    assert len(spoken(2)) == 2
+    print(None)
+
+
+def test_detached_hook_without_a_cli_keeps_announcing(outer_run):
+    """Accept a run's own hook that was sent from a detached helper process.
+
+    Parameters: outer_run - tracked run helpers.
+    Returns: None.
+    """
+    print("outer_run=<helpers>")
+    send, spoken, agent = outer_run
+    send(START, detached=True)
+    assert agent()["active_turn"] is True
+    assert len(spoken(1)) == 1
     print(None)
