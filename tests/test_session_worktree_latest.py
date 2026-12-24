@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 import json
+import os
 import subprocess
 from pathlib import Path
 import pytest
@@ -410,4 +411,67 @@ def test_evidence_scan_resolves_each_path_once(monkeypatch, tmp_path):
     assert lookups == [target]
     session_worktree._provider_worktree_evidence("claude", [], tail_only=False, loader=load)
     assert lookups == [target, target]
+    print(None)
+
+
+def test_rollout_search_reuses_recent_paths(tmp_path, monkeypatch):
+    """Repeated lookups must not walk the session tree until the paths expire.
+
+    Parameters: tmp_path - isolated Codex home; monkeypatch - clock and search fixture.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path} monkeypatch={monkeypatch}")
+    root = tmp_path / "sessions"
+    root.mkdir()
+    clock = [100.0]
+    walks = []
+    original = Path.rglob
+
+    def counted(path, pattern):
+        """Record one tree walk.
+
+        Parameters: path - searched directory; pattern - filename pattern.
+        Returns: matching paths.
+        """
+        print(f"path={path} pattern={pattern}")
+        walks.append(pattern)
+        result = list(original(path, pattern))
+        print(result)
+        return result
+
+    monkeypatch.setattr(Path, "rglob", counted)
+    monkeypatch.setattr(session_worktree.time, "monotonic", lambda: clock[0])
+
+    def find():
+        """Search for the test session.
+
+        Parameters: none.
+        Returns: rollout names, newest first.
+        """
+        print("parameters=none")
+        result = [p.name for p in session_worktree._session_files("sid", str(tmp_path))]
+        print(result)
+        return result
+
+    # A missing rollout is searched again at once, so new sessions are not delayed.
+    assert find() == []
+    first = root / "a-sid.jsonl"
+    first.write_text("{}\n", encoding="utf-8")
+    assert find() == find() == ["a-sid.jsonl"]
+    assert len(walks) == 2
+
+    second = root / "b-sid.jsonl"
+    second.write_text("{}\n", encoding="utf-8")
+    os.utime(first, (1, 1))
+    clock[0] += session_worktree._ROLLOUT_PATHS_TTL_SECONDS + 1
+    assert find() == ["b-sid.jsonl", "a-sid.jsonl"]
+    assert len(walks) == 3
+
+    # Order follows current modification times, and a deleted path forces a search.
+    os.utime(second, (0, 0))
+    assert find() == ["a-sid.jsonl", "b-sid.jsonl"]
+    assert len(walks) == 3
+    first.unlink()
+    assert find() == ["b-sid.jsonl"]
+    assert len(walks) == 4
     print(None)
