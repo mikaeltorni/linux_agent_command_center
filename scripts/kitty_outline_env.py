@@ -48,47 +48,40 @@ def environ_from_pid(pid: int) -> dict[str, str]:
     return env
 
 
-def list_tmux_client_pids(
-    tmux_name: str,
+def tmux_client_pids_by_session(
     *,
     run: Callable[..., subprocess.CompletedProcess[str]] = subprocess.run,
     which: Callable[[str], str | None] | None = None,
-) -> list[int]:
-    """Return tmux client pids attached to ``tmux_name``.
+) -> dict[str, list[int]]:
+    """List the attached tmux clients of every session with one tmux call.
 
-    Args:
-        tmux_name: Live ``acc-*`` session name.
-        run: Injectable subprocess runner.
-        which: Injectable executable lookup.
-
-    Returns:
-        Client process ids (may be empty).
+    Parameters: run - subprocess runner; which - executable lookup.
+    Returns: client process IDs by session name, empty when tmux is unavailable.
     """
-    name = (tmux_name or "").strip()
-    if not name:
-        return []
-    executable_lookup = which or shutil.which
-    tmux = executable_lookup("tmux")
+    print(f"run={run} which={which}", file=sys.stderr)
+    clients: dict[str, list[int]] = {}
+    tmux = (which or shutil.which)("tmux")
     if not tmux:
-        return []
+        print(clients, file=sys.stderr)
+        return clients
     try:
-        result = run(
-            [tmux, "list-clients", "-t", name, "-F", "#{client_pid}"],
+        listed = run(
+            [tmux, "list-clients", "-F", "#{client_session}\t#{client_pid}"],
             check=False,
             capture_output=True,
             text=True,
             timeout=2,
         )
     except (OSError, subprocess.TimeoutExpired):
-        return []
-    if result.returncode != 0:
-        return []
-    pids: list[int] = []
-    for line in (result.stdout or "").splitlines():
-        text = line.strip()
-        if text.isdigit():
-            pids.append(int(text))
-    return pids
+        print(clients, file=sys.stderr)
+        return clients
+    if listed.returncode == 0:
+        for line in (listed.stdout or "").splitlines():
+            session, _, pid = line.rpartition("\t")
+            if session and pid.strip().isdigit():
+                clients.setdefault(session, []).append(int(pid))
+    print(clients, file=sys.stderr)
+    return clients
 
 
 def resolve_platform_window_id(

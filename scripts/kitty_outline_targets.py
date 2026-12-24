@@ -4,9 +4,52 @@ from __future__ import annotations
 
 import shutil
 import subprocess
+import sys
+import time
 from collections.abc import Callable, Collection, Mapping, Sequence
 
 
+
+
+# Asking Kitty for a window ID starts a process, and the ID only changes when a
+# window moves to another OS window.
+WINDOW_ID_TTL_SECONDS = 10.0
+_WINDOW_IDS: dict[tuple[str, str, int], tuple[float, int]] = {}
+
+
+def cached_platform_window_id(
+    *,
+    kitty: str,
+    listen_on: str,
+    window_id: str,
+    kitty_pid: int,
+    run: Callable[..., subprocess.CompletedProcess[str]],
+    which: Callable[[str], str | None] | None,
+) -> int:
+    """Return an X11 window ID, asking Kitty again only after it expires.
+
+    Parameters: kitty - Kitty path; listen_on - remote-control address; window_id - Kitty window;
+        kitty_pid - Kitty process; run - subprocess runner; which - executable lookup.
+    Returns: the X11 window ID, or 0 when unknown. Unknown IDs are never kept.
+    """
+    print(
+        f"kitty={kitty} listen_on={listen_on} window_id={window_id} kitty_pid={kitty_pid} run={run} which={which}",
+        file=sys.stderr,
+    )
+    now = time.monotonic()
+    for key in [key for key, (expires, _) in _WINDOW_IDS.items() if expires <= now]:
+        del _WINDOW_IDS[key]
+    key = (listen_on, window_id, kitty_pid)
+    if key in _WINDOW_IDS:
+        result = _WINDOW_IDS[key][1]
+    else:
+        result = resolve_platform_window_id(
+            kitty=kitty, listen_on=listen_on, window_id=window_id, kitty_pid=kitty_pid, run=run, which=which
+        )
+        if result:
+            _WINDOW_IDS[key] = (now + WINDOW_ID_TTL_SECONDS, result)
+    print(result, file=sys.stderr)
+    return result
 
 
 def resolve_kitty_targets_for_tmux(
@@ -32,16 +75,18 @@ def resolve_kitty_targets_for_tmux(
     Returns:
         One :class:`KittyOutlineTarget` per discoverable client window.
     """
+    print(f"note_tmux={note_tmux} run={run} which={which} environ_for={environ_for}", file=sys.stderr)
     read_env = environ_for or environ_from_pid
     executable_lookup = which or shutil.which
     kitty = executable_lookup("kitty") or "kitty"
     targets: list[KittyOutlineTarget] = []
     seen: set[tuple[str, str, str]] = set()
+    clients = tmux_client_pids_by_session(run=run, which=which) if note_tmux else {}
     for note_id, tmux_name in note_tmux.items():
         nid = (note_id or "").strip()
         if not nid:
             continue
-        for pid in list_tmux_client_pids(tmux_name, run=run, which=which):
+        for pid in clients.get((tmux_name or "").strip(), []):
             env = read_env(pid)
             window_id = (env.get("KITTY_WINDOW_ID") or "").strip()
             listen_on = (env.get("KITTY_LISTEN_ON") or "").strip()
@@ -55,7 +100,7 @@ def resolve_kitty_targets_for_tmux(
             if key in seen:
                 continue
             seen.add(key)
-            platform_id = resolve_platform_window_id(
+            platform_id = cached_platform_window_id(
                 kitty=kitty,
                 listen_on=listen_on,
                 window_id=window_id,
@@ -72,6 +117,7 @@ def resolve_kitty_targets_for_tmux(
                     kitty_pid=kitty_pid,
                 )
             )
+    print(targets, file=sys.stderr)
     return targets
 
 
