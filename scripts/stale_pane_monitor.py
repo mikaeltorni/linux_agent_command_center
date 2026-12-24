@@ -11,6 +11,7 @@ from datetime import datetime, timezone
 from typing import Any, Callable
 
 from acc_logging_utils import get_logger, log_call
+from pane_ghost_text import plain_text_without_suggestion
 
 logger = get_logger(__name__)
 
@@ -308,7 +309,8 @@ def capture_pane_tail(
 
     Parameters: tmux_name - tracked pane target; line_count - preceding lines,
         or zero for just the current visible screen.
-    Returns: captured pane text, or None when tmux cannot capture it.
+    Returns: plain pane text without suggested composer text, or None when tmux
+        cannot capture it.
     """
     print(f"tmux_name={tmux_name} line_count={line_count}")
     name = (tmux_name or "").strip()
@@ -321,6 +323,7 @@ def capture_pane_tail(
                 "tmux",
                 "capture-pane",
                 "-p",
+                "-e",
                 "-t",
                 name,
                 "-S",
@@ -334,7 +337,7 @@ def capture_pane_tail(
         logger.warning("capture-pane failed tmux=%s: %s", name, exc)
         print(None)
         return None
-    pane = result.stdout if result.returncode == 0 else None
+    pane = plain_text_without_suggestion(result.stdout) if result.returncode == 0 else None
     print(None if pane is None else f"<pane redacted, {len(pane)} characters>")
     return pane
 

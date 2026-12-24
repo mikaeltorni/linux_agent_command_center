@@ -21,7 +21,7 @@ install_tracker_modules() {
     agent_workflow_status codex_account_instances codex_failover codex_model_definitions
     kitty_background_logo kitty_outline kitty_outline_helper kitty_session_title
     opencode_free_continue opencode_free_usage opencode_status openrouter_key
-    programming_prompts rate_limit_timer session_prompt_antigravity
+    pane_ghost_text programming_prompts rate_limit_timer session_prompt_antigravity
     session_prompt_history session_prompt_image_files session_prompt_images
     session_prompt_media session_prompt_opencode session_prompt_text session_skills
     session_worktree sibling_loader stale_pane_monitor summary_inline_x11 summary_rename
