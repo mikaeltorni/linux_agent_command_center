@@ -32,6 +32,8 @@ _TRAILING_STATUS_CHROME_RE = re.compile(
     r"Context\s+\d+%\s+left|"
     r"^\s*(?:⚠\s*)?(?:Weekly|5h) limit(?: left)?:|"
     r"^\s*\? for shortcuts(?:\s+⚠\s*\d+ warnings? · f2 to view)?\s*$|"
+    r"^\s*⚠\s+Usage limit reached\b|"
+    r"^\s*Continuing automatically\b.*·\s*esc to cancel\b|"
     r"^\s*⚠\s*\d+ warnings? · f2 to view\s*$|"
     r"^\s*gpt-[\w.-]+\s+(?:low|medium|high|xhigh|max|ultra)\b.*$|"
     r"Goal achieved\s*\(|"
