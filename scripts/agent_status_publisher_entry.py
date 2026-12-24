@@ -50,6 +50,7 @@ class AgentStatusEntry:
     project_path: str = ""
     worktree_path: str = ""
     review_worktrees: tuple[str, ...] = ()
+    review_worktree_features: Mapping[str, str] = field(default_factory=dict)
     run_started_at: datetime | None = None
     task_started_at: datetime | None = None
     last_worked_at: datetime | None = None
@@ -126,6 +127,8 @@ class AgentStatusEntry:
             ),
         }
         payload["review_worktrees"] = list(self.review_worktrees)
+        if self.review_worktree_features:
+            payload["review_worktree_features"] = dict(self.review_worktree_features)
         if self.paused_elapsed_seconds is not None:
             payload["paused_elapsed_seconds"] = self.paused_elapsed_seconds
         if self.model_at_capacity:

@@ -17,11 +17,12 @@ review_commits_cache = WorktreeBehindCache(ttl_seconds=5, compute_count=compute_
 
 
 @lru_cache(maxsize=1024)
-def _declared_review_worktrees(plan: Path, revision: tuple[int, int, int]) -> tuple[str, ...]:
+def _declared_review_worktrees(plan: Path, revision: tuple[int, int, int]) -> tuple[tuple[str, str], ...]:
     """Parse only the dedicated edited worktree section of an ACC plan.
 
     Parameters: plan - exact session plan or archive; revision - identity for cached reads.
-    Returns: absolute checkout paths from plain or backticked bullets.
+    Returns: absolute checkout paths from plain or backticked bullets, each with the feature
+        named after ``|`` or an empty string.
     """
     print(f"plan={plan} revision={revision}", file=sys.stderr)
     result = []
@@ -30,8 +31,9 @@ def _declared_review_worktrees(plan: Path, revision: tuple[int, int, int]) -> tu
         for line in plan.read_text(encoding="utf-8").splitlines():
             if line.startswith("#"):
                 reading = line.strip() == "## Edited worktrees"
-            elif reading and (match := re.fullmatch(r"- (?:`(/[^`]+)`|(/[^`]+))", line.strip())):
-                result.append(match[1] or match[2])
+            elif reading and (match := re.fullmatch(
+                    r"- (?:`(/[^`]+)`|(/[^`|]*[^`|\s]))(?:\s*\|\s*(\S.*))?", line.strip())):
+                result.append((match[1] or match[2], match[3] or ""))
     except (OSError, UnicodeError):
         pass
     paths = tuple(result)
@@ -129,8 +131,8 @@ def workflow_review_worktrees(registry_row: dict[str, Any]) -> tuple[str, ...]:
                     stat = declared.stat()
                 except OSError:
                     continue
-                paths = _declared_review_worktrees(declared, (stat.st_ino, stat.st_mtime_ns, stat.st_size))
-                roots.update(path for path in paths if linked_worktree_root(path) == path)
+                rows = _declared_review_worktrees(declared, (stat.st_ino, stat.st_mtime_ns, stat.st_size))
+                roots.update(path for path, _ in rows if linked_worktree_root(path) == path)
             if latest:
                 earlier.update(roots)
             elif roots:
@@ -149,3 +151,31 @@ def workflow_review_worktrees(registry_row: dict[str, Any]) -> tuple[str, ...]:
             return result
     print((), file=sys.stderr)
     return ()
+
+
+def workflow_worktree_features(registry_row: dict[str, Any], worktrees: tuple[str, ...]) -> dict[str, str]:
+    """Name the features each reviewed worktree was established for.
+
+    Parameters: registry_row - saved ACC session metadata; worktrees - checkouts listed for review.
+    Returns: labelled checkouts mapped to their feature names, using the newest plan that labels each.
+    """
+    print(f"registry_row=<redacted> id={registry_row.get('id')} worktrees={worktrees}", file=sys.stderr)
+    result: dict[str, str] = {}
+    plan = assigned_workflow_path(registry_row) if worktrees else None
+    archives = sorted(plan.parent.glob(f"{plan.stem}.*.previous.md"), reverse=True) if plan else ()
+    for source in (plan, *archives) if plan else ():
+        named: dict[str, list[str]] = {}
+        for declared in (source, *workflow_agent_plans(source)):
+            try:
+                stat = declared.stat()
+            except OSError:
+                continue
+            for path, feature in _declared_review_worktrees(
+                    declared, (stat.st_ino, stat.st_mtime_ns, stat.st_size)):
+                if feature and path in worktrees and feature not in named.setdefault(path, []):
+                    named[path].append(feature)
+        for path, features in named.items():
+            if features:
+                result.setdefault(path, ", ".join(features))
+    print(result, file=sys.stderr)
+    return result

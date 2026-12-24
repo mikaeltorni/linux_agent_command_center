@@ -29,9 +29,9 @@ adds three more, and the bar gains matching cells. The panel marks the failed
 run `✗ Testing`. Step names come from their position, so plans saved with only
 three steps still show 3.3 as the commit. The caption
 identifies the current numbered substep, for example
-`4.2 Write code · 1 out of 6`. Internal feature identifiers such as `F1`
-stay in the plan. Feature numbers advance after the three startup phases.
-The second feature uses `5.1`, `5.2`, and so on. Numbers follow each feature's
+`3.2 Write code · 2 out of 10`. Internal feature identifiers such as `F1`
+stay in the plan. Feature numbers advance after the startup phases.
+The second feature uses `4.0`, `4.1`, and so on. Numbers follow each feature's
 first appearance in the plan, including skipped features, and documentation
 uses the next number after the last feature. Counts measure completed code
 actions across the planned features; skipped actions are excluded.
@@ -60,7 +60,7 @@ label on such a row is accepted and ignored, so the step stays visible.
 When the requested work is documentation, its features use the same `3.0` to
 `3.4` rows with `Write documentation` as Phase, in the parent plan or in subagent
 plans. They stay in the documentation phase, and the caption numbers them, for
-example `6.2 Write documentation · Rewrite README.md · 5 out of 12`. Agents update
+example `5.2 Write documentation · Rewrite README.md · 5 out of 12`. Agents update
 this same file at every transition. Retained four-phase plans, legacy five-column
 microsteps, and phase-only plans retain their earlier captions.
 When ACC has an assigned source and is waiting for a tracked request, it shows
