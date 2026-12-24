@@ -163,7 +163,7 @@ Antigravity reports them. This telemetry applies to tracked interactive runs.
 
 `va` and `vx` open the native Mistral Vibe agent in the current project; run either without a prompt to complete Vibe's first-time sign-in. `va "fix the tests"` and `vx "fix the tests"` start tracked sessions with a prompt. `va1`–`va9` and `vx1`–`vx9` are numbered launch shortcuts for separate concurrent sessions using the same Vibe home and login. Use `acc sessions browse` to reopen a tracked session. Set `VIBE_HOME` to use another Vibe configuration and login, and use `--model ALIAS` or `VIBE_ACTIVE_MODEL` to select a configured model alias.
 
-Vibe instances show their model in the AFK status and the taskbar model menu like other agents: ACC resolves it from `VIBE_ACTIVE_MODEL`/`--model` when selected, otherwise from the session transcript (`meta.json` or journal agent config) or the Vibe `active_model` default in `$VIBE_HOME/config.toml`, and maps known aliases (`-ml4`, `-53`, `-53f`) to labels such as `Mistral Large 4`. The reasoning effort is shown next to the model in the same places: ACC resolves it from a launch-time thinking override (`VIBE_MODELS__<alias>__THINKING` or `ACC_REASONING_EFFORT` in the launch environment), then the session transcript (`meta.json` config or the journal agent config's `reasoning_effort`), then the `thinking` default of the active model in `$VIBE_HOME/config.toml`.
+Vibe instances show their model in the AFK status and the taskbar model menu like other agents: ACC resolves it from `VIBE_ACTIVE_MODEL`/`--model` when selected, otherwise from the session transcript (`meta.json` or journal agent config) or the Vibe `active_model` default in `$VIBE_HOME/config.toml`, and maps known aliases (`-m5f`, `-m5n`, `-ml4`, `-53`, `-53f`) to labels such as `Mistral Large 4`. The reasoning effort is shown next to the model in the same places: ACC resolves it from a launch-time thinking override (`VIBE_MODELS__<alias>__THINKING` or `ACC_REASONING_EFFORT` in the launch environment), then the session transcript (`meta.json` config or the journal agent config's `reasoning_effort`), then the `thinking` default of the active model in `$VIBE_HOME/config.toml`.
 
 Type in an idle `va` or `vx` console to see `DRAFT` in the taskbar and on
 the console outline. One non-whitespace character is enough, including when
@@ -181,21 +181,26 @@ work with numbered launches such as `vx2`.
 
 | Flag | Model | Thinking flags |
 | --- | --- | --- |
+| `-m5f` | Mistral 5 Flash (default) | `-l`, `-h`, `-max` |
+| `-m5n` | Mistral 5 Nano | `-l`, `-h`, `-max` |
 | `-ml4` | Mistral Large 4 | `-l`, `-m`, `-h` |
 | `-53` | GLM-5.3 (Mistral Hosted) | `-l`, `-h`, `-max` |
 | `-53f` | GLM-5.3 Flash (Mistral Hosted) | `-l`, `-h`, `-max` |
 
 For example, `va -ml4 -m "review the patch"` or `vx2 -53f -max "fix the tests"`.
 The long forms are `--low`, `--medium`, `--high`, and `--max`. A thinking flag
-without a model flag applies to Vibe's default model (`-ml4`), so
-`va -l "fix the tests"` runs Mistral Large 4 with low thinking. To set thinking
+without a model flag applies to the default model (`-m5f`), so
+`va -l "fix the tests"` runs Mistral 5 Flash with low thinking. A new `va` or `vx` session with no
+model or thinking flag runs Mistral 5 Flash on high thinking, even if
+`active_model` in `config.toml` names another model. Set `VIBE_ACTIVE_MODEL` or
+pass a model flag to override it. Resumed sessions keep their own model. To set thinking
 explicitly on another model, select one of the listed models by shortcut or
 native alias. Omit the thinking flag to use Vibe's configured level. These
 options apply to the launch.
 
 Attach images with `va --image /tmp/screenshot.png "what is wrong here?"` or
 `vx -i "explain the copied screenshot"`. The paths are sent as `@` mentions, so
-vision-capable models (`-ml4`, `-53f`) receive the images natively; `-53` is
+vision-capable models (`-m5f`, `-m5n`, `-ml4`, `-53f`) receive the images natively; `-53` is
 text-only.
 
 The installer installs Vibe through the setup repository's `vibe_cli` component. ACC registers programming skills and global instructions in Vibe's native home; `acc pp enable -v2 -va --skill testing` enables a selected catalog skill. On upgrade, the installer initializes Vibe from Codex's selected catalog skills if Vibe has no prior skill choices; subsequent Vibe selections are preserved. Vibe handles ACC's default goal mode as `Goal:` prompt text; it does not provide Codex's native persistent goal state, so ACC tracks that `Goal:` prompt as the session's active goal (goal indicator and purple run timer). `-ng` disables that prefix and `-ns` disables Vibe skill loading for the launch while leaving global `AGENTS.md` instructions in place. Vibe's session-start hook records the native conversation ID for ACC restore; main-agent turn hooks update ACC activity on each prompt and response. On a failed turn, ACC reads the latest failed turn ID from Vibe's session journal before updating activity, so a delayed notification cannot end a newer turn.

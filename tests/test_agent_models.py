@@ -681,8 +681,8 @@ def test_spoken_model_name_humanizes_unknown_ids():
     assert catalog.spoken_model_name("claude", "opus-claude-x") == "Opus Claude X"
 
 
-def test_vibe_effort_without_model_falls_back_to_default_ml4(monkeypatch):
-    """A Vibe thinking flag alone must target the default model (Mistral Large 4).
+def test_vibe_effort_without_model_falls_back_to_default_flash(monkeypatch):
+    """A Vibe thinking flag alone must target the default model (Mistral 5 Flash).
 
     Parameters: monkeypatch - pytest monkeypatch fixture isolating the environment.
     Returns: None.
@@ -692,23 +692,52 @@ def test_vibe_effort_without_model_falls_back_to_default_ml4(monkeypatch):
     catalog = load_module("agent_model_catalog_vibe_default_test", SCRIPTS / "agent_model_catalog.py")
     monkeypatch.delenv("VIBE_ACTIVE_MODEL", raising=False)
     effort_only = catalog.vibe_model_environment(None, "low")
-    explicit = catalog.vibe_model_environment("mistral-large-4-0-3", "low")
+    explicit = catalog.vibe_model_environment("mistral-5-0-flash", "low")
     assert effort_only == explicit
     assert effort_only["VIBE_ACTIVE_MODEL"] == catalog.VIBE_DEFAULT_MODEL[2]
-    assert effort_only["VIBE_MODELS__mistral-large-4-0-3__THINKING"] == "low"
-    assert effort_only["VIBE_MODELS__mistral-large-4-0-3__NAME"] == "mistral-large-4-0"
-    assert effort_only["VIBE_MODELS__mistral-large-4-0-3__SUPPORTS_IMAGES"] == "true"
+    assert effort_only["VIBE_MODELS__mistral-5-0-flash__THINKING"] == "low"
+    assert effort_only["VIBE_MODELS__mistral-5-0-flash__NAME"] == "mistral-5-0-flash"
+    assert effort_only["VIBE_MODELS__mistral-5-0-flash__SUPPORTS_IMAGES"] == "true"
     # VIBE_ACTIVE_MODEL holding the provider id resolves to the same preset.
-    monkeypatch.setenv("VIBE_ACTIVE_MODEL", "mistral-large-4-0")
-    assert catalog.vibe_model_environment(None, "high")["VIBE_MODELS__mistral-large-4-0-3__THINKING"] == "high"
+    monkeypatch.setenv("VIBE_ACTIVE_MODEL", "mistral-5-0-flash")
+    assert catalog.vibe_model_environment(None, "high")["VIBE_MODELS__mistral-5-0-flash__THINKING"] == "high"
     monkeypatch.delenv("VIBE_ACTIVE_MODEL", raising=False)
     # Unknown explicit models and unsupported efforts are still rejected.
     with pytest.raises(ValueError):
         catalog.vibe_model_environment("devstral", "low")
     with pytest.raises(ValueError):
-        catalog.vibe_model_environment(None, "max")
+        catalog.vibe_model_environment(None, "medium")
     assert catalog.vibe_model_environment(None, None) == {}
+    for spelling in ("m5f", "mistral-5-flash", "mistral-5-0-flash"):
+        assert catalog.vibe_model_label(spelling) == "Mistral 5 Flash"
+    for spelling in ("m5n", "mistral-5-nano", "mistral-5-0-nano"):
+        assert catalog.vibe_model_label(spelling) == "Mistral 5 Nano"
     assert catalog.vibe_model_label("ml4") == "Mistral Large 4"
+    print(None, file=sys.stderr)
+
+
+def test_vibe_launch_selection_defaults_new_sessions_to_flash_high(monkeypatch):
+    """New sessions default to Flash on high; explicit choices and resumes are kept.
+
+    Parameters: monkeypatch - pytest monkeypatch fixture isolating the environment.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch}", file=sys.stderr)
+    catalog = load_module("agent_model_catalog_vibe_launch_test", SCRIPTS / "agent_model_catalog.py")
+    monkeypatch.delenv("VIBE_ACTIVE_MODEL", raising=False)
+    flash = "mistral-5-0-flash"
+    cases = (
+        (None, None, False, (flash, "high")),
+        (flash, None, False, (flash, "high")),
+        (None, "low", False, (None, "low")),
+        ("mistral-large-4-0-3", None, False, ("mistral-large-4-0-3", None)),
+        (None, None, True, (None, None)),
+    )
+    for model, effort, continuing, expected in cases:
+        actual = catalog.vibe_launch_selection(model, effort, continuing)
+        assert actual == expected, (model, effort, continuing)
+    monkeypatch.setenv("VIBE_ACTIVE_MODEL", "devstral")
+    assert catalog.vibe_launch_selection(None, None, False) == (None, None)
     print(None, file=sys.stderr)
 
 

@@ -208,7 +208,7 @@ What the labels, colors, logos, and outlines around a tracked terminal mean.
   These saved images remain there until you remove them. Codex-derived runtimes
   accept native image arguments. Antigravity attaches them in its interactive
   composer before sending the prompt. Vibe receives the paths as `@` mentions,
-  which become native attachments with a vision-capable model (`-ml4`, `-53f`);
+  which become native attachments with a vision-capable model (`-m5f`, `-m5n`, `-ml4`, `-53f`);
   ACC declares `supports_images` on the model overlay. The other harnesses receive
   the validated absolute paths with instructions to use their image or file
   reader. Missing paths or a clipboard without a PNG/JPEG image fail before any
