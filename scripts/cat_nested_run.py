@@ -86,7 +86,8 @@ def is_nested_run_hook(args) -> bool:
     command = getattr(args, "command", "") or ""
     print(f"command={command}", file=sys.stderr)
     token = os.environ.get("ACC_RUN_ID", "")
-    if command not in _RUN_HOOK_COMMANDS or not token:
+    # session-exec and raw-launch reuse args.command for the agent's argument list.
+    if not isinstance(command, str) or command not in _RUN_HOOK_COMMANDS or not token:
         print(False, file=sys.stderr)
         return False
     agent = load_state().get("agents", {}).get(token) or {}

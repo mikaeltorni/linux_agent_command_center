@@ -190,3 +190,30 @@ def test_detached_hook_without_a_cli_keeps_announcing(outer_run):
     assert agent()["active_turn"] is True
     assert len(spoken(1)) == 1
     print(None)
+
+
+@pytest.mark.parametrize("subcommand", ("session-exec", "raw-launch"))
+def test_wrapped_launch_command_is_not_a_run_hook(subcommand, monkeypatch):
+    """A launch whose command is an argument list must pass the nested-hook check.
+
+    Parameters: subcommand - wrapped launch entry; monkeypatch - environment isolation.
+    Returns: None.
+    """
+    print(f"subcommand={subcommand} monkeypatch={monkeypatch}")
+    from importlib.machinery import SourceFileLoader
+    from importlib.util import module_from_spec, spec_from_loader
+
+    monkeypatch.syspath_prepend(str(ROOT / "scripts"))
+    monkeypatch.setenv("ACC_RUN_ID", TOKEN)
+    loader = SourceFileLoader("tracker_wrapped_launch_test", str(ROOT / "scripts/codex-agent-tracker"))
+    tracker = module_from_spec(spec_from_loader(loader.name, loader))
+    loader.exec_module(tracker)
+    argv = [subcommand, "--kind", "vibe"]
+    if subcommand == "session-exec":
+        argv += ["--project", str(ROOT), "--env-json", "{}"]
+    args = tracker.parse_args([*argv, "vibe", "fix tests"])
+    launched = []
+    args.func = lambda parsed: launched.append(parsed.command) or 0
+    assert tracker.run_cli(args) == 0
+    assert launched == [["vibe", "fix tests"]]
+    print(None)
