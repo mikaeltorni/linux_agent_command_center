@@ -540,9 +540,13 @@ def announce_new_questions(registry_rows, previous_questions, quiet, pane_store,
           f"pane_store={object.__repr__(pane_store)} snapshot={object.__repr__(snapshot)} base={base}")
     for session in registry_rows:
         name = session.get("tmux_name")
+        row = snapshot["by_tmux"].get(name, {})
+        # Between turns, Claude's dialogs are menus the user opened, such as /model.
+        if session.get("kind") == "claude" and not row.get("active_turn"):
+            continue
         if (session.get("kind") in {"claude", "vibe", "antigravity"}
                 and name not in previous_questions and name not in quiet
                 and pane_store.get(name, {}).get("awaiting_user_answer")
-                and snapshot["by_tmux"].get(name, {}).get("phase_reason") == AWAITING_USER_ANSWER):
+                and row.get("phase_reason") == AWAITING_USER_ANSWER):
             announce_terminal_question(session, base)
     print(None)
