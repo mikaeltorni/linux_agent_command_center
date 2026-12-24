@@ -247,3 +247,37 @@ def test_claude_permission_prompt_shows_until_it_closes(tmp_path, monkeypatch, f
     # The hook names the folder; the same words let the engine drop its repeat.
     assert commands[0][commands[0].index("--project-name") + 1] == "sample_project"
     print(None)
+
+
+@pytest.mark.parametrize("active, spoken", [(False, 0), (True, 1)], ids=["idle-menu", "turn-prompt"])
+def test_claude_prompt_speaks_only_during_a_turn(tmp_path, monkeypatch, active, spoken):
+    """Stay silent for a menu the user opened while Claude was idle.
+
+    Parameters: tmp_path - isolated tracker state; monkeypatch - environment fixture;
+        active - whether a turn is running; spoken - expected announcements.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path} monkeypatch={monkeypatch} active={active} spoken={spoken}")
+    monkeypatch.setenv("ACC_TRACKER_STATE_DIR", str(tmp_path))
+    speak = MagicMock()
+    monkeypatch.setattr(publisher, "announce_terminal_question", speak)
+    now = _now()
+    name = "acc-claude-menu"
+    registry = [{"id": name, "kind": "claude", "tmux_name": name, "launch_env": {"ACC_FEATURE_KEY": name}}]
+    state = {"agents": {name: {
+        "token": name, "kind": "claude", "feature_key": name, "active_turn": active,
+        "active_started_at": now.isoformat(),
+    }}}
+    menu = " Select model\n\n ❯ 1. Opus\n   2. Sonnet\n\n Enter to confirm · Esc to cancel\n"
+    idle = f"✻ Cooked for 3m 56s · done 1:37 AM\n\n{'─' * 60}\n❯ \n{'─' * 60}\n  Opus 5.6\n"
+    first = _claude_working_pane("✻ Smooshing… (4m 45s · ↓ 11.7k tokens)") if active else idle
+    activity = {}
+    for seconds, pane in enumerate((first, menu, menu)):
+        snapshot = publish_agent_status_tick(
+            state, registry, now=now + timedelta(seconds=seconds), capture_pane=lambda _: pane,
+            tmux_has_session=lambda _: True, state_dir=tmp_path, apply_outlines=False,
+            activity_state=activity, rate_limit_status={},
+        )
+    assert snapshot["by_tmux"][name]["phase_reason"] == "awaiting-user-answer"
+    assert speak.call_count == spoken
+    print(None)
