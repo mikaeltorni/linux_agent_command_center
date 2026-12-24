@@ -55,6 +55,23 @@ def _is_turn_completed_line(line: str) -> bool:
     return result
 
 
+def _claude_mode_line_busy(pane_text: str) -> bool:
+    """Return whether Claude's mode line below the composer offers the interrupt key.
+
+    Parameters: pane_text - raw pane capture.
+    Returns: True while Claude works; transcript and draft copies do not count.
+    """
+    print(f"pane_text={object.__repr__(pane_text)}")
+    text = pane_text or ""
+    rules = list(_INPUT_BOX_RULE_RE.finditer(text))
+    composer = text[rules[-2].end():rules[-1].start()] if len(rules) > 1 else ""
+    result = composer.lstrip().startswith("❯") and bool(
+        _CLAUDE_BUSY_MODE_RE.search(text[rules[-1].end():])
+    )
+    print(result)
+    return result
+
+
 def pane_completed_footer(pane_text: str) -> str:
     """Return the latest final footer text, or empty if a newer spinner wins.
 
@@ -65,6 +82,9 @@ def pane_completed_footer(pane_text: str) -> str:
     Returns: latest completion marker, or empty text if no current finish exists.
     """
     print(f"pane_text={pane_text}")
+    if _claude_mode_line_busy(pane_text):
+        print("")
+        return ""
     tail = _pane_footer_lines(pane_text)
     for line in reversed(tail):
         if _is_turn_completed_line(line):
@@ -98,6 +118,9 @@ def pane_turn_in_progress(pane_text: str) -> bool:
         visible in the captured footer.
     """
     print(f"pane_text={pane_text}")
+    if _claude_mode_line_busy(pane_text):
+        print(True)
+        return True
     for line in reversed(_pane_footer_lines(pane_text)):
         stripped = line.rstrip()
         if not stripped:

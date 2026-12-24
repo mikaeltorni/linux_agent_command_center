@@ -132,8 +132,9 @@ _TURN_IN_PROGRESS_RES = (
     # parenthesized counter — so it must not match here.
     # Some builds paint "●" instead, the same glyph as transcript bullets; the
     # ellipsis plus counter is what separates the live spinner from those.
+    # A status may precede the counter: "(running PostToolUse hook · 5m 0s · …)".
     re.compile(
-        r"^\s*[✻✽✢✳✶∗*·●]\s+\S+…\s*\(\s*(?:\d+\s*[hms]|esc\b)",
+        r"^\s*[✻✽✢✳✶∗*·●]\s+\S+…\s*\(\s*(?:[^()]*·\s*)?(?:\d+\s*[hms]|esc\b)",
         re.IGNORECASE,
     ),
     # Vibe paints a braille spinner and an elapsed timer inside parentheses.
@@ -160,6 +161,10 @@ _TURN_IN_PROGRESS_RES = (
     ),
     _CLAUDE_BACKGROUND_WAIT_RE,
 )
+
+# Claude's mode line below the composer offers the interrupt key only while a turn
+# runs: "⏵⏵ bypass permissions on · 1 shell · esc to interrupt · ↓ to manage".
+_CLAUDE_BUSY_MODE_RE = re.compile(r"(?:^|·)[ \t]*esc to interrupt[ \t]*(?:·|$)", re.MULTILINE)
 
 # Only the tail of a capture is the live footer; earlier lines are transcript
 # history that can quote a spinner verbatim. tmux includes unused screen rows
