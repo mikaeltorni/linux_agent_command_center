@@ -249,7 +249,10 @@ Agent window statuses are sampled independently of process scanning, log watchin
 and announcements, with a 200 ms target polling interval. After a login or
 monitor restart, the first status tick runs before scanning and the optional
 collectors start, so the taskbar refreshes first; a blocked first tick holds them
-back for at most 15 seconds. Slow external probes can extend a tick. Saved sessions are checked against one live tmux inventory;
+back for at most 15 seconds. Slow external probes can extend a tick. A tick
+slower than 100 ms is followed by a rest as long as the tick took, up to one
+second, so status polling stays near half a CPU core at most. Saved sessions are
+checked against one live tmux inventory;
 closed bookmarks do not add individual tmux probes. Draft status appears on its
 own console once the live composer contains one non-whitespace character;
 untouched placeholders and whitespace-only input do not count. The account
