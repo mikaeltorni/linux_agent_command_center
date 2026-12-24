@@ -14,8 +14,8 @@ from contextlib import closing
 from pathlib import Path
 
 from agent_workflow_status import (
-    _plan_path, is_code_stage, read_workflow_progress, workflow_code_cycles, workflow_code_roles,
-    workflow_feature_numbers, workflow_phase_order,
+    WorkflowProgress, _plan_path, is_code_stage, read_workflow_progress, workflow_code_cycles,
+    workflow_code_roles, workflow_cycle_steps, workflow_feature_numbers, workflow_phase_order,
 )
 from openrouter_key import openrouter_subprocess_env
 
@@ -37,6 +37,33 @@ def completed_preview_lines(completed: list[tuple[int, str]], features: set[str]
     earlier = len(completed) - sum(counts[line] for line in kept)
     if earlier:
         result.append(f'… {earlier} earlier completions')
+    print(result)
+    return result
+
+
+def documentation_preview_rows(progress: WorkflowProgress) -> list[tuple[int, str, str, bool]]:
+    """List documentation work once per feature, then the closing README actions.
+
+    Parameters: progress - measured phases and rows.
+    Returns: plan position, label, status and whether the row is a requested feature;
+        empty when documentation is skipped.
+    """
+    print(f'progress={progress}')
+    result = []
+    if dict(progress.tasks).get('Write documentation') != 'skipped':
+        positions = {step.step: index for index, step in enumerate(progress.microsteps, start=1)}
+        cycles = workflow_cycle_steps(progress.microsteps, 'Write documentation')
+        for feature in dict.fromkeys(step.feature for step in cycles):
+            steps = [step for step in cycles if step.feature == feature]
+            writing = next((step for step in reversed(steps) if step.stage == '3.2'), steps[0])
+            statuses = {step.status for step in steps} - {'skipped'}
+            status = ('skipped' if not statuses else 'in_progress' if 'in_progress' in statuses
+                      else 'complete' if statuses == {'complete'} else 'pending')
+            result.append((positions[writing.step], writing.action, status, True))
+        plain = [step for step in progress.microsteps
+                 if step.phase == 'Write documentation' and not is_code_stage(step.stage)]
+        if cycles or len(plain) > 1:
+            result.extend((positions[step.step], step.action, step.status, False) for step in plain)
     print(result)
     return result
 
