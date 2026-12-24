@@ -115,6 +115,7 @@ class WindowIdGlyphHost:
         self._visible = False
         self._last_paint: Any = None
         self._last_parent: int | None = None
+        self._last_box: tuple[int, int, int, int] | None = None
         print(None)
 
     def _ensure_window(self) -> bool:
@@ -215,6 +216,7 @@ class WindowIdGlyphHost:
             self._ink_pixmap = pixmap
             self._last_paint = paint
             self._last_parent = parent
+            self._last_box = (int(paint.x), int(paint.y), max(1, int(text_width)), max(1, int(line_height)))
             self._visible = True
         print(paint)
         return paint
@@ -233,6 +235,7 @@ class WindowIdGlyphHost:
         self._visible = False
         self._last_paint = None
         self._last_parent = None
+        self._last_box = None
         print(None)
 
     def destroy(self) -> None:
@@ -252,4 +255,136 @@ class WindowIdGlyphHost:
         self.win = 0
         self._visible = False
         self._last_paint = None
+        self._last_box = None
+        print(None)
+
+
+class DraftTypingHost:
+    """Animated three-dot typing indicator painted right of the top-left window id."""
+
+    def __init__(self, display: X11Display, note_id: str) -> None:
+        """Create a typing indicator host that opens its window when drafting starts.
+
+        Parameters: self - the typing host; display - shared X11 display;
+            note_id - outline id this indicator belongs to.
+        Returns: None.
+        """
+        print(f"self={object.__repr__(self)} display={display} note_id={note_id}")
+        self.display = display
+        self.note_id = note_id
+        self.active = False
+        self.win = 0
+        self._visible = False
+        self._last_box: tuple[int, int, int, int] | None = None
+        self._last_parent: int | None = None
+        self._last_dots: tuple[tuple[float, float], ...] | None = None
+        print(None)
+
+    def set_active(self, active: bool) -> None:
+        """Enable or hide the typing indicator.
+
+        Parameters: self - the typing host; active - True while drafting.
+        Returns: None.
+        """
+        print(f"self={object.__repr__(self)} active={active}")
+        self.active = bool(active)
+        if not self.active:
+            self.hide()
+        print(None)
+
+    def _ensure_window(self) -> bool:
+        """Create the indicator window when it is missing.
+
+        Parameters: self - the typing host.
+        Returns: True when a usable window exists.
+        """
+        print(f"self={object.__repr__(self)}")
+        if self.win and self.display.window_exists(self.win):
+            print(True)
+            return True
+        self.win = self.display.create_strip(BANNER_BG_RGB, BANNER_OPACITY)
+        self._visible = False
+        self._last_box = None
+        self._last_parent = None
+        self._last_dots = None
+        result = bool(self.win)
+        print(result)
+        return result
+
+    def place(
+        self,
+        box: tuple[int, int, int, int] | None,
+        parent: int | None,
+        offset: tuple[int, int, int, int] | None,
+        now: float | None = None,
+    ) -> tuple[int, int, int, int] | None:
+        """Position and repaint the animated typing dots, or hide when inactive.
+
+        Parameters: self - the typing host; box - (x, y, width, height) in root
+            coordinates or None; parent - frame window to adopt; offset - parent
+            geometry for parent-relative coordinates; now - optional monotonic time.
+        Returns: the placed box, or None when hidden.
+        """
+        print(f"self={object.__repr__(self)} box={box} parent={parent} offset={offset} now={now}")
+        if not self.active or box is None or not self._ensure_window():
+            self.hide()
+            print(None)
+            return None
+        bx, by, bw, bh = box
+        place_x, place_y = bx, by
+        if parent is not None and offset is not None:
+            place_x, place_y = bx - offset[0], by - offset[1]
+        dots = draft_typing_dots(time.monotonic() if now is None else float(now))
+        moved = not self._visible or self._last_box != box or self._last_parent != parent
+        if moved:
+            self.display.place(
+                self.win,
+                place_x,
+                place_y,
+                bw,
+                bh,
+                BANNER_BG_RGB,
+                BANNER_OPACITY,
+                parent=parent if offset is not None else None,
+            )
+            self._last_box = box
+            self._last_parent = parent
+            self._visible = True
+            self._last_dots = None
+        if moved or dots != self._last_dots:
+            self.display.paint_draft_dots(self.win, bw, bh, dots)
+            self._last_dots = dots
+        print(box)
+        return box
+
+    def hide(self) -> None:
+        """Unmap the typing indicator window.
+
+        Parameters: self - the typing host.
+        Returns: None.
+        """
+        print(f"self={object.__repr__(self)}")
+        if self.win and self._visible:
+            _X11.XUnmapWindow(self.display.dpy, self.win)
+            _X11.XFlush(self.display.dpy)
+        self._visible = False
+        self._last_box = None
+        self._last_parent = None
+        self._last_dots = None
+        print(None)
+
+    def destroy(self) -> None:
+        """Destroy the typing indicator window.
+
+        Parameters: self - the typing host.
+        Returns: None.
+        """
+        print(f"self={object.__repr__(self)}")
+        if self.win:
+            self.display.destroy(self.win)
+            self.win = 0
+        self._visible = False
+        self._last_box = None
+        self._last_parent = None
+        self._last_dots = None
         print(None)

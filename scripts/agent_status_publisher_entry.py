@@ -69,6 +69,7 @@ class AgentStatusEntry:
     running_before_quota: bool = False
     provider_exhausted: bool | None = None
     idle_phase: str = ""
+    has_draft: bool = False
 
     def as_dict(self, *, now: datetime | None = None) -> dict[str, Any]:
         """Serialize display state, task clocks, the selected model and reasoning label.
@@ -124,6 +125,7 @@ class AgentStatusEntry:
                 self.queued_reset_at.astimezone(timezone.utc).isoformat()
                 if self.queued_reset_at is not None else ""
             ),
+            "has_draft": bool(self.has_draft),
         }
         payload["review_worktrees"] = list(self.review_worktrees)
         if self.paused_elapsed_seconds is not None:

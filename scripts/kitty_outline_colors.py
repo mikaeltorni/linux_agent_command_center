@@ -164,6 +164,25 @@ def ready_glow_profile(
     )
 
 
+def draft_typing_dots(now: float) -> tuple[tuple[float, float], ...]:
+    """Compute staggered bounce lift and brightness for three typing dots.
+
+    Parameters: now - monotonic or epoch time in seconds.
+    Returns: three (lift, brightness) pairs in [0.0, 1.0] for left-to-right dots.
+    """
+    print(f"now={now}")
+    period = float(DRAFT_TYPING_PERIOD_SECONDS)
+    stagger = float(DRAFT_TYPING_DOT_STAGGER)
+    dots: list[tuple[float, float]] = []
+    for index in range(3):
+        phase = ((float(now) + 0.15 - index * stagger) % period) / period
+        wave = (1.0 - math.cos(2.0 * math.pi * (phase / 0.55))) / 2.0 if phase < 0.55 else 0.0
+        dots.append((round(wave, 3), round(0.38 + 0.62 * wave, 3)))
+    result = tuple(dots)
+    print(result)
+    return result
+
+
 def edge_strip_rects(
     x: int,
     y: int,
