@@ -109,6 +109,10 @@ INDEX_BADGE_RGB = (0xE8, 0xEC, 0xF4)
 INDEX_BADGE_GAP_X = 6
 # Gap between the tags box and the age box so they read as two markers.
 TAGS_GAP_X = 6
+# Animated typing indicator right of the top-left window id.
+DRAFT_INDICATOR_GAP_X = 6
+DRAFT_INDICATOR_WIDTH = 28
+DRAFT_INDICATOR_HEIGHT = 18
 WORKFLOW_PANEL_TOP = 62
 WORKFLOW_TEXT_OFFSET = 14
 WORKFLOW_LIST_PREVIEW_LIMIT = 3
@@ -151,6 +155,36 @@ def plan_window_id_paint(
     )
     print(paint)
     return paint
+
+
+def plan_draft_indicator_box(
+    drafting: bool,
+    *,
+    window_id_box: tuple[int, int, int, int] | None,
+    banner_box: tuple[int, int, int, int] | None,
+) -> tuple[int, int, int, int] | None:
+    """Plan the root-relative box for the animated typing indicator right of the window id.
+
+    Parameters: drafting - whether the terminal holds an unsent draft;
+        window_id_box - (x, y, width, height) of the painted window id digits,
+        or None when unnumbered; banner_box - fallback (x, y, width, height)
+        of the identity chip or workspace badge.
+    Returns: (x, y, width, height) in root coordinates, or None when hidden.
+    """
+    print(f"drafting={drafting} window_id_box={window_id_box} banner_box={banner_box}")
+    if not drafting:
+        print(None)
+        return None
+    anchor = window_id_box if window_id_box is not None else banner_box
+    if anchor is None:
+        print(None)
+        return None
+    ax, ay, aw, ah = (int(anchor[0]), int(anchor[1]), int(anchor[2]), int(anchor[3]))
+    height = max(DRAFT_INDICATOR_HEIGHT, ah) if banner_box is None else max(DRAFT_INDICATOR_HEIGHT, int(banner_box[3]))
+    top_y = int(banner_box[1]) if banner_box is not None else ay
+    box = (ax + aw + DRAFT_INDICATOR_GAP_X, top_y, DRAFT_INDICATOR_WIDTH, height)
+    print(box)
+    return box
 
 
 def detect_poll_seconds() -> float:

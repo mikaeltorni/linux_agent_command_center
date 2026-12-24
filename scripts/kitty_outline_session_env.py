@@ -140,6 +140,7 @@ class OutlineFrameController:
         self._tags: dict[str, str] = {}
         self._workflows: dict[str, str] = {}
         self._progress: dict[str, str] = {}
+        self._drafts: dict[str, str] = {}
         print(None)
 
     def _default_spawn(self) -> subprocess.Popen[Any]:
@@ -201,6 +202,7 @@ class OutlineFrameController:
                     self._tags.clear()
                     self._workflows.clear()
                     self._progress.clear()
+                    self._drafts.clear()
                 except Exception as error:
                     _log(
                         self._logger,
@@ -378,6 +380,31 @@ class OutlineFrameController:
         print(ok)
         return ok
 
+    def draft(self, note_id: str, drafting: bool) -> bool:
+        """Toggle the animated typing indicator for one outlined window.
+
+        Parameters: self - the frame controller; note_id - stable outline id;
+            drafting - True when the terminal holds an unsent draft.
+
+        Returns: True when the line was written or was already current.
+        """
+        print(
+            f"self={object.__repr__(self)} note_id={note_id} "
+            f"drafting={drafting}"
+        )
+        if not note_id:
+            print(False)
+            return False
+        token = "1" if drafting else "0"
+        if self._drafts.get(note_id) == token:
+            print(True)
+            return True
+        ok = self._write(build_frame_draft_line(note_id, drafting))
+        if ok:
+            self._drafts[note_id] = token
+        print(ok)
+        return ok
+
     def remove(self, note_id: str) -> bool:
         """Remove the edge frame for one note.
 
@@ -394,6 +421,7 @@ class OutlineFrameController:
             self._tags.pop(note_id, None)
             self._workflows.pop(note_id, None)
             self._progress.pop(note_id, None)
+            self._drafts.pop(note_id, None)
         print(ok)
         return ok
 
@@ -413,6 +441,7 @@ class OutlineFrameController:
             self._tags.clear()
             self._workflows.clear()
             self._progress.clear()
+            self._drafts.clear()
         print(ok)
         return ok
 
@@ -424,34 +453,21 @@ class OutlineFrameController:
         tags: Mapping[str, Any] | None = None,
         workflow_projects: Mapping[str, str] | None = None,
         progress: Mapping[str, bool] | None = None,
+        drafts: Mapping[str, bool] | None = None,
     ) -> None:
         """Apply frames for desired note→(x11_id, color); remove the rest.
-
-        Args:
-            desired: note_id → (platform_window_id, outline color).
-            timers: Optional note_id → static identity and/or rate-limit banner
-                drawn at the top-left corner. Missing ids are cleared.
-            ages: Optional note_id → grey last-activity label drawn at the
-                top-right corner. Missing ids are cleared.
-            tags: Optional note_id → catalog display-name box drawn immediately
-                left of the age label. Missing ids are cleared.
-            workflow_projects: Optional note_id → launch directory whose plan
-                the helper reads and renders. Missing ids clear the panel.
-            progress: Optional note_id → whether the window is still in
-                progress. Sent before the frame so a finished window is not
-                numbered. Missing maps leave the helper's previous flag.
 
         Parameters: self - the frame controller; desired - note id to window
             and color; timers - CX banners; ages - activity labels; tags -
             tag boxes; workflow_projects - plan paths; progress - in-progress
-            flags.
+            flags; drafts - unsent draft flags driving the typing indicator.
 
         Returns: None.
         """
         print(
             f"self={object.__repr__(self)} desired={desired} timers={timers} "
             f"ages={ages} tags={tags} workflow_projects={workflow_projects} "
-            f"progress={progress}"
+            f"progress={progress} drafts={drafts}"
         )
         for note_id, (x11_id, color) in desired.items():
             if progress is not None:
@@ -461,6 +477,8 @@ class OutlineFrameController:
             self.age(note_id, (ages or {}).get(note_id))
             self.tags(note_id, (tags or {}).get(note_id))
             self.workflow(note_id, (workflow_projects or {}).get(note_id, ""))
+            if drafts is not None:
+                self.draft(note_id, bool(drafts.get(note_id, False)))
         for note_id in list(self._active - set(desired)):
             self.remove(note_id)
         print(None)

@@ -213,6 +213,8 @@ def _background_status_publisher_impl(
         print("parameters=none")
         ledger = RuntimeLedger(default_state_dir())
         logger.info("background status publisher started interval=0.2s")
+        rows: list[dict[str, Any]] = []
+        questions: dict[str, bool] = {}
         while not stop.is_set():
             started = time.monotonic()
             try:
@@ -223,7 +225,8 @@ def _background_status_publisher_impl(
                     persist_effort=False, guard_tracker_write=True,
                 )
                 active_counts: dict[str, int] = {}
-                for entry in snapshot["entries"]:
+                rows = snapshot["entries"]
+                for entry in rows:
                     if entry["run_active"]:
                         kind = entry["kind"]
                         active_counts[kind] = active_counts.get(kind, 0) + 1
@@ -231,7 +234,9 @@ def _background_status_publisher_impl(
             except Exception as exc:  # best-effort display boundary
                 logger.warning("background status publish failed: %s", exc)
             first_tick.set()
-            stop.wait(publish_rest_seconds(time.monotonic() - started))
+            rest_until_question_change(
+                stop, publish_rest_seconds(time.monotonic() - started), rows, questions,
+            )
         logger.info("background status publisher stopped")
         print(None)
 

@@ -92,6 +92,7 @@ class OutlineHelperApp:
         self._workflows: dict[str, str] = {}
         self._in_progress: dict[str, bool] = {}
         self._progress_seen: set[str] = set()
+        self._drafts: dict[str, bool] = {}
         self._published_cli_signature: tuple[tuple[str, int], ...] = ()
         print(None)
 
@@ -211,6 +212,7 @@ class OutlineHelperApp:
             self._workflows.clear()
             self._in_progress.clear()
             self._progress_seen.clear()
+            self._drafts.clear()
             print(False)
             return False
         if cmd == "REMOVE" and len(parts) >= 2:
@@ -221,12 +223,17 @@ class OutlineHelperApp:
             self._workflows.pop(parts[1], None)
             self._in_progress.pop(parts[1], None)
             self._progress_seen.discard(parts[1])
+            self._drafts.pop(parts[1], None)
             if host is not None:
                 host.destroy()
             print(False)
             return False
         if cmd == "PROGRESS" and len(parts) >= 3:
             self._handle_progress(parts)
+            print(False)
+            return False
+        if cmd == "DRAFT" and len(parts) >= 3:
+            self._handle_draft(parts)
             print(False)
             return False
         if cmd == "LABEL" and len(parts) >= 3:
@@ -277,6 +284,7 @@ class OutlineHelperApp:
             host.set_age(self._ages.get(note_id))
             host.set_tags(self._tags.get(note_id))
             host.set_workflow_project(self._workflows.get(note_id, ""))
+            host.set_draft(self._drafts.get(note_id, False))
             self._place_host(host)
         print(False)
         return False
@@ -294,6 +302,22 @@ class OutlineHelperApp:
         flag = parts[2] == "1"
         self._progress_seen.add(note_id)
         self._in_progress[note_id] = flag
+        print(None)
+
+    def _handle_draft(self, parts: list[str]) -> None:
+        """Remember and apply whether one outlined window holds an unsent draft.
+
+        Parameters: self - the outline helper; parts - whitespace-split DRAFT line.
+        Returns: None.
+        """
+        print(f"self={object.__repr__(self)} parts={parts}")
+        note_id = parts[1]
+        flag = parts[2] == "1"
+        self._drafts[note_id] = flag
+        host = self.frames.get(note_id)
+        if host is not None:
+            host.set_draft(flag)
+            self._place_host(host)
         print(None)
 
     def _handle_workflow(self, parts: list[str]) -> None:

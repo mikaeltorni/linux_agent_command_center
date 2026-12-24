@@ -91,6 +91,20 @@ def build_frame_progress_line(note_id: str, in_progress: bool) -> str:
     return line
 
 
+def build_frame_draft_line(note_id: str, drafting: bool) -> str:
+    """Build one DRAFT line toggling the animated typing indicator.
+
+    Parameters: note_id - stable outline id; drafting - whether the terminal
+        currently holds an unsent draft.
+
+    Returns: a single protocol line without a trailing newline.
+    """
+    print(f"note_id={note_id} drafting={drafting}")
+    line = f"DRAFT {(note_id or '').strip()} {1 if drafting else 0}"
+    print(line)
+    return line
+
+
 def build_frame_age_line(note_id: str, age: Any | None) -> str:
     """Encode a clock and optional Git and forecast data for the outline helper.
 

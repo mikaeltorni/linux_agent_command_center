@@ -41,7 +41,8 @@ def test_resolve_outline_color_changes_with_each_status_phase():
         color = resolve_outline_color(project_color=(1, 2, 3), phase=phase)
         assert color.source == "phase"
         seen.add(color.hex_rgb)
-    assert len(seen) == 5
+    assert len(seen) == 4
+    assert resolve_outline_color(None, "DRAFT").rgb == resolve_outline_color(None, "DONE").rgb
     assert resolve_outline_color(None, "STOPPED").rgb == resolve_outline_color(None, "INTERRUPTED").rgb
 
     print(None)

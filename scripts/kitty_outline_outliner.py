@@ -68,15 +68,16 @@ class KittyOutlineSync:
         workflow_projects: Mapping[str, str] | None = None,
         focused_window_id: int | None = None,
         completion_ids: Mapping[str, str] | None = None,
+        drafts: Mapping[str, bool] | None = None,
     ) -> dict[str, str]:
         """Sync outlines to match the current In Progress notes and phases.
 
         Thin wrapper delegating to _sync_impl.
-        Parameters: self, notes, phases, note_tmux, targets, rate_limit_timers, activity_ages, note_tags, workflow_projects, focused_window_id, completion_ids.
+        Parameters: self, notes, phases, note_tmux, targets, rate_limit_timers, activity_ages, note_tags, workflow_projects, focused_window_id, completion_ids, drafts.
         Returns: the _sync_impl result.
         """
-        print(f"self={self}, notes={notes}, phases={phases}, note_tmux={note_tmux}, targets={targets}, rate_limit_timers={rate_limit_timers}, activity_ages={activity_ages}, note_tags={note_tags}, workflow_projects={workflow_projects}, focused_window_id={focused_window_id}, completion_ids={completion_ids}", file=sys.stderr)
-        _result = self._sync_impl(notes=notes, phases=phases, note_tmux=note_tmux, targets=targets, rate_limit_timers=rate_limit_timers, activity_ages=activity_ages, note_tags=note_tags, workflow_projects=workflow_projects, focused_window_id=focused_window_id, completion_ids=completion_ids)
+        print(f"self={self}, notes={notes}, phases={phases}, note_tmux={note_tmux}, targets={targets}, rate_limit_timers={rate_limit_timers}, activity_ages={activity_ages}, note_tags={note_tags}, workflow_projects={workflow_projects}, focused_window_id={focused_window_id}, completion_ids={completion_ids}, drafts={drafts}", file=sys.stderr)
+        _result = self._sync_impl(notes=notes, phases=phases, note_tmux=note_tmux, targets=targets, rate_limit_timers=rate_limit_timers, activity_ages=activity_ages, note_tags=note_tags, workflow_projects=workflow_projects, focused_window_id=focused_window_id, completion_ids=completion_ids, drafts=drafts)
         print(_result, file=sys.stderr)
         return _result
 
@@ -93,6 +94,7 @@ class KittyOutlineSync:
         workflow_projects: Mapping[str, str] | None = None,
         focused_window_id: int | None = None,
         completion_ids: Mapping[str, str] | None = None,
+        drafts: Mapping[str, bool] | None = None,
     ) -> dict[str, str]:
         """Sync outlines to match the current In Progress notes and phases.
 
@@ -219,10 +221,16 @@ class KittyOutlineSync:
                 note_id: str(phases.get(note_id) or "").strip().upper() != "DONE"
                 for note_id in frame_desired
             }
+            draft_flags = {
+                note_id: bool((drafts or {}).get(note_id))
+                or str(phases.get(note_id) or "").strip().upper() == "DRAFT"
+                for note_id in frame_desired
+            }
             self._frames.sync_desired(
                 frame_desired, rate_limit_timers, activity_ages, note_tags,
                 workflow_projects,
                 progress=progress_flags,
+                drafts=draft_flags,
             )
             if fingerprint != previous_frames:
                 self._frame_fingerprint = fingerprint

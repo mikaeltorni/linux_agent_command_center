@@ -204,6 +204,10 @@ _X11.XFillRectangle.argtypes = [
     DisplayPtr, Window, ctypes.c_void_p, ctypes.c_int, ctypes.c_int,
     ctypes.c_uint, ctypes.c_uint,
 ]
+_X11.XFillArc.argtypes = [
+    DisplayPtr, Window, ctypes.c_void_p, ctypes.c_int, ctypes.c_int,
+    ctypes.c_uint, ctypes.c_uint, ctypes.c_int, ctypes.c_int,
+]
 _X11.XFreeGC.argtypes = [DisplayPtr, ctypes.c_void_p]
 _X11.XDefaultDepth.argtypes = [DisplayPtr, ctypes.c_int]
 _X11.XDefaultDepth.restype = ctypes.c_int

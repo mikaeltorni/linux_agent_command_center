@@ -15,6 +15,7 @@ from agent_phase_resolve import (
     POSITIVE_RUN_EVIDENCE_REASONS,
     REASON_RECENT_PANE_ACTIVITY,
     codex_footer_reasoning_effort,
+    live_text_box_has_draft,
     live_text_box_present,
     resolve_last_activity_at,
     resolve_lifecycle_decision,
@@ -151,6 +152,7 @@ def _terminal_entry(poll: _EntryPoll, reg: dict[str, Any], tmux_name: str) -> Ag
         running_before_quota=wait.running_before_quota,
         provider_exhausted=wait.provider_exhausted,
         idle_phase=wait.idle_phase,
+        has_draft=wait.decision.phase == PHASE_DRAFT or live_text_box_has_draft(pane.text),
     )
     return entry
 

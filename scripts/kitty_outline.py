@@ -41,7 +41,8 @@ AGENT_PHASE_BADGE_COLORS = {
     "RUNNING": "e6c200",
     "ATTN": "ffb454",
     "DONE": "22c55e",
-    "DRAFT": "84c32f",
+    # Drafting shows an animated typing indicator without recoloring the outline.
+    "DRAFT": "22c55e",
     "STOPPED": "ef4444",
     "RATE": "f472b6",
     "WAITING": "ffb454",
@@ -68,6 +69,8 @@ READY_GLOW_BASE_RGB = tuple(bytes.fromhex(AGENT_PHASE_BADGE_COLORS["DONE"]))
 READY_GLOW_MIN_OPACITY = 0.4
 READY_GLOW_VARIATION = 0.6
 READY_GLOW_PERIOD_SECONDS = 1.6
+DRAFT_TYPING_PERIOD_SECONDS = 1.2
+DRAFT_TYPING_DOT_STAGGER = 0.2
 # RGB blending alone only changes green from 220 to 255 at the raised floor.
 # Modulate the entire gradient's brightness as well, since child-window
 # opacity is ignored by Mutter. At the normal 0.4 trough this yields 55%.
