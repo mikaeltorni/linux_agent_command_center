@@ -6,6 +6,8 @@ The complete variable reference. Most people need only the short table in the [R
 
 - [Variables owned by ACC](#variables-owned-by-acc)
 - [Common environment overrides](#common-environment-overrides)
+- [Installer variables](#installer-variables)
+- [Agent and voice variables](#agent-and-voice-variables)
 - [Current project variables](#current-project-variables)
 
 ## Variables owned by ACC
@@ -33,7 +35,6 @@ also summarized under [Configuration](#common-environment-overrides).
 | `ACC_TRACKER_COMMAND` / `ACC_TRACKER_SERVICE_NAME` | tracker binary / user unit name | `codex-agent-tracker` / `codex-agent-tracker-tmux.service` | `lib/codex_agent_tracker.sh`; written to tracker `env` file |
 | `ACC_TRACKER_STATE_DIR` | tracker state root (sessions, workflow, history) | `~/.local/state/codex-agent-tracker` | `scripts/codex-agent-tracker`, `lib/*`, `scripts/*.py`; written to tracker `env` file |
 | `ACC_TRACKER_STATUS_COMMAND` / `ACC_TRACKER_MONITOR_COMMAND` / `ACC_TRACKER_RESTART_COMMAND` | shell commands baked into the tracker env file | `codex-agents-status` / `tmux attach …` / `systemctl --user restart …` | written to tracker `env` file in `lib/codex_agent_tracker.sh` |
-| `ACC_TRACKER_LIB` / `ACC_TRACKER_NO_AUDIO` | tracker lib path / audio disable flag | per install | `lib/codex_agent_tracker.sh`, `scripts/codex-agent-tracker` |
 | `ACC_HARNESS_REFRESH_SERVICE_NAME` | boot unit that rebuilds harnesses | `acc-harness-refresh.service` | `lib/codex_agent_tracker.sh`, `lib/agent_sessions.sh` |
 | `ACC_QWEN_PARALLELISM` | concurrent Local/Qwen turns | `1` | `lib/codex_agent_tracker.sh`; written to tracker `env` file |
 | `ACC_QWEN_HANDOFF_DELAY` | delay before Qwen handoff | — | `lib/qwen_codex.sh` |
@@ -45,7 +46,7 @@ also summarized under [Configuration](#common-environment-overrides).
 | `ACC_INSTALL_LMSTUDIO` / `ACC_INSTALL_TTS_ANNOUNCEMENTS` | installer component toggles | `0` | `installer/components.sh`, `scripts/install_standalone.sh` |
 | `ACC_KITTY_BACKGROUND_LOGO` / `ACC_KITTY_BACKGROUND_LOGO_OPACITY` | Kitty console background logos | `1` / `0.16` | `scripts/kitty_background_logo*.py` |
 | `ACC_USE_EXTERNAL_KITTY_DESCRIPTION` | use kitty-terminal-description for titles | `1` | `lib/*`, `scripts/*` |
-| `ACC_LOG_DIR` / `ACC_ACTIVATION_SCRIPT` / `ACC_MONITOR_COMMAND` / `ACC_TMUX_KEEPALIVE_SECONDS` / `ACC_PASTE_CONTINUE_TIMEOUT` | logging dir / activation script / monitor cmd / keepalive / paste timeout | per install / `10` / `0.08` | `lib/*`, `scripts/*` |
+| `ACC_LOG_DIR` / `ACC_MONITOR_COMMAND` / `ACC_TMUX_KEEPALIVE_SECONDS` / `ACC_PASTE_CONTINUE_TIMEOUT` | logging dir / monitor cmd / keepalive / paste timeout | per install / `10` / `0.08` | `lib/*`, `scripts/*` |
 | `ACC_RUN_ID` / `ACC_FEATURE_KEY` / `ACC_LABEL` / `ACC_INSTANCE` / `ACC_DISPLAY` | per-launch tracker metadata passed through the launch env | per launch | `lib/*_wrapper.sh`, `scripts/cat_launch_meta.py`, `scripts/codex-agent-tracker` |
 | `ACC_MODEL_NAME` / `ACC_MODEL_EXPLICIT` / `ACC_LMSTUDIO_MODEL` / `ACC_QWEN_CONSOLE_MODEL` / `ACC_REASONING_EFFORT` | model selection for tracked launches | per provider | `lib/codex_wrapper.sh`, `lib/qwen_codex.sh`, `lib/*_codex.sh`, `scripts/*.py` |
 | `ACC_AGENT_PROJECT_NAME` / `ACC_PROJECT_PATH` | project name/path passed to the tracker | per launch | `lib/*_wrapper.sh`, `scripts/cat_launch_meta.py` (renamed from `CODEX_AGENT_PROJECT_NAME` to avoid colliding with the existing `ACC_PROJECT_NAME` checkout variable) |
@@ -95,7 +96,7 @@ Common environment overrides:
 | `ACC_KITTY_BACKGROUND_LOGO_OPACITY` | `0.16` | faint logo opacity in `(0, 1]` for Kitty console backgrounds |
 | `PROGRAMMING_PROMPTS_DIR` | `~/projects/programming_prompts` | source tree used by `acc pp`; skills are discovered below the configured family roots |
 | `ACC_WORKFLOW_FILE` | per wrapped session | stable path to the current plan in tracker state, refreshed for idle prompts and updated in place for active follow-ups |
-| `ACC_PP_DEFAULT_SKILLS` | `v2:commits,v2:worktree,v2:workflow,v2:docs,v2:testing,v2:srp,v2:commenting,v2:logging,v2:debug` | evidence-backed V2 policies enabled after provider setup across ACC harnesses; manually selected skills remain intact |
+| `ACC_PP_DEFAULT_SKILLS` | `v2:commits,v2:worktree,v2:workflow,v2:docs,v2:testing` | evidence-backed V2 policies enabled after provider setup across ACC harnesses; manually selected skills remain intact |
 | `ACC_PP_<HARNESS>` | unset | ORIGINAL per-harness prompt action override; use `CA`, `CCA`, `CLA`, `QA`, `OA`, `NA`, `OCA`, or `GA` |
 | `ACC_PP_V2_<HARNESS>` | unset | V2 per-harness prompt action override using the same harness suffixes |
 | `LMSTUDIO_CODING_AGENT_MODEL` | `qwen3.8-27b` | Local/Qwen coding model key used when the optional model component is selected |
@@ -113,6 +114,54 @@ Common environment overrides:
 | `ACC_OPENROUTER_ENV_FILE` | `<primary checkout>/.env` | Private `.env` path checked dynamically on every window-naming attempt for optional `OPENROUTER_API_KEY` |
 | `NVIDIA_API_KEY` | — | NVIDIA build API key (from this repo's `.env` or the environment) |
 | `NVIDIA_CODEX_TTS_VOICE` | `af_sarah` | NVIDIA agent launch metadata voice override |
+
+## Installer variables
+
+Set these in front of the install command, for example
+`ACC_ENABLE_LINGER=off bash install.sh --select agent_tracker`.
+
+| Variable | Default | What it does |
+| --- | --- | --- |
+| `ACC_ENABLE_LINGER` | `on` | Keeps your agent services running after you log out. `off` leaves the system setting alone. Other values are rejected. |
+| `CODEX_CLAUDE_SETUP_DIR` | auto-detected | Folder of the agent CLI setup repository. |
+| `WINDOW_SELECTION_INDICATOR_DIR` | auto-detected | Folder of the window outline repository. |
+| `CODEX_TOKEN_COUNTER_DIR` | auto-detected | Folder of the Codex token counter repository. |
+| `TTS_ANNOUNCEMENTS_DIR` | `~/projects/linux_codex_claude_code_tts_announcements` | Folder of the speech repository. |
+| `LINUX_KITTY_TERMINAL_DESCRIPTION_DIR` | `~/projects/linux_kitty_terminal_description` | Folder of the Kitty titles repository. |
+| `INSTALLER_UPDATE_REPOS` | `0` | `1` lets the installer update sibling repositories that are already cloned. |
+| `GRAPHIFY_PACKAGE` | pinned version | Exact graphify package to install. |
+| `GRAPHIFY_UPGRADE` | `0` | `1` asks for a graphify upgrade. |
+| `PXPIPE_NPM_PACKAGE` | pinned version | Exact pxpipe package to install. |
+
+Each linked repository also has a `..._REPO_URL` variable for its download
+address: `CODEX_CLAUDE_SETUP_REPO_URL`, `WINDOW_SELECTION_INDICATOR_REPO_URL`,
+`TTS_ANNOUNCEMENTS_REPO_URL`, `KITTY_TERMINAL_DESCRIPTION_REPO_URL` and
+`ACC_LMSTUDIO_LOCAL_AGENTS_REPO_URL`. Only addresses under
+`https://github.com/mikaeltorni/` are accepted.
+
+## Agent and voice variables
+
+Export these before you start an agent.
+
+| Variable | Default | What it does |
+| --- | --- | --- |
+| `CLAUDE_CONFIG_DIR` | `~/.claude` | Claude Code settings folder. |
+| `VIBE_HOME` | `~/.vibe` | Mistral Vibe settings folder. |
+| `VIBE_ACTIVE_MODEL` | Vibe's own setting | Vibe model alias. |
+| `OPENCODE_VARIANT` | `high` | OpenCode reasoning level. The installer saves it in the ACC settings file. |
+| `ACC_OPENCODE_FREE_AUTOCONTINUE` | on | `0` stops automatic resuming after an OpenCode free-tier limit. |
+| `OPENCODE_FREE_DAILY_REQUEST_CAP` | `200` | Daily request limit used for the OpenCode free-tier estimate. |
+| `AGY_CLI_HIDE_ACCOUNT_INFO` | `1` | `0` shows your account details in Antigravity. |
+| `ACC_RATE_LIMIT_WATCH_INTERVAL` | `30` | Seconds between refreshes of the rate-limit windows. |
+| `OPENROUTER_CODEX_ENV_FILE` | ACC's `.env` | File that holds the OpenRouter key for `oa`. |
+| `NVIDIA_CODEX_ENV_FILE` | ACC's `.env` | File that holds the NVIDIA key for `na`. |
+| `OPENROUTER_TRANSFER_COMPACT_MODEL` | `qwen/qwen3.7-flash` | Model that shortens a session during a handoff. |
+| `CLAUDE_TTS_VOICE` | `af_sky` | Claude Code voice. |
+| `OPENCODE_TTS_VOICE` | `af_heart` | OpenCode voice. |
+| `CLINE_TTS_VOICE` | `af_nova` | Cline voice. |
+| `API_TTS_VOICE` | `CODEX__TTS_VOICE`, then `af_aoede` | API agent voice. |
+| `CLAUDE_CLARIFY_VOICE` | `af_jessica` | Voice that tells you an agent is waiting for an answer. |
+| `OPENROUTER_WARNING_VOICE` | `af_nova` | Voice for OpenRouter warnings. |
 
 ## Current project variables
 

@@ -51,6 +51,8 @@ See the [harness guides](docs/harnesses.md) for sign-in, models, and behavior sp
 - **Accounts:** a login for each agent you want to use. Installing downloads packages and sources, so it needs network access.
 - **Optional:** an OpenRouter API key for AI window titles, and Kitty for terminal badges.
 
+The installer does not need sudo. It prints an `apt install` command for any missing package; see [System packages and sudo](docs/installation.md#system-packages-and-sudo).
+
 Window placement and overlays are X11-specific. The default installation also uses three sibling repositories, which the steps below clone. See [ACC dependencies](docs/installation.md#sibling-repositories-acc-depends-on) for what each one does.
 
 ## Installation
@@ -108,7 +110,7 @@ bash install.sh --reconfigure agent_tracker     # reapply a component after upda
 bash install.sh --uninstall tts_announcements   # remove a component
 ```
 
-Both options accept a comma-separated list. See [Detect, reconfigure, and uninstall](docs/installation.md#detect-reconfigure-and-uninstall).
+Both options accept a comma-separated list. Uninstalling some components also deletes saved data, so check [what uninstalling removes](docs/installation.md#what-uninstalling-removes) first. See [Detect, reconfigure, and uninstall](docs/installation.md#detect-reconfigure-and-uninstall).
 
 ## Usage
 
@@ -150,7 +152,7 @@ ACC works without any of these. The installer writes its settings to `~/.config/
 | `ACC_CODEX_INSTANCE` | `1` | Codex account to use, for example `2` |
 | `CLAUDE_MODEL` | Claude settings | Exact Claude model for new sessions |
 | `ACC_SESSIONS_RESTORE_ON_BOOT` | `0` | `1` restores all agents after a reboot. A list such as `codex,vibe` restores only those |
-| `ACC_PP_DEFAULT_SKILLS` | nine v2 skills | Programming skills enabled at setup |
+| `ACC_PP_DEFAULT_SKILLS` | five v2 skills | Programming skills enabled at setup |
 | `ACC_TTS_SPEED` | `1.5` | Speech speed. `acc speed VALUE` saves a new one |
 | `ACC_TTS_VOLUME_PERCENT` | `1000` | Speech volume. `acc volume VALUE` saves a new one |
 | `ACC_KITTY_BACKGROUND_LOGO` | `1` | `0` turns off the faint agent logo in Kitty |
@@ -223,6 +225,7 @@ The supported desktop is Ubuntu 24.04 LTS with GNOME. The monitor runs in tmux a
 | [Architecture](docs/architecture.md) | Internals, technology, project structure |
 | [Development](docs/development.md) | Tests, logging, release checks |
 | [Troubleshooting](docs/troubleshooting.md) | Logs and common fixes |
+| [Terminal closures, October 2026](docs/terminal-closures-2026-10-07.md) | Why terminals closed when memory ran out, and the limits added since |
 
 ## Related projects
 
