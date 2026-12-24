@@ -883,6 +883,7 @@ def test_workflow_native_instructions_record_actual_worktree_edits(tmp_path):
         text = (home / path).read_text()
         assert "## Policy: session-review-edits" in text
         assert "## Edited worktrees" in text and "after you first edit project files" in text
+        assert "- `/absolute/worktree/root` | repository/feature" in text
         assert "each repository" in text
     pp.apply_action("rebuild", **options)
     assert all((home / path).read_text().count("## Policy: session-review-edits") == 1 for path in paths)
