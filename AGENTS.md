@@ -6,13 +6,13 @@ Check the selected policies in the injected global instructions at task startup.
 When `v2:workflow` is selected there, it is already invoked, even when the user
 does not type `$workflow`. Follow the selected policy's startup order.
 Investigate the request and relevant project guidance, then save and read back
-the evidence-based workflow plan. Establish an editing worktree after planning
+the evidence-based workflow plan. Establish an editing worktree for each feature after planning
 when the task calls for codebase edits and the selected worktree policy applies.
 
 ACC launches provide an absolute `ACC_WORKFLOW_FILE` in the tracker state
 directory outside the launch repository. Retain that exact path before entering
 the task worktree and use it for every phase, microstep and ledger update.
-Create its parent directory if needed. Keep the selected workflow's five-row
+Create its parent directory if needed. Keep the selected workflow's four-row
 `## Tasks` table and concrete `## Microsteps` table; do not create a substitute
 plan in the linked worktree. Without a valid assigned path, follow the selected
 workflow's launch-project fallback. Read back the same plan after each update

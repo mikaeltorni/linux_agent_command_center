@@ -95,9 +95,9 @@ def _stage_counts(steps: tuple[WorkflowMicrostep, ...]) -> tuple[int, int]:
     return result
 
 
-CODE_STEP_LABELS = {'tests': 'Tests', 'code': 'Implementation', 'test': 'Testing',
+CODE_STEP_LABELS = {'worktree': 'Worktree', 'tests': 'Tests', 'code': 'Implementation', 'test': 'Testing',
                     'debug': 'Debugging', 'commit': 'Commit'}
-DOCUMENTATION_STEP_LABELS = {'tests': 'Checks', 'code': 'Writing', 'test': 'Verification',
+DOCUMENTATION_STEP_LABELS = {'worktree': 'Worktree', 'tests': 'Checks', 'code': 'Writing', 'test': 'Verification',
                              'debug': 'Corrections', 'commit': 'Commit'}
 
 
@@ -123,7 +123,7 @@ def _code_steps(phase_status: str, steps: tuple[WorkflowMicrostep, ...],
     else:
         present = [role for role in CODE_STEP_LABELS if role in roles.values()]
         groups = [(f'3.{number}', role, tuple(s for s in cycles if roles[s.step] == role))
-                  for number, role in enumerate(present, start=1)]
+                  for number, role in enumerate(present, start=0 if 'worktree' in present else 1)]
     parts, names = [], []
     for index, (key, role, group) in enumerate(groups):
         status = _stage_status(phase_status, group, unreported)

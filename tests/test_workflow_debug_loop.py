@@ -113,7 +113,7 @@ def test_combined_text_keeps_commit_apart_from_debugging(tmp_path):
     print(None)
 
 
-@pytest.mark.parametrize('stage', ['3.0', '3.x', '4.1', '3.4 Debug', '3'])
+@pytest.mark.parametrize('stage', ['3.00', '3.x', '4.1', '3.4 Debug', '3'])
 def test_malformed_stage_is_not_measured(tmp_path, stage):
     """Ignore rows whose Stage is not a plain numbered code step.
 

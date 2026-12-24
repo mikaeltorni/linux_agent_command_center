@@ -99,11 +99,12 @@ def _complete_cycle(cycle) -> bool:
     """Check that a cycle has every step up to its commit.
 
     Parameters: cycle - one feature's code rows from one pass, in plan order.
-    Returns: whether the steps run 3.1 to 3.3, or to 3.4 plus three per repair.
+    Returns: whether the steps after an optional 3.0 worktree run 3.1 to 3.3, or to 3.4 plus three per repair.
     """
     print(f'cycle={cycle}')
-    total = len(cycle)
-    result = ([s.stage for s in cycle] == [f'3.{number}' for number in range(1, total + 1)]
+    stages = [s.stage for s in cycle if s.stage != '3.0']
+    total = len(stages)
+    result = (stages == [f'3.{number}' for number in range(1, total + 1)]
               and (total == 3 or (total > 3 and total % 3 == 1)))
     print(result)
     return result

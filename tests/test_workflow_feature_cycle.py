@@ -109,7 +109,7 @@ def test_pending_substep_then_documentation_and_complete(tmp_path):
 
 
 @pytest.mark.parametrize('row', [
-    '| 8 | Write code | parser | 3.0 | Invalid stage | pending | later |',
+    '| 8 | Write code | parser | 3.00 | Invalid stage | pending | later |',
     '| 8 | Write code | | 3.1 | Missing feature | pending | later |',
     '| 8 | Write code | parser | 3.1 | | pending | later |',
     '| 8 | Unknown | parser | 3.1 | Unknown phase | pending | later |',

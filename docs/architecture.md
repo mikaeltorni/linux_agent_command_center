@@ -108,7 +108,9 @@ selected session recorded editing. A session can have worktrees in several repos
 With the managed workflow enabled, the agent adds an `## Edited worktrees`
 section to its assigned workflow file after its first project edit and records
 each edited checkout's absolute Git root as a Markdown bullet. Paths can be plain
-text or enclosed in backticks. Use the linked checkout's root, such as
+text or enclosed in backticks. A feature name can follow the path after `|`, as in
+``- `/path/to/worktree` | app/export``; ACC publishes it in `review_worktree_features`
+and the review window shows it with the worktree. Use the linked checkout's root, such as
 `/home/me/projects/.worktrees/app/app_fix-menu`. ACC skips primary checkouts
 and missing paths. A read-only follow-up or a list with no valid linked roots
 keeps the previous editing turn visible.

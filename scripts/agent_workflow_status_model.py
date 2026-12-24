@@ -24,10 +24,14 @@ def workflow_phase_order(tasks: tuple[WorkflowTask, ...]) -> tuple[str, ...]:
     """Choose the display order associated with the saved task format.
 
     Parameters: tasks - parsed outer workflow rows.
-    Returns: the investigation-first order or the archived four-phase order.
+    Returns: the current order, the order with an outer worktree row, or the archived plan-second order.
     """
     print(f'tasks={tasks}')
-    result = PHASE_NAMES if any(phase == INVESTIGATE_PHASE for phase, _ in tasks) else LEGACY_PHASE_NAMES
+    names = {phase for phase, _ in tasks}
+    if INVESTIGATE_PHASE not in names:
+        result = LEGACY_PHASE_NAMES
+    else:
+        result = SETUP_PHASE_NAMES if 'Establish worktree' in names else PHASE_NAMES
     print(result)
     return result
 
@@ -63,10 +67,10 @@ def is_code_stage(stage: str) -> bool:
     """Recognize one numbered step of a feature's code cycle.
 
     Parameters: stage - Stage cell from the plan.
-    Returns: whether the cell is 3.1, 3.2 and so on without extra words.
+    Returns: whether the cell is 3.0, 3.1 and so on without extra words.
     """
     print(f'stage={stage}')
-    result = re.fullmatch(r'3\.[1-9][0-9]*', stage, re.ASCII) is not None
+    result = re.fullmatch(r'3\.(?:0|[1-9][0-9]*)', stage, re.ASCII) is not None
     print(result)
     return result
 
@@ -84,7 +88,7 @@ def _code_step_number(step: WorkflowMicrostep) -> int:
 
 
 def workflow_code_cycles(steps: list[WorkflowMicrostep]) -> list[list[WorkflowMicrostep]]:
-    """Separate one feature's repeated cycles, each starting again at 3.1.
+    """Separate one feature's repeated cycles, each starting again at 3.0 or 3.1.
 
     Parameters: steps - accepted code rows of one feature in plan order.
     Returns: the feature's cycles in plan order.
@@ -103,11 +107,11 @@ def _code_role(number: int, total: int) -> str:
     """Name a step by its place in the test, debug and commit loop.
 
     Parameters: number - step number within the cycle; total - the cycle's last step number.
-    Returns: tests, code, test, debug or commit.
+    Returns: worktree, tests, code, test, debug or commit.
     """
     print(f'number={number} total={total}')
     if number <= 2:
-        result = 'tests' if number == 1 else 'code'
+        result = ('worktree', 'tests', 'code')[number]
     elif number == total and (total == 3 or total % 3 == 1):
         # Plans saved before the testing step commit at 3.3.
         result = 'commit'
@@ -121,7 +125,7 @@ def workflow_code_roles(cycles: list[WorkflowMicrostep]) -> dict[int, str]:
     """Name every code row, including repairs after a failed test run.
 
     Parameters: cycles - accepted code-cycle rows of all features in plan order.
-    Returns: microstep IDs mapped to tests, code, test, debug or commit.
+    Returns: microstep IDs mapped to worktree, tests, code, test, debug or commit.
     """
     print(f'cycles={cycles}')
     features: dict[str, list[WorkflowMicrostep]] = {}
@@ -194,7 +198,7 @@ def _workflow_action_label(phase: str, cycles: list[WorkflowMicrostep], phases: 
         major = numbers[current.feature]
         substep = current.stage.rsplit('.', 1)[1]
         result = f'{major}.{substep} {STAGE_LABELS[workflow_code_roles(cycles)[current.step]]}'
-    elif phase in phases and (cycles or phases == PHASE_NAMES):
+    elif phase in phases and (cycles or phases != LEGACY_PHASE_NAMES):
         major = phases.index(phase) + 1
         result = f'{major} {phase}'
         if phase == 'Write documentation':
@@ -342,7 +346,7 @@ class WorkflowProgress:
             current = workflow_current_code_step(docs)
             if current is not None:
                 label += f' · {current.action}'
-        separator = ' · ' if cycles or phases == PHASE_NAMES else ' '
+        separator = ' · ' if cycles or phases != LEGACY_PHASE_NAMES else ' '
         result = f'{label}{separator}{completed} out of {total}' if total else label
         if self.checkpoint_due:
             result += ' · Plan update overdue'

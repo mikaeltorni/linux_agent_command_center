@@ -38,7 +38,7 @@ from stale_pane_monitor import (
     stale_pane_message,
 )
 from session_prompt_history import CODEX_TRANSCRIPT_KINDS, vibe_session_effort
-from session_worktree import latest_worktree_for_kind, workflow_review_worktrees
+from session_worktree import latest_worktree_for_kind, workflow_review_worktrees, workflow_worktree_features
 
 
 
@@ -139,6 +139,7 @@ def _terminal_entry(poll: _EntryPoll, reg: dict[str, Any], tmux_name: str) -> Ag
         project_path=_project_path_for(reg, turn.agent),
         worktree_path=review_worktrees[0] if review_worktrees else _worktree_path_for(reg, turn.agent),
         review_worktrees=review_worktrees,
+        review_worktree_features=workflow_worktree_features(reg, review_worktrees),
         run_started_at=clock.started_at,
         paused_elapsed_seconds=clock.paused_elapsed,
         task_started_at=task_started_at,
