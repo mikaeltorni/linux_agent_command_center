@@ -151,6 +151,10 @@ _CODEX_QUESTION_CONTROL = re.compile(r"\benter to submit (?:answer|all)\b", re.I
 _CLAUDE_QUESTION_CONTROL = re.compile(
     r"\benter to (?:select|submit|confirm)\b.*\besc to cancel\b", re.IGNORECASE
 )
+# Claude's permission dialog replaces the input box: a selected numbered option,
+# then a shortcut line that ends the pane.
+_CLAUDE_SELECTED_OPTION = re.compile(r"^\s*❯\s*\d+\.\s", re.MULTILINE)
+_CLAUDE_CANCEL_CONTROL = re.compile(r"\besc to cancel\b", re.IGNORECASE)
 _NATIVE_QUESTION_STATUS = re.compile(
     r"^\s*[│┃◦•⠋ ]*\s*(?:waiting for (?:your answer|user input)|user input required)[.!… ]*$",
     re.IGNORECASE | re.MULTILINE,
