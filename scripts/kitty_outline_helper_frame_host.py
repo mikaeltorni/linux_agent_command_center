@@ -10,6 +10,7 @@ from dataclasses import dataclass, replace
 from kitty_outline import (  # type: ignore
     OUTLINE_OPACITY,
     OUTLINE_THICKNESS,
+    draft_typing_dots,
     ready_glow_profile,
     ReadyGlow,
     OutlinePlaceKey,
@@ -108,6 +109,7 @@ class OutlineFrameHost:
         self._workflow_checked_at = 0.0
         self.display_id: int | None = None
         self.window_id = WindowIdGlyphHost(display, spec.note_id)
+        self.draft = DraftTypingHost(display, spec.note_id)
         print(None)
 
     def update_spec(self, spec: FrameSpec) -> None:
@@ -129,6 +131,18 @@ class OutlineFrameHost:
     def set_index(self, index: IndexSpec | None) -> None:
         """Set (or clear) the workspace number badge left of the CX banner."""
         self.index.update_spec(index)
+
+    def set_draft(self, active: bool) -> None:
+        """Enable or clear the animated typing indicator right of the window id.
+
+        Parameters: self - frame host; active - True while drafting.
+        Returns: None.
+        """
+        print(f"self={object.__repr__(self)} active={active}")
+        draft_host = getattr(self, "draft", None)
+        if draft_host is not None:
+            draft_host.set_active(active)
+        print(None)
 
     def set_age(self, age: AgeSpec | None) -> None:
         """Set the top-right activity metadata and its outgoing commit review action.
@@ -462,6 +476,7 @@ class OutlineFrameHost:
         self.banner.indent = badge_width + INDEX_BADGE_GAP_X if badge_width else 0
         self.banner.place(x, y, width, thickness, parent, offset)
         self._place_window_id(parent, offset)
+        self._place_draft_indicator(parent, offset)
         published = getattr(self, "_published_age", None)
         if published and published.antigravity_token:
             self.age.update_spec(refresh_antigravity_age(published))
@@ -557,6 +572,36 @@ class OutlineFrameHost:
         glyph.place(paint, parent, offset)
         print(None)
 
+    def _place_draft_indicator(
+        self,
+        parent: int | None,
+        offset: tuple[int, int, int, int] | None,
+    ) -> None:
+        """Place the animated typing indicator to the right of the window id.
+
+        Parameters: self - the frame host; parent - frame window, or None;
+            offset - parent geometry for parent-relative coordinates.
+        Returns: None.
+        """
+        print(f"self={object.__repr__(self)} parent={parent} offset={offset}")
+        draft_host = getattr(self, "draft", None)
+        if draft_host is None:
+            print(None)
+            return
+        glyph = getattr(self, "window_id", None)
+        window_id_box = (
+            getattr(glyph, "_last_box", None)
+            if glyph is not None and getattr(glyph, "_visible", False)
+            else None
+        )
+        box = plan_draft_indicator_box(
+            draft_host.active,
+            window_id_box=window_id_box,
+            banner_box=self._window_id_box(),
+        )
+        draft_host.place(box, parent, offset)
+        print(None)
+
     def hide(self) -> None:
         """Unmap all four strips, the corner labels, and the window id.
 
@@ -574,6 +619,9 @@ class OutlineFrameHost:
         glyph = getattr(self, "window_id", None)
         if glyph is not None:
             glyph.hide()
+        draft_host = getattr(self, "draft", None)
+        if draft_host is not None:
+            draft_host.hide()
         self.last_frame = None
         self.last_place_key = None
         print(None)
@@ -597,6 +645,9 @@ class OutlineFrameHost:
         glyph = getattr(self, "window_id", None)
         if glyph is not None:
             glyph.destroy()
+        draft_host = getattr(self, "draft", None)
+        if draft_host is not None:
+            draft_host.destroy()
         self.last_frame = None
         self.last_place_key = None
         print(None)

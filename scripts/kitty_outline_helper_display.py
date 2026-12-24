@@ -599,6 +599,41 @@ class X11Display:
                 width if horizontal else 1, 1 if horizontal else height,
             )
 
+    def paint_draft_dots(
+        self,
+        win: int,
+        width: int,
+        height: int,
+        dots: tuple[tuple[float, float], ...],
+    ) -> None:
+        """Paint three animated typing dots on a dark badge window.
+
+        Parameters: self - X11 display; win - draft indicator window; width -
+            window width in pixels; height - window height in pixels; dots -
+            three (lift, brightness) tuples in [0.0, 1.0].
+        Returns: None.
+        """
+        print(f"self={object.__repr__(self)} win={win} width={width} height={height} dots={dots}")
+        gc = getattr(self, "_glow_gc", None)
+        if gc is None:
+            gc = self._glow_gc = _X11.XCreateGC(self.dpy, self.root, 0, None)
+        _X11.XSetForeground(self.dpy, gc, self.pixel_for(BANNER_BG_RGB))
+        _X11.XFillRectangle(self.dpy, win, gc, 0, 0, max(1, int(width)), max(1, int(height)))
+        dot_size = 4
+        spacing = 7
+        total_w = dot_size * 3 + (spacing - dot_size) * 2
+        start_x = max(2, (int(width) - total_w) // 2)
+        base_y = max(4, (int(height) - dot_size) // 2 + 2)
+        for index, (lift, brightness) in enumerate(dots[:3]):
+            channel = max(0, min(255, round(248 * float(brightness))))
+            rgb = (channel, min(255, channel + 2), min(255, channel + 6))
+            _X11.XSetForeground(self.dpy, gc, self.pixel_for(rgb))
+            dx = start_x + index * spacing
+            dy = max(1, base_y - round(4.0 * float(lift)))
+            _X11.XFillArc(self.dpy, win, gc, dx, dy, dot_size, dot_size, 0, 360 * 64)
+        _X11.XFlush(self.dpy)
+        print(None)
+
     def create_glyph_window(self) -> int:
         """Create an unmapped glyph window that can join a 32-bit frame.
 

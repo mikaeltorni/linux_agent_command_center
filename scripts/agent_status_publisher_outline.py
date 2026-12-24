@@ -273,6 +273,12 @@ def _apply_outlines_from_entries_impl(
                 (e.note_id or e.tmux_name or e.key).strip(): e.ready_completed_at.isoformat()
                 for e in live if e.phase == PHASE_DONE and e.ready_completed_at is not None
             },
+            drafts={
+                (e.note_id or e.tmux_name or e.key).strip(): bool(
+                    getattr(e, "has_draft", False) or e.phase == PHASE_DRAFT
+                )
+                for e in live if (e.note_id or e.tmux_name or e.key).strip()
+            },
         )
     except Exception as exc:  # pragma: no cover - defensive boundary
         logger.warning("outline apply failed: %s", exc)

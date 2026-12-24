@@ -136,6 +136,7 @@ def __agent_row_impl(
         "loaded_skills": session_skill_reads(registry_entry),
         "task_time_estimate": row.get("task_time_estimate"),
         "goal_active": bool(row.get("goal_active")),
+        "has_draft": bool(row.get("has_draft") or phase == "DRAFT"),
         "queued_reset_at": str(row.get("queued_reset_at") or "").strip(),
     }
     if row.get("model_at_capacity") is True:
