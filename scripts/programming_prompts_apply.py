@@ -65,8 +65,9 @@ def save_instruction_snapshot(
             review_key,
             "In the assigned `ACC_WORKFLOW_FILE`, add a separate `## Edited worktrees` section "
             "after you first edit project files in a linked Git worktree. Under it, write one "
-            "Markdown bullet per edited checkout, as shown on the next line.\n"
-            "- `/absolute/worktree/root`\n\n"
+            "Markdown bullet per edited checkout with the Feature key it was made for, as shown on the next line.\n"
+            "- `/absolute/worktree/root` | repository/feature\n\n"
+            "ACC shows that Feature beside the worktree in the review window. "
             "Use the physical Git top-level path of the checkout you actually changed. "
             "Record each repository you edit separately and keep the entries when updating the plan. "
             "Include newly created source or documentation. A launch directory, plan entry, "
