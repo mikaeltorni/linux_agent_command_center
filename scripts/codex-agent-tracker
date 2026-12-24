@@ -45,7 +45,7 @@ from programming_prompts import (
 # name, module attribute and CLI entrypoint keeps working unchanged.
 from sibling_loader import load_siblings
 
-load_siblings(globals(), ['cat_parser_register_a', 'cat_parser_register_b', 'cat_imports', 'cat_runtime_guard', 'cat_launch_args', 'cat_tts', 'cat_state', 'cat_commit', 'cat_time_shell', 'cat_codex_cmd', 'cat_sessions_cmds', 'cat_transfer_cmds', 'cat_title_kitty', 'cat_argv', 'cat_launch_meta', 'cat_process_scan', 'cat_watch', 'cat_turns', 'cat_queue_print', 'cat_mgmt_cmds', 'cat_monitor', 'cat_voice', 'cat_titles', 'cat_instance_login', 'cat_probes', 'cat_rate_limit_cmd', 'cat_launch_cmds', 'cat_cline', 'cat_queue_cmds', 'cat_turn_cmds', 'cat_misc_cmds', 'cat_pp_inject'])
+load_siblings(globals(), ['cat_parser_register_a', 'cat_parser_register_b', 'cat_imports', 'cat_runtime_guard', 'cat_launch_args', 'cat_tts', 'cat_state', 'cat_commit', 'cat_time_shell', 'cat_codex_cmd', 'cat_sessions_cmds', 'cat_transfer_cmds', 'cat_title_kitty', 'cat_argv', 'cat_launch_meta', 'cat_process_scan', 'cat_nested_run', 'cat_watch', 'cat_turns', 'cat_queue_print', 'cat_mgmt_cmds', 'cat_monitor', 'cat_voice', 'cat_titles', 'cat_instance_login', 'cat_probes', 'cat_rate_limit_cmd', 'cat_launch_cmds', 'cat_cline', 'cat_queue_cmds', 'cat_turn_cmds', 'cat_misc_cmds', 'cat_pp_inject'])
 
 AGENT_TYPES = {
     "antigravity": {
@@ -680,6 +680,9 @@ def run_cli(args_obj: argparse.Namespace) -> int:
     Returns: integer command status.
     """
     print(f"args_obj={args_obj}", file=sys.stderr)
+    if is_nested_run_hook(args_obj):
+        print(0, file=sys.stderr)
+        return 0
     if getattr(args_obj, "image_clipboard", False):
         try:
             image_path = capture_clipboard_image()
