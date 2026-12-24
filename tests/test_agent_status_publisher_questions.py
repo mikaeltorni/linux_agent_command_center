@@ -193,3 +193,48 @@ def test_terminal_clock_freezes_through_question_and_resumes_without_wait(tmp_pa
         if not running:
             assert app._ages[name].text(at.timestamp() + 3600) == expect
     print(None)
+
+
+@pytest.mark.parametrize("footer", [
+    "tab to amend · ctrl+x r to report unwanted prompt · esc to cancel",
+    "Esc to cancel · Tab to amend",
+])
+def test_claude_permission_prompt_shows_until_it_closes(tmp_path, monkeypatch, footer):
+    """Publish a Claude permission prompt as awaiting an answer only while it is open.
+
+    Parameters: tmp_path - isolated tracker state; monkeypatch - environment fixture; footer - prompt shortcut line.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path} monkeypatch={monkeypatch} footer={footer}")
+    monkeypatch.setenv("ACC_TRACKER_STATE_DIR", str(tmp_path))
+    now = _now()
+    name = "acc-claude-permission"
+    registry = [{"id": name, "kind": "claude", "tmux_name": name, "launch_env": {"ACC_FEATURE_KEY": name}}]
+    state = {"agents": {name: {
+        "token": name, "kind": "claude", "feature_key": name, "active_turn": True,
+        "active_started_at": now.isoformat(),
+    }}}
+    prompt = (
+        " This shell -c script runs rm and could not be checked\n{notice}\n"
+        " Do you want to proceed?\n ❯ 1. Yes\n   2. No\n ↑ 12 more lines\n " + footer + "\n\n"
+    )
+    countdown = " ⚠ Claude Code will automatically block this request in 0:11, to avoid holding up an unattended session"
+    working = _claude_working_pane("● Smooshing… (4m 45s · ↓ 11.7k tokens)")
+    quoted = _claude_working_pane(f"● {footer}\n● Smooshing… (4m 50s · ↓ 11.9k tokens)")
+    activity = {}
+    for seconds, (pane, waiting) in enumerate([
+        (working, False), (prompt.format(notice=""), True), (prompt.format(notice=countdown), True),
+        (None, True), (working, False), (quoted, False),
+    ]):
+        snapshot = publish_agent_status_tick(
+            state, registry, now=now + timedelta(seconds=seconds), capture_pane=lambda _: pane,
+            tmux_has_session=lambda _: True, state_dir=tmp_path, apply_outlines=False,
+            activity_state=activity, rate_limit_status={},
+        )
+        row = snapshot["by_tmux"][name]
+        assert (row["phase_reason"] == "awaiting-user-answer") is waiting, (seconds, row)
+        assert (row["phase"] == PHASE_ATTN) is waiting, (seconds, row)
+        bar = json.loads((tmp_path / "model_status_bar.json").read_text())
+        tiles = [tile for group in bar["providers"] for tile in group["agents"] if tile["tmux_name"] == name]
+        assert [tile["phase"] == PHASE_ATTN for tile in tiles] == [waiting], (seconds, tiles)
+    print(None)

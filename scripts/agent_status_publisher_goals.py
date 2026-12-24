@@ -61,6 +61,23 @@ from session_prompt_history import CODEX_TRANSCRIPT_KINDS, vibe_goal_for_session
 
 
 
+def claude_permission_prompt(pane_text: str) -> bool:
+    """Detect an open Claude permission dialog at the bottom of the pane.
+
+    Parameters: pane_text - captured pane text.
+    Returns: whether a selected option is followed by the closing cancel shortcut.
+    """
+    print("pane_text=<redacted>")
+    lines = [line for line in pane_text.splitlines() if line.strip()]
+    # Only the last lines count, so a quoted dialog above the input box is ignored.
+    result = bool(
+        _CLAUDE_CANCEL_CONTROL.search(" ".join(line.strip() for line in lines[-3:]))
+        and _CLAUDE_SELECTED_OPTION.search("\n".join(lines[-12:]))
+    )
+    print(result)
+    return result
+
+
 def pane_awaits_answer(
     kind: str, pane_text: str, previous: bool, native_state: str | None = None,
 ) -> bool:
@@ -84,7 +101,7 @@ def pane_awaits_answer(
         if kind in CODEX_TRANSCRIPT_KINDS:
             result = bool(_CODEX_QUESTION_CONTROL.search(tail))
         elif kind == "claude":
-            result = bool(_CLAUDE_QUESTION_CONTROL.search(tail))
+            result = bool(_CLAUDE_QUESTION_CONTROL.search(tail)) or claude_permission_prompt(pane_text)
         else:
             result = bool(_NATIVE_QUESTION_STATUS.search(tail))
     print(result)
