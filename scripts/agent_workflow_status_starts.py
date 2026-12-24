@@ -197,7 +197,7 @@ def _parse_microstep(cells: list[str], seen: set[int]) -> WorkflowMicrostep | No
         if len(cells) == 7 and not numbered:
             # Agents label setup rows with the follow-up they serve; only numbered cycles group by feature.
             feature = '-'
-        if (step > 0 and step not in seen and phase in PHASE_NAMES
+        if (step > 0 and step not in seen and phase in SETUP_PHASE_NAMES
                 and action and status in STATUSES and valid_cycle):
             seen.add(step)
             result = WorkflowMicrostep(step, phase, action, status, evidence, feature, stage)
@@ -226,7 +226,7 @@ def _parse_workflow_content(content: str) -> WorkflowProgress:
         cells = [c.strip().replace(r'\|', '|') for c in re.split(r'(?<!\\)\|', stripped.strip('|'))]
         if section == '## Tasks' and len(cells) == 4 and cells[0].isdigit():
             task, status = cells[1][:60], cells[2]
-            if task and status in STATUSES and len(tasks) < len(PHASE_NAMES):
+            if task and status in STATUSES and len(tasks) < len(SETUP_PHASE_NAMES):
                 tasks.append((task, status))
         elif section == '## Microsteps':
             step = _parse_microstep(cells, seen)

@@ -57,7 +57,7 @@ def test_completed_question_reports_unreported_stages(session, tmp_path, plan_ki
     observer.poll()
     progress = model.agent_workflow_payload(row)
     assert progress['label'] == 'Complete'
-    assert progress['skipped_text'] == ('Skipped (not reported): Investigate, Plan, Establish worktree, Write code, '
+    assert progress['skipped_text'] == ('Skipped (not reported): Investigate, Plan, Write code, '
                                        'Write documentation · Turn ended without an updated workflow plan')
     assert progress['segments'] == [
         {'phase': name, 'status': 'skipped', 'label': name,

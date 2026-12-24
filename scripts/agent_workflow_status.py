@@ -24,10 +24,13 @@ WORKFLOW_CHECKPOINT_INTERVAL_NS = 15 * 60 * 10**9
 INVESTIGATE_PHASE = 'Investigate'
 AWAITING_WORKFLOW_LABEL = f'{INVESTIGATE_PHASE} · Awaiting plan'
 LEGACY_PHASE_NAMES = ('Establish worktree', 'Plan', 'Write code', 'Write documentation')
-PHASE_NAMES = (INVESTIGATE_PHASE, 'Plan', 'Establish worktree', 'Write code', 'Write documentation')
-# Phases whose rows can follow numbered feature cycles (3.1, 3.2, ...).
+PHASE_NAMES = (INVESTIGATE_PHASE, 'Plan', 'Write code', 'Write documentation')
+# Plans saved before each feature established its own worktree in step 3.0.
+SETUP_PHASE_NAMES = (INVESTIGATE_PHASE, 'Plan', 'Establish worktree', 'Write code', 'Write documentation')
+# Phases whose rows can follow numbered feature cycles (3.0, 3.1, ...).
 CYCLE_PHASES = ('Write code', 'Write documentation')
-STAGE_LABELS = {'tests': 'Write tests', 'code': 'Write code', 'test': 'Run tests', 'debug': 'Debug', 'commit': 'Commit'}
+STAGE_LABELS = {'worktree': 'Establish worktree', 'tests': 'Write tests', 'code': 'Write code',
+                'test': 'Run tests', 'debug': 'Debug', 'commit': 'Commit'}
 SKIPPED_STEP_PREVIEW_LIMIT = 3
 STATUSES = frozenset({'pending', 'in_progress', 'complete', 'skipped'})
 JOURNAL_STOP_MESSAGE_ID = 'd93fb3c9c24d451a97cea615ce59c00b'

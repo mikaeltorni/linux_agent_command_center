@@ -131,19 +131,21 @@ def _global_policy_summary() -> str:
         lines.append(
             f"- Workflow (`v2:workflow`): selection is the invocation — {wf_ref} is a required deliverable "
             "on every turn, including read-only questions and brief answers. On turn 1, read "
-            f"{wf_ref}; if empty, write and read back the exact 5-row `## Tasks` table "
-            "(`Order | Task | Status | Details` with `Investigate`, `Plan`, `Establish worktree`, "
+            f"{wf_ref}; if empty, write and read back the exact 4-row `## Tasks` table "
+            "(`Order | Task | Status | Details` with `Investigate`, `Plan`, "
             "`Write code`, `Write documentation` and statuses `pending`/`in_progress`/`complete`/`skipped`) "
             "and 7-column `## Microsteps` table (`Step | Phase | Feature | Stage | Action | Status | Evidence`) "
             "with `Investigate` `in_progress` and `Plan` `pending` before project work or answering. "
+            "In `Plan`, decide which features are independent and give those to subagents, one per repository or feature. "
+            "Start each edited feature with a `3.0` worktree row. "
             "Update and read back on each phase change and before the final reply (marking inapplicable phases `skipped`)."
         )
     if worktree_enabled:
         lines.append(
-            "- Worktree (`v2:worktree`): after `Plan`, before any codebase edit, create a linked worktree "
+            "- Worktree (`v2:worktree`): after `Plan`, before any codebase edit, create one linked worktree per feature "
             'with `WT="$PARENT/.worktrees/$PROJECT/${PROJECT}_${TYPE}-${FEATURE}"` and '
             '`BRANCH="$TYPE/${PROJECT}_${FEATURE}"` (`git -C "$LIVE" worktree add -b "$BRANCH" "$WT"`). '
-            "Edit and commit in `WT`, record `WT` under `## Edited worktrees` in the workflow file, "
+            "Edit and commit in `WT`, record ``- `WT` | repository/feature`` under `## Edited worktrees` in the workflow file, "
             'deliver to the live default branch via `git merge --no-ff "$BRANCH"`, and retain the worktree/branch.'
         )
     result = "\n".join(lines) + "\n"

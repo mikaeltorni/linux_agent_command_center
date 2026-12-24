@@ -17,12 +17,12 @@ programming prompt across all harnesses and registered Codex accounts. Selecting
 workflow; `docs` supplies its documentation phase.
 For ACC agent terminals using X11 (including XWayland), a slim segmented
 progress bar sits beneath the window controls at the upper right, with the
-current phase below it. Completed blocks use green, blue, purple, teal and amber
+current phase below it. Completed blocks use green, blue, teal and amber
 phase colors in every state: the current action keeps its phase color and only
 flashes toward white on the three-second cycle, and remaining actions show the
 same phase hue dimmed toward the bar background.
 Wider gaps separate phases, medium gaps separate features, and each feature's
-3.1 tests, 3.2 code, 3.3 testing and 3.4 commit actions get separate cells.
+3.0 worktree, 3.1 tests, 3.2 code, 3.3 testing and 3.4 commit actions get separate cells.
 When a test run fails, the commit step becomes debugging and three steps
 follow it: 3.4 debug, 3.5 code, 3.6 testing, 3.7 commit. Each further failure
 adds three more, and the bar gains matching cells. The panel marks the failed
@@ -38,23 +38,26 @@ actions across the planned features; skipped actions are excluded.
 ACC gives each wrapped session its own workflow plan under
 `~/.local/state/codex-agent-tracker/workflow/`, or the configured tracker
 state directory. Request, lock and completion files stay beside that plan. The initial
-plan has a five-row `## Tasks` table and `## Microsteps` with
+plan has a four-row `## Tasks` table and `## Microsteps` with
 `Step`, `Phase`, `Feature`, `Stage`, `Action`, `Status`, and `Evidence`.
-The outer order is 1 Investigate, 2 Plan, 3 Establish worktree, 4 Write code,
-and 5 Write documentation. Within Write code, each feature finishes 3.1 saved
+The outer order is 1 Investigate, 2 Plan, 3 Write code,
+and 4 Write documentation. Within Write code, each feature establishes its own
+worktree in 3.0, then finishes 3.1 saved
 checks and baseline, 3.2 implementation, 3.3 cumulative checks, then 3.4 commit
-and required delivery before the next feature begins. Documentation follows
+and required delivery. Independent features can run at the same time in subagents.
+Plans saved with a separate `Establish worktree` phase keep their five blocks and
+its purple color. Documentation follows
 all feature cycles, with separate `Write documentation` microsteps for
 writing/verifying the README and committing/delivering it. Both use `-` for
 Feature and Stage. The panel lists these actions in Todo/Completed and names
 the current docs action in its caption, including `Commit documentation`.
 The documentation phase stays unfinished until the docs commit is delivered;
-explicit skipped steps keep their skip explanation. These stored outer phase and `3.1`, `3.2`, ... stage IDs
+explicit skipped steps keep their skip explanation. These stored outer phase and `3.0`, `3.1`, ... stage IDs
 stay the same for every feature; the UI derives sequential display numbers
 without rewriting the plan. Other rows use `-` for Feature and Stage; a feature
 label on such a row is accepted and ignored, so the step stays visible.
 
-When the requested work is documentation, its features use the same `3.1` to
+When the requested work is documentation, its features use the same `3.0` to
 `3.4` rows with `Write documentation` as Phase, in the parent plan or in subagent
 plans. They stay in the documentation phase, and the caption numbers them, for
 example `6.2 Write documentation · Rewrite README.md · 5 out of 12`. Agents update
@@ -108,9 +111,9 @@ with `bash install.sh --sync-harnesses` in `linux_codex_claude_code_tts_announce
 Regression checks:
 `python3 -m pytest tests/test_workflow_turn_plans.py tests/test_native_workflow_start.py tests/test_workflow_feature_cycle.py tests/test_workflow_debug_loop.py -q`.
 The progress strip uses equal-width blocks: one for each phase, and one teal
-Write code block for each requested feature. A plan with one feature has five
-blocks; a plan with two features has six, two of them teal. Repeated setup
-rows do not add blocks. Tests (`3.1`), implementation (`3.2`), testing
+Write code block for each requested feature. A plan with one feature has four
+blocks; a plan with two features has five, two of them teal. Repeated setup
+rows do not add blocks. The worktree (`3.0`), tests (`3.1`), implementation (`3.2`), testing
 (`3.3`), commit (`3.4`) and any debug loop share their feature's teal block.
 Kitty divides that block into one small section per listed step. The gaps fit inside
 the block width. Each section follows its feature's own step status, and only
@@ -135,14 +138,13 @@ does, for example:
 Stages:
 ✓ Investigate · Inspect code and logs; reproduce the issue
 ✓ Plan · Choose the change, scope and verification checks
-✓ Establish worktree · Create an isolated task checkout
-▶ Write code · ✓ Tests · ▶ Implementation · ○ Commit
+▶ Write code · ✓ Worktree · ✓ Tests · ▶ Implementation · ○ Commit
 ○ Write documentation · Update, verify and commit the README
 ```
 
 Each marker on the Write code line summarizes that step across all
 features. The numbered headline still identifies the current feature
-and step, for example `4.2 Write code · 1 out of 3`.
+and step, for example `3.2 Write code · 2 out of 5`.
 Stage lines wrap to the panel width with a hanging indent for continuation
 lines, while the compact collapsed box shows only the live headline.
 
