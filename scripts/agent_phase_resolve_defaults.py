@@ -76,6 +76,8 @@ _TRAILING_STATUS_CHROME_RE = re.compile(
     r"for agents|"
     r"^\?\s+for shortcuts(?:\s+⚠\s+\d+\s+warnings?\s+·\s+f2 to view)?$|"
     # Codex can omit the shortcuts hint and leave only this right-aligned row.
+    r"^\s*⚠\s+Usage limit reached\b|"
+    r"^\s*Continuing automatically\b.*·\s*esc to cancel\b|"
     r"^⚠\s+\d+\s+warnings?\s+·\s+f2 to view$|"
     r"^\s*─{8,}\s*$|"
     r"^\s*━{8,}\s*$|"

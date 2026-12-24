@@ -89,6 +89,7 @@ def _terminal_entry(poll: _EntryPoll, reg: dict[str, Any], tmux_name: str) -> Ag
     Parameters: poll - shared poll inputs; reg - terminal's registry row; tmux_name - live session.
     Returns: the terminal's published lifecycle row.
     """
+    print(f"poll={object.__repr__(poll)} reg=<private session> tmux_name={tmux_name}", file=sys.stderr)
     feature_key = _feature_key_for_registry_entry(reg)
     agent = _terminal_agent(poll, reg, tmux_name)
     note_id = ""
@@ -98,7 +99,12 @@ def _terminal_entry(poll: _EntryPoll, reg: dict[str, Any], tmux_name: str) -> Ag
         note_id = _note_id_from_registry(reg)
     kind = str((agent or {}).get("kind") or reg.get("kind") or "").strip()
     pane = _sample_pane(poll, tmux_name, kind)
-    reset_at = queued_reset_at(pane.text, now=poll.reference) if kind in CODEX_TRANSCRIPT_KINDS else None
+    if kind in CODEX_TRANSCRIPT_KINDS:
+        reset_at = queued_reset_at(pane.text, now=poll.reference)
+    elif kind == "claude":
+        reset_at = claude_queued_reset_at(pane.text, now=poll.reference)
+    else:
+        reset_at = None
     turn = _terminal_turn(poll, reg, agent, pane)
     evidence = _terminal_phase(poll, pane, turn, note_id, reset_at)
     codex_instance = _codex_instance_from_registry(reg) or _codex_instance_from_agent(turn.agent)
@@ -154,6 +160,7 @@ def _terminal_entry(poll: _EntryPoll, reg: dict[str, Any], tmux_name: str) -> Ag
         idle_phase=wait.idle_phase,
         has_draft=wait.decision.phase == PHASE_DRAFT or live_text_box_has_draft(pane.text),
     )
+    print(object.__repr__(entry), file=sys.stderr)
     return entry
 
 

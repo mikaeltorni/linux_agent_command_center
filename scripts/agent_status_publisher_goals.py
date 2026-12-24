@@ -11,6 +11,7 @@ from contextlib import closing, contextmanager, nullcontext
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Callable, Mapping
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from antigravity_status import (
     ACTIVE as ANTIGRAVITY_WORKING, antigravity_footer_model, antigravity_question_picker, read_launch_status,
 )
@@ -208,6 +209,73 @@ def codex_thread_has_active_goal(registry_entry: dict[str, Any]) -> bool:
     return result
 
 
+_CLAUDE_AUTO_CONTINUE_RE = re.compile(
+    r"^\s*Continuing automatically at\s+"
+    r"(?P<hour>\d{1,2})(?::(?P<minute>\d{2}))?\s*(?P<ampm>am|pm)?"
+    r"(?:\s*\((?P<tz>[A-Za-z0-9_/+.-]+)\))?"
+    r"\s*·\s*esc to cancel\b",
+    re.IGNORECASE,
+)
+_CLAUDE_RESET_TZ_RE = re.compile(
+    r"\bresets\b[^(\n]*\((?P<tz>[A-Za-z0-9_/+.-]+)\)",
+    re.IGNORECASE,
+)
+
+
+def claude_queued_reset_at(pane_text: str, *, now: datetime) -> datetime | None:
+    """Parse Claude Code's visible auto-continue reset time into a UTC deadline.
+
+    Parameters: pane_text - terminal capture; now - observation time in UTC.
+    Returns: future UTC reset instant, or None without a visible Claude auto-continue footer.
+    """
+    print(f"pane_text=<redacted> now={now}")
+    result: datetime | None = None
+    lines = (pane_text or "").splitlines()[-32:]
+    match = None
+    for line in reversed(lines[-20:]):
+        match = _CLAUDE_AUTO_CONTINUE_RE.search(line)
+        if match is not None:
+            break
+    if match is not None:
+        hour = int(match.group("hour"))
+        minute = int(match.group("minute") or 0)
+        ampm = (match.group("ampm") or "").lower()
+        valid = 0 <= minute <= 59 and (
+            (1 <= hour <= 12) if ampm else (match.group("minute") is not None and 0 <= hour <= 23)
+        )
+        if valid:
+            if ampm == "am":
+                hour = 0 if hour == 12 else hour
+            elif ampm == "pm":
+                hour = 12 if hour == 12 else hour + 12
+            tz_name = match.group("tz") or ""
+            if not tz_name:
+                for line in reversed(lines):
+                    tz_match = _CLAUDE_RESET_TZ_RE.search(line)
+                    if tz_match is not None:
+                        tz_name = tz_match.group("tz")
+                        break
+            tzinfo = None
+            if tz_name:
+                try:
+                    tzinfo = ZoneInfo(tz_name)
+                except ZoneInfoNotFoundError:
+                    tzinfo = None
+            if tzinfo is None:
+                tzinfo = now.astimezone().tzinfo or timezone.utc
+            local_now = now.astimezone(tzinfo)
+            local_candidate = local_now.replace(hour=hour, minute=minute, second=0, microsecond=0)
+            candidate = local_candidate.astimezone(timezone.utc)
+            if candidate <= now:
+                if (now - candidate) <= timedelta(minutes=2):
+                    candidate = None
+                else:
+                    candidate = (local_candidate + timedelta(days=1)).astimezone(timezone.utc)
+            result = candidate
+    print(result)
+    return result
+
+
 def queued_reset_at(pane_text: str, *, now: datetime) -> datetime | None:
     """Read Codex's visible auto-continue countdown as an absolute reset instant.
 
@@ -243,7 +311,8 @@ def provider_error_message(pane_text: str) -> str | None:
                 r"usage limit|insufficient (?:quota|credits)|quota exceeded|"
                 r"error communicating with (?:the )?(?:API|server)|"
                 r"stream disconnected|request failed|HTTP\s+[45]\d\d)|API Error:|"
-                r"(?:⎿\s*)?(?:you['’]ve|you have) hit your limit\b)",
+                r"⚠\s+Usage limit reached\b|"
+                r"(?:⎿\s*)?(?:you['’]ve|you have) hit your (?:\S+\s+)?limit\b)",
                 line, re.IGNORECASE,
             ):
                 result = line.strip()
@@ -317,10 +386,10 @@ def _resolve_provider_wait_impl(
         decision.reason in {"completed-footer", "completed-hook"}
         or bool(pane_completed_footer(pane_text))
     )
-    if not finished_work and decision.phase not in {PHASE_DRAFT, PHASE_INTERRUPTED}:
-        if reset_at is not None:
-            decision = LifecycleDecision("RATE", "auto-continue-reset")
-        elif limit_timer is not None and not (
+    if reset_at is not None and decision.phase not in {PHASE_DRAFT, PHASE_INTERRUPTED}:
+        decision = LifecycleDecision("RATE", "auto-continue-reset")
+    elif not finished_work and decision.phase not in {PHASE_DRAFT, PHASE_INTERRUPTED}:
+        if limit_timer is not None and not (
             native_turn_active and decision.phase == PHASE_RUNNING and not provider_error
         ):
             # Account quota describes the next request's availability; an
