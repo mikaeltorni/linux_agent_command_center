@@ -134,6 +134,17 @@ _X11.XGetGeometry.argtypes = [
     ctypes.POINTER(ctypes.c_uint),
 ]
 _X11.XGetGeometry.restype = ctypes.c_int
+_X11.XTranslateCoordinates.argtypes = [
+    DisplayPtr,
+    Window,
+    Window,
+    ctypes.c_int,
+    ctypes.c_int,
+    ctypes.POINTER(ctypes.c_int),
+    ctypes.POINTER(ctypes.c_int),
+    ctypes.POINTER(Window),
+]
+_X11.XTranslateCoordinates.restype = ctypes.c_int
 
 
 class XColor(ctypes.Structure):

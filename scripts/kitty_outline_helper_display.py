@@ -26,6 +26,7 @@ from kitty_outline import (  # type: ignore
 )
 
 from kitty_outline_shell_pause import window_manager_ready  # type: ignore
+from kitty_outline_window_reads import read_cardinals, read_client_box  # type: ignore
 from acc_window_grid import (  # type: ignore
     MonitorRect,
     assign_monitor_ranks,
@@ -54,6 +55,7 @@ class X11Display:
         self.root = _X11.XRootWindow(self.dpy, self.screen)
         self.cmap = _X11.XDefaultColormap(self.dpy, self.screen)
         self._pixels: dict[tuple[int, int, int], int] = {}
+        self._property_atoms: dict[str, int] = {}
         self.atom_net_wm_state = _X11.XInternAtom(
             self.dpy, b"_NET_WM_STATE", False
         )
@@ -297,6 +299,30 @@ class X11Display:
         """
         print(f"self={object.__repr__(self)}")
         result = window_manager_ready(_X11, self.dpy, self.screen, self.root)
+        print(result)
+        return result
+
+    def cardinals(self, win: int, name: str) -> tuple[int, ...]:
+        """Read a CARDINAL list property on the open connection.
+
+        Parameters: self - open X11 display; win - window ID; name - property name.
+        Returns: property values, or an empty tuple when missing.
+        """
+        print(f"self={object.__repr__(self)} win={win} name={name}")
+        if name not in self._property_atoms:
+            self._property_atoms[name] = _X11.XInternAtom(self.dpy, name.encode(), False)
+        result = read_cardinals(_X11, self.dpy, win, self._property_atoms[name], self.atom_cardinal)
+        print(result)
+        return result
+
+    def client_box(self, win: int) -> tuple[int, int, int, int] | None:
+        """Read a window's root-relative box on the open connection.
+
+        Parameters: self - open X11 display; win - window ID.
+        Returns: (x, y, width, height), or None when the window is gone.
+        """
+        print(f"self={object.__repr__(self)} win={win}")
+        result = read_client_box(_X11, self.dpy, win, self.root)
         print(result)
         return result
 

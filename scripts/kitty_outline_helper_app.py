@@ -476,12 +476,12 @@ class OutlineHelperApp:
 
         Returns:
             ``(desktop, (x, y, width, height))``; either element is ``None``
-            when X11 could not answer (window gone, unmapped, no xdotool).
+            when X11 could not answer (window gone or no workspace set).
         """
-        geom = read_window_geometry(host.spec.x11_id)
+        geom = read_window_geometry(self.display, host.spec.x11_id)
         if geom is None:
             return (None, None)
-        return (read_window_desktop(host.spec.x11_id), geom)
+        return (read_window_desktop(self.display, host.spec.x11_id), geom)
 
     def _apply_indexes(
         self,
@@ -679,7 +679,7 @@ class OutlineHelperApp:
     def _poll_geometries(self) -> None:
         """Re-sample every frame's window geometry and re-place strips that moved."""
         # Refresh current desktop each poll so workspace switches hide strips.
-        self._current_desktop_cache = read_current_desktop()
+        self._current_desktop_cache = read_current_desktop(self.display)
         # ACC colored outlines yield to the selector only for the focused
         # tracked terminal; an unresolved X11 focus fails open to ACC colors.
         self._focused_toplevel_cache = self.display.focused_toplevel()

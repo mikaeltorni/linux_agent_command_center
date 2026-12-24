@@ -8,6 +8,7 @@ import threading
 
 import pytest
 
+import acc_logging_utils
 from test_agent_tracker_runtime import load_tracker_module
 
 
@@ -55,7 +56,8 @@ def test_monitor_keeps_bulk_traces_out_of_terminal(monkeypatch, capfd, failed_sc
         os.write(1, marker.encode())
         subprocess.run([sys.executable, '-c', 'import sys; sys.stdout.write(sys.stdin.read())'],
                        input=marker, text=True, check=True, timeout=5)
-        print('scanner-warning-still-visible', file=sys.stderr)
+        print(marker, file=sys.stderr)
+        acc_logging_utils.report_failure('scanner-warning-still-visible')
         snapshot['session_offsets']['old-rollout'] = 456
         if failed_scan:
             raise RuntimeError('scan-failure')
@@ -93,6 +95,7 @@ def test_monitor_keeps_bulk_traces_out_of_terminal(monkeypatch, capfd, failed_sc
     assert marker not in captured.out
     assert len(captured.out) < 16384, len(captured.out)
     assert 'scanner-warning-still-visible' in captured.err
+    assert marker not in captured.err
     assert state['session_offsets']['old-rollout'] == 456
     assert observations == ['worker-stopped']
     assert sys.stdout is console
@@ -123,4 +126,45 @@ def test_monitor_reload_preserves_native_console(monkeypatch, capfd, tmp_path):
         assert tracker.reexec_monitor_if_runtime_changed(
             guard, argv=['monitor'], script_path=tmp_path / 'tracker', output=console)
     assert 'REPLACEMENT-CONSOLE' in capfd.readouterr().out
+    print(None)
+
+
+def test_monitor_keeps_failures_visible_while_dropping_traces(monkeypatch, capfd, tmp_path):
+    """Hide routine stderr traces but show log records and worker crashes.
+
+    Parameters: monkeypatch - isolated log directory; capfd - native stream capture;
+        tmp_path - temporary log directory.
+    Returns: None.
+    """
+    print(f'monkeypatch={monkeypatch} capfd={capfd} tmp_path={tmp_path}')
+    tracker = load_tracker_module()
+    monkeypatch.setattr(acc_logging_utils, 'log_directory', lambda: tmp_path)
+    real_stderr, real_hook = sys.stderr, threading.excepthook
+
+    def crash():
+        """Fail like a broken monitor worker.
+
+        Parameters: none.
+        Returns: None.
+        """
+        print('parameters=none')
+        raise ValueError('worker-crash-visible')
+
+    capfd.readouterr()
+    with tracker.monitor_console():
+        print('routine-trace', file=sys.stderr)
+        # Modules imported late create their logger while traces are dropped.
+        acc_logging_utils.get_logger('monitor_output_late').warning('late-warning-visible')
+        worker = threading.Thread(target=crash)
+        worker.start()
+        worker.join(timeout=2)
+        os.write(2, b'child-stderr-visible\n')
+    shown = capfd.readouterr().err
+    assert 'routine-trace' not in shown
+    for expected in ('late-warning-visible', 'worker-crash-visible', 'child-stderr-visible'):
+        assert expected in shown
+    assert sys.stderr is real_stderr
+    assert threading.excepthook is real_hook
+    acc_logging_utils.report_failure('outside-monitor-visible')
+    assert 'outside-monitor-visible' in capfd.readouterr().err
     print(None)

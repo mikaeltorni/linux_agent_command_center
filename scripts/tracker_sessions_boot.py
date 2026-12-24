@@ -247,14 +247,22 @@ def live_wrapped_sessions(
     *,
     exclude_tmux_name: str | None = None,
 ) -> list[dict[str, Any]]:
-    """Return registry entries whose tmux panes are currently live."""
-    live: list[dict[str, Any]] = []
-    for entry in list_sessions(root=root):
-        tmux_name = str(entry.get("tmux_name") or "")
-        if exclude_tmux_name and tmux_name == exclude_tmux_name:
-            continue
-        if session_status(entry) == "live":
-            live.append(entry)
+    """Return registry entries whose tmux panes are currently live.
+
+    Saved bookmarks can number in the thousands, so one tmux inventory answers
+    for all of them instead of one probe each.
+    Parameters: root - tracker state directory; exclude_tmux_name - name to skip.
+    Returns: live registry entries.
+    """
+    print(f"root={root} exclude_tmux_name={exclude_tmux_name}", file=sys.stderr)
+    names = live_tmux_session_names()
+    if exclude_tmux_name:
+        names = names - {exclude_tmux_name}
+    live = [
+        entry for entry in list_sessions(root=root)
+        if str(entry.get("tmux_name") or "") in names
+    ] if names else []
+    print(f"live={len(live)}", file=sys.stderr)
     return live
 
 

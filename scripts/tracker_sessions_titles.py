@@ -9,7 +9,7 @@ import tty
 from pathlib import Path
 from typing import Any, Callable, Mapping, Sequence
 
-from acc_logging_utils import get_logger, log_call
+from acc_logging_utils import get_logger, log_call, report_failure
 from acc_workspace_placement import (
     current_window_id,
     current_window_wm_class,
@@ -494,7 +494,7 @@ def rescan_live_session_titles(
     try:
         remember_session_monitors(entries, root=root)
     except (OSError, ValueError) as error:
-        print(f"monitor observation unavailable: {error}", file=sys.stderr)
+        report_failure(f"monitor observation unavailable: {error}")
     # Saved rows number in the thousands; one inventory replaces a tmux process per row.
     live_check = is_live or live_tmux_session_names().__contains__
     read = read_title or current_tmux_window_name
