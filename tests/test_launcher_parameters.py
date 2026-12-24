@@ -243,7 +243,7 @@ def test_vibe_kitty_guide_shows_models_only_at_top_not_repeated_in_options(capsy
     assert "Models & reasoning efforts" in guide
     assert "\nOptions\n" in guide
     models_section, options_section = guide.split("\nOptions\n", 1)
-    for flag in ("-ml4", "-53", "-53f"):
+    for flag in ("-m5f", "-m5n", "-ml4", "-53", "-53f"):
         assert flag in models_section, f"{command} missing {flag} in top models section"
         assert flag not in options_section, f"{command} repeated {flag} in bottom Options section:\n{guide}"
     print(None)

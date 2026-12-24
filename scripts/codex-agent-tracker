@@ -263,6 +263,9 @@ def _launch_agent_impl(
     vibe_env = {}
     if kind == "vibe":
         try:
+            model, reasoning_effort = vibe_launch_selection(
+                model, reasoning_effort, continuing=bool(resume or session_id)
+            )
             vibe_env = vibe_model_environment(model, reasoning_effort)
         except ValueError as exc:
             print(f"acc: {exc}", file=sys.stderr)

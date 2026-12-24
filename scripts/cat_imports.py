@@ -13,6 +13,7 @@ from agent_model_catalog import (
     DEFAULT_EFFORTS,
     HARNESS_SELECTORS,
     VIBE_MODELS,
+    vibe_launch_selection,
     vibe_model_environment,
     effort_specs,
     normalize_reasoning_effort,
