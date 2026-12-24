@@ -130,7 +130,7 @@ def _draw_daily_activity_impl(canvas, activity, top, width, scale, presence=None
             right = x + cell_width - 3 * scale
             for fraction, left_edge, fill, tag in (
                 (weekly_seconds[week] / seconds_peak, x, time_color, "activity-time-meter"),
-                (weekly_tokens[week] / token_peak, right - meter_width, "#235d61", "activity-token-meter"),
+                (weekly_tokens[week] / token_peak, right - meter_width, "#8a5a1c", "activity-token-meter"),
             ):
                 meter_top = start_y + 7 * cell_height * (1 - fraction)
                 if meter_width > 0 and meter_bottom > meter_top:

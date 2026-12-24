@@ -342,6 +342,36 @@ def test_afk_weekly_runtime_headers_and_meter_geometry(monkeypatch):
     print(None)
 
 
+def test_token_meter_stands_out_from_every_commit_shade(monkeypatch):
+    """Keep the token meter distinct from quiet, medium and busy day cells.
+
+    Parameters: monkeypatch - isolated calendar date.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch}")
+    import acc_afk_indicator as indicator
+
+    monkeypatch.setattr(indicator, "date", MagicMock(wraps=date))
+    indicator.date.today.return_value = date(2026, 11, 28)
+    days = [f"2026-11-{day}" for day in range(22, 29)]
+    canvas = MagicMock()
+    indicator.draw_daily_activity(canvas, {"daily": {
+        "tokens": dict.fromkeys(days, 1000),
+        "commits": {day: index * 10 for index, day in enumerate(days)},
+    }}, 0, 1600, 1)
+    cell = None
+    distances = []
+    for call in canvas.create_rectangle.call_args_list:
+        fill = bytes.fromhex(call.kwargs["fill"][1:])
+        if call.kwargs.get("tags") == "activity-token-meter":
+            distances.append(sum((a - b) ** 2 for a, b in zip(fill, cell)) ** .5)
+        elif not call.kwargs.get("tags"):
+            cell = fill
+    assert len(distances) == 7
+    assert min(distances) >= 70, distances
+    print(None)
+
+
 def test_daily_snapshot_skips_vibe_subagent_sessions(tmp_path):
     """Exclude Vibe subagent (child) turns from the root session's runtime spans.
 
