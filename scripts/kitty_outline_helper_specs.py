@@ -26,7 +26,7 @@ from workflow_stage_segments import (  # type: ignore
     workflow_stage_segments,
     workflow_stage_text_lines,
 )
-from workflow_code_summaries import completed_preview_lines  # type: ignore
+from workflow_code_summaries import completed_preview_lines, documentation_preview_rows  # type: ignore
 
 try:
     from rate_limit_timer import cli_banner_identity, timer_text  # type: ignore
@@ -402,10 +402,6 @@ def workflow_description_lines(progress: WorkflowProgress, code_summaries: tuple
     """
     print(f'progress={progress} code_summaries={code_summaries} feature_estimates={feature_estimates}')
     rows = [row for row in code_summaries if row.get('summary') and row.get('status') != 'skipped']
-    docs = [(index, step) for index, step in enumerate(progress.microsteps, start=1)
-            if step.phase == 'Write documentation']
-    if len(docs) < 2 or dict(progress.tasks).get('Write documentation') == 'skipped':
-        docs = []
     cycles = [s for s in progress.microsteps if s.phase == 'Write code' and is_code_stage(s.stage)]
     current = workflow_current_code_step(cycles) if progress.stage == 'Write code' else None
     numbers = workflow_feature_numbers(cycles, workflow_phase_order(progress.tasks))
@@ -426,11 +422,13 @@ def workflow_description_lines(progress: WorkflowProgress, code_summaries: tuple
             active.append(f"{numbers[current.feature]} · {row['summary']}{suffix}")
         else:
             todo.append(line)
-    for index, step in docs:
-        if step.status == 'complete':
-            completed.append((index, step.action))
-        elif step.status == 'pending':
-            todo.append(step.action)
+    for index, action, status, is_feature in documentation_preview_rows(progress):
+        if status == 'complete':
+            completed.append((index, action))
+            if is_feature:
+                features.add(action)
+        elif status == 'pending':
+            todo.append(action)
     result = [*active]
     if todo:
         result.extend(['', 'Todo:', *todo[:WORKFLOW_LIST_PREVIEW_LIMIT]])

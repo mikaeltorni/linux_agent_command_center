@@ -192,11 +192,10 @@ def _parse_microstep(cells: list[str], seen: set[int]) -> WorkflowMicrostep | No
         phase = cells[1]
         action, status, evidence = cells[-3:]
         feature, stage = cells[2:4] if len(cells) == 7 else ('', '')
-        valid_cycle = (len(cells) == 5 or
-                       (phase == 'Write code' and bool(feature) and feature != '-' and is_code_stage(stage)) or
-                       (phase != 'Write code' and stage == '-'))
-        if len(cells) == 7 and phase != 'Write code':
-            # Agents label setup rows with the follow-up they serve; only code cycles group by feature.
+        numbered = phase in CYCLE_PHASES and feature not in {'', '-'} and is_code_stage(stage)
+        valid_cycle = len(cells) == 5 or numbered or (phase != 'Write code' and stage == '-')
+        if len(cells) == 7 and not numbered:
+            # Agents label setup rows with the follow-up they serve; only numbered cycles group by feature.
             feature = '-'
         if (step > 0 and step not in seen and phase in PHASE_NAMES
                 and action and status in STATUSES and valid_cycle):

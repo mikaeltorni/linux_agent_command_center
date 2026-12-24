@@ -25,6 +25,8 @@ INVESTIGATE_PHASE = 'Investigate'
 AWAITING_WORKFLOW_LABEL = f'{INVESTIGATE_PHASE} · Awaiting plan'
 LEGACY_PHASE_NAMES = ('Establish worktree', 'Plan', 'Write code', 'Write documentation')
 PHASE_NAMES = (INVESTIGATE_PHASE, 'Plan', 'Establish worktree', 'Write code', 'Write documentation')
+# Phases whose rows can follow numbered feature cycles (3.1, 3.2, ...).
+CYCLE_PHASES = ('Write code', 'Write documentation')
 STAGE_LABELS = {'tests': 'Write tests', 'code': 'Write code', 'test': 'Run tests', 'debug': 'Debug', 'commit': 'Commit'}
 SKIPPED_STEP_PREVIEW_LIMIT = 3
 STATUSES = frozenset({'pending', 'in_progress', 'complete', 'skipped'})
