@@ -94,6 +94,7 @@ from a Claude session, stays silent. Its starts, finishes, questions and title
 changes do not affect the outer session, which keeps its own announcements,
 status and top-right timer. This also holds for a `vibe -p` run left in the
 background.
+This also applies when the inner CLI runs detached, for example through `setsid`.
 
 When the last running agent completes, ACC plays one announcement, such as
 “All agents finished with Project widget done with testing.” The tracker uses
