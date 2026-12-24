@@ -111,8 +111,11 @@ _CLAUDE_BACKGROUND_WAIT_RE = re.compile(
     re.IGNORECASE,
 )
 # Claude lists those agents below its composer: "● main", then "◯ <type>  <task>".
-_CLAUDE_AGENT_LIST_MAIN_RE = re.compile(r"^\s*(?:[❯›]\s*)?[●◯]\s+main\s*$")
-_CLAUDE_AGENT_LIST_ROW_RE = re.compile(r"^\s*(?:[❯›]\s*)?[●◯]\s+\S")
+_CLAUDE_AGENT_LIST_MAIN_RE = re.compile(r"^\s*(?:[❯›]\s*)?[●◯○]\s+main\s*$")
+# A long list is cut short with counts of the hidden agents: "↓ 11 more".
+_CLAUDE_AGENT_LIST_ROW_RE = re.compile(
+    r"^\s*(?:(?:[❯›]\s*)?[●◯○]\s+\S|[↑↓]\s+\d+\s+more\s*$)"
+)
 _TURN_IN_PROGRESS_RES = (
     # Codex family (codex/qwen/nvidia/openrouter share the codex TUI):
     #   "• Working (17s • esc to interrupt) · 1 background terminal running"

@@ -78,6 +78,29 @@ def test_other_text_is_not_a_background_agent_wait(pane):
     print(None)
 
 
+@pytest.mark.parametrize("glyph", ["◯", "○"])
+@pytest.mark.parametrize("overflow", [[], ["  ↓ 11 more"], ["  ↑ 3 more", "  ↓ 8 more"]])
+@pytest.mark.parametrize(("marker", "running"), [
+    ("✻ Waiting for 16 background agents to finish", True),
+    ("✽ Booping… (1m 6s · ↓ 3.6k tokens · thought for 1s)", True),
+    (FINISHED, False),
+])
+def test_shortened_agent_list_keeps_the_turn_status_visible(glyph, overflow, marker, running):
+    """Read the status line above a long draft and a list Claude cut short.
+
+    Parameters: glyph - hollow circle before each agent; overflow - rows counting hidden agents; marker - turn status line; running - whether work continues.
+    Returns: None.
+    """
+    print(f"glyph={glyph} overflow={overflow} marker={marker} running={running}")
+    rows = [f"  {glyph} general-purpose  Task {index}  6m 18s · ↓ 52.2k tokens" for index in range(5)]
+    draft = "\n".join(f"draft line {index}" for index in range(5))
+    listing = "\n".join(["  ● main", *overflow[:-1], *rows, *overflow[-1:]])
+    pane = f"{claude_pane(marker, 0, draft)}\n\n{listing}\n"
+    assert pane_turn_in_progress(pane) is running
+    assert bool(pane_completed_footer(pane)) is not running
+    print(None)
+
+
 @pytest.mark.parametrize("draft", ["", "keep going until all repos are merged"])
 @pytest.mark.parametrize("ended_ago", [2, 600])
 def test_stop_hook_does_not_finish_a_background_agent_wait(tmp_path, ended_ago, draft):
