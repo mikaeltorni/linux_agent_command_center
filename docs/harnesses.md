@@ -41,6 +41,7 @@ When Claude Code asks for permission to run something, the session appears in
 the **Awaiting answers** row above the bottom taskbar. Click its tile to focus
 the terminal and answer there. The tile clears when the prompt closes, whether
 you answer it or Claude Code blocks the request itself in an unattended session.
+ACC announces that the project needs your input as soon as it detects the prompt.
 
 Run `acc model-status --json` to check the session: a waiting one shows `ATTN`
 with reason `awaiting-user-answer`.

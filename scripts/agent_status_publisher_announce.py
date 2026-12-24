@@ -511,11 +511,16 @@ def announce_terminal_question(registry_entry: dict[str, Any], state_dir: Path) 
         launch_env = registry_entry.get("launch_env") or {}
         voice = (str(launch_env.get("CLAUDE_CLARIFY_VOICE") or "").strip()
                  or os.environ.get("CLAUDE_CLARIFY_VOICE", "").strip() or "af_jessica")
+        project = str(registry_entry.get("project_name") or "")
+        path = str(registry_entry.get("project_path") or "")
+        if registry_entry.get("kind") == "claude":
+            # Claude's own hook asks seconds later and names the folder. Matching its
+            # words lets the engine drop that repeat.
+            project = Path(path).name or project
         try:
             subprocess.Popen(
                 [engine, "clarify", "--voice", voice,
-                 "--project-name", str(registry_entry.get("project_name") or ""),
-                 "--project-path", str(registry_entry.get("project_path") or "")],
+                 "--project-name", project, "--project-path", path],
                 env=environment, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL, start_new_session=True,
             )
@@ -535,7 +540,8 @@ def announce_new_questions(registry_rows, previous_questions, quiet, pane_store,
           f"pane_store={object.__repr__(pane_store)} snapshot={object.__repr__(snapshot)} base={base}")
     for session in registry_rows:
         name = session.get("tmux_name")
-        if (session.get("kind") in {"vibe", "antigravity"} and name not in previous_questions and name not in quiet
+        if (session.get("kind") in {"claude", "vibe", "antigravity"}
+                and name not in previous_questions and name not in quiet
                 and pane_store.get(name, {}).get("awaiting_user_answer")
                 and snapshot["by_tmux"].get(name, {}).get("phase_reason") == AWAITING_USER_ANSWER):
             announce_terminal_question(session, base)

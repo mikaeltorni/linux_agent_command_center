@@ -207,9 +207,14 @@ def test_claude_permission_prompt_shows_until_it_closes(tmp_path, monkeypatch, f
     """
     print(f"tmp_path={tmp_path} monkeypatch={monkeypatch} footer={footer}")
     monkeypatch.setenv("ACC_TRACKER_STATE_DIR", str(tmp_path))
+    spawn = MagicMock()
+    monkeypatch.setattr(publisher, "subprocess", MagicMock(wraps=publisher.subprocess, Popen=spawn))
+    monkeypatch.setattr(publisher.shutil, "which", lambda _name: "/usr/bin/agent-tts")
+    project = tmp_path / "sample_project"
     now = _now()
     name = "acc-claude-permission"
-    registry = [{"id": name, "kind": "claude", "tmux_name": name, "launch_env": {"ACC_FEATURE_KEY": name}}]
+    registry = [{"id": name, "kind": "claude", "tmux_name": name, "project_name": "Sample project",
+                 "project_path": str(project), "launch_env": {"ACC_FEATURE_KEY": name}}]
     state = {"agents": {name: {
         "token": name, "kind": "claude", "feature_key": name, "active_turn": True,
         "active_started_at": now.isoformat(),
@@ -237,4 +242,8 @@ def test_claude_permission_prompt_shows_until_it_closes(tmp_path, monkeypatch, f
         bar = json.loads((tmp_path / "model_status_bar.json").read_text())
         tiles = [tile for group in bar["providers"] for tile in group["agents"] if tile["tmux_name"] == name]
         assert [tile["phase"] == PHASE_ATTN for tile in tiles] == [waiting], (seconds, tiles)
+    commands = [call.args[0] for call in spawn.call_args_list if call.args[0][1:2] == ["clarify"]]
+    assert len(commands) == 1, "one open prompt speaks once across redraws and failed captures"
+    # The hook names the folder; the same words let the engine drop its repeat.
+    assert commands[0][commands[0].index("--project-name") + 1] == "sample_project"
     print(None)
