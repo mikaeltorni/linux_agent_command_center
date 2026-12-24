@@ -163,22 +163,27 @@ def _historical_dimensions(row: dict[str, Any], started: datetime,
 
 
 def _task_measurement(row: dict[str, Any], turn_id: str, started: datetime, cutoff: datetime,
-                      interval_reader: Callable | None) -> tuple | None:
+                      interval_reader: Callable | None,
+                      state_dir: Path | None = None) -> tuple | None:
     """Read one finished task's selectors and active intervals from its native harness.
 
     Parameters: row - registry metadata; turn_id - submitted turn identity, or empty;
         started - task boundary; cutoff - last plan edit;
-        interval_reader - Codex-family reader, or None when only selectors are needed.
+        interval_reader - Codex-family reader, or None when only selectors are needed;
+        state_dir - ACC state directory for Antigravity status journals, or None.
     Returns: (model, effort) and active intervals, or None without confirmed evidence.
     """
     print(f"row=<private session> turn_id={turn_id} started={started} cutoff={cutoff} "
-          f"interval_reader={interval_reader}", file=sys.stderr)
+          f"interval_reader={interval_reader} state_dir={state_dir}", file=sys.stderr)
     if row.get('kind') == 'vibe':
         from session_prompt_history_vibe_timing import vibe_task_timing
         result = vibe_task_timing(row, turn_id)
     elif row.get('kind') == 'claude':
         from session_prompt_history_claude_timing import claude_task_timing
         result = claude_task_timing(row, started, cutoff)
+    elif row.get('kind') == 'antigravity':
+        from session_prompt_history_antigravity_timing import antigravity_task_timing
+        result = antigravity_task_timing(row, started, cutoff, state_dir) if state_dir is not None else None
     else:
         dimensions = _historical_dimensions(row, started, cutoff)
         result = None if dimensions is None else (dimensions, interval_reader(row) if interval_reader else [])
@@ -754,6 +759,26 @@ class TaskTimeHistory:
                              (session, _identity(progress))).fetchone()
         return row['active'] if row else 0.0
 
+    def _repair_antigravity_stage_efforts(self) -> None:
+        """Backfill effort tiers on legacy Antigravity stage samples recorded without effort.
+
+        Parameters: self - timing store instance.
+        Returns: None.
+        """
+        print(f"self={object.__repr__(self)}", file=sys.stderr)
+        with closing(self._connect()) as db, db:
+            models = [row['model'] for row in db.execute(
+                "SELECT DISTINCT model FROM stage_samples WHERE kind='antigravity' AND effort=''"
+            )]
+            for model in models:
+                _, effort = split_model_effort('antigravity', model)
+                if effort:
+                    db.execute(
+                        "UPDATE stage_samples SET effort=? WHERE kind='antigravity' AND model=? AND effort=''",
+                        (effort, model),
+                    )
+        print(None, file=sys.stderr)
+
     def backfill(self, registry: list[dict[str, Any]], *,
                  interval_reader: Callable | None = None,
                  stop: Callable[[], bool] = lambda: False) -> int:
@@ -763,6 +788,8 @@ class TaskTimeHistory:
         model, reasoning level and wait-adjusted active intervals.
         Claude uses its finished turn durations and the model and effort
         recorded on its own replies.
+        Antigravity uses its finished active status-journal spans and the
+        native model slug and split effort recorded on its planner replies.
         Clamp intervals and model/effort contexts to the current submission
         through final plan edit; use conversation creation only without a
         submission checkpoint. Earlier and later conversation work is excluded.
@@ -777,6 +804,7 @@ class TaskTimeHistory:
         # Registry identity avoids exposing native provider launch environments.
         print(f"self={object.__repr__(self)} registry={object.__repr__(registry)} interval_reader={interval_reader} stop={stop}")
         from session_prompt_history import CODEX_TRANSCRIPT_KINDS, _codex_work_intervals
+        self._repair_antigravity_stage_efforts()
         if interval_reader is None:
             interval_reader = _codex_work_intervals
         imported = 0
@@ -789,7 +817,7 @@ class TaskTimeHistory:
             progress = read_workflow_progress(source)
             if not _finished(progress):
                 continue
-            if row.get('kind') not in {'vibe', 'claude', *CODEX_TRANSCRIPT_KINDS}:
+            if row.get('kind') not in {'vibe', 'claude', 'antigravity', *CODEX_TRANSCRIPT_KINDS}:
                 continue
             key = f"history:{row.get('runtime_session_id') or row.get('id')}:{_identity(progress)}"
             with closing(self._connect()) as db:
@@ -806,7 +834,8 @@ class TaskTimeHistory:
                 if requested:
                     started = max(started, datetime.fromtimestamp(requested / 1_000_000_000, timezone.utc))
                 measurement = _task_measurement(row, request.get('turn_id', ''), started, cutoff,
-                                                interval_reader if existing is None else None)
+                                                interval_reader if existing is None else None,
+                                                state_dir=self.path.parent)
                 if measurement is None:
                     continue
                 (model, effort), intervals = measurement
@@ -889,6 +918,14 @@ def attach_task_estimates(snapshot: dict[str, Any], registry: list[dict[str, Any
             except OSError:
                 native_model, native_effort = '', ''
             # Launch aliases such as ``opus`` never match recorded model ids.
+            model, effort = native_model or model, native_effort or effort
+        elif row.get('kind') == 'antigravity':
+            from session_prompt_history_antigravity_timing import antigravity_live_selectors
+            try:
+                native_model, native_effort = antigravity_live_selectors(row)
+            except OSError:
+                native_model, native_effort = '', ''
+            # Bare launches, display labels and mid-session switches resolve from native replies.
             model, effort = native_model or model, native_effort or effort
         identity = (scope, progress.counts, progress.stage, bool(status.get('run_active')), model, effort)
         saved = cached.get(name)
