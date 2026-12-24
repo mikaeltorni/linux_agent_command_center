@@ -89,6 +89,10 @@ the internal `turn-input waiting|answered --token TOKEN --turn-id ID
 --request-id ID` command to update that state. OpenCode subagents and quiet
 probes are excluded. Vibe uses its native agent hooks.
 
+An agent CLI that another agent runs, such as `vibe -p` or `claude -p` started
+from a Claude session, stays silent. Its starts, finishes, questions and title
+changes do not affect the outer session, which keeps its own announcements.
+
 When the last running agent completes, ACC plays one announcement, such as
 “All agents finished with Project widget done with testing.” The tracker uses
 the last agent's completion message, cached feature title, or usual fallback
