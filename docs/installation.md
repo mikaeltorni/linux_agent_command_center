@@ -15,6 +15,8 @@ Everything about installing, selecting, updating and removing Agent Command Cent
 - [Codex token counter dependency](#codex-token-counter-dependency)
 - [Optional OpenRouter setup](#optional-openrouter-setup)
 - [Detect, reconfigure, and uninstall](#detect-reconfigure-and-uninstall)
+- [System packages and sudo](#system-packages-and-sudo)
+- [What uninstalling removes](#what-uninstalling-removes)
 - [Installer lifecycle and commands](#installer-lifecycle-and-commands)
 - [Global instruction snapshots](#global-instruction-snapshots)
 - [GPT Reserve automatic-switch default](#gpt-reserve-automatic-switch-default)
@@ -436,6 +438,43 @@ installer), already-installed components show a green `✓`. Select one with
 uses a live check where deterministic and otherwise an install receipt under
 `${XDG_STATE_HOME:-~/.local/state}/isc/receipts/`; a component without a reversal
 step simply clears that receipt on uninstall.
+
+## System packages and sudo
+
+Run `bash install.sh` as your normal user. It never needs sudo for its own
+files. If system packages are missing, it skips them and prints the
+`apt install` command to run. Run that command with `sudo`, then run the same
+install command again.
+
+| Part | Ubuntu packages |
+| --- | --- |
+| Every installation | `python3` `python3-gi` `gir1.2-gtk-3.0` `librsvg2-common` `gpg` `util-linux`, and `chromium-browser` when neither Chrome nor Chromium is present |
+| `agent_tracker` | `tmux` `ffmpeg` `xdotool` `libglib2.0-bin` `libxinerama1` `xclip` `libnotify-bin` `wl-clipboard` `zenity` `gpg` `util-linux` `python3-gi` `gir1.2-gdkpixbuf-2.0` `librsvg2-common` |
+| `afk_indicator` | `python3-tk` `libcairo2` `libpango-1.0-0` `libpangocairo-1.0-0` `libglib2.0-0` `xinput` `x11-xserver-utils` `python3-gi` `gir1.2-wnck-3.0` `pulseaudio-utils` |
+| `qwen_notify_hook` | `curl` `libportaudio2` `python3` |
+| `openrouter_notify_hook`, `nvidia_notify_hook` | `curl` `python3` |
+
+`sudo bash install.sh` also works. It installs the packages itself and puts
+user files in your home folder, not in root's.
+
+Open a new shell after installing so the launch commands are available.
+
+## What uninstalling removes
+
+`bash install.sh --uninstall ID,...` removes the parts you name. It does not
+delete this checkout, your `.env` file or your session history in
+`~/.local/state/codex-agent-tracker`.
+
+| Component | What to know |
+| --- | --- |
+| `agent_tracker` | Stops and removes its three user services and deletes `~/.config/codex-agent-tracker/env`. The line in `~/.bashrc` stays but does nothing without that file. |
+| `nvidia_notify_hook` | **Deletes the whole NVIDIA Codex folder, `~/.codex-nvidia`,** including anything saved there. Back it up first if you need it. |
+| `openrouter_notify_hook` | Removes the launcher. `~/.codex-openrouter` stays. |
+| `git_identity` | Removes the commit message hook. Your Git name, email and attribution settings stay. |
+| `graphify` | Removes the program and its Claude Code hook. Skill folders stay. |
+| `lm_studio` | Runs the uninstaller of the linked repository, including its models. |
+| `tts_announcements` | Turns off the spoken hooks. The speech engine stays installed. |
+| `qwen3_8_27b_model` | Has no uninstaller. Only the installed mark is cleared; the model stays on disk. |
 
 ## Installer lifecycle and commands
 
