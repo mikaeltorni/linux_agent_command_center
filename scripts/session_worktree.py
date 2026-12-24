@@ -15,6 +15,7 @@ import json
 import os
 import re
 import sys
+import time
 from collections import Counter
 from datetime import datetime
 from functools import lru_cache
@@ -35,11 +36,21 @@ _ABS_PATH_RE = re.compile(r"/[\w.][\w.@%+/-]*")
 # multi-megabyte transcripts.
 _TAIL_BYTES = 262_144
 
+# Codex homes hold thousands of rollouts, so found paths are reused briefly.
+# Misses are never kept: a new session's rollout must be seen on the next pass.
+_ROLLOUT_PATHS_TTL_SECONDS = 30.0
+_ROLLOUT_PATHS: dict[tuple[str, str], tuple[float, list[Path]]] = {}
+
 # A tracker process performs one complete line-by-line scan per native session,
 # then only inspects appended transcript tails. The selected linked worktree is
 # sticky until another validated tool target appears or that worktree vanishes.
 _SCANNED_SESSIONS: set[tuple[str, str, str, str]] = set()
 _SCANNED_FILES: dict[tuple[str, str, str, str], set[str]] = {}
+# Tail evidence per transcript, reused while its (mtime_ns, size) is unchanged.
+_TAIL_EVIDENCE: dict[
+    tuple[str, str, str, str],
+    dict[str, tuple[tuple[int, int], dict[str, int], dict[str, int]]],
+] = {}
 _SESSION_WORKTREES: dict[tuple[str, str, str, str], str] = {}
 _SESSION_ALL_WORKTREES: dict[tuple[str, str, str, str], set[str]] = {}
 

@@ -70,6 +70,54 @@ def _latest_root(last_seen: dict[str, int]) -> str:
     return max(last_seen, key=last_seen.__getitem__)
 
 
+def _tail_evidence(
+    normalized: str,
+    key: tuple[str, str, str, str],
+    files: list[Path],
+    loader: Any = None,
+) -> tuple[Counter[str], dict[str, int]]:
+    """Merge tail evidence, rereading only transcripts whose size or mtime changed.
+
+    Parameters: normalized - normalized provider kind; key - session cache key;
+        files - previously scanned transcripts, oldest first; loader - optional record loader.
+    Returns: merged (counts, last_seen) evidence for worktrees that still exist.
+    """
+    print(
+        f"normalized={normalized} key={key} file_count={len(files)} loader={loader}",
+        file=sys.stderr,
+    )
+    previous = _TAIL_EVIDENCE.get(key, {})
+    current: dict[str, tuple[tuple[int, int], dict[str, int], dict[str, int]]] = {}
+    counts: Counter[str] = Counter()
+    last_seen: dict[str, int] = {}
+    offset = 0
+    for path in files:
+        try:
+            # Stat before reading so a concurrent append forces another read.
+            stat = path.stat()
+        except OSError as exc:
+            logger.debug("transcript stat failed path=%s: %s", path, exc)
+            continue
+        signature = (stat.st_mtime_ns, stat.st_size)
+        entry = previous.get(str(path))
+        if entry is None or entry[0] != signature:
+            file_counts, file_seen = _provider_worktree_evidence(
+                normalized, [path], tail_only=True, loader=loader,
+            )
+            entry = (signature, dict(file_counts), file_seen)
+        current[str(path)] = entry
+        for root, sequence in entry[2].items():
+            if linked_worktree_root(root) != root:
+                continue
+            counts[root] += entry[1][root]
+            last_seen[root] = offset + sequence
+        offset += max(entry[2].values(), default=0)
+    _TAIL_EVIDENCE[key] = current
+    result = (counts, last_seen)
+    print(result, file=sys.stderr)
+    return result
+
+
 def _scan_provider_files(
     normalized: str,
     key: tuple[str, str, str, str],
@@ -94,9 +142,7 @@ def _scan_provider_files(
     scanned_paths = _SCANNED_FILES.setdefault(key, set())
     seen_files = [path for path in files if str(path) in scanned_paths]
     fresh_files = [path for path in files if str(path) not in scanned_paths]
-    counts, last_seen = _provider_worktree_evidence(
-        normalized, seen_files, tail_only=True, loader=loader,
-    )
+    counts, last_seen = _tail_evidence(normalized, key, seen_files, loader)
     if fresh_files:
         offset = max(last_seen.values(), default=0)
         fresh_counts, fresh_seen = _provider_worktree_evidence(

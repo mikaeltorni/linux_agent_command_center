@@ -296,3 +296,64 @@ def test_claude_linked_worktrees_include_subagent_transcripts(tmp_path, monkeypa
     roots = session_worktree.linked_worktrees_for_kind("claude", session_id, str(repo))
     assert roots == sorted([str(parent_wt.resolve()), str(subagent_wt.resolve())])
     print(None)
+
+
+def test_unchanged_claude_transcript_is_not_reread(tmp_path, monkeypatch):
+    """Later lookups must parse only transcripts that changed.
+
+    Parameters: tmp_path - isolated repository and home; monkeypatch - environment fixture.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path} monkeypatch={monkeypatch}")
+    repo, worktree = _repo_with_worktree(tmp_path)
+    second = _add_worktree(repo, "second-tree")
+    claude_home = tmp_path / "claude"
+    session_id = "claude-unchanged"
+    slug_dir = claude_home / "projects" / "-repo"
+    slug_dir.mkdir(parents=True)
+    transcript = slug_dir / f"{session_id}.jsonl"
+    transcript.write_text(
+        json.dumps({"type": "user", "cwd": str(worktree)}) + "\n", encoding="utf-8"
+    )
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(claude_home))
+    reads = []
+    original = session_worktree._tail_lines
+
+    def counted(path, *args):
+        """Record one tail read.
+
+        Parameters: path - transcript; args - optional byte limit.
+        Returns: the transcript's trailing lines.
+        """
+        print(f"path={path} args={args}")
+        reads.append(path)
+        result = original(path, *args)
+        print(result)
+        return result
+
+    monkeypatch.setattr(session_worktree, "_tail_lines", counted)
+
+    def lookup():
+        """Resolve the session's current worktree.
+
+        Parameters: none.
+        Returns: the selected worktree path.
+        """
+        print("parameters=none")
+        result = session_worktree.latest_worktree_for_kind(
+            "claude", session_id, str(repo)
+        )
+        print(result)
+        return result
+
+    assert [lookup() for _ in range(4)] == [str(worktree.resolve())] * 4
+    assert len(reads) == 1
+
+    with transcript.open("a", encoding="utf-8") as stream:
+        stream.write(json.dumps({"type": "user", "cwd": str(second)}) + "\n")
+    assert [lookup() for _ in range(2)] == [str(Path(second).resolve())] * 2
+    assert len(reads) == 2
+
+    _git(repo, "worktree", "remove", "--force", str(second))
+    assert lookup() == str(worktree.resolve())
+    print(None)
