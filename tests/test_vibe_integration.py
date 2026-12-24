@@ -608,7 +608,7 @@ def test_installed_vibe_emits_matching_session_hook(tmp_path):
     state = tmp_path / "state"
     vibe_home = home / ".vibe"
     env = {**os.environ, "HOME": str(home), "VIBE_HOME": str(vibe_home), "PYTHONPATH": str(ROOT / "scripts"),
-           "ACC_TRACKER_STATE_DIR": str(state), "ACC_VIBE_SESSION_ID": "real-smoke", "ACC_RUN_ID": "real-run", "MISTRAL_API_KEY": "fixture",
+           "ACC_TRACKER_STATE_DIR": str(state), "ACC_VIBE_SESSION_ID": "real-smoke", "ACC_RUN_ID": "vibe-real-run", "MISTRAL_API_KEY": "fixture",
            "HTTPS_PROXY": "http://127.0.0.1:9", "HTTP_PROXY": "http://127.0.0.1:9"}
     tracker_sessions.record_session(kind="vibe", project_path=str(project), project_name="test", summary="test",
                                     tmux_name="acc-vibe-real-smoke", session_id="real-smoke", root=state)
@@ -621,7 +621,7 @@ def test_installed_vibe_emits_matching_session_hook(tmp_path):
     metadata = json.loads((export / "export.json").read_text())
     row = tracker_sessions.get_session("real-smoke", root=state)
     assert metadata["session_id"] and row["runtime_session_id"] == metadata["session_id"]
-    assert "turn-start --token real-run" in (home / "calls").read_text()
+    assert "turn-start --token vibe-real-run" in (home / "calls").read_text()
     print(None)
 
 
@@ -640,7 +640,7 @@ def test_vibe_turn_hooks_forward_root_events_and_ignore_subagents(tmp_path):
     dispatcher = binary / "codex-agent-tracker"
     dispatcher.write_text('#!/bin/sh\nprintf "%s\\n" "$*" >> "$HOME/calls"\n')
     dispatcher.chmod(0o755)
-    env = {**os.environ, "HOME": str(home), "ACC_RUN_ID": "run-1"}
+    env = {**os.environ, "HOME": str(home), "ACC_RUN_ID": "vibe-run-1"}
     hook = str(ROOT / "scripts/vibe_session_hook.py")
     installed = subprocess.run(["python3", hook, "--install", str(home / ".vibe")], env=env, capture_output=True, text=True)
     assert installed.returncode == 0, installed.stderr
@@ -655,9 +655,42 @@ def test_vibe_turn_hooks_forward_root_events_and_ignore_subagents(tmp_path):
         assert result.returncode == 0, result.stderr
         assert not result.stdout
     assert (home / "calls").read_text().splitlines() == [
-        "turn-start --token run-1 --turn-id turn-1 --prompt repair tests",
-        "turn-complete --token run-1 --status 0",
+        "turn-start --token vibe-run-1 --turn-id turn-1 --prompt repair tests",
+        "turn-complete --token vibe-run-1 --status 0",
     ]
+    print(None)
+
+
+@pytest.mark.parametrize("token", ["claude-1-2", "codex-1-2", "opencode-1-2", "vibe", ""])
+def test_nested_vibe_leaves_the_outer_agent_turn_alone(tmp_path, token):
+    """Ignore turn events when the inherited run belongs to another harness.
+
+    Parameters: tmp_path - isolated home and fake dispatcher; token - inherited run token.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path} token={token!r}")
+    import json
+    home = tmp_path / "home"
+    binary = home / ".local/bin"
+    binary.mkdir(parents=True)
+    dispatcher = binary / "codex-agent-tracker"
+    dispatcher.write_text('#!/bin/sh\nprintf "%s\\n" "$*" >> "$HOME/calls"\n')
+    dispatcher.chmod(0o755)
+    journal = home / ".vibe/logs/session/unified/session/journal"
+    journal.mkdir(parents=True)
+    (journal / "0000000000000001.jsonl").write_text(json.dumps({"type": "projection_delta", "payload": {
+        "delta": [{"state": {"latestTurn": {"id": "turn-1", "sessionId": "session", "status": "failed"}}}]}}) + "\n")
+    env = {**os.environ, "HOME": str(home), "ACC_RUN_ID": token}
+    for event in (
+        {"hook_event_name": "pre_agent", "turn_id": "turn-1", "prompt": "What is 17x23?"},
+        {"hook_event_name": "post_agent", "turn_id": "turn-1"},
+        {"hook_event_name": "notification", "notification_type": "turn_failed", "transcript_path": str(journal.parent)},
+    ):
+        payload = {"session_id": "session", "parent_session_id": None, **event}
+        result = subprocess.run(["python3", str(ROOT / "scripts/vibe_session_hook.py")], input=json.dumps(payload),
+                                env=env, capture_output=True, text=True)
+        assert result.returncode == 0, (event, result.stderr)
+        assert not (home / "calls").exists(), (event, token)
     print(None)
 
 
@@ -703,7 +736,7 @@ def test_vibe_failed_turn_uses_current_journal_identity(tmp_path):
     journal.mkdir(parents=True)
     stream = journal / "0000000000000001.jsonl"
     event = {"hook_event_name": "notification", "notification_type": "turn_failed", "session_id": "session-a", "parent_session_id": None, "transcript_path": str(journal.parent)}
-    env = {**os.environ, "HOME": str(home), "ACC_RUN_ID": "run-a"}
+    env = {**os.environ, "HOME": str(home), "ACC_RUN_ID": "vibe-run-a"}
     hook = str(ROOT / "scripts/vibe_session_hook.py")
     for status, session, expected in (("failed", "session-a", True), ("in_progress", "session-a", False), ("failed", "session-b", False)):
         state = {"type": "projection_delta", "payload": {"delta": [{"state": {"latestTurn": {"id": "turn-a", "sessionId": session, "status": status}}}]}}
@@ -713,7 +746,7 @@ def test_vibe_failed_turn_uses_current_journal_identity(tmp_path):
         result = subprocess.run(["python3", hook], input=json.dumps(event), env=env, capture_output=True, text=True)
         assert result.returncode == 0, (status, session, result.stderr)
         if expected:
-            assert calls.read_text().strip() == "turn-complete --token run-a --turn-id turn-a --status 1"
+            assert calls.read_text().strip() == "turn-complete --token vibe-run-a --turn-id turn-a --status 1"
         else:
             assert not calls.exists(), (status, session)
     old = {"type": "projection_delta", "payload": {"delta": [{"state": {"latestTurn": {"id": "old", "sessionId": "session-a", "status": "failed"}}}]}}
@@ -756,7 +789,7 @@ def test_installed_vibe_failed_turn_forwards_journal_id(tmp_path):
         port = sock.getsockname()[1]
     (vibe_home / "config.toml").write_text(f'[[providers]]\nname="mistral"\napi_base="http://127.0.0.1:{port}/v1"\napi_key_env_var="MISTRAL_API_KEY"\nbackend="mistral"\n')
     env = {**os.environ, "HOME": str(home), "VIBE_HOME": str(vibe_home), "PYTHONPATH": str(ROOT / "scripts"),
-           "ACC_TRACKER_STATE_DIR": str(tmp_path / "state"), "ACC_RUN_ID": "failure-run", "MISTRAL_API_KEY": "fixture",
+           "ACC_TRACKER_STATE_DIR": str(tmp_path / "state"), "ACC_RUN_ID": "vibe-failure-run", "MISTRAL_API_KEY": "fixture",
            "NO_PROXY": "127.0.0.1,localhost", "no_proxy": "127.0.0.1,localhost"}
     configured = subprocess.run([str(hook), "--install", str(vibe_home)], env=env, text=True, capture_output=True)
     assert configured.returncode == 0, configured.stderr
@@ -769,7 +802,7 @@ def test_installed_vibe_failed_turn_forwards_journal_id(tmp_path):
         failures = [line for line in calls if line.startswith("turn-complete ")]
         assert len(starts) == len(failures) == 1, calls
         turn_id = starts[0].split("--turn-id ", 1)[1].split(" ", 1)[0]
-        assert failures[0] == f"turn-complete --token failure-run --turn-id {turn_id} --status 1"
+        assert failures[0] == f"turn-complete --token vibe-failure-run --turn-id {turn_id} --status 1"
     finally:
         server.terminate()
         server.wait(timeout=5)

@@ -228,6 +228,22 @@ def failed_turn_id(payload: dict) -> str:
     return result
 
 
+def vibe_run_token() -> str:
+    """Return the ACC run token only when it belongs to a Vibe launch.
+
+    A Vibe process started inside another agent inherits that agent's token,
+    and its turns must not restart or finish the outer agent's turn.
+
+    Parameters: none.
+    Returns: the Vibe run token, or an empty string for another harness or no run.
+    """
+    print("parameters=none", file=sys.stderr)
+    token = os.environ.get("ACC_RUN_ID", "").strip()
+    result = token if token.startswith("vibe-") else ""
+    print(result, file=sys.stderr)
+    return result
+
+
 def track_resumed_turn(entry: dict, runtime_id: str, transcript: Path) -> None:
     """Reconnect the live wrapper to a turn observed by the native startup hook.
 
@@ -236,7 +252,7 @@ def track_resumed_turn(entry: dict, runtime_id: str, transcript: Path) -> None:
     Returns: None after forwarding or ignoring the native resume.
     """
     print(f"entry={object.__repr__(entry)} runtime_id={runtime_id} transcript={transcript}", file=sys.stderr)
-    token = os.environ.get("ACC_RUN_ID", "").strip()
+    token = vibe_run_token()
     turn_id = recover_vibe_resumed_turn(entry, runtime_id, transcript, state_dir()) if token else ""
     if turn_id:
         subprocess.run(
@@ -263,7 +279,7 @@ def capture(payload: dict) -> None:
         if event == "notification" and payload.get("notification_type") != "turn_failed":
             print(None, file=sys.stderr)
             return
-        token = os.environ.get("ACC_RUN_ID", "").strip()
+        token = vibe_run_token()
         if token:
             command = [str(Path.home() / ".local/bin/codex-agent-tracker")]
             if event == "pre_agent":
