@@ -72,7 +72,9 @@ cannot hide this draft. A Codex follow-up requires its own task-start event.
 
 Only text you typed counts as a draft. Autocomplete suggestions and placeholder
 hints, which agent consoles show as faint text in the input box, do not. If you
-accept a suggestion into the input box, it becomes a draft.
+accept a suggestion into the input box, it becomes a draft. Three animated typing
+dots mark a draft beside the terminal's window ID and above its taskbar
+progress bar.
 
 A current `Conversation interrupted` banner publishes `INTERRUPTED` in red
 (`#ef4444`) across CLI status outlines, the taskbar badge and progress bar, and
