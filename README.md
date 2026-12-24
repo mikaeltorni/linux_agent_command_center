@@ -152,7 +152,7 @@ ACC works without any of these. The installer writes its settings to `~/.config/
 | `ACC_CODEX_INSTANCE` | `1` | Codex account to use, for example `2` |
 | `CLAUDE_MODEL` | Claude settings | Exact Claude model for new sessions |
 | `ACC_SESSIONS_RESTORE_ON_BOOT` | `0` | `1` restores all agents after a reboot. A list such as `codex,vibe` restores only those |
-| `ACC_PP_DEFAULT_SKILLS` | nine v2 skills | Programming skills enabled at setup |
+| `ACC_PP_DEFAULT_SKILLS` | five v2 skills | Programming skills enabled at setup |
 | `ACC_TTS_SPEED` | `1.5` | Speech speed. `acc speed VALUE` saves a new one |
 | `ACC_TTS_VOLUME_PERCENT` | `1000` | Speech volume. `acc volume VALUE` saves a new one |
 | `ACC_KITTY_BACKGROUND_LOGO` | `1` | `0` turns off the faint agent logo in Kitty |
