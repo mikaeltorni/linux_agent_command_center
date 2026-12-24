@@ -65,6 +65,15 @@ are ignored. A running Claude session is matched by the model and effort of its
 latest reply, so `opus` and `opus[1m]` launches share the history of the model
 they resolve to. Before the first reply, the launch selectors apply.
 
+Completed Antigravity workflows are imported from their active status-journal
+spans (`$ACC_TRACKER_STATE_DIR/antigravity/<conversation>.jsonl`) and the
+native model slug and split effort tier recorded on their `PLANNER_RESPONSE`
+transcript entries. Mixed-model tasks and unfinished turns are excluded. Live
+Antigravity sessions match against the latest planner reply's native model and
+effort (falling back to launch selectors before the first reply), and legacy
+pre-split Antigravity stage samples without an effort tier are normalized on
+backfill.
+
 Live measurement tolerates up to 90 seconds between monitor updates, because a
 loaded monitor can publish almost a minute apart. Longer active gaps still
 discard the affected pending records.
@@ -209,7 +218,8 @@ env -u ACC_CODEX_INSTANCE \
   ISC_COMPONENT_LIB_DIR="$HOME/projects/linux_installation_scripts_functions" \
   PROGRAMMING_PROMPTS_DIR="$PWD/tmp/pytest-uninstalled-prompts" \
   .venv/bin/python -m pytest \
-  tests/test_task_backfill_windows.py tests/test_sparse_task_estimation.py tests/test_claude_task_estimation.py \
+  tests/test_task_backfill_windows.py tests/test_sparse_task_estimation.py \
+  tests/test_claude_task_estimation.py tests/test_antigravity_task_estimation.py \
   tests/test_quiet_task_estimates.py tests/test_stage_task_estimation.py \
   tests/test_evaluate_task_estimation.py \
   tests/test_estimate_accuracy.py tests/test_workflow_feature_estimates.py \
