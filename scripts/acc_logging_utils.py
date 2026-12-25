@@ -228,6 +228,8 @@ def log_call(logger: logging.Logger, level: int = logging.DEBUG) -> Callable[[F]
         @functools.wraps(func)
         def wrapper(*args: Any, **kwargs: Any) -> Any:
             """Log the bound arguments, call ``func``, then log its result."""
+            if not logger.isEnabledFor(level):
+                return func(*args, **kwargs)  # large arguments are slow to render
             bound = signature.bind(*args, **kwargs)
             bound.apply_defaults()
             rendered = ", ".join(f"{name}={value!r}" for name, value in bound.arguments.items())

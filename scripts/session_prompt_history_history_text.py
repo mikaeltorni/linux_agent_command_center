@@ -178,6 +178,24 @@ def _records(files: Iterable[Path]) -> Iterable[dict[str, Any]]:
             logger.warning("prompt history transcript read failed path=%s error=%s", path, exc)
 
 
+def _claude_user_record(record: dict[str, Any]) -> dict[str, Any]:
+    """Present a human message sent mid-turn as an ordinary user record.
+
+    Parameters: record - transcript record.
+    Returns: the user record, or the record itself when it is anything else.
+    """
+    print("record=<private transcript item>", file=sys.stderr)
+    queued = record.get("attachment")
+    if record.get("type") == "attachment" and isinstance(queued, dict):
+        origin = queued.get("origin")
+        if (queued.get("type") == "queued_command" and queued.get("commandMode") == "prompt"
+                and isinstance(origin, dict) and origin.get("kind") == "human"):
+            record = {"type": "user", "timestamp": record.get("timestamp"),
+                      "message": {"role": "user", "content": queued.get("prompt")}}
+    print("record=<private transcript item>", file=sys.stderr)
+    return record
+
+
 def _claude_records(entry: dict[str, Any]) -> list[dict[str, Any]]:
     """Read Claude records with human messages sent mid-turn as ordinary user records.
 
@@ -185,15 +203,6 @@ def _claude_records(entry: dict[str, Any]) -> list[dict[str, Any]]:
     Returns: transcript records in order.
     """
     print(f"session_id={entry.get('id')}", file=sys.stderr)
-    result = []
-    for record in _records(_transcript_files(entry)):
-        queued = record.get("attachment")
-        if record.get("type") == "attachment" and isinstance(queued, dict):
-            origin = queued.get("origin")
-            if (queued.get("type") == "queued_command" and queued.get("commandMode") == "prompt"
-                    and isinstance(origin, dict) and origin.get("kind") == "human"):
-                record = {"type": "user", "timestamp": record.get("timestamp"),
-                          "message": {"role": "user", "content": queued.get("prompt")}}
-        result.append(record)
+    result = [_claude_user_record(record) for record in _records(_transcript_files(entry))]
     print(f"records={len(result)}", file=sys.stderr)
     return result

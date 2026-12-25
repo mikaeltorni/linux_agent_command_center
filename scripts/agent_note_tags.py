@@ -293,7 +293,8 @@ def _resolve_notes_files(
             project_path, launch_env=env, registry_rows=rows
         ):
             _add(candidate)
+        rows = []  # the registry adds nothing new after its first pass
     if not files:
-        for candidate in candidate_notes_files("", registry_rows=rows):
+        for candidate in candidate_notes_files("", registry_rows=registry_rows or ()):
             _add(candidate)
     return files

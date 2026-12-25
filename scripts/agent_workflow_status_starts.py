@@ -5,6 +5,7 @@ import sys
 
 import json
 import re
+from functools import lru_cache
 from pathlib import Path
 
 
@@ -205,6 +206,7 @@ def _parse_microstep(cells: list[str], seen: set[int]) -> WorkflowMicrostep | No
     return result
 
 
+@lru_cache(maxsize=256)  # each plan is read several times per status update
 def _parse_workflow_content(content: str) -> WorkflowProgress:
     """Decode phase rows and microsteps without performing file operations.
 
