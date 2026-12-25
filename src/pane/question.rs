@@ -11,6 +11,9 @@ use std::sync::LazyLock;
 static VIBE_INPUT: LazyLock<Regex> = LazyLock::new(|| {
     compile(r"^\s*[\u{2800}-\u{28ff}]+\s+User input required(?:…|\.\.\.)\s*\(", false, true)
 });
+/// Row that Vibe leaves behind once a question is answered.
+static VIBE_ANSWERED: LazyLock<Regex> =
+    LazyLock::new(|| compile(r"^[ \t]*(?:[\u{25be}\u{25b8}\u{25bc}]\s+)?Answered\b", false, true));
 /// Vibe's question box.
 static VIBE_BOX: LazyLock<Regex> = LazyLock::new(|| {
     compile(
@@ -79,10 +82,12 @@ pub fn read(text: &str) -> Questions {
     let permission = CLAUDE_CANCEL.is_match(&closing.join(" "))
         && CLAUDE_OPTION.is_match(&last(&rows, 12).join("\n"));
     let ended = split_lines(text.trim_end_matches(crate::pytext::is_space));
+    // An answered question can stay above a newer status row in the same capture.
+    let live = VIBE_ANSWERED.find_iter(text).last().map_or(text, |row| &text[row.end()..]);
     Questions {
         antigravity: ANTIGRAVITY.is_match(text)
             && ANTIGRAVITY_KEYS.is_match(&last(&ended, 4).join("\n")),
-        vibe: VIBE_INPUT.is_match(text) && VIBE_BOX.is_match(text),
+        vibe: VIBE_INPUT.is_match(live) && VIBE_BOX.is_match(live),
         codex: CODEX.is_match(&tail),
         claude: CLAUDE.is_match(&tail) || permission,
         other: WAITING.is_match(&tail),
@@ -111,5 +116,17 @@ mod tests {
         assert!(read(dialog).claude);
         assert!(!read(&format!("{dialog}a\nb\nc\n")).claude);
         assert!(!read("").other);
+    }
+
+    /// An answered Vibe question does not count, but a newer one does.
+    ///
+    /// Parameters: none.
+    /// Returns: None.
+    #[test]
+    fn ignores_an_answered_question() {
+        let open = " \u{2809} User input required… (2s)\n■ Asking 1 question\n";
+        assert!(read(open).vibe);
+        assert!(!read(&format!("{open}  Answered\n Working\n")).vibe);
+        assert!(read(&format!("{open}  Answered\n{open}")).vibe);
     }
 }

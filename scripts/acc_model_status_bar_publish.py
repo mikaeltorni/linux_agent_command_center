@@ -103,3 +103,77 @@ def publish_task_rename(
             _write_model_document(payload, target)
     print(changed)
     return changed
+
+
+def taskbar_question(agent: dict[str, Any]) -> bool:
+    """Match the taskbar's separate question row.
+    Parameters: agent - one published terminal.
+    Returns: whether the terminal is in Awaiting answers.
+    """
+    print("agent=<taskbar row>")
+    result = (str(agent.get("phase") or "").strip().upper() == "ATTN"
+              and str(agent.get("phase_reason") or "").strip() == "awaiting-user-answer")
+    print(result)
+    return result
+
+
+def _apply_question_updates(payload, updates):
+    """Apply pane observations to matching tiles and adjust the running totals.
+    Parameters: payload - taskbar document; updates - wait flags and times by session and terminal.
+    Returns: whether a tile changed.
+    """
+    print(f"payload=<taskbar> updates={updates}")
+    changed = False
+    for provider in payload.get("providers", []):
+        for agent in provider.get("agents", []):
+            update = updates.get((agent.get("session_id"), agent.get("tmux_name")))
+            if update is None:
+                continue
+            waiting, observed = update
+            if waiting == taskbar_question(agent):
+                continue
+            was_running = agent.get("phase") in RUNNING_PHASES
+            if waiting:
+                agent.update(phase="ATTN", phase_reason="awaiting-user-answer", run_active=False)
+            else:
+                agent.update(phase="RUNNING", phase_reason="question-answered", run_active=True)
+            agent["question_observed_at"] = observed
+            delta = int(not waiting) - int(was_running)
+            provider["running"] += delta
+            payload["total_running"] += delta
+            changed = True
+    print(changed)
+    return changed
+
+
+def publish_question_updates(target: Path, updates: dict) -> None:
+    """Refresh only changed question tiles without waiting for a lifecycle pass.
+    Parameters: target - published taskbar file; updates - observations by session and terminal.
+    Returns: None.
+    """
+    print(f"target={target} updates={updates}")
+    with _model_payload_lock(target):
+        payload = read_model_status_payload(target)
+        if _apply_question_updates(payload, updates):
+            payload["updated_at"] = datetime.now(timezone.utc).isoformat()
+            _write_model_document(payload, target)
+    print(None)
+
+
+def _keep_newer_questions(payload, target):
+    """Prevent a slow scan from undoing picker changes observed after it started.
+    Parameters: payload - incoming lifecycle document; target - current taskbar file.
+    Returns: None.
+    """
+    print(f"payload=<taskbar> target={target}")
+    started = parse_iso_instant(payload.get("lifecycle_observed_at"))
+    if started and target.exists():
+        previous = read_model_status_payload(target)
+        updates = {
+            (agent.get("session_id"), agent.get("tmux_name")): (taskbar_question(agent), agent["question_observed_at"])
+            for provider in previous.get("providers", []) for agent in provider.get("agents", [])
+            if (at := parse_iso_instant(agent.get("question_observed_at"))) and at > started
+        }
+        if updates:
+            _apply_question_updates(payload, updates)
+    print(None)

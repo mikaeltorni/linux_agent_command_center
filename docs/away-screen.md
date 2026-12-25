@@ -120,7 +120,7 @@ token snapshot, the same source used by Linux Keyboard Workflows Notes. Weeks ru
 newest first. Each header shows total tokens and active agent time for that
 week through the latest elapsed day, with a smaller centered `day.month`
 date (no year) for the column's Sunday — the first day shown — directly below it. The muted violet time meter on the left and
-the dimmed amber token meter on the right are equally wide. Each fills from the
+the violet-blue token meter on the right are equally wide; both blend over their day cell with the same formula, each with its own tint, so they recede into the cell family. Each fills from the
 bottom relative to the busiest visible week for its metric. A time total that
 includes estimated days starts with `~`. Token
 totals of one billion or more use two decimal places (for example, `1.50B`);

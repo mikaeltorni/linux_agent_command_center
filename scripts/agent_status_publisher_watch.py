@@ -1,4 +1,4 @@
-"""agent_status_publisher.py - question watch between two status passes."""
+"""agent_status_publisher.py - live question watch independent of status passes."""
 
 from __future__ import annotations
 
@@ -8,12 +8,13 @@ import sys
 import threading
 import time
 import uuid
+from datetime import datetime, timezone
 from typing import Any
 
 from pane_text import plain_text_without_suggestion
 
-# Pause between pane checks while the publisher rests.
-QUESTION_CHECK_SECONDS = 0.15
+# Pause between batched question checks.
+QUESTION_CHECK_SECONDS = 0.04
 # Longest wait for one tmux read of all panes.
 PANE_READ_TIMEOUT_SECONDS = 2.0
 
@@ -21,7 +22,8 @@ PANE_READ_TIMEOUT_SECONDS = 2.0
 def capture_visible_panes(names: list[str], history: dict[str, int] | None = None) -> dict[str, str]:
     """Read the screens of several terminals with one tmux command.
 
-    Parameters: names - live tmux session names; history - scrollback lines to add, by name.
+    Parameters: names - live tmux session names; history - scrollback lines by name for
+        styled lifecycle reads, or None for a plain question-only capture.
     Returns: plain pane text by name; terminals that could not be read are absent.
     """
     print(f"names={names} history={history}", file=sys.stderr)
@@ -32,9 +34,11 @@ def capture_visible_panes(names: list[str], history: dict[str, int] | None = Non
         for index, name in enumerate(names):
             command += [";"] if index else []
             command += ["display-message", "-p", "-t", name, marker + name, ";"]
-            command += ["capture-pane", "-e", "-p", "-t", name]
-            if (history or {}).get(name):
-                command += ["-S", str(-history[name])]
+            command += ["capture-pane", "-p", "-t", name]
+            if history is not None:
+                command.append("-e")
+                if history.get(name):
+                    command += ["-S", str(-history[name])]
         try:
             # A closed terminal ends the command early; keep the panes before it.
             output = subprocess.run(
@@ -46,7 +50,7 @@ def capture_visible_panes(names: list[str], history: dict[str, int] | None = Non
             output = ""
         for block in output.split(marker)[1:]:
             name, _, styled = block.partition("\n")
-            panes[name] = plain_text_without_suggestion(styled)
+            panes[name] = styled if history is None else plain_text_without_suggestion(styled)
     print(f"<{len(panes)} panes redacted>", file=sys.stderr)
     return panes
 
@@ -95,3 +99,52 @@ def rest_until_question_change(
             break
     print(changed, file=sys.stderr)
     return changed
+
+
+def watch_taskbar_questions(stop: threading.Event, wake: threading.Event) -> None:
+    """Update picker visibility independently and wake lifecycle work for clocks and speech.
+    Parameters: stop - monitor shutdown signal; wake - end the lifecycle worker's rest.
+    Returns: None.
+    """
+    print(f"stop={stop} wake={wake}", file=sys.stderr)
+    from acc_model_status_bar import (
+        payload_path, publish_question_updates, read_model_status_payload, taskbar_question,
+    )
+
+    target = payload_path(default_state_dir())
+    revision = None
+    seen: dict[str, bool] = {}
+    while not stop.is_set():
+        try:
+            current = target.stat().st_mtime_ns
+            if current != revision:
+                payload = read_model_status_payload(target)
+                rows = [row for provider in payload["providers"] for row in provider["agents"]
+                        if row.get("tmux_name")]
+                # These providers can also wait on requests outside the visible pane.
+                # Wake their lifecycle checks without overriding the native decision.
+                displayed = {
+                    row["tmux_name"]: taskbar_question(row) for row in rows
+                    if row.get("kind") not in {"opencode", "antigravity"}
+                }
+                seen.update(displayed)
+                revision = current
+            if not rest_until_question_change(stop, QUESTION_CHECK_SECONDS, rows, seen):
+                continue
+            if not stop.is_set():
+                observed = datetime.now(timezone.utc).isoformat()
+                updates = {
+                    (row["session_id"], name): (seen[name], observed)
+                    for row in rows if (name := row["tmux_name"]) in displayed and seen[name] != displayed[name]
+                }
+                if updates:
+                    publish_question_updates(target, updates)
+                wake.set()
+        except FileNotFoundError:
+            revision = None
+            stop.wait(QUESTION_CHECK_SECONDS)
+        except (OSError, KeyError, TypeError, ValueError) as exc:
+            print(f"question watch unavailable: {type(exc).__name__}", file=sys.stderr)
+            revision = None
+            stop.wait(QUESTION_CHECK_SECONDS)
+    print(None, file=sys.stderr)

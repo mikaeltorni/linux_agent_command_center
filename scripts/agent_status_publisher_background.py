@@ -161,6 +161,7 @@ def _background_status_publisher_impl(
     print(f"read_state={read_state} read_registry={read_registry} completion_text={completion_text} startup_grace={startup_grace}")
     stop = threading.Event()
     first_tick = threading.Event()
+    question_wake = threading.Event()
     rate_state: dict[str, Any] = {"rows": []}
 
     def observe_starts() -> None:
@@ -213,8 +214,6 @@ def _background_status_publisher_impl(
         print("parameters=none")
         ledger = RuntimeLedger(default_state_dir())
         logger.info("background status publisher started interval=0.2s")
-        rows: list[dict[str, Any]] = []
-        questions: dict[str, bool] = {}
         while not stop.is_set():
             started = time.monotonic()
             try:
@@ -225,8 +224,7 @@ def _background_status_publisher_impl(
                     persist_effort=False, guard_tracker_write=True,
                 )
                 active_counts: dict[str, int] = {}
-                rows = snapshot["entries"]
-                for entry in rows:
+                for entry in snapshot["entries"]:
                     if entry["run_active"]:
                         kind = entry["kind"]
                         active_counts[kind] = active_counts.get(kind, 0) + 1
@@ -234,9 +232,8 @@ def _background_status_publisher_impl(
             except Exception as exc:  # best-effort display boundary
                 logger.warning("background status publish failed: %s", exc)
             first_tick.set()
-            rest_until_question_change(
-                stop, publish_rest_seconds(time.monotonic() - started), rows, questions,
-            )
+            question_wake.wait(publish_rest_seconds(time.monotonic() - started))
+            question_wake.clear()
         logger.info("background status publisher stopped")
         print(None)
 
@@ -258,7 +255,9 @@ def _background_status_publisher_impl(
     worker = threading.Thread(target=run, name="acc-status-publisher", daemon=True)
     starts_worker = threading.Thread(target=observe_starts, name="acc-workflow-starts", daemon=True)
     effort_worker = threading.Thread(target=observe_efforts, name="acc-reasoning-effort", daemon=True)
-    optional_workers = (starts_worker, effort_worker, calibration, rates_worker)
+    question_worker = threading.Thread(target=watch_taskbar_questions, args=(stop, question_wake),
+                                       name="acc-taskbar-questions", daemon=True)
+    optional_workers = (question_worker, starts_worker, effort_worker, calibration, rates_worker)
     started_workers = []
     worker.start()
     try:
@@ -270,6 +269,7 @@ def _background_status_publisher_impl(
         yield worker
     finally:
         stop.set()
+        question_wake.set()
         worker.join(timeout=2.0)
         for optional in started_workers:
             optional.join(timeout=0.2)
