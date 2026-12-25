@@ -68,6 +68,10 @@ path = "src/bin/acc-focus-window.rs"
 name = "acc-afk-hotkey"
 path = "src/bin/acc-afk-hotkey.rs"
 
+[[bin]]
+name = "acc-estimate-accuracy"
+path = "src/bin/acc-estimate-accuracy.rs"
+
 [dependencies]
 libc = "0.2"
 memchr = "2"
