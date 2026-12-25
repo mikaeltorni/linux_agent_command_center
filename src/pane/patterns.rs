@@ -21,9 +21,11 @@ pub static PROMPT: LazyLock<Regex> = LazyLock::new(|| compile(r"^(?:[│┃]\s*)
 /// Codex model status rows; `effort` holds the reasoning effort. A model name with spaces needs a `·` after it.
 pub static CODEX_STATUS: LazyLock<Vec<Regex>> = LazyLock::new(|| vec![compile(r"^(?:gpt[-\w. ]+|[\w][\w./:-]*)\s+(?P<effort>default|minimal|low|medium|high|xhigh|max|ultra|persistent)(?:\s+(?:Fast|Flex|Priority))?(?:\s+·\s+.+)?$", true, false), compile(r"^\w[\w./: -]*\s+(?P<effort>default|minimal|low|medium|high|xhigh|max|ultra|persistent)(?:\s+(?:Fast|Flex|Priority))?\s+·\s+.+$", true, false)]);
 /// Status rows that CLIs draw around the text box.
-pub static CHROME: LazyLock<Regex> = LazyLock::new(|| compile(r"(?:Context\s+\d+%\s+left|Weekly limit left:|Goal achieved\s*\(|bypass permissions|Shift\+Tab:mode|Ctrl\+x:shortcuts|for agents|^\?\s+for shortcuts(?:\s+⚠\s+\d+\s+warnings?\s+·\s+f2 to view)?$|^\s*⚠\s+Usage limit reached\b|^\s*Continuing automatically\b.*·\s*esc to cancel\b|^⚠\s+\d+\s+warnings?\s+·\s+f2 to view$|^\s*─{8,}\s*$|^\s*━{8,}\s*$|^\s*[╭╮╯╰┌┐┘└][─━═\-╭╮╯╰┌┐┘└\s]*$|^Earlier messages available\.|^→:expand\b)", true, false));
+pub static CHROME: LazyLock<Regex> = LazyLock::new(|| compile(r"(?:Context\s+\d+%\s+left|Weekly limit left:|Goal achieved\s*\(|bypass permissions|Shift\+Tab:mode|Ctrl\+x:shortcuts|for agents|^\?\s+for shortcuts(?:\s+(?:⚠\s+\d+\s+warnings?\s+·\s+f2 to view|(?:accept-edits|auto|plan|best-of-n|default)\s+·\s+.+))?$|^\s*⚠\s+Usage limit reached\b|^\s*Continuing automatically\b.*·\s*esc to cancel\b|^⚠\s+\d+\s+warnings?\s+·\s+f2 to view$|^\s*─{8,}\s*$|^\s*━{8,}\s*$|^\s*[╭╮╯╰┌┐┘└][─━═\-╭╮╯╰┌┐┘└\s]*$|^Earlier messages available\.|^→:expand\b)", true, false));
 /// Words that mark a row with several `·` separators as a status row.
-pub static DOTTED_STATUS: LazyLock<Regex> = LazyLock::new(|| compile(r"(?:Context|tokens|used|always-approve|\bhigh\b|\bmedium\b|\blow\b)", true, false));
+pub static DOTTED_STATUS: LazyLock<Regex> = LazyLock::new(|| compile(r"(?:Context|tokens|used|always-approve|\bminimal\b|\blow\b|\bmedium\b|\bhigh\b|\bxhigh\b|\bmax\b|\bultra\b|subagent\(s\))", true, false));
+/// Row inside Antigravity's ruled subagent tray below the text box.
+pub static ANTIGRAVITY_SUBAGENT: LazyLock<Regex> = LazyLock::new(|| compile(r"^[●○◉✓✗]\s+Agent\(", false, false));
 /// Words that mark a row with several `|` separators as a status row.
 pub static PIPED_STATUS: LazyLock<Regex> = LazyLock::new(|| compile(r"(?:/\$?\d|/1\.0M|context|\$\d|\bmedium\b|\bhigh\b|\blow\b|\+\d)", true, false));
 /// Row made of a horizontal rule only.
@@ -71,7 +73,7 @@ pub static VIBE_MENU_BOTTOM: LazyLock<Regex> = LazyLock::new(|| compile(r"^(?:�
 /// Prompt glyph below a banner.
 pub static BANNER_PROMPT: LazyLock<Regex> = LazyLock::new(|| compile(r"^[›❯>]\s*", false, false));
 /// Status rows between a banner and the end of the pane.
-pub static BANNER_CHROME: LazyLock<Regex> = LazyLock::new(|| compile(r"(?:Context\s+\d+%\s+left|^\s*(?:⚠\s*)?(?:Weekly|5h) limit(?: left)?:|^\s*\? for shortcuts(?:\s+⚠\s*\d+ warnings? · f2 to view)?\s*$|^\s*⚠\s+Usage limit reached\b|^\s*Continuing automatically\b.*·\s*esc to cancel\b|^\s*⚠\s*\d+ warnings? · f2 to view\s*$|^\s*gpt-[\w.-]+\s+(?:low|medium|high|xhigh|max|ultra)\b.*$|Goal achieved\s*\(|bypass permissions|Shift\+Tab:mode|Ctrl\+x:shortcuts|for agents|^\s*─{8,}\s*$|^\s*━{8,}\s*$)", true, false));
+pub static BANNER_CHROME: LazyLock<Regex> = LazyLock::new(|| compile(r"(?:Context\s+\d+%\s+left|^\s*(?:⚠\s*)?(?:Weekly|5h) limit(?: left)?:|^\s*\? for shortcuts(?:\s+(?:⚠\s*\d+ warnings? · f2 to view|(?:accept-edits|auto|plan|best-of-n|default)\s+·\s+.+))?\s*$|^\s*⚠\s+Usage limit reached\b|^\s*Continuing automatically\b.*·\s*esc to cancel\b|^\s*⚠\s*\d+ warnings? · f2 to view\s*$|^\s*gpt-[\w.-]+\s+(?:low|medium|high|xhigh|max|ultra)\b.*$|Goal achieved\s*\(|bypass permissions|Shift\+Tab:mode|Ctrl\+x:shortcuts|for agents|^\s*─{8,}\s*$|^\s*━{8,}\s*$)", true, false));
 /// Notice between a banner and the text box.
 pub static BANNER_NOTICE: LazyLock<Regex> = LazyLock::new(|| compile(r"^\s*(?:•\s+You have \d+ usage limit resets? available\.|(?:⚠\s*)?Heads up, you have less than \d+% of your (?:weekly|5h) limit left\.)", true, false));
 /// Banner for a model at capacity.

@@ -33,6 +33,14 @@ fn is_border(row: &str) -> bool {
         && p::BORDER_RULE.is_match(row)
 }
 
+/// Tell whether a row is a horizontal rule or a box border.
+///
+/// Parameters: row - stripped row.
+/// Returns: true for a plain horizontal rule or box border.
+pub fn is_rule_or_border(row: &str) -> bool {
+    p::PLAIN_RULE.is_match(row) || is_border(row)
+}
+
 /// Tell whether a row is a status row with several `·` separators.
 ///
 /// Parameters: row - stripped row.
@@ -50,8 +58,7 @@ pub fn is_chrome(line: &str) -> bool {
     row.is_empty()
         || p::CHROME.is_match(row)
         || codex_effort(row).is_some()
-        || is_border(row)
-        || p::PLAIN_RULE.is_match(row)
+        || is_rule_or_border(row)
         || is_dotted_status(row)
         || (row.matches('|').count() >= 2 && p::PIPED_STATUS.is_match(row))
         || (row.contains("Ctrl+") && row.contains('│'))

@@ -455,3 +455,195 @@ def test_advancing_footer_without_task_start_preserves_draft(tmp_path):
             assert row.phase == PHASE_DRAFT
             assert row.run_started_at is None
     print(None)
+
+
+def _antigravity_pane(
+    body: str = "",
+    *,
+    footer: str = "? for shortcuts                                accept-edits · Gemini Neon · high",
+    subagents: tuple[str, ...] = (),
+) -> str:
+    """Build an Antigravity CLI pane capture with an optional subagent tray.
+
+    Parameters: body - text inside the composer after the prompt glyph; footer - bottom shortcut and status row; subagents - subagent tray rows rendered below the composer rule.
+    Returns: formatted pane capture text.
+    """
+    print(f"body={body!r} footer={footer!r} subagents={subagents!r}")
+    rule = "─" * 79
+    lines = ["● Previous response.", "", rule]
+    body_lines = body.splitlines() or [""]
+    lines.append(f"> {body_lines[0]}".rstrip())
+    for continuation in body_lines[1:]:
+        lines.append(f"  {continuation}".rstrip())
+    lines.append(rule)
+    if subagents:
+        lines.extend(subagents)
+        lines.append(rule)
+    lines.append(footer)
+    result = "\n".join(lines) + "\n"
+    print(result)
+    return result
+
+
+@pytest.mark.parametrize(
+    "placeholder",
+    [
+        "Accept-edits mode: file edits auto-approved (shift+tab to cycle)",
+        "Accept-edits mode: file edits\nauto-approved (shift+tab to cycle)",
+        "Auto mode: edits & safe commands auto-approved (shift+tab to cycle)",
+        "Plan mode: research & plan only (shift+tab to cycle)",
+        "Best-of-N mode: parallel arms, /model to pick models (shift+tab to cycle)",
+        "Best-of-N mode: parallel arms,\n/model to pick models (shift+tab to cycle)",
+    ],
+)
+@pytest.mark.parametrize(
+    ("subagents", "footer"),
+    [
+        ((), "? for shortcuts"),
+        ((), "? for shortcuts                                accept-edits · Gemini Neon · max"),
+        ((), "? for shortcuts                                auto · Gemini Neon · xhigh"),
+        ((), "? for shortcuts                                plan · Gemini Neon · minimal"),
+        ((), "? for shortcuts                                best-of-n · Gemini Neon · ultra"),
+        ((), "? for shortcuts                                default · Gemini Neon"),
+        (
+            ("  ● Agent(self: ACC Qwen4 Default Maintainer) · Gemini Neon  Editing files · 5m44s",),
+            "? for shortcuts                                accept-edits · Gemini Neon · high · 1 subagent(s)",
+        ),
+        (
+            ("  ● Agent(self: ACC Qwen4 Default Maintainer) · Gemini Neon  Test environments risk le",),
+            "? for shortcuts                                accept-edits · Gemini Neon · max",
+        ),
+        (
+            (
+                "  ● Agent(self: ACC Qwen4 Default Maintainer) · Gemini Neon  Editing files · 5m44s",
+                "  ✓ Agent(research: Codebase Explorer) · Gemini Neon  Finished · 1m12s",
+            ),
+            "? for shortcuts                                plan · Gemini Neon · xhigh · 2 subagent(s)",
+        ),
+    ],
+)
+def test_antigravity_mode_placeholders_and_subagent_tray_are_not_drafts(
+    placeholder, subagents, footer
+):
+    """Antigravity mode hints and subagent trays never report as typed drafts.
+
+    Parameters: placeholder - empty-box mode hint; subagents - ruled subagent tray rows; footer - bottom shortcut and status row.
+    Returns: None.
+    """
+    print(f"placeholder={placeholder!r} subagents={subagents!r} footer={footer!r}")
+    pane = _antigravity_pane(placeholder, footer=footer, subagents=subagents)
+    empty_pane = _antigravity_pane("", footer=footer, subagents=subagents)
+    typed_pane = _antigravity_pane("follow-up draft", footer=footer, subagents=subagents)
+
+    assert live_text_box_present(pane) is True
+    assert live_text_box_draft_text(pane) == ""
+    assert live_text_box_has_draft(pane) is False
+    decision = resolve_lifecycle_decision(
+        alive=True,
+        active_turn=False,
+        pane_text=pane,
+        last_activity_at=_now() - timedelta(minutes=5),
+        pane_write_at=_now() - timedelta(minutes=5),
+        now=_now(),
+    )
+    assert decision.phase == PHASE_DONE
+    assert pane_write_fingerprint(pane) == pane_write_fingerprint(empty_pane)
+    assert pane_write_fingerprint(typed_pane) == pane_write_fingerprint(empty_pane)
+    print(None)
+
+
+@pytest.mark.parametrize(
+    ("subagents", "footer"),
+    [
+        (
+            ("  ● Agent(self: ACC Qwen4 Default Maintainer) · Gemini Neon  Editing files · 5m44s",),
+            "? for shortcuts                                accept-edits · Gemini Neon · high · 1 subagent(s)",
+        ),
+        (
+            ("  ● Agent(self: ACC Qwen4 Default Maintainer) · Gemini Neon  Test environments risk le",),
+            "? for shortcuts                                accept-edits · Gemini Neon · max",
+        ),
+        (
+            (
+                "  ● Agent(self: Fix high latency) · Gemini Neon  Editing · 2m",
+                "  ○ Agent(research: Codebase Explorer) · Gemini Neon  Waiting · 1m12s",
+            ),
+            "? for shortcuts                                accept-edits · Gemini Neon · xhigh · 2 subagent(s)",
+        ),
+    ],
+)
+def test_antigravity_real_draft_with_subagent_tray_excludes_tray_rows(subagents, footer):
+    """Typing in Antigravity with a subagent tray returns only the typed draft.
+
+    Parameters: subagents - ruled subagent tray rows; footer - bottom shortcut and status row.
+    Returns: None.
+    """
+    print(f"subagents={subagents!r} footer={footer!r}")
+    pane = _antigravity_pane("please check the unit file", footer=footer, subagents=subagents)
+
+    assert live_text_box_present(pane) is True
+    assert live_text_box_draft_text(pane) == "please check the unit file"
+    assert live_text_box_has_draft(pane) is True
+    decision = resolve_lifecycle_decision(
+        alive=True,
+        active_turn=False,
+        pane_text=pane,
+        last_activity_at=_now() - timedelta(minutes=5),
+        pane_write_at=_now() - timedelta(minutes=5),
+        now=_now(),
+    )
+    assert decision.phase == PHASE_DRAFT
+    print(None)
+
+
+@pytest.mark.parametrize(
+    "typed",
+    [
+        "Accept-edits mode: file edits auto-approved (shift+tab to cycle) extra",
+        "Auto mode: edits & safe commands auto-approved (shift+tab to cycle) now",
+        "Plan mode: research & plan only (shift+tab to cycle) please",
+        "Best-of-N mode: parallel arms, /model to pick models (shift+tab to cycle)!",
+    ],
+)
+def test_antigravity_mode_placeholder_prefix_with_extra_text_stays_draft(typed):
+    """Typed text extending an Antigravity mode placeholder stays a real draft.
+
+    Parameters: typed - user text starting with a mode placeholder.
+    Returns: None.
+    """
+    print(f"typed={typed!r}")
+    pane = _antigravity_pane(
+        typed,
+        footer="? for shortcuts                                accept-edits · Gemini Neon · max",
+    )
+
+    assert live_text_box_present(pane) is True
+    assert live_text_box_draft_text(pane) == typed
+    assert live_text_box_has_draft(pane) is True
+    print(None)
+
+
+def test_antigravity_unruled_agent_row_and_unknown_below_rule_do_not_invent_draft():
+    """Unruled agent transcript rows and unknown rows below a rule never fabricate drafts.
+
+    Parameters: none.
+    Returns: None.
+    """
+    print("parameters=none")
+    unruled = "Some transcript line\n  ● Agent(self: Foo) · Gemini Neon  Done\n"
+    assert live_text_box_present(unruled) is False
+    assert live_text_box_draft_text(unruled) == ""
+    assert live_text_box_has_draft(unruled) is False
+
+    rule = "─" * 79
+    unknown_widget = (
+        f"{rule}\n"
+        "> Accept-edits mode: file edits auto-approved (shift+tab to cycle)\n"
+        f"{rule}\n"
+        "  Some unexpected status notice below the rule\n"
+        f"{rule}\n"
+        "? for shortcuts\n"
+    )
+    assert live_text_box_draft_text(unknown_widget) == ""
+    assert live_text_box_has_draft(unknown_widget) is False
+    print(None)
