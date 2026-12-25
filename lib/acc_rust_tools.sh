@@ -3,6 +3,7 @@
 #
 # Components:
 #   - acc_ensure_cargo(): find the user's cargo, or install the pinned toolchain.
+#   - acc_build_rust_tool(): build one binary for the installer itself.
 #   - acc_install_rust_tool(): build one binary and install a copy of it.
 #
 # Builds run as the target user and need no sudo. Cargo rebuilds only changed
@@ -68,6 +69,19 @@ acc_ensure_cargo() {
   printf '%s\n' "$cargo"
 }
 
+# acc_build_rust_tool - Build one native tool for use from the checkout.
+# Parameters: $1 - binary name.
+# Returns: 0 when target/release holds a current binary, 1 otherwise.
+acc_build_rust_tool() {
+  printf 'binary=%s\n' "$1" >&2
+  local binary="$1" cargo
+  cargo="$(acc_ensure_cargo)" || return 1
+  run_as_target env PATH="$(dirname "$cargo"):$PATH" "$cargo" build \
+    --quiet --release --locked --manifest-path "$ACC_RUST_TOOLS_DIR/Cargo.toml" \
+    --target-dir "$ACC_RUST_TOOLS_DIR/target" --bin "$binary" >&2 || return 1
+  printf '0\n' >&2
+}
+
 # acc_install_rust_tool - Build one native tool and install it.
 # An installed copy stays in place when a rebuild fails, so an offline login
 # refresh cannot break a working service.
@@ -75,10 +89,8 @@ acc_ensure_cargo() {
 # Returns: 0 when the destination holds a usable binary, 1 otherwise.
 acc_install_rust_tool() {
   printf 'binary=%s destination=%s\n' "$1" "$2" >&2
-  local binary="$1" destination="$2" cargo
-  if cargo="$(acc_ensure_cargo)" && run_as_target env PATH="$(dirname "$cargo"):$PATH" "$cargo" build \
-    --quiet --release --locked --manifest-path "$ACC_RUST_TOOLS_DIR/Cargo.toml" \
-    --target-dir "$ACC_RUST_TOOLS_DIR/target" --bin "$binary" >&2; then
+  local binary="$1" destination="$2"
+  if acc_build_rust_tool "$binary"; then
     run_as_target install -D -m 0755 "$ACC_RUST_TOOLS_DIR/target/release/$binary" "$destination" || return 1
   elif [[ -x "$destination" ]]; then
     msg "WARN: Could not rebuild $binary; keeping the installed copy."

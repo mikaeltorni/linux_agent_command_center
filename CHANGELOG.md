@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- The installer edits CLI settings with a native tool. It now keeps symlinks and
+  file permissions, backs up unreadable Claude settings before every edit, and
+  recognises a `[features]` header that has a comment.
 - The commit-msg hook is a native program that adds about 1 ms per commit and no
   longer prints the message in the terminal.
 - The NVIDIA proxy is now a native program built during installation. It uses

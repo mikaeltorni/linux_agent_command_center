@@ -5,5 +5,6 @@
 
 pub mod atomic_file;
 pub mod commit_message;
+pub mod installer_config;
 pub mod nvidia_proxy;
 pub mod pyjson;

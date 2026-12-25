@@ -18,6 +18,8 @@ command -v acc_install_rate_limit_window_hotkeys >/dev/null 2>&1 \
 # shellcheck source=/dev/null
 command -v acc_install_window_select_hotkeys >/dev/null 2>&1 \
   || source "$ACC_TRACKER_LIB_DIR/acc_window_select_hotkeys.sh"
+# shellcheck disable=SC1091
+source "$ACC_TRACKER_LIB_DIR/acc_rust_tools.sh"
 
 # Replace an ACC runtime file atomically for concurrent launches and reloads.
 # Parameters: $1 - source file; $2 - absolute installed path; $3 - optional file mode, default 0755.
@@ -814,10 +816,6 @@ configure_claude_notifications() {
   if [ ! -d "$scripts_source" ]; then
     scripts_source="$SCRIPT_DIR/scripts"
   fi
-  local installer_config="$scripts_source/installer_config.py"
-  if [ ! -f "$installer_config" ]; then
-    installer_config="$ACC_TRACKER_LIB_DIR/../scripts/installer_config.py"
-  fi
   local claude_dir="$TARGET_HOME/.claude"
   local agents_script="$claude_dir/load_project_agents.py"
   local settings_file="$claude_dir/settings.json"
@@ -826,7 +824,8 @@ configure_claude_notifications() {
   run_as_target install -D -m 0755 "$scripts_source/load_project_agents.py" "$agents_script"
   run_as_target install -D -m 0644 "$scripts_source/acc_logging_utils.py" "$claude_dir/acc_logging_utils.py"
 
-  run_as_target python3 "$installer_config" \
+  acc_build_rust_tool acc-installer-config || return 1
+  run_as_target "$ACC_RUST_TOOLS_DIR/target/release/acc-installer-config" \
     configure-claude-notifications "$settings_file" "$agents_script"
 }
 

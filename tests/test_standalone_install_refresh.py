@@ -318,15 +318,15 @@ def test_standalone_tts_announcements_installer_is_opt_in():
 def test_claude_loader_removes_retired_notify_hook():
     """Claude setup should keep AGENTS loading but remove the retired ACC notify hook."""
     source = (ROOT_DIR / "lib" / "codex_agent_tracker.sh").read_text(encoding="utf-8")
-    helper = (ROOT_DIR / "scripts" / "installer_config.py").read_text(encoding="utf-8")
+    helper = (ROOT_DIR / "src" / "installer_config.rs").read_text(encoding="utf-8")
 
     assert "load_project_agents.py" in source
     assert "acc_logging_utils.py" in source
     assert '"$claude_dir/acc_logging_utils.py"' in source
-    assert "installer_config.py" in source
+    assert "acc-installer-config" in source
     assert "python3 - <<'PY'" not in source
-    assert "legacy_notify_cmd" in helper
-    assert "_remove_command(hooks, legacy_notify_cmd)" in helper
+    assert "notify_agent.py" in helper
+    assert "remove_command(hooks" in helper
     assert "CLAUDE_NOTIFY_SCRIPT" not in source
 
 

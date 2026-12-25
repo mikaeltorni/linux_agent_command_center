@@ -28,7 +28,7 @@ source "$ACC_GIT_IDENTITY_LIB_DIR/acc_rust_tools.sh"
 configure_git_identity() {
   msg "Configuring Git/Claude/Codex author identity and attribution"
 
-  local scripts_source="$ACC_GIT_IDENTITY_DIR/scripts"
+  local config_tool="$ACC_RUST_TOOLS_DIR/target/release/acc-installer-config"
   local public_name public_email
   public_name="$(run_as_target git config --global --get user.name 2>/dev/null || true)"
   public_email="$(run_as_target git config --global --get user.email 2>/dev/null || true)"
@@ -42,23 +42,28 @@ configure_git_identity() {
     run_as_target git config --global user.email "$public_email"
   fi
 
+  if ! acc_build_rust_tool acc-installer-config; then
+    msg "ERROR: Could not build the settings tool; agent attribution is unchanged."
+    return 1
+  fi
+
   # Claude attribution: disable the co-author trailer.
   local claude_settings="$TARGET_HOME/.claude/settings.json"
   run_as_target mkdir -p "$TARGET_HOME/.claude"
-  run_as_target python3 "$scripts_source/installer_config.py" \
+  run_as_target "$config_tool" \
     configure-claude-attribution "$claude_settings"
 
   # Codex attribution: remove deprecated commit_attribution + disable auto git-commit
   # across the primary home and any existing account or provider homes.
   local codex_config="$TARGET_HOME/.codex/config.toml"
   run_as_target mkdir -p "$TARGET_HOME/.codex"
-  run_as_target python3 "$scripts_source/installer_config.py" \
+  run_as_target "$config_tool" \
     configure-codex-attribution "$codex_config"
 
   local codex_account_config
   for codex_account_config in "$TARGET_HOME"/.codex-*/config.toml; do
     [ -f "$codex_account_config" ] || continue
-    run_as_target python3 "$scripts_source/installer_config.py" \
+    run_as_target "$config_tool" \
       configure-codex-attribution "$codex_account_config"
   done
 
@@ -66,20 +71,20 @@ configure_git_identity() {
   # and any existing ~/.vibe-* instance homes.
   local vibe_config="$TARGET_HOME/.vibe/config.toml"
   run_as_target mkdir -p "$TARGET_HOME/.vibe"
-  run_as_target python3 "$scripts_source/installer_config.py" \
+  run_as_target "$config_tool" \
     configure-vibe-attribution "$vibe_config"
 
   local vibe_instance_config
   for vibe_instance_config in "$TARGET_HOME"/.vibe-*/config.toml; do
     [ -f "$vibe_instance_config" ] || continue
-    run_as_target python3 "$scripts_source/installer_config.py" \
+    run_as_target "$config_tool" \
       configure-vibe-attribution "$vibe_instance_config"
   done
 
   # Cursor attribution: only when Cursor's CLI is already configured.
   local cursor_config="$TARGET_HOME/.cursor/cli-config.json"
   if [ -f "$cursor_config" ]; then
-    run_as_target python3 "$scripts_source/installer_config.py" \
+    run_as_target "$config_tool" \
       configure-cursor-attribution "$cursor_config"
   fi
 
