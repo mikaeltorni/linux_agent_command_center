@@ -1,0 +1,183 @@
+"""The native registry operations never lose or damage a saved session."""
+import json
+import os
+import signal
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+import pytest
+
+import tracker_sessions as sessions
+
+SCRIPTS = Path(__file__).resolve().parents[1] / "scripts"
+NOTE = sessions.KBW_IN_PROGRESS_NOTE_ID_ENV
+SOURCE = sessions.ACC_TRANSFER_SOURCE_TMUX_ENV
+
+NATIVE_WRITER = """
+import pathlib, sys, tracker_sessions as s
+root, name, count = pathlib.Path(sys.argv[1]), sys.argv[2], int(sys.argv[3])
+for number in range(count):
+    s.record_session(kind="codex", project_path="/repo", project_name="repo", summary="x" * 500,
+                     tmux_name=f"acc-{name}-{number}", session_id=f"{name}-{number}", root=root)
+    s.touch_last_opened("kept", root=root)
+"""
+PYTHON_WRITER = """
+import pathlib, sys, tracker_sessions as s
+root, name, count = pathlib.Path(sys.argv[1]), sys.argv[2], int(sys.argv[3])
+for number in range(count):
+    with s.locked_registry(root) as data:
+        data["sessions"][f"{name}-{number}"] = {"id": f"{name}-{number}", "summary": "y" * 500}
+"""
+
+
+def start(code: str, root: Path, name: str, count: int) -> subprocess.Popen:
+    """Start one registry writer in its own process.
+
+    Parameters: code - writer program; root - state directory; name - row prefix; count - rows to write.
+    Returns: the running process.
+    """
+    print(f"root={root} name={name} count={count}")
+    result = subprocess.Popen([sys.executable, "-c", code, str(root), name, str(count)],
+                              stderr=subprocess.DEVNULL, env={**os.environ, "PYTHONPATH": str(SCRIPTS)})
+    print(f"pid={result.pid}")
+    return result
+
+
+def record(root: Path, name: str, **env: str) -> dict:
+    """Record one session with chosen launch variables.
+
+    Parameters: root - state directory; name - session ID and tmux name; env - launch variables.
+    Returns: the saved row.
+    """
+    print(f"root={root} name={name} env={sorted(env)}")
+    result = sessions.record_session(kind="codex", project_path="/repo", project_name="repo", summary=name,
+                                     tmux_name=name, session_id=name, launch_env=env, root=root)
+    print(f"result={result['id']}")
+    return result
+
+
+def test_native_and_python_writers_keep_every_row(tmp_path):
+    """Four concurrent writers in both languages lose no row.
+
+    Parameters: tmp_path - state directory.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path}")
+    record(tmp_path, "kept")
+    writers = [start(NATIVE_WRITER, tmp_path, "n1", 60), start(NATIVE_WRITER, tmp_path, "n2", 60),
+               start(PYTHON_WRITER, tmp_path, "p1", 60), start(PYTHON_WRITER, tmp_path, "p2", 60)]
+    while any(writer.poll() is None for writer in writers):
+        assert sessions.get_session("kept", root=tmp_path)["summary"] == "kept"
+    assert [writer.returncode for writer in writers] == [0] * 4
+    rows = json.loads(sessions.registry_path(tmp_path).read_text())["sessions"]
+    assert set(rows) == {"kept"} | {f"{name}-{n}" for name in ("n1", "n2", "p1", "p2") for n in range(60)}
+    print(None)
+
+
+def test_killed_writer_leaves_a_whole_registry(tmp_path):
+    """A writer killed at any moment leaves a readable file and a free lock.
+
+    Parameters: tmp_path - state directory.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path}")
+    record(tmp_path, "kept")
+    for attempt in range(8):
+        writer = start(NATIVE_WRITER, tmp_path, f"k{attempt}", 100_000)
+        first = f"k{attempt}-0"
+        limit = time.monotonic() + 30
+        while sessions.get_session(first, root=tmp_path) is None:
+            assert time.monotonic() < limit and writer.poll() is None
+        time.sleep(attempt * 0.007)
+        writer.send_signal(signal.SIGKILL)
+        writer.wait(timeout=10)
+        rows = json.loads(sessions.registry_path(tmp_path).read_text())["sessions"]
+        assert "kept" in rows and all(f"k{done}-0" in rows for done in range(attempt + 1))
+        assert sessions.touch_last_opened("kept", root=tmp_path)
+    print(None)
+
+
+@pytest.mark.parametrize("content", ["", "{", "[]", '{"sessions": '])
+def test_damaged_registry_is_reported_and_kept(tmp_path, content):
+    """A registry that cannot be read is never replaced by a new one.
+
+    Parameters: tmp_path - state directory; content - damaged document.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path} content={content!r}")
+    path = sessions.registry_path(tmp_path)
+    path.parent.mkdir(parents=True)
+    path.write_text(content)
+    if content == "[]":
+        assert sessions.get_session("any", root=tmp_path) is None
+    else:
+        with pytest.raises(RuntimeError):
+            record(tmp_path, "new")
+        with pytest.raises(RuntimeError):
+            sessions.get_session("any", root=tmp_path)
+    assert path.read_text() == content
+    print(None)
+
+
+def test_reads_and_misses_do_not_write(tmp_path):
+    """Reading a row, or changing one that is absent, leaves the file alone.
+
+    Parameters: tmp_path - state directory.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path}")
+    assert sessions.get_session("none", root=tmp_path / "new") is None
+    assert not (tmp_path / "new").exists()
+    record(tmp_path, "one", CODEX_AGENT_PROJECT_NAME="old name")
+    before = sessions.registry_path(tmp_path).stat()
+    assert sessions.get_session("one", root=tmp_path)["launch_env"]["ACC_AGENT_PROJECT_NAME"] == "old name"
+    assert sessions.get_session("none", root=tmp_path) is None
+    assert sessions.touch_last_opened("none", root=tmp_path) is None
+    assert sessions.mark_transfer_source_session("none", root=tmp_path) is False
+    assert sessions.restore_failed_transfer_source("none", root=tmp_path) is False
+    after = sessions.registry_path(tmp_path).stat()
+    assert (before.st_ino, before.st_mtime_ns) == (after.st_ino, after.st_mtime_ns)
+    print(None)
+
+
+def test_note_and_transfer_links_move_and_return(tmp_path):
+    """A receiver takes the note and source snapshot; a failed one gives the note back.
+
+    Parameters: tmp_path - state directory.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path}")
+    record(tmp_path, "source", **{NOTE: "note-1"})
+    receiver = record(tmp_path, "receiver", **{NOTE: "note-1", SOURCE: "source"})
+    assert receiver["session_tags"] == [sessions.TRANSFER_SESSION_TAG]
+    assert receiver["transfer_source"]["id"] == "source" and "summary" not in receiver["transfer_source"]
+    assert NOTE not in sessions.get_session("source", root=tmp_path)["launch_env"]
+    for _ in range(2):
+        assert sessions.mark_transfer_source_session("source", root=tmp_path) is True
+    tags = sessions.get_session("source", root=tmp_path)["session_tags"]
+    assert tags == [sessions.TRANSFERRED_SOURCE_SESSION_TAG]
+    assert sessions.restore_failed_transfer_source("receiver", root=tmp_path) is True
+    source = sessions.get_session("source", root=tmp_path)
+    assert source["launch_env"] == {NOTE: "note-1"} and source["session_tags"] == []
+    assert sessions.get_session("receiver", root=tmp_path)["launch_env"] == {}
+    print(None)
+
+
+def test_delete_keeps_the_receiver_history(tmp_path):
+    """Deleting a source refreshes its snapshot in the receiver and leaves other rows.
+
+    Parameters: tmp_path - state directory.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path}")
+    for name, env in (("source", {}), ("receiver", {SOURCE: "source"}), ("other", {})):
+        record(tmp_path, name, **env)
+    with sessions.locked_registry(tmp_path) as data:
+        data["sessions"]["source"]["runtime_session_id"] = "late-id"
+    assert sessions.delete_session("source", root=tmp_path) is True
+    assert sessions.delete_session("source", root=tmp_path) is False
+    assert {row["id"] for row in sessions.list_sessions(tmp_path)} == {"receiver", "other"}
+    assert sessions.get_session("receiver", root=tmp_path)["transfer_source"]["runtime_session_id"] == "late-id"
+    print(None)

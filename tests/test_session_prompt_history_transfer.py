@@ -187,8 +187,13 @@ def test_receiver_inherits_source_launch_images(tmp_path):
     source = _source(tmp_path / "home") | {"launch_command": ["vibe", "--image", image, "--", "Build it"]}
     entry = _receiver(tmp_path, _handoff("Fix this"))
     entry["launch_env"][tracker_sessions.ACC_TRANSFER_SOURCE_TMUX_ENV] = SOURCE_TMUX
-    sessions = {"source": source, "receiver": entry}
-    tracker_sessions.attach_transfer_source(sessions, entry)
+    with tracker_sessions.locked_registry(tmp_path) as data:
+        data["sessions"]["source"] = source
+    saved = tracker_sessions.record_session(
+        kind="codex", project_path="", project_name="", summary="", tmux_name="acc-codex-receiver",
+        session_id="receiver", launch_env=entry["launch_env"], root=tmp_path,
+    )
+    entry["transfer_source"] = saved["transfer_source"]
     records = session_prompt_history.prompt_records_for_session(entry)
     assert records[0][1] == [image]
     assert records[-1] == ("Fix this", [])

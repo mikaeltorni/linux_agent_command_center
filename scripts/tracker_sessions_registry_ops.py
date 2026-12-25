@@ -15,6 +15,7 @@ from contextlib import closing, contextmanager
 from pathlib import Path
 from typing import Any, Callable, Mapping, Sequence
 
+import acc_native
 from acc_logging_utils import get_logger, log_call
 from tracker_project_context import (
     build_window_title,
@@ -27,7 +28,6 @@ from tracker_project_context import (
 
 
 
-@log_call(logger)
 def record_session(
     *,
     kind: str,
@@ -44,192 +44,58 @@ def record_session(
     pre_launch_runtime_session_id: str = "",
     root: Path | None = None,
 ) -> dict[str, Any]:
-    """Create or replace a registry entry for a wrapped launch.
+    """Create or replace the registry row of a wrapped launch.
 
-    Thin wrapper delegating to _record_session_impl.
-    Parameters: kind, project_path, project_name, summary, tmux_name, session_id, launch_env, launch_command, copy_prompt, tracker_executable, runtime_session_id, pre_launch_runtime_session_id, root.
-    Returns: the _record_session_impl result.
+    Parameters: kind - harness; project_path, project_name - launch project; summary - title;
+        tmux_name - tmux session; session_id - ACC ID, or None for a new one; launch_env,
+        launch_command - how to start it again; copy_prompt - original prompt; tracker_executable -
+        tracker path; runtime_session_id, pre_launch_runtime_session_id - native conversation IDs;
+        root - tracker state directory.
+    Returns: the saved row. A linked note moves here from any older session.
     """
-    print(f"kind={kind}, project_path={project_path}, project_name={project_name}, summary={summary}, tmux_name={tmux_name}, session_id={session_id}, launch_env={launch_env}, launch_command={launch_command}, copy_prompt={copy_prompt}, tracker_executable={tracker_executable}, runtime_session_id={runtime_session_id}, pre_launch_runtime_session_id={pre_launch_runtime_session_id}, root={root}", file=sys.stderr)
-    _result = _record_session_impl(kind=kind, project_path=project_path, project_name=project_name, summary=summary, tmux_name=tmux_name, session_id=session_id, launch_env=launch_env, launch_command=launch_command, copy_prompt=copy_prompt, tracker_executable=tracker_executable, runtime_session_id=runtime_session_id, pre_launch_runtime_session_id=pre_launch_runtime_session_id, root=root)
-    print(_result, file=sys.stderr)
-    return _result
-
-def _record_session_impl(
-    *,
-    kind: str,
-    project_path: str,
-    project_name: str,
-    summary: str,
-    tmux_name: str,
-    session_id: str | None = None,
-    launch_env: dict[str, str] | None = None,
-    launch_command: list[str] | None = None,
-    copy_prompt: str = "",
-    tracker_executable: str = "",
-    runtime_session_id: str = "",
-    pre_launch_runtime_session_id: str = "",
-    root: Path | None = None,
-) -> dict[str, Any]:
-    """Create or replace a registry entry for a wrapped launch.
-
-    A Phrase Automation note is a single direct session identity. When a new
-    wrapped launch claims that note id, older registry rows remain available as
-    normal ACC history but lose the two Phrase Automation link variables. This
-    prevents reboot recovery and title synchronization from targeting multiple
-    tmux instances for one note.
-    """
-    session_id = session_id or uuid.uuid4().hex
-    stamp = _iso_now()
-    persisted_launch_env = dict(launch_env or {})
-    session_tags = (
-        [TRANSFER_SESSION_TAG]
-        if str(persisted_launch_env.get(ACC_TRANSFER_SOURCE_TMUX_ENV) or "").strip()
-        else []
-    )
-    entry = {
-        "id": session_id,
-        "kind": kind,
-        "summary": summary,
-        "project_path": project_path,
-        "project_name": project_name,
-        "tmux_name": tmux_name,
-        "created_at": stamp,
-        "last_opened_at": stamp,
-        "launch_env": persisted_launch_env,
-        "session_tags": session_tags,
-        "launch_command": list(launch_command or []),
-        "copy_prompt": str(copy_prompt or ""),
+    print(f"kind={kind} session_id={session_id} tmux_name={tmux_name} root={root}", file=sys.stderr)
+    saved = acc_native.call(logger, "sessions", action="record", root=str(root or state_dir()), entry={
+        "id": session_id or "", "kind": kind, "summary": summary, "project_path": project_path,
+        "project_name": project_name, "tmux_name": tmux_name, "launch_env": dict(launch_env or {}),
+        "launch_command": list(launch_command or []), "copy_prompt": str(copy_prompt or ""),
         "tracker_executable": tracker_executable,
         "runtime_session_id": str(runtime_session_id or "").strip(),
         "pre_launch_runtime_session_id": str(pre_launch_runtime_session_id or "").strip(),
-    }
-    displaced_session_ids: list[str] = []
-    note_id = str(
-        entry["launch_env"].get(KBW_IN_PROGRESS_NOTE_ID_ENV) or ""
-    ).strip()
-    with locked_registry(root) as data:
-        if note_id:
-            for existing_id, existing in data["sessions"].items():
-                if existing_id == session_id or not isinstance(existing, dict):
-                    continue
-                existing_env = existing.get("launch_env") or {}
-                if not isinstance(existing_env, dict):
-                    continue
-                if (
-                    str(
-                        existing_env.get(
-                            KBW_IN_PROGRESS_NOTE_ID_ENV
-                        )
-                        or ""
-                    ).strip()
-                    != note_id
-                ):
-                    continue
-                updated_env = dict(existing_env)
-                updated_env.pop(KBW_IN_PROGRESS_NOTE_ID_ENV, None)
-                updated_env.pop(KBW_NOTES_FILE_ENV, None)
-                existing["launch_env"] = updated_env
-                data["sessions"][existing_id] = existing
-                displaced_session_ids.append(existing_id)
-        attach_transfer_source(data["sessions"], entry)
-        data["sessions"][session_id] = entry
-    if displaced_session_ids:
-        logger.info(
-            "phrase automation note link reassigned note_id=%s new_session=%s old_sessions=%s",
-            note_id,
-            session_id,
-            ",".join(sorted(displaced_session_ids)),
-        )
-    logger.info(
-        "session recorded id=%s kind=%s tmux=%s project=%s",
-        session_id,
-        kind,
-        tmux_name,
-        project_path,
-    )
+    })
+    entry = saved["entry"]
+    if saved["displaced"]:
+        logger.info("phrase automation note link moved new_session=%s old_sessions=%s",
+                    entry["id"], ",".join(saved["displaced"]))
+    logger.info("session recorded id=%s kind=%s tmux=%s project=%s", entry["id"], kind, tmux_name, project_path)
+    print(f"result=<row id={entry['id']}>", file=sys.stderr)
     return entry
 
+def mark_transfer_source_session(tmux_name: str, root: Path | None = None) -> bool:
+    """Tag the source of a transfer after its receiver has started.
 
-@log_call(logger)
-def mark_transfer_source_session(
-    tmux_name: str,
-    root: Path | None = None,
-) -> bool:
-    """Add the reserved transfer marker to an existing source session.
-
-    Existing and unknown tags are preserved, and repeated takeover attempts do
-    not duplicate the marker. The caller invokes this only after its receiver
-    tmux has been created successfully.
-
-    Args:
-        tmux_name: Exact tmux name persisted on the receiver as its source.
-        root: Optional registry root for tests and isolated installations.
-
-    Returns:
-        ``True`` when the source registry row exists, otherwise ``False``.
+    Parameters: tmux_name - exact tmux name of the source; root - tracker state directory.
+    Returns: whether the source row exists.
     """
-    wanted_tmux = str(tmux_name or "").strip()
-    if not wanted_tmux:
-        return False
-    with locked_registry(root) as data:
-        for session_id, entry in data["sessions"].items():
-            if not isinstance(entry, dict):
-                continue
-            if str(entry.get("tmux_name") or "").strip() != wanted_tmux:
-                continue
-            raw_tags = entry.get("session_tags")
-            tags = list(raw_tags) if isinstance(raw_tags, list) else []
-            if TRANSFERRED_SOURCE_SESSION_TAG not in tags:
-                tags.append(TRANSFERRED_SOURCE_SESSION_TAG)
-                entry["session_tags"] = tags
-                data["sessions"][session_id] = entry
-                logger.info(
-                    "transfer source tagged session=%s tmux=%s tag=%s",
-                    session_id,
-                    wanted_tmux,
-                    TRANSFERRED_SOURCE_SESSION_TAG,
-                )
-            return True
-    logger.warning("transfer source tag skipped; session missing tmux=%s", wanted_tmux)
-    return False
+    print(f"tmux_name={tmux_name} root={root}", file=sys.stderr)
+    marked = acc_native.call(logger, "sessions", action="mark_source", root=str(root or state_dir()),
+                             tmux=str(tmux_name or "").strip())
+    logger.info("transfer source tag tmux=%s found=%s", tmux_name, marked)
+    print(marked, file=sys.stderr)
+    return marked
 
 
-@log_call(logger)
 def restore_failed_transfer_source(receiver_id: str, root: Path | None = None) -> bool:
-    """Return a failed receiver's note link and transfer eligibility to its source.
+    """Give the note link and transfer eligibility of a failed receiver back to its source.
 
-    The receiver remains in the registry for diagnosis, but loses its direct
-    note link and authority to close the source. The source pane is untouched.
+    Parameters: receiver_id - receiver session ID; root - tracker state directory.
+    Returns: whether the source was found and restored.
     """
-    with locked_registry(root) as data:
-        receiver = data["sessions"].get(receiver_id)
-        if not isinstance(receiver, dict):
-            return False
-        receiver_env = dict(receiver.get("launch_env") or {})
-        source_tmux = str(receiver_env.get(ACC_TRANSFER_SOURCE_TMUX_ENV) or "").strip()
-        source = next(
-            (row for row in data["sessions"].values()
-             if isinstance(row, dict) and row.get("tmux_name") == source_tmux),
-            None,
-        )
-        if not source:
-            logger.warning("failed transfer source missing receiver=%s source=%s", receiver_id, source_tmux)
-            return False
-        source_env = dict(source.get("launch_env") or {})
-        for key in (KBW_IN_PROGRESS_NOTE_ID_ENV, KBW_NOTES_FILE_ENV):
-            value = receiver_env.pop(key, None)
-            if value:
-                source_env[key] = value
-        receiver_env.pop(ACC_TRANSFER_SOURCE_TMUX_ENV, None)
-        receiver["launch_env"] = receiver_env
-        source["launch_env"] = source_env
-        source["session_tags"] = [
-            tag for tag in (source.get("session_tags") or [])
-            if tag != TRANSFERRED_SOURCE_SESSION_TAG
-        ]
-    logger.warning("failed transfer restored source receiver=%s source=%s", receiver_id, source_tmux)
-    return True
+    print(f"receiver_id={receiver_id} root={root}", file=sys.stderr)
+    restored = acc_native.call(logger, "sessions", action="restore_source",
+                               root=str(root or state_dir()), receiver=receiver_id)
+    logger.warning("failed transfer receiver=%s source_restored=%s", receiver_id, restored)
+    print(restored, file=sys.stderr)
+    return restored
 
 
 def transfer_receiver_health(receiver_id: str, root: Path | None = None, *, wait_seconds: float = 9.0) -> str:
@@ -262,16 +128,16 @@ def transfer_receiver_health(receiver_id: str, root: Path | None = None, *, wait
     return "ready" if attached else "detached"
 
 
-@log_call(logger)
 def touch_last_opened(session_id: str, root: Path | None = None) -> dict[str, Any] | None:
-    """Update ``last_opened_at`` for one registry entry."""
-    with locked_registry(root) as data:
-        entry = data["sessions"].get(session_id)
-        if not entry:
-            return None
-        entry["last_opened_at"] = _iso_now()
-        data["sessions"][session_id] = entry
-        return dict(entry)
+    """Set the last-opened time of one session to now.
+
+    Parameters: session_id - ACC session ID; root - tracker state directory.
+    Returns: the changed row, or None when absent.
+    """
+    print(f"session_id={session_id} root={root}", file=sys.stderr)
+    entry = acc_native.call(logger, "sessions", action="touch", root=str(root or state_dir()), id=session_id)
+    print(f"found={entry is not None}", file=sys.stderr)
+    return entry
 
 
 # Registry path -> (file generation, pickled normalized rows), private to this process.
@@ -309,12 +175,17 @@ def list_sessions(root: Path | None = None) -> list[dict[str, Any]]:
     return rows
 
 
-@log_call(logger)
 def get_session(session_id: str, root: Path | None = None) -> dict[str, Any] | None:
-    """Return one registry entry by id."""
-    with locked_registry(root) as data:
-        entry = data.get("sessions", {}).get(session_id)
-        return normalize_session_entry(entry) if entry else None
+    """Read one registry row without locking or rewriting the registry.
+
+    Parameters: session_id - ACC session ID; root - tracker state directory.
+    Returns: the row with current variable names, or None when absent.
+    """
+    print(f"session_id={session_id} root={root}", file=sys.stderr)
+    entry = acc_native.call(logger, "sessions", action="get", root=str(root or state_dir()),
+                            id=str(session_id or ""))
+    print(f"found={entry is not None}", file=sys.stderr)
+    return entry
 
 
 @log_call(logger)
