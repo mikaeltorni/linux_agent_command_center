@@ -64,6 +64,10 @@ path = "src/bin/acc-opencode-free.rs"
 name = "acc-focus-window"
 path = "src/bin/acc-focus-window.rs"
 
+[[bin]]
+name = "acc-afk-hotkey"
+path = "src/bin/acc-afk-hotkey.rs"
+
 [dependencies]
 libc = "0.2"
 memchr = "2"
