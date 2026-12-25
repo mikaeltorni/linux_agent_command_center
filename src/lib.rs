@@ -7,6 +7,7 @@ pub mod antigravity_hook;
 pub mod atomic_file;
 pub mod clock;
 pub mod commit_message;
+pub mod github_activity;
 pub mod installer_config;
 pub mod nvidia_proxy;
 pub mod pyjson;

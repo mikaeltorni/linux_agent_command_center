@@ -99,7 +99,6 @@ from agent_workflow_status import (restart_registered_workflow, finish_registere
     parse_native_goal_creation, update_workflow_recovery, workflow_request_source,
     read_workflow_request)
 from acc_activity_stats import background_activity_publisher
-from acc_github_activity import background_github_activity_monitor
 from agent_status_publisher import (
     all_agents_finished_message,
     announce_finished_transition,

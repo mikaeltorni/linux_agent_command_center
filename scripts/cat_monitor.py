@@ -94,7 +94,7 @@ def monitor_console():
 
 
 # Programs beside the installed tracker, with their arguments.
-NATIVE_WORKERS = (("acc-rate-limit-worker", str(Path(__file__).resolve())),)
+NATIVE_WORKERS = (("acc-rate-limit-worker", str(Path(__file__).resolve())), ("acc-github-activity",))
 _running_workers: list[subprocess.Popen] = []
 
 
@@ -165,7 +165,7 @@ def cmd_monitor(_args) -> int:
     # must not compete with interactive panes on the shared tmux server.
     # Log records and failures keep stderr; join workers before restoring stdout.
     with monitor_console() as output:
-        with background_status_publisher(load_state, list_sessions, agent_completion_text), background_activity_publisher(), background_github_activity_monitor(), background_native_workers():
+        with background_status_publisher(load_state, list_sessions, agent_completion_text), background_activity_publisher(), background_native_workers():
             result = _monitor_loop(runtime_guard, output=output)
     print(result)
     return result

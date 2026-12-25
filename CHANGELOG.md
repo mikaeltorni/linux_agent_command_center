@@ -5,6 +5,8 @@
 - The status monitor uses about half the CPU time per update and much less memory.
   It reads only the new lines of Claude transcripts, parses an unchanged plan
   once, and opens the task history once per update.
+- GitHub stars and forks are recorded by a native program, `acc-github-activity`,
+  instead of a thread of the monitor.
 - The worker that starts idle quota windows is a native program,
   `acc-rate-limit-worker`; `acc s --automatic` runs one check with it. A damaged
   account list is no longer replaced, and a lasting error is logged once.

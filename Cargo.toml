@@ -46,6 +46,10 @@ path = "src/bin/load-project-agents.rs"
 name = "acc-queue-worker"
 path = "src/bin/acc-queue-worker.rs"
 
+[[bin]]
+name = "acc-github-activity"
+path = "src/bin/acc-github-activity.rs"
+
 [dependencies]
 libc = "0.2"
 regex-lite = "0.1"
