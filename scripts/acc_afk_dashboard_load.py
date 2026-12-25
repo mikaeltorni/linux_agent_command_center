@@ -26,6 +26,7 @@ def _load_dashboard(
     }
     models, efforts = read_session_metadata(state / "sessions/registry.json", tmux_names)
     snapshot = workspace_snapshot(status, bar, models, efforts)
+    attach_review_stats(snapshot["entries"], read_snapshot(state / "session_review_stats.json"))
     snapshot["codex_status"] = read_snapshot(status_root / "agentic-cli-status/status.json")
     snapshot["daily_activity"] = read_snapshot(state / "daily_activity.json")
     snapshot["presence"] = activity_presence_line(state, status, bar, snapshot["daily_activity"], time.time())

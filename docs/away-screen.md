@@ -139,6 +139,18 @@ It includes taskbar starts while the tracker catches up and respects a
 newer finish. Scheduled retries keep their countdown cards and stay out
 of the running count.
 
+Below the model, a card shows the same change details as the taskbar tooltip:
+
+| Detail | Color | Meaning |
+| --- | --- | --- |
+| `↑128` | Blue | Commits not pushed yet |
+| `140 unreviewed commits` | Amber | Commits waiting for your code review |
+| `+56707` | Green | Unreviewed added lines |
+| `-56254` | Red | Unreviewed removed lines |
+
+Details with nothing pending are left out. Narrow cards shorten the commit text
+first, then drop it, and keep the line counts.
+
 The heading aggregates the shared state
 files (`daily_token_usage.json`, `daily_activity.json`,
 `daily_agent_runtime.json`, `agent_status_snapshot.json`,
