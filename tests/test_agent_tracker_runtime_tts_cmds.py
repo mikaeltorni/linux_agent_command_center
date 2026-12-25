@@ -31,18 +31,6 @@ from test_agent_tracker_runtime_common import (
 from tracker_test_support import locked_state_stub
 
 
-def test_cmd_voice_delegates_to_agent_tts(monkeypatch):
-    """cmd_voice forwards the literal text/voice to the agent-tts engine."""
-    tracker = load_tracker_module()
-    calls = _capture_agent_tts(monkeypatch, tracker)
-    args = argparse.Namespace(text="codex ended", voice="af_sky", codex_home="/tmp", no_play=False)
-    assert tracker.cmd_voice(args) == 0
-    kind, engine_args, _ = calls[0]
-    assert kind == "run" and engine_args[0] == "voice"
-    assert engine_args[engine_args.index("--text") + 1] == "codex ended"
-    assert engine_args[engine_args.index("--voice") + 1] == "af_sky"
-
-
 def test_cmd_announce_delegates_to_agent_tts(monkeypatch):
     """cmd_announce forwards the announcement fields to the agent-tts engine."""
     tracker = load_tracker_module()
@@ -101,26 +89,6 @@ def test_start_registration_is_silent_until_prompt_hook(monkeypatch):
     )
     assert calls == []
     assert state["agents"]["ordering-test"]["active_turn"] is False
-
-
-def test_clarify_parser_accepts_question_from_notify_hook():
-    """The clarify subcommand must accept --question the notify hook passes."""
-    tracker = load_tracker_module()
-    args = tracker.parse_args(
-        ["clarify", "--voice", "af_jessica", "--codex-home", "/tmp", "--question", "needs input"]
-    )
-    assert args.func is tracker.cmd_clarify
-    assert args.question == "needs input"
-
-
-def test_cmd_clarify_delegates_to_agent_tts(monkeypatch):
-    """cmd_clarify forwards the clarification to the agent-tts engine."""
-    tracker = load_tracker_module()
-    calls = _capture_agent_tts(monkeypatch, tracker)
-    args = argparse.Namespace(voice="af_jessica", codex_home="/tmp", project_name="demo", project_path="")
-    assert tracker.cmd_clarify(args) == 0
-    assert calls[0][1][0] == "clarify"
-    assert calls[0][1][calls[0][1].index("--project-name") + 1] == "demo"
 
 
 def test_cmd_announce_refired_finish_dedups_without_resummarizing(monkeypatch):
@@ -214,36 +182,6 @@ def test_cmd_announce_degrades_without_engine(monkeypatch):
         task_description="", completion_message="", model_name="", voice="af_sky", codex_home="/tmp",
     )
     assert tracker.cmd_announce(args) == 0
-
-
-def test_cmd_silent_delegates_to_agent_tts(monkeypatch):
-    """cmd_silent forwards the action to the engine with inherited output."""
-    tracker = load_tracker_module()
-    calls = _capture_agent_tts(monkeypatch, tracker)
-    assert tracker.cmd_silent(_silent_args("on")) == 0
-    kind, engine_args, kwargs = calls[0]
-    assert kind == "run" and engine_args[:2] == ["silent", "on"]
-    assert kwargs.get("inherit_output") is True
-
-
-def test_cmd_speed_delegates_to_agent_tts(monkeypatch):
-    """cmd_speed forwards the value (or status) to the engine."""
-    tracker = load_tracker_module()
-    calls = _capture_agent_tts(monkeypatch, tracker)
-    assert tracker.cmd_speed(argparse.Namespace(value=None)) == 0
-    assert calls[0][1] == ["speed"]
-    assert tracker.cmd_speed(argparse.Namespace(value="1.25")) == 0
-    assert calls[1][1] == ["speed", "1.25"]
-
-
-def test_cmd_volume_delegates_to_agent_tts(monkeypatch):
-    """cmd_volume forwards the value (or status) to the engine."""
-    tracker = load_tracker_module()
-    calls = _capture_agent_tts(monkeypatch, tracker)
-    assert tracker.cmd_volume(argparse.Namespace(value=None)) == 0
-    assert calls[0][1] == ["volume"]
-    assert tracker.cmd_volume(argparse.Namespace(value="80%")) == 0
-    assert calls[1][1] == ["volume", "80%"]
 
 
 def test_announce_recently_spoken_suppresses_refired_hook(monkeypatch):

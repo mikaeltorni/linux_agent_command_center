@@ -65,24 +65,6 @@ def queue_counts(state: dict) -> dict[str, int]:
     return counts
 
 
-def print_queue(state: dict) -> None:
-    """Render Local queue state to standard output."""
-    queue = state.get("qwen_queue", [])
-    if not queue:
-        print("Local queue is empty.")
-        return
-    for item in queue:
-        prompt = item.get("prompt", "")
-        if len(prompt) > 90:
-            prompt = prompt[:87] + "..."
-        print(
-            f"- {item.get('id')} [{item.get('status')}] "
-            f"{item.get('project_name')} "
-            f"{item.get('created_at')}\n"
-            f"  {prompt}"
-        )
-
-
 def github_push_destination(repo: Path) -> tuple[str, str]:
     """Read and classify the unique GitHub origin push destination.
 

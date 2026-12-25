@@ -12,15 +12,6 @@ from pathlib import Path
 
 
 
-def cmd_voice(args) -> int:
-    """Speak a literal line of text by delegating to the agent-tts engine."""
-    engine_args = ["voice", "--text", args.text, "--voice", args.voice, "--codex-home", args.codex_home]
-    if args.no_play:
-        engine_args.append("--no-play")
-    run_agent_tts(engine_args)
-    return 0
-
-
 # How long a legacy project-wide feature label is reused before the finish
 # announcement falls back to summarizing the prompt itself. Session-scoped
 # labels do not expire: their unique launch key prevents cross-task leakage and

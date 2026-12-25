@@ -31,32 +31,6 @@ from test_agent_tracker_runtime_common import (
 from tracker_test_support import locked_state_stub
 
 
-def test_queue_commands_log_state_transitions(monkeypatch):
-    """Manual queue operations should leave observable tracker events."""
-    tracker = load_tracker_module()
-    logged = []
-    state = {
-        "agents": {},
-        "qwen_queue": [
-            {"id": "queued-1", "status": "queued"},
-            {"id": "done-1", "status": "done"},
-            {"id": "failed-1", "status": "failed"},
-        ],
-        "settings": {},
-    }
-
-    monkeypatch.setattr(tracker, "locked_state", locked_state_stub(state))
-    monkeypatch.setattr(tracker, "append_log", logged.append)
-
-    assert tracker.cmd_queue_cancel(type("Args", (), {"id": "queued-1"})()) == 0
-    assert tracker.cmd_queue_retry(type("Args", (), {"id": "failed-1"})()) == 0
-    assert tracker.cmd_queue_clear_done(type("Args", (), {})()) == 0
-
-    assert any("queue cancel queued-1" in entry for entry in logged)
-    assert any("queue retry failed-1" in entry for entry in logged)
-    assert any("queue clear done removed=2" in entry for entry in logged)
-
-
 def test_mark_running_queue_done_logs_orphan_transition(monkeypatch):
     """Automatic queue completion should record the orphaned running item."""
     tracker = load_tracker_module()

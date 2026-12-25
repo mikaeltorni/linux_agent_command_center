@@ -136,24 +136,6 @@ def _cmd_announce_impl(args) -> int:
     return 0
 
 
-def cmd_clarify(args) -> int:
-    """Speak a clarification question by delegating to the agent-tts engine."""
-    run_agent_tts(
-        [
-            "clarify",
-            "--voice",
-            args.voice,
-            "--codex-home",
-            args.codex_home,
-            "--project-name",
-            args.project_name or "",
-            "--project-path",
-            args.project_path or "",
-        ]
-    )
-    return 0
-
-
 def cmd_title(args) -> int:
     """Set a summarized terminal title from a prompt.
 
@@ -198,37 +180,6 @@ def cmd_title(args) -> int:
         )
     print(0, file=sys.stderr)
     return 0
-
-
-def cmd_silent(args) -> int:
-    """Mute or unmute TTS announcements through the shared ACC state.
-
-    Supports ``on``, ``off``, ``toggle`` (default), and ``status``. Harness
-    wrappers share ``STATE_DIR`` through ``ACC_TRACKER_STATE_DIR``.
-    Parameters: args - parsed silent command arguments.
-    Returns: the engine exit code, or 0 when the engine is not installed.
-    """
-    print(f"args={args}", file=sys.stderr)
-    action = getattr(args, "action", None) or "toggle"
-    result = run_agent_tts(
-        ["silent", action, "--voice", args.voice, "--codex-home", args.codex_home],
-        inherit_output=True,
-        announce_workspace=False,
-    )
-    print(result, file=sys.stderr)
-    return result
-
-
-def cmd_speed(args) -> int:
-    """Read or update the TTS speed multiplier (delegated to agent-tts)."""
-    value = getattr(args, "value", None)
-    return run_agent_tts(["speed"] + ([value] if value is not None else []), inherit_output=True)
-
-
-def cmd_volume(args) -> int:
-    """Read or update the TTS volume percentage (delegated to agent-tts)."""
-    value = getattr(args, "value", None)
-    return run_agent_tts(["volume"] + ([value] if value is not None else []), inherit_output=True)
 
 
 def update_lmstudio_process_state(state: dict) -> None:

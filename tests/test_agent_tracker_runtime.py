@@ -128,7 +128,6 @@ from test_agent_tracker_runtime_titles import (
     test_summarized_prompt_title_stores_label_on_first_prompt,
 )
 from test_agent_tracker_runtime_queue import (
-    test_queue_commands_log_state_transitions,
     test_mark_running_queue_done_logs_orphan_transition,
     test_followup_chain_allows_qwen_interrupt_without_queue_id,
     test_finished_queue_id_does_not_clear_followup_chain,
@@ -186,17 +185,11 @@ from test_agent_tracker_runtime_models import (
     test_persisted_lmstudio_model_missing_state_returns_empty,
 )
 from test_agent_tracker_runtime_tts_cmds import (
-    test_cmd_voice_delegates_to_agent_tts,
     test_cmd_announce_delegates_to_agent_tts,
     test_start_registration_is_silent_until_prompt_hook,
-    test_clarify_parser_accepts_question_from_notify_hook,
-    test_cmd_clarify_delegates_to_agent_tts,
     test_cmd_announce_refired_finish_dedups_without_resummarizing,
     test_cmd_announce_distinct_claude_tasks_inside_dedup_window_both_speak,
     test_cmd_announce_degrades_without_engine,
-    test_cmd_silent_delegates_to_agent_tts,
-    test_cmd_speed_delegates_to_agent_tts,
-    test_cmd_volume_delegates_to_agent_tts,
     test_announce_recently_spoken_suppresses_refired_hook,
     test_announce_recently_spoken_disabled_with_zero_window,
     test_warning_for_status_only_for_billing_failures,

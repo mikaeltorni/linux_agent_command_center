@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- The queue, `set-child-pid`, `cancel-shutdown`, `reset` and speech commands of
+  `agent-command-center` run in a native program, `acc-tracker`. `cancel-shutdown` and
+  `set-child-pid` no longer replace a damaged state file with an empty one; `reset` still does.
 - Hiding and restoring rate-limited terminals is native. The watcher now also
   starts when its old process number belongs to another program after a restart.
 - The Vibe console reader is a native program, `acc-vibe-usage`. It replaces

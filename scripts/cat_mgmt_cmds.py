@@ -239,36 +239,6 @@ def cmd_request_shutdown(_args) -> int:
     return 1
 
 
-def cmd_cancel_shutdown(_args) -> int:
-    """Handle the cancel shutdown command."""
-    with locked_state() as state:
-        state["shutdown_requested"] = False
-        state["shutdown_requested_at"] = None
-    append_log("shutdown cancelled")
-    print("Shutdown request cancelled.")
-    return 0
-
-
-def cmd_reset(_args) -> int:
-    """Handle the reset command."""
-    with locked_state() as state:
-        count = len(state.get("agents", {}))
-        queue_count = len(state.get("qwen_queue", []))
-        state["agents"] = {}
-        state["qwen_queue"] = []
-        state["pending_qwen_interrupts"] = {}
-        state["shutdown_requested"] = False
-        state["shutdown_requested_at"] = None
-        state["session_watch_initialized"] = False
-        state["session_offsets"] = {}
-        state["session_context"] = {}
-        state["all_done_since"] = None
-        state["all_done_announced"] = False
-    append_log(f"state reset agents={count} queue={queue_count}")
-    print(f"Tracker reset. Cleared {count} tracked session(s) and {queue_count} queue item(s); shutdown is not armed.")
-    return 0
-
-
 def _maybe_rescan_live_titles(state: dict) -> int:
     """Throttle full-title rescan so the monitor loop stays light.
 
@@ -353,3 +323,36 @@ def cmd_watch_sessions_once(_args) -> int:
         print(f"Updated {titles_fixed} session title(s).")
     print(0, file=sys.stderr)
     return 0
+
+
+def native_command(*words: str, values: tuple = (), options: tuple = (), flags: tuple = ()):
+    """Make the handler of a command that acc-tracker runs.
+
+    Parameters: words - command name; values - positional fields; options - fields with a value; flags - switches.
+    Returns: a function that takes the parsed arguments and returns the exit status.
+    """
+    print(f"words={words} values={values} options={options} flags={flags}", file=sys.stderr)
+
+    def run(args) -> int:
+        """Run the native program with complete option names.
+
+        Parameters: args - parsed arguments.
+        Returns: its exit status, or 1 when it is missing.
+        """
+        print(f"args={sorted(vars(args))}", file=sys.stderr)
+        from acc_native import native_path
+
+        command = [str(native_path("acc-tracker")), *words]
+        command += [str(getattr(args, name)) for name in values if getattr(args, name) is not None]
+        command += [f"--{name.replace('_', '-')}={getattr(args, name)}" for name in options]
+        command += [f"--{name.replace('_', '-')}" for name in flags if getattr(args, name)]
+        try:
+            result = subprocess.run(command, check=False, env={**os.environ, "ACC_TRACKER_NATIVE_ONLY": "1"}).returncode
+        except OSError as error:
+            print(f"Cannot run acc-tracker: {error}. Run the Agent Command Center installer.", file=sys.stderr)
+            result = 1
+        print(result, file=sys.stderr)
+        return result
+
+    print(run.__name__, file=sys.stderr)
+    return run
