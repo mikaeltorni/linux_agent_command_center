@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Hiding and restoring rate-limited terminals is native. The watcher now also
+  starts when its old process number belongs to another program after a restart.
 - The Vibe console reader is a native program, `acc-vibe-usage`. It replaces
   `vibe_admin_usage.py`; `acc vibe-login` works as before.
 - The history of a long Codex session opens faster: reading a transcript of 128 MB takes

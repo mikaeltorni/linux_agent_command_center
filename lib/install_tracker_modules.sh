@@ -13,7 +13,7 @@ install_tracker_modules() {
   local -a modules=(
     acc_activity_stats acc_cli_windows acc_daily_runtime acc_github_activity acc_help
     acc_logging_utils acc_native acc_model_status_bar acc_project_commands acc_project_registry
-    acc_rate_limit_windows acc_runtime_history acc_session_monitors acc_token_usage
+    acc_runtime_history acc_session_monitors acc_token_usage
     acc_window_icons acc_window_index
     acc_workspace_placement active_harnesses agent_activity_age
     agent_model_catalog agent_note_tags agent_parameter_catalog agent_phase_resolve
@@ -34,7 +34,7 @@ install_tracker_modules() {
     tracker_sessions kitty_outline kitty_background_logo acc_afk agent_status_publisher
     programming_prompts session_worktree codex_account_instances session_prompt_history
     agent_workflow_status acc_help acc_model_status_bar acc_workspace_placement
-    rate_limit_timer acc_cli_windows acc_rate_limit_windows cat
+    rate_limit_timer acc_cli_windows cat
   )
   for name in "${modules[@]}"; do
     paths+=("$source/$name.py")
@@ -51,7 +51,8 @@ install_tracker_modules() {
   run_as_target rm -f "$destination"/acc_token_usage_*.py "$destination"/opencode_free_{usage,continue}.py \
     "$destination"/session_worktree_{antigravity,decode,evidence,kinds,latest,tools}.py \
     "$destination"/{worktree_activity,acc_window_select,acc_window_grid,acc_unviewed_tasks,pane_ghost_text}.py \
-    "$destination"/{agent_phase_resolve_*,agent_workflow_status_timing,vibe_admin_usage}.py
+    "$destination"/{agent_phase_resolve_*,agent_workflow_status_timing,vibe_admin_usage}.py \
+    "$destination"/acc_rate_limit_windows*.py
   run_as_target install -m 0644 -t "$destination" "${paths[@]}" || return 1
   printf '0\n' >&2
 }
