@@ -114,6 +114,7 @@ def reexec_monitor_if_runtime_changed(
     executable: str | None = None,
     script_path: Path | None = None,
     output=None,
+    before_exec=None,
 ) -> bool:
     """Re-exec this tracker after an installer replaces loaded source files.
 
@@ -121,7 +122,7 @@ def reexec_monitor_if_runtime_changed(
     one coherent on-disk generation. The True return exists for test doubles;
     a real successful exec never returns.
 
-    Parameters: guard - loaded source generation; argv - replacement arguments; executable - Python interpreter; script_path - installed dispatcher; output - preserved monitor console, when stdout is redirected.
+    Parameters: guard - loaded source generation; argv - replacement arguments; executable - Python interpreter; script_path - installed dispatcher; output - preserved monitor console, when stdout is redirected; before_exec - optional cleanup, because exec keeps child processes.
     Returns: whether a replacement was requested, only returning True for test doubles.
     """
     print(f"guard={guard} argv={argv} executable={executable} script_path={script_path} output={output}")
@@ -134,6 +135,8 @@ def reexec_monitor_if_runtime_changed(
     append_log(
         "monitor runtime sources changed and settled; re-executing installed tracker"
     )
+    if before_exec is not None:
+        before_exec()
     if output is not None:
         output.flush()
         os.dup2(output.fileno(), 1)

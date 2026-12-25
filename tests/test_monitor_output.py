@@ -5,6 +5,7 @@ import os
 import subprocess
 import sys
 import threading
+import time
 
 import pytest
 
@@ -66,7 +67,7 @@ def test_monitor_keeps_bulk_traces_out_of_terminal(monkeypatch, capfd, failed_sc
     monkeypatch.setattr(tracker, 'RuntimeSourceGuard', lambda paths: object())
     monkeypatch.setattr(tracker, 'loaded_runtime_source_paths', lambda: [])
     monkeypatch.setattr(tracker, 'background_status_publisher', background)
-    monkeypatch.setattr(tracker, "background_idle_codex_probes", lambda: nullcontext())
+    monkeypatch.setattr(tracker, "background_native_workers", lambda: nullcontext())
     changes = iter([False, True])
     monkeypatch.setattr(tracker, 'reexec_monitor_if_runtime_changed', lambda guard, **kwargs: next(changes))
     monkeypatch.setattr(tracker, 'locked_state', lambda: nullcontext(state))
@@ -167,4 +168,43 @@ def test_monitor_keeps_failures_visible_while_dropping_traces(monkeypatch, capfd
     assert threading.excepthook is real_hook
     acc_logging_utils.report_failure('outside-monitor-visible')
     assert 'outside-monitor-visible' in capfd.readouterr().err
+    print(None)
+
+
+def test_native_workers_stop_before_the_monitor_replaces_itself(monkeypatch, tmp_path):
+    """A re-executed monitor keeps its children, so the old workers must stop first.
+
+    Parameters: monkeypatch - fake exec; tmp_path - directory with a stand-in worker.
+    Returns: None.
+    """
+    print(f'monkeypatch={monkeypatch} tmp_path={tmp_path}')
+    tracker = load_tracker_module()
+    worker = tmp_path / 'worker'
+    worker.write_text('#!/bin/sh\necho $$ >> "$1"\nexec sleep 60\n', encoding='utf-8')
+    worker.chmod(0o755)
+    pids = tmp_path / 'pids'
+    running = []
+
+    def replace(executable, command):
+        """Record which workers are left when the process is replaced.
+
+        Parameters: executable - program; command - its arguments.
+        Returns: None.
+        """
+        print(f'executable={executable} command={command}')
+        running.extend(pid for pid in pids.read_text().split() if os.path.exists(f'/proc/{pid}'))
+        print(None)
+
+    monkeypatch.setattr(tracker, 'NATIVE_WORKERS', (('worker', str(pids)), ('missing',)))
+    monkeypatch.setattr(tracker, 'worker_path', lambda name: tmp_path / name)
+    monkeypatch.setattr(tracker, 'append_log', lambda message: None)
+    monkeypatch.setattr(tracker.os, 'execv', replace)
+    guard = type('Guard', (), {'reload_required': staticmethod(lambda: True)})()
+    with tracker.background_native_workers():
+        deadline = time.monotonic() + 5
+        while not (pids.exists() and pids.read_text().strip()) and time.monotonic() < deadline:
+            time.sleep(0.01)
+        assert tracker.reexec_monitor_if_runtime_changed(guard, argv=['monitor'], before_exec=tracker.stop_native_workers)
+    assert pids.read_text().strip()
+    assert running == []
     print(None)

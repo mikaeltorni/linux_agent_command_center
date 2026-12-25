@@ -93,33 +93,62 @@ def monitor_console():
     print(None)
 
 
-@contextmanager
-def background_idle_codex_probes():
-    """Run the quiet automatic worker during the monitor lifetime.
+# Programs beside the installed tracker, with their arguments.
+NATIVE_WORKERS = (("acc-rate-limit-worker", str(Path(__file__).resolve())),)
+_running_workers: list[subprocess.Popen] = []
+
+
+def worker_path(name: str) -> Path:
+    """Locate a native program beside the installed tracker.
+
+    Parameters: name - program name.
+    Returns: its path.
+    """
+    print(f"name={name}", file=sys.stderr)
+    path = Path(__file__).resolve().with_name(name)
+    print(path, file=sys.stderr)
+    return path
+
+
+def stop_native_workers() -> None:
+    """Stop the workers, which would otherwise survive a re-executed monitor.
 
     Parameters: none.
-    Returns: context covering the background worker.
+    Returns: None.
     """
     print("parameters=none", file=sys.stderr)
-    worker = None
-    tracker = Path(__file__).resolve()
-    try:
-        worker = subprocess.Popen(
-            [str(tracker.with_name("acc-rate-limit-worker")), str(tracker)],
-            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-        )
-    except OSError as exc:
-        append_log(f"automatic Codex worker failed to start: {exc}")
+    for worker in _running_workers:
+        worker.terminate()
+    while _running_workers:
+        worker = _running_workers.pop()
+        try:
+            worker.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            worker.kill()
+            worker.wait()
+    print(None, file=sys.stderr)
+
+
+@contextmanager
+def background_native_workers():
+    """Run the native background programs during the monitor lifetime.
+
+    Parameters: none.
+    Returns: context covering the workers.
+    """
+    print("parameters=none", file=sys.stderr)
+    for name, *arguments in NATIVE_WORKERS:
+        try:
+            _running_workers.append(subprocess.Popen(
+                [str(worker_path(name)), *arguments],
+                stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            ))
+        except OSError as exc:
+            append_log(f"{name} failed to start: {exc}")
     try:
         yield
     finally:
-        if worker is not None:
-            worker.terminate()
-            try:
-                worker.wait(timeout=5)
-            except subprocess.TimeoutExpired:
-                worker.kill()
-                worker.wait()
+        stop_native_workers()
     print(None, file=sys.stderr)
 
 
@@ -136,7 +165,7 @@ def cmd_monitor(_args) -> int:
     # must not compete with interactive panes on the shared tmux server.
     # Log records and failures keep stderr; join workers before restoring stdout.
     with monitor_console() as output:
-        with background_status_publisher(load_state, list_sessions, agent_completion_text), background_activity_publisher(), background_github_activity_monitor(), background_idle_codex_probes():
+        with background_status_publisher(load_state, list_sessions, agent_completion_text), background_activity_publisher(), background_github_activity_monitor(), background_native_workers():
             result = _monitor_loop(runtime_guard, output=output)
     print(result)
     return result
@@ -151,7 +180,7 @@ def _monitor_loop(runtime_guard: RuntimeSourceGuard, *, output=None) -> int:
     print(f"runtime_guard={runtime_guard} output={output}")
     output = sys.stdout if output is None else output
     while True:
-        if reexec_monitor_if_runtime_changed(runtime_guard, output=output):
+        if reexec_monitor_if_runtime_changed(runtime_guard, output=output, before_exec=stop_native_workers):
             print(0)
             return 0
         with locked_state() as state:
