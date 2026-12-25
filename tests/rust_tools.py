@@ -29,3 +29,21 @@ def tool_path(name: str) -> Path:
     result = target / "release" / name
     print(result)
     return result
+
+
+@functools.lru_cache(maxsize=None)
+def state_probe() -> Path:
+    """Build the test-only probe of the shared state library.
+
+    Parameters: none.
+    Returns: the path of the built example.
+    """
+    print("parameters=none")
+    if shutil.which("cargo") is None:
+        pytest.skip("cargo is not installed")
+    target = Path(os.environ.get("CARGO_TARGET_DIR", ROOT / "target"))
+    subprocess.run(["cargo", "build", "--quiet", "--release", "--locked", "--example", "state_probe"],
+                   cwd=ROOT, check=True, env={**os.environ, "CARGO_TARGET_DIR": str(target)})
+    result = target / "release/examples/state_probe"
+    print(result)
+    return result

@@ -27,8 +27,9 @@ name = "load-project-agents"
 path = "src/bin/load-project-agents.rs"
 
 [dependencies]
+libc = "0.2"
 regex-lite = "0.1"
-serde_json = { version = "1", features = ["preserve_order"] }
+serde_json = { version = "1", features = ["preserve_order", "arbitrary_precision"] }
 # ureq 2 applies its read timeout to each read, which long streams need.
 ureq = { version = "2.12", default-features = false, features = ["tls", "native-certs", "proxy-from-env"] }
 

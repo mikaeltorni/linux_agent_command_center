@@ -83,7 +83,7 @@ fn quote(text: &str, ascii: bool, out: &mut String) {
     }
     let mut units = [0u16; 2];
     for character in quoted.chars() {
-        if character.is_ascii() {
+        if matches!(character, ' '..='~') {
             out.push(character);
         } else {
             for unit in character.encode_utf16(&mut units) {
