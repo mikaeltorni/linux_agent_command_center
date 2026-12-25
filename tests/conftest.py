@@ -144,6 +144,17 @@ def build_native_library() -> None:
     print(None, file=sys.stderr)
 
 
+def pytest_configure(config) -> None:
+    """Build the native library before any test changes HOME.
+
+    Parameters: config - pytest configuration.
+    Returns: None.
+    """
+    print(f"config={type(config).__name__}", file=sys.stderr)
+    build_native_library()
+    print(None, file=sys.stderr)
+
+
 def pytest_sessionstart(session) -> None:
     """Detach tests and their child processes from the desktop and mute tracker audio.
 
@@ -169,5 +180,4 @@ def pytest_sessionstart(session) -> None:
     os.environ["ATTS_NO_AUDIO"] = "1"
     os.environ["ACC_TRACKER_NO_AUDIO"] = "1"
     os.environ.setdefault("ACC_USE_EXTERNAL_KITTY_DESCRIPTION", "0")
-    build_native_library()
     print(None, file=sys.stderr)
