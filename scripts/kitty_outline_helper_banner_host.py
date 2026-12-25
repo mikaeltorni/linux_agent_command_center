@@ -30,6 +30,9 @@ from kitty_outline import (  # type: ignore
 
 
 
+WRAP_CACHE_LIMIT = 512
+
+
 def wrap_skill_lines(names: tuple[str, ...], width: int,
                      measure: Callable[[str], tuple[int, int, int] | None]) -> list[str]:
     """Wrap observed skill names inside an existing panel's measured text area.
@@ -257,6 +260,24 @@ class TerminalBannerHost:
         print(_result, file=sys.stderr)
         return _result
 
+    def _wrap(self, names: tuple[str, ...], width: int) -> list[str]:
+        """Wrap text for the panel, reusing the lines worked out on earlier polls.
+
+        Parameters: self - banner host; names - text pieces to join; width -
+            available pixels.
+        Returns: lines that fit.
+        """
+        print(f"self={object.__repr__(self)} names={names} width={width}")
+        cache = self.__dict__.setdefault("_wrapped", {})
+        key = (tuple(names), width)
+        if key not in cache:
+            if len(cache) >= WRAP_CACHE_LIMIT:
+                cache.clear()
+            cache[key] = wrap_skill_lines(names, width, self.display.text_extents)
+        result = cache[key]
+        print(result)
+        return result
+
     def _place_impl(
         self,
         x: int,
@@ -329,11 +350,10 @@ class TerminalBannerHost:
             box_width = min(available_width, max(280, text_width + 2 * BANNER_PAD_X))
             text_area = max(1, box_width - 2 * BANNER_PAD_X)
             lines = [part for line, extent in zip(lines, extents)
-                     for part in (wrap_skill_lines((line,), text_area, self.display.text_extents)
+                     for part in (self._wrap((line,), text_area)
                                   if extent and extent[0] > text_area else [line])]
             if self.spec.loaded_skills and not collapsed:
-                lines.extend(['', *wrap_skill_lines(self.spec.loaded_skills, text_area,
-                                                   self.display.text_extents)])
+                lines.extend(['', *self._wrap(self.spec.loaded_skills, text_area)])
             if max_size is not None:
                 lines = lines[:(max_size[1] - panel_padding) // line_height]
             text = '\n'.join(lines)

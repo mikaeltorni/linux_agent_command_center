@@ -26,6 +26,7 @@ from kitty_outline import (  # type: ignore
 )
 
 from kitty_outline_shell_pause import window_manager_ready  # type: ignore
+import acc_native
 from kitty_outline_window_reads import read_cardinals, read_client_box  # type: ignore
 from acc_window_grid import (  # type: ignore
     MonitorRect,
@@ -35,6 +36,11 @@ from acc_window_grid import (  # type: ignore
 )
 
 
+
+
+# A pass over all terminals shares one window manager check.
+MANAGER_CHECK_SECONDS = 0.02
+TEXT_CACHE_LIMIT = 4096
 
 
 class X11Display:
@@ -179,7 +185,28 @@ class X11Display:
         return color
 
     def text_extents(self, text: str) -> tuple[int, int, int] | None:
-        """Measure banner text.
+        """Return the size of banner text, measuring each text only once.
+
+        Every label is laid out again on each poll, so unchanged text must not
+        be measured again.
+
+        Parameters: self - open X11 display; text - UTF-8 text to measure.
+        Returns: ``(advance_width, line_height, ascent)`` or None without a font.
+        """
+        print(f"self={object.__repr__(self)} text={text!r}")
+        cache = self.__dict__.setdefault("_text_extents", {})
+        result = cache.get(text)
+        if result is None:
+            result = self._measure_text(text)
+            if len(cache) >= TEXT_CACHE_LIMIT:
+                cache.clear()
+            if result is not None:
+                cache[text] = result
+        print(result)
+        return result
+
+    def _measure_text(self, text: str) -> tuple[int, int, int] | None:
+        """Measure banner text with libXft.
 
         Args:
             text: UTF-8 text to measure.
@@ -294,13 +321,92 @@ class X11Display:
     def window_manager_ready(self) -> bool:
         """Check whether the window manager has published its windows.
 
+        A pass asks before every terminal, so an answer is reused briefly.
+
         Parameters: self - open X11 display.
         Returns: False while GNOME Shell is restarting.
         """
         print(f"self={object.__repr__(self)}")
-        result = window_manager_ready(_X11, self.dpy, self.screen, self.root)
+        now = time.monotonic()
+        checked_at, result = self.__dict__.get("_manager_check", (float("-inf"), False))
+        if now - checked_at >= MANAGER_CHECK_SECONDS:
+            result = window_manager_ready(_X11, self.dpy, self.screen, self.root)
+            self._manager_check = (now, result)
         print(result)
         return result
+
+    def load_windows(self, windows: list[int]) -> None:
+        """Read the state of all terminals together for one layout pass.
+
+        Parameters: self - open X11 display; windows - terminal window IDs.
+        Returns: None; without the native library each value is read singly.
+        """
+        print(f"self={object.__repr__(self)} windows={windows}")
+        self._windows, self._frames = {}, {}
+        # The library has its own connection, so finish pending strip changes first.
+        _X11.XSync(self.dpy, 0)
+        try:
+            states = acc_native.call(LOGGER, "window_states", windows=windows)
+        except (OSError, RuntimeError) as exc:
+            if not getattr(self, "_batch_failed", False):
+                LOGGER.warning("reading terminals one by one: %s", exc)
+            self._batch_failed = True
+            print(None)
+            return
+        self._batch_failed = False
+        for window, state in zip(windows, states):
+            self._windows[window] = state
+            if state["toplevel"]:
+                self._frames[state["toplevel"]] = state
+        print(None)
+
+    def forget_windows(self) -> None:
+        """Drop the shared reads when a layout pass ends.
+
+        Parameters: self - open X11 display.
+        Returns: None.
+        """
+        print(f"self={object.__repr__(self)}")
+        self._windows, self._frames = {}, {}
+        print(None)
+
+    def loaded_window(self, win: int, *, frame: bool = False) -> dict[str, Any] | None:
+        """Look up a window in the current pass.
+
+        Parameters: self - open X11 display; win - window ID; frame - whether
+            to look for a terminal's frame instead of the terminal.
+        Returns: its state, or None outside a pass.
+        """
+        print(f"self={object.__repr__(self)} win={win} frame={frame}")
+        result = self.__dict__.get("_frames" if frame else "_windows", {}).get(win)
+        print(result is not None)
+        return result
+
+    def load_children(self, parent: int | None) -> None:
+        """Remember one frame's child windows so they need no separate probes.
+
+        Parameters: self - open X11 display; parent - frame window or None to forget.
+        Returns: None.
+        """
+        print(f"self={object.__repr__(self)} parent={parent}")
+        frame = self.loaded_window(parent, frame=True) if parent is not None else None
+        if frame is not None:
+            self._live_children = frozenset(frame["toplevel_children"])
+            print(None)
+            return
+        self._live_children = frozenset()
+        if parent is None:
+            print(None)
+            return
+        root_ret, parent_ret, count = Window(0), Window(0), ctypes.c_uint(0)
+        children = ctypes.POINTER(Window)()
+        if _X11.XQueryTree(
+            self.dpy, Window(int(parent)), ctypes.byref(root_ret), ctypes.byref(parent_ret),
+            ctypes.byref(children), ctypes.byref(count),
+        ) and children:
+            self._live_children = frozenset(children[: count.value])
+            _X11.XFree(children)
+        print(None)
 
     def cardinals(self, win: int, name: str) -> tuple[int, ...]:
         """Read a CARDINAL list property on the open connection.
@@ -309,6 +415,12 @@ class X11Display:
         Returns: property values, or an empty tuple when missing.
         """
         print(f"self={object.__repr__(self)} win={win} name={name}")
+        state = self.loaded_window(win)
+        field = {"_NET_FRAME_EXTENTS": "extents", "_NET_WM_DESKTOP": "desktop"}.get(name)
+        if state is not None and field:
+            result = tuple(state[field])
+            print(result)
+            return result
         if name not in self._property_atoms:
             self._property_atoms[name] = _X11.XInternAtom(self.dpy, name.encode(), False)
         result = read_cardinals(_X11, self.dpy, win, self._property_atoms[name], self.atom_cardinal)
@@ -322,6 +434,11 @@ class X11Display:
         Returns: (x, y, width, height), or None when the window is gone.
         """
         print(f"self={object.__repr__(self)} win={win}")
+        state = self.loaded_window(win)
+        if state is not None:
+            result = tuple(state["client_box"]) if state["client_box"] else None
+            print(result)
+            return result
         result = read_client_box(_X11, self.dpy, win, self.root)
         print(result)
         return result
@@ -333,6 +450,11 @@ class X11Display:
         Returns: True when the window manager marks the terminal hidden.
         """
         print(f"self={object.__repr__(self)} win={win}")
+        state = self.loaded_window(win)
+        if state is not None:
+            result = state["hidden"]
+            print(result)
+            return result
         property_type = Atom()
         property_format = ctypes.c_int()
         count = ctypes.c_ulong()
@@ -371,11 +493,23 @@ class X11Display:
         Returns:
             True when the window still has a queryable parent.
         """
-        return bool(win) and self.parent_of(int(win)) is not None
+        return bool(win) and (
+            int(win) in self.__dict__.get("_live_children", ())
+            or self.parent_of(int(win)) is not None
+        )
 
     def toplevel_ancestor(self, win: int) -> int | None:
-        """Return the child-of-root frame ancestor of a client window."""
-        return resolve_toplevel_ancestor(int(win), int(self.root), self.parent_of)
+        """Return the child-of-root frame ancestor of a client window.
+
+        Parameters: self - open X11 display; win - window ID.
+        Returns: the ancestor, or None when the chain cannot be read.
+        """
+        print(f"self={object.__repr__(self)} win={win}")
+        state = self.loaded_window(win)
+        result = (state["toplevel"] if state is not None else
+                  resolve_toplevel_ancestor(int(win), int(self.root), self.parent_of))
+        print(result)
+        return result
 
     def focused_toplevel(self) -> int | None:
         """Return the WM frame for the keyboard-focused X11 window.
@@ -396,7 +530,19 @@ class X11Display:
         return self.toplevel_ancestor(focused_id)
 
     def window_geometry(self, win: int) -> tuple[int, int, int, int] | None:
-        """Return ``win``'s (x, y, w, h) relative to its parent, or None."""
+        """Return ``win``'s (x, y, w, h) relative to its parent, or None.
+
+        Parameters: self - open X11 display; win - window ID.
+        Returns: the box, or None when the window is gone.
+        """
+        print(f"self={object.__repr__(self)} win={win}")
+        state, field = self.loaded_window(win), "geometry"
+        if state is None:
+            state, field = self.loaded_window(win, frame=True), "toplevel_geometry"
+        if state is not None:
+            result = tuple(state[field]) if state[field] else None
+            print(result)
+            return result
         root_ret = Window(0)
         x = ctypes.c_int(0)
         y = ctypes.c_int(0)
@@ -415,9 +561,10 @@ class X11Display:
             ctypes.byref(border),
             ctypes.byref(depth),
         )
-        if not status:
-            return None
-        return (int(x.value), int(y.value), int(w.value), int(h.value))
+        result = ((int(x.value), int(y.value), int(w.value), int(h.value))
+                  if status else None)
+        print(result)
+        return result
 
     def reparent(self, win: int, parent: int, x: int, y: int) -> None:
         """Make ``win`` a child of ``parent`` at parent-relative (x, y).

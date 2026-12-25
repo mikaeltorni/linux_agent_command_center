@@ -4,6 +4,7 @@
 //! or `{"error": TEXT}`. One resolver lives as long as the process.
 
 use crate::runtime_history;
+use crate::window_snapshot::{Reader, WindowState};
 use crate::worktree::{self, Resolver, Session};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Number, Value};
@@ -13,12 +14,15 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::PathBuf;
 use std::sync::{LazyLock, Mutex, PoisonError};
 
+/// X11 connection kept between polls; opened by the first request.
+static WINDOWS: Mutex<Option<Reader>> = Mutex::new(None);
 static RESOLVER: LazyLock<Mutex<Resolver>> = LazyLock::new(Mutex::default);
 
 /// One request from Python.
 #[derive(Deserialize)]
 #[serde(tag = "op", rename_all = "snake_case")]
 enum Request {
+    WindowStates { windows: Vec<u32> },
     LatestWorktree(Session),
     LinkedWorktrees(Session),
     SessionFiles(Session),
@@ -31,12 +35,29 @@ enum Request {
     TurnSpans { turn: String, start: Number, end: Number, journals: Vec<PathBuf> },
 }
 
+/// Read the state of several windows, reconnecting after a lost connection.
+///
+/// Parameters: windows - window IDs.
+/// Returns: one state per window, or why the display could not be read.
+fn window_states(windows: &[u32]) -> Result<Vec<WindowState>, String> {
+    let mut reader = WINDOWS.lock().unwrap_or_else(PoisonError::into_inner);
+    if reader.is_none() {
+        *reader = Some(Reader::open().map_err(|error| error.to_string())?);
+    }
+    let result = reader.as_ref().expect("opened above").read(windows);
+    if result.is_err() {
+        *reader = None;
+    }
+    result.map_err(|error| error.to_string())
+}
+
 /// Answer one request.
 ///
 /// Parameters: request - decoded request.
 /// Returns: the reply object.
 fn answer(request: Request) -> Value {
     match request {
+        Request::WindowStates { windows } => finish(window_states(&windows), json!([])),
         Request::WorktreeRoot { path } => json!({"result": worktree::root(&path), "events": []}),
         Request::RuntimeSpans { home, state } => {
             let mut problems = Vec::new();
