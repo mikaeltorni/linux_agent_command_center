@@ -143,3 +143,46 @@ def test_explicit_engine_state_override_is_preserved(speech, monkeypatch, tmp_pa
     assert calls[0]["state_dir"] == custom
     assert calls[0]["tracker_dir"] == str(acc)
     print(None)
+
+
+@pytest.mark.parametrize("opened_ago, assigned, source, saved, expected", [
+    (1, 6, None, False, "6"),
+    (1, None, 4, False, "4"),
+    (1, None, None, False, None),
+    (60, 6, None, False, None),
+    (1, 6, None, True, None),
+])
+def test_start_speech_names_the_workspace_the_window_moves_to(
+        speech, monkeypatch, opened_ago, assigned, source, saved, expected):
+    """Name the destination while a new window settles, then trust its live desktop.
+
+    Parameters: speech - isolated tracker and capture; monkeypatch - placement replacements;
+        opened_ago - seconds since launch; assigned - project workspace; source - transfer
+        source workspace; saved - whether the AFK watcher owns the position; expected - spoken workspace.
+    Returns: None.
+    """
+    print(f"speech={speech} monkeypatch={monkeypatch} opened_ago={opened_ago} assigned={assigned} "
+          f"source={source} saved={saved} expected={expected}")
+    from datetime import datetime, timedelta, timezone
+    import tracker_sessions
+    from acc_workspace_placement import ProjectPlacement
+
+    tracker, calls, _ = speech
+    opened = (datetime.now(timezone.utc) - timedelta(seconds=opened_ago)).isoformat()
+    rows = [
+        {"id": "other", "tmux_name": "acc-other", "project_path": "/other", "last_opened_at": opened,
+         "launch_env": {"ACC_FEATURE_KEY": "launch-other"}},
+        {"id": "mine", "tmux_name": "acc-mine", "project_path": "/widget", "last_opened_at": opened,
+         "launch_env": {"ACC_FEATURE_KEY": "launch-mine"}},
+    ]
+    monkeypatch.setattr(tracker_sessions, "list_sessions", lambda root=None: rows)
+    monkeypatch.setattr(
+        tracker_sessions, "resolve_project_placement",
+        lambda path, launch_env=None: ProjectPlacement(workspace=assigned if path == "/widget" else 9))
+    monkeypatch.setattr(tracker_sessions, "_transfer_source_workspace", lambda env: source)
+    monkeypatch.setattr(tracker_sessions, "has_saved_position", lambda name, root=None: saved, raising=False)
+    tracker.announce_prompt_start_async({
+        "pid": 123, "kind": "codex", "voice": "af_sky", "project_name": "widget", "feature_key": "launch-mine"})
+    argv = calls[0]["argv"]
+    assert (argv[argv.index("--workspace") + 1] if "--workspace" in argv else None) == expected
+    print(None)

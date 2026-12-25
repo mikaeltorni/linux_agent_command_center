@@ -55,7 +55,9 @@ For tmux agents, the engine resolves the terminal attached to that agent's
 session instead of trusting a stale inherited `WINDOWID` or desktop focus.
 Tracker-generated announcements pass the tracked process's terminal context
 so the monitor's own workspace cannot be substituted. Moving a terminal is
-reflected in later announcements; detached or unresolvable terminals and
+reflected in later announcements. A session that has just opened names the
+workspace its window is being moved to, even if the window has not arrived yet.
+Detached or unresolvable terminals and
 sessions attached on multiple workspaces announce "on an unknown workspace".
 
 The public orchestration commands are
