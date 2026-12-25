@@ -208,6 +208,33 @@ def test_workflow_panel_survives_idle_ticks_and_x11_exposure(workflow_display):
     print(None)
 
 
+def wait_for_workflow_panel_rect(window, accepts):
+    """Wait for the helper's workflow child to reach the expected X11 rectangle.
+
+    Parameters: window - frame X11 id; accepts - predicate on (x, y, width, height)
+        relative to the frame window.
+    Returns: the workflow panel's (x, y, width, height) in pixels.
+    """
+    print(f"window={window} accepts={accepts}")
+    deadline = time.monotonic() + 3
+    rect = None
+    while time.monotonic() < deadline:
+        tree = subprocess.check_output(
+            ["xwininfo", "-id", str(window), "-children"], text=True, timeout=1,
+        )
+        panel = re.search(
+            rf'^\s+0x[\da-f]+ "phrase-outline-strip": \(\)\s+(\d+)x(\d+)\+(-?\d+)\+({helper.WORKFLOW_PANEL_TOP + 4})\s',
+            tree, re.MULTILINE,
+        )
+        if panel:
+            rect = (int(panel[3]), int(panel[4]), int(panel[1]), int(panel[2]))
+            if accepts(*rect):
+                print(rect)
+                return rect
+        time.sleep(0.02)
+    raise AssertionError(f"Workflow panel measured {rect}")
+
+
 def wait_for_workflow_panel(window, accepts):
     """Wait for the helper's workflow child to reach the expected X11 geometry.
 
@@ -215,23 +242,81 @@ def wait_for_workflow_panel(window, accepts):
     Returns: the workflow panel's width and height in pixels.
     """
     print(f"window={window} accepts={accepts}")
-    deadline = time.monotonic() + 3
-    size = None
-    while time.monotonic() < deadline:
-        tree = subprocess.check_output(
-            ["xwininfo", "-id", str(window), "-children"], text=True, timeout=1,
-        )
-        panel = re.search(
-            rf'^\s+0x[\da-f]+ "phrase-outline-strip": \(\)\s+(\d+)x(\d+)\+\d+\+{helper.WORKFLOW_PANEL_TOP + 4}\s',
-            tree, re.MULTILINE,
-        )
-        if panel:
-            size = (int(panel[1]), int(panel[2]))
-            if accepts(*size):
-                print(size)
-                return size
-        time.sleep(0.02)
-    raise AssertionError(f"Workflow panel measured {size}")
+    _x, _y, width, height = wait_for_workflow_panel_rect(
+        window, lambda _px, _py, w, h: accepts(w, h),
+    )
+    size = (width, height)
+    print(size)
+    return size
+
+
+def test_workflow_overlay_repositions_to_top_right_after_leftward_retile(workflow_display, tmp_path):
+    """Keep the workflow overlay at top-right when a right-tiled console expands leftward.
+
+    Parameters: workflow_display - private X11 server; tmp_path - isolated workflow plan.
+    Returns: None.
+    """
+    print(f"workflow_display={workflow_display} tmp_path={tmp_path}")
+    display = workflow_display
+    title_height = 37
+    thickness = 4
+    frame = display.create_strip((0, 0, 0), 1)
+    terminal = display.create_strip((0, 0, 0), 1)
+    display.place(frame, 800, 0, 800, 600 + title_height, (0, 0, 0), 1)
+    subprocess.run(
+        ["xprop", "-id", str(terminal), "-f", "_NET_FRAME_EXTENTS", "32c",
+         "-set", "_NET_FRAME_EXTENTS", f"0, 0, {title_height}, 0"],
+        check=True, timeout=1,
+    )
+    display.place(terminal, 0, title_height, 800, 600, (0, 0, 0), 1, parent=frame)
+    plan = tmp_path / "workflow.md"
+    plan.write_text(
+        "## Tasks\n"
+        "| Order | Task | Status | Details |\n"
+        "| --- | --- | --- | --- |\n"
+        "| 1 | Investigate | complete | Done. |\n"
+        "| 2 | Plan | complete | Done. |\n"
+        "| 3 | Write code | complete | Done. |\n"
+        "| 4 | Write documentation | complete | Done. |\n",
+        encoding="utf-8",
+    )
+    with subprocess.Popen(
+        [sys.executable, helper.__file__], stdin=subprocess.PIPE, text=True,
+        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+    ) as app:
+        try:
+            app.stdin.write(
+                f"{build_frame_workflow_line('retile', str(plan))}\n"
+                f"UPSERT retile {terminal} 20 120 90 1 {thickness}\n"
+            )
+            app.stdin.flush()
+            right_half = wait_for_workflow_panel_rect(
+                frame, lambda px, _py, w, _h: px + w == 800 - thickness,
+            )
+            # Simulate closing the left sibling so this right-tiled console expands leftward
+            # while its root right edge stays at x=1600.
+            display.place(frame, 0, 0, 1600, 600 + title_height, (0, 0, 0), 1)
+            display.place(terminal, 0, title_height, 1600, 600, (0, 0, 0), 1, parent=frame)
+            full_width = wait_for_workflow_panel_rect(
+                frame, lambda px, _py, w, _h: px + w == 1600 - thickness,
+            )
+            assert full_width[0] > right_half[0]
+            # Retile back to the right half and verify the panel returns to its top-right.
+            display.place(frame, 800, 0, 800, 600 + title_height, (0, 0, 0), 1)
+            display.place(terminal, 0, title_height, 800, 600, (0, 0, 0), 1, parent=frame)
+            returned = wait_for_workflow_panel_rect(
+                frame, lambda px, _py, w, _h: px + w == 800 - thickness,
+            )
+            assert returned[0] == right_half[0]
+        finally:
+            try:
+                app.communicate("QUIT\n", timeout=5)
+            except subprocess.TimeoutExpired:
+                app.kill()
+                app.communicate()
+                raise
+    assert app.returncode == 0
+    print(None)
 
 
 @pytest.mark.parametrize("title_height", [0, 37])
