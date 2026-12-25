@@ -205,6 +205,7 @@ def write_model_status_payload(
     with _model_payload_lock(target):
         if registry_rows is not None:
             _refresh_payload_workflows(payload, registry_rows)
+            _keep_newer_questions(payload, target)
         result = _write_model_document(payload, target)
     print(result)
     return result

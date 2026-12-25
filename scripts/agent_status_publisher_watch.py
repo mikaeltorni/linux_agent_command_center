@@ -95,3 +95,42 @@ def rest_until_question_change(
             break
     print(changed, file=sys.stderr)
     return changed
+
+
+def watch_taskbar_questions(stop: threading.Event) -> None:
+    """Check visible question tiles independently of slow lifecycle scans.
+    Parameters: stop - monitor shutdown signal.
+    Returns: None.
+    """
+    print(f"stop={stop}", file=sys.stderr)
+    from acc_model_status_bar import (
+        payload_path, publish_question_updates, read_model_status_payload, taskbar_question,
+    )
+
+    target = payload_path(default_state_dir())
+    revision = None
+    while not stop.is_set():
+        try:
+            current = target.stat().st_mtime_ns
+            if current != revision:
+                payload = read_model_status_payload(target)
+                rows = [
+                    row for provider in payload["providers"] for row in provider["agents"]
+                    if row.get("tmux_name") and row.get("kind") not in {"opencode", "antigravity"}
+                    and taskbar_question(row)
+                ]
+                revision = current
+            if rows:
+                seen = {row["tmux_name"]: True for row in rows}
+                if question_changed(rows, seen) and not stop.is_set():
+                    observed = datetime.now(timezone.utc).isoformat()
+                    publish_question_updates(target, {
+                        (row["session_id"], row["tmux_name"]): observed
+                        for row in rows if not seen[row["tmux_name"]]
+                    })
+        except FileNotFoundError:
+            revision = None
+        except (OSError, KeyError, TypeError, ValueError) as exc:
+            print(f"question watch unavailable: {type(exc).__name__}", file=sys.stderr)
+        stop.wait(0.04)
+    print(None, file=sys.stderr)
