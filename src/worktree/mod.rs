@@ -7,7 +7,7 @@
 mod extract;
 mod files;
 mod git;
-mod records;
+pub(crate) mod records;
 
 use crate::pytext::strip;
 use crate::state::{expand_home, home_dir};

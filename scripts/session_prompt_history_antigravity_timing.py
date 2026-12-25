@@ -5,7 +5,7 @@ import json
 from pathlib import Path
 import sys
 
-from acc_runtime_history import antigravity_spans, timed_records, timestamp
+from acc_runtime_history import source_spans, timed_records, timestamp
 from agent_model_catalog import split_model_effort
 from session_prompt_antigravity import antigravity_transcript_files
 
@@ -83,7 +83,7 @@ def antigravity_task_timing(row: dict, started: datetime, cutoff: datetime,
         if len(selectors) == 1:
             intervals = [
                 (datetime.fromtimestamp(start, timezone.utc), datetime.fromtimestamp(end, timezone.utc))
-                for _, start, end in antigravity_spans(journal)
+                for _, start, end in source_spans("antigravity", journal)
             ]
             result = next(iter(selectors)), intervals
     print(result, file=sys.stderr)

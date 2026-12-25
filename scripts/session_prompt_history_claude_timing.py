@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 import sys
 
-from acc_runtime_history import claude_spans, timed_records, timestamp
+from acc_runtime_history import source_spans, timed_records, timestamp
 from session_worktree import _claude_session_files
 
 TAIL_BYTES = 256 * 1024
@@ -63,7 +63,7 @@ def claude_task_timing(row: dict, started: datetime, cutoff: datetime) -> tuple 
                 selectors.add((model, effort.strip().lower()))
         if len(selectors) == 1:
             intervals = [(datetime.fromtimestamp(start, timezone.utc), datetime.fromtimestamp(end, timezone.utc))
-                         for _, start, end in claude_spans(path)]
+                         for _, start, end in source_spans("claude", path)]
             result = next(iter(selectors)), intervals
     print(result, file=sys.stderr)
     return result
