@@ -5,7 +5,7 @@
 //! They may belong to another repository than the one the session started in.
 
 mod changes;
-mod extract;
+pub(crate) mod extract;
 mod files;
 mod git;
 pub(crate) mod records;
@@ -48,6 +48,16 @@ pub struct Session {
     project: String,
     #[serde(default)]
     home: String,
+}
+
+impl Session {
+    /// Name a session without its project.
+    ///
+    /// Parameters: kind - agent kind; session - native ID; home - data directory of the agent.
+    /// Returns: the session.
+    pub fn new(kind: &str, session: &str, home: &str) -> Self {
+        Self { kind: kind.into(), session: session.into(), project: String::new(), home: home.into() }
+    }
 }
 
 /// Worktrees named by a set of records.

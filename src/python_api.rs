@@ -4,6 +4,7 @@
 //! or `{"error": TEXT}`. One resolver lives as long as the process.
 
 use crate::pane;
+use crate::skills::{self, Scope};
 use crate::runtime_history;
 use crate::window_select::grid::{assign_monitors, numbers, Area, Tile};
 use crate::window_snapshot::{Reader, WindowState};
@@ -28,6 +29,7 @@ enum Request {
     LatestWorktree(Session),
     LinkedWorktrees(Session),
     SessionFiles(Session),
+    SkillReads(Scope),
     AntigravityEdits(Session),
     VibeRecords { files: Vec<PathBuf>, tail_only: bool },
     WorktreeRoot { path: String },
@@ -93,6 +95,15 @@ fn answer(request: Request) -> Value {
         Request::TurnSpans { turn, start, end, journals } => {
             let [start, end] = [start, end].map(|at| at.as_f64().unwrap_or_default());
             finish(runtime_history::turn_spans(&turn, start, end, &journals), json!([]))
+        }
+        Request::SkillReads(scope) => {
+            let session = Session::new(&scope.provider, &scope.runtime, &scope.home);
+            let mut resolver = RESOLVER.lock().unwrap_or_else(PoisonError::into_inner);
+            let files = resolver.files(&session);
+            let events = json!(std::mem::take(&mut resolver.events));
+            // Another process can hold the state lock, so let other lookups go on.
+            drop(resolver);
+            finish(skills::collect(&scope, &files), events)
         }
         request => look_up(request),
     }
