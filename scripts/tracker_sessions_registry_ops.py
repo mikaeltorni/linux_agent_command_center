@@ -596,24 +596,6 @@ def bind_opencode_runtime_session(acc_id: str, feature_key: str, runtime_id: str
     print(None, file=sys.stderr)
 
 
-def bind_vibe_runtime_session(entry: dict[str, Any], runtime_id: str, transcript_path: Path) -> None:
-    """Record the Vibe conversation and the native directory that contains its journal.
-
-    Parameters: entry - Vibe registry row observed by the launch hook; runtime_id - native
-        conversation ID; transcript_path - absolute transcript directory reported by Vibe.
-    Returns: None after recording or ignoring the identity.
-    """
-    print(f"entry={object.__repr__(entry)} runtime_id={runtime_id} transcript_path={transcript_path}", file=sys.stderr)
-    if should_accept_runtime_session_id(entry, runtime_id):
-        with locked_registry() as data:
-            row = data["sessions"].get(entry["id"])
-            if (row and row.get("kind") == "vibe"
-                    and row.get("runtime_session_id") in (None, "", runtime_id)):
-                row["runtime_session_id"] = runtime_id
-                row["vibe_transcript_path"] = str(transcript_path)
-    print(None, file=sys.stderr)
-
-
 def recover_vibe_resumed_turn(entry: dict, runtime_id: str, transcript: Path, root: Path) -> str:
     """Reconcile the workflow with the exact turn Vibe carried across reboot.
 
@@ -725,19 +707,6 @@ def update_runtime_session_id(
         result = dict(entry)
         print(object.__repr__(result), file=sys.stderr)
         return result
-
-
-@log_call(logger)
-def update_runtime_session_id_by_tmux(
-    tmux_name: str,
-    runtime_session_id: str,
-    root: Path | None = None,
-) -> dict[str, Any] | None:
-    """Persist the upstream runtime session id keyed by tmux session name."""
-    entry = get_session_by_tmux_name(tmux_name, root=root)
-    if not entry:
-        return None
-    return update_runtime_session_id(str(entry.get("id") or ""), runtime_session_id, root=root)
 
 
 def _require_retarget_rollout(entry: dict, destination_home: Path) -> tuple[str, Path, Path]:
