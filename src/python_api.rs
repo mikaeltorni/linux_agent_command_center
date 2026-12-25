@@ -4,6 +4,7 @@
 //! or `{"error": TEXT}`. One resolver lives as long as the process.
 
 use crate::goal_clock;
+use crate::lifecycle;
 use crate::opencode_session;
 use crate::pane;
 use crate::skills::{self, Scope};
@@ -54,6 +55,7 @@ enum Request {
     ImagePaths { text: String },
     PaneFacts { text: String },
     PanePlain { styled: String },
+    Lifecycle { terminal: Value },
     ChangeTimes { paths: Vec<String> },
     NumberWindows { windows: Vec<(String, Option<i64>, [i64; 4])>, monitors: Vec<[i64; 4]> },
     RuntimeSpans { home: PathBuf, state: PathBuf },
@@ -144,6 +146,7 @@ fn answer(request: Request) -> Value {
         Request::ImagePaths { text } => json!({"result": prompt_history::attachments::paths(&text), "events": []}),
         Request::PaneFacts { text } => json!({"result": pane::facts(&text), "events": []}),
         Request::PanePlain { styled } => json!({"result": pane::without_suggestion(&styled), "events": []}),
+        Request::Lifecycle { terminal } => finish(lifecycle::read(terminal), json!([])),
         Request::RuntimeSpans { home, state } => {
             let mut problems = Vec::new();
             let spans = runtime_history::collect(&home, &state, &mut problems);
