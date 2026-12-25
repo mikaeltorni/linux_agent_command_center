@@ -98,7 +98,8 @@ detect_kitty_titles() { [ -x "$TARGET_HOME/.local/bin/kitty-terminal-description
 detect_git_identity() {
   local hooks_dir current
   hooks_dir="$(acc_git_hooks_dir)"
-  if run_as_target test -f "$hooks_dir/sanitize_commit_msg.py"; then
+  if run_as_target test -f "$hooks_dir/acc-commit-msg" ||
+    run_as_target test -f "$hooks_dir/sanitize_commit_msg.py"; then
     return 0
   fi
   current="$(run_as_target git config --global --get core.hooksPath 2>/dev/null || true)"

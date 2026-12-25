@@ -14,7 +14,12 @@ path = "src/lib.rs"
 name = "nvidia-responses-proxy"
 path = "src/bin/nvidia-responses-proxy.rs"
 
+[[bin]]
+name = "acc-commit-msg"
+path = "src/bin/acc-commit-msg.rs"
+
 [dependencies]
+regex-lite = "0.1"
 serde_json = { version = "1", features = ["preserve_order"] }
 # ureq 2 applies its read timeout to each read, which long streams need.
 ureq = { version = "2.12", default-features = false, features = ["tls", "native-certs", "proxy-from-env"] }

@@ -15,11 +15,13 @@
 # OpenAI, GitHub, SSH, or token credentials.
 ACC_GIT_IDENTITY_LIB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ACC_GIT_IDENTITY_DIR="$(cd "$ACC_GIT_IDENTITY_LIB_DIR/.." && pwd)"
+source "$ACC_GIT_IDENTITY_LIB_DIR/acc_rust_tools.sh"
 
 # configure_git_identity — Apply safe Git/Claude/Codex identity settings.
 #   Reads the existing public identity from the target user's global git config,
 #   re-applies it explicitly, disables Claude, Codex, Vibe and Cursor commit
-#   attribution, and installs a global commit-msg hook that removes AI trailers. It never creates a commit in a real project and never rewrites
+#   attribution, and installs a global commit-msg hook that removes AI trailers.
+#   It never creates a commit in a real project and never rewrites
 #   history. Missing global identity is reported and skipped (it is not the
 #   installer's job to invent an author email), and an existing global
 #   core.hooksPath is preserved rather than overwritten.
@@ -81,11 +83,11 @@ configure_git_identity() {
       configure-cursor-attribution "$cursor_config"
   fi
 
-  install_commit_msg_sanitizer "$scripts_source"
+  install_commit_msg_sanitizer
 }
 
 # install_commit_msg_sanitizer — Install the global commit-msg sanitizer hook.
-#   Copies sanitize_commit_msg.py and a thin commit-msg wrapper into the target
+#   Builds the acc-commit-msg hook, links it as commit-msg in the target
 #   user's ~/.git-hooks and points global core.hooksPath there. An existing
 #   global core.hooksPath set elsewhere is preserved (the sanitizer must then be
 #   installed into that directory manually), so we never silently disable a
@@ -93,28 +95,21 @@ configure_git_identity() {
 #   Args:
 #     $1: Directory holding sanitize_commit_msg.py (this repo's scripts/).
 install_commit_msg_sanitizer() {
-  local scripts_source="$1"
   local hooks_dir="$TARGET_HOME/.git-hooks"
   local current_hooks_path
   current_hooks_path="$(run_as_target git config --global --get core.hooksPath 2>/dev/null || true)"
 
   if [ -n "$current_hooks_path" ] && [ "$current_hooks_path" != "$hooks_dir" ]; then
     msg "Preserving existing global core.hooksPath ($current_hooks_path); not installing sanitizer there"
-    msg "  Install $scripts_source/sanitize_commit_msg.py into that directory's commit-msg hook manually if wanted"
+    msg "  Call $ACC_GIT_IDENTITY_DIR/target/release/acc-commit-msg from that directory's commit-msg hook if wanted"
     return 0
   fi
 
   run_as_target mkdir -p "$hooks_dir"
-  run_as_target install -m 0755 "$scripts_source/sanitize_commit_msg.py" "$hooks_dir/sanitize_commit_msg.py"
-
-  run_as_target tee "$hooks_dir/commit-msg" >/dev/null <<'HOOK'
-#!/usr/bin/env bash
-# commit-msg — Remove AI co-author trailers via the bundled sanitizer.
-set -euo pipefail
-exec python3 "$(dirname "$0")/sanitize_commit_msg.py" "$1"
-HOOK
-  run_as_target chmod 0755 "$hooks_dir/commit-msg"
-
+  acc_install_rust_tool acc-commit-msg "$hooks_dir/acc-commit-msg" || return 1
+  run_as_target ln -sfn acc-commit-msg "$hooks_dir/commit-msg"
+  # Remove the Python sanitizer that earlier versions installed.
+  run_as_target rm -f "$hooks_dir/sanitize_commit_msg.py"
   run_as_target git config --global core.hooksPath "$hooks_dir"
   msg "Installed commit-msg sanitizer hook at $hooks_dir (global core.hooksPath)"
 }
@@ -124,8 +119,8 @@ HOOK
 acc_git_hooks_dir() { printf '%s\n' "$TARGET_HOME/.git-hooks"; }
 
 # uninstall_git_identity — Remove the global commit-msg sanitizer hook.
-#   Only artifacts this component created are removed: the sanitizer script,
-#   the commit-msg wrapper, and the global core.hooksPath pointer while it
+#   Only artifacts this component created are removed: the hook program,
+#   its commit-msg link, and the global core.hooksPath pointer while it
 #   still points at that directory (a hooks path the user redirected elsewhere
 #   is left alone). The empty directory is removed only when nothing else lives
 #   in it.
@@ -148,6 +143,6 @@ uninstall_git_identity() {
   elif [ -n "$current" ]; then
     msg "Leaving foreign global core.hooksPath in place: $current"
   fi
-  run_as_target rm -f "$hooks_dir/sanitize_commit_msg.py" "$hooks_dir/commit-msg"
+  run_as_target rm -f "$hooks_dir/acc-commit-msg" "$hooks_dir/sanitize_commit_msg.py" "$hooks_dir/commit-msg"
   run_as_target rmdir "$hooks_dir" 2>/dev/null || true
 }

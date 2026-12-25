@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- The commit-msg hook is a native program that adds about 1 ms per commit and no
+  longer prints the message in the terminal.
 - The NVIDIA proxy is now a native program built during installation. It uses
   about a fifth of the memory and no longer writes prompts to the system log.
   The installer sets up Rust for the user when it is missing.

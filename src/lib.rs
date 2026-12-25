@@ -4,5 +4,6 @@
 //! credentials or other request content.
 
 pub mod atomic_file;
+pub mod commit_message;
 pub mod nvidia_proxy;
 pub mod pyjson;
