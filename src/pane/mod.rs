@@ -141,4 +141,87 @@ mod tests {
         assert!(facts.in_progress && facts.composer);
         assert_eq!((facts.elapsed, facts.draft.as_str()), (Some(65), ""));
     }
+
+    /// Antigravity mode placeholders and ruled subagent trays are not drafts.
+    ///
+    /// Parameters: none.
+    /// Returns: None.
+    #[test]
+    fn ignores_antigravity_mode_placeholders_and_subagent_tray() {
+        let rule = "─".repeat(79);
+        let placeholders = [
+            "Accept-edits mode: file edits auto-approved (shift+tab to cycle)",
+            "Auto mode: edits & safe commands auto-approved (shift+tab to cycle)",
+            "Plan mode: research & plan only (shift+tab to cycle)",
+            "Best-of-N mode: parallel arms, /model to pick models (shift+tab to cycle)",
+        ];
+        let footers = [
+            "? for shortcuts",
+            "? for shortcuts                                accept-edits · Gemini Neon · high · 1 subagent(s)",
+            "? for shortcuts                                accept-edits · Gemini Neon · max",
+            "? for shortcuts                                auto · Gemini Neon · xhigh",
+            "? for shortcuts                                plan · Gemini Neon · minimal",
+            "? for shortcuts                                best-of-n · Gemini Neon · ultra",
+            "? for shortcuts                                default · Gemini Neon",
+        ];
+        let tray = [
+            "  ● Agent(self: ACC Qwen4 Default Maintainer) · Gemini Neon  Editing files · 5m44s",
+            "  ○ Agent(research: Codebase Explorer) · Gemini Neon  Test environments risk le",
+        ];
+        for placeholder in placeholders {
+            for footer in footers {
+                let pane = format!(
+                    "{rule}\n> {placeholder}\n{rule}\n{}\n{}\n{rule}\n{footer}\n",
+                    tray[0], tray[1],
+                );
+                let parsed = facts(&pane);
+                assert!(parsed.composer, "composer missing for {placeholder} / {footer}");
+                assert_eq!(parsed.draft, "", "unexpected draft for {placeholder} / {footer}");
+            }
+        }
+    }
+
+    /// Real Antigravity drafts exclude subagent tray rows and keep extended placeholders.
+    ///
+    /// Parameters: none.
+    /// Returns: None.
+    #[test]
+    fn keeps_antigravity_typed_draft_separate_from_subagent_tray() {
+        let rule = "─".repeat(79);
+        let with_tray = format!(
+            "{rule}\n> check the lockfile\n{rule}\n  ● Agent(self: Worker) · Gemini Neon  Editing files · 1m\n{rule}\n? for shortcuts                                accept-edits · Gemini Neon · max\n"
+        );
+        let parsed = facts(&with_tray);
+        assert!(parsed.composer);
+        assert_eq!(parsed.draft, "check the lockfile");
+
+        let near_miss = format!(
+            "{rule}\n> Accept-edits mode: file edits auto-approved (shift+tab to cycle) extra\n{rule}\n? for shortcuts                                accept-edits · Gemini Neon · max\n"
+        );
+        let extended = facts(&near_miss);
+        assert!(extended.composer);
+        assert_eq!(
+            extended.draft,
+            "Accept-edits mode: file edits auto-approved (shift+tab to cycle) extra"
+        );
+    }
+
+    /// Unruled agent rows are not skipped and unknown rows below a rule do not cross into the composer.
+    ///
+    /// Parameters: none.
+    /// Returns: None.
+    #[test]
+    fn does_not_cross_composer_rule_or_skip_unruled_agent_rows() {
+        let unruled = "Some output\n  ● Agent(self: Worker) · Gemini Neon  Done\n";
+        let unruled_facts = facts(unruled);
+        assert!(!unruled_facts.composer);
+        assert_eq!(unruled_facts.draft, "");
+
+        let rule = "─".repeat(79);
+        let below_rule = format!(
+            "{rule}\n> Accept-edits mode: file edits auto-approved (shift+tab to cycle)\n{rule}\n  Unknown status row below rule\n{rule}\n? for shortcuts\n"
+        );
+        let below_facts = facts(&below_rule);
+        assert_eq!(below_facts.draft, "");
+    }
 }
