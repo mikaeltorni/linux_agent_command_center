@@ -252,7 +252,6 @@ def test_registered_task_starts_before_delayed_turn_context(monkeypatch, tmp_pat
     print(f"monkeypatch={monkeypatch} tmp_path={tmp_path} previous_context={previous_context} end_type={end_type}")
     import agent_status_publisher as publisher
     from datetime import timedelta
-    from agent_work_history import WorkHistory
 
     tracker = load_tracker_module()
     thread = "01a0f6cc-3331-7161-a961-d8023e2100d8"
@@ -287,7 +286,7 @@ def test_registered_task_starts_before_delayed_turn_context(monkeypatch, tmp_pat
     assert sibling["active_turn"] is False
 
     history = {}
-    work_history = WorkHistory(path=tmp_path / "work-history.json")
+    work_history = tmp_path / "work-history.json"
     pane = "Worked for 19s\n› Ask Codex to do anything\n"
     reference = tracker.parse_time(started)
     for seconds in (0, 3, 15, 155):
@@ -295,7 +294,7 @@ def test_registered_task_starts_before_delayed_turn_context(monkeypatch, tmp_pat
             state, [registry], now=reference + timedelta(seconds=seconds),
             capture_pane=lambda _: pane, tmux_has_session=lambda _: True,
             tmux_session_starts=lambda: {}, activity_state=history,
-            work_history=work_history,
+            history_path=work_history,
         )[0]
         assert entry.phase == "RUNNING"
         assert entry.run_started_at == reference

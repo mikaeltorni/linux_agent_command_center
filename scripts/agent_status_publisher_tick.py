@@ -33,12 +33,6 @@ from agent_phase_resolve import (
     strip_live_text_box_draft,
 )
 from opencode_status import active_goal, native_turn, sync_terminal_clocks
-from agent_work_history import (
-    WorkHistory,
-    load_work_history,
-    resolve_last_worked_at,
-    run_evidence_survives_startup,
-)
 from kitty_outline import (
     KittyOutlineSync,
     OutlineNoteInput,
@@ -77,7 +71,6 @@ def publish_agent_status_tick(
     apply_outlines: bool = True,
     outline_sync: KittyOutlineSync | None = None,
     activity_state: dict[str, dict[str, Any]] | None = None,
-    work_history: WorkHistory | None = None,
     rate_limit_status: dict[str, Any] | None = None,
     harness_rates: list[dict[str, object]] | None = None,
     completion_text: Callable[[dict[str, Any]], str] | None = None,
@@ -88,7 +81,7 @@ def publish_agent_status_tick(
 
     Parameters: state - tracker data; registry_rows - launch records; now - reference clock;
         capture_pane - pane reader; tmux_has_session - live probe; state_dir - tracker root;
-        activity_state - pane observations; work_history - timing store; rate_limit_status - quota snapshot;
+        activity_state - pane observations; rate_limit_status - quota snapshot;
         apply_outlines - update window edges; outline_sync - outline driver; harness_rates - token rates;
         completion_text - final speech resolver; persist_effort - save observed effort;
         guard_tracker_write - defer speech claims during tracker writes.
@@ -98,14 +91,14 @@ def publish_agent_status_tick(
         f"state={object.__repr__(state)} registry_rows={object.__repr__(registry_rows)} now={now} "
         f"capture_pane={capture_pane} tmux_has_session={tmux_has_session} state_dir={state_dir} "
         f"apply_outlines={apply_outlines} outline_sync={outline_sync} "
-        f"activity_state={object.__repr__(activity_state)} work_history={work_history} "
+        f"activity_state={object.__repr__(activity_state)} "
         f"rate_limit_status={object.__repr__(rate_limit_status)} "
         f"harness_rates={object.__repr__(harness_rates)} completion_text={completion_text} "
         f"persist_effort={persist_effort} guard_tracker_write={guard_tracker_write}",
         file=sys.stderr,
     )
     with scan_pass():
-        _result = _publish_agent_status_tick_impl(state, registry_rows, now=now, capture_pane=capture_pane, tmux_has_session=tmux_has_session, state_dir=state_dir, apply_outlines=apply_outlines, outline_sync=outline_sync, activity_state=activity_state, work_history=work_history, rate_limit_status=rate_limit_status, harness_rates=harness_rates, completion_text=completion_text, persist_effort=persist_effort, guard_tracker_write=guard_tracker_write)
+        _result = _publish_agent_status_tick_impl(state, registry_rows, now=now, capture_pane=capture_pane, tmux_has_session=tmux_has_session, state_dir=state_dir, apply_outlines=apply_outlines, outline_sync=outline_sync, activity_state=activity_state, rate_limit_status=rate_limit_status, harness_rates=harness_rates, completion_text=completion_text, persist_effort=persist_effort, guard_tracker_write=guard_tracker_write)
     print(object.__repr__(_result), file=sys.stderr)
     return _result
 
@@ -161,7 +154,6 @@ def _publish_agent_status_tick_impl(
     apply_outlines: bool = True,
     outline_sync: KittyOutlineSync | None = None,
     activity_state: dict[str, dict[str, Any]] | None = None,
-    work_history: WorkHistory | None = None,
     rate_limit_status: dict[str, Any] | None = None,
     harness_rates: list[dict[str, object]] | None = None,
     completion_text: Callable[[dict[str, Any]], str] | None = None,
@@ -179,8 +171,6 @@ def _publish_agent_status_tick_impl(
         apply_outlines: When True, drive ACC-owned Kitty outlines.
         outline_sync: Injectable outline syncer for tests.
         activity_state: Injectable activity store for tests.
-        work_history: Injectable work-history store for tests; the cached
-            per-process store for this state directory is used otherwise.
         rate_limit_status: Optional poller document for tests. Runtime reads
             the same status file as the terminal's rate-limit banner.
         harness_rates: Latest background rate rows, avoiding a synchronous scan.
@@ -192,15 +182,12 @@ def _publish_agent_status_tick_impl(
     Returns: The snapshot document that was written. Persists changed live Codex effort
         and queues a completion sentence on a running-to-zero transition.
     """
-    print(f"state={object.__repr__(state)} registry_rows={object.__repr__(registry_rows)} now={now} capture_pane={capture_pane} tmux_has_session={tmux_has_session} state_dir={state_dir} apply_outlines={apply_outlines} outline_sync={outline_sync} activity_state={object.__repr__(activity_state)} work_history={work_history} rate_limit_status={object.__repr__(rate_limit_status)} harness_rates={harness_rates} completion_text={completion_text} persist_effort={persist_effort} guard_tracker_write={guard_tracker_write}")
+    print(f"state={object.__repr__(state)} registry_rows={object.__repr__(registry_rows)} now={now} capture_pane={capture_pane} tmux_has_session={tmux_has_session} state_dir={state_dir} apply_outlines={apply_outlines} outline_sync={outline_sync} activity_state={object.__repr__(activity_state)} rate_limit_status={object.__repr__(rate_limit_status)} harness_rates={harness_rates} completion_text={completion_text} persist_effort={persist_effort} guard_tracker_write={guard_tracker_write}")
     base = state_dir or default_state_dir()
     reference = now or datetime.now(timezone.utc)
     if reference.tzinfo is None:
         reference = reference.replace(tzinfo=timezone.utc)
     pulses = load_attention_pulse_at(state_dir=base, now=reference)
-    history = work_history if work_history is not None else load_work_history(
-        state_dir=base
-    )
     pane_store = _pane_activity if activity_state is None else activity_state
     registered = {
         str(row["tmux_name"]).strip(): str(row.get("id") or "")
@@ -217,7 +204,7 @@ def _publish_agent_status_tick_impl(
         tmux_has_session=tmux_has_session,
         attention_pulse_at=pulses,
         activity_state=activity_state,
-        work_history=history,
+        history_path=base / "agent_work_history.json",
         rate_limit_status=quota,
         state_dir=base,
     )
@@ -226,7 +213,6 @@ def _publish_agent_status_tick_impl(
     registry_rows = _with_observed_models(registry_rows, entries)
     if persist_effort:
         _persist_observed_efforts(entries, registry_rows, registered, base, reference)
-    history.flush(now=reference)
     _failover_limited_sessions(entries, registry_rows, quota, reference, base, capture_pane, tmux_has_session)
     log_phase_transitions(entries)
     sync_terminal_clocks(entries)

@@ -1,7 +1,7 @@
 # Startup INIT coverage
 
 Run from the project root with the existing environment:
-`env -u ACC_CODEX_INSTANCE /home/mk/projects/agent_command_center/.venv/bin/python -m pytest -q tests/test_startup_init.py tests/test_agent_status_publisher.py tests/test_kitty_outline.py tests/test_acc_model_status_bar.py tests/test_agent_run_start.py`
+`env -u ACC_CODEX_INSTANCE /home/mk/projects/agent_command_center/.venv/bin/python -m pytest -q tests/test_startup_init.py tests/test_agent_status_publisher.py tests/test_kitty_outline.py tests/test_acc_model_status_bar.py`
 
 | Behavior / input | Public check and independent expected result |
 | --- | --- |

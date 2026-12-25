@@ -20,17 +20,17 @@ const SECOND: i64 = 1_000_000;
 #[derive(Debug, Deserialize)]
 pub struct Query {
     /// The session runs Grok, not Codex.
-    grok: bool,
+    pub grok: bool,
     /// Data folder of the CLI's account.
-    home: String,
+    pub home: String,
     /// Session ID of the CLI.
-    thread: String,
+    pub thread: String,
     /// Observation time.
-    now: Option<String>,
+    pub now: Option<String>,
     /// Start of the current turn.
-    task_started: Option<String>,
+    pub task_started: Option<String>,
     /// Start of the terminal.
-    session_started: Option<String>,
+    pub session_started: Option<String>,
 }
 
 /// Read the goal of one session.

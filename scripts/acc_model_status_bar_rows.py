@@ -7,7 +7,7 @@ from datetime import datetime, timezone
 from typing import Any, Callable, Iterable
 from agent_model_catalog import display_model, split_model_effort
 from agent_activity_age import TASK_COLORS, format_run_timer, task_estimate_label
-from agent_run_start import parse_iso_instant
+from stale_pane_monitor import parse_iso_timestamp as parse_iso_instant
 from rate_limit_timer import window_phase
 from session_skills import session_skill_reads
 from session_worktree import latest_worktree_for_kind, linked_worktrees_for_kind, linked_worktree_root

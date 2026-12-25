@@ -9,6 +9,7 @@ use crate::opencode_session;
 use crate::pane;
 use crate::skills::{self, Scope};
 use crate::prompt_history;
+use crate::run_record;
 use crate::runtime_history;
 use crate::task_time;
 use crate::window_select::grid::{assign_monitors, numbers, Area, Tile};
@@ -61,7 +62,8 @@ enum Request {
     RuntimeSpans { home: PathBuf, state: PathBuf },
     SourceSpans { kind: String, path: PathBuf },
     // serde cannot read an f64 in a tagged request while numbers keep their exact text.
-    // The same applies to the numbers inside `work`.
+    // The same applies to the numbers inside `work` and `pass`.
+    RunRecords { pass: Value },
     TaskTime { path: PathBuf, timeout: Number, work: Value },
     TurnSpans { turn: String, start: Number, end: Number, journals: Vec<PathBuf> },
 }
@@ -147,6 +149,12 @@ fn answer(request: Request) -> Value {
         Request::PaneFacts { text } => json!({"result": pane::facts(&text), "events": []}),
         Request::PanePlain { styled } => json!({"result": pane::without_suggestion(&styled), "events": []}),
         Request::Lifecycle { terminal } => finish(lifecycle::read(terminal), json!([])),
+        Request::RunRecords { pass } => {
+            let mut events = Vec::new();
+            let result = serde_json::from_value(pass).map_err(|error| error.to_string())
+                .and_then(|query| run_record::read(&query, &mut events));
+            finish(result, json!(events))
+        }
         Request::RuntimeSpans { home, state } => {
             let mut problems = Vec::new();
             let spans = runtime_history::collect(&home, &state, &mut problems);

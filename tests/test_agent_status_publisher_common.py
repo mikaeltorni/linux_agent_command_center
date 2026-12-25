@@ -13,7 +13,6 @@ import pytest
 import agent_status_publisher as publisher
 from agent_phase_resolve import PHASE_ATTN, PHASE_DONE, PHASE_DRAFT, PHASE_INTERRUPTED, PHASE_RUNNING, PHASE_STOPPED, codex_footer_elapsed_seconds, live_text_box_draft_text, live_text_box_has_draft, live_text_box_present, pane_has_active_goal, pane_turn_completed, pane_turn_in_progress
 from agent_activity_age import GOAL_TIMER_RGB, RUN_TIMER_RGB, activity_ages_for_entries
-from agent_work_history import WORK_HISTORY_FILENAME, WorkHistory
 from agent_status_publisher import AgentStatusEntry, apply_outlines_from_entries, activity_content_lines, build_agent_status_entries, build_status_snapshot, is_agent_write_change, log_phase_transitions, pane_write_fingerprint, publish_agent_status_tick, publisher_runtime_metadata, read_status_snapshot, snapshot_path, update_pane_activity, write_status_snapshot
 from stale_pane_monitor import INTERRUPTED_RUN_PHASE, STOPPED_RUN_PHASE
 
@@ -199,13 +198,42 @@ def _codex_registry_row() -> dict:
     }
 
 
-def _restore_history(tmp_path: Path, worked: datetime) -> WorkHistory:
-    """Return a store whose one terminal last worked at ``worked``."""
-    history = WorkHistory.load(state_dir=tmp_path)
-    history.observe("acc-codex-s1", working=True, now=worked)
-    history.observe("acc-codex-s1", working=False, now=worked)
-    history.flush(now=worked)
-    return history
+def save_work(path: Path, name: str, since: datetime | None, last: datetime) -> None:
+    """Write the work times that an earlier monitor left for one terminal.
+
+    Parameters: path - history file; name - terminal; since - start of its open run; last - last work.
+    Returns: None.
+    """
+    print(f"path={path} name={name} since={since} last={last}")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    row = {"working_since": since.isoformat() if since else "", "last_worked_at": last.isoformat()}
+    path.write_text(json.dumps({"sessions": {name: row}}))
+    print(None)
+
+
+def saved_work(path: Path, name: str) -> dict:
+    """Read one terminal's saved work times.
+
+    Parameters: path - history file; name - terminal.
+    Returns: its row with ISO texts.
+    """
+    print(f"path={path} name={name}")
+    result = json.loads(path.read_text())["sessions"][name]
+    print(result)
+    return result
+
+
+def _restore_history(tmp_path: Path, worked: datetime) -> Path:
+    """Save a history in which the test terminal last worked at one time.
+
+    Parameters: tmp_path - tracker state directory; worked - last work.
+    Returns: the history file.
+    """
+    print(f"tmp_path={tmp_path} worked={worked}")
+    result = tmp_path / "agent_work_history.json"
+    save_work(result, "acc-codex-s1", None, worked)
+    print(result)
+    return result
 
 
 VIBE_PICKER = (

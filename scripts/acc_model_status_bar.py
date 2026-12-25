@@ -49,7 +49,7 @@ from acc_token_usage import (
 )
 from agent_model_catalog import display_model
 from agent_activity_age import TASK_COLORS, format_run_timer, task_estimate_label
-from agent_run_start import parse_iso_instant
+from stale_pane_monitor import parse_iso_timestamp as parse_iso_instant
 from agent_workflow_status import (AWAITING_WORKFLOW_LABEL, INVESTIGATE_PHASE, WorkflowProgress,
                                    read_workflow_progress, read_workflow_request_time, workflow_interaction)
 from agent_task_estimation import workflow_source

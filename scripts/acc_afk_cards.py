@@ -8,7 +8,8 @@ import re
 from pathlib import Path
 from datetime import date, datetime, timedelta, timezone
 from agent_activity_age import TASK_COLORS, format_run_timer
-from agent_run_start import parse_iso_instant, run_phase_is_active
+from agent_phase_resolve import run_phase_is_active
+from stale_pane_monitor import parse_iso_timestamp as parse_iso_instant
 from rate_limit_timer import codex_weekly_restrictions
 from session_prompt_history import compact_context_preview, vibe_session_effort, vibe_session_model
 

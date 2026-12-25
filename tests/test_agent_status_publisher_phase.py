@@ -10,10 +10,10 @@ import agent_status_publisher as publisher
 from agent_phase_resolve import PHASE_ATTN, PHASE_DONE, PHASE_DRAFT, PHASE_INTERRUPTED, PHASE_RUNNING, PHASE_STOPPED, codex_footer_elapsed_seconds, live_text_box_draft_text, live_text_box_has_draft, live_text_box_present, pane_has_active_goal, pane_turn_completed, pane_turn_in_progress
 from lifecycle_common import resolve_lifecycle_decision, resolve_lifecycle_phase
 from agent_activity_age import GOAL_TIMER_RGB, RUN_TIMER_RGB, activity_ages_for_entries
-from agent_work_history import WORK_HISTORY_FILENAME, WorkHistory
 from agent_status_publisher import AgentStatusEntry, apply_outlines_from_entries, activity_content_lines, build_agent_status_entries, build_status_snapshot, is_agent_write_change, log_phase_transitions, pane_write_fingerprint, publish_agent_status_tick, publisher_runtime_metadata, read_status_snapshot, snapshot_path, update_pane_activity, write_status_snapshot
 from stale_pane_monitor import INTERRUPTED_RUN_PHASE, STOPPED_RUN_PHASE
 
+from test_agent_status_publisher_common import saved_work
 from test_agent_status_publisher_common import (
     ANTIGRAVITY_PICKER,
     VIBE_PICKER,
@@ -527,7 +527,7 @@ def test_native_codex_turn_keeps_status_and_clock_through_redraws(tmp_path):
              "active_started_at": started.isoformat()}
     registry = [{"id": "session", "kind": "codex", "tmux_name": "acc-codex-run",
                  "launch_env": {"ACC_FEATURE_KEY": "fk"}}]
-    history = WorkHistory(path=tmp_path / WORK_HISTORY_FILENAME)
+    history = tmp_path / "agent_work_history.json"
     activity = {}
     for seconds, pane in enumerate([
         "• Working (30m • esc to interrupt)\n› \n",
@@ -539,13 +539,13 @@ def test_native_codex_turn_keeps_status_and_clock_through_redraws(tmp_path):
         entry = build_agent_status_entries(
             {"agents": {"run": agent}}, registry,
             now=now + timedelta(seconds=seconds * 30), capture_pane=lambda _: pane,
-            tmux_has_session=lambda _: True, work_history=history,
+            tmux_has_session=lambda _: True, history_path=history,
             activity_state=activity, tmux_session_starts=lambda: {},
         )[0]
         assert entry.phase == PHASE_RUNNING
         assert entry.run_started_at == started
         assert entry.ready_completed_at is None
-        assert history.get("acc-codex-run").working_since == started
+        assert saved_work(history, "acc-codex-run")["working_since"] == started.isoformat()
 
 
 @pytest.mark.parametrize("unread", [True, False])
@@ -579,7 +579,7 @@ def test_completion_survives_boot_before_terminal_is_reopened(
         "active_completed_at": stamp, "active_turn": False,
     }}}
     syncer = MagicMock()
-    history = WorkHistory(path=tmp_path / WORK_HISTORY_FILENAME)
+    history = tmp_path / "agent_work_history.json"
 
     def tick(when, live, tracked_state, pane="› Ask Codex to do anything\n"):
         """Run one isolated tracker tick with an empty in-memory pane cache.
@@ -592,7 +592,7 @@ def test_completion_survives_boot_before_terminal_is_reopened(
         result = publish_agent_status_tick(
             tracked_state, registry, now=when, state_dir=tmp_path, activity_state={},
             tmux_has_session=lambda _: live, capture_pane=lambda _: pane,
-            outline_sync=syncer, work_history=history, rate_limit_status={}, harness_rates=[],
+            outline_sync=syncer, rate_limit_status={}, harness_rates=[],
         )
         print(result)
         return result

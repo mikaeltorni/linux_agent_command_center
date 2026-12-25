@@ -2,6 +2,7 @@
 """
 from __future__ import annotations
 import sys
+from dataclasses import dataclass, replace
 
 from datetime import datetime, timezone
 from pathlib import Path
@@ -20,7 +21,8 @@ from agent_phase_resolve import (
     strip_live_text_box_draft,
 )
 from opencode_status import sync_terminal_clocks
-from agent_work_history import WorkHistory, load_work_history
+import acc_native
+from agent_status_publisher_vibe import vibe_completion
 from rate_limit_timer import (
     codex_weekly_restrictions,
     is_rate_limit_error,
@@ -52,7 +54,7 @@ def build_agent_status_entries(
     activity_state: dict[str, dict[str, Any]] | None = None,
     idle_done_threshold_seconds: float = DEFAULT_IDLE_DONE_THRESHOLD_SECONDS,
     inactive_done_seconds: float | None = DEFAULT_INACTIVE_DONE_SECONDS,
-    work_history: WorkHistory | None = None,
+    history_path: Path | None = None,
     tmux_session_starts: Callable[[], dict[str, datetime]] | None = None,
     rate_limit_status: dict[str, Any] | None = None,
     state_dir: Path | None = None,
@@ -61,7 +63,7 @@ def build_agent_status_entries(
 
     Parameters: state - tracker data; registry_rows - launch records; now - reference clock;
         capture_pane - pane reader; tmux_has_session - live probe; state_dir - tracker root;
-        activity_state - pane observations; work_history - timing store; rate_limit_status - quota snapshot;
+        activity_state - pane observations; history_path - work-time file; rate_limit_status - quota snapshot;
         attention_pulse_at - notification times; idle_done_threshold_seconds - idle cutoff;
         inactive_done_seconds - shell grace period; tmux_session_starts - terminal start probe.
     Returns: lifecycle rows for live and linked sessions.
@@ -71,24 +73,37 @@ def build_agent_status_entries(
         f"capture_pane={capture_pane} tmux_has_session={tmux_has_session} "
         f"attention_pulse_at={attention_pulse_at} activity_state={object.__repr__(activity_state)} "
         f"idle_done_threshold_seconds={idle_done_threshold_seconds} "
-        f"inactive_done_seconds={inactive_done_seconds} work_history={work_history} "
+        f"inactive_done_seconds={inactive_done_seconds} history_path={history_path} "
         f"tmux_session_starts={tmux_session_starts} "
         f"rate_limit_status={object.__repr__(rate_limit_status)} state_dir={state_dir}",
         file=sys.stderr,
     )
-    _result = _build_agent_status_entries_impl(state, registry_rows, now=now, capture_pane=capture_pane, tmux_has_session=tmux_has_session, attention_pulse_at=attention_pulse_at, activity_state=activity_state, idle_done_threshold_seconds=idle_done_threshold_seconds, inactive_done_seconds=inactive_done_seconds, work_history=work_history, tmux_session_starts=tmux_session_starts, rate_limit_status=rate_limit_status, state_dir=state_dir)
+    _result = _build_agent_status_entries_impl(state, registry_rows, now=now, capture_pane=capture_pane, tmux_has_session=tmux_has_session, attention_pulse_at=attention_pulse_at, activity_state=activity_state, idle_done_threshold_seconds=idle_done_threshold_seconds, inactive_done_seconds=inactive_done_seconds, history_path=history_path, tmux_session_starts=tmux_session_starts, rate_limit_status=rate_limit_status, state_dir=state_dir)
     print(object.__repr__(_result), file=sys.stderr)
     return _result
 
 
-def _terminal_entry(poll: _EntryPoll, reg: dict[str, Any], tmux_name: str) -> AgentStatusEntry:
-    """Build one live terminal's status row and update its stored pane facts.
+@dataclass(frozen=True)
+class _SettledTerminal:
+    """One live terminal with its phase settled, before its run times are known."""
+
+    reg: dict[str, Any]
+    pane: _PaneSample
+    turn: _TurnView
+    evidence: _PhaseEvidence
+    wait: _WaitView
+    note_id: str
+    model: str
+    codex_instance: str
+
+
+def _settle_terminal(poll: _EntryPoll, reg: dict[str, Any], tmux_name: str) -> _SettledTerminal:
+    """Read one live terminal and settle its phase.
 
     Parameters: poll - shared poll inputs; reg - terminal's registry row; tmux_name - live session.
-    Returns: the terminal's published lifecycle row.
+    Returns: the terminal's facts and phase.
     """
     print(f"poll={object.__repr__(poll)} reg=<private session> tmux_name={tmux_name}", file=sys.stderr)
-    feature_key = _feature_key_for_registry_entry(reg)
     agent = _terminal_agent(poll, reg, tmux_name)
     note_id = ""
     if agent is not None:
@@ -109,9 +124,84 @@ def _terminal_entry(poll: _EntryPoll, reg: dict[str, Any], tmux_name: str) -> Ag
     model = _terminal_model(poll, reg, pane)
     wait = _quota_wait(poll, reg, pane, turn, evidence, model, codex_instance, reset_at)
     wait = _user_input_wait(poll, pane, turn, wait)
-    run = _record_run(poll, reg, pane, turn, evidence, wait)
-    ready_completed_at = _ready_cue(poll, pane, evidence, wait.decision, run)
-    task_started_at, clock = _run_clock(poll, reg, pane, turn, evidence, wait, run)
+    if kind == "vibe" and turn.active and wait.decision.phase == PHASE_DONE:
+        finish = evidence.confirmed_completion if evidence.completed_stale_hook else vibe_completion(
+            reg, turn.agent.get("active_turn_id") or "", evidence.hook_start, poll.reference,
+        )
+        if finish is not None:
+            turn = replace(turn, active=False, agent={**turn.agent, "active_completed_at": finish.isoformat()})
+    result = _SettledTerminal(reg, pane, turn, evidence, wait, note_id, model, codex_instance)
+    print(object.__repr__(result), file=sys.stderr)
+    return result
+
+
+def _run_request(poll: _EntryPoll, terminal: _SettledTerminal) -> dict[str, Any]:
+    """Select the facts that decide one terminal's run times.
+
+    Parameters: poll - shared poll inputs; terminal - terminal with its settled phase.
+    Returns: the terminal part of the native run request.
+    """
+    print(f"poll={object.__repr__(poll)} terminal={object.__repr__(terminal)}", file=sys.stderr)
+    pane, turn, evidence = terminal.pane, terminal.turn, terminal.evidence
+    agent = turn.agent if isinstance(turn.agent, dict) else {}
+    opened, progress = poll.session_starts.get(pane.tmux_name), pane.footer_progress_at
+    stored = pane.previous
+    result = {
+        "name": pane.tmux_name, "kind": pane.kind, "agent_kind": str(agent.get("kind") or "").strip().lower(),
+        "phase": terminal.wait.decision.phase, "reason": terminal.wait.decision.reason,
+        "limited": bool(terminal.wait.limited), "active": bool(turn.active),
+        "started": str(agent.get("active_started_at") or ""), "ended": str(agent.get("active_completed_at") or ""),
+        "session_started": opened.isoformat() if opened else None,
+        "footer_elapsed": pane.footer_elapsed, "previous_footer_elapsed": pane.previous_footer_elapsed,
+        "footer_advancing": bool(pane.footer_advancing), "footer_progress": progress.isoformat() if progress else "",
+        "completed_footer": evidence.completed_footer or "", "new_footer": bool(evidence.new_footer),
+        "hook_ended": bool(evidence.hook_ended), "goal": goal_session(terminal.reg, pane.kind == "grok"),
+        "capacity": pane_model_at_capacity(pane.text) if pane.text.strip() else None,
+        "memo": {
+            "ready_run_seen": bool(stored.get("ready_run_seen")),
+            **{key: str(stored.get(key) or "") for key in ("ready_completed_at", "ready_footer_last", "display_run_started_at")},
+            "run_clock": stored.get("run_clock") or {},
+            "model_at_capacity": stored.get("model_at_capacity") is True,
+        },
+    }
+    print(f"fields={len(result)}", file=sys.stderr)
+    return result
+
+
+def _run_facts(poll: _EntryPoll, terminals: list[_SettledTerminal]) -> list[dict[str, Any]]:
+    """Work out every terminal's run times in one native call, and keep its facts for the next poll.
+
+    Parameters: poll - shared poll inputs; terminals - terminals with their settled phases.
+    Returns: run facts in the order of the terminals; times are datetimes or None.
+    """
+    print(f"poll={object.__repr__(poll)} terminals={len(terminals)}", file=sys.stderr)
+    result = acc_native.call(logger, "run_records", **{"pass": {
+        "history": str(poll.history_path) if poll.history_path else None,
+        "now": poll.reference.isoformat(),
+        "terminals": [_run_request(poll, terminal) for terminal in terminals],
+    }}) if terminals else []
+    for terminal, facts in zip(terminals, result):
+        poll.pane_store.setdefault(terminal.pane.tmux_name, {}).update(facts["memo"])
+        for name in ("last_worked_at", "ready_completed_at", "task_started_at", "run_started_at"):
+            facts[name] = datetime.fromisoformat(facts[name]) if facts[name] else None
+    print(f"facts={len(result)}", file=sys.stderr)
+    return result
+
+
+def _terminal_entry(poll: _EntryPoll, terminal: _SettledTerminal, run: dict[str, Any]) -> AgentStatusEntry:
+    """Build one live terminal's status row.
+
+    Parameters: poll - shared poll inputs; terminal - terminal with its settled phase; run - its run facts.
+    Returns: the terminal's published lifecycle row.
+    """
+    print(f"poll={object.__repr__(poll)} terminal={object.__repr__(terminal)} run={run}", file=sys.stderr)
+    reg, pane, turn, wait = terminal.reg, terminal.pane, terminal.turn, terminal.wait
+    # Vibe has no native goal store; a goal-mode launch sends the
+    # objective as "Goal: ..." text, which is that session's active goal.
+    has_goal = pane_has_active_goal(pane.text) or run["goal_active"] or (
+        pane.kind == "opencode"
+        and active_goal(reg, pane.text, run["active_turn"] or run_phase_is_active(wait.decision.phase))
+    ) or (pane.kind == "vibe" and bool(vibe_goal_for_session(reg)))
     run_token = ""
     if isinstance(turn.agent, dict):
         run_token = str(turn.agent.get("token") or turn.agent.get("queue_id") or "").strip()
@@ -121,6 +211,7 @@ def _terminal_entry(poll: _EntryPoll, reg: dict[str, Any], tmux_name: str) -> Ag
     live_effort = codex_footer_reasoning_effort(pane.text) if pane.kind in CODEX_TRANSCRIPT_KINDS else ""
     if not live_effort and pane.kind == "vibe":
         live_effort = vibe_session_effort(reg)
+    feature_key = _feature_key_for_registry_entry(reg)
     _, launch_effort = task_time_dimensions(reg)
     review_worktrees = workflow_review_worktrees(reg)
     entry = AgentStatusEntry(
@@ -130,29 +221,29 @@ def _terminal_entry(poll: _EntryPoll, reg: dict[str, Any], tmux_name: str) -> Ag
         ),
         reasoning_effort=live_effort or str(reg.get("observed_reasoning_effort") or launch_effort),
         live_reasoning_effort=live_effort,
-        model=model,
+        model=terminal.model,
         phase=wait.decision.phase,
         last_activity_at=turn.last_activity,
         run_token=run_token,
         kind=pane.kind,
         tmux_name=pane.tmux_name,
-        note_id=note_id,
-        active_turn=run.active_turn,
+        note_id=terminal.note_id,
+        active_turn=run["active_turn"],
         phase_reason=wait.decision.reason,
-        codex_instance=codex_instance,
+        codex_instance=terminal.codex_instance,
         project_path=_project_path_for(reg, turn.agent),
         worktree_path=review_worktrees[0] if review_worktrees else _worktree_path_for(reg, turn.agent),
         review_worktrees=review_worktrees,
         review_worktree_features=workflow_worktree_features(reg, review_worktrees),
-        run_started_at=clock.started_at,
-        paused_elapsed_seconds=clock.paused_elapsed,
-        task_started_at=task_started_at,
-        last_worked_at=run.last_worked_at,
-        ready_completed_at=ready_completed_at,
+        run_started_at=run["run_started_at"],
+        paused_elapsed_seconds=run["paused_elapsed"],
+        task_started_at=run["task_started_at"],
+        last_worked_at=run["last_worked_at"],
+        ready_completed_at=run["ready_completed_at"],
         session_started_at=poll.session_starts.get(pane.tmux_name),
-        goal_active=clock.has_goal,
+        goal_active=has_goal,
         queued_reset_at=wait.reset_at,
-        model_at_capacity=clock.model_at_capacity,
+        model_at_capacity=run["memo"]["model_at_capacity"],
         running_before_quota=wait.running_before_quota,
         provider_exhausted=wait.provider_exhausted,
         idle_phase=wait.idle_phase,
@@ -216,7 +307,7 @@ def _build_agent_status_entries_impl(
     activity_state: dict[str, dict[str, Any]] | None = None,
     idle_done_threshold_seconds: float = DEFAULT_IDLE_DONE_THRESHOLD_SECONDS,
     inactive_done_seconds: float | None = DEFAULT_INACTIVE_DONE_SECONDS,
-    work_history: WorkHistory | None = None,
+    history_path: Path | None = None,
     tmux_session_starts: Callable[[], dict[str, datetime]] | None = None,
     rate_limit_status: dict[str, Any] | None = None,
     state_dir: Path | None = None,
@@ -232,9 +323,8 @@ def _build_agent_status_entries_impl(
         activity_state: Mutable pane activity store (tests).
         idle_done_threshold_seconds: Short idle threshold for RUNNING→DONE/DRAFT.
         inactive_done_seconds: Inactive-shell grace interval.
-        work_history: Durable per-terminal work history, updated in place with
-            this tick's observations. None keeps the tick history-free, which
-            leaves ``last_worked_at`` unpublished (tests and one-shot callers).
+        history_path: Durable work-time file, updated by this tick. None keeps the tick
+            history-free, which leaves ``last_worked_at`` unpublished (tests and one-shot callers).
         tmux_session_starts: Injectable probe for every live session's creation
             instant, called once per tick; defaults to the tmux probe.
         rate_limit_status: Poller document for account-specific blocks. None
@@ -243,7 +333,7 @@ def _build_agent_status_entries_impl(
 
     Returns: Live and tracked linked status rows with current capacity blocks and retained finishes.
     """
-    print(f"state={object.__repr__(state)} registry_rows={object.__repr__(registry_rows)} now={now} capture_pane={capture_pane} tmux_has_session={tmux_has_session} attention_pulse_at={attention_pulse_at} activity_state={object.__repr__(activity_state)} idle_done_threshold_seconds={idle_done_threshold_seconds} inactive_done_seconds={inactive_done_seconds} work_history={work_history} tmux_session_starts={tmux_session_starts} rate_limit_status={object.__repr__(rate_limit_status)} state_dir={state_dir}")
+    print(f"state={object.__repr__(state)} registry_rows={object.__repr__(registry_rows)} now={now} capture_pane={capture_pane} tmux_has_session={tmux_has_session} attention_pulse_at={attention_pulse_at} activity_state={object.__repr__(activity_state)} idle_done_threshold_seconds={idle_done_threshold_seconds} inactive_done_seconds={inactive_done_seconds} history_path={history_path} tmux_session_starts={tmux_session_starts} rate_limit_status={object.__repr__(rate_limit_status)} state_dir={state_dir}")
     reference = now or datetime.now(timezone.utc)
     if reference.tzinfo is None:
         reference = reference.replace(tzinfo=timezone.utc)
@@ -266,7 +356,7 @@ def _build_agent_status_entries_impl(
         reference=reference, agents=agents, by_feature=by_feature, capture_pane=capture_pane,
         pane_store=_pane_activity if activity_state is None else activity_state, pulses=pulses,
         session_starts=session_starts, idle_done_seconds=idle_done_threshold_seconds,
-        inactive_done_seconds=inactive_done_seconds, work_history=work_history,
+        inactive_done_seconds=inactive_done_seconds, history_path=history_path,
         rate_limit_status=rate_limit_status, registered_codex=registered_codex,
         provider_limits={}, state_dir=state_dir,
     )
@@ -285,8 +375,10 @@ def _build_agent_status_entries_impl(
             kind = str((_terminal_agent(poll, reg, name) or {}).get("kind") or reg.get("kind") or "").strip()
             history[name] = pane_history(kind)
         poll.captured.update(capture_visible_panes(live_names, history))
+    terminals = [_settle_terminal(poll, registry_by_tmux.get(tmux_name) or {}, tmux_name) for tmux_name in live_names]
     entries = [
-        _terminal_entry(poll, registry_by_tmux.get(tmux_name) or {}, tmux_name) for tmux_name in live_names
+        _terminal_entry(poll, terminal, run)
+        for terminal, run in zip(terminals, _run_facts(poll, terminals))
     ]
     entries += _unlinked_finished_entries(agents, {entry.key for entry in entries}, reference)
     print(entries)

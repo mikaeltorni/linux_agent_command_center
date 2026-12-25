@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 from typing import Any, Callable, Iterable
-from agent_run_start import parse_iso_instant
+from stale_pane_monitor import parse_iso_timestamp as parse_iso_instant
 from agent_workflow_status import (AWAITING_WORKFLOW_LABEL, INVESTIGATE_PHASE, WorkflowProgress,
                                    read_workflow_progress, read_workflow_request, workflow_interaction)
 from agent_task_estimation import workflow_source

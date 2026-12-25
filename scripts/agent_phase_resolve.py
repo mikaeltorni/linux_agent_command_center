@@ -126,3 +126,15 @@ def resolve_last_activity_at(
     if candidates:
         return max(candidates)
     return now.astimezone(timezone.utc) if default_to_now else None
+
+
+def run_phase_is_active(phase: Any) -> bool:
+    """Tell whether a published phase still accrues run time.
+
+    An attention pulse means the agent stopped to ask, so only RUNNING counts.
+    Parameters: phase - published phase name or None.
+    Returns: True while the agent works.
+    """
+    result = str(phase or "").strip().upper() == PHASE_RUNNING
+    print(result, file=sys.stderr)
+    return result

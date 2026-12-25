@@ -230,7 +230,7 @@ env -u ACC_CODEX_INSTANCE \
   tests/test_workflow_instruction_delivery.py \
   tests/test_agent_status_publisher.py tests/test_acc_model_status_bar.py \
   tests/test_kitty_outline.py tests/test_session_prompt_history.py \
-  tests/test_standalone_install.py tests/test_agent_work_history.py
+  tests/test_standalone_install.py
 ```
 
 The stage regressions replay independently measured 30-second tests,
