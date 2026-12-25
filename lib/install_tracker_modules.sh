@@ -20,7 +20,7 @@ install_tracker_modules() {
     agent_run_start agent_status_publisher agent_task_estimation agent_work_history
     agent_workflow_status codex_account_instances codex_failover codex_model_definitions
     kitty_background_logo kitty_outline kitty_outline_helper kitty_session_title
-    opencode_free_continue opencode_free_usage opencode_status openrouter_key
+    opencode_status openrouter_key
     pane_ghost_text programming_prompts rate_limit_timer session_prompt_antigravity
     session_prompt_cache session_prompt_history session_prompt_image_files session_prompt_images
     session_prompt_media session_prompt_opencode session_prompt_text session_skills
@@ -47,8 +47,8 @@ install_tracker_modules() {
       listed["$path"]=1
     done
   done
-  # The native acc-harness-rates replaced these modules.
-  run_as_target rm -f "$destination"/acc_token_usage_*.py
+  # Native programs replaced these modules.
+  run_as_target rm -f "$destination"/acc_token_usage_*.py "$destination"/opencode_free_{usage,continue}.py
   run_as_target install -m 0644 -t "$destination" "${paths[@]}" || return 1
   printf '0\n' >&2
 }

@@ -3,6 +3,7 @@
 from contextlib import closing
 from datetime import datetime, timezone
 from pathlib import Path
+import os
 import re
 import sqlite3
 import subprocess
@@ -353,6 +354,17 @@ def free_limit_state(reg, db_path=None):
     return result
 
 
+def auto_continue_enabled():
+    """Tell whether acc-opencode-free may continue blocked sessions.
+    Parameters: none.
+    Returns: False only when ACC_OPENCODE_FREE_AUTOCONTINUE is "0".
+    """
+    print("parameters=none")
+    result = os.environ.get("ACC_OPENCODE_FREE_AUTOCONTINUE", "1").strip() != "0"
+    print(result)
+    return result
+
+
 def session_wait(reg, decision, now, exhausted, reset_at):
     """Apply a native free-limit result even when the idle hook looks completed.
     Parameters: reg - launch binding; decision - ordinary lifecycle; now - publisher UTC time;
@@ -361,11 +373,10 @@ def session_wait(reg, decision, now, exhausted, reset_at):
     """
     print(f"reg={object.__repr__(reg)} decision={decision} now={now} exhausted={exhausted} reset_at={reset_at}")
     from agent_phase_resolve import LifecycleDecision
-    from opencode_free_continue import enabled
     state, deadline = free_limit_state(reg)
     if state == "blocked" and decision.phase not in {"STOPPED", "INTERRUPTED", "ATTN"}:
         decision = LifecycleDecision("RATE", "opencode-free-limit")
-        reset_at = deadline if deadline and deadline > now and enabled() else None
+        reset_at = deadline if deadline and deadline > now and auto_continue_enabled() else None
         exhausted = True
     print((decision, reset_at, exhausted))
     return decision, reset_at, exhausted

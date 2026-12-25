@@ -94,7 +94,7 @@ def monitor_console():
 
 
 # Programs beside the installed tracker, with their arguments.
-NATIVE_WORKERS = (("acc-rate-limit-worker", str(Path(__file__).resolve())), ("acc-github-activity",))
+NATIVE_WORKERS = (("acc-rate-limit-worker", str(Path(__file__).resolve())), ("acc-github-activity",), ("acc-opencode-free",))
 _running_workers: list[subprocess.Popen] = []
 
 

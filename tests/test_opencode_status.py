@@ -183,7 +183,7 @@ def test_free_limit_peers_and_retry(native, tmp_path, monkeypatch):
     import json
     import subprocess
     from acc_model_status_bar import build_model_status_payload, format_agent_phase_label
-    from opencode_free_continue import run_once
+    from test_opencode_free_continue import FakeTmux
     from rate_limit_timer import terminal_banners_for_entries
 
     monkeypatch.delenv("ACC_OPENCODE_FREE_AUTOCONTINUE", raising=False)
@@ -229,20 +229,19 @@ def test_free_limit_peers_and_retry(native, tmp_path, monkeypatch):
 
     (tmp_path / "sessions").mkdir()
     (tmp_path / "sessions/registry.json").write_text(json.dumps({"sessions": dict(enumerate(rows))}))
-    calls = []
-    monkeypatch.setattr("opencode_free_continue.time.sleep", lambda _: None)
-    monkeypatch.setattr("opencode_free_continue.subprocess.run",
-                        lambda args, **kw: calls.append(args) or subprocess.CompletedProcess(args, 0))
-    panes["acc-opencode-peer"] += "\n  ┃\n  ┃  continue\n  ┃\n  ┃  Build auto · Free"
+    panes["acc-opencode-peer"] += "\n\n┃\n┃  continue\n┃\n┃  Build auto · Free\n"
+    panes["acc-opencode-compact"] = "Free usage limit reached."
+    tmux = FakeTmux(tmp_path)
     for offset, expected in [(59, []), (60, ["acc-opencode-peer"]), (65, []),
                              (90, []), (95, ["acc-opencode-compact"])]:
-        panes["acc-opencode-compact"] = "Free usage limit reached."
         if offset == 90:
-            panes["acc-opencode-compact"] += "\n  ┃  private draft\n  ┃  Build auto · Free"
-        actions = run_once(now=epoch + offset, state_dir=tmp_path, reading={"resets_at": epoch + 7200},
-                           capture=panes.get, exists=lambda _: True)
+            tmux.show(dict(panes, **{"acc-opencode-compact": panes["acc-opencode-compact"]
+                                     + "\n\n┃  private draft\n┃  Build auto · Free\n"}))
+        else:
+            tmux.show(panes)
+        actions = tmux.check(epoch + offset)
         assert [action["tmux_name"] for action in actions if action["sent"]] == expected, offset
-    assert [args[-1] for args in calls] == ["Enter", "Escape", "continue", "Enter"]
+    assert [keys[-1] for keys in tmux.sent()] == ["Enter", "Escape", "continue", "Enter"]
     print(None)
 
 

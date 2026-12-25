@@ -14,6 +14,8 @@
   takes about 0.03 s of CPU time instead of 0.4 s.
 - GitHub stars and forks are recorded by a native program, `acc-github-activity`,
   instead of a thread of the monitor.
+- OpenCode's free-tier estimate and its automatic continuation run in a native
+  program, `acc-opencode-free`, instead of two threads of the monitor.
 - The worker that starts idle quota windows is a native program,
   `acc-rate-limit-worker`; `acc s --automatic` runs one check with it. A damaged
   account list is no longer replaced, and a lasting error is logged once.
