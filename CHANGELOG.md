@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- The history of a long Codex session opens faster: reading a transcript of 128 MB takes
+  0.1 s instead of 0.7 s.
+- A Claude notice with a broken time zone name no longer stops a status update, and an
+  OpenCode message with an impossible time no longer stops its history.
 - Terminal outlines use about a quarter of the CPU time when nothing moves: 12% of a core
   instead of 49% with 18 terminals. While a terminal moves, its outline follows about
   46 times a second instead of 9. A clock in a badge can change up to 0.25 seconds late.
