@@ -6,9 +6,12 @@ import os
 import sys
 from pathlib import Path
 
+from scan_pass import once_per_pass
 
 
 
+
+@once_per_pass(lambda session_id, project, state_dir=None: (session_id, project, state_dir))
 def session_workflow_path(session_id: str, project: Path, state_dir: Path | None = None) -> Path:
     """Build a private workflow path outside the launch project.
 

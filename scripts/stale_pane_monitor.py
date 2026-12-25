@@ -8,6 +8,7 @@ import re
 import shutil
 import subprocess
 from datetime import datetime, timezone
+from functools import lru_cache
 from typing import Any, Callable
 
 from acc_logging_utils import get_logger, log_call
@@ -178,6 +179,7 @@ def interrupted_pane_message(pane_text: str) -> str | None:
     return None
 
 
+@lru_cache(maxsize=256)
 @log_call(logger)
 def stale_pane_message(pane_text: str) -> str | None:
     """Return the first matched stale-pane snippet, or ``None`` when the pane is clear."""

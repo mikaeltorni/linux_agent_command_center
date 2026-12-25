@@ -7,6 +7,7 @@ import sqlite3
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Callable, Mapping
+from scan_pass import scan_pass
 from acc_cli_windows import remember_finished_cli_windows
 from agent_task_estimation import TaskTimeHistory, attach_task_estimates, task_time_dimensions
 from tracker_sessions import read_task_category, save_observed_reasoning_efforts
@@ -104,7 +105,8 @@ def publish_agent_status_tick(
         f"persist_effort={persist_effort} guard_tracker_write={guard_tracker_write}",
         file=sys.stderr,
     )
-    _result = _publish_agent_status_tick_impl(state, registry_rows, now=now, capture_pane=capture_pane, tmux_has_session=tmux_has_session, state_dir=state_dir, apply_outlines=apply_outlines, outline_sync=outline_sync, activity_state=activity_state, work_history=work_history, rate_limit_status=rate_limit_status, harness_rates=harness_rates, completion_text=completion_text, persist_effort=persist_effort, guard_tracker_write=guard_tracker_write)
+    with scan_pass():
+        _result = _publish_agent_status_tick_impl(state, registry_rows, now=now, capture_pane=capture_pane, tmux_has_session=tmux_has_session, state_dir=state_dir, apply_outlines=apply_outlines, outline_sync=outline_sync, activity_state=activity_state, work_history=work_history, rate_limit_status=rate_limit_status, harness_rates=harness_rates, completion_text=completion_text, persist_effort=persist_effort, guard_tracker_write=guard_tracker_write)
     print(object.__repr__(_result), file=sys.stderr)
     return _result
 
