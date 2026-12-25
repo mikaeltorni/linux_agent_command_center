@@ -176,6 +176,7 @@ class TerminalBannerHost:
         self._draw: Any = None
         self._last_text = ""
         self._last_box: tuple[int, int, int, int] | None = None
+        self._last_place_pos: tuple[int, int] | None = None
         self._last_parent: int | None = None
         self._last_rgb: tuple[int, int, int] | None = None
         self._last_draw = 0.0
@@ -214,12 +215,15 @@ class TerminalBannerHost:
     def _ensure_window(self) -> bool:
         """Create the banner window and its Xft draw context when needed.
 
-        Returns:
-            True when a usable window exists.
+        Parameters: self - banner host.
+        Returns: True when a usable window exists.
         """
+        print(f"self={object.__repr__(self)}")
         if self.win and self.display.window_exists(self.win):
+            print(True)
             return True
         if _XFT is None or self.display.xft_font() is None:
+            print(False)
             return False
         self._destroy_draw()
         self.win = self.display.create_strip(BANNER_BG_RGB, BANNER_OPACITY)
@@ -227,9 +231,12 @@ class TerminalBannerHost:
             self.display.dpy, Window(self.win), self.display.visual, self.display.cmap
         )
         self._last_box = None
+        self._last_place_pos = None
         self._last_parent = None
         self._visible = False
-        return bool(self._draw)
+        result = bool(self._draw)
+        print(result)
+        return result
 
     def _destroy_draw(self) -> None:
         """Release the Xft draw context if one exists."""
@@ -373,6 +380,11 @@ class TerminalBannerHost:
         )
         box_y = int(y) + thickness + self.y_offset
         box = (box_x, box_y, box_width, box_height)
+        effective_parent = parent if offset is not None else None
+        place_x, place_y = box_x, box_y
+        if effective_parent is not None and offset is not None:
+            place_x, place_y = box_x - offset[0], box_y - offset[1]
+        place_pos = (place_x, place_y)
         progress_rects = (self.spec.rectangles(max(1, box_width - 2 * BANNER_PAD_X), now=moment)
                           if workflow else ())
         last_rects = getattr(self, "_last_progress_rects", ())
@@ -385,7 +397,8 @@ class TerminalBannerHost:
             and not stale
             and text == self._last_text
             and box == self._last_box
-            and parent == self._last_parent
+            and place_pos == getattr(self, "_last_place_pos", None)
+            and effective_parent == self._last_parent
             and self.spec.rgb == self._last_rgb
             and (not workflow or same_bar_layout)
         ):
@@ -393,9 +406,6 @@ class TerminalBannerHost:
                 self._paint_progress(progress_rects)
             print(box_width)
             return box_width
-        place_x, place_y = box_x, box_y
-        if parent is not None and offset is not None:
-            place_x, place_y = box_x - offset[0], box_y - offset[1]
         self._line_height = line_height
         pixmap = self.display.create_banner_pixmap(self.win, box_width, box_height) if workflow else 0
         if pixmap:
@@ -411,7 +421,7 @@ class TerminalBannerHost:
             box_height,
             background,
             BANNER_OPACITY,
-            parent=parent if offset is not None else None,
+            parent=effective_parent,
             background_pixmap=pixmap,
         )
         if workflow and not pixmap:
@@ -432,7 +442,8 @@ class TerminalBannerHost:
                 )
         self._last_text = text
         self._last_box = box
-        self._last_parent = parent
+        self._last_place_pos = place_pos
+        self._last_parent = effective_parent
         self._last_rgb = tuple(self.spec.rgb)  # type: ignore[assignment]
         self._last_draw = moment
         self._visible = True
@@ -528,6 +539,7 @@ class TerminalBannerHost:
             _X11.XFlush(self.display.dpy)
         self._visible = False
         self._last_box = None
+        self._last_place_pos = None
         self._last_parent = None
         print(None)
 
@@ -549,4 +561,7 @@ class TerminalBannerHost:
             self.display.destroy(self.win)
         self.win = 0
         self._visible = False
+        self._last_box = None
+        self._last_place_pos = None
+        self._last_parent = None
         print(None)
