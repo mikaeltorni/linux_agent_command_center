@@ -9,8 +9,8 @@ How ACC estimates remaining active work, and how to audit the estimates.
 The workflow caption also shows approximate remaining **active agent work**,
 for example `3.2 Write code · 1 out of 6 · ~13m left`. This runs
 automatically in the ACC monitor (`agent-command-center monitor`), through
-`scripts/agent_status_publisher.py`; `scripts/agent_task_estimation.py` owns
-history and calculation. It starts with median measured seconds per actionable
+`scripts/agent_status_publisher.py`. The Rust code in `src/task_time` owns
+history and calculation; `scripts/agent_task_estimation.py` sends it the plans. It starts with median measured seconds per actionable
 microstep from completed tasks, preferring the same project, harness, raw model
 and reasoning effort. With fewer than three matching project samples, it uses
 the same model/effort across projects; it never borrows another known model or

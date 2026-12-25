@@ -210,7 +210,7 @@ def test_workflow_estimate_uses_task_clock_under_goal_clock(tmp_path, monkeypatc
     progress = WorkflowProgress((("Write code", "in_progress"),),
         (WorkflowMicrostep(1, "Write code", "repair", "in_progress", ""),))
     history = MagicMock()
-    history.observe.return_value = {"status": "learning"}
+    history.estimate_all.return_value = [{"status": "learning"}]
     monkeypatch.setattr(estimates, "TaskTimeHistory", lambda directory: history)
     monkeypatch.setattr(estimates, "workflow_source", lambda row: tmp_path / "clock.md")
     monkeypatch.setattr(estimates, "read_workflow_progress", lambda source: progress)
@@ -218,7 +218,7 @@ def test_workflow_estimate_uses_task_clock_under_goal_clock(tmp_path, monkeypatc
         "run_started_at": goal_start.isoformat(), "task_started_at": task_start.isoformat()}]}
     estimates.attach_task_estimates(snapshot, [{"tmux_name": "acc-clock", "kind": "codex"}],
         state_dir=tmp_path, now=now)
-    assert history.observe.call_args.kwargs["run_started_at"] == task_start
+    assert history.task.call_args.kwargs["run_started_at"] == task_start
     assert snapshot["entries"][0]["task_time_estimate"] == {"status": "learning"}
     print(None)
 

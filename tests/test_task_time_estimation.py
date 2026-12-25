@@ -170,7 +170,7 @@ def test_live_history_excludes_waits_and_survives_restart(tmp_path):
     result = estimate(restored)
     assert result["remaining_seconds"] == 60
     assert result["sample_count"] == 3
-    assert restored.active_seconds("other", plan) == 0
+    assert restored.observe("other", plan, working=False, now=NOW)["observed_active_seconds"] == 0
 
 
 def test_partial_observations_do_not_train(tmp_path):
@@ -312,7 +312,8 @@ def test_scope_edits_reset_observation_without_losing_history(tmp_path):
     changed = WorkflowProgress(progress().tasks, (WorkflowMicrostep(1, 'Write code', 'New scope', 'complete', ''),))
     history.observe('session', changed, working=False, now=NOW + timedelta(seconds=20))
     assert estimate(history)['sample_count'] == 3
-    assert history.active_seconds('session', changed) == 0
+    later = history.observe('session', changed, working=False, now=NOW + timedelta(seconds=21))
+    assert later['observed_active_seconds'] == 0
 
 
 def test_slow_backfill_does_not_block_status_publisher(tmp_path, monkeypatch):
@@ -366,8 +367,8 @@ PROGRAMMING_PROMPTS_DIR="$TARGET_HOME/unused-prompts"
 run_as_target() {{ printf 'arguments=%s\\n' "$*" >&2; local status=0; "$@" || status=$?; printf '%s\\n' "$status" >&2; return "$status"; }}
 # Skip the unrelated external collector. Parameters: none. Returns: success.
 install_codex_token_counter_dependency() {{ printf 'parameters=none\\n0\\n' >&2; }}
-# Leave out the native tools, which have their own tests. Parameters: $1 - directory. Returns: zero.
-acc_install_tracker_tools() {{ printf 'directory=%s\\n0\\n' "$1" >&2; }}
+# Copy the built library instead of building every tool. Parameters: $1 - directory. Returns: copy status.
+acc_install_tracker_tools() {{ printf 'directory=%s\\n' "$1" >&2; install -D -m 0755 "$SCRIPT_DIR/target/release/libacc_tools.so" "$1/libacc_tools.so"; }}
 {entrypoint}
 {function}
 preinstall_agent_command_center_runtime

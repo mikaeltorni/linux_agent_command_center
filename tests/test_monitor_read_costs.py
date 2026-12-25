@@ -1,5 +1,7 @@
 """Repeated status updates must not reread or rewrite what has not changed."""
 
+from contextlib import closing
+from datetime import datetime, timezone
 import json
 import logging
 from pathlib import Path
@@ -130,26 +132,46 @@ def test_latest_model_follows_the_transcript(transcript) -> None:
     print(None)
 
 
-def test_batch_shares_one_connection_and_keeps_the_data(tmp_path, monkeypatch) -> None:
-    """A batch opens the history once, and its samples are saved afterwards.
+def test_status_update_opens_the_history_once(tmp_path, monkeypatch) -> None:
+    """All sessions of an update share one native request, and each is measured.
 
-    Parameters: tmp_path - state directory; monkeypatch - connection counter.
+    Parameters: tmp_path - state directory; monkeypatch - request counter.
     Returns: None.
     """
     print(f"tmp_path={tmp_path} monkeypatch={monkeypatch}")
-    opened = []
-    connect = sqlite3.connect
-    monkeypatch.setattr(agent_task_estimation.sqlite3, "connect",
-                        lambda *args, **options: opened.append(args) or connect(*args, **options))
-    store = agent_task_estimation.TaskTimeHistory(tmp_path)
-    with pytest.raises(ValueError), store.batch():
-        for number in range(5):
-            store.record_completed(f"task {number}", seconds=10, units=1)
-        raise ValueError("the update failed later")
-    assert len(opened) == 1
-    with store._open() as database:
-        assert database.execute("SELECT count(*) FROM samples").fetchone()[0] == 5
-    assert len(opened) == 2
+    requests = []
+    call = agent_task_estimation.acc_native.call
+    monkeypatch.setattr(agent_task_estimation.acc_native, "call",
+                        lambda *args, **fields: requests.append(args[1]) or call(*args, **fields))
+    rows = []
+    for number in range(5):
+        plan = tmp_path / f"plan{number}.md"
+        plan.write_text(f"## Tasks\n| 1 | Write code | in_progress | x |\n"
+                        f"## Microsteps\n| 1 | Write code | Work {number} | in_progress | - |\n", encoding="utf-8")
+        rows.append({"id": f"id{number}", "tmux_name": f"acc-{number}", "kind": "codex",
+                     "launch_env": {"ACC_WORKFLOW_FILE": str(plan)}})
+    monkeypatch.setattr(agent_task_estimation, "workflow_source",
+                        lambda row: Path(row["launch_env"]["ACC_WORKFLOW_FILE"]))
+    snapshot = {"entries": [{"tmux_name": row["tmux_name"], "run_active": True} for row in rows]}
+    now = datetime(2026, 12, 1, tzinfo=timezone.utc)
+    agent_task_estimation.attach_task_estimates(snapshot, rows, state_dir=tmp_path / "state", now=now)
+    assert requests.count("task_time") == 1
+    with closing(sqlite3.connect(tmp_path / "state" / "task_time_history.sqlite3")) as database:
+        assert database.execute("SELECT count(*) FROM observations").fetchone()[0] == 5
+    assert len(snapshot["workflow_estimates"]) == 5
+    print(None)
+
+
+def test_unusable_history_is_an_os_error(tmp_path) -> None:
+    """The status publisher only survives errors of the file system.
+
+    Parameters: tmp_path - folder where the database file cannot be opened.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path}")
+    (tmp_path / "task_time_history.sqlite3").mkdir()
+    with pytest.raises(OSError):
+        agent_task_estimation.TaskTimeHistory(tmp_path).record_completed("task", seconds=10, units=1)
     print(None)
 
 

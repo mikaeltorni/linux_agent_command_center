@@ -29,5 +29,6 @@ pub mod window_select;
 pub mod window_snapshot;
 pub mod workflow;
 pub mod tracker;
+pub mod task_time;
 pub mod token_usage;
 pub mod worktree;
