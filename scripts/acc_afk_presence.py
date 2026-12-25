@@ -115,7 +115,7 @@ def presence_tokens_24h(state, activity, now):
     Parameters: state - ACC tracker state directory; activity - published daily activity document; now - current epoch seconds.
     Returns: in-window token total, preferring daily_token_usage.json and falling back to the activity document's daily tokens.
     """
-    print(f"state={state} activity={activity} now={now}")
+    print(f"state={state} activity={type(activity).__name__} now={now}")
     primary = read_snapshot(state / "daily_token_usage.json")
     primary_daily = primary.get("daily") if isinstance(primary, dict) else None
     total = sum_window_daily(primary_daily, now)
@@ -132,7 +132,7 @@ def presence_runtime_24h(state, activity, now):
     Parameters: state - ACC tracker state directory; activity - published daily activity document; now - current epoch seconds.
     Returns: prorated runtime seconds from the activity runtime cells plus the sampled harness ledger for uncovered days.
     """
-    print(f"state={state} activity={activity} now={now}")
+    print(f"state={state} activity={type(activity).__name__} now={now}")
     daily = activity.get("daily") if isinstance(activity, dict) else None
     cells = daily.get("runtime") if isinstance(daily, dict) else None
     cells = cells if isinstance(cells, dict) else {}
@@ -162,7 +162,7 @@ def presence_commits_24h(activity, now):
     Parameters: activity - published daily activity document; now - current epoch seconds.
     Returns: the published rolling commits_24h count while the document is fresh, else the prorated daily-commit estimate.
     """
-    print(f"activity={activity} now={now}")
+    print(f"activity={type(activity).__name__} now={now}")
     result = 0
     updated = parse_iso_instant(activity.get("updated_at")) if isinstance(activity, dict) else None
     rolling = activity.get("commits_24h") if isinstance(activity, dict) else None
@@ -254,7 +254,7 @@ def presence_favorite_model(bar, now):
     Parameters: bar - model status bar document; now - current epoch seconds.
     Returns: (model name, most common effort or None) tuple, or None when unavailable; ties resolve to the alphabetically last label.
     """
-    print(f"bar={bar} now={now}")
+    print(f"bar={type(bar).__name__} now={now}")
     providers = bar.get("providers") if isinstance(bar, dict) else None
     models = {}
     for provider in providers if isinstance(providers, list) else []:
@@ -322,7 +322,7 @@ def activity_presence_line(state, status, bar, activity, now):
     Parameters: state - ACC tracker state directory; status - agent status snapshot; bar - model status bar document; activity - published daily activity document; now - current epoch seconds.
     Returns: the overlay-format summary line, or None when no activity data exists at all.
     """
-    print(f"state={state} status={status} bar={bar} activity={activity} now={now}")
+    print(f"state={state} status={type(status).__name__} bar={type(bar).__name__} activity={type(activity).__name__} now={now}")
     running, known = presence_agents_running(status, bar)
     commits = presence_commits_24h(activity, now)
     tokens = presence_tokens_24h(state, activity, now)

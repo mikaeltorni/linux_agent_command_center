@@ -536,3 +536,92 @@ def test_afk_watch_uses_current_output_mute_delay(monkeypatch, tmp_path):
     module.main()
     assert power == [(10800000, "off"), (200, "on"), (300000, "off"), (210, "on")], power
     print(None)
+
+
+def test_hidden_dashboard_is_redrawn_every_five_seconds(monkeypatch, tmp_path):
+    """The hidden frame is refreshed less often, a shown one every second.
+
+    Parameters: monkeypatch - simulated graphical session; tmp_path - isolated tracker state.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch} tmp_path={tmp_path}")
+    from types import SimpleNamespace
+
+    module = _load_afk_module("acc_afk_hidden_refresh")
+    window, timers, loads, handlers, seen = _ManualWindow(), [], [], [], []
+    now = 100.0
+    socket = SimpleNamespace(close=lambda: None)
+
+    class Loader:
+        """Run background work at once."""
+
+        def submit(self, work, *arguments):
+            """Run the work.
+
+            Parameters: self - fake pool; work - function; arguments - its arguments.
+            Returns: a finished result.
+            """
+            print(f"self={type(self).__name__} work={work} arguments={len(arguments)}")
+            value = work(*arguments)
+            result = SimpleNamespace(done=lambda: True, result=lambda: value)
+            print(result)
+            return result
+
+    def load(*arguments):
+        """Record when a frame was read.
+
+        Parameters: arguments - unused sources and folders.
+        Returns: an empty frame.
+        """
+        print(f"arguments={len(arguments)}")
+        loads.append(now)
+        result = ("1920x1080+0+0", {})
+        print(result)
+        return result
+
+    def run_ticks():
+        """Hide the window for eleven seconds, then show it for two.
+
+        Parameters: none.
+        Returns: None.
+        """
+        print("parameters=none")
+        nonlocal now
+        for second in range(14):
+            now = 100.0 + second
+            if second == 11:
+                seen.extend(loads)
+                loads.clear()
+                handlers[0](socket, None)
+            for _delay, callback in [timers.pop(0) for _ in range(len(timers))]:
+                callback()
+            while timers and timers[0][0] == 16:
+                timers.pop(0)[1]()
+            timers[:] = [timer for timer in timers if timer[0] != 16]
+        print(None)
+
+    monkeypatch.setattr(sys, "argv", [str(SCRIPT), "--watch"])
+    monkeypatch.setenv("XDG_SESSION_TYPE", "wayland")
+    monkeypatch.setenv("ACC_TRACKER_STATE_DIR", str(tmp_path))
+    monkeypatch.setattr(module, "tk", SimpleNamespace(
+        Tk=lambda: window, Canvas=lambda *a, **k: _ManualCanvas(), READABLE=1))
+    monkeypatch.setattr(module, "TkCanvas", _ManualCanvas)
+    monkeypatch.setattr(module, "enable_smooth_text", lambda canvas: None)
+    monkeypatch.setattr(module, "time", SimpleNamespace(monotonic=lambda: now, time=lambda: now))
+    monkeypatch.setattr(module, "ThreadPoolExecutor", lambda **options: SimpleNamespace(
+        submit=Loader().submit, shutdown=lambda **flags: None))
+    monkeypatch.setattr(module, "_load_dashboard", load)
+    monkeypatch.setattr(module, "draw_dashboard", lambda *arguments: None)
+    monkeypatch.setattr(module, "spotify_playback_title", lambda *a, **k: None)
+    monkeypatch.setattr(module, "idle_milliseconds", lambda: 10)
+    monkeypatch.setattr(module, "activity_socket", lambda *name: socket)
+    monkeypatch.setattr(module, "captured_activity", lambda source, toggle=False: toggle or set())
+    monkeypatch.setattr(module, "start_desktop_media_monitor", lambda: None)
+    monkeypatch.setattr(window, "after", lambda delay, callback: timers.append((delay, callback)))
+    monkeypatch.setattr(window, "createfilehandler", lambda *a: handlers.append(a[-1]), raising=False)
+    monkeypatch.setattr(window, "deletefilehandler", lambda *a: None, raising=False)
+    monkeypatch.setattr(window, "mainloop", run_ticks)
+    module.main()
+    assert seen == [100.0, 105.0, 110.0]
+    assert loads == [111.0, 112.0, 113.0]
+    print(None)

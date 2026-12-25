@@ -39,7 +39,7 @@ def read_snapshot(path):
         result = value if isinstance(value, dict) else {}
     except (OSError, ValueError):
         result = {}
-    print(result)
+    print(f"count={len(result)}")
     return result
 
 
@@ -49,7 +49,7 @@ def format_status(snapshot):
     Parameters: snapshot - decoded publisher document.
     Returns: human-readable status lines.
     """
-    print(f"snapshot={snapshot}")
+    print(f"snapshot={type(snapshot).__name__}")
     rows = snapshot.get("entries", [])
     if not isinstance(rows, list):
         rows = []
@@ -189,7 +189,7 @@ def read_session_metadata(path, tmux_names):
     Parameters: path - registry JSON file path; tmux_names - published tmux session names.
     Returns: two mappings keyed by tmux name, for model and reasoning effort.
     """
-    print(f"path={path} tmux_names={tmux_names}")
+    print(f"path={path} tmux_names={len(tmux_names)}")
     models, efforts = {}, {}
     if tmux_names:
         try:
@@ -221,7 +221,7 @@ def read_session_metadata(path, tmux_names):
             if effort:
                 efforts[name] = effort
     result = (models, efforts)
-    print(result)
+    print(f"count={len(result)}")
     return result
 
 
@@ -231,7 +231,7 @@ def workspace_snapshot(snapshot, bar, models, efforts=None):
     Parameters: snapshot - agent status document; bar - model status bar document; models - tmux to actual model mapping; efforts - tmux to recorded effort mapping.
     Returns: status document with workspace, title, model, branch and current effort.
     """
-    print(f"snapshot={snapshot} bar={bar} models={models} efforts={efforts}")
+    print(f"snapshot={type(snapshot).__name__} bar={type(bar).__name__} models={type(models).__name__} efforts={type(efforts).__name__}")
     providers = bar.get("providers", [])
     metadata = {}
     for provider in providers if isinstance(providers, list) else []:
@@ -249,7 +249,7 @@ def workspace_snapshot(snapshot, bar, models, efforts=None):
             or (efforts or {}).get(row.get("tmux_name"))
             or split_model_effort(row.get("kind"), raw_model)[1]
         )
-    print(result)
+    print(f"count={len(result)}")
     return result
 
 

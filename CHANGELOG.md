@@ -8,6 +8,8 @@
 - Terminal outlines and badges use far less CPU time when a session has a long plan: one
   placement takes 0.5 ms instead of 25 ms for a plan of 39 KB. Estimates, summaries and
   skills in the badge can follow up to 2 seconds later; plan changes still show at once.
+- The AFK indicator redraws its hidden dashboard every 5 seconds instead of every second.
+  A visible dashboard still updates every second.
 - Token rates and daily totals come from a native program, `acc-harness-rates`. A scan
   takes about 0.03 s of CPU time instead of 0.4 s.
 - GitHub stars and forks are recorded by a native program, `acc-github-activity`,
