@@ -37,6 +37,11 @@ from acc_window_grid import (  # type: ignore
 
 
 
+# A pass over all terminals shares one window manager check.
+MANAGER_CHECK_SECONDS = 0.02
+TEXT_CACHE_LIMIT = 4096
+
+
 class X11Display:
     """Thin owner for the X connection + color cache."""
 
@@ -179,7 +184,28 @@ class X11Display:
         return color
 
     def text_extents(self, text: str) -> tuple[int, int, int] | None:
-        """Measure banner text.
+        """Return the size of banner text, measuring each text only once.
+
+        Every label is laid out again on each poll, so unchanged text must not
+        be measured again.
+
+        Parameters: self - open X11 display; text - UTF-8 text to measure.
+        Returns: ``(advance_width, line_height, ascent)`` or None without a font.
+        """
+        print(f"self={object.__repr__(self)} text={text!r}")
+        cache = self.__dict__.setdefault("_text_extents", {})
+        result = cache.get(text)
+        if result is None:
+            result = self._measure_text(text)
+            if len(cache) >= TEXT_CACHE_LIMIT:
+                cache.clear()
+            if result is not None:
+                cache[text] = result
+        print(result)
+        return result
+
+    def _measure_text(self, text: str) -> tuple[int, int, int] | None:
+        """Measure banner text with libXft.
 
         Args:
             text: UTF-8 text to measure.
@@ -294,13 +320,40 @@ class X11Display:
     def window_manager_ready(self) -> bool:
         """Check whether the window manager has published its windows.
 
+        A pass asks before every terminal, so an answer is reused briefly.
+
         Parameters: self - open X11 display.
         Returns: False while GNOME Shell is restarting.
         """
         print(f"self={object.__repr__(self)}")
-        result = window_manager_ready(_X11, self.dpy, self.screen, self.root)
+        now = time.monotonic()
+        checked_at, result = self.__dict__.get("_manager_check", (float("-inf"), False))
+        if now - checked_at >= MANAGER_CHECK_SECONDS:
+            result = window_manager_ready(_X11, self.dpy, self.screen, self.root)
+            self._manager_check = (now, result)
         print(result)
         return result
+
+    def load_children(self, parent: int | None) -> None:
+        """Remember one frame's child windows so they need no separate probes.
+
+        Parameters: self - open X11 display; parent - frame window or None to forget.
+        Returns: None.
+        """
+        print(f"self={object.__repr__(self)} parent={parent}")
+        self._live_children = frozenset()
+        if parent is None:
+            print(None)
+            return
+        root_ret, parent_ret, count = Window(0), Window(0), ctypes.c_uint(0)
+        children = ctypes.POINTER(Window)()
+        if _X11.XQueryTree(
+            self.dpy, Window(int(parent)), ctypes.byref(root_ret), ctypes.byref(parent_ret),
+            ctypes.byref(children), ctypes.byref(count),
+        ) and children:
+            self._live_children = frozenset(children[: count.value])
+            _X11.XFree(children)
+        print(None)
 
     def cardinals(self, win: int, name: str) -> tuple[int, ...]:
         """Read a CARDINAL list property on the open connection.
@@ -371,7 +424,10 @@ class X11Display:
         Returns:
             True when the window still has a queryable parent.
         """
-        return bool(win) and self.parent_of(int(win)) is not None
+        return bool(win) and (
+            int(win) in self.__dict__.get("_live_children", ())
+            or self.parent_of(int(win)) is not None
+        )
 
     def toplevel_ancestor(self, win: int) -> int | None:
         """Return the child-of-root frame ancestor of a client window."""
