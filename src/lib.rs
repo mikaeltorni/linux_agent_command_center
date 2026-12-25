@@ -18,3 +18,4 @@ pub mod state;
 pub mod vibe_hook;
 pub mod workflow;
 pub mod tracker;
+pub mod token_usage;

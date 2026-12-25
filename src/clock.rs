@@ -125,6 +125,37 @@ pub fn local_clock(seconds: f64) -> (i32, i32) {
     (parts.tm_hour, parts.tm_min)
 }
 
+/// Name the local calendar day of a time.
+///
+/// Parameters: seconds - epoch seconds.
+/// Returns: the date as YYYY-MM-DD.
+pub fn local_date(seconds: f64) -> String {
+    let time = seconds.floor() as libc::time_t;
+    // SAFETY: both pointers refer to local values, and an all-zero tm is valid.
+    let parts = unsafe {
+        let mut parts: libc::tm = std::mem::zeroed();
+        libc::localtime_r(&time, &mut parts);
+        parts
+    };
+    format!("{:04}-{:02}-{:02}", parts.tm_year + 1900, parts.tm_mon + 1, parts.tm_mday)
+}
+
+/// Read a clock time without a zone as local time.
+///
+/// Parameters: seconds - epoch seconds the same clock time has in UTC.
+/// Returns: the epoch seconds of that time in the user's zone.
+pub fn from_local(seconds: f64) -> f64 {
+    let whole = seconds.floor() as libc::time_t;
+    // SAFETY: both pointers refer to local values, and an all-zero tm is valid.
+    let local = unsafe {
+        let mut parts: libc::tm = std::mem::zeroed();
+        libc::gmtime_r(&whole, &mut parts);
+        parts.tm_isdst = -1;
+        libc::mktime(&mut parts)
+    };
+    local as f64 + (seconds - whole as f64)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

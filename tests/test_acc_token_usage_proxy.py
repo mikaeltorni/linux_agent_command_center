@@ -11,7 +11,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
-from acc_token_usage import collect_usage  # noqa: E402
+from usage_scan import collect_usage  # noqa: E402
 
 STAMP = "2026-09-24T12:00:00Z"
 LATER = "2026-09-24T12:05:00Z"

@@ -34,8 +34,7 @@ install_tracker_modules() {
     tracker_sessions kitty_outline kitty_background_logo acc_afk agent_status_publisher
     programming_prompts session_worktree codex_account_instances session_prompt_history
     agent_workflow_status acc_help acc_model_status_bar acc_workspace_placement
-    acc_token_usage rate_limit_timer acc_cli_windows agent_phase_resolve
-    acc_rate_limit_windows cat
+    rate_limit_timer acc_cli_windows agent_phase_resolve acc_rate_limit_windows cat
   )
   for name in "${modules[@]}"; do
     paths+=("$source/$name.py")
@@ -48,6 +47,8 @@ install_tracker_modules() {
       listed["$path"]=1
     done
   done
+  # The native acc-harness-rates replaced these modules.
+  run_as_target rm -f "$destination"/acc_token_usage_*.py
   run_as_target install -m 0644 -t "$destination" "${paths[@]}" || return 1
   printf '0\n' >&2
 }

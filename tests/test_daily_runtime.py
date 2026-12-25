@@ -166,7 +166,7 @@ def test_usage_publication_keeps_cline_and_api_calibration_cohorts(tmp_path):
     Returns: None.
     """
     print(f"tmp_path={tmp_path}")
-    from acc_token_usage import calendar_day, collect_usage, daily_payload_path
+    from usage_scan import calendar_day, collect_usage
 
     start = datetime(2026, 10, 4, 12)
     native = tmp_path / ".cline/data/sessions/app/turn.messages.json"
@@ -185,7 +185,7 @@ def test_usage_publication_keeps_cline_and_api_calibration_cohorts(tmp_path):
     result = collect_usage(tmp_path, state_dir=state)
     day = calendar_day(start.timestamp())
     assert result.daily == {day: 13000}
-    assert json.loads(daily_payload_path(state).read_text())["daily_by_harness"] == {
+    assert result.by_harness == {
         "api": {day: 9000}, "cline": {day: 4000},
     }
     print(None)

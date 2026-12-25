@@ -9,7 +9,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 import sqlite3
 
 from acc_runtime_history import collect_runtime_spans
-from acc_token_usage import calendar_day, collect_usage, scan_token_increments
+from usage_scan import calendar_day, collect_usage
 from rust_tools import tool_path
 
 
@@ -90,14 +90,10 @@ def test_antigravity_tokens_count_every_model_call_from_native_store(tmp_path):
     _conversation_db(conversations / "22222222-2222-4222-8222-222222222222.db", "/other", [
         (1_800_000_020, 5_000, 100, 0),
     ])
-    tokens = [row for row in scan_token_increments(tmp_path, state_dir=state) if row.harness == "antigravity"]
-    assert sorted((row.timestamp, row.project, row.tokens, row.processed_tokens) for row in tokens) == [
-        (1_800_000_005, "/repo", 300, 32_300),
-        (1_800_000_010, "/repo", 200, 33_000),
-        (1_800_000_020, "/other", 100, 5_100),
-    ]
-    snapshot = collect_usage(tmp_path, state_dir=state)
+    snapshot = collect_usage(tmp_path, state_dir=state, now=1_800_000_020)
     assert snapshot.daily == {calendar_day(1_800_000_000): 70_400}
+    assert {path: sum(days.values()) for path, days in snapshot.by_project.items()} == {"/repo": 65_300, "/other": 5_100}
+    assert snapshot.rates["antigravity"]["tokens_per_minute"] == 600
     print(None)
 
 

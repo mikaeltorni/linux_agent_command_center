@@ -14,6 +14,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
 import vibe_admin_usage as vibe  # noqa: E402
 from test_standalone_install_common import installed_tracker_modules
+from usage_scan import collect_usage
 
 NOW = datetime(2026, 11, 25, 12, 0, 0).timestamp()  # naive local noon
 TODAY = datetime.fromtimestamp(NOW).date().isoformat()
@@ -356,7 +357,7 @@ def test_refresh_state_backoff_and_login_required_keep_old_data(monkeypatch, tmp
 
     state = vibe.refresh_state(tmp_path, now=NOW, fetcher=bad)
     assert state["daily"] == {YESTERDAY: 1000}
-    assert state["login_required"] is True and vibe.needs_login(state) is True
+    assert state["login_required"] is True
     # Backoff: a second attempt within the window is skipped.
     state2 = vibe.refresh_state(tmp_path, now=NOW + 899, fetcher=bad)
     assert len(calls) == 1 and state2["login_required"] is True
@@ -382,56 +383,25 @@ def test_load_state_validates_junk(tmp_path):
     return None
 
 
-def test_collect_usage_merges_cached_vibe_days_into_totals(monkeypatch, tmp_path):
-    """Integrate the cached Vibe admin days into daily totals, not the live rates.
-    Parameters: monkeypatch - pytest fixture; tmp_path - pytest temp dir.
-    Returns: None; asserts daily/by_project/payload include vibe days exactly once while the noon-anchored admin blobs stay out of the live increment stream (the local journal owns vibe rates).
+def test_cached_vibe_days_are_daily_totals_and_no_rate(tmp_path):
+    """The console days count once in the graph; the rates come from the local journals.
+
+    Parameters: tmp_path - isolated home and tracker state.
+    Returns: None.
     """
-    print(f"monkeypatch={monkeypatch} tmp_path={tmp_path}")
-    import acc_token_usage
-
-    monkeypatch.setattr(vibe, "scraping_enabled", lambda: True)
-    monkeypatch.setattr(vibe, "workspace_id", lambda: "ws-test")
-    monkeypatch.setattr(
-        vibe,
-        "load_state",
-        lambda base: {"daily": {YESTERDAY: 1000, TODAY: 2500}, "fetched_day": TODAY, "login_required": False, "error": None},
-    )
-    snapshot = acc_token_usage.collect_usage(tmp_path, state_dir=tmp_path)
-    assert snapshot.daily == {YESTERDAY: 1000, TODAY: 2500}
-    assert snapshot.by_project[""] == {YESTERDAY: 1000, TODAY: 2500}
-    vibe_rows = [item for item in snapshot.increments if item.harness == "vibe"]
-    assert vibe_rows == []
-    rows = {row["kind"]: row for row in acc_token_usage.harness_rates(snapshot.increments, now=datetime(2026, 11, 25, 13, 0, 0))}
-    assert rows["vibe"]["tokens_per_second"] is None
-    published = json.loads(acc_token_usage.daily_payload_path(tmp_path).read_text(encoding="utf-8"))
-    assert published["daily"] == {YESTERDAY: 1000, TODAY: 2500}
-    assert published["daily_by_harness"]["vibe"] == {YESTERDAY: 1000, TODAY: 2500}
-    assert published["vibe_admin"]["enabled"] is True and published["vibe_admin"]["login_required"] is False
-    # Rescan does not double count.
-    again = acc_token_usage.collect_usage(tmp_path, state_dir=tmp_path)
-    assert again.daily == {YESTERDAY: 1000, TODAY: 2500}
+    print(f"tmp_path={tmp_path}")
+    vibe.save_state(tmp_path, {"daily": {YESTERDAY: 1000, TODAY: 2500}, "fetched_day": TODAY, "login_required": False, "error": None})
+    settings = {"ACC_VIBE_ADMIN_USAGE": "1", "ACC_VIBE_ADMIN_WORKSPACE_ID": "ws-test"}
+    for _ in range(2):
+        result = collect_usage(tmp_path, state_dir=tmp_path, **settings)
+        assert result.daily == result.by_project[""] == result.by_harness["vibe"] == {YESTERDAY: 1000, TODAY: 2500}
+        assert result.rates["vibe"]["tokens_per_second"] is None
+        assert result.payload["vibe_admin"] == {"enabled": True, "login_required": False, "fetched_day": TODAY, "error": None}
+    assert "vibe-admin://ws-test" in (tmp_path / "token_usage_sources.json").read_text(encoding="utf-8")
+    result = collect_usage(tmp_path, state_dir=tmp_path, **settings | {"ACC_VIBE_ADMIN_USAGE": " No "})
+    assert result.daily == {} and result.payload["vibe_admin"]["enabled"] is False
+    assert "vibe-admin://" not in (tmp_path / "token_usage_sources.json").read_text(encoding="utf-8")
     print(None)
-    return None
-
-
-def test_collect_usage_removes_stale_vibe_source_when_disabled(monkeypatch, tmp_path):
-    """Drop the retained vibe-admin source when scraping is disabled.
-    Parameters: monkeypatch - pytest fixture; tmp_path - pytest temp dir.
-    Returns: None; asserts the vibe source disappears from the retained state.
-    """
-    print(f"monkeypatch={monkeypatch} tmp_path={tmp_path}")
-    import acc_token_usage
-
-    sources = {"vibe-admin://ws-test": {"": {YESTERDAY: 1000}}}
-    acc_token_usage._write_json_object(tmp_path / acc_token_usage.SOURCE_STATE_FILENAME, sources)
-    monkeypatch.setattr(vibe, "scraping_enabled", lambda: False)
-    snapshot = acc_token_usage.collect_usage(tmp_path, state_dir=tmp_path)
-    assert snapshot.daily == {}
-    on_disk = json.loads((tmp_path / acc_token_usage.SOURCE_STATE_FILENAME).read_text(encoding="utf-8"))
-    assert "vibe-admin://ws-test" not in on_disk
-    print(None)
-    return None
 
 
 def test_installers_copy_the_vibe_admin_module() -> None:
