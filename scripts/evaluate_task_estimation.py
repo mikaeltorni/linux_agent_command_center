@@ -18,7 +18,9 @@ from pathlib import Path
 from statistics import median, quantiles
 from typing import Any
 
-from agent_task_estimation import HISTORY_FILENAME, MIN_SAMPLES
+from agent_task_estimation import HISTORY_FILENAME
+
+MIN_SAMPLES = 3  # Independent tasks the estimator needs, as in src/task_time/mod.rs.
 
 MINUTE_SECONDS = 60.0
 

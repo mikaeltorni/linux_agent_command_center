@@ -4,6 +4,7 @@ from contextlib import closing
 from datetime import timedelta
 import json
 from pathlib import Path
+import sqlite3
 
 import pytest
 
@@ -142,7 +143,8 @@ def test_backfill_repairs_legacy_antigravity_stage_samples(tmp_path):
     """
     print(f"tmp_path={tmp_path}")
     history = TaskTimeHistory(tmp_path / "state")
-    with closing(history._connect()) as db, db:
+    history.estimate(progress(), kind="antigravity")  # creates the tables
+    with closing(sqlite3.connect(history.path)) as db, db:
         for index in range(3):
             db.execute(
                 "INSERT INTO stage_samples "

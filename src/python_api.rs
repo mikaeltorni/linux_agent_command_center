@@ -8,6 +8,7 @@ use crate::pane;
 use crate::skills::{self, Scope};
 use crate::prompt_history;
 use crate::runtime_history;
+use crate::task_time;
 use crate::window_select::grid::{assign_monitors, numbers, Area, Tile};
 use crate::window_snapshot::{Reader, WindowState};
 use crate::worktree::{self, Resolver, Session};
@@ -18,6 +19,7 @@ use std::fmt::Display;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::PathBuf;
 use std::sync::{LazyLock, Mutex, PoisonError};
+use std::time::Duration;
 
 /// X11 connection kept between polls; opened by the first request.
 static WINDOWS: Mutex<Option<Reader>> = Mutex::new(None);
@@ -52,6 +54,8 @@ enum Request {
     RuntimeSpans { home: PathBuf, state: PathBuf },
     SourceSpans { kind: String, path: PathBuf },
     // serde cannot read an f64 in a tagged request while numbers keep their exact text.
+    // The same applies to the numbers inside `work`.
+    TaskTime { path: PathBuf, timeout: Number, work: Value },
     TurnSpans { turn: String, start: Number, end: Number, journals: Vec<PathBuf> },
 }
 
@@ -132,6 +136,12 @@ fn answer(request: Request) -> Value {
             finish(spans, json!(events))
         }
         Request::SourceSpans { kind, path } => finish(runtime_history::source_spans(&kind, &path, &[]), json!([])),
+        Request::TaskTime { path, timeout, work } => {
+            let timeout = Duration::from_secs_f64(timeout.as_f64().unwrap_or_default().clamp(0.0, 60.0));
+            let result = serde_json::from_value(work).map_err(|error| error.to_string())
+                .and_then(|work| task_time::run(&path, timeout, work).map_err(|error| error.to_string()));
+            finish(result, json!([]))
+        }
         Request::TurnSpans { turn, start, end, journals } => {
             let [start, end] = [start, end].map(|at| at.as_f64().unwrap_or_default());
             finish(runtime_history::turn_spans(&turn, start, end, &journals), json!([]))

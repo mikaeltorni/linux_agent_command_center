@@ -1,3 +1,4 @@
+from contextlib import closing
 import json
 import os
 import sqlite3
@@ -128,7 +129,8 @@ def test_backfill_enriches_old_samples_from_exact_turn_context(tmp_path):
         path.write_text("\n".join(json.dumps(r) for r in records))
         assert history.backfill([row]) == 1
         # Simulate an old import missing raw selectors without changing measurements.
-        with sqlite3.connect(history.path) as db:
+        # The library has its own SQLite, so an open connection here would lose its locks.
+        with closing(sqlite3.connect(history.path)) as db, db:
             db.execute("UPDATE samples SET model='spoken-name', effort=''")
         rows.append(row)
     assert history.backfill(rows) == 0
