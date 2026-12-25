@@ -294,10 +294,10 @@ def test_provider_retry_pauses_runtime_accumulation_and_preserves_quota_countdow
     ],
     ids=["subagents-run", "default-limit-screen", "subagents-after-prior-turn"],
 )
-def test_claude_usage_limit_auto_continue_publishes_reset_countdown(body_above_prompt):
+def test_claude_usage_limit_auto_continue_publishes_reset_countdown(monkeypatch, body_above_prompt):
     """Claude's usage-limit auto-continue footer publishes a reset countdown instead of DRAFT.
 
-    Parameters: body_above_prompt - transcript lines above Claude's empty composer.
+    Parameters: monkeypatch - clock replacement; body_above_prompt - transcript lines above Claude's empty composer.
     Returns: None.
     """
     print(f"body_above_prompt={body_above_prompt!r}")
@@ -331,6 +331,8 @@ def test_claude_usage_limit_auto_continue_publishes_reset_countdown(body_above_p
     assert row["phase"] == "RATE"
     assert row["phase_reason"] == "auto-continue-reset"
     assert row["queued_reset_at"] == expected_reset.isoformat()
+    # The banner compares the reset with the real clock, so hold it before the reset.
+    monkeypatch.setattr("agent_activity_age.time.time", now.timestamp)
     banner = activity_ages_for_entries([row])["acc-claude-limit"]
     assert banner.waiting_reset is True
     assert banner.text(now.timestamp()) == "-3:18:00"
