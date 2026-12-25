@@ -213,3 +213,112 @@ def test_unchanged_plan_is_worked_out_once(monkeypatch, capsys):
     assert calls == seen and "secret part" not in capsys.readouterr().out
     assert "testing" in first[0] and "testing" not in first[1] and "\n" not in first[2]
     print(None)
+
+
+def test_workflow_panel_repositions_when_right_tiled_frame_expands_leftward(monkeypatch):
+    """Reposition right-aligned workflow and age panels when parent offset shifts leftward.
+
+    Parameters: monkeypatch - substitute the X11 bindings.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch}")
+    import kitty_outline_helper as helper
+    from kitty_outline_helper import WorkflowProgressSpec
+
+    monkeypatch.setattr(helper, "_X11", MagicMock())
+    display = MagicMock()
+    display.text_extents.return_value = (120, 14, 11)
+    display.create_banner_pixmap.return_value = 0
+
+    workflow = TerminalBannerHost(display, "n1", align="right", y_offset=42)
+    workflow.spec = WorkflowProgressSpec((("Write code", "complete"),), ended="Complete")
+    workflow.win = 10
+    workflow._draw = object()
+    workflow._ensure_window = lambda: True  # type: ignore[method-assign]
+    workflow._paint = lambda text, ascent: None  # type: ignore[method-assign]
+
+    age = TerminalBannerHost(display, "n1", align="right", reserve=80)
+    age.spec = AgeSpec(since=1000, rgb=(160, 160, 160))
+    age.win = 11
+    age._draw = object()
+    age._ensure_window = lambda: True  # type: ignore[method-assign]
+    age._paint = lambda text, ascent: None  # type: ignore[method-assign]
+
+    # Initially tiled on the right half: root x=800, width=800 (right edge=1600).
+    wf_w = workflow.place(800, 0, 800, thickness=4, parent=77, offset=(800, 0, 800, 600), now=1600.0)
+    age_w = age.place(800, 0, 800, thickness=4, parent=77, offset=(800, 0, 800, 600), now=1600.0)
+    wf_call_1 = [c for c in display.place.call_args_list if c.args[0] == 10][-1]
+    age_call_1 = [c for c in display.place.call_args_list if c.args[0] == 11][-1]
+    assert wf_call_1.args[1] + wf_w == 800 - 4
+    assert age_call_1.args[1] + age_w == 800 - 4 - 80
+
+    # Steady-state poll must stay cached and skip redundant display.place calls.
+    display.place.reset_mock()
+    workflow.place(800, 0, 800, thickness=4, parent=77, offset=(800, 0, 800, 600), now=1600.1)
+    age.place(800, 0, 800, thickness=4, parent=77, offset=(800, 0, 800, 600), now=1600.1)
+    display.place.assert_not_called()
+
+    # Left sibling closes and retiles this window leftward to full width (0..1600):
+    # root box_x is unchanged, but parent-relative place_x increases by 800.
+    workflow.place(0, 0, 1600, thickness=4, parent=77, offset=(0, 0, 1600, 600), now=1600.2)
+    age.place(0, 0, 1600, thickness=4, parent=77, offset=(0, 0, 1600, 600), now=1600.2)
+    wf_calls_2 = [c for c in display.place.call_args_list if c.args[0] == 10]
+    age_calls_2 = [c for c in display.place.call_args_list if c.args[0] == 11]
+    assert wf_calls_2, "workflow panel was not repositioned after leftward retile"
+    assert age_calls_2, "age panel was not repositioned after leftward retile"
+    assert wf_calls_2[-1].args[1] + wf_w == 1600 - 4
+    assert age_calls_2[-1].args[1] + age_w == 1600 - 4 - 80
+
+    # Retiling back to the right half moves both overlays back immediately.
+    display.place.reset_mock()
+    workflow.place(800, 0, 800, thickness=4, parent=77, offset=(800, 0, 800, 600), now=1600.3)
+    age.place(800, 0, 800, thickness=4, parent=77, offset=(800, 0, 800, 600), now=1600.3)
+    wf_calls_3 = [c for c in display.place.call_args_list if c.args[0] == 10]
+    age_calls_3 = [c for c in display.place.call_args_list if c.args[0] == 11]
+    assert wf_calls_3[-1].args[1] + wf_w == 800 - 4
+    assert age_calls_3[-1].args[1] + age_w == 800 - 4 - 80
+    print(None)
+
+
+def test_child_overlay_hosts_reposition_when_parent_offset_changes(monkeypatch):
+    """Reposition glyph and draft hosts when parent offset or reparent state changes.
+
+    Parameters: monkeypatch - substitute the X11 bindings.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch}")
+    import kitty_outline_helper as helper
+
+    monkeypatch.setattr(helper, "_X11", MagicMock())
+    display = MagicMock()
+    display.text_extents.return_value = (30, 14, 11)
+    display.show_ink_glyph.return_value = 99
+
+    glyph = helper.WindowIdGlyphHost(display, "n1")
+    glyph.win = 20
+    glyph._draw = object()
+    glyph._ensure_window = lambda: True  # type: ignore[method-assign]
+    paint = SimpleNamespace(text="694", x=850, y=10)
+
+    glyph.place(paint, parent=77, offset=(800, 0, 800, 600))
+    assert display.place_glyph.call_args.args[1:3] == (50, 10)
+    display.place_glyph.reset_mock()
+    glyph.place(paint, parent=77, offset=(800, 0, 800, 600))
+    display.place_glyph.assert_not_called()
+    glyph.place(paint, parent=77, offset=(0, 0, 1600, 600))
+    assert display.place_glyph.call_args.args[1:3] == (850, 10)
+
+    draft = helper.DraftTypingHost(display, "n1")
+    draft.set_active(True)
+    draft.win = 21
+    draft._ensure_window = lambda: True  # type: ignore[method-assign]
+    box = (890, 10, 28, 18)
+
+    draft.place(box, parent=77, offset=(800, 0, 800, 600), now=1.0)
+    assert display.place.call_args.args[1:3] == (90, 10)
+    display.place.reset_mock()
+    draft.place(box, parent=77, offset=(800, 0, 800, 600), now=1.0)
+    display.place.assert_not_called()
+    draft.place(box, parent=77, offset=(0, 0, 1600, 600), now=1.0)
+    assert display.place.call_args.args[1:3] == (890, 10)
+    print(None)

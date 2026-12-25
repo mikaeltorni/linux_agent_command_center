@@ -114,6 +114,7 @@ class WindowIdGlyphHost:
         self._ink_pixmap = 0
         self._visible = False
         self._last_paint: Any = None
+        self._last_place_pos: tuple[int, int] | None = None
         self._last_parent: int | None = None
         self._last_box: tuple[int, int, int, int] | None = None
         print(None)
@@ -139,6 +140,8 @@ class WindowIdGlyphHost:
         )
         self._visible = False
         self._last_paint = None
+        self._last_place_pos = None
+        self._last_parent = None
         result = bool(self._draw)
         print(result)
         return result
@@ -184,13 +187,16 @@ class WindowIdGlyphHost:
             print(None)
             return None
         text_width, line_height, ascent = extents
+        effective_parent = parent if offset is not None else None
         place_x, place_y = int(paint.x), int(paint.y)
-        if parent is not None and offset is not None:
+        if effective_parent is not None and offset is not None:
             place_x, place_y = place_x - offset[0], place_y - offset[1]
+        place_pos = (place_x, place_y)
         same = (
             self._visible
             and self._last_paint == paint
-            and self._last_parent == parent
+            and getattr(self, "_last_place_pos", None) == place_pos
+            and self._last_parent == effective_parent
         )
         if not same:
             self.display.place_glyph(
@@ -199,7 +205,7 @@ class WindowIdGlyphHost:
                 place_y,
                 max(1, text_width),
                 max(1, line_height),
-                parent=parent if offset is not None else None,
+                parent=effective_parent,
             )
             pixmap = self.display.show_ink_glyph(
                 self.win,
@@ -215,7 +221,8 @@ class WindowIdGlyphHost:
                 return None
             self._ink_pixmap = pixmap
             self._last_paint = paint
-            self._last_parent = parent
+            self._last_place_pos = place_pos
+            self._last_parent = effective_parent
             self._last_box = (int(paint.x), int(paint.y), max(1, int(text_width)), max(1, int(line_height)))
             self._visible = True
         print(paint)
@@ -234,6 +241,7 @@ class WindowIdGlyphHost:
             _X11.XFlush(self.display.dpy)
         self._visible = False
         self._last_paint = None
+        self._last_place_pos = None
         self._last_parent = None
         self._last_box = None
         print(None)
@@ -255,6 +263,8 @@ class WindowIdGlyphHost:
         self.win = 0
         self._visible = False
         self._last_paint = None
+        self._last_place_pos = None
+        self._last_parent = None
         self._last_box = None
         print(None)
 
@@ -276,6 +286,7 @@ class DraftTypingHost:
         self.win = 0
         self._visible = False
         self._last_box: tuple[int, int, int, int] | None = None
+        self._last_place_pos: tuple[int, int] | None = None
         self._last_parent: int | None = None
         self._last_dots: tuple[tuple[float, float], ...] | None = None
         print(None)
@@ -305,6 +316,7 @@ class DraftTypingHost:
         self.win = self.display.create_strip(BANNER_BG_RGB, BANNER_OPACITY)
         self._visible = False
         self._last_box = None
+        self._last_place_pos = None
         self._last_parent = None
         self._last_dots = None
         result = bool(self.win)
@@ -331,11 +343,18 @@ class DraftTypingHost:
             print(None)
             return None
         bx, by, bw, bh = box
+        effective_parent = parent if offset is not None else None
         place_x, place_y = bx, by
-        if parent is not None and offset is not None:
+        if effective_parent is not None and offset is not None:
             place_x, place_y = bx - offset[0], by - offset[1]
+        place_pos = (place_x, place_y)
         dots = draft_typing_dots(time.monotonic() if now is None else float(now))
-        moved = not self._visible or self._last_box != box or self._last_parent != parent
+        moved = (
+            not self._visible
+            or self._last_box != box
+            or getattr(self, "_last_place_pos", None) != place_pos
+            or self._last_parent != effective_parent
+        )
         if moved:
             self.display.place(
                 self.win,
@@ -345,10 +364,11 @@ class DraftTypingHost:
                 bh,
                 BANNER_BG_RGB,
                 BANNER_OPACITY,
-                parent=parent if offset is not None else None,
+                parent=effective_parent,
             )
             self._last_box = box
-            self._last_parent = parent
+            self._last_place_pos = place_pos
+            self._last_parent = effective_parent
             self._visible = True
             self._last_dots = None
         if moved or dots != self._last_dots:
@@ -369,6 +389,7 @@ class DraftTypingHost:
             _X11.XFlush(self.display.dpy)
         self._visible = False
         self._last_box = None
+        self._last_place_pos = None
         self._last_parent = None
         self._last_dots = None
         print(None)
@@ -385,6 +406,7 @@ class DraftTypingHost:
             self.win = 0
         self._visible = False
         self._last_box = None
+        self._last_place_pos = None
         self._last_parent = None
         self._last_dots = None
         print(None)
