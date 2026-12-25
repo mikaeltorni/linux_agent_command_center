@@ -22,7 +22,7 @@ from acc_workspace_placement import (
     schedule_window_placement,
 )
 from acc_session_monitors import (
-    has_saved_position, placement_is_settling, read_monitor_layout, remember_session_monitors, saved_monitor_target,
+    placement_is_settling, read_monitor_layout, remember_session_monitors, returning_position, saved_monitor_target,
 )
 
 
@@ -300,16 +300,20 @@ def settling_session_workspace(feature_key: str) -> int | None:
     try:
         entry = next((row for row in list_sessions()
                       if feature_key and (row.get("launch_env") or {}).get("ACC_FEATURE_KEY") == feature_key), None)
-        # The AFK watcher returns saved windows to their own desktop, not the project's.
-        if (entry and placement_is_settling(entry.get("last_opened_at", ""))
-                and not has_saved_position(str(entry.get("tmux_name") or ""))):
+        if entry and placement_is_settling(entry.get("last_opened_at", "")):
             launch_env = entry.get("launch_env") or {}
             project_path = str(entry.get("project_path") or "")
-            if project_path:
-                workspace = resolve_project_placement(project_path, launch_env=launch_env).workspace
-            if workspace is None:
-                workspace = _transfer_source_workspace(launch_env)
-    except (OSError, ValueError) as exc:
+            # After login the AFK watcher returns windows to their own desktop, not the project's.
+            returning = returning_position(str(entry.get("tmux_name") or ""))
+            if returning:
+                desktop = returning.get("workspace")
+                workspace = None if desktop is None else int(desktop) + 1
+            else:
+                if project_path:
+                    workspace = resolve_project_placement(project_path, launch_env=launch_env).workspace
+                if workspace is None:
+                    workspace = _transfer_source_workspace(launch_env)
+    except (OSError, TypeError, ValueError) as exc:
         logger.warning("settling workspace unavailable feature_key=%s error=%s", feature_key, exc)
     print(workspace, file=sys.stderr)
     return workspace

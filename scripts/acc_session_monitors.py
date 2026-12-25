@@ -287,6 +287,27 @@ def has_saved_position(tmux_name: str, root: Path | None = None) -> bool:
     return result
 
 
+def returning_position(tmux_name: str, root: Path | None = None) -> dict | None:
+    """Find the position the AFK watcher still has to return a session's window to.
+
+    Parameters: tmux_name - recorded tmux session; root - optional tracker state root.
+    Returns: the waiting record with its zero-based workspace, or None when nothing waits.
+    """
+    print(f'tmux_name={tmux_name} root={root}', file=sys.stderr)
+    from tracker_sessions import state_dir
+    try:
+        data = json.loads(((root or state_dir()) / 'afk-window-positions.json').read_text())
+        records = list(data['pending'])
+        # Open and closed windows wait for a return only after a reboot.
+        if data['boot'] != Path('/proc/sys/kernel/random/boot_id').read_text().strip():
+            records += [*data['windows'].values(), *data['closed']]
+        result = next((record for record in records if record['key'] == f'tmux:{tmux_name}'), None)
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        result = None
+    print(result, file=sys.stderr)
+    return result
+
+
 def saved_display_absent(saved: object, layout: list[dict]) -> bool:
     """Check whether a valid remembered display is missing from the current desktop.
 
