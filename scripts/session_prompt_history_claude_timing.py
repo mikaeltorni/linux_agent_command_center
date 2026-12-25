@@ -1,6 +1,7 @@
 """Read confirmed Claude Code turn timing for completed ACC workflows."""
 
 from datetime import datetime, timezone
+from functools import lru_cache
 import json
 from pathlib import Path
 import sys
@@ -78,24 +79,40 @@ def claude_live_selectors(row: dict) -> tuple[str, str]:
     result = "", ""
     path = claude_transcript(row)
     if path is not None:
-        with path.open("rb") as stream:
-            size = stream.seek(0, 2)
-            window = TAIL_BYTES
-            while not result[0]:
-                stream.seek(max(0, size - window))
-                for line in reversed(stream.read(window).splitlines()):
-                    if b'"assistant"' not in line:
-                        continue
-                    try:
-                        record = json.loads(line)
-                    except ValueError:
-                        continue  # the window may start inside a record
-                    model = native_model(record) if isinstance(record, dict) else ""
-                    if model:
-                        result = model, str(record.get("effort") or "").strip().lower()
-                        break
-                if window >= size:
+        info = path.stat()
+        result = _reply_selectors(path, (info.st_ino, info.st_mtime_ns, info.st_size))
+    print(result, file=sys.stderr)
+    return result
+
+
+@lru_cache(maxsize=256)
+def _reply_selectors(path: Path, version: tuple[int, int, int]) -> tuple[str, str]:
+    """Search one version of a transcript backwards for its latest main reply.
+
+    Parameters: path - transcript; version - inode, change time and size, so an
+        unchanged transcript is read once.
+    Returns: native model and normalized effort, both empty before the first reply.
+    """
+    print(f"path=<private transcript> version={version}", file=sys.stderr)
+    result = "", ""
+    with path.open("rb") as stream:
+        size = stream.seek(0, 2)
+        window = TAIL_BYTES
+        while not result[0]:
+            stream.seek(max(0, size - window))
+            for line in reversed(stream.read(window).splitlines()):
+                if b'"assistant"' not in line:
+                    continue
+                try:
+                    record = json.loads(line)
+                except ValueError:
+                    continue  # the window may start inside a record
+                model = native_model(record) if isinstance(record, dict) else ""
+                if model:
+                    result = model, str(record.get("effort") or "").strip().lower()
                     break
-                window *= 4
+            if window >= size:
+                break
+            window *= 4
     print(result, file=sys.stderr)
     return result

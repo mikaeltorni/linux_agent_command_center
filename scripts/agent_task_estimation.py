@@ -13,11 +13,11 @@ import json
 import math
 import os
 import sqlite3
-from contextlib import closing
+from contextlib import closing, contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 from statistics import median, quantiles
-from typing import Any, Callable
+from typing import Any, Callable, Iterator
 
 from agent_workflow_status import (WorkflowProgress, assigned_workflow_path, read_workflow_progress, read_workflow_request,
                                    workflow_current_code_step, workflow_code_roles, is_code_stage)
@@ -383,6 +383,48 @@ class TaskTimeHistory:
         print(f"self={object.__repr__(self)} state_dir={state_dir} timeout={timeout}")
         self.timeout = timeout
         self.path = Path(state_dir) / HISTORY_FILENAME
+        self._batching = False
+        self._shared: sqlite3.Connection | None = None
+        print(None)
+
+    @contextmanager
+    def batch(self) -> Iterator[None]:
+        """Share one connection between the calls made inside this block.
+
+        Opening checks the whole schema and closing flushes to disk, which is
+        too slow to repeat for every session. Commits inside the block reach the
+        disk together when it ends.
+
+        Parameters: self - store instance.
+        Returns: a context without a value.
+        """
+        print(f"self={object.__repr__(self)}")
+        self._batching = True
+        try:
+            yield
+        finally:
+            self._batching = False
+            shared, self._shared = self._shared, None
+            if shared is not None:
+                shared.close()
+            print(None)
+
+    @contextmanager
+    def _open(self) -> Iterator[sqlite3.Connection]:
+        """Provide the shared connection of a batch, or one for this call only.
+
+        Parameters: self - store instance.
+        Returns: a context that yields the connection.
+        """
+        print(f"self={object.__repr__(self)}")
+        if not self._batching:
+            with closing(self._connect()) as connection:
+                yield connection
+        else:
+            if self._shared is None:
+                self._shared = self._connect()
+                self._shared.execute("PRAGMA synchronous=NORMAL")
+            yield self._shared
         print(None)
 
     def _connect(self) -> sqlite3.Connection:
@@ -446,7 +488,7 @@ class TaskTimeHistory:
               f"kind={kind} model={model} effort={effort} per_task={per_task}", file=sys.stderr)
         if not key.strip() or not math.isfinite(seconds) or seconds <= 0 or units <= 0:
             raise ValueError('A sample needs an id, positive finite seconds and action count')
-        with closing(self._connect()) as db, db:
+        with self._open() as db, db:
             cursor = db.execute('INSERT OR IGNORE INTO samples '
                                 '(sample_key, project, kind, model, seconds, units, recorded_at, per_task, effort) '
                                 'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
@@ -470,7 +512,7 @@ class TaskTimeHistory:
         Returns: upper-quartile correction multiplier and independent task count.
         """
         print(f"self={object.__repr__(self)} project={project} kind={kind} model={model} effort={effort} bucket={bucket} unit_rate={unit_rate} history_kind={history_kind}")
-        with closing(self._connect()) as db:
+        with self._open() as db:
             rows = list(db.execute('SELECT f.*, s.units AS sample_units, s.per_task AS sample_per_task '
                                    'FROM forecasts f LEFT JOIN samples s ON s.sample_key=f.task_key '
                                    'WHERE f.history_kind=? AND f.actual_seconds>0 '
@@ -510,7 +552,7 @@ class TaskTimeHistory:
         Returns: None.
         """
         print(f"self={object.__repr__(self)} task_key={task_key} done={done} total={total} active={active} result={result} project={project} kind={kind} model={model} effort={effort}")
-        with closing(self._connect()) as db, db:
+        with self._open() as db, db:
             if result['status'] == 'complete':
                 db.execute('UPDATE forecasts SET actual_seconds=max(0, ?-active) '
                            'WHERE task_key=? AND actual_seconds IS NULL', (active, task_key))
@@ -581,7 +623,7 @@ class TaskTimeHistory:
             return result
         pace_done = done if observed_completed_steps is None else max(0, observed_completed_steps)
         actions = _timing_actions(progress)
-        with closing(self._connect()) as db:
+        with self._open() as db:
             rows = list(db.execute('SELECT * FROM samples ORDER BY recorded_at DESC LIMIT 2000'))
             stages = list(db.execute('SELECT * FROM stage_samples WHERE verified=1 ORDER BY recorded_at DESC LIMIT 2000'))
         rates, basis, history_kind, samples = task_rates(rows, total, project, kind, model, effort)
@@ -673,7 +715,7 @@ class TaskTimeHistory:
         actions = _timing_actions(progress)
         stage_layout = json.dumps([(action['step'], action['owner'], action['feature']) for action in actions])
         task_key = f"history:{sample_id or session}:{scope}"
-        with closing(self._connect()) as db, db:
+        with self._open() as db, db:
             previous = db.execute('SELECT * FROM observations WHERE session=?', (session,)).fetchone()
             if (previous is None or previous['scope'] != scope or previous['dimension_key'] != dimension_key
                     or done < previous['done'] or (previous['stage_layout'] and previous['stage_layout'] != stage_layout)):
@@ -754,7 +796,7 @@ class TaskTimeHistory:
 
     def active_seconds(self, session: str, progress: WorkflowProgress) -> float:
         """Read active time for the current scope without altering it."""
-        with closing(self._connect()) as db:
+        with self._open() as db:
             row = db.execute('SELECT active FROM observations WHERE session=? AND scope=?',
                              (session, _identity(progress))).fetchone()
         return row['active'] if row else 0.0
@@ -766,7 +808,7 @@ class TaskTimeHistory:
         Returns: None.
         """
         print(f"self={object.__repr__(self)}", file=sys.stderr)
-        with closing(self._connect()) as db, db:
+        with self._open() as db, db:
             models = [row['model'] for row in db.execute(
                 "SELECT DISTINCT model FROM stage_samples WHERE kind='antigravity' AND effort=''"
             )]
@@ -820,7 +862,7 @@ class TaskTimeHistory:
             if row.get('kind') not in {'vibe', 'claude', 'antigravity', *CODEX_TRANSCRIPT_KINDS}:
                 continue
             key = f"history:{row.get('runtime_session_id') or row.get('id')}:{_identity(progress)}"
-            with closing(self._connect()) as db:
+            with self._open() as db:
                 existing = db.execute('SELECT * FROM samples WHERE sample_key=?', (key,)).fetchone()
             if existing is not None and existing['effort']:
                 continue
@@ -841,7 +883,7 @@ class TaskTimeHistory:
                 (model, effort), intervals = measurement
                 if existing is not None:
                     if effort:
-                        with closing(self._connect()) as db, db:
+                        with self._open() as db, db:
                             db.execute('UPDATE samples SET model=?, effort=? WHERE sample_key=?', (model, effort, key))
                     continue
                 seconds = measured_seconds(intervals, started, cutoff)
@@ -892,62 +934,63 @@ def attach_task_estimates(snapshot: dict[str, Any], registry: list[dict[str, Any
     history = TaskTimeHistory(state_dir)
     estimates: dict[str, Any] = {}
     live_cache = {}
-    for status in snapshot.get('entries') or []:
-        name = str(status.get('tmux_name') or '')
-        row = rows_by_tmux.get(name)
-        source = workflow_source(row) if row else None
-        if source is None:
-            continue
-        progress = read_workflow_progress(source)
-        if not progress.tasks:
-            continue
-        scope = _identity(progress)
-        model, effort = task_time_dimensions(row)
-        effort = str(status.get('reasoning_effort') or effort).strip().lower()
-        if row.get('kind') == 'vibe':
-            from session_prompt_history import vibe_session_effort, vibe_session_model
-            model = model or vibe_session_model(row)
-            preset = vibe_model_preset(model)
-            if preset:
-                model = preset[3]  # Completed turns store the provider id.
-            effort = effort or vibe_session_effort(row)
-        elif row.get('kind') == 'claude':
-            from session_prompt_history_claude_timing import claude_live_selectors
-            try:
-                native_model, native_effort = claude_live_selectors(row)
-            except OSError:
-                native_model, native_effort = '', ''
-            # Launch aliases such as ``opus`` never match recorded model ids.
-            model, effort = native_model or model, native_effort or effort
-        elif row.get('kind') == 'antigravity':
-            from session_prompt_history_antigravity_timing import antigravity_live_selectors
-            try:
-                native_model, native_effort = antigravity_live_selectors(row)
-            except OSError:
-                native_model, native_effort = '', ''
-            # Bare launches, display labels and mid-session switches resolve from native replies.
-            model, effort = native_model or model, native_effort or effort
-        identity = (scope, progress.counts, progress.stage, bool(status.get('run_active')), model, effort)
-        saved = cached.get(name)
-        if not refresh and saved and saved[0] == identity:
-            result = saved[1]
-        else:
-            fields = dict(project=str(row.get('project_path') or ''), kind=str(row.get('kind') or ''),
-                          model=model, effort=effort)
-            start = status.get('task_started_at') or status.get('run_started_at')
-            try:
-                started = datetime.fromisoformat(start.replace('Z', '+00:00')) if start else None
-            except (TypeError, ValueError, AttributeError):
-                started = None
-            if source.name == 'workflow.md':
-                result = history.estimate(progress, **fields)
+    with history.batch():
+        for status in snapshot.get('entries') or []:
+            name = str(status.get('tmux_name') or '')
+            row = rows_by_tmux.get(name)
+            source = workflow_source(row) if row else None
+            if source is None:
+                continue
+            progress = read_workflow_progress(source)
+            if not progress.tasks:
+                continue
+            scope = _identity(progress)
+            model, effort = task_time_dimensions(row)
+            effort = str(status.get('reasoning_effort') or effort).strip().lower()
+            if row.get('kind') == 'vibe':
+                from session_prompt_history import vibe_session_effort, vibe_session_model
+                model = model or vibe_session_model(row)
+                preset = vibe_model_preset(model)
+                if preset:
+                    model = preset[3]  # Completed turns store the provider id.
+                effort = effort or vibe_session_effort(row)
+            elif row.get('kind') == 'claude':
+                from session_prompt_history_claude_timing import claude_live_selectors
+                try:
+                    native_model, native_effort = claude_live_selectors(row)
+                except OSError:
+                    native_model, native_effort = '', ''
+                # Launch aliases such as ``opus`` never match recorded model ids.
+                model, effort = native_model or model, native_effort or effort
+            elif row.get('kind') == 'antigravity':
+                from session_prompt_history_antigravity_timing import antigravity_live_selectors
+                try:
+                    native_model, native_effort = antigravity_live_selectors(row)
+                except OSError:
+                    native_model, native_effort = '', ''
+                # Bare launches, display labels and mid-session switches resolve from native replies.
+                model, effort = native_model or model, native_effort or effort
+            identity = (scope, progress.counts, progress.stage, bool(status.get('run_active')), model, effort)
+            saved = cached.get(name)
+            if not refresh and saved and saved[0] == identity:
+                result = saved[1]
             else:
-                result = history.observe(name, progress, working=bool(status.get('run_active')),
-                                         now=now, run_started_at=started,
-                                         sample_id=str(row.get('runtime_session_id') or row.get('id') or name), **fields)
-        status['task_time_estimate'] = result
-        estimates[str(source)] = result
-        live_cache[name] = (identity, result)
+                fields = dict(project=str(row.get('project_path') or ''), kind=str(row.get('kind') or ''),
+                              model=model, effort=effort)
+                start = status.get('task_started_at') or status.get('run_started_at')
+                try:
+                    started = datetime.fromisoformat(start.replace('Z', '+00:00')) if start else None
+                except (TypeError, ValueError, AttributeError):
+                    started = None
+                if source.name == 'workflow.md':
+                    result = history.estimate(progress, **fields)
+                else:
+                    result = history.observe(name, progress, working=bool(status.get('run_active')),
+                                             now=now, run_started_at=started,
+                                             sample_id=str(row.get('runtime_session_id') or row.get('id') or name), **fields)
+            status['task_time_estimate'] = result
+            estimates[str(source)] = result
+            live_cache[name] = (identity, result)
     snapshot['workflow_estimates'] = estimates
     _ESTIMATE_TICKS[state_dir] = (now.timestamp() if refresh else previous_at, live_cache)
     print(None)

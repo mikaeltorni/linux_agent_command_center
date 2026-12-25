@@ -5,6 +5,7 @@ from __future__ import annotations
 import sys
 from datetime import datetime, timezone
 from typing import Any, Callable, Iterable
+from session_prompt_cache import appended_items, unchanged_items
 from session_worktree import (
     _claude_session_files,
     _grok_session_files,
@@ -118,6 +119,26 @@ def _launch_prompt(entry: dict[str, Any]) -> tuple[str, list[str]]:
     return result
 
 
+def _claude_prompt(record: dict[str, Any]) -> tuple[str, list[str]] | None:
+    """Read the prompt in one Claude record.
+
+    Parameters: record - transcript record.
+    Returns: display text and image sources, or None for other records.
+    """
+    print("record=<private transcript item>", file=sys.stderr)
+    record = _claude_user_record(record)
+    message = record.get("message")
+    result = None
+    if (record.get("type") == "user" and not record.get("isMeta")
+            and isinstance(message, dict) and message.get("role") == "user"):
+        text = _user_prompt(record, "claude")
+        images = content_image_sources(message.get("content"))
+        if text or images:
+            result = text, images
+    print(f"found={result is not None}", file=sys.stderr)
+    return result
+
+
 def _recorded_prompts(entry: dict[str, Any]) -> list[tuple[str, list[str]]]:
     """Return the prompts one session recorded itself, with attachments, oldest first.
 
@@ -141,22 +162,16 @@ def _recorded_prompts(entry: dict[str, Any]) -> list[tuple[str, list[str]]]:
         prompts = _opencode_prompts(runtime_id, env)
     elif kind == "claude":
         prompts = []
-        for record in _claude_records(entry):
-            message = record.get("message")
-            if (record.get("type") != "user" or record.get("isMeta")
-                    or not isinstance(message, dict) or message.get("role") != "user"):
-                continue
-            content = message.get("content")
-            text = _user_prompt(record, kind)
-            images = content_image_sources(content)
-            if text or images:
-                prompts.append((text, images))
+        for path in _transcript_files(entry):
+            try:
+                prompts += appended_items(path, "claude", _claude_prompt)
+            except OSError as exc:
+                logger.warning("prompt history transcript read failed path=%s error=%s", path, exc)
     elif kind in CODEX_TRANSCRIPT_KINDS:
-        prompts = [
+        prompts = unchanged_items("codex", _transcript_files(entry), lambda files: [
             (turn["text"], turn.get("_images") or [])
-            for turn in _codex_history_turns(_records(_transcript_files(entry)),
-                                             include_metadata=False, include_agent=False)
-        ]
+            for turn in _codex_history_turns(_records(files), include_metadata=False, include_agent=False)
+        ])
     elif kind == "grok":
         prompts = []
         chunk_index: object = None
