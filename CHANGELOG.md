@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- The Vibe console reader is a native program, `acc-vibe-usage`. It replaces
+  `vibe_admin_usage.py`; `acc vibe-login` works as before.
 - The history of a long Codex session opens faster: reading a transcript of 128 MB takes
   0.1 s instead of 0.7 s.
 - A Claude notice with a broken time zone name no longer stops a status update, and an

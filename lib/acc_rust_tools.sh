@@ -118,6 +118,7 @@ acc_install_tracker_tools() {
   acc_install_rust_tool acc-opencode-free "$1/acc-opencode-free" || return 1
   acc_install_rust_tool acc-focus-window "$1/acc-focus-window" || return 1
   acc_install_rust_tool acc-harness-rates "$1/acc-harness-rates" || return 1
+  acc_install_rust_tool acc-vibe-usage "$1/acc-vibe-usage" || return 1
   acc_install_rust_tool acc-vibe-hook "$1/acc-vibe-hook" || return 1
   printf '0\n' >&2
 }

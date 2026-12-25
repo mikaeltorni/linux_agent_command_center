@@ -15,16 +15,28 @@ from typing import Any
 LIBRARY = "libacc_tools.so"
 
 
+def native_path(name: str) -> Path:
+    """Locate a native file beside the installed scripts, or in the build of a checkout.
+
+    Parameters: name - file name of a program or library.
+    Returns: its path, which may not exist.
+    """
+    print(f"name={name}", file=sys.stderr)
+    folder = Path(__file__).resolve().parent
+    installed = folder / name
+    result = installed if installed.exists() else folder.parent / "target" / "release" / name
+    print(result, file=sys.stderr)
+    return result
+
+
 def library_path() -> Path:
-    """Locate the library beside the installed scripts, or in the build of a checkout.
+    """Locate the native library.
 
     Parameters: none.
     Returns: its path, which may not exist.
     """
     print("parameters=none", file=sys.stderr)
-    folder = Path(__file__).resolve().parent
-    installed = folder / LIBRARY
-    result = installed if installed.exists() else folder.parent / "target" / "release" / LIBRARY
+    result = native_path(LIBRARY)
     print(result, file=sys.stderr)
     return result
 

@@ -25,6 +25,7 @@ pub mod session_start;
 pub mod pytext;
 pub mod skills;
 pub mod state;
+pub mod vibe_admin;
 pub mod vibe_hook;
 pub mod window_select;
 pub mod window_snapshot;

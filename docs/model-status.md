@@ -151,7 +151,7 @@ merges the `vibe-admin://` source into `daily_token_usage.json` and publishes
 `daily_by_harness.vibe` and the `vibe_admin` status fields `enabled`,
 `login_required`, `fetched_day` and `error`.
 
-Use `python3 ~/.local/bin/vibe_admin_usage.py [--state-dir DIR]` to inspect
+Use `~/.local/bin/acc-vibe-usage [--state-dir DIR]` to inspect
 the cache. Add `--refresh [--force] [--days-back N]` to fetch usage manually.
 The default history is 120 days. `--force` bypasses either refresh interval.
 

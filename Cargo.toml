@@ -72,6 +72,10 @@ path = "src/bin/acc-afk-hotkey.rs"
 name = "acc-estimate-accuracy"
 path = "src/bin/acc-estimate-accuracy.rs"
 
+[[bin]]
+name = "acc-vibe-usage"
+path = "src/bin/acc-vibe-usage.rs"
+
 [dependencies]
 libc = "0.2"
 memchr = "2"

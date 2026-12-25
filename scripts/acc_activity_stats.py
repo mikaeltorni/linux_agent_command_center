@@ -11,7 +11,7 @@ from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 
-import vibe_admin_usage
+from acc_native import native_path
 from acc_daily_runtime import (
     _token_day_counts,
     daily_runtime_cells,
@@ -288,15 +288,13 @@ def _publish_activity_snapshot_impl(
     }
     # The independent token collector may still hold the previous scan.
     # Replace only its Vibe contribution, leaving project attribution alone.
-    if vibe_admin_usage.scraping_enabled():
-        cached = vibe_admin_usage.load_state(Path(token_path).parent)
-        refreshed = _token_day_counts(cached["daily"])
-        if refreshed:
-            vibe = clean_harness_tokens.setdefault("vibe", {})
-            for day, count in refreshed.items():
-                other = max(0, clean_tokens.get(day, 0) - vibe.get(day, 0))
-                clean_tokens[day] = other + count
-                vibe[day] = count
+    refreshed = _token_day_counts(vibe_console_days(Path(token_path).parent))
+    if refreshed:
+        vibe = clean_harness_tokens.setdefault("vibe", {})
+        for day, count in refreshed.items():
+            other = max(0, clean_tokens.get(day, 0) - vibe.get(day, 0))
+            clean_tokens[day] = other + count
+            vibe[day] = count
     daily = {"commits": all_commits, "stars": all_stars, "minus_stars": all_minus_stars, "star_actors": all_star_actors, "tokens": clean_tokens}
     runtime, harness_runtime = daily_runtime_cells(
         destination.parent, tokens=clean_tokens,
@@ -314,6 +312,25 @@ def _publish_activity_snapshot_impl(
         "commit_roots": [str(path) for path in paths], "commits_24h": rolling,
     }
     write_activity_json(destination, result)
+    print(result)
+    return result
+
+
+def vibe_console_days(state_dir: Path, *options: str) -> dict[str, Any]:
+    """Read the Vibe tokens of the web console by day.
+
+    Parameters: state_dir - tracker state directory; options - `--refresh` reads the console again when due.
+    Returns: tokens by day, or none when the console is switched off or its reader fails.
+    """
+    print(f"state_dir={state_dir} options={options}")
+    command = [str(native_path("acc-vibe-usage")), "--daily", *options, "--state-dir", str(state_dir)]
+    try:
+        # A read tries two pages of up to 45 seconds each. Status 1 still prints the saved days.
+        done = subprocess.run(command, stdout=subprocess.PIPE, text=True, timeout=120)
+        result = json.loads(done.stdout)
+    except (OSError, subprocess.SubprocessError, ValueError) as error:
+        print(f"Vibe usage unavailable: {error}")
+        result = {}
     print(result)
     return result
 
@@ -342,8 +359,7 @@ def background_activity_publisher():
         while not stop.is_set():
             try:
                 # The usage cache throttles headless refreshes across scans.
-                if vibe_admin_usage.scraping_enabled():
-                    vibe_admin_usage.refresh_state(state)
+                vibe_console_days(state, "--refresh")
             except Exception as error:
                 print(f"vibe admin usage refresh unavailable: {error}")
             try:
