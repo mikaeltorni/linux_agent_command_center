@@ -124,6 +124,7 @@ def test_vibe_questions_respect_quiet_launch_and_prevent_false_finish(tmp_path, 
         ("• Working (17s • esc to interrupt)\n", PHASE_RUNNING),
         ("■ Asking 1 question\n⠋ User input required… (20s Esc/Ctrl+C to interrupt)\n", PHASE_ATTN),
         ("■ Asking 1 question\n⠋ User input required… (20s Esc/Ctrl+C to interrupt)\n", PHASE_ATTN),
+        (VIBE_PICKER + "▾ Answered\n⠋ Generating… (2m52s Esc/Ctrl+C to interrupt)\n", PHASE_RUNNING),
         ("■ Asking 1 question\n⠋ Working… (55s Esc/Ctrl+C to interrupt)\n", PHASE_RUNNING),
     ]):
         snapshot = publish_agent_status_tick(
