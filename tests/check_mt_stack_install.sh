@@ -87,7 +87,7 @@ case "$*" in
 esac
 SH
 
-test_env=(env -i "HOME=$fixture_home" "USER=$(id -un)" "PATH=$fixture_bin:/usr/bin:/bin"
+test_env=(env -i "HOME=$fixture_home" "XDG_RUNTIME_DIR=$fixture_home/run" "DBUS_SESSION_BUS_ADDRESS=unix:path=/dev/null" "USER=$(id -un)" "PATH=$fixture_bin:/usr/bin:/bin"
   "XDG_STATE_HOME=$fixture_home/.local/state" "ACC_TEST_CALLS=$calls" "GIT_CONFIG_GLOBAL=/dev/null"
   GIT_TERMINAL_PROMPT=0 LANG=C.UTF-8)
 installer=(bash "$hub/install.sh" --workstation --offline --projects-dir "$projects")
