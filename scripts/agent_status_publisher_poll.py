@@ -1,7 +1,8 @@
 """agent_status_publisher.py - one terminal's pane sample and tracked turn for a status poll."""
 from __future__ import annotations
 
-from dataclasses import dataclass
+import sys
+from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Callable
@@ -35,6 +36,7 @@ class _EntryPoll:
     registered_codex: frozenset[str] | set[str]
     provider_limits: dict[tuple[str, str], bool]
     state_dir: Path | None
+    captured: dict[str, str] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -92,15 +94,29 @@ def _terminal_agent(poll: _EntryPoll, reg: dict[str, Any], tmux_name: str) -> di
     return agent
 
 
+def pane_history(kind: str) -> int:
+    """Choose how much scrollback the status of a terminal needs.
+    Parameters: kind - agent provider.
+    Returns: lines above the visible screen.
+    """
+    print(f"kind={kind}", file=sys.stderr)
+    result = 0 if kind in {"vibe", "antigravity"} else 40
+    print(result, file=sys.stderr)
+    return result
+
+
 def _sample_pane(poll: _EntryPoll, tmux_name: str, kind: str) -> _PaneSample:
     """Capture one pane and record its footer clock and write time.
 
     Parameters: poll - shared poll inputs; tmux_name - live session; kind - agent provider.
     Returns: the pane text and footer facts beside the previous poll's row.
     """
-    capture = poll.capture_pane or capture_pane_tail
-    pane_sample = (capture_pane_tail(tmux_name, line_count=0)
-                   if kind in {"vibe", "antigravity"} and poll.capture_pane is None else capture(tmux_name))
+    if tmux_name in poll.captured:
+        pane_sample = poll.captured[tmux_name]
+    elif poll.capture_pane is None:
+        pane_sample = capture_pane_tail(tmux_name, line_count=pane_history(kind))
+    else:
+        pane_sample = poll.capture_pane(tmux_name)
     pane_text = pane_sample or ""
     previous_pane = poll.pane_store.get(tmux_name) or {}
     previous_footer_elapsed = previous_pane.get("footer_elapsed_seconds")

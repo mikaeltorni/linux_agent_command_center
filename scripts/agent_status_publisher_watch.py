@@ -18,13 +18,13 @@ QUESTION_CHECK_SECONDS = 0.15
 PANE_READ_TIMEOUT_SECONDS = 2.0
 
 
-def capture_visible_panes(names: list[str]) -> dict[str, str]:
-    """Read the visible screens of several terminals with one tmux command.
+def capture_visible_panes(names: list[str], history: dict[str, int] | None = None) -> dict[str, str]:
+    """Read the screens of several terminals with one tmux command.
 
-    Parameters: names - live tmux session names.
+    Parameters: names - live tmux session names; history - scrollback lines to add, by name.
     Returns: plain pane text by name; terminals that could not be read are absent.
     """
-    print(f"names={names}", file=sys.stderr)
+    print(f"names={names} history={history}", file=sys.stderr)
     panes: dict[str, str] = {}
     if names and shutil.which("tmux"):
         marker = f"@@{uuid.uuid4().hex}@@"
@@ -33,6 +33,8 @@ def capture_visible_panes(names: list[str]) -> dict[str, str]:
             command += [";"] if index else []
             command += ["display-message", "-p", "-t", name, marker + name, ";"]
             command += ["capture-pane", "-e", "-p", "-t", name]
+            if (history or {}).get(name):
+                command += ["-S", str(-history[name])]
         try:
             # A closed terminal ends the command early; keep the panes before it.
             output = subprocess.run(
@@ -44,7 +46,7 @@ def capture_visible_panes(names: list[str]) -> dict[str, str]:
             output = ""
         for block in output.split(marker)[1:]:
             name, _, styled = block.partition("\n")
-            panes[name] = plain_text_without_suggestion(styled.rstrip("\n"))
+            panes[name] = plain_text_without_suggestion(styled)
     print(f"<{len(panes)} panes redacted>", file=sys.stderr)
     return panes
 
