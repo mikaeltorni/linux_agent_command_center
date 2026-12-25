@@ -60,6 +60,10 @@ path = "src/bin/acc-harness-rates.rs"
 name = "acc-opencode-free"
 path = "src/bin/acc-opencode-free.rs"
 
+[[bin]]
+name = "acc-focus-window"
+path = "src/bin/acc-focus-window.rs"
+
 [dependencies]
 libc = "0.2"
 memchr = "2"

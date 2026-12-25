@@ -20,6 +20,7 @@ pub mod session_start;
 pub mod pytext;
 pub mod state;
 pub mod vibe_hook;
+pub mod window_select;
 pub mod window_snapshot;
 pub mod workflow;
 pub mod tracker;

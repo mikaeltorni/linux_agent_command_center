@@ -52,7 +52,7 @@ def test_published_menu_identity_selects_exact_window(
     tmp_path, monkeypatch, session_id, note_id, window_id, pointer, with_note_ids
 ):
     """A written menu row selects its own terminal across workspaces."""
-    import acc_window_select
+    import window_selector
     from acc_window_index import IndexedWindow, publish_window_index
     from agent_status_publisher import AgentStatusEntry
 
@@ -103,7 +103,7 @@ def test_published_menu_identity_selects_exact_window(
         calls.append(list(argv))
         return subprocess.CompletedProcess(argv, 0, stdout="", stderr="")
 
-    assert acc_window_select.main(
+    assert window_selector.main(
         ["--note-id", selected["note_id"]],
         which=lambda _name: "/usr/bin/xdotool",
         run=run,

@@ -4,6 +4,7 @@
 //! or `{"error": TEXT}`. One resolver lives as long as the process.
 
 use crate::runtime_history;
+use crate::window_select::grid::{assign_monitors, numbers, Area, Tile};
 use crate::window_snapshot::{Reader, WindowState};
 use crate::worktree::{self, Resolver, Session};
 use serde::{Deserialize, Serialize};
@@ -30,6 +31,7 @@ enum Request {
     VibeRecords { files: Vec<PathBuf>, tail_only: bool },
     WorktreeRoot { path: String },
     ChangeTimes { paths: Vec<String> },
+    NumberWindows { windows: Vec<(String, Option<i64>, [i64; 4])>, monitors: Vec<[i64; 4]> },
     RuntimeSpans { home: PathBuf, state: PathBuf },
     SourceSpans { kind: String, path: PathBuf },
     // serde cannot read an f64 in a tagged request while numbers keep their exact text.
@@ -52,6 +54,20 @@ fn window_states(windows: &[u32]) -> Result<Vec<WindowState>, String> {
     result.map_err(|error| error.to_string())
 }
 
+/// Number the terminals of every workspace.
+///
+/// Parameters: windows - key, workspace and `[x, y, width, height]` of each; monitors - rectangles.
+/// Returns: number and monitor rank per key.
+fn number_windows(windows: Vec<(String, Option<i64>, [i64; 4])>, monitors: Vec<[i64; 4]>) -> Value {
+    let mut tiles: Vec<Tile> = windows
+        .into_iter()
+        .map(|(key, desktop, area)| Tile { key, desktop, area: area.into(), monitor: None, order: None })
+        .collect();
+    assign_monitors(&mut tiles, &monitors.into_iter().map(Area::from).collect::<Vec<_>>());
+    let numbers = numbers(&tiles);
+    tiles.iter().map(|tile| (tile.key.clone(), json!([numbers[tile.key.as_str()], tile.monitor]))).collect()
+}
+
 /// Answer one request.
 ///
 /// Parameters: request - decoded request.
@@ -59,6 +75,7 @@ fn window_states(windows: &[u32]) -> Result<Vec<WindowState>, String> {
 fn answer(request: Request) -> Value {
     match request {
         Request::WindowStates { windows } => finish(window_states(&windows), json!([])),
+        Request::NumberWindows { windows, monitors } => json!({"result": number_windows(windows, monitors), "events": []}),
         Request::ChangeTimes { paths } => json!({"result": worktree::change_times(&paths), "events": []}),
         Request::WorktreeRoot { path } => json!({"result": worktree::root(&path), "events": []}),
         Request::RuntimeSpans { home, state } => {

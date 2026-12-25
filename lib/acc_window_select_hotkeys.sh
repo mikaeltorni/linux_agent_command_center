@@ -140,7 +140,7 @@ if [ -f "$HOME/.config/codex-agent-tracker/env" ]; then
   # shellcheck disable=SC1091
   . "$HOME/.config/codex-agent-tracker/env"
 fi
-exec python3 "${HOME}/.local/bin/acc_window_select.py" "$@"
+exec "${HOME}/.local/bin/acc-focus-window" "$@"
 EOF
   run_as_target chmod +x "$bin_dir/acc-window-select"
 

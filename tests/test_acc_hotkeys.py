@@ -415,7 +415,7 @@ def test_window_select_wrapper_runs_the_installed_module(tmp_path):
     wrapper = tmp_path / "bin/acc-window-select"
     assert wrapper.stat().st_mode & 0o111
     body = wrapper.read_text(encoding="utf-8")
-    assert 'exec python3 "${HOME}/.local/bin/acc_window_select.py" "$@"' in body
+    assert 'exec "${HOME}/.local/bin/acc-focus-window" "$@"' in body
     print(None)
 
 
@@ -495,7 +495,7 @@ def test_tracker_installs_the_number_focus_hotkeys_and_modules():
     tracker = (ROOT / "lib" / "codex_agent_tracker.sh").read_text(encoding="utf-8")
     assert 'source "$ACC_TRACKER_LIB_DIR/acc_window_select_hotkeys.sh"' in tracker
     assert 'acc_install_window_select_hotkeys "$bin_dir"' in tracker
-    assert set(("acc_window_index.py", "acc_window_select.py", "acc_unviewed_tasks.py")) <= installed_tracker_modules()
+    assert {"acc_window_index.py"} <= installed_tracker_modules()
 
     lifecycle = (ROOT / "lib" / "lifecycle.sh").read_text(encoding="utf-8")
     assert "acc_uninstall_window_select_hotkeys" in lifecycle

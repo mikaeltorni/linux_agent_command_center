@@ -7,9 +7,8 @@ from dataclasses import replace
 
 import pytest
 
-import acc_window_select
+import window_selector
 from acc_window_index import IndexedWindow, publish_window_index
-from test_standalone_install_common import installed_tracker_modules
 
 
 def seed(tmp_path, monkeypatch, phases=('DONE', 'DONE'), unread=(True, True)):
@@ -42,7 +41,7 @@ def runner(*, desktop=0, active=999, rejected=()):
 
 
 def invoke(run, args=('--next-unviewed',)):
-    return acc_window_select.main(args, which=lambda _: '/usr/bin/xdotool', run=run)
+    return window_selector.main(args, which=lambda _: '/usr/bin/xdotool', run=run)
 
 
 def focused(calls):
@@ -141,19 +140,6 @@ def test_conflicting_modes_are_usage_errors(tmp_path, monkeypatch, args):
         invoke(run, args)
     assert exc.value.code == 2
     assert not calls
-
-
-def test_installed_selector_imports_and_runs_in_clean_home(tmp_path):
-    """Exercise the shipped import graph without a checkout or GUI commands."""
-    bin_dir = tmp_path / ".local/bin"
-    bin_dir.mkdir(parents=True)
-    installed_tracker_modules(bin_dir)
-    result = subprocess.run(
-        ["/usr/bin/python3", str(bin_dir / "acc_window_select.py"), "--help"],
-        cwd=tmp_path, env={"HOME": str(tmp_path), "PATH": "/usr/bin:/bin"},
-        capture_output=True, text=True, check=True)
-    assert "--next-unviewed" in result.stdout
-    assert "--move" in result.stdout and "--list" in result.stdout
 
 
 def test_new_completion_rearms_local_cycle_acknowledgement(tmp_path, monkeypatch):

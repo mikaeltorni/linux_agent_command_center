@@ -19,7 +19,6 @@ Components:
     - :func:`window_index_path`: the state-file location.
     - :func:`publish_window_index`: atomic best-effort write.
     - :func:`read_window_index`: tolerant read (missing/corrupt file → empty).
-    - :func:`select_window_number`: resolve "window N of this workspace".
 
 Stdlib only and free of ACC imports, so the system-Python X11 helper, the
 hotkey CLI, and unit tests all share it.
@@ -193,50 +192,3 @@ def read_window_index(path: Path | None = None) -> list[IndexedWindow]:
         except (TypeError, ValueError):
             continue
     return windows
-
-
-def select_window_number(
-    windows: Sequence[IndexedWindow], number: int, desktop: int | None
-) -> IndexedWindow | None:
-    """Return the terminal numbered ``number`` on ``desktop``.
-
-    Numbers restart at 1 on every workspace, so the workspace is part of the
-    lookup: pressing the hotkey acts on the terminals currently in front of the
-    operator, never on an identically numbered window on another desktop.
-
-    Args:
-        windows: Published terminals (see :func:`read_window_index`).
-        number: 1-based badge number that was pressed.
-        desktop: Currently viewed virtual desktop, or None when unknown (then
-            the number is matched regardless of workspace).
-
-    Returns:
-        The matching terminal, or None when that number is not on screen.
-    """
-    for window in windows:
-        if window.number != number or not window.x11_id:
-            continue
-        if desktop is None or window.desktop is None or window.desktop == desktop:
-            return window
-    return None
-
-
-def select_window_note_id(
-    windows: Sequence[IndexedWindow], note_id: str
-) -> IndexedWindow | None:
-    """Return the published terminal linked to one exact agent note.
-
-    Unlike badge numbers, note ids are unique across workspaces and can be
-    supplied by the status menu without consulting the currently visible one.
-
-    Args:
-        windows: Published terminals (see :func:`read_window_index`).
-        note_id: Exact ACC note id to select.
-
-    Returns:
-        The first matching terminal with a usable X11 id, or None.
-    """
-    for window in windows:
-        if window.note_id == note_id and window.x11_id:
-            return window
-    return None

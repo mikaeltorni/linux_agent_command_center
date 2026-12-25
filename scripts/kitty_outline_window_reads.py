@@ -7,7 +7,12 @@ from __future__ import annotations
 
 import ctypes
 import sys
-from typing import Any
+from typing import Any, Mapping, NamedTuple, Sequence
+
+import acc_native
+from acc_logging_utils import get_logger
+
+LOGGER = get_logger(__name__)
 
 MAX_PROPERTY_ITEMS = 64
 CARD32_MASK = 0xFFFFFFFF
@@ -62,4 +67,28 @@ def read_client_box(x11: Any, dpy: Any, win: int, root: int) -> tuple[int, int, 
     ):
         result = (int(x.value), int(y.value), int(w.value), int(h.value))
     print(result, file=sys.stderr)
+    return result
+
+
+class MonitorRect(NamedTuple):
+    """One monitor of the desktop, in root coordinates."""
+
+    x: int
+    y: int
+    width: int
+    height: int
+
+
+def number_windows(
+    samples: Mapping[str, tuple[int | None, tuple[int, int, int, int] | None]], monitors: Sequence[MonitorRect]
+) -> dict[str, tuple[int, int | None]]:
+    """Number the terminals of every workspace the way they look on screen.
+
+    Parameters: samples - workspace and box per note, the box None for a missing window; monitors - layout.
+    Returns: number from 1 and monitor rank per placed note.
+    """
+    print(f"samples={len(samples)} monitors={len(monitors)}", file=sys.stderr)
+    windows = [(key, desktop, box) for key, (desktop, box) in samples.items() if box is not None]
+    result = acc_native.call(LOGGER, "number_windows", windows=windows, monitors=list(monitors))
+    print(f"result={len(result)}", file=sys.stderr)
     return result
