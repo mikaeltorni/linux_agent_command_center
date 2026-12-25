@@ -375,9 +375,10 @@ def test_token_meter_stands_out_from_every_commit_shade(monkeypatch):
 def test_token_meter_uses_dimmed_amber(monkeypatch):
     """Lock the dimmed amber token-meter fill that stays clear of the time meter.
 
-    The amber was dimmed by scaling each channel of the previous #8a5a1c by
-    0.85, keeping the hue while stopping the vertical bar from washing out the
-    muted violet time meter beside it.
+    The amber was dimmed in two steps on request: each channel of the
+    original #8a5a1c scaled by 0.85, then further to 0.64 (#583a12) because
+    the first step was too subtle, keeping the hue while stopping the
+    vertical bar from washing out the muted violet time meter beside it.
 
     Parameters: monkeypatch - isolated calendar date.
     Returns: None.
@@ -397,7 +398,7 @@ def test_token_meter_uses_dimmed_amber(monkeypatch):
         for call in canvas.create_rectangle.call_args_list
         if call.kwargs.get("tags") == "activity-token-meter"
     }
-    assert fills == {"#754d18"}, fills
+    assert fills == {"#583a12"}, fills
     print(None)
 
 
