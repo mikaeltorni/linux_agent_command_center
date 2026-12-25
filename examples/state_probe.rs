@@ -1,5 +1,6 @@
 //! Test-only access to the shared state library. It is never installed.
-use acc_tools::state::{registry, store};
+use acc_tools::antigravity_hook::{self, Launch};
+use acc_tools::state::{home_dir, registry, store};
 use acc_tools::workflow::{checkpoint, progress};
 use serde_json::{json, Map, Value};
 use std::io::{self, BufRead};
@@ -54,6 +55,17 @@ fn call(request: &Map<String, Value>) -> io::Result<Value> {
                 .map(|s| json!([s.number, s.phase, s.action, s.status, s.evidence, s.feature, s.stage])).collect();
             let tasks: Vec<Value> = p.tables.tasks.iter().map(|t| json!([t.name, t.status])).collect();
             json!([tasks, steps, p.awaiting_update, p.ended, p.unreported, p.skip_reason, p.mode, p.state, p.task_pending, p.checkpoint_due])
+        }
+        "antigravity" => {
+            let launch = Launch {
+                root: path.to_path_buf(),
+                token: text("token").into(),
+                tracker: home_dir().join(".local/bin/codex-agent-tracker"),
+                hook: flag("hook"),
+                hooks_enabled: !flag("status_only"),
+            };
+            antigravity_hook::handle(&launch, request["payload"].to_string().as_bytes(), number("at"))?;
+            Value::Null
         }
         other => return Err(io::Error::new(io::ErrorKind::InvalidInput, other.to_string())),
     })

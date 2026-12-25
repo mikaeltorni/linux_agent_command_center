@@ -71,6 +71,24 @@ pub fn bind_runtime(root: &Path, id: &str, runtime_id: &str, transcript: Option<
     Ok(bound)
 }
 
+/// Record a conversation that the agent itself reported, when the row has none.
+/// Parameters: root - state directory; id - ACC session; runtime_id - native conversation.
+/// Returns: whether the row took it, or a file error. Another session may already own the conversation.
+pub fn claim_runtime(root: &Path, id: &str, runtime_id: &str) -> io::Result<bool> {
+    let (path, lock) = paths(root);
+    let changed = store::update(&path, &lock, |document| {
+        let Some(rows) = document.get_mut("sessions").and_then(Value::as_object_mut) else { return false };
+        let Some(row) = rows.get(id).and_then(Value::as_object) else { return false };
+        if !text(row, "runtime_session_id").is_empty() || claimed(rows, id, row, runtime_id) {
+            return false;
+        }
+        rows[id]["runtime_session_id"] = runtime_id.into();
+        true
+    })?;
+    eprintln!("registry::claim_runtime changed={changed}");
+    Ok(changed)
+}
+
 /// Tell whether a row may take a conversation.
 /// Parameters: row - session row; runtime_id - proposed conversation.
 /// Returns: false for an empty ID, the one seen before launch, or a different existing one.

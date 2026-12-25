@@ -1,6 +1,7 @@
 """Build and locate the native ACC tools for tests that run them."""
 
 import functools
+import json
 import os
 import shutil
 import subprocess
@@ -47,3 +48,16 @@ def state_probe() -> Path:
     result = target / "release/examples/state_probe"
     print(result)
     return result
+
+
+def antigravity_sample(root: Path, token: str, payload: dict, at: float, hook: bool) -> None:
+    """Record one Antigravity payload with a chosen clock.
+
+    Parameters: root - tracker state; token - run token; payload - native payload; at - epoch seconds; hook - lifecycle hook.
+    Returns: None.
+    """
+    print(f"root={root} at={at} hook={hook}")
+    call = {"op": "antigravity", "path": str(root), "token": token, "payload": payload, "at": at, "hook": hook}
+    reply = subprocess.run([state_probe()], input=json.dumps(call) + "\n", text=True, capture_output=True, check=True)
+    assert json.loads(reply.stdout) is None, reply.stdout
+    print(None)

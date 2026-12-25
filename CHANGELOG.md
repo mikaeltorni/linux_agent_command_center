@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- The Antigravity hook and status line are a native program, `acc-antigravity-hook`.
+  Sessions opened before an upgrade keep working through the old script name.
 - The Vibe hook is a native program that adds about 1 ms to each tool call
   instead of 67 ms. Prompts over 128 KiB no longer lose the turn, and
   a plan with many subagents is reminded once per revision.

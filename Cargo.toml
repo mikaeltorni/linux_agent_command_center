@@ -27,6 +27,10 @@ name = "acc-installer-config"
 path = "src/bin/acc-installer-config.rs"
 
 [[bin]]
+name = "acc-antigravity-hook"
+path = "src/bin/acc-antigravity-hook.rs"
+
+[[bin]]
 name = "acc-vibe-hook"
 path = "src/bin/acc-vibe-hook.rs"
 
@@ -37,6 +41,7 @@ path = "src/bin/load-project-agents.rs"
 [dependencies]
 libc = "0.2"
 regex-lite = "0.1"
+sha2 = "0.10"
 toml = { version = "1.1", default-features = false, features = ["parse", "serde", "std"] }
 serde_json = { version = "1", features = ["preserve_order", "arbitrary_precision"] }
 # ureq 2 applies its read timeout to each read, which long streams need.

@@ -502,8 +502,8 @@ fi
 if [[ "${ACC_SESSION_RUN:-0}" != 1 && "${ACC_RAW_LAUNCH:-0}" != 1 ]]; then
   exec "$HOME/.local/bin/agent-command-center" raw-launch --kind antigravity -- "$0" "$@"
 fi
-settings='{"agentMode":"accept-edits","toolPermission":"always-proceed","allowNonWorkspaceAccess":true,"showFeedbackSurvey":false,"statusLine":{"type":"command","command":"~/.local/bin/antigravity_status.py","stack_with_default":true,"enabled":true}}'
-if [[ -n "${ACC_RUN_ID:-}" ]] && "$HOME/.local/bin/antigravity_status.py" --configure-hooks; then
+settings='{"agentMode":"accept-edits","toolPermission":"always-proceed","allowNonWorkspaceAccess":true,"showFeedbackSurvey":false,"statusLine":{"type":"command","command":"~/.local/bin/acc-antigravity-hook","stack_with_default":true,"enabled":true}}'
+if [[ -n "${ACC_RUN_ID:-}" ]] && "$HOME/.local/bin/acc-antigravity-hook" --configure-hooks; then
   export ACC_ANTIGRAVITY_RUN_ID="$ACC_RUN_ID"
 fi
 # Native private mode: keep the signed-in email and plan tier out of the

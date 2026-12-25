@@ -11,9 +11,10 @@ from uuid import uuid4
 
 from agent_activity_age import RUN_TIMER_RGB, activity_ages_for_entries
 from agent_status_publisher import build_agent_status_entries
-from antigravity_status import publish_status, read_launch_status
+from antigravity_status import read_launch_status
 from kitty_outline import build_frame_age_line
 import kitty_outline_helper as helper
+from rust_tools import antigravity_sample, tool_path
 from test_kitty_outline_common import _host_with_mock_display, _prepare_corner_labels
 
 
@@ -24,7 +25,7 @@ def test_followup_published_while_previous_finish_waits(tmp_path):
     Returns: None.
     """
     print(f"tmp_path={tmp_path}")
-    bridge = Path(__file__).resolve().parents[1] / "scripts/antigravity_status.py"
+    bridge = tool_path("acc-antigravity-hook")
     env = dict(HOME=str(tmp_path), PATH=os.defpath, ACC_ANTIGRAVITY_RUN_ID="native",
                ACC_TRACKER_STATE_DIR=str(tmp_path))
     tracker = tmp_path / ".local/bin/codex-agent-tracker"
@@ -73,6 +74,8 @@ def test_titlebar_follows_native_turns_between_publisher_frames(tmp_path, monkey
     print(f"tmp_path={tmp_path} monkeypatch={monkeypatch}")
     monkeypatch.setenv("ACC_TRACKER_STATE_DIR", str(tmp_path))
     monkeypatch.setenv("HOME", str(tmp_path))
+    (tmp_path / ".local/bin").mkdir(parents=True)
+    (tmp_path / ".local/bin/codex-agent-tracker").symlink_to("/bin/true")
     monkeypatch.setattr(helper, "_X11", MagicMock())
     now = 1_700_000_027
     monkeypatch.setattr(time, "time", lambda: now)
@@ -107,8 +110,9 @@ def test_titlebar_follows_native_turns_between_publisher_frames(tmp_path, monkey
         assert app._ages["n1"] == original, bad
     for state, elapsed, expected in (("working", 24, "0:24"), ("idle", 2, "2s ago")):
         at = now - elapsed
-        publish_status(tmp_path, conversation, dict(at=at, state=state, total=10, cwd="/repo"),
-                       "active", "/bin/true", hook=True, hooks_enabled=True)
+        payload = dict(hookEventName="PreInvocation" if state == "working" else "Stop",
+                       conversationId=conversation, cwd="/repo")
+        antigravity_sample(tmp_path, "active", payload, at, hook=True)
         host.place(0, 0, 800, 600)
         assert host.age._last_text == f"↑1 ↓7 · {expected}", state
         if state == "working":
