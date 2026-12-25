@@ -132,6 +132,18 @@ def _runtime_dir() -> str:
     return folder
 
 
+def build_native_library() -> None:
+    """Build the library that the scripts of this checkout load.
+
+    Parameters: none.
+    Returns: None; without cargo, an existing build is used.
+    """
+    print("parameters=none", file=sys.stderr)
+    if shutil.which("cargo"):
+        subprocess.run(["cargo", "build", "--quiet", "--release", "--locked", "--lib"], cwd=_REPO_ROOT, check=True)
+    print(None, file=sys.stderr)
+
+
 def pytest_sessionstart(session) -> None:
     """Detach tests and their child processes from the desktop and mute tracker audio.
 
@@ -157,4 +169,5 @@ def pytest_sessionstart(session) -> None:
     os.environ["ATTS_NO_AUDIO"] = "1"
     os.environ["ACC_TRACKER_NO_AUDIO"] = "1"
     os.environ.setdefault("ACC_USE_EXTERNAL_KITTY_DESCRIPTION", "0")
+    build_native_library()
     print(None, file=sys.stderr)

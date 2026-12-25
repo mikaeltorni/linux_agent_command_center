@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 import json
+import os
 import subprocess
 from pathlib import Path
 import pytest
@@ -316,23 +317,6 @@ def test_unchanged_claude_transcript_is_not_reread(tmp_path, monkeypatch):
         json.dumps({"type": "user", "cwd": str(worktree)}) + "\n", encoding="utf-8"
     )
     monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(claude_home))
-    reads = []
-    original = session_worktree._tail_lines
-
-    def counted(path, *args):
-        """Record one tail read.
-
-        Parameters: path - transcript; args - optional byte limit.
-        Returns: the transcript's trailing lines.
-        """
-        print(f"path={path} args={args}")
-        reads.append(path)
-        result = original(path, *args)
-        print(result)
-        return result
-
-    monkeypatch.setattr(session_worktree, "_tail_lines", counted)
-
     def lookup():
         """Resolve the session's current worktree.
 
@@ -347,12 +331,19 @@ def test_unchanged_claude_transcript_is_not_reread(tmp_path, monkeypatch):
         return result
 
     assert [lookup() for _ in range(4)] == [str(worktree.resolve())] * 4
-    assert len(reads) == 1
+
+    # Different content behind an unchanged signature shows that nothing is read again.
+    before, saved = transcript.stat(), transcript.read_bytes()
+    with transcript.open("r+b") as stream:
+        stream.write(b" " * len(saved))
+    os.utime(transcript, ns=(before.st_atime_ns, before.st_mtime_ns))
+    assert lookup() == str(worktree.resolve())
+    with transcript.open("r+b") as stream:
+        stream.write(saved)
 
     with transcript.open("a", encoding="utf-8") as stream:
         stream.write(json.dumps({"type": "user", "cwd": str(second)}) + "\n")
     assert [lookup() for _ in range(2)] == [str(Path(second).resolve())] * 2
-    assert len(reads) == 2
 
     _git(repo, "worktree", "remove", "--force", str(second))
     assert lookup() == str(worktree.resolve())

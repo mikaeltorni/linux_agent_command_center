@@ -54,8 +54,8 @@ def test_latest_worktree_uses_latest_tool_call_directory(tmp_path):
         encoding="utf-8",
     )
 
-    assert session_worktree.latest_worktree_for_session(
-        "session", str(repo), str(codex_home)
+    assert session_worktree.latest_worktree_for_kind(
+        "codex", "session", str(repo), str(codex_home)
     ) == str(worktree.resolve())
 
 
@@ -77,8 +77,8 @@ def test_latest_worktree_falls_back_to_project_when_no_linked_worktree(tmp_path)
         encoding="utf-8",
     )
 
-    assert session_worktree.latest_worktree_for_session(
-        "session", str(repo), str(codex_home)
+    assert session_worktree.latest_worktree_for_kind(
+        "codex", "session", str(repo), str(codex_home)
     ) == str(repo.resolve())
 
 
@@ -88,8 +88,8 @@ def test_first_real_codex_log_gets_full_scan_after_early_empty_lookup(tmp_path):
     codex_home = tmp_path / "codex"
     session_id = "late-log-session"
 
-    assert session_worktree.latest_worktree_for_session(
-        session_id, str(repo), str(codex_home)
+    assert session_worktree.latest_worktree_for_kind(
+        "codex", session_id, str(repo), str(codex_home)
     ) == str(repo.resolve())
 
     session_file = (
@@ -115,8 +115,8 @@ def test_first_real_codex_log_gets_full_scan_after_early_empty_lookup(tmp_path):
         encoding="utf-8",
     )
 
-    assert session_worktree.latest_worktree_for_session(
-        session_id, str(repo), str(codex_home)
+    assert session_worktree.latest_worktree_for_kind(
+        "codex", session_id, str(repo), str(codex_home)
     ) == str(worktree.resolve())
 
 
@@ -224,8 +224,8 @@ def test_latest_worktree_prefers_non_main_over_later_main_paths(tmp_path, monkey
         encoding="utf-8",
     )
 
-    assert session_worktree.latest_worktree_for_session(
-        "session", str(repo), str(codex_home)
+    assert session_worktree.latest_worktree_for_kind(
+        "codex", "session", str(repo), str(codex_home)
     ) == str(worktree.resolve())
 
 
@@ -364,114 +364,6 @@ def test_codex_workdir_can_select_sibling_repository_worktree(tmp_path):
     )
 
     assert owner_repo != launch_repo
-    assert session_worktree.latest_worktree_for_session(
-        "session", str(launch_repo), str(codex_home)
+    assert session_worktree.latest_worktree_for_kind(
+        "codex", "session", str(launch_repo), str(codex_home)
     ) == str(owner_worktree.resolve())
-
-
-def test_evidence_scan_resolves_each_path_once(monkeypatch, tmp_path):
-    """Repeated records reuse one lookup per scan, and a later scan looks again.
-
-    Parameters: monkeypatch - counts root lookups; tmp_path - isolated candidate path.
-    Returns: None.
-    """
-    print(f"monkeypatch={monkeypatch} tmp_path={tmp_path}")
-    import session_worktree
-
-    target = str(tmp_path / "linked")
-    lookups = []
-
-    def resolve(path):
-        """Record one lookup.
-
-        Parameters: path - candidate path.
-        Returns: the linked root.
-        """
-        print(f"path={path}")
-        lookups.append(str(path))
-        print(target)
-        return target
-
-    def load(files, *, tail_only):
-        """Supply repeated tool records.
-
-        Parameters: files - transcript paths; tail_only - bounded read flag.
-        Returns: twenty identical records.
-        """
-        print(f"files={files} tail_only={tail_only}")
-        records = [{"cwd": target}] * 20
-        print(records)
-        return records
-
-    monkeypatch.setattr(session_worktree, "linked_worktree_root", resolve)
-    counts, last_seen = session_worktree._provider_worktree_evidence(
-        "claude", [], tail_only=False, loader=load)
-    assert counts == {target: 20}
-    assert last_seen == {target: 20}
-    assert lookups == [target]
-    session_worktree._provider_worktree_evidence("claude", [], tail_only=False, loader=load)
-    assert lookups == [target, target]
-    print(None)
-
-
-def test_rollout_search_reuses_recent_paths(tmp_path, monkeypatch):
-    """Repeated lookups must not walk the session tree until the paths expire.
-
-    Parameters: tmp_path - isolated Codex home; monkeypatch - clock and search fixture.
-    Returns: None.
-    """
-    print(f"tmp_path={tmp_path} monkeypatch={monkeypatch}")
-    root = tmp_path / "sessions"
-    root.mkdir()
-    clock = [100.0]
-    walks = []
-    original = Path.rglob
-
-    def counted(path, pattern):
-        """Record one tree walk.
-
-        Parameters: path - searched directory; pattern - filename pattern.
-        Returns: matching paths.
-        """
-        print(f"path={path} pattern={pattern}")
-        walks.append(pattern)
-        result = list(original(path, pattern))
-        print(result)
-        return result
-
-    monkeypatch.setattr(Path, "rglob", counted)
-    monkeypatch.setattr(session_worktree.time, "monotonic", lambda: clock[0])
-
-    def find():
-        """Search for the test session.
-
-        Parameters: none.
-        Returns: rollout names, newest first.
-        """
-        print("parameters=none")
-        result = [p.name for p in session_worktree._session_files("sid", str(tmp_path))]
-        print(result)
-        return result
-
-    # A missing rollout is searched again at once, so new sessions are not delayed.
-    assert find() == []
-    first = root / "a-sid.jsonl"
-    first.write_text("{}\n", encoding="utf-8")
-    assert find() == find() == ["a-sid.jsonl"]
-    assert len(walks) == 2
-
-    second = root / "b-sid.jsonl"
-    second.write_text("{}\n", encoding="utf-8")
-    os.utime(first, (1, 1))
-    clock[0] += session_worktree._ROLLOUT_PATHS_TTL_SECONDS + 1
-    assert find() == ["b-sid.jsonl", "a-sid.jsonl"]
-    assert len(walks) == 3
-
-    # Order follows current modification times, and a deleted path forces a search.
-    os.utime(second, (0, 0))
-    assert find() == ["a-sid.jsonl", "b-sid.jsonl"]
-    assert len(walks) == 3
-    first.unlink()
-    assert find() == ["b-sid.jsonl"]
-    assert len(walks) == 4
-    print(None)

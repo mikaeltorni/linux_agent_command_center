@@ -71,15 +71,17 @@ acc_ensure_cargo() {
 }
 
 # acc_build_rust_tool - Build one native tool for use from the checkout.
-# Parameters: $1 - binary name.
+# Parameters: $1 - binary name, or libacc_tools.so for the shared library.
 # Returns: 0 when target/release holds a current binary, 1 otherwise.
 acc_build_rust_tool() {
   printf 'binary=%s\n' "$1" >&2
   local binary="$1" cargo
+  local -a product=(--bin "$1")
+  [[ "$binary" != lib*.so ]] || product=(--lib)
   cargo="$(acc_ensure_cargo)" || return 1
   run_as_target env PATH="$(dirname "$cargo"):$PATH" "$cargo" build \
     --quiet --release --locked --manifest-path "$ACC_RUST_TOOLS_DIR/Cargo.toml" \
-    --target-dir "$ACC_RUST_TOOLS_DIR/target" --bin "$binary" >&2 || return 1
+    --target-dir "$ACC_RUST_TOOLS_DIR/target" "${product[@]}" >&2 || return 1
   printf '0\n' >&2
 }
 
@@ -107,6 +109,7 @@ acc_install_rust_tool() {
 # Returns: 0 when every program is usable, 1 otherwise.
 acc_install_tracker_tools() {
   printf 'directory=%s\n' "$1" >&2
+  acc_install_rust_tool libacc_tools.so "$1/libacc_tools.so" || return 1
   acc_install_rust_tool acc-agent-run "$1/acc-agent-run" || return 1
   acc_install_rust_tool acc-antigravity-hook "$1/acc-antigravity-hook" || return 1
   acc_install_rust_tool acc-queue-worker "$1/acc-queue-worker" || return 1

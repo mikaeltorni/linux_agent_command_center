@@ -9,6 +9,8 @@ publish = false
 [lib]
 name = "acc_tools"
 path = "src/lib.rs"
+# The shared library is what the remaining Python programs load.
+crate-type = ["rlib", "cdylib"]
 
 [[bin]]
 name = "acc-agent-run"
