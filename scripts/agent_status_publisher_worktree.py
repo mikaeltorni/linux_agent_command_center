@@ -2,8 +2,11 @@
 """
 from __future__ import annotations
 
+import sys
 from datetime import datetime, timedelta, timezone
-from typing import Any, Callable, Mapping
+from typing import Any, Callable, Iterable, Mapping
+
+import acc_native
 from acc_logging_utils import get_logger, log_call
 from agent_activity_age import (
     TASK_COLORS,
@@ -34,10 +37,22 @@ from agent_phase_resolve import (
     require_task_start,
     strip_live_text_box_draft,
 )
-from worktree_activity import newest_change_epochs
 from session_worktree import latest_worktree_for_kind, workflow_review_worktrees
 
 
+
+
+def newest_change_epochs(paths: Iterable[str]) -> dict[str, int]:
+    """Tell when files in several checkouts last changed.
+
+    Parameters: paths - checkouts; blank ones are ignored.
+    Returns: epoch seconds per path, 0 when unknown.
+    """
+    paths = [str(path) for path in paths if path]
+    print(f"paths={len(paths)}", file=sys.stderr)
+    result = acc_native.call(logger, "change_times", paths=paths)
+    print(f"result={len(result)}", file=sys.stderr)
+    return result
 
 
 def _worktree_path_for(

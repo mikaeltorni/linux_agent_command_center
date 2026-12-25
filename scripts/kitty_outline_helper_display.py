@@ -28,12 +28,7 @@ from kitty_outline import (  # type: ignore
 from kitty_outline_shell_pause import window_manager_ready  # type: ignore
 import acc_native
 from kitty_outline_window_reads import read_cardinals, read_client_box  # type: ignore
-from acc_window_grid import (  # type: ignore
-    MonitorRect,
-    assign_monitor_ranks,
-    assign_workspace_indexes,
-    grid_windows_from_samples,
-)
+from kitty_outline_window_reads import MonitorRect, number_windows  # type: ignore
 
 
 

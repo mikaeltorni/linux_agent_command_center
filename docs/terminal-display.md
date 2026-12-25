@@ -115,7 +115,7 @@ What the labels, colors, logos, and outlines around a tracked terminal mean.
   the next, heads taken left-most first and then top to bottom, so a portrait
   monitor reads `1 2 3 4` straight down instead of interleaving with the
   screens beside it. The X11 outline helper recomputes the numbers from live
-  geometry on its own poll (shared rule in `scripts/acc_window_grid.py`), so
+  geometry on its own poll (shared rule in `src/window_select/grid.rs`), so
   retiling a terminal, dragging it, or sending it to another workspace or
   monitor renumbers the badges immediately. The helper polls at the fastest
   monitor's refresh rate while a window moves, the focus or workspace changes,
@@ -127,7 +127,7 @@ What the labels, colors, logos, and outlines around a tracked terminal mean.
   of the same per-workspace numbering, so the pressed number is always the
   window you see. The helper publishes its live numbering to
   `~/.local/state/codex-agent-tracker/outline_window_index.json`; the shortcut
-  runs `acc-window-select <number>` (`scripts/acc_window_select.py`), which
+  runs `acc-window-select <number>` (`src/bin/acc-focus-window.rs`), which
   resolves that file and activates the window with `xdotool windowactivate
   --sync`. Run `acc-window-select --list` to print the current numbering.
   The agent status menu uses `acc-window-select --note-id <id>` to resolve an

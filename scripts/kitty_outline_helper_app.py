@@ -31,12 +31,7 @@ from kitty_outline import (  # type: ignore
     titlebar_button_zone_px,
 )
 
-from acc_window_grid import (  # type: ignore
-    MonitorRect,
-    assign_monitor_ranks,
-    assign_workspace_indexes,
-    grid_windows_from_samples,
-)
+from kitty_outline_window_reads import MonitorRect, number_windows  # type: ignore
 
 from acc_window_index import (  # type: ignore
     IndexedWindow,
@@ -530,11 +525,9 @@ class OutlineHelperApp:
         Args:
             samples: Per-note ``(desktop, geometry)`` from :meth:`_sample_host`.
         """
-        windows = assign_monitor_ranks(
-            grid_windows_from_samples(samples), self.display.monitor_layout()
-        )
-        indexes = assign_workspace_indexes(windows)
-        monitors = {window.key: window.monitor for window in windows}
+        placed = number_windows(samples, self.display.monitor_layout())
+        indexes = {note_id: number for note_id, (number, _) in placed.items()}
+        monitors = {note_id: monitor for note_id, (_, monitor) in placed.items()}
         if indexes != self._index_map:
             LOGGER.debug("outline window indexes changed: %s", indexes)
             self._index_map = indexes

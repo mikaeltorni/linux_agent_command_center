@@ -268,13 +268,13 @@ def test_workspace_badge_stays_separate_from_global_display_ids():
     Returns: None.
     """
     print("parameters=none")
-    from acc_window_grid import GridWindow, assign_workspace_indexes
+    from kitty_outline_window_reads import number_windows
 
-    badges = assign_workspace_indexes((
-        GridWindow("a", 0, 0, 0, 10, 10),
-        GridWindow("b", 0, 20, 0, 10, 10),
-        GridWindow("c", 1, 0, 0, 10, 10),
-    ))
+    badges = {key: number for key, (number, _) in number_windows({
+        "a": (0, (0, 0, 10, 10)),
+        "b": (0, (20, 0, 10, 10)),
+        "c": (1, (0, 0, 10, 10)),
+    }, ()).items()}
     assert badges == {"a": 1, "b": 2, "c": 1}
     numbered = assign_in_progress_ids((
         {"note_id": "a", "desktop": 0, "x": 0, "y": 0, "in_progress": True},

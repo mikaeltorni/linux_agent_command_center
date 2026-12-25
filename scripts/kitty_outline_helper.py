@@ -48,7 +48,7 @@ helper reads it on its own poll and draws the checklist below the controls.
 The workspace number badge in the top-left corner (its own box, left of the
 ``LABEL`` banner) has no protocol verb: the helper numbers its own frames
 ``1..N`` per workspace from the geometry it already polls, using the shared
-row-major rule in :mod:`acc_window_grid`. Retiling or moving a terminal to
+row-major rule in ``src/window_select/grid.rs``. Retiling or moving a terminal to
 another workspace therefore renumbers the badges on the next poll.
 """
 
@@ -98,12 +98,7 @@ from kitty_outline import (  # type: ignore
     titlebar_button_zone_px,
 )
 
-from acc_window_grid import (  # type: ignore
-    MonitorRect,
-    assign_monitor_ranks,
-    assign_workspace_indexes,
-    grid_windows_from_samples,
-)
+from kitty_outline_window_reads import MonitorRect, number_windows  # type: ignore
 
 from acc_window_index import (  # type: ignore
     IndexedWindow,

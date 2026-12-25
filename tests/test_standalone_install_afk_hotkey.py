@@ -5,6 +5,7 @@ import ast
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -49,7 +50,7 @@ msg() { printf 'msg: %s\n' "$*" >&2; }
 note_sudo_required() { :; }
 export ACC_AFK_STATUS_HOTKEY="<Super>b"
 configure_afk_indicator
-test -f "$TARGET_HOME/.local/bin/acc_afk_hotkey.py"
+test -x "$TARGET_HOME/.local/bin/acc-afk-hotkey"
 test -f "$TARGET_HOME/.local/bin/acc-afk-indicator"
 cmp "$SCRIPT_DIR/scripts/afk_windows.py" "$TARGET_HOME/.local/bin/afk_windows.py"
 cp "$TARGET_HOME/.local/bin/acc-afk-status" "$TARGET_HOME/launcher-copy"
@@ -163,7 +164,7 @@ configure_afk_indicator
     result = subprocess.run(
         ["bash", "-c", shell, "afk-launcher", str(home), str(ROOT_DIR)],
         capture_output=True, text=True, check=False,
-        env={**os.environ, "PATH": venv_bin + ":/usr/bin:/bin"},
+        env={**os.environ, "PATH": f"{venv_bin}:{Path(shutil.which('cargo')).parent}:/usr/bin:/bin"},
     )
     assert result.returncode == 0, result.stderr
     launcher = home / ".local" / "bin" / "acc-afk-status"
