@@ -237,7 +237,12 @@ def test_acc_does_not_install_programming_prompt_skills():
 
 
 def test_standalone_installer_delegates_lmstudio_serving():
-    """LM Studio owns Qwen model installation, which ACC leaves optional by default."""
+    """LM Studio owns Qwen model installation, which ACC leaves optional by default.
+
+    Parameters: none.
+    Returns: None.
+    """
+    print("parameters=none")
     source = (ROOT_DIR / "scripts" / "install_standalone.sh").read_text(encoding="utf-8")
     components = (ROOT_DIR / "installer" / "components.sh").read_text(encoding="utf-8")
 
@@ -273,14 +278,16 @@ def test_standalone_installer_delegates_lmstudio_serving():
     model_catalog = json.loads(
         (model_owner / "configs" / "lmstudio" / "model-profiles.json").read_text(encoding="utf-8")
     )
-    qwen_profile = next(profile for profile in model_catalog["profiles"] if profile["id"] == "qwen3.8-27b")
+    qwen_profile = next(profile for profile in model_catalog["profiles"] if profile["id"] == "qwen4-35b-a3b")
     assert qwen_profile["default_install"] is False
     assert qwen_profile["default_main"] is True
     assert qwen_profile["default_startup"] is False
-    assert qwen_profile["load_key"] == "qwen3.8-27b@q3_k_xl"
+    assert qwen_profile["load_key"] == "qwen4-35b-a3b-uncensored-heretic-v3"
+    assert qwen_profile["context_length"] == 131072
     # ACC no longer bundles its own LM Studio serving implementation.
     assert 'source "$SCRIPT_DIR/lib/lm_studio.sh"' not in source
     assert "configure_lm_studio_local_agents" not in components
+    print(None)
 
 
 def test_codex_wrappers_export_tracker_run_id_for_notify_hooks():

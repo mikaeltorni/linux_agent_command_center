@@ -168,6 +168,11 @@ def _agent_metadata_env_impl(
         env["CODEX__TTS_VOICE"] = voice_for_kind(kind, {"CODEX__TTS_VOICE": "af_alloy"})
     else:
         env["CODEX__TTS_VOICE"] = os.environ.get("QWEN_CODEX_TTS_VOICE", "af_heart")
+        if kind == "qwen":
+            for qwen_env in ("ACC_LMSTUDIO_MODEL", "LMLA_MAIN_MODEL"):
+                qwen_val = os.environ.get(qwen_env, "").strip()
+                if qwen_val:
+                    env[qwen_env] = qwen_val
     print({key: "<redacted>" if any(word in key.upper() for word in ("TOKEN", "SECRET", "PASSWORD", "CREDENTIAL", "AUTH")) else value for key, value in env.items()}, file=sys.stderr)
     return env
 

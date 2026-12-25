@@ -142,12 +142,18 @@ def test_agent_metadata_env_keeps_dotted_model_version(monkeypatch, tmp_path):
 
 
 def test_persisted_lmstudio_model_resolves_profile_id_to_model_key(monkeypatch, tmp_path):
-    """A standalone `qwen3.8-27b` selection should resolve to its model key for later `qa`."""
+    """A standalone `qwen4-35b-a3b` selection should resolve to its model key for later `qa`.
+
+    Parameters: monkeypatch - pytest monkeypatch fixture; tmp_path - isolated home root.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch} tmp_path={tmp_path}")
     tracker = load_tracker_module()
     monkeypatch.setattr(tracker.Path, "home", classmethod(lambda cls: tmp_path))
-    _write_lmstudio_selection(tmp_path, "qwen3.8-27b")
+    _write_lmstudio_selection(tmp_path, "qwen4-35b-a3b")
 
-    assert tracker.persisted_lmstudio_model() == "qwen3.8-27b"
+    assert tracker.persisted_lmstudio_model() == "qwen4-35b-a3b"
+    print(None)
 
 
 def test_persisted_lmstudio_model_missing_state_returns_empty(monkeypatch, tmp_path):

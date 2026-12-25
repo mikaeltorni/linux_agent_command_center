@@ -47,7 +47,12 @@ def queue_qwen_turn(
     project_name = human_project_name(project_path)
     prefix = "qr" if resume else "qa"
     item_id = f"{prefix}-{int(time.time())}-{os.getpid()}"
-    lmstudio_model = model or os.environ.get("ACC_LMSTUDIO_MODEL", "").strip()
+    lmstudio_model = (
+        model
+        or os.environ.get("ACC_LMSTUDIO_MODEL", "").strip()
+        or os.environ.get("QWEN_CODEX_LMSTUDIO_MODEL", "").strip()
+        or resolve_lmstudio_model_override(os.environ.get("LMLA_MAIN_MODEL", "").strip())
+    )
     if not lmstudio_model:
         lmstudio_model = persisted_lmstudio_model()
     phrase_link_env: dict[str, str] = {}

@@ -293,31 +293,23 @@ def _supergoal_args(args) -> tuple[str, bool]:
     return value, bool(value)
 
 
-def persisted_lmstudio_model() -> str:
-    """Resolve the model key last selected by the standalone `lmstudio-model` command.
+def _lookup_lmstudio_profile_model_key(selected: str) -> str:
+    """Look up an LM Studio profile id, command, or model key in the installed catalog.
 
-    The model selector (`lmstudio-model`, exposed through model-specific wrappers)
-    persists the chosen profile id to ``~/.config/lm-studio/selected-model`` and
-    switches the GPU-resident model. When a later `qa` is launched in a fresh shell
-    the wrapper's transient ``ACC_LMSTUDIO_MODEL`` export is gone, so without
-    this fallback `qa` would queue against the config default and mismatch the loaded
-    model. Mapping the persisted profile id back to its model key keeps the two in sync.
+    Parameters: selected - profile id, command name, or model key to match.
+    Returns: matching profile's model_key string, or empty string when not found.
     """
+    print(f"selected={selected}", file=sys.stderr)
+    if not selected:
+        print("", file=sys.stderr)
+        return ""
     home = Path.home()
-    state_file = home / ".config" / "lm-studio" / "selected-model"
-    # The model registry now lives in the standalone linux_lmstudio_local_agents
-    # repository; fall back to the legacy Agent Command Center path for machines
-    # installed before the LM Studio serving split.
+    # The model registry lives in linux_lmstudio_local_agents; fall back to the
+    # legacy Agent Command Center path for machines installed before the split.
     catalogs = (
         home / ".config" / "lmstudio-local-agents" / "configs" / "lmstudio" / "model-profiles.json",
         home / ".config" / "agent-command-center" / "configs" / "lmstudio" / "model-profiles.json",
     )
-    try:
-        selected = state_file.read_text(encoding="utf-8").strip()
-    except OSError:
-        return ""
-    if not selected:
-        return ""
     profiles = None
     for catalog in catalogs:
         try:
@@ -326,11 +318,49 @@ def persisted_lmstudio_model() -> str:
         except (OSError, ValueError, KeyError):
             continue
     if profiles is None:
+        print("", file=sys.stderr)
         return ""
     for profile in profiles:
         if selected in (profile.get("id"), profile.get("command"), profile.get("model_key")):
-            return str(profile.get("model_key") or "")
+            resolved = str(profile.get("model_key") or "")
+            print(resolved, file=sys.stderr)
+            return resolved
+    print("", file=sys.stderr)
     return ""
+
+
+def resolve_lmstudio_model_override(raw: str) -> str:
+    """Resolve an explicit LM Studio model env value to its API model key.
+
+    Parameters: raw - profile id, command, or model key from an environment override.
+    Returns: catalog model_key when matched, raw verbatim when custom, or empty string.
+    """
+    print(f"raw={raw}", file=sys.stderr)
+    cleaned = (raw or "").strip()
+    if not cleaned:
+        print("", file=sys.stderr)
+        return ""
+    resolved = _lookup_lmstudio_profile_model_key(cleaned) or cleaned
+    print(resolved, file=sys.stderr)
+    return resolved
+
+
+def persisted_lmstudio_model() -> str:
+    """Resolve the model key last selected by the standalone `lmstudio-model` command.
+
+    Parameters: none; reads ~/.config/lm-studio/selected-model and model-profiles.json.
+    Returns: persisted profile's model_key string, or empty string when absent.
+    """
+    print("parameters=none", file=sys.stderr)
+    state_file = Path.home() / ".config" / "lm-studio" / "selected-model"
+    try:
+        selected = state_file.read_text(encoding="utf-8").strip()
+    except OSError:
+        print("", file=sys.stderr)
+        return ""
+    resolved = _lookup_lmstudio_profile_model_key(selected)
+    print(resolved, file=sys.stderr)
+    return resolved
 
 
 def default_model_for_kind(kind: str) -> str:

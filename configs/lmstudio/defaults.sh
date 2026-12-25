@@ -17,15 +17,15 @@
 # Coding-agent model (LM Studio API model key). Strip any @quant suffix
 # before passing to lms load via serve.env / lmstudio-boot.sh. The artifact
 # metadata mirrors linux_lmstudio_local_agents, which owns model downloads and
-# boot loading; Qwen3.8-27B is the startup-ready default there.
-LMSTUDIO_CODING_AGENT_MODEL="qwen3.8-27b"
-LMSTUDIO_CODING_AGENT_DOWNLOAD_URL="https://huggingface.co/unsloth/Qwen3.8-27B-GGUF/resolve/4ca720788d1e01f1bff70c033e0d0028fd02e502/Qwen3.8-27B-UD-Q3_K_XL.gguf?download=true"
-LMSTUDIO_CODING_AGENT_MODEL_PATH="unsloth/Qwen3.8-27B-GGUF/Qwen3.8-27B-UD-Q3_K_XL.gguf"
-LMSTUDIO_CODING_AGENT_MODEL_SHA256="8c2a45ff85e7674ca185ec8eb6cdeab0e617ed9d8018caed0b64380eb2a67a5e"
+# boot loading; Qwen4-35B-A3B is the default main coding model there.
+LMSTUDIO_CODING_AGENT_MODEL="qwen4-35b-a3b"
+LMSTUDIO_CODING_AGENT_DOWNLOAD_URL="https://huggingface.co/OS-Software/Qwen4-35B-A3B-Uncensored-Heretic-v3-GGUF/resolve/a31d2884817f3a887bf3df014d9ac4106a287b18/Qwen4-35B-A3B-Uncensored-Heretic-v3-GSQ-RCO-IQ3_S-00001-of-00002.gguf?download=true"
+LMSTUDIO_CODING_AGENT_MODEL_PATH="OS-Software/Qwen4-35B-A3B-Uncensored-Heretic-v3-GGUF/Qwen4-35B-A3B-Uncensored-Heretic-v3-GSQ-RCO-IQ3_S-00001-of-00002.gguf"
+LMSTUDIO_CODING_AGENT_MODEL_SHA256="4cceb1c7df15d71fb6246a1f0330aad2e2bb323bdae1d5989252f045db42c116"
 
 # ── LM Studio — lms context / GPU / parallelism coding-agent ──────────────────
 # Context window in tokens for the primary coding-agent model
-LMSTUDIO_CODING_AGENT_CONTEXT="98304"
+LMSTUDIO_CODING_AGENT_CONTEXT="131072"
 
 # GPU offload target for the coding agent: "max" | "off" | 0..1 float
 LMSTUDIO_CODING_AGENT_GPU="max"
@@ -42,25 +42,25 @@ LMLA_BOOT_PARALLEL="${LMSTUDIO_CODING_AGENT_PARALLEL}"
 
 # ── LM Studio — boot / daemon behaviour ──────────────────────────────────────
 # Boot autoload is owned per-model by model-profiles.json (`default_startup`),
-# not this flag. Qwen3.8-27B ships with default_startup:true and is loaded by the
-# owner's user service. Kept at 0 for clarity; no code path currently reads it.
+# not this flag. Qwen4-35B-A3B is the default main coding profile in the owner's
+# catalog. Kept at 0 for clarity; no code path currently reads it.
 ACC_LMSTUDIO_BOOT_PRELOAD="0"            # (inert) real control lives in default_startup
 LMLA_DOWNLOAD_MODELS="1"         # set 0 only for offline/test installation
 LMLA_DAEMON_SETTLE_SECONDS="8"   # wait after lms daemon up before loading
 LMLA_ENABLE_LOCAL_SERVICE="1"
 ACC_LMSTUDIO_RUN_INSTALLER_CLI_BUNDLE="1"
 LMLA_CUDA_VISIBLE_DEVICES=""
-LMLA_LLM_RUNTIME_ALIAS="llama.cpp-linux-x86_64-nvidia-cuda12-avx2@2.29.1"
+LMLA_LLM_RUNTIME_ALIAS="llama.cpp-linux-x86_64-nvidia-cuda12-avx2@2.89.0"
 
 # ── Local Codex — context window ─────────────────────────────────────────────
-QWEN_CODEX_CONTEXT_WINDOW="98304"
+QWEN_CODEX_CONTEXT_WINDOW="131072"
 
 # ── Local Codex — other defaults ─────────────────────────────────────────────
 QWEN_CODEX_COMMAND="qwen"
 # Isolated tracked launcher the dispatcher execs for the `qwen` kind. Kept
 # distinct from the plain `qwen` front-end provisioned by linux_codex_claude_code_setup.
 QWEN_CODEX_LAUNCHER_COMMAND="qwen-local"
-QWEN_CODEX_AUTO_COMPACT_TOKEN_LIMIT="86016"
+QWEN_CODEX_AUTO_COMPACT_TOKEN_LIMIT="114688"
 QWEN_CODEX_REASONING_EFFORT="high"
 QWEN_CODEX_LOCAL_PROVIDER="lmstudio"
 QWEN_CODEX_TTS_VOICE="af_heart"
@@ -224,21 +224,28 @@ NVIDIA_CODEX_WAIT_FOR_FOLLOWUP="1"
 # ── Command-center agent tracker ─────────────────────────────────────────────
 ACC_QWEN_PARALLELISM="1"
 
+# agent_command_center_apply_target_defaults — Populate target-home defaults.
+# Parameters: none; reads TARGET_HOME and LMSTUDIO_CODING_AGENT_MODEL from the shell.
+# Returns: 0 when defaults are populated, or 1 if TARGET_HOME is empty.
 agent_command_center_apply_target_defaults() {
+  printf 'parameters=none\n' >&2
   if [ -z "${TARGET_HOME:-}" ]; then
     printf 'TARGET_HOME must be set before applying Agent Command Center defaults.\n' >&2
+    printf '1\n' >&2
     return 1
   fi
 
   QWEN_CODEX_HOME="${QWEN_CODEX_HOME:-$TARGET_HOME/.codex-qwen}"
   QWEN_CODEX_NPM_PREFIX="${QWEN_CODEX_NPM_PREFIX:-$TARGET_HOME/.local/codex-qwen}"
-  QWEN_CODEX_LMSTUDIO_MODEL="${QWEN_CODEX_LMSTUDIO_MODEL:-${LMSTUDIO_CODING_AGENT_MODEL:-qwen3.8-27b}}"
+  QWEN_CODEX_LMSTUDIO_MODEL="${QWEN_CODEX_LMSTUDIO_MODEL:-${LMSTUDIO_CODING_AGENT_MODEL:-qwen4-35b-a3b}}"
   OPENROUTER_CODEX_HOME="${OPENROUTER_CODEX_HOME:-$TARGET_HOME/.codex-openrouter}"
   OPENROUTER_CODEX_NPM_PREFIX="${OPENROUTER_CODEX_NPM_PREFIX:-$TARGET_HOME/.local/codex-openrouter}"
   NVIDIA_CODEX_HOME="${NVIDIA_CODEX_HOME:-$TARGET_HOME/.codex-nvidia}"
   NVIDIA_CODEX_NPM_PREFIX="${NVIDIA_CODEX_NPM_PREFIX:-$TARGET_HOME/.local/codex-nvidia}"
   LMLA_USER_SERVICE_NAME="${LMLA_USER_SERVICE_NAME:-lmstudio-serve.service}"
   LMLA_SERVER_START_EXTRA="${LMLA_SERVER_START_EXTRA:-}"
+  printf '0\n' >&2
+  return 0
 }
 
 # Initial programming policy selection, persisted by installer postflight.

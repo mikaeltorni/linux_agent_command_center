@@ -226,17 +226,24 @@ def test_refresh_qwen_notify_hook_is_non_destructive():
 
 
 def test_qwen_default_auto_compact_limit_leaves_context_headroom():
-    """Local/Qwen defaults should compact before exhausting the 40k window."""
+    """Local/Qwen defaults should use Qwen4-35B-A3B at 128K context with compact headroom.
+
+    Parameters: none.
+    Returns: None.
+    """
+    print("parameters=none")
     defaults = (ROOT_DIR / "configs" / "lmstudio" / "defaults.sh").read_text(encoding="utf-8")
 
-    assert 'QWEN_CODEX_CONTEXT_WINDOW="98304"' in defaults
-    assert 'QWEN_CODEX_AUTO_COMPACT_TOKEN_LIMIT="86016"' in defaults
-    assert 'LMSTUDIO_CODING_AGENT_MODEL="qwen3.8-27b"' in defaults
-    assert "Qwen3.8-27B-UD-Q3_K_XL.gguf" in defaults
-    assert "8c2a45ff85e7674ca185ec8eb6cdeab0e617ed9d8018caed0b64380eb2a67a5e" in defaults
-    assert 'LMLA_LLM_RUNTIME_ALIAS="llama.cpp-linux-x86_64-nvidia-cuda12-avx2@2.29.1"' in defaults
+    assert 'LMSTUDIO_CODING_AGENT_CONTEXT="131072"' in defaults
+    assert 'QWEN_CODEX_CONTEXT_WINDOW="131072"' in defaults
+    assert 'QWEN_CODEX_AUTO_COMPACT_TOKEN_LIMIT="114688"' in defaults
+    assert 'LMSTUDIO_CODING_AGENT_MODEL="qwen4-35b-a3b"' in defaults
+    assert "Qwen4-35B-A3B-Uncensored-Heretic-v3-GSQ-RCO-IQ3_S-00001-of-00002.gguf" in defaults
+    assert "4cceb1c7df15d71fb6246a1f0330aad2e2bb323bdae1d5989252f045db42c116" in defaults
+    assert 'LMLA_LLM_RUNTIME_ALIAS="llama.cpp-linux-x86_64-nvidia-cuda12-avx2@2.89.0"' in defaults
     assert "releases/download/model-files-v1.0/kokoro-v1.0.onnx" in defaults
     assert "releases/download/model-files-v1.0/voices-v1.0.bin" in defaults
+    print(None)
 
 
 def test_agent_command_helpers_compute_basename_at_runtime():
@@ -266,7 +273,12 @@ def test_base_qwen_wrapper_disables_lmstudio_incompatible_custom_tools():
 
 
 def test_base_qwen_wrapper_preserves_selector_model_env():
-    """The base qwen wrapper should keep model values set by the selector."""
+    """The base qwen wrapper should keep model values set by the selector or env overrides.
+
+    Parameters: none.
+    Returns: None.
+    """
+    print("parameters=none")
     with tempfile.TemporaryDirectory() as tmp:
         home = Path(tmp) / "home"
         home.mkdir()
@@ -284,7 +296,7 @@ def test_base_qwen_wrapper_preserves_selector_model_env():
                         "QWEN_CODEX_LAUNCHER_COMMAND=qwen-local",
                         "QWEN_CODEX_NPM_PREFIX=\"$TARGET_HOME/.local/codex-qwen\"",
                         "QWEN_CODEX_TTS_VOICE=af_heart",
-                        "QWEN_CODEX_LMSTUDIO_MODEL=qwen3.8-27b",
+                        "QWEN_CODEX_LMSTUDIO_MODEL=qwen4-35b-a3b",
                         "QWEN_CODEX_LOCAL_PROVIDER=lmstudio",
                         "QWEN_CODEX_REASONING_EFFORT=high",
                         "LMLA_USER_SERVICE_NAME=lmstudio-serve.service",
@@ -292,7 +304,7 @@ def test_base_qwen_wrapper_preserves_selector_model_env():
                         "run_as_target() { \"$@\"; }",
                         "mkdir -p \"$TARGET_HOME/.local/bin\"",
                         "write_qwen_wrapper",
-                        "grep -F 'export ACC_LMSTUDIO_MODEL=\"${ACC_LMSTUDIO_MODEL:-qwen3.8-27b}\"' \"$TARGET_HOME/.local/bin/qwen-local\"",
+                        "grep -F 'export ACC_LMSTUDIO_MODEL=\"${ACC_LMSTUDIO_MODEL:-${QWEN_CODEX_LMSTUDIO_MODEL:-${LMLA_MAIN_MODEL:-qwen4-35b-a3b}}}\"' \"$TARGET_HOME/.local/bin/qwen-local\"",
                     ]
                 ),
             ],
@@ -302,10 +314,16 @@ def test_base_qwen_wrapper_preserves_selector_model_env():
             check=False,
         )
     assert proc.returncode == 0, proc.stderr + proc.stdout
+    print(None)
 
 
 def test_base_qwen_wrapper_uses_selector_model_only_for_queued_qa():
-    """Selector model env should not force plain Local console launches."""
+    """Selector model env should not force plain Local console launches.
+
+    Parameters: none.
+    Returns: None.
+    """
+    print("parameters=none")
     with tempfile.TemporaryDirectory() as tmp:
         home = Path(tmp) / "home"
         home.mkdir()
@@ -323,7 +341,7 @@ def test_base_qwen_wrapper_uses_selector_model_only_for_queued_qa():
                         "QWEN_CODEX_LAUNCHER_COMMAND=qwen-local",
                         "QWEN_CODEX_NPM_PREFIX=\"$TARGET_HOME/.local/codex-qwen\"",
                         "QWEN_CODEX_TTS_VOICE=af_heart",
-                        "QWEN_CODEX_LMSTUDIO_MODEL=qwen3.8-27b",
+                        "QWEN_CODEX_LMSTUDIO_MODEL=qwen4-35b-a3b",
                         "QWEN_CODEX_LOCAL_PROVIDER=lmstudio",
                         "QWEN_CODEX_REASONING_EFFORT=high",
                         "LMLA_USER_SERVICE_NAME=lmstudio-serve.service",
@@ -332,7 +350,7 @@ def test_base_qwen_wrapper_uses_selector_model_only_for_queued_qa():
                         "mkdir -p \"$TARGET_HOME/.local/bin\"",
                         "write_qwen_wrapper",
                         "wrapper=\"$TARGET_HOME/.local/bin/qwen-local\"",
-                        "grep -F 'export ACC_QWEN_CONSOLE_MODEL=\"${ACC_QWEN_CONSOLE_MODEL:-qwen3.8-27b}\"' \"$wrapper\"",
+                        "grep -F 'export ACC_QWEN_CONSOLE_MODEL=\"${ACC_QWEN_CONSOLE_MODEL:-${QWEN_CODEX_LMSTUDIO_MODEL:-${LMLA_MAIN_MODEL:-qwen4-35b-a3b}}}\"' \"$wrapper\"",
                         "grep -F 'qwen_model_arg=\"$ACC_QWEN_CONSOLE_MODEL\"' \"$wrapper\"",
                         "grep -F 'qwen_model_arg=\"$ACC_LMSTUDIO_MODEL\"' \"$wrapper\"",
                     ]
@@ -344,6 +362,7 @@ def test_base_qwen_wrapper_uses_selector_model_only_for_queued_qa():
             check=False,
         )
     assert proc.returncode == 0, proc.stderr + proc.stdout
+    print(None)
 
 
 def test_base_qwen_wrapper_syncs_codex_to_resident_lmstudio_model():
@@ -353,7 +372,11 @@ def test_base_qwen_wrapper_syncs_codex_to_resident_lmstudio_model():
     one fails with "Failed to load model". The wrapper must run the
     lmstudio-model selector to make the persisted/default model resident and
     point Codex at it, while leaving an explicit (queued) model pin untouched.
+
+    Parameters: none.
+    Returns: None.
     """
+    print("parameters=none")
     with tempfile.TemporaryDirectory() as tmp:
         home = Path(tmp) / "home"
         home.mkdir()
@@ -371,7 +394,7 @@ def test_base_qwen_wrapper_syncs_codex_to_resident_lmstudio_model():
                         "QWEN_CODEX_LAUNCHER_COMMAND=qwen-local",
                         "QWEN_CODEX_NPM_PREFIX=\"$TARGET_HOME/.local/codex-qwen\"",
                         "QWEN_CODEX_TTS_VOICE=af_heart",
-                        "QWEN_CODEX_LMSTUDIO_MODEL=qwen3.8-27b",
+                        "QWEN_CODEX_LMSTUDIO_MODEL=qwen4-35b-a3b",
                         "QWEN_CODEX_LOCAL_PROVIDER=lmstudio",
                         "QWEN_CODEX_REASONING_EFFORT=high",
                         "LMLA_USER_SERVICE_NAME=lmstudio-serve.service",
@@ -396,6 +419,7 @@ def test_base_qwen_wrapper_syncs_codex_to_resident_lmstudio_model():
             check=False,
         )
     assert proc.returncode == 0, proc.stderr + proc.stdout
+    print(None)
 
 
 def _generated_qwen_launcher(tmp_path):
@@ -420,7 +444,7 @@ QWEN_CODEX_COMMAND=qwen
 QWEN_CODEX_LAUNCHER_COMMAND=qwen-local
 QWEN_CODEX_NPM_PREFIX="$TARGET_HOME/.local/codex-qwen"
 QWEN_CODEX_TTS_VOICE=af_heart
-QWEN_CODEX_LMSTUDIO_MODEL=qwen3.8-27b
+QWEN_CODEX_LMSTUDIO_MODEL=qwen4-35b-a3b
 QWEN_CODEX_LOCAL_PROVIDER=lmstudio
 QWEN_CODEX_REASONING_EFFORT=high
 LMLA_USER_SERVICE_NAME=lmstudio-serve.service
@@ -493,10 +517,21 @@ def test_generated_qwen_launch_preserves_selected_provider_and_model(tmp_path):
 
     for model, launch_env, prompt_args in (
         ("small-local-model", env, ["hello"]),
+        ("small-local-model", {**env, "LMLA_MAIN_MODEL": ""}, ["hello"]),
         (
             "explicit-local-model",
             {**env, "ACC_QWEN_CONSOLE_MODEL": "explicit-local-model"},
             ["--model", "command-line-override", "hello"],
+        ),
+        (
+            "qwen-env-model",
+            {**env, "QWEN_CODEX_LMSTUDIO_MODEL": "qwen-env-model", "LMLA_MAIN_MODEL": "lmla-env-model"},
+            ["hello"],
+        ),
+        (
+            "lmla-env-model",
+            {**env, "LMLA_MAIN_MODEL": "lmla-env-model"},
+            ["hello"],
         ),
     ):
         result = subprocess.run(
