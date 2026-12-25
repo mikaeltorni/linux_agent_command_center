@@ -130,7 +130,10 @@ def _draw_daily_activity_impl(canvas, activity, top, width, scale, presence=None
             right = x + cell_width - 3 * scale
             for fraction, left_edge, fill, tag in (
                 (weekly_seconds[week] / seconds_peak, x, time_color, "activity-time-meter"),
-                (weekly_tokens[week] / token_peak, right - meter_width, "#8a5a1c", "activity-token-meter"),
+                # Dimmed amber (each channel of the old #8a5a1c scaled by 0.85):
+                # the vertical token bar stays distinct from the commit shades
+                # without washing out the muted violet time meter beside it.
+                (weekly_tokens[week] / token_peak, right - meter_width, "#754d18", "activity-token-meter"),
             ):
                 meter_top = start_y + 7 * cell_height * (1 - fraction)
                 if meter_width > 0 and meter_bottom > meter_top:

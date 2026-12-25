@@ -372,6 +372,35 @@ def test_token_meter_stands_out_from_every_commit_shade(monkeypatch):
     print(None)
 
 
+def test_token_meter_uses_dimmed_amber(monkeypatch):
+    """Lock the dimmed amber token-meter fill that stays clear of the time meter.
+
+    The amber was dimmed by scaling each channel of the previous #8a5a1c by
+    0.85, keeping the hue while stopping the vertical bar from washing out the
+    muted violet time meter beside it.
+
+    Parameters: monkeypatch - isolated calendar date.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch}")
+    import acc_afk_indicator as indicator
+
+    monkeypatch.setattr(indicator, "date", MagicMock(wraps=date))
+    indicator.date.today.return_value = date(2026, 11, 28)
+    days = [f"2026-11-{day}" for day in range(22, 29)]
+    canvas = MagicMock()
+    indicator.draw_daily_activity(canvas, {"daily": {
+        "tokens": dict.fromkeys(days, 1000),
+    }}, 0, 1600, 1)
+    fills = {
+        call.kwargs["fill"]
+        for call in canvas.create_rectangle.call_args_list
+        if call.kwargs.get("tags") == "activity-token-meter"
+    }
+    assert fills == {"#754d18"}, fills
+    print(None)
+
+
 def test_daily_snapshot_skips_vibe_subagent_sessions(tmp_path):
     """Exclude Vibe subagent (child) turns from the root session's runtime spans.
 
