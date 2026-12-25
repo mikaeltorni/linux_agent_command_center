@@ -301,3 +301,34 @@ def test_opencode_v2_skill_tool_reads_from_session_part(tmp_path):
     }
     assert skills.session_skill_reads(entry, state_dir=tmp_path / 'state') == ['commenting', 'workflow']
     print(None)
+
+
+def test_opencode_v1_messages_keep_reading_order(tmp_path):
+    """Read finished skill calls from the older OpenCode tables.
+
+    Parameters: tmp_path - isolated data home and tracker state.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path}")
+    import sqlite3
+
+    import session_skills as skills
+
+    home = tmp_path / "data"
+    (home / "opencode").mkdir(parents=True)
+    parts = [
+        {"tool": "read", "state": {"status": "completed", "input": {"filePath": "/skills/second/SKILL.md"}}},
+        {"tool": "skill", "state": {"status": "completed", "input": {"name": "first"}}},
+        {"tool": "skill", "state": {"status": "error", "input": {"name": "failed"}}},
+        {"tool": "read", "state": {"status": "completed", "input": {"filePath": "/notes/README.md"}}},
+    ]
+    with sqlite3.connect(home / "opencode" / "opencode.db") as database:
+        database.execute("CREATE TABLE message (id TEXT, session_id TEXT)")
+        database.execute("CREATE TABLE part (message_id TEXT, time_created INTEGER, data TEXT)")
+        database.execute("INSERT INTO message VALUES ('m1', 'old-session')")
+        for time, part in zip((2, 1, 3, 4), parts):
+            database.execute("INSERT INTO part VALUES ('m1', ?, ?)", (time, json.dumps({"type": "tool", **part})))
+    database.close()
+    entry = {"kind": "opencode", "runtime_session_id": "old-session", "launch_env": {"XDG_DATA_HOME": str(home)}}
+    assert skills.session_skill_reads(entry, state_dir=tmp_path / "state") == ["first", "second"]
+    print(None)

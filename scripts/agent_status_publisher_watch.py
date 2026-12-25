@@ -11,7 +11,7 @@ import uuid
 from datetime import datetime, timezone
 from typing import Any
 
-from pane_ghost_text import plain_text_without_suggestion
+from pane_text import plain_text_without_suggestion
 
 # Pause between batched question checks.
 QUESTION_CHECK_SECONDS = 0.04

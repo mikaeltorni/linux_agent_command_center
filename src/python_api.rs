@@ -3,6 +3,8 @@
 //! A request and its reply are JSON texts. Reply: `{"result": ..., "events": [[LEVEL, MESSAGE], ...]}`,
 //! or `{"error": TEXT}`. One resolver lives as long as the process.
 
+use crate::pane;
+use crate::skills::{self, Scope};
 use crate::runtime_history;
 use crate::window_select::grid::{assign_monitors, numbers, Area, Tile};
 use crate::window_snapshot::{Reader, WindowState};
@@ -27,9 +29,12 @@ enum Request {
     LatestWorktree(Session),
     LinkedWorktrees(Session),
     SessionFiles(Session),
+    SkillReads(Scope),
     AntigravityEdits(Session),
     VibeRecords { files: Vec<PathBuf>, tail_only: bool },
     WorktreeRoot { path: String },
+    PaneFacts { text: String },
+    PanePlain { styled: String },
     ChangeTimes { paths: Vec<String> },
     NumberWindows { windows: Vec<(String, Option<i64>, [i64; 4])>, monitors: Vec<[i64; 4]> },
     RuntimeSpans { home: PathBuf, state: PathBuf },
@@ -78,6 +83,8 @@ fn answer(request: Request) -> Value {
         Request::NumberWindows { windows, monitors } => json!({"result": number_windows(windows, monitors), "events": []}),
         Request::ChangeTimes { paths } => json!({"result": worktree::change_times(&paths), "events": []}),
         Request::WorktreeRoot { path } => json!({"result": worktree::root(&path), "events": []}),
+        Request::PaneFacts { text } => json!({"result": pane::facts(&text), "events": []}),
+        Request::PanePlain { styled } => json!({"result": pane::without_suggestion(&styled), "events": []}),
         Request::RuntimeSpans { home, state } => {
             let mut problems = Vec::new();
             let spans = runtime_history::collect(&home, &state, &mut problems);
@@ -88,6 +95,15 @@ fn answer(request: Request) -> Value {
         Request::TurnSpans { turn, start, end, journals } => {
             let [start, end] = [start, end].map(|at| at.as_f64().unwrap_or_default());
             finish(runtime_history::turn_spans(&turn, start, end, &journals), json!([]))
+        }
+        Request::SkillReads(scope) => {
+            let session = Session::new(&scope.provider, &scope.runtime, &scope.home);
+            let mut resolver = RESOLVER.lock().unwrap_or_else(PoisonError::into_inner);
+            let files = resolver.files(&session);
+            let events = json!(std::mem::take(&mut resolver.events));
+            // Another process can hold the state lock, so let other lookups go on.
+            drop(resolver);
+            finish(skills::collect(&scope, &files), events)
         }
         request => look_up(request),
     }
