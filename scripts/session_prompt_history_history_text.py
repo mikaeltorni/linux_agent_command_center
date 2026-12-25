@@ -9,6 +9,7 @@ import re
 import sys
 from pathlib import Path
 from typing import Any, Callable, Iterable
+import acc_native
 from session_worktree import (
     _claude_session_files,
     _grok_session_files,
@@ -57,32 +58,18 @@ def _claude_prompt_text(record: dict[str, Any], text: str) -> str:
     return result
 
 
-def _user_prompt(record: dict[str, Any], kind: str) -> str:
-    """Extract one real user turn, leaving assistant and tool records out.
+def _claude_user_text(record: dict[str, Any]) -> str:
+    """Extract one real Claude user turn, leaving assistant and tool records out.
 
-    Parameters: record - native transcript item; kind - harness identifier.
+    Parameters: record - native transcript item.
     Returns: user text or an empty string for other records.
     """
-    print(f"record=<private transcript item> kind={kind}", file=sys.stderr)
+    print("record=<private transcript item>", file=sys.stderr)
     result = ""
-    if kind in CODEX_TRANSCRIPT_KINDS:
-        payload = record.get("payload")
-        if record.get("type") == "event_msg" and isinstance(payload, dict):
-            if payload.get("type") == "user_message":
-                result = _text_content(payload.get("message"))
-    elif kind == "claude":
-        message = record.get("message")
-        if record.get("type") == "user" and isinstance(message, dict):
-            if message.get("role") == "user" and not record.get("isMeta"):
-                result = _claude_prompt_text(record, _text_content(message.get("content")))
-    elif kind == "grok":
-        if record.get("role") == "user":
-            result = _text_content(record.get("content"))
-        else:
-            params = record.get("params")
-            update = params.get("update") if isinstance(params, dict) else None
-            if isinstance(update, dict) and update.get("sessionUpdate") in {"user_message", "user_message_chunk"}:
-                result = _text_content(update.get("content") or update.get("text"))
+    message = record.get("message")
+    if record.get("type") == "user" and isinstance(message, dict):
+        if message.get("role") == "user" and not record.get("isMeta"):
+            result = _claude_prompt_text(record, _text_content(message.get("content")))
     print(f"result_length={len(result)}", file=sys.stderr)
     return result
 
@@ -130,35 +117,28 @@ def _transcript_files(entry: dict[str, Any]) -> list[Path]:
             runtime_id,
             str(env.get("VIBE_HOME") or env.get("CODEX_HOME") or ""),
         )
+    elif kind == "cline":
+        home = Path(str(env.get("CLINE_HOME") or Path.home() / ".cline")).expanduser()
+        path = home / "data" / "sessions" / runtime_id / f"{runtime_id}.messages.json"
+        result = [path] if path.is_file() else []
     elif kind == "antigravity":
         result = antigravity_transcript_files(entry)
     print(result, file=sys.stderr)
     return result
 
 
-def _cline_prompts(runtime_id: str, env: dict[str, Any]) -> list[tuple[str, list[str]]]:
-    """Read Cline's per-session messages document with native image counts.
+def _harness_turns(kind: str, entry: dict[str, Any]) -> list[dict[str, Any]]:
+    """Read the Antigravity, Cline or Grok turns of one session.
 
-    Parameters: runtime_id - exact Cline session identifier; env - launch environment mapping.
-    Returns: user message text and image-source pairs, excluding tool messages.
+    Parameters: kind - native harness; entry - exact registered session.
+    Returns: turns with raw text, times, phases and an ``_images`` list for user turns.
     """
-    print(f"runtime_id={runtime_id} env_keys={sorted(env) if isinstance(env, dict) else type(env).__name__}", file=sys.stderr)
-    home = Path(str(env.get("CLINE_HOME") or Path.home() / ".cline")).expanduser()
-    path = home / "data" / "sessions" / runtime_id / f"{runtime_id}.messages.json"
-    try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError) as exc:
-        logger.debug("cline prompt history unavailable id=%s error=%s", runtime_id, exc)
-        print([], file=sys.stderr)
-        return []
-    messages = data.get("messages") if isinstance(data, dict) else []
-    result = [
-        (text, content_image_sources(message.get("content")))
-        for message in messages
-        if isinstance(message, dict) and message.get("role") == "user"
-        if (text := _text_content(message.get("content")))
-    ] if isinstance(messages, list) else []
-    print(f"prompts={len(result)}", file=sys.stderr)
+    print(f"kind={kind} entry={object.__repr__(entry)}", file=sys.stderr)
+    files = _transcript_files(entry) if kind in {"antigravity", "cline", "grok"} else []
+    result = acc_native.call(
+        logger, "harness_turns", kind=kind, files=[str(path) for path in files],
+    ) if files else []
+    print(f"turns={len(result)}", file=sys.stderr)
     return result
 
 

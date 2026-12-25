@@ -131,7 +131,7 @@ def _claude_prompt(record: dict[str, Any]) -> tuple[str, list[str]] | None:
     result = None
     if (record.get("type") == "user" and not record.get("isMeta")
             and isinstance(message, dict) and message.get("role") == "user"):
-        text = _user_prompt(record, "claude")
+        text = _claude_user_text(record)
         images = content_image_sources(message.get("content"))
         if text or images:
             result = text, images
@@ -156,9 +156,7 @@ def _recorded_prompts(entry: dict[str, Any]) -> list[tuple[str, list[str]]]:
     valid_runtime_id = bool(runtime_id) and all(
         char.isalnum() or char in "-_" for char in runtime_id
     )
-    if valid_runtime_id and kind == "cline":
-        prompts = _cline_prompts(runtime_id, env)
-    elif valid_runtime_id and kind == "opencode":
+    if valid_runtime_id and kind == "opencode":
         prompts = _opencode_prompts(runtime_id, env)
     elif kind == "claude":
         prompts = []
@@ -172,49 +170,6 @@ def _recorded_prompts(entry: dict[str, Any]) -> list[tuple[str, list[str]]]:
             (turn["text"], turn.get("_images") or [])
             for turn in _codex_history_turns(files, include_metadata=False, include_agent=False)
         ])
-    elif kind == "grok":
-        prompts = []
-        chunk_index: object = None
-        chunks: list[str] = []
-        chunk_images = []
-        for record in _records(_transcript_files(entry)):
-            params = record.get("params")
-            update = params.get("update") if isinstance(params, dict) else None
-            if not isinstance(update, dict):
-                update = {}
-            event = update.get("sessionUpdate")
-            if event == "user_message_chunk":
-                index = (update.get("_meta") or {}).get("promptIndex")
-                content = update.get("content")
-                if isinstance(content, dict) and content.get("type") == "text":
-                    text, images = grok_stream_content(content)
-                else:
-                    text = _user_prompt(record, kind)
-                    images = content_image_sources(content)
-                if index != chunk_index and (chunks or chunk_images):
-                    prompts.append(("".join(chunks).strip(), chunk_images))
-                    chunks = []
-                    chunk_images = []
-                chunk_index = index
-                if text:
-                    chunks.append(text)
-                chunk_images += images
-                continue
-            if chunks or chunk_images:
-                prompts.append(("".join(chunks).strip(), chunk_images))
-                chunks = []
-                chunk_images = []
-                chunk_index = None
-            if event == "user_message":
-                text, images = grok_content(update.get("content") or update.get("text"))
-            elif record.get("role") == "user":
-                text, images = grok_content(record.get("content"))
-            else:
-                text, images = "", []
-            if text or images:
-                prompts.append((text, images))
-        if chunks or chunk_images:
-            prompts.append(("".join(chunks).strip(), chunk_images))
     elif kind == "vibe":
         prompts = []
         for record in _vibe_chat_records(entry):
@@ -225,18 +180,17 @@ def _recorded_prompts(entry: dict[str, Any]) -> list[tuple[str, list[str]]]:
                 images = content_image_sources(content)
                 if text or images:
                     prompts.append((text, images))
-    elif kind == "antigravity":
-        prompts = antigravity_prompts(entry)
+    elif kind in {"antigravity", "cline", "grok"}:
+        prompts = [
+            (turn["text"], turn.get("_images") or [])
+            for turn in _harness_turns(kind, entry) if turn["role"] == "user"
+        ]
         if not prompts:
             launch_images = antigravity_launch_images(entry)
             if launch_images:
                 prompts = [(str(entry.get("copy_prompt") or ""), launch_images)]
     else:
-        prompts = [
-            (prompt, [])
-            for record in _records(_transcript_files(entry))
-            if (prompt := _user_prompt(record, kind))
-        ]
+        prompts = []
     prompts = [
         record for prompt, images in prompts
         if (record := _visible_prompt(prompt, kind, images))[0]

@@ -39,16 +39,10 @@ from session_prompt_images import (
 )
 from session_prompt_antigravity import (
     antigravity_launch_images,
-    antigravity_prompts,
     antigravity_transcript_files,
-    antigravity_turns,
 )
 from session_prompt_image_files import launch_image_sources, prompt_image_sources
-from session_prompt_media import (
-    content_image_sources,
-    grok_content,
-    grok_stream_content,
-)
+from session_prompt_media import content_image_sources
 from session_prompt_opencode import (
     opencode_conversation as _opencode_conversation,
     opencode_prompts as _opencode_prompts,

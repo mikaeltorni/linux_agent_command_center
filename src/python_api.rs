@@ -37,6 +37,7 @@ enum Request {
     WorktreeRoot { path: String },
     GoalClock(goal_clock::Query),
     CodexTurns { files: Vec<PathBuf>, metadata: bool, agent: bool },
+    HarnessTurns { kind: String, files: Vec<PathBuf> },
     OpencodeTurns { path: PathBuf, session: String },
     CleanPrompt { text: String, kind: String, images: usize },
     CompactImages { text: String, tags: bool },
@@ -96,6 +97,10 @@ fn answer(request: Request) -> Value {
         Request::GoalClock(query) => json!({"result": goal_clock::read(&query), "events": []}),
         Request::CodexTurns { files, metadata, agent } => {
             let (turns, events) = prompt_history::codex::turns(&files, metadata, agent);
+            json!({"result": turns, "events": events})
+        }
+        Request::HarnessTurns { kind, files } => {
+            let (turns, events) = prompt_history::turns(&kind, &files);
             json!({"result": turns, "events": events})
         }
         Request::OpencodeTurns { path, session } => {

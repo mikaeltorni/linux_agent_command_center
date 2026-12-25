@@ -1,9 +1,12 @@
 //! Reads prompts and replies from the session stores of agent CLIs.
 
+pub mod antigravity;
 pub mod attachments;
 pub mod cleaning;
+pub mod cline;
 pub mod codex;
 pub mod content;
+pub mod grok;
 pub mod opencode;
 
 use crate::worktree::extract;
@@ -21,7 +24,7 @@ pub struct Turn {
     /// Visible text.
     text: String,
     /// Sources of the attached pictures, empty where only their presence is known.
-    #[serde(rename = "image_sources", skip_serializing_if = "Vec::is_empty")]
+    #[serde(rename = "_images", skip_serializing_if = "Vec::is_empty")]
     images: Vec<String>,
     /// Kind of reply, such as `final_answer`.
     #[serde(skip_serializing_if = "String::is_empty")]
@@ -63,6 +66,21 @@ impl Turn {
     }
 }
 
+/// Read the turns of a session that has one kind of transcript.
+///
+/// Parameters: kind - session kind; files - transcripts in order.
+/// Returns: the turns in order, and log messages as `[level, text]`.
+pub fn turns(kind: &str, files: &[PathBuf]) -> (Vec<Turn>, Vec<Value>) {
+    let mut events = Vec::new();
+    let turns = match kind {
+        "antigravity" => antigravity::turns(files, &mut events),
+        "cline" => cline::turns(files, &mut events),
+        "grok" => grok::turns(files, &mut events),
+        _ => Vec::new(),
+    };
+    (turns, events)
+}
+
 /// Describe a transcript that cannot be read.
 ///
 /// Parameters: path - transcript; error - cause.
@@ -90,5 +108,91 @@ fn each_record(
         if let Err(error) = outcome {
             events.push(unreadable(path, &error));
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+
+    /// Read turns from a transcript with the given records.
+    ///
+    /// Parameters: kind - session kind; content - transcript text.
+    /// Returns: the turns as JSON.
+    fn read(kind: &str, content: &str) -> Value {
+        let path = std::env::temp_dir().join(format!("acc-turns-{kind}-{}", std::process::id()));
+        fs::write(&path, content).expect("write transcript");
+        let (turns, events) = turns(kind, std::slice::from_ref(&path));
+        fs::remove_file(&path).expect("remove transcript");
+        assert!(events.is_empty());
+        json!(turns)
+    }
+
+    /// Pieces of one Grok message form one turn.
+    ///
+    /// Parameters: none.
+    /// Returns: None.
+    #[test]
+    fn joins_grok_pieces() {
+        let piece = |kind: &str, text: &str, prompt: u8| {
+            json!({"timestamp": 1_790_000_000, "params": {"update": {
+                "sessionUpdate": kind, "content": {"type": "text", "text": text}, "_meta": {"promptIndex": prompt}
+            }}})
+        };
+        let done = json!({"params": {"update": {"sessionUpdate": "turn_completed"}}});
+        let records = [
+            piece("user_message_chunk", "Fix ", 0),
+            piece("user_message_chunk", "it", 0),
+            piece("agent_message_chunk", "Done", 0),
+            done,
+            piece("user_message_chunk", "More", 1),
+        ];
+        let at = "2026-09-21T14:13:20+00:00";
+        assert_eq!(
+            read("grok", &records.map(|record| record.to_string()).join("\n")),
+            json!([
+                {"role": "user", "text": "Fix it", "at": at},
+                {"role": "agent", "text": "Done", "phase": "end_turn", "at": at},
+                {"role": "user", "text": "More", "at": at},
+            ])
+        );
+    }
+
+    /// Cline tool results are no prompts.
+    ///
+    /// Parameters: none.
+    /// Returns: None.
+    #[test]
+    fn skips_cline_tool_results() {
+        let messages = json!({"messages": [
+            {"role": "user", "content": [{"type": "text", "text": "Go"}, {"type": "image", "data": "eA=="}]},
+            {"role": "assistant", "content": "Done"},
+            {"role": "user", "content": [{"type": "tool_result", "content": "x"}]},
+        ]});
+        assert_eq!(
+            read("cline", &messages.to_string()),
+            json!([
+                {"role": "user", "text": "Go", "_images": ["data:image/png;base64,eA=="]},
+                {"role": "agent", "text": "Done"},
+            ])
+        );
+    }
+
+    /// Antigravity counts pictures whose files it does not name.
+    ///
+    /// Parameters: none.
+    /// Returns: None.
+    #[test]
+    fn counts_antigravity_uploads() {
+        let record = json!({
+            "type": "USER_INPUT", "source": "USER_EXPLICIT",
+            "content": "<USER_REQUEST>\nLook\n</USER_REQUEST>\nThe user has uploaded 2 image(s):",
+            "media": [{"mime_type": "image/png", "uri": "/a.png"}],
+        });
+        assert_eq!(
+            read("antigravity", &record.to_string()),
+            json!([{"role": "user", "text": "Look", "_images": ["/a.png", ""]}])
+        );
     }
 }

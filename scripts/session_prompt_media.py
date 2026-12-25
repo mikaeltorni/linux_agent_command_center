@@ -5,8 +5,6 @@ from __future__ import annotations
 import sys
 from typing import Any
 
-from session_prompt_text import text_content as _text_content
-
 
 def is_image_block(block: Any) -> bool:
     """Recognize one provider-neutral image content block.
@@ -67,34 +65,3 @@ def content_image_sources(content: Any) -> list[str]:
     ]
     print(f"images={len(result)}", file=sys.stderr)
     return result
-
-
-def grok_content(content: Any) -> tuple[str, list[str]]:
-    """Read visible text and native images from one Grok update content value.
-
-    Parameters: content - Grok ``content`` mapping, part list or text string.
-    Returns: visible text and image block sources.
-    """
-    print(f"content_type={type(content).__name__}", file=sys.stderr)
-    text = _text_content(content)
-    images = content_image_sources(content)
-    print(f"text=<redacted length={len(text)}> images={len(images)}", file=sys.stderr)
-    return text, images
-
-
-def grok_stream_content(content: Any) -> tuple[str, list[str]]:
-    """Read one streamed Grok chunk without trimming token-boundary whitespace.
-
-    Parameters: content - one streamed Grok text, image or resource block.
-    Returns: raw visible chunk text and image block sources.
-    """
-    print(f"content_type={type(content).__name__}", file=sys.stderr)
-    if isinstance(content, dict) and content.get("type") in {"text", "input_text", "output_text"}:
-        text = str(content.get("text") or "")
-    elif isinstance(content, str):
-        text = content
-    else:
-        text = _text_content(content)
-    images = content_image_sources(content)
-    print(f"text=<redacted length={len(text)}> images={len(images)}", file=sys.stderr)
-    return text, images
