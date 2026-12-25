@@ -1,48 +1,13 @@
-"""Remember prompts already read from transcripts, so a refresh reads only new text."""
+"""Remember prompts already read from transcripts, so a refresh reads only changed files."""
 from __future__ import annotations
 
-import json
 import sys
 from pathlib import Path
 from typing import Any, Callable, Iterable
 
 MAX_FILES = 256
-# Bytes compared before continuing, to notice a file rewritten in place.
-MARK_BYTES = 256
 
-_appended: dict[tuple[str, str], dict[str, Any]] = {}
 _versions: dict[tuple[str, ...], tuple[Any, list[Any]]] = {}
-
-
-def appended_items(path: Path, name: str, read_record: Callable[[dict[str, Any]], Any]) -> list[Any]:
-    """Collect items from a JSON-lines file that normally only grows.
-
-    Parameters: path - transcript; name - kind of item, so callers do not mix;
-        read_record - returns the item of a record, or None when it has none.
-    Returns: every item in file order.
-    """
-    print(f"path=<private transcript> name={name} read_record={object.__repr__(read_record)}", file=sys.stderr)
-    key = (str(path), name)
-    saved = _appended.pop(key, None)
-    with path.open("rb") as stream:
-        inode = _identity(path)[0]
-        if saved is None or saved["inode"] != inode or not _continues(stream, saved):
-            saved = {"inode": inode, "offset": 0, "mark": b"", "items": []}
-        stream.seek(saved["offset"])
-        unfinished = []
-        for line in stream:
-            items = _line_items(line, read_record)
-            if line.endswith(b"\n"):
-                saved["items"] += items
-                saved["offset"] += len(line)
-                saved["mark"] = (saved["mark"] + line)[-MARK_BYTES:]
-            else:
-                unfinished = items  # read again once its writer has finished the line
-    _appended[key] = saved
-    _trim(_appended)
-    result = saved["items"] + unfinished
-    print(f"items={len(result)}", file=sys.stderr)
-    return result
 
 
 def unchanged_items(name: str, files: Iterable[Path], read_all: Callable[[list[Path]], list[Any]]) -> list[Any]:
@@ -78,36 +43,6 @@ def _identity(path: Path) -> tuple[int, int, int]:
     info = path.stat()
     result = info.st_ino, info.st_mtime_ns, info.st_size
     print(result, file=sys.stderr)
-    return result
-
-
-def _continues(stream: Any, saved: dict[str, Any]) -> bool:
-    """Tell whether the text read before is still in place.
-
-    Parameters: stream - open transcript; saved - earlier reading.
-    Returns: False when the file was shortened or rewritten.
-    """
-    print(f"stream={object.__repr__(stream)} saved=<private prompts>", file=sys.stderr)
-    stream.seek(saved["offset"] - len(saved["mark"]))
-    result = stream.read(len(saved["mark"])) == saved["mark"]
-    print(result, file=sys.stderr)
-    return result
-
-
-def _line_items(line: bytes, read_record: Callable[[dict[str, Any]], Any]) -> list[Any]:
-    """Read the item of one transcript line.
-
-    Parameters: line - raw line; read_record - returns its item or None.
-    Returns: a list with the item, empty for damaged or other lines.
-    """
-    print(f"line=<private line> read_record={object.__repr__(read_record)}", file=sys.stderr)
-    try:
-        record = json.loads(line.decode("utf-8", errors="replace"))
-    except json.JSONDecodeError:
-        record = None
-    item = read_record(record) if isinstance(record, dict) else None
-    result = [] if item is None else [item]
-    print(f"items={len(result)}", file=sys.stderr)
     return result
 
 

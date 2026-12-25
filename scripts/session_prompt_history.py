@@ -42,7 +42,6 @@ from session_prompt_antigravity import (
     antigravity_transcript_files,
 )
 from session_prompt_image_files import launch_image_sources, prompt_image_sources
-from session_prompt_media import content_image_sources
 from session_prompt_opencode import (
     opencode_conversation as _opencode_conversation,
     opencode_prompts as _opencode_prompts,

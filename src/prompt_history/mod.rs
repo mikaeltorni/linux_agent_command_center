@@ -2,12 +2,14 @@
 
 pub mod antigravity;
 pub mod attachments;
+pub mod claude;
 pub mod cleaning;
 pub mod cline;
 pub mod codex;
 pub mod content;
 pub mod grok;
 pub mod opencode;
+pub mod vibe;
 
 use crate::worktree::extract;
 use crate::worktree::records::each_line;
@@ -61,21 +63,23 @@ impl Turn {
     ///
     /// Parameters: none.
     /// Returns: true for a prompt.
-    fn is_user(&self) -> bool {
+    pub fn is_user(&self) -> bool {
         self.role == "user"
     }
 }
 
 /// Read the turns of a session that has one kind of transcript.
 ///
-/// Parameters: kind - session kind; files - transcripts in order.
+/// Parameters: kind - session kind; files - transcripts in order; launch - prompt that ACC launched with.
 /// Returns: the turns in order, and log messages as `[level, text]`.
-pub fn turns(kind: &str, files: &[PathBuf]) -> (Vec<Turn>, Vec<Value>) {
+pub fn turns(kind: &str, files: &[PathBuf], launch: &str) -> (Vec<Turn>, Vec<Value>) {
     let mut events = Vec::new();
     let turns = match kind {
         "antigravity" => antigravity::turns(files, &mut events),
+        "claude" => claude::turns(files, &mut events),
         "cline" => cline::turns(files, &mut events),
         "grok" => grok::turns(files, &mut events),
+        "vibe" => vibe::turns(files, launch, &mut events),
         _ => Vec::new(),
     };
     (turns, events)
@@ -123,7 +127,7 @@ mod tests {
     fn read(kind: &str, content: &str) -> Value {
         let path = std::env::temp_dir().join(format!("acc-turns-{kind}-{}", std::process::id()));
         fs::write(&path, content).expect("write transcript");
-        let (turns, events) = turns(kind, std::slice::from_ref(&path));
+        let (turns, events) = turns(kind, std::slice::from_ref(&path), "");
         fs::remove_file(&path).expect("remove transcript");
         assert!(events.is_empty());
         json!(turns)

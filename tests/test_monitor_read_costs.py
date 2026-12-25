@@ -61,30 +61,23 @@ def prompts() -> list[str]:
     return result
 
 
-def test_growing_transcript_is_read_once(transcript, monkeypatch) -> None:
-    """Only appended lines are parsed, and unfinished or damaged lines are safe.
+def test_growing_transcript_is_followed(transcript) -> None:
+    """Appended prompts are found, and unfinished or damaged lines are safe.
 
-    Parameters: transcript - empty transcript; monkeypatch - parse counter.
+    Parameters: transcript - empty transcript.
     Returns: None.
     """
-    print(f"transcript={transcript} monkeypatch={monkeypatch}")
+    print(f"transcript={transcript}")
     transcript.write_text(prompt_line("one") + "damaged\n" + prompt_line("zwei ü"), encoding="utf-8")
     assert prompts() == ["one", "zwei ü"]
-    parsed = []
-    read_line = session_prompt_cache._line_items
-    monkeypatch.setattr(session_prompt_cache, "_line_items",
-                        lambda line, read: parsed.append(line) or read_line(line, read))
-    assert prompts() == ["one", "zwei ü"] and parsed == []
     whole = prompt_line("three")
     with transcript.open("a", encoding="utf-8") as stream:
         stream.write(whole[:20])
         stream.flush()
         assert prompts() == ["one", "zwei ü"]
-        stream.write(whole[20:-1])
+        stream.write(whole[20:])
         stream.flush()
         assert prompts() == ["one", "zwei ü", "three"]
-        stream.write("\n")
-    assert prompts() == ["one", "zwei ü", "three"] and len(parsed) == 3
     print(None)
 
 
@@ -111,8 +104,6 @@ def test_callers_cannot_change_remembered_prompts(transcript) -> None:
     """
     print(f"transcript={transcript}")
     transcript.write_text(prompt_line("one"))
-    session_prompt_cache.appended_items(transcript, "test", lambda record: "x").clear()
-    assert session_prompt_cache.appended_items(transcript, "test", lambda record: "x") == ["x"]
     calls = []
     read = lambda files: calls.append(files) or ["y"]
     session_prompt_cache.unchanged_items("test", [transcript], read).clear()
