@@ -87,7 +87,7 @@ def test_qwen_terminal_lib_moved_with_qwen_codex():
                 [
                     "set -euo pipefail",
                     f"source {str(QWEN_TERMINAL_LIB)!r}",
-                    "declare -F reset_qwen_terminal_modes drain_qwen_terminal_input restore_qwen_terminal sanitize_qwen_followup read_qwen_followup >/dev/null",
+                    "declare -F reset_qwen_terminal_modes drain_qwen_terminal_input restore_qwen_terminal >/dev/null",
                 ]
             ),
         ],
@@ -552,261 +552,22 @@ def test_generated_qwen_launch_preserves_selected_provider_and_model(tmp_path):
 
 
 def test_base_qwen_wrapper_restores_terminal_modes_after_codex_exit():
-    """The base qwen wrapper should clear terminal modes before returning to the shell."""
+    """The base qwen wrapper should clear terminal modes before returning to the shell.
+
+    Parameters: none.
+    Returns: None.
+    """
+    print("parameters=none")
     source = QWEN_CODEX_LIB.read_text(encoding="utf-8")
 
     assert "$(declare -f reset_qwen_terminal_modes)" in source
     assert "$(declare -f drain_qwen_terminal_input)" in source
     assert "$(declare -f restore_qwen_terminal)" in source
     assert "restore_qwen_terminal_if_tty() {" in source
-    assert 'restore_qwen_terminal_if_tty\nif should_show_qwen_followup_after_status "\\$status"; then\n  prompt_for_qwen_followup "\\$@"\nfi\nrestore_qwen_terminal_if_tty\nexit "\\$status"' in source
-
-
-def test_qwen_followup_reader_has_no_overall_deadline():
-    """read_qwen_followup should have no overall deadline timeout."""
-    source = QWEN_TERMINAL_LIB.read_text(encoding="utf-8")
-
-    assert "python3" in source
-    assert 'os.open("/dev/tty", os.O_RDWR)' in source
-    assert "termios.tcsetattr" in source or "tty.setraw" in source
-    assert "QWEN_CODEX_PASTE_CONTINUE_TIMEOUT" in source
-    assert '"timeout"' not in source and "while IFS= read -r -s -N 1 ch <&3" not in source
-
-
-def test_qwen_followup_reader_waits_for_tty_input():
-    """The follow-up reader should remain blocked until a full line is entered."""
-    command = "\n".join(
-        [
-            "set -euo pipefail",
-            f"source {str(QWEN_TERMINAL_LIB)!r}",
-            "printf 'READY\\n'",
-            "if followup=\"$(read_qwen_followup)\"; then",
-            "  printf 'FOLLOWUP=%s\\n' \"$followup\"",
-            "else",
-            "  printf 'FAILED\\n'",
-            "fi",
-        ]
-    )
-    pid, master_fd = pty.fork()
-    if pid == 0:
-        os.chdir(ROOT_DIR)
-        os.execvp("bash", ["bash", "-c", command])
-
-    output = bytearray()
-
-    try:
-        assert _read_until(master_fd, output, b"READY", 2), bytes(output)
-        time.sleep(0.2)
-        exited_pid, _ = os.waitpid(pid, os.WNOHANG)
-        assert exited_pid == 0, bytes(output)
-        assert b"FAILED" not in output
-
-        os.write(master_fd, b"write tests for installer_helpers.sh\n")
-        assert _read_until(master_fd, output, b"FOLLOWUP=write tests for installer_helpers.sh", 2), bytes(output)
-    finally:
-        try:
-            exited_pid, _ = os.waitpid(pid, os.WNOHANG)
-            if exited_pid == 0:
-                os.kill(pid, signal.SIGKILL)
-                os.waitpid(pid, 0)
-        except ChildProcessError:
-            pass
-        os.close(master_fd)
-
-
-def test_qwen_followup_reader_moves_cursor_before_editing():
-    """Ctrl-left followed by delete should edit at the moved cursor position."""
-    command = "\n".join(
-        [
-            "set -euo pipefail",
-            f"source {str(QWEN_TERMINAL_LIB)!r}",
-            "printf 'READY\\n'",
-            "if followup=\"$(read_qwen_followup)\"; then",
-            "  printf 'FOLLOWUP=%s\\n' \"$followup\"",
-            "else",
-            "  printf 'FAILED\\n'",
-            "fi",
-        ]
-    )
-    pid, master_fd = pty.fork()
-    if pid == 0:
-        os.chdir(ROOT_DIR)
-        os.execvp("bash", ["bash", "-c", command])
-
-    output = bytearray()
-
-    try:
-        assert _read_until(master_fd, output, b"READY", 2), bytes(output)
-        time.sleep(0.2)
-        exited_pid, _ = os.waitpid(pid, os.WNOHANG)
-        assert exited_pid == 0, bytes(output)
-        assert b"FAILED" not in output
-
-        os.write(master_fd, b"hello world\x1b[1D\x7fX\r")
-        assert _read_until(master_fd, output, b"FOLLOWUP=helloXworld", 2), bytes(output)
-    finally:
-        try:
-            exited_pid, _ = os.waitpid(pid, os.WNOHANG)
-            if exited_pid == 0:
-                os.kill(pid, signal.SIGKILL)
-                os.waitpid(pid, 0)
-        except ChildProcessError:
-            pass
-        os.close(master_fd)
-
-
-def test_qwen_followup_reader_handles_utf8_sequence():
-    """read_qwen_followup should accept UTF-8 characters split across raw bytes."""
-    command = "\n".join(
-        [
-            "set -euo pipefail",
-            f"source {str(QWEN_TERMINAL_LIB)!r}",
-            "printf 'READY\\n'",
-            "if followup=\"$(read_qwen_followup)\"; then",
-            "  printf 'FOLLOWUP=%s\\n' \"$followup\"",
-            "else",
-            "  printf 'FAILED\\n'",
-            "fi",
-        ]
-    )
-    pid, master_fd = pty.fork()
-    if pid == 0:
-        os.chdir(ROOT_DIR)
-        os.execvp("bash", ["bash", "-c", command])
-
-    output = bytearray()
-
-    try:
-        assert _read_until(master_fd, output, b"READY", 2), bytes(output)
-        time.sleep(0.1)
-        exited_pid, _ = os.waitpid(pid, os.WNOHANG)
-        assert exited_pid == 0, bytes(output)
-        assert b"FAILED" not in output
-
-        os.write(master_fd, b"hello \xc3\xb6\r")
-        assert _read_until(master_fd, output, b"FOLLOWUP=hello \xc3\xb6", 2), bytes(output)
-    finally:
-        try:
-            exited_pid, _ = os.waitpid(pid, os.WNOHANG)
-            if exited_pid == 0:
-                os.kill(pid, signal.SIGKILL)
-                os.waitpid(pid, 0)
-        except ChildProcessError:
-            pass
-        os.close(master_fd)
-
-def test_base_qwen_wrapper_prompts_for_queued_followup():
-    """The base qwen wrapper should resume queued sessions from a follow-up prompt."""
-    source = QWEN_CODEX_LIB.read_text(encoding="utf-8")
-
-    assert "$(declare -f sanitize_qwen_followup)" in source
-    assert "$(declare -f consume_qwen_escape_sequence)" in source
-    assert "$(declare -f append_qwen_followup_char)" in source
-    assert "$(declare -f read_qwen_followup)" in source
-    assert "prompt_for_qwen_followup() {" in source
-    assert '[ -z "\\${ACC_QUEUE_ID:-}" ]' in source
-    assert 'ACC_FOLLOWUP_CHAIN' in source
-    assert '--followup-chain "\\${ACC_FOLLOWUP_CHAIN:-}"' in source
-    assert 'latest-session-id --kind qwen --cwd "\\$PWD" --codex-home "\\$CODEX_HOME"' in source
-    assert "qwen follow-up> " in source
-    assert 'ACC_FOLLOWUP_CHAIN=1 ACC_QUEUE_ID= exec "\\$tracker" qr --session-id "\\$session_id" "\\$followup"' in source
-    assert 'prompt_for_qwen_followup "\\$@"' in source
-
-
-def test_base_qwen_wrapper_prompts_after_tracker_interrupt_status():
-    """Tracker-interrupted queue/follow-up turns should still show the next follow-up prompt."""
-    source = QWEN_CODEX_LIB.read_text(encoding="utf-8")
-
-    assert "should_show_qwen_followup_after_status() {" in source
-    assert 'local status="\\$1"' in source
-    assert '[ "\\$status" -eq 0 ]' in source
-    assert '[ "\\$status" -ge 128 ]' in source
-    assert '[ -n "\\${ACC_QUEUE_ID:-}" ] || [ "\\${ACC_FOLLOWUP_CHAIN:-}" = "1" ]' in source
-    assert 'if should_show_qwen_followup_after_status "\\$status"; then' in source
-
-
-def test_base_qwen_wrapper_hands_resume_picker_back_to_followup_prompt():
-    """The base qwen wrapper should interrupt qr picker sessions after selection."""
-    source = QWEN_CODEX_LIB.read_text(encoding="utf-8")
-
-    assert "start_qwen_picker_handoff_watcher() {" in source
-    assert "is_qwen_resume_picker() {" in source
-    assert '"\\$1" = "resume" ] && [ "\\$2" = "--all"' in source
-    assert 'ACC_FOLLOWUP_CHAIN=1' in source
-    assert 'shell_snapshots' in source
-    assert 'selected_session_id="\\${snapshot_name%%.*}"' in source
-    assert 'printf \'%s\\n\' "\\$selected_session_id" >"\\$selected_session_file"' in source
-    assert 'kill -INT "\\$child_pid"' in source
-    assert 'ACC_SELECTED_SESSION_FILE="\\$selected_session_file"' in source
-
-
-def test_base_qwen_wrapper_interrupts_direct_followup_after_task_complete():
-    """Direct qr follow-up turns should stay foreground while watching for completion."""
-    source = QWEN_CODEX_LIB.read_text(encoding="utf-8")
-
-    assert "is_qwen_direct_followup_resume() {" in source
-    assert "start_qwen_direct_followup_watcher() {" in source
-    assert "find_qwen_session_file() {" in source
-    assert "qwen_task_complete_count() {" in source
-    assert '[ "\\$1" = "resume" ] && [ "\\${2:-}" != "" ] && [[ "\\$2" != -* ]]' in source
-    assert '[ "\\${ACC_FOLLOWUP_CHAIN:-}" = "1" ] && [ -z "\\${ACC_QUEUE_ID:-}" ]' in source
-    assert 'find "\\$CODEX_HOME/sessions" -type f -name "*\\$session_id.jsonl"' in source
-    assert 'grep -c \'"type":"task_complete"\' "\\$session_file"' in source
-    assert 'local wrapper_pid="\\$1" session_id="\\$2" initial_complete_count="\\$3"' in source
-    assert 'current_count="\\$(qwen_task_complete_count "\\$session_file")"' in source
-    assert '[ "\\$current_count" -gt "\\$initial_complete_count" ]' in source
-    assert 'kill -INT "-\\$wrapper_pid"' in source
-    assert 'start_qwen_direct_followup_watcher "\\$\\$" "\\$direct_followup_session_id" "\\$direct_followup_complete_count"' in source
-    direct_branch_idx = source.index('if [ -n "\\$direct_followup_session_id" ]; then')
-    foreground_exec_idx = source.index('exec "$QWEN_CODEX_NPM_PREFIX/bin/codex" \\\\', direct_branch_idx)
-    background_exec_idx = source.index(') &', foreground_exec_idx)
-    assert foreground_exec_idx < background_exec_idx
-
-
-def test_base_qwen_wrapper_prefers_selected_picker_session_for_followup():
-    """The follow-up prompt should use the picker-selected session before latest-session fallback."""
-    source = QWEN_CODEX_LIB.read_text(encoding="utf-8")
-    selected_idx = source.index('selected_session_file="\\${ACC_SELECTED_SESSION_FILE:-}"')
-    latest_idx = source.index('latest-session-id --kind qwen --cwd "\\$PWD" --codex-home "\\$CODEX_HOME"')
-
-    assert selected_idx < latest_idx
-    assert '[ -n "\\$selected_session_file" ] && [ -s "\\$selected_session_file" ]' in source
-    assert 'session_id="\\$(sed -n \'1p\' "\\$selected_session_file" 2>/dev/null || true)"' in source
-
-
-def test_base_qwen_wrapper_registers_child_process_with_tracker():
-    """The picker handoff path should expose the background Codex child pid to the tracker."""
-    source = QWEN_CODEX_LIB.read_text(encoding="utf-8")
-
-    assert 'export ACC_RUN_ID="\\$agent_run_id"' in source
-    assert 'local child_pid handoff_watcher_pid direct_watcher_pid queued_watcher_pid status selected_session_file' in source
-    assert '--pid "\\$child_pid"' in source
-    assert '"\\$tracker" set-child-pid --token "\\$agent_run_id" --pid "\\$child_pid" || true' in source
-    assert 'wait "\\$child_pid"' in source
-
-
-def test_base_qwen_wrapper_tracks_queued_codex_child_for_hook_handoff():
-    """Queued qa runs should detect task completion locally and return to follow-up."""
-    source = QWEN_CODEX_LIB.read_text(encoding="utf-8")
-
-    assert "start_qwen_queued_turn_watcher() {" in source
-    assert 'find "\\$CODEX_HOME/sessions" -type f -name \'*.jsonl\' -print 2>/dev/null | grep -Fvx -f "\\$marker_file"' in source
-    assert 'find "\\$CODEX_HOME/sessions" -type f -name \'*.jsonl\' -print >"\\$marker_file"' in source
-    assert 'grep -q \'"type":"task_complete"\' "\\$session_file"' in source
-    assert 'printf \'%s\\n\' "\\$session_id" >"\\$selected_session_file"' in source
-    assert 'kill -INT "\\$child_pid"' in source
-    assert 'kill -TERM "\\$child_pid"' in source
-    assert 'if [ -z "\\$selected_session_file" ] && [ -z "\\$direct_followup_session_id" ] && [ -z "\\${ACC_QUEUE_ID:-}" ]; then' in source
-    assert 'if [ -n "\\${ACC_QUEUE_ID:-}" ] && [ -z "\\$selected_session_file" ]; then' in source
-    queue_branch_idx = source.index('if [ -n "\\${ACC_QUEUE_ID:-}" ] && [ -z "\\$selected_session_file" ]; then')
-    tty_idx = source.index(') </dev/tty &', queue_branch_idx)
-    set_child_idx = source.index('"\\$tracker" set-child-pid --token "\\$agent_run_id" --pid "\\$child_pid" || true', queue_branch_idx)
-    watcher_idx = source.index('start_qwen_queued_turn_watcher "\\$child_pid" "\\$marker_file" "\\$selected_session_file"', set_child_idx)
-    wait_idx = source.index('wait "\\$child_pid"', watcher_idx)
-    finish_idx = source.index('finish_agent_tracking "\\$status"', wait_idx)
-    assert queue_branch_idx < tty_idx < set_child_idx < watcher_idx < wait_idx < finish_idx
-    assert 'status=\\$?\n    finish_agent_tracking "\\$status"\n    return "\\$status"' in source
-    assert 'if should_show_qwen_followup_after_status "\\$status"; then\n  prompt_for_qwen_followup "\\$@"\nfi' in source
+    assert 'restore_qwen_terminal_if_tty\nexit "\\$status"' in source
+    assert "prompt_for_qwen_followup" not in source
+    assert "qwen follow-up>" not in source
+    print(None)
 
 
 def test_tts_model_files_are_sha256_pinned_in_defaults():

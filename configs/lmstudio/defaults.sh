@@ -216,11 +216,6 @@ NVIDIA_CODEX_STATUS_LINE=(
   "total-output-tokens"
 )
 
-# ── Wrappers ─────────────────────────────────────────────────────────────────
-QWEN_CODEX_WAIT_FOR_FOLLOWUP="1"
-OPENROUTER_CODEX_WAIT_FOR_FOLLOWUP="1"
-NVIDIA_CODEX_WAIT_FOR_FOLLOWUP="1"
-
 # ── Command-center agent tracker ─────────────────────────────────────────────
 ACC_QWEN_PARALLELISM="1"
 

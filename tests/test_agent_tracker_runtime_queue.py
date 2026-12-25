@@ -92,7 +92,12 @@ def test_mark_running_queue_done_logs_orphan_transition(monkeypatch):
 
 
 def test_followup_chain_allows_qwen_interrupt_without_queue_id(monkeypatch):
-    """Chained Local follow-ups should be interruptible after the original queue item is done."""
+    """Turn-complete interrupt hook must not send SIGINT to live Local Codex sessions.
+
+    Parameters: monkeypatch - pytest monkeypatch fixture.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch}")
     tracker = load_tracker_module()
     interrupted = []
 
@@ -100,6 +105,7 @@ def test_followup_chain_allows_qwen_interrupt_without_queue_id(monkeypatch):
     monkeypatch.setattr(tracker.os, "getpgid", lambda pid: 4242)
     monkeypatch.setattr(tracker.os, "getpgrp", lambda: 100)
     monkeypatch.setattr(tracker.os, "killpg", lambda pgid, signal: interrupted.append((pgid, signal)))
+    monkeypatch.setattr(tracker.os, "kill", lambda pid, signal: interrupted.append((pid, signal)))
     monkeypatch.setattr(tracker, "append_log", lambda message: None)
 
     tracker.interrupt_qwen_wrapper_after_turn(
@@ -113,7 +119,8 @@ def test_followup_chain_allows_qwen_interrupt_without_queue_id(monkeypatch):
         "session-task-complete",
     )
 
-    assert interrupted == [(4242, tracker.signal.SIGINT)]
+    assert interrupted == []
+    print(None)
 
 
 def test_finished_queue_id_does_not_clear_followup_chain():

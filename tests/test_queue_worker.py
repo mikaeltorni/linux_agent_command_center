@@ -284,7 +284,7 @@ def test_started_agents_are_found_alike(home, name, variables):
 
 @pytest.mark.parametrize("child", [True, False])
 def test_waiting_interrupt_reaches_the_agent(home, child):
-    """An interrupt goes to the agent, or to the wrapper's process group without one.
+    """Stale pending_qwen_interrupts entries are cleared without killing live Local sessions.
 
     Parameters: home - test home; child - whether the agent process is known.
     Returns: None.
@@ -299,13 +299,12 @@ def test_waiting_interrupt_reaches_the_agent(home, child):
     try:
         assert agent.stdout.readline() == b"ready\n"
         settle_rust(home, [root])
-        assert agent.wait(timeout=10) == 42
+        assert agent.poll() is None
     finally:
         if agent.poll() is None:
             agent.kill()
+            agent.wait(timeout=5)
     assert json.loads((root / "state.json").read_text())["pending_qwen_interrupts"] == {}
-    log = (home / "rust-log/events.log").read_text()
-    assert f"interrupt qwen {'child pid' if child else 'wrapper pgid'}={agent.pid}" in log and "reason=done" in log
     print(None)
 
 
