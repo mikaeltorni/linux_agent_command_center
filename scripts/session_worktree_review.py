@@ -10,10 +10,11 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any, Iterable
 from agent_workflow_status import assigned_workflow_path, workflow_agent_plans
+from checkout_signature import checkout_signature
 from worktree_behind import WorktreeBehindCache, compute_unpushed_commits
 
 # Share the publisher's asynchronous probes so resolving a title never waits for Git.
-review_commits_cache = WorktreeBehindCache(ttl_seconds=5, compute_count=compute_unpushed_commits)
+review_commits_cache = WorktreeBehindCache(ttl_seconds=5, compute_count=compute_unpushed_commits, signature=checkout_signature)
 
 
 @lru_cache(maxsize=1024)

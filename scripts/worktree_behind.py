@@ -219,18 +219,22 @@ class WorktreeBehindCache:
         on_update: Callable[[], None] | None = None,
         thread_factory: Callable[[Callable[[], None]], None] | None = None,
         compute_count: Callable[..., int | frozenset[str] | None] = compute_behind_count,
+        signature: Callable[[str], object | None] | None = None,
     ) -> None:
         """Create an empty cache.
 
         Parameters: self - cache; ttl_seconds - freshness period; runner - Git subprocess runner;
             logger - optional cache diagnostics logger; on_update - callback when a count changes;
-            thread_factory - optional worker launcher; compute_count - Git count operation.
+            thread_factory - optional worker launcher; compute_count - Git count operation;
+            signature - cheap value that changes with the count; an equal one keeps the known count.
         Returns: None.
         """
         print(f"self={object.__repr__(self)}, ttl_seconds={ttl_seconds}, runner={runner}, "
               f"logger={logger}, on_update={on_update}, thread_factory={thread_factory}, "
               f"compute_count={compute_count}", file=sys.stderr)
         self._compute_count = compute_count
+        self._signature = signature
+        self._signatures: dict[str, object] = {}
         self._ttl = max(float(ttl_seconds), 0.0)
         self._runner = runner
         self._logger = logger or get_logger(__name__)
@@ -351,7 +355,17 @@ class WorktreeBehindCache:
         Returns: None.
         """
         print(f"self={object.__repr__(self)}, key={key}", file=sys.stderr)
-        count = self._compute_count(key, runner=self._runner)
+        # Taken before the count, so a change in between is seen next time.
+        signature = self._signature(key) if self._signature is not None else None
+        with self._lock:
+            known = self._entries.get(key)
+            unchanged = signature is not None and self._signatures.get(key) == signature
+        if unchanged and known is not None and known[0] is not None:
+            count = known[0]
+        else:
+            count = self._compute_count(key, runner=self._runner)
+        with self._lock:
+            self._signatures[key] = signature
         with self._lock:
             previous = self._entries.get(key)
             self._entries[key] = (count, time.monotonic(), False)
