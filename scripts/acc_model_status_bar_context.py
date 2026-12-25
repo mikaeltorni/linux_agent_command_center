@@ -37,7 +37,7 @@ def _session_context_visible(
         result = True
     elif row.get("model_at_capacity") is True:
         result = True
-    elif phase == "ATTN" and str(row.get("phase_reason") or "").strip() == "awaiting-user-answer":
+    elif taskbar_question(row):
         result = True
     else:
         reset_at = parse_iso_instant(row.get("queued_reset_at"))
