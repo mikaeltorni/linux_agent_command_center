@@ -398,6 +398,7 @@ def _draw_dashboard_impl(canvas, snapshot, viewport=None):
         else:
             canvas.create_text(model_x, y + 39 * scale, anchor="nw", text=fit_card_text(canvas, model_text, model_width, int(11 * scale)), fill="#95a8bd", font=("Sans", int(11 * scale)), width=model_width)
         detail_width = card_width * 0.43 - 20 * scale
+        draw_review_details(canvas, row, x + 20 * scale, y + 67 * scale, card_width - 40 * scale, scale)
         # The status row carries the workflow status on the left and the remaining-time
         # estimate on the right; an unknown estimate is just "~est". The status takes
         # all the space left of the estimate instead of hiding behind an ellipsis.
