@@ -1,0 +1,31 @@
+"""Build and locate the native ACC tools for tests that run them."""
+
+import functools
+import os
+import shutil
+import subprocess
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parent.parent
+
+
+@functools.lru_cache(maxsize=None)
+def tool_path(name: str) -> Path:
+    """Build one native tool and skip the caller when cargo is missing.
+
+    Parameters: name - Cargo binary name.
+    Returns: the path of the built binary.
+    """
+    print(f"name={name}")
+    if shutil.which("cargo") is None:
+        pytest.skip("cargo is not installed")
+    target = Path(os.environ.get("CARGO_TARGET_DIR", ROOT / "target"))
+    subprocess.run(
+        ["cargo", "build", "--quiet", "--release", "--locked", "--bin", name],
+        cwd=ROOT, check=True, env={**os.environ, "CARGO_TARGET_DIR": str(target)},
+    )
+    result = target / "release" / name
+    print(result)
+    return result

@@ -148,8 +148,8 @@ The standalone installer:
     and speaks only the OpenAI *Responses* API, while the NVIDIA build endpoint
     speaks only *Chat Completions* (`/v1/responses` returns 404). So the NVIDIA
     config points at a small local translating proxy
-    (`scripts/nvidia_responses_proxy.py`, run as the `nvidia-responses-proxy`
-    systemd **user** service on `127.0.0.1:11435`, dependency-free stdlib) with
+    (`src/nvidia_proxy`, run as the `nvidia-responses-proxy`
+    systemd **user** service on `127.0.0.1:11435`) with
     `wire_api = "responses"`; the proxy converts each request to Chat Completions
     against the real NVIDIA endpoint and streams the responses back. The `na`/`nvi`
     launchers start the service on demand if it is not already running.
@@ -452,7 +452,8 @@ install command again.
 | `agent_tracker` | `tmux` `ffmpeg` `xdotool` `libglib2.0-bin` `libxinerama1` `xclip` `libnotify-bin` `wl-clipboard` `zenity` `gpg` `util-linux` `python3-gi` `gir1.2-gdkpixbuf-2.0` `librsvg2-common` |
 | `afk_indicator` | `python3-tk` `libcairo2` `libpango-1.0-0` `libpangocairo-1.0-0` `libglib2.0-0` `xinput` `x11-xserver-utils` `python3-gi` `gir1.2-wnck-3.0` `pulseaudio-utils` |
 | `qwen_notify_hook` | `curl` `libportaudio2` `python3` |
-| `openrouter_notify_hook`, `nvidia_notify_hook` | `curl` `python3` |
+| `openrouter_notify_hook` | `curl` `python3` |
+| `nvidia_notify_hook` | `curl` `python3` `build-essential`; Rust is set up for the user when missing |
 
 `sudo bash install.sh` also works. It installs the packages itself and puts
 user files in your home folder, not in root's.

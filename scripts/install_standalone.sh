@@ -587,7 +587,8 @@ main() {
     msg "Installing Agent Command Center for $TARGET_USER"
     # Keep the dispatcher available for wrappers even with the tracker off.
     # Its desktop menus use GTK bindings for the system Python.
-    apt_install python3 python3-gi gir1.2-gtk-3.0 librsvg2-common gpg util-linux
+    apt_install python3 python3-gi gir1.2-gtk-3.0 librsvg2-common gpg util-linux \
+      build-essential curl
     if ! command -v google-chrome >/dev/null && ! command -v google-chrome-stable >/dev/null &&
        ! command -v chromium >/dev/null && ! command -v chromium-browser >/dev/null; then
       apt_install chromium-browser

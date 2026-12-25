@@ -1,0 +1,24 @@
+[package]
+name = "acc-tools"
+version = "0.1.0"
+edition = "2021"
+description = "Native services, hooks and helpers for Agent Command Center"
+license = "MIT"
+publish = false
+
+[lib]
+name = "acc_tools"
+path = "src/lib.rs"
+
+[[bin]]
+name = "nvidia-responses-proxy"
+path = "src/bin/nvidia-responses-proxy.rs"
+
+[dependencies]
+serde_json = { version = "1", features = ["preserve_order"] }
+# ureq 2 applies its read timeout to each read, which long streams need.
+ureq = { version = "2.12", default-features = false, features = ["tls", "native-certs", "proxy-from-env"] }
+
+[profile.release]
+strip = true
+lto = "thin"

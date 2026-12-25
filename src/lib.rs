@@ -1,0 +1,8 @@
+//! Shared code for the native Agent Command Center tools.
+//!
+//! Diagnostics go to stderr. They report sizes and outcomes, never prompts,
+//! credentials or other request content.
+
+pub mod atomic_file;
+pub mod nvidia_proxy;
+pub mod pyjson;

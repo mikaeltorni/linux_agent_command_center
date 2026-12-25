@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- The NVIDIA proxy is now a native program built during installation. It uses
+  about a fifth of the memory and no longer writes prompts to the system log.
+  The installer sets up Rust for the user when it is missing.
 - Agent Command Center provides project-aware launch commands for coding-agent
   CLIs, a tmux monitor, and a session browser for resuming tracked work.
 - The standalone installer validates selections before deploying packages and
