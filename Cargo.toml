@@ -72,6 +72,8 @@ path = "src/bin/acc-afk-hotkey.rs"
 libc = "0.2"
 memchr = "2"
 regex-lite = "0.1"
+# The pane patterns run on every status pass, where regex-lite is too slow.
+regex = { version = "1.11", default-features = false, features = ["std", "perf", "unicode-case", "unicode-perl"] }
 rusqlite = { version = "0.44", default-features = false, features = ["bundled"] }
 serde = { version = "1", features = ["derive"] }
 sha2 = "0.10"

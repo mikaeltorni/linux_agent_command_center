@@ -21,7 +21,7 @@ install_tracker_modules() {
     agent_workflow_status codex_account_instances codex_failover codex_model_definitions
     kitty_background_logo kitty_outline kitty_outline_helper kitty_session_title
     opencode_status openrouter_key
-    pane_ghost_text programming_prompts rate_limit_timer session_prompt_antigravity
+    pane_text programming_prompts rate_limit_timer session_prompt_antigravity
     session_prompt_cache session_prompt_history session_prompt_image_files session_prompt_images
     session_prompt_media session_prompt_opencode session_prompt_text session_skills
     session_worktree sibling_loader scan_pass stale_pane_monitor summary_inline_x11 summary_rename
@@ -34,7 +34,7 @@ install_tracker_modules() {
     tracker_sessions kitty_outline kitty_background_logo acc_afk agent_status_publisher
     programming_prompts session_worktree codex_account_instances session_prompt_history
     agent_workflow_status acc_help acc_model_status_bar acc_workspace_placement
-    rate_limit_timer acc_cli_windows agent_phase_resolve acc_rate_limit_windows cat
+    rate_limit_timer acc_cli_windows acc_rate_limit_windows cat
   )
   for name in "${modules[@]}"; do
     paths+=("$source/$name.py")
@@ -50,7 +50,8 @@ install_tracker_modules() {
   # Native programs replaced these modules.
   run_as_target rm -f "$destination"/acc_token_usage_*.py "$destination"/opencode_free_{usage,continue}.py \
     "$destination"/session_worktree_{antigravity,decode,evidence,kinds,latest,tools}.py \
-    "$destination"/{worktree_activity,acc_window_select,acc_window_grid,acc_unviewed_tasks}.py
+    "$destination"/{worktree_activity,acc_window_select,acc_window_grid,acc_unviewed_tasks,pane_ghost_text}.py \
+    "$destination"/agent_phase_resolve_*.py
   run_as_target install -m 0644 -t "$destination" "${paths[@]}" || return 1
   printf '0\n' >&2
 }

@@ -10,7 +10,7 @@ import time
 import uuid
 from typing import Any
 
-from pane_ghost_text import plain_text_without_suggestion
+from pane_text import plain_text_without_suggestion
 
 # Pause between pane checks while the publisher rests.
 QUESTION_CHECK_SECONDS = 0.15
