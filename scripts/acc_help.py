@@ -459,10 +459,8 @@ GLOBAL_ENVIRONMENT: dict[str, str] = {
     "ACC_AGENT_PROJECT_NAME": "project name passed to the tracker for a launch (distinct from the ACC_PROJECT_NAME checkout variable)",
     "ACC_PROJECT_PATH": "project path passed to the tracker for a launch",
     "ACC_QUEUE_ID": "queue id of a queued launch",
-    "ACC_FOLLOWUP_CHAIN": "follow-up chain id for chained launches",
     "ACC_COMPLETION_MESSAGE": "custom completion message announced for a launch",
     "ACC_TERMINAL_DEVICE": "terminal device recorded for a tracked launch",
-    "ACC_SELECTED_SESSION_FILE": "path to a selected session file for resume pickers",
     "ACC_SKIP_TRACKER": "1 launches without registering with the tracker",
     "ACC_WORKSPACE": "workspace slot override for a launch",
 }
