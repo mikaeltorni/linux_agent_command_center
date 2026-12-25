@@ -129,7 +129,10 @@ download_tts_models() {
 # install_qwen_codex_cli — Install the isolated Local Codex CLI with tracker support,
 # config.toml, wrapper script (with agent tracking, terminal handling, follow-up),
 # numbered wrappers, and voice pre-warming.
+# Parameters: none; reads QWEN_CODEX_* and TARGET_HOME installer globals.
+# Returns: 0 on success, or the failing step status.
 install_qwen_codex_cli() {
+  printf 'parameters=none\n' >&2
   msg "Installing isolated Local Codex CLI (${QWEN_CODEX_COMMAND})"
 
   # The standalone setup builds Codex from the local fork. Curl remains needed
@@ -149,7 +152,7 @@ install_qwen_codex_cli() {
   run_as_target env \
     INSTALLATION_SCRIPTS_DIR="${INSTALLATION_SCRIPTS_DIR:-}" \
     TARGET_HOME="$TARGET_HOME" \
-    QWEN_CODEX_CONTEXT_WINDOW="${QWEN_CODEX_CONTEXT_WINDOW:-98304}" \
+    QWEN_CODEX_CONTEXT_WINDOW="${QWEN_CODEX_CONTEXT_WINDOW:-131072}" \
     python3 "$model_catalog_script" "$QWEN_CODEX_HOME" "$QWEN_CODEX_LMSTUDIO_MODEL"
 
   # Download TTS models (resume-capable, sha256-verified against the pinned hashes)
@@ -162,10 +165,15 @@ install_qwen_codex_cli() {
 
   # Generate the qwen wrapper script with full agent tracking, terminal handling, and follow-up support
   write_qwen_wrapper
-
+  local status=$?
+  printf '%s\n' "$status" >&2
+  return "$status"
 }
 # Emit part 1 of the _write_qwen_wrapper_emit_launcher heredoc content.
+# Parameters: none; expands installer defaults into the generated launcher header.
+# Returns: 0 after printing the heredoc segment to stdout.
 _shpart__write_qwen_wrapper_emit_launcher_0() {
+  printf 'parameters=none\n' >&2
   cat <<ACC_HD__WRITE_QWEN_WRAPPER_EMIT_LAUNCHER_0
 #!/usr/bin/env bash
 set -euo pipefail
@@ -193,16 +201,17 @@ export CODEX_HOME="${QWEN_CODEX_HOME}"
 export ACC_LABEL="\${ACC_LABEL:-Local}"
 export CODEX__TTS_VOICE="\${CODEX__TTS_VOICE:-$QWEN_CODEX_TTS_VOICE}"
 # Record whether the model was pinned by the caller (e.g. the queue worker
-# re-injecting a queued job's model) before the defaults below fill it in. An
-# explicit pin must be honored as-is; only an unpinned interactive launch should
-# follow the live LM Studio selection (see sync_active_lmstudio_model).
-if [ -n "\${ACC_LMSTUDIO_MODEL:-}" ] || [ -n "\${ACC_QWEN_CONSOLE_MODEL:-}" ]; then
+# re-injecting a queued job's model, or the shell exporting
+# QWEN_CODEX_LMSTUDIO_MODEL / LMLA_MAIN_MODEL) before the defaults below fill
+# it in. An explicit pin must be honored as-is; only an unpinned interactive
+# launch should follow the live LM Studio selection (see sync_active_lmstudio_model).
+if [ -n "\${ACC_LMSTUDIO_MODEL:-}" ] || [ -n "\${ACC_QWEN_CONSOLE_MODEL:-}" ] || [ -n "\${QWEN_CODEX_LMSTUDIO_MODEL:-}" ] || [ -n "\${LMLA_MAIN_MODEL:-}" ]; then
   export ACC_MODEL_EXPLICIT=1
 else
   export ACC_MODEL_EXPLICIT=0
 fi
-export ACC_LMSTUDIO_MODEL="\${ACC_LMSTUDIO_MODEL:-$QWEN_CODEX_LMSTUDIO_MODEL}"
-export ACC_QWEN_CONSOLE_MODEL="\${ACC_QWEN_CONSOLE_MODEL:-$QWEN_CODEX_LMSTUDIO_MODEL}"
+export ACC_LMSTUDIO_MODEL="\${ACC_LMSTUDIO_MODEL:-\${QWEN_CODEX_LMSTUDIO_MODEL:-\${LMLA_MAIN_MODEL:-$QWEN_CODEX_LMSTUDIO_MODEL}}}"
+export ACC_QWEN_CONSOLE_MODEL="\${ACC_QWEN_CONSOLE_MODEL:-\${QWEN_CODEX_LMSTUDIO_MODEL:-\${LMLA_MAIN_MODEL:-$QWEN_CODEX_LMSTUDIO_MODEL}}}"
 tracker="\$HOME/.local/bin/codex-agent-tracker"
 agent_run_id="qwen-\$\$-\$(date +%s)-\${RANDOM:-0}"
 # Nested launch guard: ACC_RUN_ID is only ever exported by an agent
@@ -238,6 +247,9 @@ restore_qwen_terminal_if_tty() {
 start_agent_tracking() {
   if [ -x "\$tracker" ] && [ "\${ACC_SKIP_TRACKER:-0}" != 1 ]; then
 ACC_HD__WRITE_QWEN_WRAPPER_EMIT_LAUNCHER_0
+  local status=$?
+  printf '%s\n' "$status" >&2
+  return "$status"
 }
 
 # Emit part 2 of the _write_qwen_wrapper_emit_launcher heredoc content.
@@ -780,7 +792,10 @@ refresh_qwen_notify_hook() {
 # ── Config regeneration helpers ──────────────────────────────────────────────
 
 # regenerate_qwen_config_toml — Regenerate ~/.codex-qwen/config.toml from current defaults.
+# Parameters: none; reads QWEN_CODEX_* and TARGET_HOME installer globals.
+# Returns: 0 on success, or the failing generator status.
 regenerate_qwen_config_toml() {
+  printf 'parameters=none\n' >&2
   msg "Regenerating ~/.codex-qwen/config.toml from current defaults..."
   local model_catalog_script="$ACC_DIR/scripts/generate_model_catalog.py"
 
@@ -792,14 +807,20 @@ regenerate_qwen_config_toml() {
     TARGET_HOME="$TARGET_HOME" \
     CODEX_HOME="$QWEN_CODEX_HOME" \
     ACC_CATALOG_LMSTUDIO_MODEL="$QWEN_CODEX_LMSTUDIO_MODEL" \
-    QWEN_CODEX_CONTEXT_WINDOW="${QWEN_CODEX_CONTEXT_WINDOW:-98304}" \
+    QWEN_CODEX_CONTEXT_WINDOW="${QWEN_CODEX_CONTEXT_WINDOW:-131072}" \
     python3 "$model_catalog_script" "$QWEN_CODEX_HOME" "$QWEN_CODEX_LMSTUDIO_MODEL"
+  local status=$?
 
   msg "Qwen config.toml regenerated."
+  printf '%s\n' "$status" >&2
+  return "$status"
 }
 
 # regenerate_qwen_model_catalog — Regenerate the model catalog for TUI reasoning shortcuts.
+# Parameters: $1 - optional Codex home directory; $2 - optional LM Studio model key.
+# Returns: 0 on success, or the model catalog generator status.
 regenerate_qwen_model_catalog() {
+  printf 'codex_home=%s lmstudio_model=%s\n' "${1:-}" "${2:-}" >&2
   local codex_home="${1:-$QWEN_CODEX_HOME}"
   local lmstudio_model="${2:-$QWEN_CODEX_LMSTUDIO_MODEL}"
   local model_catalog_script="$ACC_DIR/scripts/generate_model_catalog.py"
@@ -811,8 +832,11 @@ regenerate_qwen_model_catalog() {
     TARGET_HOME="$TARGET_HOME" \
     CODEX_HOME="$codex_home" \
     ACC_CATALOG_LMSTUDIO_MODEL="$lmstudio_model" \
-    QWEN_CODEX_CONTEXT_WINDOW="${QWEN_CODEX_CONTEXT_WINDOW:-98304}" \
+    QWEN_CODEX_CONTEXT_WINDOW="${QWEN_CODEX_CONTEXT_WINDOW:-131072}" \
     python3 "$model_catalog_script" "$codex_home" "$lmstudio_model"
+  local status=$?
 
   msg "Model catalog regenerated successfully."
+  printf '%s\n' "$status" >&2
+  return "$status"
 }

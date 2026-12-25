@@ -60,6 +60,22 @@ def test_openrouter_free_ultra_catalog_label():
     )
 
 
+def test_qwen4_default_catalog_label_and_128k_context():
+    """Default Qwen4 catalog entry uses 131072 context and clean display name.
+
+    Parameters: none.
+    Returns: None.
+    """
+    print("parameters=none")
+    entry = mod.build_model_catalog("qwen4-35b-a3b")
+    assert entry["slug"] == "qwen4-35b-a3b"
+    assert entry["display_name"] == "Qwen4 35B A3B"
+    assert entry["context_window"] == 131072
+    assert entry["max_context_window"] == 131072
+    assert mod.catalog_display_name("qwen4-35b-a3b") == "Qwen4 35B A3B"
+    print(None)
+
+
 def test_write_model_catalog_creates_file():
     """write_model_catalog should create a valid JSON file."""
     with tempfile.TemporaryDirectory() as td:

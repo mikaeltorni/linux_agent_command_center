@@ -42,9 +42,17 @@ detect_broken_generated_launcher() {
   return 0
 }
 
-# detect_qwen3_8_27b_model - report whether LM Studio lists a Qwen3.8-27B model.
+# detect_qwen3_8_27b_model - report whether LM Studio lists a Qwen4-35B-A3B model.
+# Parameters: none.
+# Returns: zero when LM Studio lists qwen4-35b-a3b; one otherwise.
 detect_qwen3_8_27b_model() {
-  command -v lms >/dev/null 2>&1 && run_as_target lms ls 2>/dev/null | grep -qi qwen3.8-27b
+  printf 'parameters=none\n' >&2
+  local status=1
+  if command -v lms >/dev/null 2>&1 && run_as_target lms ls 2>/dev/null | grep -qi qwen4-35b-a3b; then
+    status=0
+  fi
+  printf '%s\n' "$status" >&2
+  return "$status"
 }
 
 # uninstall_codex_wrapper - restore the raw CLI launcher after removing tracking.

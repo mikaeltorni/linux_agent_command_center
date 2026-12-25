@@ -454,6 +454,8 @@ GLOBAL_ENVIRONMENT: dict[str, str] = {
     "ACC_MODEL_EXPLICIT": "1 marks an explicitly chosen model name",
     "ACC_LMSTUDIO_MODEL": "local LM Studio model key for Local/Qwen launches",
     "ACC_QWEN_CONSOLE_MODEL": "console model override for Local/Qwen launches",
+    "QWEN_CODEX_LMSTUDIO_MODEL": "default Local/Qwen LM Studio model override (honored by qa and qwen-local)",
+    "LMLA_MAIN_MODEL": "LM Studio active main model override (honored by lmstudio-boot, qa, and qwen-local)",
     "ACC_AGENT_PROJECT_NAME": "project name passed to the tracker for a launch (distinct from the ACC_PROJECT_NAME checkout variable)",
     "ACC_PROJECT_PATH": "project path passed to the tracker for a launch",
     "ACC_QUEUE_ID": "queue id of a queued launch",
