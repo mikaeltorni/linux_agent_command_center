@@ -170,7 +170,7 @@ def _recorded_prompts(entry: dict[str, Any]) -> list[tuple[str, list[str]]]:
     elif kind in CODEX_TRANSCRIPT_KINDS:
         prompts = unchanged_items("codex", _transcript_files(entry), lambda files: [
             (turn["text"], turn.get("_images") or [])
-            for turn in _codex_history_turns(_records(files), include_metadata=False, include_agent=False)
+            for turn in _codex_history_turns(files, include_metadata=False, include_agent=False)
         ])
     elif kind == "grok":
         prompts = []

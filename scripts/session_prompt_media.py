@@ -69,43 +69,6 @@ def content_image_sources(content: Any) -> list[str]:
     return result
 
 
-def codex_content_image_sources(content: Any) -> list[str]:
-    """Read Codex response_item ``input_image`` parts in one user message.
-
-    Parameters: content - decoded Codex user message content value.
-    Returns: one source per native input_image part.
-    """
-    print(f"content_type={type(content).__name__}", file=sys.stderr)
-    result = []
-    if isinstance(content, list):
-        result = [
-            source_text(part.get("image_url")) for part in content
-            if isinstance(part, dict) and part.get("type") == "input_image"
-        ]
-    print(f"images={len(result)}", file=sys.stderr)
-    return result
-
-
-def codex_event_image_sources(payload: Any) -> list[str]:
-    """Read attachments recorded by one Codex event_msg user message.
-
-    Codex uses ``local_images`` for clipboard paths and can retain the older
-    ``images`` list, so the larger list describes the attached images.
-
-    Parameters: payload - decoded event_msg payload for a user_message event.
-    Returns: one source per native image recorded on the event.
-    """
-    print(f"payload_type={type(payload).__name__}", file=sys.stderr)
-    result: list[str] = []
-    if isinstance(payload, dict):
-        for key in ("images", "local_images"):
-            value = payload.get(key)
-            if isinstance(value, list) and len(value) > len(result):
-                result = [source_text(item) for item in value]
-    print(f"images={len(result)}", file=sys.stderr)
-    return result
-
-
 def grok_content(content: Any) -> tuple[str, list[str]]:
     """Read visible text and native images from one Grok update content value.
 

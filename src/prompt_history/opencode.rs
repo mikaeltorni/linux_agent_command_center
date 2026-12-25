@@ -1,7 +1,6 @@
 //! Reads the turns of an OpenCode session from its database.
 
-use super::content::{plain, source, text};
-use crate::clock::{iso_micros, iso_time, parse_iso};
+use super::content::{number_time, plain, source, text, text_time};
 use crate::nvidia_proxy::translate::truthy;
 use crate::pytext::strip;
 use crate::worktree::extract;
@@ -16,10 +15,6 @@ use std::time::Duration;
 
 /// Longest wait for a database that OpenCode writes to.
 const BUSY_WAIT: Duration = Duration::from_secs(5);
-/// Numbers above this count milliseconds instead of seconds.
-const MILLISECONDS_FROM: f64 = 1e10;
-/// First second after the last year Python can show.
-const END_OF_TIME: f64 = 253_402_300_800.0;
 
 /// Mention of an attached picture.
 static IMAGE_MENTION: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\[Image\s+\d+\]").expect("valid pattern"));
@@ -273,17 +268,12 @@ fn image(file: &Value) -> Option<String> {
 /// Parameters: value - seconds, milliseconds or an ISO time.
 /// Returns: the ISO time in UTC, or empty text for an unknown time.
 fn stamp(value: ValueRef) -> String {
-    let number = match value {
-        ValueRef::Integer(number) => number as f64,
-        ValueRef::Real(number) => number,
-        ValueRef::Text(bytes) => {
-            let text = String::from_utf8_lossy(bytes);
-            return parse_iso(strip(&text)).map(iso_micros).unwrap_or_default();
-        }
-        _ => return String::new(),
-    };
-    let seconds = if number > MILLISECONDS_FROM { number / 1000.0 } else { number };
-    if seconds > 0.0 && seconds < END_OF_TIME { iso_time(seconds) } else { String::new() }
+    match value {
+        ValueRef::Integer(number) => number_time(number as f64),
+        ValueRef::Real(number) => number_time(number),
+        ValueRef::Text(bytes) => text_time(&String::from_utf8_lossy(bytes)),
+        _ => String::new(),
+    }
 }
 
 #[cfg(test)]

@@ -24,7 +24,6 @@ from pathlib import Path
 from typing import Any, Callable, Iterable
 
 from acc_logging_utils import get_logger
-from agent_model_catalog import strip_free_marker
 from session_worktree import (
     _claude_session_files,
     _grok_session_files,
@@ -49,8 +48,6 @@ from session_prompt_antigravity import (
 )
 from session_prompt_image_files import launch_image_sources, prompt_image_sources
 from session_prompt_media import (
-    codex_content_image_sources,
-    codex_event_image_sources,
     content_image_sources,
     grok_content,
     grok_stream_content,

@@ -36,6 +36,7 @@ enum Request {
     VibeRecords { files: Vec<PathBuf>, tail_only: bool },
     WorktreeRoot { path: String },
     GoalClock(goal_clock::Query),
+    CodexTurns { files: Vec<PathBuf>, metadata: bool, agent: bool },
     OpencodeTurns { path: PathBuf, session: String },
     PaneFacts { text: String },
     PanePlain { styled: String },
@@ -88,6 +89,10 @@ fn answer(request: Request) -> Value {
         Request::ChangeTimes { paths } => json!({"result": worktree::change_times(&paths), "events": []}),
         Request::WorktreeRoot { path } => json!({"result": worktree::root(&path), "events": []}),
         Request::GoalClock(query) => json!({"result": goal_clock::read(&query), "events": []}),
+        Request::CodexTurns { files, metadata, agent } => {
+            let (turns, events) = prompt_history::codex::turns(&files, metadata, agent);
+            json!({"result": turns, "events": events})
+        }
         Request::OpencodeTurns { path, session } => {
             let (turns, events) = prompt_history::opencode::turns(&path, &session);
             json!({"result": turns, "events": events})

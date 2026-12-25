@@ -180,7 +180,7 @@ def _provider_turns(kind: str, entry: dict[str, Any], *, include_metadata: bool)
     """
     if kind in CODEX_TRANSCRIPT_KINDS:
         return _codex_history_turns(
-            list(_records(_transcript_files(entry))), include_metadata=include_metadata, include_agent=True,
+            _transcript_files(entry), include_metadata=include_metadata, include_agent=True,
         )
     if kind == "opencode":
         runtime_id = str(entry.get("runtime_session_id") or "").strip() or assigned_runtime_session_id(entry)

@@ -1,9 +1,14 @@
 //! Picks the text and pictures out of recorded message content.
 
+use crate::clock::{iso_micros, iso_time, parse_iso};
 use crate::nvidia_proxy::translate::truthy;
 use crate::pytext::strip;
 use serde_json::Value;
 
+/// Numbers above this count milliseconds instead of seconds.
+const MILLISECONDS_FROM: f64 = 1e10;
+/// First second after the last year Python can show.
+const END_OF_TIME: f64 = 253_402_300_800.0;
 /// Names under which CLIs record a media type.
 const MEDIA_TYPES: [&str; 5] = ["media_type", "mediaType", "mimeType", "mime_type", "mime"];
 /// Names under which CLIs record where a picture is.
@@ -25,18 +30,40 @@ pub fn plain(value: &Value) -> String {
 /// Parameters: content - text, one typed part or a list of parts.
 /// Returns: the parts in order, one per line.
 pub fn text(content: &Value) -> String {
-    let part_text = |part: &Value| match part["type"].as_str() {
+    match content {
+        Value::String(text) => strip(text).to_owned(),
+        Value::Array(parts) => joined(parts),
+        part => joined([part]),
+    }
+}
+
+/// Read the visible text of message parts.
+///
+/// Parameters: parts - typed parts.
+/// Returns: the text parts in order, one per line.
+pub fn joined<'a>(parts: impl IntoIterator<Item = &'a Value>) -> String {
+    let texts = parts.into_iter().map(|part| match part["type"].as_str() {
         Some("text" | "input_text" | "output_text") => plain(&part["text"]),
         _ => String::new(),
-    };
-    let found = match content {
-        Value::String(text) => text.clone(),
-        Value::Array(parts) => {
-            parts.iter().map(part_text).filter(|text| !text.is_empty()).collect::<Vec<_>>().join("\n")
-        }
-        part => part_text(part),
-    };
-    strip(&found).to_owned()
+    });
+    strip(&texts.filter(|text| !text.is_empty()).collect::<Vec<_>>().join("\n")).to_owned()
+}
+
+/// Write the time of a message.
+///
+/// Parameters: number - seconds or milliseconds since the epoch.
+/// Returns: the ISO time in UTC, or empty text for an impossible time.
+pub fn number_time(number: f64) -> String {
+    let seconds = if number > MILLISECONDS_FROM { number / 1000.0 } else { number };
+    if seconds > 0.0 && seconds < END_OF_TIME { iso_time(seconds) } else { String::new() }
+}
+
+/// Convert a recorded time to UTC.
+///
+/// Parameters: text - ISO time; one without a zone is already in UTC.
+/// Returns: the ISO time, or empty text for other text.
+pub fn text_time(text: &str) -> String {
+    parse_iso(strip(text)).map(iso_micros).unwrap_or_default()
 }
 
 /// Read where an attachment comes from.
