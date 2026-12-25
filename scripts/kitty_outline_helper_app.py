@@ -40,10 +40,9 @@ from acc_window_index import (  # type: ignore
 )
 from acc_cli_windows import (  # type: ignore
     assign_present_cli_window_ids,
-    cx_indicator_token,
-    paint_cli_window_id,
     publish_cli_window_ids,
 )
+from acc_cli_windows_paint import cx_indicator_token, paint_cli_window_id  # type: ignore
 from kitty_outline_poll_pace import PollPace  # type: ignore
 from kitty_outline_shell_pause import PAUSED_POLL_SECONDS, ShellRestartPause  # type: ignore
 

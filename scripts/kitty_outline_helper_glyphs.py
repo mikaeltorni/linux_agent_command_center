@@ -24,10 +24,9 @@ from kitty_outline import (  # type: ignore
 )
 from acc_cli_windows import (  # type: ignore
     assign_present_cli_window_ids,
-    cx_indicator_token,
-    paint_cli_window_id,
     publish_cli_window_ids,
 )
+from acc_cli_windows_paint import cx_indicator_token, paint_cli_window_id  # type: ignore
 
 
 

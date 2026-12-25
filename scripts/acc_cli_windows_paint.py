@@ -1,9 +1,10 @@
-"""scripts/acc_cli_windows.py — paint slice.
-"""
+"""Place the window number beside the title text."""
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 
+_CX_INDICATOR = re.compile(r"^CX\d+")
 
 
 

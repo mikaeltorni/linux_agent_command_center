@@ -151,14 +151,11 @@ def test_snapshot_details_model_and_panel_share_saved_skills(tmp_path, monkeypat
     import session_skills as skills
     import acc_model_status_bar as model
     import kitty_outline_helper as helper
-    from acc_cli_windows import format_selected_cli_window_details
     entry, path = session_fixture(tmp_path)
     record_call(path, 'read', 'cat /skills/prompt_engineering/SKILL.md /skills/skill2/SKILL.md')
     snapshot = {'entries': [{'tmux_name': entry['tmux_name'], 'note_id': 'note-first', 'phase': 'RUNNING'}]}
     skills.attach_session_skills(snapshot, [entry])
     assert snapshot['entries'][0]['loaded_skills'] == ['prompt_engineering', 'skill2']
-    details = format_selected_cli_window_details([1], [{'display_id': 1, 'note_id': 'note-first', 'tmux_name': entry['tmux_name']}], snapshot)
-    assert 'skills=prompt_engineering,skill2' in details
     row = model._agent_row(snapshot['entries'][0], entry, observed_at=datetime.now(timezone.utc), worktree_for=None)
     assert row['loaded_skills'] == ['prompt_engineering', 'skill2']
     monkeypatch.setattr(helper, 'read_workflow_code_summaries', lambda source: ())

@@ -6,6 +6,7 @@
 pub mod afk_hotkey;
 pub mod antigravity_hook;
 pub mod atomic_file;
+pub mod cli_windows;
 pub mod clock;
 pub mod commit_message;
 pub mod github_activity;

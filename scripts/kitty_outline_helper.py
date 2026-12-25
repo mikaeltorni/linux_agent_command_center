@@ -107,10 +107,9 @@ from acc_window_index import (  # type: ignore
 )
 from acc_cli_windows import (  # type: ignore
     assign_present_cli_window_ids,
-    cx_indicator_token,
-    paint_cli_window_id,
     publish_cli_window_ids,
 )
+from acc_cli_windows_paint import cx_indicator_token, paint_cli_window_id  # type: ignore
 from agent_task_estimation import read_plan_estimate
 from workflow_code_summaries import read_workflow_code_summaries
 from agent_workflow_status import (  # type: ignore
