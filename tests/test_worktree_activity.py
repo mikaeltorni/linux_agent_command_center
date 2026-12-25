@@ -1,163 +1,133 @@
-"""Tests for the worktree file-change probe behind the terminal age label."""
-
+"""Tests for the file-change times behind the terminal age label, on real repositories."""
 from __future__ import annotations
 
+import os
 import subprocess
+import sys
 from pathlib import Path
-from types import SimpleNamespace
 
-import worktree_activity as W
+import pytest
 
+import agent_status_publisher as publisher
 
-class _FakeGit:
-    """Record git invocations and replay canned stdout per subcommand."""
-
-    def __init__(self, *, status: str = "", head: str = "", returncode: int = 0) -> None:
-        self.status = status
-        self.head = head
-        self.returncode = returncode
-        self.calls: list[list[str]] = []
-
-    def __call__(self, argv, **_kwargs):
-        """Return the canned result for one recorded git command."""
-        self.calls.append(list(argv))
-        stdout = self.status if "status" in argv else self.head
-        return SimpleNamespace(returncode=self.returncode, stdout=stdout, stderr="")
+COMMITTED = 1_700_000_000
 
 
-def _touch(path: Path, name: str, mtime: int) -> None:
-    """Create ``name`` under ``path`` with an exact modification time."""
-    target = path / name
-    target.parent.mkdir(parents=True, exist_ok=True)
-    target.write_text("x", encoding="utf-8")
-    import os
+def _git(root: Path, *arguments: str) -> None:
+    """Run Git with a fixed identity and commit time.
 
-    os.utime(target, (mtime, mtime))
-
-
-def test_parse_status_paths_reads_nul_separated_records():
-    """Porcelain records yield their paths in git's order."""
-    payload = " M src/app.py\0?? notes.txt\0"
-    assert W.parse_status_paths(payload) == ["src/app.py", "notes.txt"]
+    Parameters: root - repository; arguments - Git arguments.
+    Returns: None.
+    """
+    print(f"root={root}, arguments={arguments}", file=sys.stderr)
+    stamp = f"{COMMITTED} +0000"
+    environment = {**os.environ, "GIT_AUTHOR_DATE": stamp, "GIT_COMMITTER_DATE": stamp}
+    identity = ["-c", "user.name=t", "-c", "user.email=t@example.com"]
+    subprocess.run(["git", *identity, *arguments], cwd=root, env=environment, check=True, capture_output=True)
+    print(None, file=sys.stderr)
 
 
-def test_parse_status_paths_skips_the_rename_source_field():
-    """A rename's original path must not be read as another status record."""
-    payload = "R  new.py\0old.py\0 M other.py\0"
-    assert W.parse_status_paths(payload) == ["new.py", "other.py"]
+def _touch(path: Path, mtime: int) -> None:
+    """Write a file with an exact modification time.
+
+    Parameters: path - file; mtime - epoch seconds.
+    Returns: None.
+    """
+    print(f"path={path}, mtime={mtime}", file=sys.stderr)
+    path.write_text(str(mtime), encoding="utf-8")
+    os.utime(path, (mtime, mtime))
+    print(None, file=sys.stderr)
 
 
-def test_parse_status_paths_is_bounded():
-    """A worktree full of untracked files cannot explode into mass stat calls."""
-    payload = "".join(f"?? f{i}\0" for i in range(50))
-    assert len(W.parse_status_paths(payload, limit=10)) == 10
+@pytest.fixture
+def repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """Create a clean repository with one commit, probed without a cache.
+
+    Parameters: tmp_path - test folder; monkeypatch - pytest patcher.
+    Returns: the repository.
+    """
+    print(f"tmp_path={tmp_path}, monkeypatch={monkeypatch}", file=sys.stderr)
+    monkeypatch.setenv("ACC_WORKTREE_CHANGE_TTL_SECONDS", "0")
+    root = tmp_path / "repo"
+    root.mkdir()
+    _git(root, "init", "-q")
+    _touch(root / "a.txt", COMMITTED + 900)
+    _git(root, "add", ".")
+    _git(root, "commit", "-qm", "first")
+    print(root, file=sys.stderr)
+    return root
 
 
-def test_newest_change_uses_the_newest_dirty_file(tmp_path: Path):
-    """An in-flight edit dates the worktree, beating an older commit."""
-    _touch(tmp_path, "src/app.py", 1_700_000_500)
-    _touch(tmp_path, "notes.txt", 1_700_000_900)
-    git = _FakeGit(status=" M src/app.py\0?? notes.txt\0", head="1700000000\n")
+def _changed(path: object) -> int:
+    """Read the change time of one checkout.
 
-    assert (
-        W.newest_change_epoch(tmp_path, run=git, cache={}, ttl=0) == 1_700_000_900
-    )
-
-
-def test_newest_change_falls_back_to_the_head_commit_on_a_clean_tree(tmp_path: Path):
-    """A committed, clean worktree still reports when its work landed."""
-    git = _FakeGit(status="", head="1700000000\n")
-
-    assert W.newest_change_epoch(tmp_path, run=git, cache={}, ttl=0) == 1_700_000_000
+    Parameters: path - checkout.
+    Returns: epoch seconds.
+    """
+    print(f"path={path}", file=sys.stderr)
+    result = publisher.newest_change_epochs([path])[str(path)]
+    print(result, file=sys.stderr)
+    return result
 
 
-def test_probe_never_writes_the_index_of_a_busy_repository(tmp_path: Path):
-    """Every git call is read-only so a user's concurrent git is undisturbed."""
-    git = _FakeGit(status="", head="1700000000\n")
+def test_change_time_follows_commit_then_dirty_files(repo: Path) -> None:
+    """A clean checkout reports its commit; the newest dirty file wins after that.
 
-    W.newest_change_epoch(tmp_path, run=git, cache={}, ttl=0)
-
-    assert git.calls
-    for call in git.calls:
-        assert call[:2] == ["git", "--no-optional-locks"]
-        assert call[2:4] == ["-C", str(tmp_path)]
-
-
-def test_non_git_directory_falls_back_to_its_own_mtime(tmp_path: Path):
-    """A plain project directory still ages by its own modification time."""
-    import os
-
-    os.utime(tmp_path, (1_700_000_321, 1_700_000_321))
-    git = _FakeGit(returncode=128)
-
-    assert W.newest_change_epoch(tmp_path, run=git, cache={}, ttl=0) == 1_700_000_321
+    Parameters: repo - clean repository.
+    Returns: None.
+    """
+    print(f"repo={repo}", file=sys.stderr)
+    assert _changed(repo) == COMMITTED
+    _touch(repo / "a.txt", COMMITTED + 500)
+    _touch(repo / "new file.txt", COMMITTED + 300)
+    assert _changed(repo) == COMMITTED + 500
+    _touch(repo / os.fsdecode(b"caf\xe9"), COMMITTED + 700)
+    assert _changed(repo) == COMMITTED + 700
+    print(None, file=sys.stderr)
 
 
-def test_missing_worktree_reports_no_instant(tmp_path: Path):
-    """A deleted worktree yields 0 so callers omit the label instead of guessing."""
-    git = _FakeGit(status="", head="1700000000\n")
+def test_probe_leaves_the_index_alone(repo: Path) -> None:
+    """The probe never rewrites the index that a running Git command may use.
 
-    assert W.newest_change_epoch(tmp_path / "gone", run=git, cache={}, ttl=0) == 0
-    assert git.calls == []
-
-
-def test_blank_path_is_never_probed():
-    """Sessions without a project path cost no subprocess at all."""
-    git = _FakeGit()
-
-    assert W.newest_change_epoch("", run=git, cache={}, ttl=0) == 0
-    assert W.newest_change_epoch(None, run=git, cache={}, ttl=0) == 0
-    assert git.calls == []
+    Parameters: repo - clean repository.
+    Returns: None.
+    """
+    print(f"repo={repo}", file=sys.stderr)
+    os.utime(repo / "a.txt", (COMMITTED + 50, COMMITTED + 50))
+    index = repo / ".git" / "index"
+    before = (index.stat().st_ino, index.stat().st_mtime_ns)
+    _changed(repo)
+    assert (index.stat().st_ino, index.stat().st_mtime_ns) == before
+    print(None, file=sys.stderr)
 
 
-def test_cache_keeps_fast_monitor_ticks_from_forking_git(tmp_path: Path):
-    """Repeat probes inside the TTL reuse the previous answer."""
-    git = _FakeGit(status="", head="1700000000\n")
-    cache: dict[str, tuple[float, int]] = {}
+def test_folder_missing_path_and_blank(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A plain folder uses its own time, a missing one is unknown and blanks are ignored.
 
-    first = W.newest_change_epoch(tmp_path, run=git, cache=cache, ttl=15, now=100.0)
-    calls_after_first = len(git.calls)
-    cached = W.newest_change_epoch(tmp_path, run=git, cache=cache, ttl=15, now=110.0)
-    assert cached == first
-    assert len(git.calls) == calls_after_first
-
-    W.newest_change_epoch(tmp_path, run=git, cache=cache, ttl=15, now=130.0)
-    assert len(git.calls) > calls_after_first
-
-
-def test_git_timeout_is_survived(tmp_path: Path):
-    """A hung repository degrades to the directory mtime, never an exception."""
-    import os
-
-    os.utime(tmp_path, (1_700_000_777, 1_700_000_777))
-
-    def _hang(argv, **_kwargs):
-        raise subprocess.TimeoutExpired(argv, W.GIT_TIMEOUT_SECONDS)
-
-    assert (
-        W.newest_change_epoch(tmp_path, run=_hang, cache={}, ttl=0) == 1_700_000_777
-    )
+    Parameters: tmp_path - test folder; monkeypatch - pytest patcher.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path}, monkeypatch={monkeypatch}", file=sys.stderr)
+    monkeypatch.setenv("ACC_WORKTREE_CHANGE_TTL_SECONDS", "0")
+    monkeypatch.setenv("GIT_CEILING_DIRECTORIES", str(tmp_path.parent))
+    os.utime(tmp_path, (COMMITTED + 321, COMMITTED + 321))
+    gone = str(tmp_path / "gone")
+    found = publisher.newest_change_epochs([str(tmp_path), "", " ", None, gone, str(tmp_path)])
+    assert found == {str(tmp_path): COMMITTED + 321, gone: 0}
+    print(None, file=sys.stderr)
 
 
-def test_batch_probe_visits_each_worktree_once(tmp_path: Path):
-    """Two sessions sharing a worktree share one probe."""
-    git = _FakeGit(status="", head="1700000000\n")
-    cache: dict[str, tuple[float, int]] = {}
+def test_answers_are_reused_within_the_ttl(repo: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A recent answer is reused until its lifetime ends.
 
-    result = W.newest_change_epochs(
-        [str(tmp_path), str(tmp_path), "", None], run=git, cache=cache, ttl=15
-    )
-
-    assert result == {str(tmp_path): 1_700_000_000}
-    assert len(git.calls) == 2  # status + log, once
-
-
-def test_cache_ttl_is_configurable_and_fails_safe():
-    """Operators can retune the probe cadence; junk falls back to the default."""
-    assert W.cache_ttl_seconds({}) == W.DEFAULT_CACHE_TTL_SECONDS
-    assert W.cache_ttl_seconds({"ACC_WORKTREE_CHANGE_TTL_SECONDS": "3"}) == 3.0
-    assert W.cache_ttl_seconds({"ACC_WORKTREE_CHANGE_TTL_SECONDS": "-2"}) == 0.0
-    assert (
-        W.cache_ttl_seconds({"ACC_WORKTREE_CHANGE_TTL_SECONDS": "soon"})
-        == W.DEFAULT_CACHE_TTL_SECONDS
-    )
+    Parameters: repo - clean repository; monkeypatch - pytest patcher.
+    Returns: None.
+    """
+    print(f"repo={repo}, monkeypatch={monkeypatch}", file=sys.stderr)
+    monkeypatch.setenv("ACC_WORKTREE_CHANGE_TTL_SECONDS", "600")
+    assert _changed(repo) == COMMITTED
+    _touch(repo / "a.txt", COMMITTED + 500)
+    assert _changed(repo) == COMMITTED
+    monkeypatch.setenv("ACC_WORKTREE_CHANGE_TTL_SECONDS", "0")
+    assert _changed(repo) == COMMITTED + 500
+    print(None, file=sys.stderr)

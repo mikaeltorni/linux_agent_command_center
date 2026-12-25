@@ -27,7 +27,7 @@ install_tracker_modules() {
     session_worktree sibling_loader scan_pass stale_pane_monitor summary_inline_x11 summary_rename
     task_category tracker_formatting tracker_phrase_automation tracker_project_context
     tracker_research tracker_sessions vibe_admin_usage workflow_code_summaries
-    checkout_signature workflow_stage_segments worktree_activity harness_rate_worker worktree_behind worktree_transfer
+    checkout_signature workflow_stage_segments harness_rate_worker worktree_behind worktree_transfer
   )
   # Scripts split into <name>_*.py siblings, which sibling_loader.py reads at runtime.
   local -a split_scripts=(
@@ -49,7 +49,8 @@ install_tracker_modules() {
   done
   # Native programs replaced these modules.
   run_as_target rm -f "$destination"/acc_token_usage_*.py "$destination"/opencode_free_{usage,continue}.py \
-    "$destination"/session_worktree_{antigravity,decode,evidence,kinds,latest,tools}.py
+    "$destination"/session_worktree_{antigravity,decode,evidence,kinds,latest,tools}.py \
+    "$destination/worktree_activity.py"
   run_as_target install -m 0644 -t "$destination" "${paths[@]}" || return 1
   printf '0\n' >&2
 }

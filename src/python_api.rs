@@ -29,6 +29,7 @@ enum Request {
     AntigravityEdits(Session),
     VibeRecords { files: Vec<PathBuf>, tail_only: bool },
     WorktreeRoot { path: String },
+    ChangeTimes { paths: Vec<String> },
     RuntimeSpans { home: PathBuf, state: PathBuf },
     SourceSpans { kind: String, path: PathBuf },
     // serde cannot read an f64 in a tagged request while numbers keep their exact text.
@@ -58,6 +59,7 @@ fn window_states(windows: &[u32]) -> Result<Vec<WindowState>, String> {
 fn answer(request: Request) -> Value {
     match request {
         Request::WindowStates { windows } => finish(window_states(&windows), json!([])),
+        Request::ChangeTimes { paths } => json!({"result": worktree::change_times(&paths), "events": []}),
         Request::WorktreeRoot { path } => json!({"result": worktree::root(&path), "events": []}),
         Request::RuntimeSpans { home, state } => {
             let mut problems = Vec::new();

@@ -11,6 +11,7 @@ pub mod github_activity;
 pub mod installer_config;
 pub mod nvidia_proxy;
 pub mod opencode_free;
+pub mod process;
 pub mod pyjson;
 pub mod python_api;
 pub mod quota;
