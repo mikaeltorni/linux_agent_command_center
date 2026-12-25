@@ -1,6 +1,7 @@
 """Check shared mute state at ACC's synchronous and detached speech boundaries."""
 from importlib.machinery import SourceFileLoader
 import importlib.util
+import json
 import os
 from pathlib import Path
 from types import SimpleNamespace
@@ -146,11 +147,15 @@ def test_explicit_engine_state_override_is_preserved(speech, monkeypatch, tmp_pa
 
 
 @pytest.mark.parametrize("opened_ago, assigned, source, saved, expected", [
-    (1, 6, None, False, "6"),
-    (1, None, 4, False, "4"),
-    (1, None, None, False, None),
-    (60, 6, None, False, None),
-    (1, 6, None, True, None),
+    (1, 6, None, None, "6"),
+    (1, None, 4, None, "4"),
+    (1, None, None, None, None),
+    (60, 6, None, None, None),
+    (1, 6, None, "open", "6"),
+    (1, 6, None, "closed", "6"),
+    (1, 6, None, "pending", "4"),
+    (1, 6, None, "earlier boot", "4"),
+    (60, 6, None, "pending", None),
 ])
 def test_start_speech_names_the_workspace_the_window_moves_to(
         speech, monkeypatch, opened_ago, assigned, source, saved, expected):
@@ -158,7 +163,9 @@ def test_start_speech_names_the_workspace_the_window_moves_to(
 
     Parameters: speech - isolated tracker and capture; monkeypatch - placement replacements;
         opened_ago - seconds since launch; assigned - project workspace; source - transfer
-        source workspace; saved - whether the AFK watcher owns the position; expected - spoken workspace.
+        source workspace; saved - how the AFK watcher holds the session's position on
+        zero-based desktop 3,
+        or None; expected - spoken workspace.
     Returns: None.
     """
     print(f"speech={speech} monkeypatch={monkeypatch} opened_ago={opened_ago} assigned={assigned} "
@@ -167,7 +174,7 @@ def test_start_speech_names_the_workspace_the_window_moves_to(
     import tracker_sessions
     from acc_workspace_placement import ProjectPlacement
 
-    tracker, calls, _ = speech
+    tracker, calls, acc = speech
     opened = (datetime.now(timezone.utc) - timedelta(seconds=opened_ago)).isoformat()
     rows = [
         {"id": "other", "tmux_name": "acc-other", "project_path": "/other", "last_opened_at": opened,
@@ -180,7 +187,14 @@ def test_start_speech_names_the_workspace_the_window_moves_to(
         tracker_sessions, "resolve_project_placement",
         lambda path, launch_env=None: ProjectPlacement(workspace=assigned if path == "/widget" else 9))
     monkeypatch.setattr(tracker_sessions, "_transfer_source_workspace", lambda env: source)
-    monkeypatch.setattr(tracker_sessions, "has_saved_position", lambda name, root=None: saved, raising=False)
+    if saved:
+        boot = Path("/proc/sys/kernel/random/boot_id").read_text().strip()
+        record = {"key": "tmux:acc-mine", "workspace": 3}
+        (acc / "afk-window-positions.json").write_text(json.dumps({
+            "boot": "earlier" if saved == "earlier boot" else boot,
+            "windows": {"5": record} if saved in ("open", "earlier boot") else {},
+            "closed": [record] if saved == "closed" else [],
+            "pending": [record] if saved == "pending" else []}))
     tracker.announce_prompt_start_async({
         "pid": 123, "kind": "codex", "voice": "af_sky", "project_name": "widget", "feature_key": "launch-mine"})
     argv = calls[0]["argv"]
