@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Terminal outlines use about a quarter of the CPU time when nothing moves: 12% of a core
+  instead of 49% with 18 terminals. While a terminal moves, its outline follows about
+  46 times a second instead of 9. A clock in a badge can change up to 0.25 seconds late.
 - Working times come from a native reader. A first scan of all histories takes about 1 s instead of
   24 s, and each refresh about 0.2 s instead of 0.9 s. Saved times stay valid.
 - The status monitor uses about half the CPU time per update and much less memory.
