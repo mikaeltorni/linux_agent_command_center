@@ -108,6 +108,7 @@ luna_reserve_auto_switch = false
 multi_agent = false
 apps = false
 enable_mcp_apps = false
+untrusted_as_tool_output = false
 
 [history]
 persistence = "save-all"
@@ -380,6 +381,7 @@ ACC_HD__WRITE_NVIDIA_WRAPPER_EMIT_LAUNCHER_0
 _shpart__write_nvidia_wrapper_emit_launcher_1() {
   cat <<ACC_HD__WRITE_NVIDIA_WRAPPER_EMIT_LAUNCHER_1
 $(declare -f append_qwen_followup_char)
+$(emit_qwen_followup_python_helpers)
 $(declare -f read_qwen_followup)
 
 ACC_HD__WRITE_NVIDIA_WRAPPER_EMIT_LAUNCHER_1
@@ -478,6 +480,7 @@ run_nvidia_codex() {
       --disable multi_agent \\
       --disable apps \\
       --disable enable_mcp_apps \\
+      --disable untrusted_as_tool_output \\
       --yolo \\
       "\$@"
   )

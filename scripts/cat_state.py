@@ -45,7 +45,7 @@ def locked_state():
     Parameters: none.
     Returns: context yielding mutable tracker state.
     """
-    print("parameters=none")
+    print("parameters=none", file=sys.stderr)
     STATE_DIR.mkdir(parents=True, exist_ok=True)
     with LOCK_FILE.open("a+", encoding="utf-8") as lock:
         fcntl.flock(lock.fileno(), fcntl.LOCK_EX)
@@ -57,7 +57,7 @@ def locked_state():
         snapshot = hook_running_snapshot(state, state_dir=STATE_DIR)
         announce_finished_transition(state, snapshot, STATE_DIR, agent_completion_text)
         fcntl.flock(lock.fileno(), fcntl.LOCK_UN)
-    print(None)
+    print(None, file=sys.stderr)
 
 
 # Persistent (boot-surviving) user settings. The tracker's ``state.json`` is

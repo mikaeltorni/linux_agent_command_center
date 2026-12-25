@@ -703,6 +703,21 @@ _read_qwen_followup_python() {
 
 
 
+# Emit the follow-up python helper and all split heredoc parts for wrapper embedding.
+# Parameters: none; inspects defined _shpart__read_qwen_followup_python_* parts.
+# Returns: 0 after printing bash function definitions to stdout.
+emit_qwen_followup_python_helpers() {
+  printf '%s\n' 'parameters=none' >&2
+  local part
+  for part in $(compgen -A function _shpart__read_qwen_followup_python_ | sort -V); do
+    declare -f "$part"
+  done
+  declare -f _read_qwen_followup_python
+  local status=$?
+  printf '%s\n' "$status" >&2
+  return "$status"
+}
+
 # ── Interactive follow-up reader ─────────────────────────────────────────────
 
 # read_qwen_followup — UTF-8 aware editable prompt editor using python3/raw tty I/O.
