@@ -209,11 +209,12 @@ When Vibe opens its interactive question picker, ACC announces that the project
 needs your input through the same speech engine as Claude Code. The announcement
 plays once while the picker remains open and follows the existing TTS mute
 settings. The tracker uses the asking terminal's workspace when it can resolve
-it. The bottom taskbar shows the session in its **Awaiting answers** row. Click
-its tile to focus the terminal and answer there.
+it. The session appears in **Awaiting answers** above the taskbar as soon
+as the picker opens. Click its **INPUT** tile to focus the terminal. The tile
+leaves the row as soon as you submit your answer, even while Vibe is still
+generating a response.
 
-The **Awaiting answers** row reflects Vibe's live question picker. If the turn
-has ended and the workflow still has open steps, the terminal strip shows
+If the turn has ended and the workflow still has open steps, the terminal strip shows
 **Task pending** with the saved progress. Run `acc model-status --json` to
 inspect the session's phase and workflow state.
 

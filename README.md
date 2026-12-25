@@ -22,7 +22,7 @@ flowchart LR
 
 - **Short launch commands.** Start an agent in the current project with one command, such as `ca "fix the login test"`.
 - **Session tracking.** Every agent runs in tmux, a terminal session that keeps running when its window closes. List, search, rename, and reopen sessions.
-- **Live status.** A tmux monitor shows running, waiting, and finished work, with optional GNOME and Kitty terminal displays.
+- **Live status.** A tmux monitor shows running, waiting, and finished work, with optional GNOME and Kitty terminal displays. Click a tile in **Awaiting answers** on the GNOME taskbar to jump to the terminal that needs a reply.
 - **Plan progress.** See the current workflow stage and an estimate of the remaining work.
 - **Several Codex accounts.** Use separate ChatGPT logins and choose where new work goes.
 - **Optional extras.** Spoken announcements, AI-written window titles, and an away screen with daily agent time.
