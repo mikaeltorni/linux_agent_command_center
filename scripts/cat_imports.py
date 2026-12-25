@@ -168,6 +168,7 @@ from tracker_sessions import (
     session_window_title,
     select_codex_transfer_destination,
     set_tmux_window_title,
+    settling_session_workspace,
     sessions_enabled,
     spawn_terminal_with_command,
     select_transfer_agent_interactive,

@@ -626,6 +626,8 @@ def announce_prompt_start_async(agent: dict) -> None:
     if not voice or not label:
         print(None, file=sys.stderr)
         return
+    # A new window may still be on the launch desktop; name where it is going.
+    workspace = settling_session_workspace(str(agent.get("feature_key") or ""))
     spawn_agent_tts(
         [
             "announce",
@@ -641,6 +643,7 @@ def announce_prompt_start_async(agent: dict) -> None:
             agent.get("project_name", ""),
             "--model-name",
             agent.get("model_name", ""),
+            *(["--workspace", str(workspace)] if workspace is not None else []),
         ],
         terminal_pid=int(agent.get("child_pid") or agent.get("pid") or 0),
         playback_deduped=True,
