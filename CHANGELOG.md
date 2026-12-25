@@ -5,6 +5,9 @@
 - The status monitor uses about half the CPU time per update and much less memory.
   It reads only the new lines of Claude transcripts, parses an unchanged plan
   once, and opens the task history once per update.
+- Terminal outlines and badges use far less CPU time when a session has a long plan: one
+  placement takes 0.5 ms instead of 25 ms for a plan of 39 KB. Estimates, summaries and
+  skills in the badge can follow up to 2 seconds later; plan changes still show at once.
 - GitHub stars and forks are recorded by a native program, `acc-github-activity`,
   instead of a thread of the monitor.
 - The worker that starts idle quota windows is a native program,

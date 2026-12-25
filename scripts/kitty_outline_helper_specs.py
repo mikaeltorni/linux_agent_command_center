@@ -304,7 +304,7 @@ class WorkflowProgressSpec:
     task_pending: bool = False
     checkpoint_due: bool = False
 
-    @property
+    @cached_property
     def progress(self) -> WorkflowProgress:
         """Build the measured workflow state used by both panel views.
 
@@ -319,8 +319,43 @@ class WorkflowProgressSpec:
             task_pending=self.task_pending,
             checkpoint_due=self.checkpoint_due,
         )
-        print(result)
+        print(f"tasks={len(self.tasks)} microsteps={len(self.microsteps)}")
         return result
+
+    @cached_property
+    def without_skills(self) -> WorkflowProgressSpec:
+        """Return the same panel without its skill list.
+
+        Parameters: self - workflow panel specification.
+        Returns: the panel, or this one when no skill was read.
+        """
+        print(f"self={object.__repr__(self)}")
+        result = replace(self, loaded_skills=()) if self.loaded_skills else self
+        print(object.__repr__(result))
+        return result
+
+    @cached_property
+    def blocks(self) -> list:
+        """Return the measured stage blocks, which change only with the plan.
+
+        Parameters: self - workflow panel specification.
+        Returns: phase and status blocks.
+        """
+        print(f"self={object.__repr__(self)}")
+        result = workflow_progress_blocks(self.progress)
+        print(f"blocks={len(result)}")
+        return result
+
+    @cached_property
+    def _texts(self) -> dict[bool, str]:
+        """Return the store of finished texts, which change only with the plan.
+
+        Parameters: self - workflow panel specification.
+        Returns: text by whether it has details; empty at first.
+        """
+        print(f"self={object.__repr__(self)}")
+        print({})
+        return {}
 
     def text(self, now: float | None = None, *, details: bool = True) -> str:
         """Show measured progress with feature, stage and status descriptions.
@@ -331,6 +366,19 @@ class WorkflowProgressSpec:
         Returns: the live headline alone or the expanded workflow text.
         """
         print(f"self={object.__repr__(self)} now={now} details={details}")
+        if details not in self._texts:
+            self._texts[details] = self._build_text(details)
+        result = self._texts[details]
+        print(f"characters={len(result)}")
+        return result
+
+    def _build_text(self, details: bool) -> str:
+        """Compose the headline and the expanded text.
+
+        Parameters: self - progress specification; details - whether to include all lists.
+        Returns: the panel text.
+        """
+        print(f"self={object.__repr__(self)} details={details}")
         if self.awaiting_plan and self.interaction_mode == 'question':
             result = 'Question answered' if self.interaction_state == 'complete' else 'Question'
         elif self.awaiting_plan:
@@ -377,9 +425,8 @@ class WorkflowProgressSpec:
             result = ((0, width, color),) if width > 0 else ()
             print(result)
             return result
-        progress = self.progress
         question = self.interaction_mode == 'question'
-        segments = workflow_progress_blocks(progress)
+        segments = self.blocks
         rects = []
         for left, right, phase, status in workflow_bar_spans(segments, width):
             base = PHASE_RGB.get(phase, (48, 52, 64))

@@ -26,13 +26,13 @@ def workflow_phase_order(tasks: tuple[WorkflowTask, ...]) -> tuple[str, ...]:
     Parameters: tasks - parsed outer workflow rows.
     Returns: the current order, the order with an outer worktree row, or the archived plan-second order.
     """
-    print(f'tasks={tasks}')
+    print(f'tasks={len(tasks)}')
     names = {phase for phase, _ in tasks}
     if INVESTIGATE_PHASE not in names:
         result = LEGACY_PHASE_NAMES
     else:
         result = SETUP_PHASE_NAMES if 'Establish worktree' in names else PHASE_NAMES
-    print(result)
+    print(f"count={len(result)}")
     return result
 
 
@@ -42,10 +42,10 @@ def workflow_feature_numbers(cycles: list[WorkflowMicrostep], phases: tuple[str,
     Parameters: cycles - parsed code-cycle rows in plan order; phases - plan's display order.
     Returns: one display number per feature, starting at Write code.
     """
-    print(f'cycles={cycles} phases={phases}')
+    print(f'cycles={len(cycles)} phases={phases}')
     features = dict.fromkeys(s.feature for s in cycles)
     result = {feature: number for number, feature in enumerate(features, phases.index('Write code') + 1)}
-    print(result)
+    print(f"count={len(result)}")
     return result
 
 
@@ -55,7 +55,7 @@ def workflow_current_code_step(cycles: list[WorkflowMicrostep]) -> WorkflowMicro
     Parameters: cycles - accepted code-cycle rows in plan order.
     Returns: the current actionable step, or None when all cycles are finished.
     """
-    print(f'cycles={cycles}')
+    print(f'cycles={len(cycles)}')
     actionable = [s for s in cycles if s.status in {'in_progress', 'pending'}]
     result = next((s for s in actionable if s.status == 'in_progress'), None)
     result = result or next(iter(actionable), None)
@@ -81,7 +81,7 @@ def _code_step_number(step: WorkflowMicrostep) -> int:
     Parameters: step - accepted code-cycle row.
     Returns: the number after 3.
     """
-    print(f'step={step}')
+    print(f'step={step.stage}')
     result = int(step.stage.partition('.')[2])
     print(result)
     return result
@@ -93,13 +93,13 @@ def workflow_code_cycles(steps: list[WorkflowMicrostep]) -> list[list[WorkflowMi
     Parameters: steps - accepted code rows of one feature in plan order.
     Returns: the feature's cycles in plan order.
     """
-    print(f'steps={steps}')
+    print(f'steps={len(steps)}')
     result: list[list[WorkflowMicrostep]] = []
     for step in steps:
         if not result or _code_step_number(step) <= _code_step_number(result[-1][-1]):
             result.append([])
         result[-1].append(step)
-    print(result)
+    print(f"count={len(result)}")
     return result
 
 
@@ -127,7 +127,7 @@ def workflow_code_roles(cycles: list[WorkflowMicrostep]) -> dict[int, str]:
     Parameters: cycles - accepted code-cycle rows of all features in plan order.
     Returns: microstep IDs mapped to worktree, tests, code, test, debug or commit.
     """
-    print(f'cycles={cycles}')
+    print(f'cycles={len(cycles)}')
     features: dict[str, list[WorkflowMicrostep]] = {}
     for step in cycles:
         features.setdefault(step.feature, []).append(step)
@@ -136,7 +136,7 @@ def workflow_code_roles(cycles: list[WorkflowMicrostep]) -> dict[int, str]:
         for cycle in workflow_code_cycles(steps):
             total = _code_step_number(cycle[-1])
             result.update({step.step: _code_role(_code_step_number(step), total) for step in cycle})
-    print(result)
+    print(f"count={len(result)}")
     return result
 
 
@@ -146,9 +146,9 @@ def workflow_cycle_steps(microsteps: tuple[WorkflowMicrostep, ...], phase: str) 
     Parameters: microsteps - accepted rows in plan order; phase - outer phase name.
     Returns: the phase's rows staged 3.1, 3.2 and so on.
     """
-    print(f'microsteps={microsteps} phase={phase}')
+    print(f'microsteps={len(microsteps)} phase={phase}')
     result = [s for s in microsteps if s.phase == phase and is_code_stage(s.stage)]
-    print(result)
+    print(f"count={len(result)}")
     return result
 
 
@@ -158,10 +158,10 @@ def _documentation_steps(microsteps: tuple[WorkflowMicrostep, ...]) -> list[Work
     Parameters: microsteps - accepted rows in plan order.
     Returns: numbered documentation rows, then the remaining documentation rows.
     """
-    print(f'microsteps={microsteps}')
+    print(f'microsteps={len(microsteps)}')
     docs = [s for s in microsteps if s.phase == 'Write documentation']
     result = sorted(docs, key=lambda s: not is_code_stage(s.stage))
-    print(result)
+    print(f"count={len(result)}")
     return result
 
 
@@ -191,7 +191,7 @@ def _workflow_action_label(phase: str, cycles: list[WorkflowMicrostep], phases: 
         phases - plan's display order; docs - ordered documentation rows.
     Returns: current numbered action or the compatible outer phase caption.
     """
-    print(f'phase={phase} cycles={cycles} phases={phases} docs={docs}')
+    print(f'phase={phase} cycles={len(cycles)} phases={phases} docs={docs}')
     numbers = workflow_feature_numbers(cycles, phases)
     current = workflow_current_code_step(cycles)
     if phase == 'Write code' and current is not None:
@@ -285,7 +285,7 @@ class WorkflowProgress:
         print(f'self={object.__repr__(self)} phase={phase}')
         steps = [s for s in self.microsteps if s.phase == phase and s.status != 'skipped']
         result = sum(s.status == 'complete' for s in steps), len(steps)
-        print(result)
+        print(f"count={len(result)}")
         return result
 
     @property
@@ -307,7 +307,7 @@ class WorkflowProgress:
             completed += done
             total += count
         result = completed, total
-        print(result)
+        print(f"count={len(result)}")
         return result
 
     @property

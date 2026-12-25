@@ -186,3 +186,30 @@ def test_workflow_panel_reloads_the_agents_edited_plan(tmp_path, monkeypatch):
     host._refresh_workflow()
     assert host.workflow.spec.tasks[-1] == ("Establish worktree", "complete")
     print(None)
+
+
+def test_unchanged_plan_is_worked_out_once(monkeypatch, capsys):
+    """Repeated placement neither repeats the plan analysis nor prints the plan.
+
+    Parameters: monkeypatch - analysis counter; capsys - printed diagnostics.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch} capsys={capsys}")
+    import kitty_outline_helper as helper
+    from agent_workflow_status import WorkflowMicrostep
+
+    steps = tuple(WorkflowMicrostep(number + 1, "Write code", status=status, evidence="", stage=f"3.{number}", action=f"Do the secret part {number}", feature="app/export")
+                  for number, status in enumerate(("complete", "in_progress", "pending", "pending", "pending")))
+    spec = helper.WorkflowProgressSpec((("Write code", "in_progress"),), steps, loaded_skills=("testing",))
+    names = spec.text.__globals__
+    calls = []
+    for name in ("workflow_progress_blocks", "workflow_description_lines"):
+        original = names[name]
+        monkeypatch.setitem(names, name, lambda *args, original=original, name=name: calls.append(name) or original(*args))
+    first = (spec.text(1.0), spec.without_skills.text(1.0), spec.text(1.0, details=False), spec.rectangles(200))
+    seen = list(calls)
+    capsys.readouterr()
+    assert (spec.text(2.0), spec.without_skills.text(2.0), spec.text(2.0, details=False), spec.rectangles(200)) == first
+    assert calls == seen and "secret part" not in capsys.readouterr().out
+    assert "testing" in first[0] and "testing" not in first[1] and "\n" not in first[2]
+    print(None)

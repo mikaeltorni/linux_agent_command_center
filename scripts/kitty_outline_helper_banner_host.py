@@ -6,7 +6,7 @@ import sys
 import ctypes
 import ctypes.util
 import time
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from typing import Any, Callable
 from kitty_outline import (  # type: ignore
     OUTLINE_OPACITY,
@@ -287,7 +287,7 @@ class TerminalBannerHost:
             return 0
         moment = time.time() if now is None else now
         workflow = isinstance(self.spec, WorkflowProgressSpec)
-        status_text = replace(self.spec, loaded_skills=()).text(moment) if workflow else self.spec.text(moment)
+        status_text = self.spec.without_skills.text(moment) if workflow else self.spec.text(moment)
         if not status_text and not (workflow and self.spec.loaded_skills):
             self.hide()
             print(0)

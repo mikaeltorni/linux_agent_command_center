@@ -37,7 +37,7 @@ def completed_preview_lines(completed: list[tuple[int, str]], features: set[str]
     earlier = len(completed) - sum(counts[line] for line in kept)
     if earlier:
         result.append(f'… {earlier} earlier completions')
-    print(result)
+    print(f"count={len(result)}")
     return result
 
 
@@ -48,7 +48,7 @@ def documentation_preview_rows(progress: WorkflowProgress) -> list[tuple[int, st
     Returns: plan position, label, status and whether the row is a requested feature;
         empty when documentation is skipped.
     """
-    print(f'progress={progress}')
+    print(f'steps={len(progress.microsteps)}')
     result = []
     if dict(progress.tasks).get('Write documentation') != 'skipped':
         positions = {step.step: index for index, step in enumerate(progress.microsteps, start=1)}
@@ -64,7 +64,7 @@ def documentation_preview_rows(progress: WorkflowProgress) -> list[tuple[int, st
                  if step.phase == 'Write documentation' and not is_code_stage(step.stage)]
         if cycles or len(plain) > 1:
             result.extend((positions[step.step], step.action, step.status, False) for step in plain)
-    print(result)
+    print(f"count={len(result)}")
     return result
 
 
@@ -116,7 +116,7 @@ def _ready_code_rows(progress) -> tuple[dict, ...]:
     Parameters: progress - parsed workflow phases and actions.
     Returns: numbered code rows, or no rows until the plan is fully authored.
     """
-    print(f'progress={progress}')
+    print(f'steps={len(progress.microsteps)}')
     tasks = dict(progress.tasks)
     phases = workflow_phase_order(progress.tasks)
     if (progress.awaiting_update or tuple(tasks) != phases
@@ -141,7 +141,7 @@ def _ready_code_rows(progress) -> tuple[dict, ...]:
         rows.append({'number': f'{number}.2', 'feature': feature, 'status': status,
                      'action': ' '.join(work[0].action.split())})
     result = tuple(rows)
-    print(result)
+    print(f"count={len(result)}")
     return result
 
 
@@ -239,7 +239,7 @@ class WorkflowCodeSummaries:
         self.pending = {key: value for key, value in self.pending.items()
                         if key[0] != str(path.resolve()) or key in active_keys or not value.done()}
         result = tuple(rows)
-        print(result)
+        print(f"count={len(result)}")
         return result
 
 
@@ -254,5 +254,5 @@ def read_workflow_code_summaries(source: str | Path) -> tuple[dict, ...]:
     """
     print(f'source={source}')
     result = _READER.read(source)
-    print(result)
+    print(f"count={len(result)}")
     return result

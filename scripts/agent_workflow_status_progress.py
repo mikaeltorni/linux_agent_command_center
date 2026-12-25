@@ -26,7 +26,7 @@ def effective_phase_tasks(tasks: tuple[WorkflowTask, ...],
         microsteps - accepted microstep rows in plan order.
     Returns: the same phases with statuses reconciled against microstep evidence.
     """
-    print(f'tasks={tasks} microsteps={microsteps}')
+    print(f'tasks={len(tasks)} microsteps={len(microsteps)}')
     order = {name: index for index, name in enumerate(workflow_phase_order(tasks))}
     later_started = False
     result: list[WorkflowTask] = []
@@ -64,7 +64,7 @@ def read_workflow_progress(source: str | Path) -> WorkflowProgress:
     plan = _plan_path(source)
     if not plan.is_absolute():
         result = WorkflowProgress()
-        print(result)
+        print(f"steps={len(result.microsteps)}")
         return result
     request = read_workflow_request(plan)
     requested_at_ns = request.get('requested_at_ns', 0)
@@ -95,5 +95,5 @@ def read_workflow_progress(source: str | Path) -> WorkflowProgress:
                 result = replace(result, interaction_mode='steering', interaction_state='active')
         except OSError:
             pass
-    print(result)
+    print(f"steps={len(result.microsteps)}")
     return result
