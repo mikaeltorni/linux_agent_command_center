@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any, Iterable
 
 from acc_logging_utils import get_logger, log_call
+from scan_pass import once_per_pass
 
 
 
@@ -157,6 +158,7 @@ def _scan_provider_files(
     return result
 
 
+@once_per_pass(lambda kind, session_id, project_path, codex_home="": (kind, session_id, project_path, codex_home))
 @log_call(logger)
 def latest_worktree_for_kind(
     kind: str,

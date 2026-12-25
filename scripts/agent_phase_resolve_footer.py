@@ -4,6 +4,7 @@ from __future__ import annotations
 
 
 import re
+from functools import lru_cache
 
 
 
@@ -43,6 +44,8 @@ def _pane_footer_lines(pane_text: str) -> list[str]:
     return result
 
 
+@lru_cache(maxsize=8192)
+@lru_cache(maxsize=8192)
 def _is_turn_completed_line(line: str) -> bool:
     """Return whether one footer line is a Codex or Claude finish marker.
 

@@ -7,10 +7,12 @@ from pathlib import Path
 from typing import Any, Iterable
 
 from acc_logging_utils import get_logger, log_call
+from scan_pass import once_per_pass
 
 
 
 
+@once_per_pass(lambda kind, session_id, project_path, codex_home="": (kind, session_id, project_path, codex_home))
 @log_call(logger)
 def linked_worktrees_for_kind(
     kind: str, session_id: str, project_path: str, codex_home: str = ""

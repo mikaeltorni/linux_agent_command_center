@@ -10,6 +10,7 @@ pub mod commit_message;
 pub mod github_activity;
 pub mod installer_config;
 pub mod nvidia_proxy;
+pub mod opencode_free;
 pub mod pyjson;
 pub mod quota;
 pub mod session_start;

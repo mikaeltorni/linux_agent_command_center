@@ -20,9 +20,12 @@ from contextlib import closing
 from pathlib import Path
 from typing import Any
 
+from scan_pass import once_per_pass
 from session_worktree import _claude_session_files, _grok_session_files, _session_files
 
 _LOCK = threading.RLock()
+# Size and time of each transcript this process has checked to its end.
+_SCANNED_TRANSCRIPTS: dict[str, tuple[int, int, int]] = {}
 _NATIVE_READ_HOMES = {
     'claude': ('CLAUDE_CONFIG_DIR', '.claude'),
     'cline': ('CLINE_HOME', '.cline'),
@@ -419,6 +422,10 @@ def _scan_transcript(path: Path, state: dict, provider: str = 'codex') -> None:
     try:
         stat = path.stat()
         previous = files.get(str(path), {})
+        signature = (stat.st_ino, stat.st_size, stat.st_mtime_ns)
+        if previous.get('offset') == stat.st_size and _SCANNED_TRANSCRIPTS.get(str(path)) == signature:
+            print(None)
+            return
         offset = previous.get('offset', 0)
         if previous.get('inode') != stat.st_ino or stat.st_size < offset:
             offset = 0
@@ -462,11 +469,25 @@ def _scan_transcript(path: Path, state: dict, provider: str = 'codex') -> None:
             stream.seek(0)
             files[str(path)] = {'inode': stat.st_ino, 'offset': offset, 'prefix_size': prefix_size,
                                 'prefix': hashlib.sha256(stream.read(prefix_size)).hexdigest()}
+            _SCANNED_TRANSCRIPTS[str(path)] = signature
     except OSError:
         pass
     print(None)
 
 
+def _skill_read_key(entry: dict, *, state_dir: Path | None = None) -> tuple:
+    """Identify the session whose skill reads are requested.
+
+    Parameters: entry - exact registry row; state_dir - tracker root override.
+    Returns: hashable session, account and state identity.
+    """
+    print(f'entry={entry.get("id")} state_dir={state_dir}')
+    result = (require_session_scope(entry), entry.get('id'), entry.get('project_path'), state_dir)
+    print(result)
+    return result
+
+
+@once_per_pass(_skill_read_key)
 def session_skill_reads(entry: dict, *, state_dir: Path | None = None) -> list[str]:
     """Accumulate successful explicit reads across one native session's entire lifetime.
 

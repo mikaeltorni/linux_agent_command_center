@@ -254,7 +254,7 @@ allowance per 5h, 50% weekly, 100% monthly). The TUI's "You've used today's
 free messages. They reset at …" reset epoch is stored locally in
 `~/.local/share/opencode/opencode.db` on every `provider.free-limit` error as
 `retryAfterMs`. The tracker recomputes this every 15 s in
-`scripts/opencode_free_usage.py` and publishes
+the native program `acc-opencode-free` and publishes
 `~/.local/state/agentic-cli-status/opencode_free.json`, which the
 `agentic-cli-status` poller shows as the **`OC` taskbar segment**: `~NN`
 (estimated percent of the daily request cap left, scaled to ~tokens from the
@@ -283,12 +283,12 @@ A disabled worker or missing deadline leaves the limit visible without a retry
 countdown.
 
 To inspect due attempts without sending keys, run
-`python3 scripts/opencode_free_continue.py --dry-run`. Standalone forms are
+`~/.local/bin/acc-opencode-free continue --dry-run`. Standalone forms are
 
 ```text
-python3 scripts/opencode_free_continue.py [--dry-run] [--db PATH] [--state-dir DIR]
-python3 scripts/opencode_free_continue.py --watch [--interval SECONDS] [--dry-run]
-python3 scripts/opencode_free_usage.py [--json] [--db PATH] [--state-home DIR] [--watch] [--interval SECONDS]
+acc-opencode-free continue [--dry-run] [--db PATH] [--state-dir DIR]
+acc-opencode-free continue --watch [--interval SECONDS] [--dry-run]
+acc-opencode-free usage [--json] [--db PATH] [--state-home DIR] [--watch] [--interval SECONDS]
 ```
 
 The standalone continuation command sends due prompts unless given

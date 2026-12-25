@@ -362,3 +362,68 @@ def test_titlebar_counts_remaining_commits_after_partial_publication(tmp_path, m
         else:
             assert "↑" not in banner.text(now.timestamp())
     print(None)
+
+
+def test_unchanged_refs_keep_the_known_commits_without_git(tmp_path: Path) -> None:
+    """Check every kind of ref change is seen and an unchanged checkout is not probed.
+
+    Parameters: tmp_path - isolated directory for Git repositories.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path}")
+    from checkout_signature import checkout_signature
+    from worktree_behind import compute_unpushed_commits
+
+    repo = _init_repo(tmp_path)
+    remote = tmp_path / "remote.git"
+    _git(repo, "init", "--bare", str(remote))
+    _git(repo, "remote", "add", "origin", str(remote))
+    tree = _add_worktree(repo, "watched")
+    probes: list[str] = []
+
+    def compute(path: str, **options: object) -> frozenset[str] | None:
+        """Count one probe and ask Git.
+
+        Parameters: path - checkout; options - Git runner.
+        Returns: unpublished commits.
+        """
+        print(f"path={path} options={options}")
+        probes.append(path)
+        result = compute_unpushed_commits(path, **options)
+        print(result)
+        return result
+
+    cache = _inline_cache(ttl_seconds=0, compute_count=compute, signature=checkout_signature)
+
+    def refreshed() -> tuple[int, int]:
+        """Refresh the cache twice, as two status ticks would.
+
+        Parameters: none.
+        Returns: number of unpublished commits and of Git probes used.
+        """
+        print("parameters=none")
+        probes.clear()
+        cache.prime([str(tree)])
+        cache.prime([str(tree)])
+        assert cache.peek(str(tree)) == compute_unpushed_commits(str(tree))
+        result = (len(cache.peek(str(tree))), len(probes))
+        print(result)
+        return result
+
+    assert refreshed() == (0, 1)
+    assert refreshed() == (0, 0)
+    _commit(tree, "one")
+    assert refreshed() == (1, 1)
+    _git(tree, "push", "-q", "origin", "HEAD:refs/heads/shared")
+    assert refreshed() == (0, 1)
+    _commit(tree, "two")
+    _git(repo, "pack-refs", "--all")
+    assert refreshed() == (1, 1)
+    _git(tree, "commit", "--amend", "-q", "-m", "renamed")
+    assert refreshed() == (1, 1)
+    _git(tree, "checkout", "-q", "-b", "other")
+    assert refreshed()[1] == 1
+    _git(tree, "checkout", "-q", "--detach")
+    assert checkout_signature(str(tree)) is None
+    assert checkout_signature(str(tmp_path / "missing")) is None
+    print(None)

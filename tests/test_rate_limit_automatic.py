@@ -72,7 +72,8 @@ def test_monitor_schedules_automatic_codex_checks(monkeypatch):
     assert tracker.cmd_monitor(None) == 0
     assert [Path(part).name for part in events[0]] == ["acc-rate-limit-worker", "codex-agent-tracker"]
     assert [Path(part).name for part in events[1]] == ["acc-github-activity"]
-    assert sorted(events[2:]) == ["terminate"] * 2 + ["wait"] * 2
+    assert [Path(part).name for part in events[2]] == ["acc-opencode-free"]
+    assert sorted(events[3:]) == ["terminate"] * 3 + ["wait"] * 3
     print(None)
 
 

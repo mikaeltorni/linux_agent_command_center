@@ -1,13 +1,15 @@
-"""Tests for scripts/opencode_free_usage.py (OpenCode free-tier reading)."""
+"""Tests for the usage command of acc-opencode-free."""
 
 from __future__ import annotations
 
 import json
+import os
 import sqlite3
-import time
+import subprocess
+from datetime import datetime
 from pathlib import Path
 
-import opencode_free_usage as ofu
+from rust_tools import tool_path
 
 NOW = 1_800_000_000.0  # fixed reference epoch (seconds)
 NOW_MS = int(NOW * 1000)
@@ -34,6 +36,29 @@ CREATE TABLE session_message (
 
 FREE_MODEL = json.dumps({"id": "deepseek-v4.1-flash-free", "providerID": "opencode"})
 GO_MODEL = json.dumps({"id": "glm-5.2", "providerID": "opencode-go"})
+
+
+def run(*words: object, cap: int = 200) -> subprocess.CompletedProcess[str]:
+    """Run the native program.
+    Parameters: words - its arguments; cap - daily request limit.
+    Returns: the finished process.
+    """
+    print(f"words={words} cap={cap}")
+    result = subprocess.run([str(tool_path("acc-opencode-free")), *map(str, words)], capture_output=True, text=True,
+                            env={**os.environ, "OPENCODE_FREE_DAILY_REQUEST_CAP": str(cap)}, timeout=20)
+    print(result.returncode)
+    return result
+
+
+def compute_reading(db_path: Path, *, now: float, cap: int = 200) -> dict:
+    """Read the usage through the public command.
+    Parameters: db_path - database; now - epoch seconds; cap - daily request limit.
+    Returns: the reading.
+    """
+    print(f"db_path={db_path} now={now} cap={cap}")
+    result = json.loads(run("usage", "--json", "--db", db_path, "--now", now, cap=cap).stdout)
+    print(result)
+    return result
 
 
 def make_db(path: Path) -> Path:
@@ -130,7 +155,7 @@ def test_free_tier_reading_uses_retry_after_reset_and_estimates_tokens(tmp_path:
         add_message(db_path, sid2, "assistant", NOW_MS - DAY_MS - 1800 * 1000 + i, assistant_payload(
             tokens={"input": 1500, "output": 400, "reasoning": 100, "cache": {"read": 0, "write": 0}}))
 
-    reading = ofu.compute_reading(db_path, now=NOW, cap=10)
+    reading = compute_reading(db_path, now=NOW, cap=10)
     assert reading["free_tier"] is True
     assert reading["paid_go_active"] is False
     assert reading["window_kind"] == "daily-24h"
@@ -163,7 +188,7 @@ def test_paid_go_active_marks_not_free_tier(tmp_path: Path) -> None:
     add_session(db_path, sid, FREE_MODEL, NOW_MS - 7200 * 1000)
     add_message(db_path, sid, "assistant", NOW_MS - 7000 * 1000, assistant_payload(
         tokens={"input": 10, "output": 5, "reasoning": 0, "cache": {"read": 0, "write": 0}}))
-    reading = ofu.compute_reading(db_path, now=NOW, cap=200)
+    reading = compute_reading(db_path, now=NOW, cap=200)
     assert reading["paid_go_active"] is True
     assert reading["free_tier"] is False
     print(None)
@@ -181,7 +206,7 @@ def test_idle_day_keeps_free_tier(tmp_path: Path) -> None:
     add_message(db_path, "ses_go", "assistant", NOW_MS - 30 * DAY_MS, assistant_payload())
     add_session(db_path, "ses_free", FREE_MODEL, idle_since)
     add_message(db_path, "ses_free", "assistant", idle_since, assistant_payload())
-    reading = ofu.compute_reading(db_path, now=NOW, cap=200)
+    reading = compute_reading(db_path, now=NOW, cap=200)
     assert reading["free_tier"] is True
     assert reading["requests_used"] == 0
     assert reading["used_percent"] == 0.0
@@ -200,9 +225,9 @@ def test_later_paid_success_ends_free_tier(tmp_path: Path) -> None:
     add_session(db_path, "ses_go", GO_MODEL, NOW_MS - 10 * 3600 * 1000)
     add_message(db_path, "ses_go", "assistant", NOW_MS - 10 * 3600 * 1000,
                 assistant_payload(error={"type": "provider.auth"}))
-    assert ofu.compute_reading(db_path, now=NOW, cap=200)["free_tier"] is True
+    assert compute_reading(db_path, now=NOW, cap=200)["free_tier"] is True
     add_message(db_path, "ses_go", "assistant", NOW_MS - 9 * 3600 * 1000, assistant_payload())
-    assert ofu.compute_reading(db_path, now=NOW, cap=200)["free_tier"] is False
+    assert compute_reading(db_path, now=NOW, cap=200)["free_tier"] is False
     print(None)
 
 
@@ -213,7 +238,7 @@ def test_no_free_activity_is_not_free_tier(tmp_path: Path) -> None:
     """
     print(f"tmp_path={tmp_path}")
     db_path = make_db(tmp_path / "opencode.db")
-    reading = ofu.compute_reading(db_path, now=NOW)
+    reading = compute_reading(db_path, now=NOW)
     assert reading["free_tier"] is False
     assert reading["resets_at"] is None
     assert reading["requests_used"] == 0
@@ -238,7 +263,7 @@ def test_reset_advances_daily_past_occurrence(tmp_path: Path) -> None:
     # Recent activity keeps the account on the free tier.
     add_message(db_path, sid, "assistant", NOW_MS - 60 * 1000, assistant_payload(
         tokens={"input": 5, "output": 5, "reasoning": 0, "cache": {"read": 0, "write": 0}}))
-    reading = ofu.compute_reading(db_path, now=NOW)
+    reading = compute_reading(db_path, now=NOW)
     expected = int((reset_ms / 1000) + 86400)  # advanced one day
     while expected <= NOW:
         expected += 86400
@@ -247,68 +272,54 @@ def test_reset_advances_daily_past_occurrence(tmp_path: Path) -> None:
     print(None)
 
 
-def test_publish_reading_writes_atomically(tmp_path: Path) -> None:
-    """publish_reading writes the JSON file into the poller state dir.
+def test_publishes_the_reading_and_prints_json(tmp_path: Path) -> None:
+    """Publishing leaves one private file; --json writes nothing.
     Parameters: tmp_path - pytest fixture.
     Returns: None.
     """
     print(f"tmp_path={tmp_path}")
-    reading = {"free_tier": True, "checked_at": NOW, "requests_used": 1}
-    target = ofu.publish_reading(reading, state_home=str(tmp_path))
-    assert target == tmp_path / "agentic-cli-status" / "opencode_free.json"
-    loaded = json.loads(target.read_text())
-    assert loaded["free_tier"] is True
-    assert not list((tmp_path / "agentic-cli-status").glob(".opencode_free.*"))
+    db_path = make_db(tmp_path / "opencode.db")
+    add_session(db_path, "ses_free", FREE_MODEL, NOW_MS - 1000)
+    add_message(db_path, "ses_free", "assistant", NOW_MS - 1000, assistant_payload(
+        tokens={"input": 14000, "output": 0, "reasoning": 0, "cache": {"read": 0, "write": 0}}))
+    state = tmp_path / "state"
+    reading = compute_reading(db_path, now=NOW, cap=200)
+    assert not state.exists()
+    result = run("usage", "--db", db_path, "--state-home", state, "--now", NOW)
+    target = state / "agentic-cli-status/opencode_free.json"
+    assert result.returncode == 0 and str(target) in result.stdout
+    assert json.loads(target.read_text()) == reading
+    assert [path.name for path in target.parent.iterdir()] == [target.name]
+    assert target.stat().st_mode & 0o777 == 0o600
+    assert any("14k this window" in line for line in reading["detail_lines"])
     print(None)
 
 
-def test_main_json_prints_reading(tmp_path: Path, capsys) -> None:
-    """main --json --db prints the reading and writes nothing.
-    Parameters: tmp_path - pytest fixture; capsys - pytest capture.
+def test_reports_a_missing_database_and_wrong_arguments(tmp_path: Path) -> None:
+    """A failed reading keeps the published file; wrong options are refused.
+    Parameters: tmp_path - pytest fixture.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path}")
+    result = run("usage", "--db", tmp_path / "none.db", "--state-home", tmp_path / "state")
+    assert result.returncode == 1 and "none.db" in result.stderr
+    assert list(tmp_path.iterdir()) == []
+    for words in (["usage", "--dry-run"], ["continue", "--json"], ["usage", "--db"], ["usage", "--now", "soon"],
+                  ["usage", "--json=yes"], ["other"]):
+        assert run(*words).returncode == 2, words
+    print(None)
+
+
+def test_reset_is_named_in_local_time(tmp_path: Path) -> None:
+    """The reset shows its local weekday and time.
+    Parameters: tmp_path - pytest fixture.
     Returns: None.
     """
     print(f"tmp_path={tmp_path}")
     db_path = make_db(tmp_path / "opencode.db")
-    sid = "ses_free"
-    add_session(db_path, sid, FREE_MODEL, NOW_MS - 1000)
-    add_message(db_path, sid, "assistant", NOW_MS - 1000, assistant_payload(
-        tokens={"input": 1, "output": 1, "reasoning": 0, "cache": {"read": 0, "write": 0}}))
-    state_home = tmp_path / "state"
-    status = ofu.main(["--json", "--db", str(db_path)])
-    assert status == 0
-    out = capsys.readouterr().out
-    payload = json.loads(out[out.index("{\n"):out.rindex("}") + 1])
-    assert payload["free_tier"] is True
-    assert not state_home.exists()
-    print(None)
-
-
-def test_format_tokens_and_reset() -> None:
-    """Formatting helpers produce compact tokens and a local reset clock.
-    Parameters: none.
-    Returns: None.
-    """
-    print("parameters=none")
-    assert ofu.format_tokens(950) == "950"
-    assert ofu.format_tokens(14000) == "14k"
-    assert ofu.format_tokens(2_800_000) == "2.8M"
-    assert ofu.format_reset(None) == ""
-    assert ofu.format_reset(NOW).endswith(tuple(f"{h:02d}:{m:02d}" for h in range(24) for m in (0, 30))) or ":" in ofu.format_reset(NOW)
-    print(None)
-
-
-def test_real_time_smoke_against_live_db_if_present() -> None:
-    """Smoke: compute against the real DB when it exists; never fail offline.
-    Parameters: none.
-    Returns: None.
-    """
-    print("parameters=none")
-    db_path = ofu.opencode_db_path()
-    if not db_path.exists():
-        print("skipped: no live opencode.db")
-        return
-    reading = ofu.compute_reading(db_path, now=time.time())
-    assert reading["source"] == "opencode_free_local"
-    assert 0.0 <= reading["used_percent"] <= 100.0
-    assert reading["requests_cap"] >= 1
+    add_session(db_path, "ses_free", FREE_MODEL, NOW_MS)
+    add_message(db_path, "ses_free", "assistant", NOW_MS - 1000, assistant_payload(
+        error={"type": "provider.free-limit", "retryAfterMs": 3600 * 1000 + 1000}))
+    lines = compute_reading(db_path, now=NOW, cap=200)["detail_lines"]
+    assert "resets at " + datetime.fromtimestamp(NOW + 3600).strftime("%a %H:%M") in lines
     print(None)

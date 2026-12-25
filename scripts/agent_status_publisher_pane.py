@@ -7,6 +7,7 @@ import sys
 import hashlib
 import json
 import re
+from functools import lru_cache
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Callable, Mapping
@@ -42,6 +43,19 @@ from stale_pane_monitor import parse_iso_timestamp
 _BARE_PROMPT_LINE_RE = re.compile(r"^[│┃]?\s*[>›❯]\s*$")
 
 
+@lru_cache(maxsize=8192)
+def _is_status_chrome(line: str) -> bool:
+    """Tell status chrome from session content; most pane lines repeat between polls.
+
+    Parameters: line - one right-stripped pane line.
+    Returns: True when the line shows status instead of session content.
+    """
+    print("line=<redacted>", file=sys.stderr)
+    result = _STATUS_LINE_RE.search(line) is not None
+    print(result, file=sys.stderr)
+    return result
+
+
 def _meaningful_pane_lines(text: str) -> list[str]:
     """Return non-empty pane lines with status-chrome noise removed.
 
@@ -56,7 +70,7 @@ def _meaningful_pane_lines(text: str) -> list[str]:
         line = raw.rstrip()
         if not line.strip():
             continue
-        if _STATUS_LINE_RE.search(line):
+        if _is_status_chrome(line):
             continue
         lines.append(line)
     return lines

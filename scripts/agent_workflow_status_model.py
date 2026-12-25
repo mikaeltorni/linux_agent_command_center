@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, replace
+from functools import lru_cache
+from functools import lru_cache
 
 
 
@@ -63,6 +65,8 @@ def workflow_current_code_step(cycles: list[WorkflowMicrostep]) -> WorkflowMicro
     return result
 
 
+@lru_cache(maxsize=1024)
+@lru_cache(maxsize=1024)
 def is_code_stage(stage: str) -> bool:
     """Recognize one numbered step of a feature's code cycle.
 

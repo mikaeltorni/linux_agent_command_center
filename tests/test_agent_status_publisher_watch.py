@@ -65,7 +65,7 @@ def test_visible_panes_are_read_with_one_command(monkeypatch):
 
     monkeypatch.setattr(publisher.subprocess, "run", run)
     monkeypatch.setattr(publisher.shutil, "which", lambda name: "/usr/bin/tmux")
-    assert publisher.capture_visible_panes(["acc-a", "acc-b"]) == {"acc-a": "one\ntwo", "acc-b": "three"}
+    assert publisher.capture_visible_panes(["acc-a", "acc-b"]) == {"acc-a": "one\ntwo\n", "acc-b": "three\n"}
     assert len(calls) == 1
     assert publisher.capture_visible_panes([]) == {}
     assert len(calls) == 1
@@ -80,4 +80,45 @@ def test_visible_panes_are_read_with_one_command(monkeypatch):
 
     monkeypatch.setattr(publisher.subprocess, "run", timeout)
     assert publisher.capture_visible_panes(["acc-a"]) == {}
+    print(None)
+
+
+def test_status_reads_all_terminals_at_once(monkeypatch, tmp_path):
+    """One command reads every terminal; those missing from it are read singly.
+    Parameters: monkeypatch - tmux replacements; tmp_path - tracker state.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch} tmp_path={tmp_path}")
+    batches, singles = [], []
+
+    def together(names, history):
+        """Answer for the first terminal only.
+        Parameters: names - terminals; history - scrollback lines by name.
+        Returns: their text.
+        """
+        print(f"names={names} history={history}")
+        batches.append((names, history))
+        result = {names[0]: "ready"}
+        print(result)
+        return result
+
+    def single(name, *, line_count):
+        """Answer for one terminal.
+        Parameters: name - terminal; line_count - scrollback lines.
+        Returns: its text.
+        """
+        print(f"name={name} line_count={line_count}")
+        singles.append((name, line_count))
+        print("ready")
+        return "ready"
+
+    monkeypatch.setattr(publisher, "capture_visible_panes", together)
+    monkeypatch.setattr(publisher, "capture_pane_tail", single)
+    rows = [{"tmux_name": f"acc-{kind}-1", "kind": kind} for kind in ("claude", "codex", "vibe")]
+    entries = publisher.build_agent_status_entries(
+        {}, rows, tmux_has_session=lambda name: True, activity_state={}, state_dir=tmp_path)
+    assert [entry.tmux_name for entry in entries] == ["acc-claude-1", "acc-codex-1", "acc-vibe-1"]
+    assert batches == [(["acc-claude-1", "acc-codex-1", "acc-vibe-1"],
+                        {"acc-claude-1": 40, "acc-codex-1": 40, "acc-vibe-1": 0})]
+    assert singles == [("acc-codex-1", 40), ("acc-vibe-1", 0)]
     print(None)

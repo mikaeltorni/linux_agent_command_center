@@ -285,6 +285,14 @@ def _build_agent_status_entries_impl(
         tmux_name = str(entry.get("tmux_name") or "").strip()
         if tmux_name:
             registry_by_tmux[tmux_name] = entry
+    if capture_pane is None and live_names:
+        # One tmux command for all terminals instead of a process for each.
+        history = {}
+        for name in live_names:
+            reg = registry_by_tmux.get(name) or {}
+            kind = str((_terminal_agent(poll, reg, name) or {}).get("kind") or reg.get("kind") or "").strip()
+            history[name] = pane_history(kind)
+        poll.captured.update(capture_visible_panes(live_names, history))
     entries = [
         _terminal_entry(poll, registry_by_tmux.get(tmux_name) or {}, tmux_name) for tmux_name in live_names
     ]

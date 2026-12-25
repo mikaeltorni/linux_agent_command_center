@@ -7,6 +7,7 @@ import sys
 from pathlib import Path
 
 from acc_logging_utils import get_logger, log_call
+from scan_pass import once_per_pass
 
 
 
@@ -77,6 +78,7 @@ def _tail_lines(path: Path, max_bytes: int = _TAIL_BYTES) -> list[str]:
     return data.decode("utf-8", errors="replace").splitlines()
 
 
+@once_per_pass(lambda session_id, claude_home="": (session_id, claude_home))
 def _claude_session_files(session_id: str, claude_home: str = "") -> list[Path]:
     """Return Claude Code transcript files for ``session_id`` and its subagents, oldest first.
 

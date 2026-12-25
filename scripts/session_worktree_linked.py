@@ -2,12 +2,16 @@
 """
 from __future__ import annotations
 
+import sys
 from pathlib import Path
 from typing import Any, Iterable
 
+from scan_pass import once_per_pass
 
 
 
+
+@once_per_pass(str)
 def linked_worktree_root(path: str | Path) -> str:
     """Return the linked Git worktree root containing ``path``, or ``""``.
 
@@ -32,31 +36,54 @@ def linked_worktree_root(path: str | Path) -> str:
     # one ``git`` process per repeated transcript path.
     while not _path_is_dir(candidate) and candidate != candidate.parent:
         candidate = candidate.parent
-    for root in (candidate, *candidate.parents):
-        marker = root / ".git"
-        kind = _git_marker_kind(marker)
-        if kind == "dir":
-            return ""
-        if kind != "file":
-            continue
+    return _directory_worktree(candidate)
+
+
+@once_per_pass(str)
+def _directory_worktree(directory: Path) -> str:
+    """Return the linked worktree root at or above an existing directory.
+
+    Parameters: directory - absolute directory; its parents are looked up
+        through this function, so one pass reads each marker once.
+    Returns: resolved linked root, or "" for a primary checkout, submodule or
+        a path outside Git.
+    """
+    print(f"directory={directory}", file=sys.stderr)
+    marker = directory / ".git"
+    kind = _git_marker_kind(marker)
+    result = None
+    if kind == "dir":
+        result = ""
+    elif kind == "file":
         try:
-            marker_text = marker.read_text(encoding="utf-8").strip()
-            if not marker_text.startswith("gitdir:"):
-                return ""
-            gitdir_text = marker_text.removeprefix("gitdir:").strip()
-            gitdir = Path(gitdir_text)
-            if not gitdir.is_absolute():
-                gitdir = marker.parent / gitdir
-            # A linked worktree points directly to ``.git/worktrees/<name>``.
-            # Submodules also use .git files, but point below ``modules`` and
-            # must not become the session's outer worktree title.
-            if gitdir.parent.name != "worktrees" or not _path_is_dir(gitdir):
-                return ""
-            return str(root.resolve())
+            result = _marker_worktree(marker)
         except OSError as exc:
             logger.debug("linked worktree marker failed path=%s: %s", marker, exc)
-            continue
-    return ""
+    if result is None:
+        result = "" if directory == directory.parent else _directory_worktree(directory.parent)
+    print(result, file=sys.stderr)
+    return result
+
+
+def _marker_worktree(marker: Path) -> str:
+    """Validate a ``.git`` file as the marker of a linked worktree.
+
+    A linked worktree points directly to ``.git/worktrees/<name>``. Submodules
+    also use ``.git`` files, but point below ``modules`` and must not become
+    the session's outer worktree title.
+
+    Parameters: marker - existing ``.git`` file.
+    Returns: resolved worktree root, or "" for any other kind of checkout.
+    """
+    print(f"marker={marker}", file=sys.stderr)
+    text = marker.read_text(encoding="utf-8").strip()
+    gitdir = Path(text.removeprefix("gitdir:").strip())
+    if not gitdir.is_absolute():
+        gitdir = marker.parent / gitdir
+    linked = text.startswith("gitdir:") and gitdir.parent.name == "worktrees" and _path_is_dir(gitdir)
+    result = str(marker.parent.resolve()) if linked else ""
+    print(result, file=sys.stderr)
+    return result
 
 
 def _session_cache_key(
