@@ -8,7 +8,7 @@ use std::sync::LazyLock;
 ///
 /// Parameters: pattern - expression; ignore_case - match either case; lines - let `^` and `$` match at each line.
 /// Returns: the compiled pattern; panics on an invalid one, which the tests catch.
-fn compile(pattern: &str, ignore_case: bool, lines: bool) -> Regex {
+pub fn compile(pattern: &str, ignore_case: bool, lines: bool) -> Regex {
     RegexBuilder::new(&pattern.replace(r"\b", r"(?-u:\b)"))
         .case_insensitive(ignore_case)
         .multi_line(lines)

@@ -8,7 +8,9 @@ mod chrome;
 mod composer;
 mod footer;
 mod ghost;
+mod notice;
 mod patterns;
+mod question;
 mod vibe;
 
 pub use ghost::without_suggestion;
@@ -44,6 +46,12 @@ pub struct Facts {
     capacity: bool,
     /// Seconds until Codex retries by itself.
     resume: Option<u64>,
+    /// Questions that wait for the user.
+    questions: question::Questions,
+    /// Latest error of the provider.
+    error: Option<String>,
+    /// Clock time at which Claude continues by itself.
+    restart: Option<notice::Restart>,
 }
 
 /// Read every fact of one capture.
@@ -72,6 +80,9 @@ pub fn facts(text: &str) -> Facts {
         stopped: banner::stopped(text).map(str::to_owned),
         capacity: banner.is_some_and(banner::at_capacity),
         resume: banner::resume_seconds(text),
+        questions: question::read(text),
+        error: notice::provider_error(text).map(str::to_owned),
+        restart: notice::restart(text),
     }
 }
 

@@ -213,6 +213,42 @@ def pane_model_at_capacity(pane_text: str) -> bool:
     return result
 
 
+def pane_questions(pane_text: str) -> dict[str, bool]:
+    """Find questions that wait for the user.
+
+    Parameters: pane_text - plain capture.
+    Returns: whether each CLI's question controls show, by CLI name.
+    """
+    print("pane_text=<redacted>", file=sys.stderr)
+    result = _fact(pane_text, "questions")
+    print(result, file=sys.stderr)
+    return result
+
+
+def pane_provider_error(pane_text: str) -> str | None:
+    """Read the latest error row of the provider.
+
+    Parameters: pane_text - plain capture.
+    Returns: the row, or None.
+    """
+    print("pane_text=<redacted>", file=sys.stderr)
+    result = _fact(pane_text, "error")
+    print("<redacted>", file=sys.stderr)
+    return result
+
+
+def pane_restart(pane_text: str) -> dict[str, Any] | None:
+    """Read the clock time at which Claude continues by itself.
+
+    Parameters: pane_text - plain capture.
+    Returns: hour, minute and zone name, or None.
+    """
+    print("pane_text=<redacted>", file=sys.stderr)
+    result = _fact(pane_text, "restart")
+    print(result, file=sys.stderr)
+    return result
+
+
 def codex_resume_seconds(pane_text: str) -> int | None:
     """Read the time until Codex retries by itself.
 

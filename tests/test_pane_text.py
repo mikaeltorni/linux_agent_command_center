@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import sys
+from datetime import datetime, timezone
 from pathlib import Path
 
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
+import agent_status_publisher as publisher  # noqa: E402
 import pane_text  # noqa: E402
 from agent_model_catalog import CODEX_STATUS_EFFORTS  # noqa: E402
 
@@ -67,4 +69,20 @@ def test_one_capture_is_read_once(monkeypatch: pytest.MonkeyPatch) -> None:
     assert pane_text.live_text_box_present(pane)
     assert not pane_text.pane_has_active_goal(pane)
     assert calls == ["pane_facts"]
+    print(None)
+
+
+@pytest.mark.parametrize("zone", ["No/Where", "../../etc", "/etc/passwd"])
+def test_restart_with_a_bad_zone_uses_local_time(zone: str) -> None:
+    """A zone name on the screen that does not exist never stops the status pass.
+
+    Parameters: zone - unusable zone name.
+    Returns: None.
+    """
+    print(f"zone={zone}")
+    now = datetime(2026, 12, 25, 12, tzinfo=timezone.utc)
+    row = "Continuing automatically at 3pm{} · esc to cancel"
+    result = publisher.claude_queued_reset_at(row.format(f" ({zone})"), now=now)
+    assert result is not None
+    assert result == publisher.claude_queued_reset_at(row.format(""), now=now)
     print(None)

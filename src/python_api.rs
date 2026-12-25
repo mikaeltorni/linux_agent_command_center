@@ -3,6 +3,7 @@
 //! A request and its reply are JSON texts. Reply: `{"result": ..., "events": [[LEVEL, MESSAGE], ...]}`,
 //! or `{"error": TEXT}`. One resolver lives as long as the process.
 
+use crate::goal_clock;
 use crate::pane;
 use crate::skills::{self, Scope};
 use crate::runtime_history;
@@ -33,6 +34,7 @@ enum Request {
     AntigravityEdits(Session),
     VibeRecords { files: Vec<PathBuf>, tail_only: bool },
     WorktreeRoot { path: String },
+    GoalClock(goal_clock::Query),
     PaneFacts { text: String },
     PanePlain { styled: String },
     ChangeTimes { paths: Vec<String> },
@@ -83,6 +85,7 @@ fn answer(request: Request) -> Value {
         Request::NumberWindows { windows, monitors } => json!({"result": number_windows(windows, monitors), "events": []}),
         Request::ChangeTimes { paths } => json!({"result": worktree::change_times(&paths), "events": []}),
         Request::WorktreeRoot { path } => json!({"result": worktree::root(&path), "events": []}),
+        Request::GoalClock(query) => json!({"result": goal_clock::read(&query), "events": []}),
         Request::PaneFacts { text } => json!({"result": pane::facts(&text), "events": []}),
         Request::PanePlain { styled } => json!({"result": pane::without_suggestion(&styled), "events": []}),
         Request::RuntimeSpans { home, state } => {
