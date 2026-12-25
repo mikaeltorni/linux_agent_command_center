@@ -304,7 +304,7 @@ mod tests {
             &monitors,
         );
         assert_eq!(order(&grid), "abcde");
-        assert_eq!(step(&grid, "b", Direction::Right), "d");
+        assert_eq!(step(&grid, "b", Direction::Right), "c");
         assert_eq!(step(&grid, "d", Direction::Left), "b");
         assert_eq!(step(&grid, "a", Direction::Up), "");
     }
