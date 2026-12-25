@@ -1,7 +1,7 @@
 //! Find questions on the screen that wait for the user's answer.
 
 use super::patterns::compile;
-use super::split_lines;
+use crate::pytext::split_lines;
 use crate::pytext::strip;
 use regex::Regex;
 use serde::Serialize;

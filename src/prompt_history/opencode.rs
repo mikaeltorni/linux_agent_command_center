@@ -1,5 +1,6 @@
 //! Reads the turns of an OpenCode session from its database.
 
+use super::Turn;
 use super::content::{number_time, plain, source, text, text_time};
 use crate::nvidia_proxy::translate::truthy;
 use crate::pytext::strip;
@@ -7,7 +8,6 @@ use crate::worktree::extract;
 use regex::Regex;
 use rusqlite::types::{Value as Cell, ValueRef};
 use rusqlite::{Connection, OpenFlags, Row};
-use serde::Serialize;
 use serde_json::{Value, json};
 use std::path::Path;
 use std::sync::LazyLock;
@@ -25,21 +25,6 @@ static IMAGE_NAME: LazyLock<Regex> =
 static OBJECTIVE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?s)<untrusted_objective>(.*?)</untrusted_objective>").expect("valid pattern")
 });
-
-/// One prompt or reply.
-#[derive(Debug, PartialEq, Serialize)]
-pub struct Turn {
-    /// `user` or `agent`.
-    role: &'static str,
-    /// Visible text.
-    text: String,
-    /// Sources of the attached pictures.
-    #[serde(rename = "_images", skip_serializing_if = "Vec::is_empty")]
-    images: Vec<String>,
-    /// Time of the message in UTC.
-    #[serde(skip_serializing_if = "String::is_empty")]
-    at: String,
-}
 
 /// Read the turns of a session.
 ///
@@ -117,7 +102,7 @@ fn current(database: &Connection, session: &str) -> rusqlite::Result<Option<Vec<
             ("user", Some(files)) => files.iter().filter_map(image).collect(),
             _ => Vec::new(),
         };
-        turns.push(Turn { role, text, images, at: stamp(row.get_ref(2)?) });
+        turns.push(Turn { role, text, images, at: stamp(row.get_ref(2)?), ..Turn::default() });
     }
     Ok(found.then_some(turns))
 }
@@ -165,7 +150,7 @@ fn legacy(database: &Connection, session: &str, turns: &mut Vec<Turn>) -> rusqli
         }
         let id: Cell = row.get(0)?;
         if last.as_ref() != Some(&id) {
-            turns.push(Turn { role, text, images: Vec::new(), at: stamp(row.get_ref(3)?) });
+            turns.push(Turn { role, text, images: Vec::new(), at: stamp(row.get_ref(3)?), ..Turn::default() });
             last = Some(id);
         } else if let Some(turn) = turns.last_mut().filter(|_| !text.is_empty()) {
             if !turn.text.is_empty() {

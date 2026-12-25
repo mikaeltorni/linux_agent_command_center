@@ -66,6 +66,50 @@ pub fn text_time(text: &str) -> String {
     parse_iso(strip(text)).map(iso_micros).unwrap_or_default()
 }
 
+/// Convert the recorded time of a message to UTC.
+///
+/// Parameters: value - ISO time, seconds or milliseconds.
+/// Returns: the ISO time, or empty text for an unknown time.
+pub fn time(value: &Value) -> String {
+    match value {
+        Value::String(text) => text_time(text),
+        Value::Number(number) => number_time(number.as_f64().unwrap_or_default()),
+        _ => String::new(),
+    }
+}
+
+/// Read the pictures of a message.
+///
+/// Parameters: content - text, one typed part or a list of parts.
+/// Returns: one source per picture, empty where only its presence is recorded.
+pub fn images(content: &Value) -> Vec<String> {
+    let parts = content.as_array().map_or(std::slice::from_ref(content), Vec::as_slice);
+    parts.iter().filter_map(image).collect()
+}
+
+/// Read one picture of a message.
+///
+/// Parameters: part - typed part.
+/// Returns: its source, or None for anything but a picture.
+fn image(part: &Value) -> Option<String> {
+    let resource = &part["resource"];
+    let is_picture = || plain(first(resource, &["mimeType", "mime_type"])).starts_with("image/");
+    match part["type"].as_str()? {
+        "image" => Some(source(part, "image/png")),
+        "resource" if is_picture() => Some(source(resource, "image/png")),
+        _ => None,
+    }
+}
+
+/// Pick the first field that holds something.
+///
+/// Parameters: value - JSON object; keys - field names in order.
+/// Returns: the field, or the last one when all are empty.
+pub fn first<'a>(value: &'a Value, keys: &[&str]) -> &'a Value {
+    let mut fields = keys.iter().map(|key| &value[*key]);
+    fields.clone().find(|field| truthy(field)).or_else(|| fields.next_back()).unwrap_or(&Value::Null)
+}
+
 /// Read where an attachment comes from.
 ///
 /// Parameters: value - path, URL, base64 record or file record; mime - media type when none is recorded.

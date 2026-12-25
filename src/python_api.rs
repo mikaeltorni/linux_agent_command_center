@@ -38,6 +38,11 @@ enum Request {
     GoalClock(goal_clock::Query),
     CodexTurns { files: Vec<PathBuf>, metadata: bool, agent: bool },
     OpencodeTurns { path: PathBuf, session: String },
+    CleanPrompt { text: String, kind: String, images: usize },
+    CompactImages { text: String, tags: bool },
+    PreviewPrompt { text: String, limit: usize },
+    PromptIdentity { text: String },
+    ImagePaths { text: String },
     PaneFacts { text: String },
     PanePlain { styled: String },
     ChangeTimes { paths: Vec<String> },
@@ -97,6 +102,19 @@ fn answer(request: Request) -> Value {
             let (turns, events) = prompt_history::opencode::turns(&path, &session);
             json!({"result": turns, "events": events})
         }
+        Request::CleanPrompt { text, kind, images } => {
+            json!({"result": prompt_history::cleaning::clean(&text, &kind, images), "events": []})
+        }
+        Request::CompactImages { text, tags } => {
+            json!({"result": prompt_history::attachments::compact(&text, tags), "events": []})
+        }
+        Request::PreviewPrompt { text, limit } => {
+            json!({"result": prompt_history::attachments::preview(&text, limit), "events": []})
+        }
+        Request::PromptIdentity { text } => {
+            json!({"result": prompt_history::attachments::identity(&text), "events": []})
+        }
+        Request::ImagePaths { text } => json!({"result": prompt_history::attachments::paths(&text), "events": []}),
         Request::PaneFacts { text } => json!({"result": pane::facts(&text), "events": []}),
         Request::PanePlain { styled } => json!({"result": pane::without_suggestion(&styled), "events": []}),
         Request::RuntimeSpans { home, state } => {

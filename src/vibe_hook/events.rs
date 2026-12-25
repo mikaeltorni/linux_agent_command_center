@@ -11,7 +11,7 @@ use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
 /// The prompt that ACC sends after a reboot. `tracker_sessions.py` holds the same text.
-const BOOT_CONTINUATION_PROMPT: &str = "Continue the interrupted work in this conversation. \
+pub const BOOT_CONTINUATION_PROMPT: &str = "Continue the interrupted work in this conversation. \
     Use the existing workflow plan and check the current state before repeating any action.";
 /// Linux refuses an argument of 128 KiB or more.
 const PROMPT_LIMIT: usize = 120_000;

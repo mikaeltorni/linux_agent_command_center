@@ -2,7 +2,7 @@
 
 use super::patterns::compile;
 use super::question::last;
-use super::split_lines;
+use crate::pytext::split_lines;
 use crate::pytext::strip;
 use regex::Regex;
 use serde::Serialize;

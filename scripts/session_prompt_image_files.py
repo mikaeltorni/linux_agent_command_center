@@ -5,22 +5,21 @@ from __future__ import annotations
 import base64
 import binascii
 import hashlib
-import json
 import os
-import re
 import sys
 import tempfile
 from pathlib import Path
 from typing import Any
 from urllib.parse import unquote, urlparse
 
-from acc_logging_utils import report_failure
+import acc_native
+from acc_logging_utils import get_logger, report_failure
 from session_prompt_antigravity import antigravity_launch_images
-from session_prompt_images import IMAGE_CONTEXT_HEADER, image_reference_texts, split_image_appendix
+from session_prompt_images import IMAGE_CONTEXT_HEADER
+
+logger = get_logger(__name__)
 
 _MAX_IMAGE_BYTES = 50 * 1024 * 1024
-_TAG_PATH = re.compile(r'\bpath="([^"]+)"')
-_REFERENCE_PATH = re.compile(r"(?:~/|/).*", re.DOTALL)
 
 
 def _image_extension(data: bytes) -> str:
@@ -124,22 +123,7 @@ def text_image_sources(text: str) -> list[str]:
     Returns: referenced local image paths in order.
     """
     print(f"text=<redacted length={len(text)}>", file=sys.stderr)
-    _, appendix = split_image_appendix(text)
-    result = []
-    if appendix:
-        for line in appendix.splitlines():
-            entry = line.removeprefix("- ")
-            result.append(json.loads(entry) if entry.startswith('"') else entry.removeprefix("@").strip("'"))
-    else:
-        for reference in image_reference_texts(text):
-            if reference.startswith("<"):
-                match = _TAG_PATH.search(reference)
-                path = match[1] if match else ""
-            else:
-                match = _REFERENCE_PATH.search(reference)
-                path = match[0].rstrip("'") if match else ""
-            if path:
-                result.append(path)
+    result = acc_native.call(logger, "image_paths", text=text)
     print(f"sources={len(result)}", file=sys.stderr)
     return result
 

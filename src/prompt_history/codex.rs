@@ -1,22 +1,14 @@
 //! Reads the turns of a Codex session from its transcripts.
 
+use super::cleaning::compile;
+use super::{Turn, each_record};
 use super::content::{joined, number_time, plain, source, text, text_time};
 use crate::pytext::strip;
 use crate::worktree::extract;
-use crate::worktree::records::each_line;
 use regex::{Captures, Regex, bytes};
-use serde::Serialize;
-use serde_json::{Value, json};
+use serde_json::Value;
 use std::path::PathBuf;
 use std::sync::LazyLock;
-
-/// Compile a pattern of this file.
-///
-/// Parameters: pattern - regular expression.
-/// Returns: the pattern.
-fn compile(pattern: &str) -> Regex {
-    Regex::new(pattern).expect("valid pattern")
-}
 
 /// Line that can hold a message or the model of a turn. Tool results are most of a transcript.
 static USEFUL: LazyLock<bytes::Regex> =
@@ -49,31 +41,11 @@ static FREE_MARK: LazyLock<Regex> = LazyLock::new(|| compile(r"(?i)\(\s*free\s*\
 /// Word of a model name.
 static WORD: LazyLock<Regex> = LazyLock::new(|| compile(r"[A-Za-z0-9]+"));
 
-/// One prompt or reply.
-#[derive(Debug, Clone, PartialEq, Serialize)]
-pub struct Turn {
-    /// Position of its record.
-    #[serde(skip)]
+/// A turn with the position of its record.
+#[derive(Clone)]
+struct Placed {
     index: usize,
-    /// `user` or `agent`.
-    role: &'static str,
-    /// Visible text.
-    text: String,
-    /// Sources of the attached pictures.
-    #[serde(rename = "_images", skip_serializing_if = "Vec::is_empty")]
-    images: Vec<String>,
-    /// Kind of reply, such as `final_answer`.
-    #[serde(skip_serializing_if = "String::is_empty")]
-    phase: String,
-    /// Time in UTC.
-    #[serde(skip_serializing_if = "String::is_empty")]
-    at: String,
-    /// Model of the turn.
-    #[serde(skip_serializing_if = "String::is_empty")]
-    model: String,
-    /// Reasoning effort of the turn.
-    #[serde(skip_serializing_if = "String::is_empty")]
-    effort: String,
+    turn: Turn,
 }
 
 /// Turns found so far. Codex records one prompt in up to three ways.
@@ -84,15 +56,15 @@ struct History {
     /// Whether to keep replies.
     agent: bool,
     /// Model input that is marked as the user's.
-    typed: Vec<Turn>,
+    typed: Vec<Placed>,
     /// Input events.
-    events: Vec<Turn>,
+    events: Vec<Placed>,
     /// Model input without a mark.
-    plain: Vec<Turn>,
+    plain: Vec<Placed>,
     /// Goals the user set.
-    goals: Vec<Turn>,
+    goals: Vec<Placed>,
     /// Replies.
-    replies: Vec<Turn>,
+    replies: Vec<Placed>,
     /// Current model.
     model: String,
     /// Current reasoning effort.
@@ -106,20 +78,10 @@ struct History {
 pub fn turns(files: &[PathBuf], metadata: bool, agent: bool) -> (Vec<Turn>, Vec<Value>) {
     let mut history = History { metadata, agent, ..History::default() };
     let (mut index, mut events) = (0, Vec::new());
-    for path in files {
-        let outcome = each_line(path, false, |line| {
-            index += 1;
-            if USEFUL.is_match(line) {
-                if let Some(record) = extract::parse(line) {
-                    history.add(index, &record);
-                }
-            }
-        });
-        if let Err(error) = outcome {
-            let path = path.display();
-            events.push(json!(["warning", format!("prompt history transcript read failed path={path} error={error}")]));
-        }
-    }
+    each_record(files, &mut events, |line| USEFUL.is_match(line), |record| {
+        index += 1;
+        history.add(index, &record);
+    });
     (history.finish(), events)
 }
 
@@ -151,7 +113,7 @@ impl History {
                     if !reply.is_empty() {
                         let turn = self.turn(index, record, reply, Vec::new());
                         let phase = if self.metadata { plain(&payload["phase"]) } else { String::new() };
-                        self.replies.push(Turn { role: "agent", phase, ..turn });
+                        self.replies.push(Placed { index, turn: Turn { role: "agent", phase, ..turn.turn } });
                     }
                 }
                 Some("user") => self.add_input(index, record),
@@ -194,14 +156,14 @@ impl History {
     ///
     /// Parameters: index - position of the record; record - transcript record; text - prompt; images - picture sources.
     /// Returns: the turn.
-    fn turn(&self, index: usize, record: &Value, text: String, images: Vec<String>) -> Turn {
+    fn turn(&self, index: usize, record: &Value, text: String, images: Vec<String>) -> Placed {
         let at = match &record["timestamp"] {
             Value::String(time) if self.metadata => text_time(time),
             Value::Number(time) if self.metadata => number_time(time.as_f64().unwrap_or_default()),
             _ => String::new(),
         };
         let (model, effort) = (self.model.clone(), self.effort.clone());
-        Turn { index, role: "user", text, images, phase: String::new(), at, model, effort }
+        Placed { index, turn: Turn { role: "user", text, images, phase: String::new(), at, model, effort } }
     }
 
     /// Choose the best record of the prompts and order all turns.
@@ -209,11 +171,11 @@ impl History {
     /// Parameters: None.
     /// Returns: the turns in order.
     fn finish(mut self) -> Vec<Turn> {
-        for event in self.events.iter_mut().filter(|event| !event.images.is_empty()) {
+        for event in self.events.iter_mut().filter(|event| !event.turn.images.is_empty()) {
             // Clipboard files are often gone; the model input keeps the picture itself.
-            let same = self.plain.iter().filter(|input| !input.images.is_empty() && input.text == event.text);
+            let same = self.plain.iter().filter(|input| !input.turn.images.is_empty() && input.turn.text == event.turn.text);
             if let Some(input) = same.min_by_key(|input| input.index.abs_diff(event.index)) {
-                event.images.clone_from(&input.images);
+                event.turn.images.clone_from(&input.turn.images);
             }
         }
         let prompts = [self.typed, self.events, self.plain].into_iter().find(|turns| !turns.is_empty());
@@ -221,7 +183,7 @@ impl History {
         turns.append(&mut self.goals);
         turns.append(&mut self.replies);
         turns.sort_by_key(|turn| turn.index);
-        turns
+        turns.into_iter().map(|placed| placed.turn).collect()
     }
 }
 
@@ -237,7 +199,7 @@ fn is_user_kind(kind: &str) -> bool {
 ///
 /// Parameters: text - stripped message text.
 /// Returns: true for generated context.
-fn is_context(text: &str) -> bool {
+pub fn is_context(text: &str) -> bool {
     text.starts_with("<codex_internal_context")
         || (text.ends_with("</INSTRUCTIONS>") || text.ends_with("</environment_context>")) && CONTEXT.is_match(text)
 }

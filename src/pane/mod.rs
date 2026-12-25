@@ -15,6 +15,7 @@ mod vibe;
 
 pub use ghost::without_suggestion;
 
+use crate::pytext::split_lines;
 use serde::Serialize;
 
 /// What one terminal capture shows.
@@ -86,29 +87,6 @@ pub fn facts(text: &str) -> Facts {
     }
 }
 
-/// Split text into lines as Python's `str.splitlines` does.
-///
-/// Parameters: text - any text.
-/// Returns: the lines without their line ends.
-fn split_lines(text: &str) -> Vec<&str> {
-    let mut lines = Vec::new();
-    let mut rest = text;
-    while !rest.is_empty() {
-        let end = rest.find(|c| {
-            matches!(c, '\n'..='\r' | '\u{1c}'..='\u{1e}' | '\u{85}' | '\u{2028}' | '\u{2029}')
-        });
-        let Some(end) = end else {
-            lines.push(rest);
-            break;
-        };
-        lines.push(&rest[..end]);
-        rest = &rest[end..];
-        let width = if rest.starts_with("\r\n") { 2 } else { rest.chars().next().map_or(0, char::len_utf8) };
-        rest = &rest[width..];
-    }
-    lines
-}
-
 /// Add up a duration such as `1h 5m`.
 ///
 /// Parameters: text - numbers with d, h, m or s units.
@@ -131,16 +109,6 @@ fn duration_seconds(text: &str) -> Option<u64> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    /// Line ends match Python's, without an extra last line.
-    ///
-    /// Parameters: none.
-    /// Returns: None.
-    #[test]
-    fn splits_lines_like_python() {
-        assert_eq!(split_lines("a\r\nb\n\nc\u{2028}d\n"), ["a", "b", "", "c", "d"]);
-        assert!(split_lines("").is_empty());
-    }
 
     /// A running Codex turn shows its clock and its effort, not a draft.
     ///
