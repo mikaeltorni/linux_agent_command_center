@@ -45,7 +45,7 @@ pub fn reading_path(state_home: Option<&Path>) -> PathBuf {
 ///
 /// Parameters: path - database file; wait - longest wait for a lock.
 /// Returns: the connection, or the database error.
-fn open(path: &Path, wait: Duration) -> Result<Connection> {
+pub(crate) fn open(path: &Path, wait: Duration) -> Result<Connection> {
     let database = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX)?;
     database.busy_timeout(wait)?;
     Ok(database)

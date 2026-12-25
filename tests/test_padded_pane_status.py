@@ -10,8 +10,8 @@ from agent_phase_resolve import (
     codex_footer_elapsed_seconds,
     pane_completed_footer,
     pane_turn_in_progress,
-    resolve_lifecycle_decision,
 )
+from lifecycle_common import resolve_lifecycle_decision
 from agent_status_publisher import build_agent_status_entries, build_status_snapshot
 from agent_work_history import WorkHistory
 
