@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- The worker that starts idle quota windows is a native program,
+  `acc-rate-limit-worker`; `acc s --automatic` runs one check with it. A damaged
+  account list is no longer replaced, and a lasting error is logged once.
 - The Local queue worker is a native program, `acc-queue-worker`. It checks once
   instead of twice per round, rewrites the agent table only when something
   changed, and leaves a damaged table in place instead of replacing it.

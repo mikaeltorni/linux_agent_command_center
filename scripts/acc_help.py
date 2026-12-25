@@ -281,7 +281,6 @@ MANAGEMENT_COMMANDS: dict[str, str] = {
     "raw-launch": "internal: launch a runtime without front-end parsing",
     "capture-runtime-session-id": "internal: record the runtime session id of a pane",
     "reassert-session-title": "internal: restore a pane title after the runtime clears it",
-    "_auto-rate-limit-worker": "internal: monitor idle Codex account windows",
     "queue-worker": "internal: drain the Local/Qwen launch queue",
     "process-pending-qwen-interrupts": "internal: deliver queued Local interrupts",
     "vibe-resumed-turn": "internal: print the turn a resumed Vibe session carries across a reboot",

@@ -37,7 +37,7 @@ pub fn discover(tracker: &Tracker, state: &mut Object) -> bool {
 /// List the processes of this user.
 /// Parameters: none.
 /// Returns: the command line of each process that has one.
-fn own_commands() -> HashMap<i32, Vec<String>> {
+pub fn own_commands() -> HashMap<i32, Vec<String>> {
     // SAFETY: getuid cannot fail.
     let user = unsafe { libc::getuid() }.to_string();
     let ids = fs::read_dir("/proc").into_iter().flatten().flatten().filter_map(|entry| entry.file_name().to_str()?.parse::<i32>().ok());
@@ -55,7 +55,7 @@ fn own_commands() -> HashMap<i32, Vec<String>> {
 /// Read the parent of a process and the time it started.
 /// Parameters: id - process identifier.
 /// Returns: the parent identifier and the start in clock ticks, zeros for a process that is gone.
-fn parent_and_start(id: i32) -> (i32, u64) {
+pub fn parent_and_start(id: i32) -> (i32, u64) {
     let raw = fs::read(format!("/proc/{id}/stat")).unwrap_or_default();
     let line = String::from_utf8_lossy(&raw);
     let fields: Vec<&str> = line.rsplit_once(") ").map(|(_, rest)| rest.split_whitespace().collect()).unwrap_or_default();
@@ -168,12 +168,19 @@ fn wrapper_label(name: &str) -> String {
 /// Read the environment of a process, adding the current names of renamed ACC variables.
 /// Parameters: id - process identifier.
 /// Returns: the variables, empty for a process that cannot be read.
-fn environment(id: i32) -> HashMap<String, String> {
+pub fn environment(id: i32) -> HashMap<String, String> {
     let raw = fs::read(format!("/proc/{id}/environ")).unwrap_or_default();
     let pairs: Vec<(String, String)> = raw
         .split(|byte| *byte == 0)
         .filter_map(|part| String::from_utf8_lossy(part).split_once('=').map(|(key, value)| (key.to_string(), value.to_string())))
         .collect();
+    current_names(pairs)
+}
+
+/// Add the current names of renamed ACC variables.
+/// Parameters: pairs - names and values.
+/// Returns: all variables; a value under its current name wins.
+pub fn current_names(pairs: Vec<(String, String)>) -> HashMap<String, String> {
     let mut result: HashMap<String, String> = pairs.iter().cloned().collect();
     for (key, value) in &pairs {
         let Some(name) = key.strip_prefix("CODEX_AGENT_").or_else(|| key.strip_prefix("AGENT_COMMAND_CENTER_")) else { continue };

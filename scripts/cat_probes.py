@@ -1,4 +1,4 @@
-"""codex-agent-tracker — rate-limit probe spawning and automatic codex probes.
+"""codex-agent-tracker — rate-limit probe spawning.
 """
 import fcntl
 import json
@@ -14,8 +14,6 @@ import tempfile
 import time
 from datetime import datetime, timezone
 from pathlib import Path
-
-
 
 
 def _rate_limit_probe_argv() -> list[str]:
@@ -260,13 +258,13 @@ def _valid_codex_observation(entry, account: dict, now: float) -> bool:
     return result
 
 
-def _codex_probe_window(window, observed_at: float, now: float, authoritative: bool, *, automatic: bool = False) -> tuple[str, float | None]:
+def _codex_probe_window(window, observed_at: float, now: float, authoritative: bool) -> tuple[str, float | None]:
     """Classify one observed Codex reset as rolling, idle, ambiguous or unknown.
 
-    Parameters: window - parsed status window; observed_at - reading timestamp; now - current epoch seconds; authoritative - whether the reading comes from account metadata; automatic - require a full window for expiry inferred from pane data.
+    Parameters: window - parsed status window; observed_at - reading timestamp; now - current epoch seconds; authoritative - whether the reading comes from account metadata.
     Returns: classification and reset timestamp when available.
     """
-    print(f"window={window} observed_at={observed_at} now={now} authoritative={authoritative} automatic={automatic}", file=sys.stderr)
+    print(f"window={window} observed_at={observed_at} now={now} authoritative={authoritative}", file=sys.stderr)
     result = ("unknown", None)
     accepted = _validated_codex_window(window, authoritative)
     if accepted is not None:
@@ -277,8 +275,7 @@ def _codex_probe_window(window, observed_at: float, now: float, authoritative: b
             # Account metadata collected after the reset may still report
             # usage from the ended window. Rounded pane readings cannot
             # establish a rollover with nonzero usage on their own.
-            if authoritative or not automatic or used == 0:
-                result = ("idle", reset)
+            result = ("idle", reset)
         elif reset <= now or reset - observed_at > duration + 180:
             result = ("unknown", reset)
         elif used > 0:
@@ -289,13 +286,13 @@ def _codex_probe_window(window, observed_at: float, now: float, authoritative: b
     return result
 
 
-def _codex_window_readings(entry, account, now, authoritative, automatic):
+def _codex_window_readings(entry, account, now, authoritative):
     """Classify a single matched observation without mixing timestamps.
     Parameters: entry - poller reading; account - registration; now - epoch seconds;
-        authoritative - precise metadata; automatic - enforce worker expiry rules.
+        authoritative - precise metadata.
     Returns: window labels mapped to state, reset, timestamp and source.
     """
-    print(f"entry={entry} account={account} now={now} authoritative={authoritative} automatic={automatic}", file=sys.stderr)
+    print(f"entry={entry} account={account} now={now} authoritative={authoritative}", file=sys.stderr)
     result = {}
     if (not authoritative or entry.get("home")) and _valid_codex_observation(entry, account, now):
         observed = float(entry["observed_at"])
@@ -303,7 +300,7 @@ def _codex_window_readings(entry, account, now, authoritative, automatic):
         if isinstance(windows, list):
             for window in windows:
                 if isinstance(window, dict) and window.get("label") in ("5h", "week"):
-                    state, reset = _codex_probe_window(window, observed, now, authoritative, automatic=automatic)
+                    state, reset = _codex_probe_window(window, observed, now, authoritative)
                     label = window["label"]
                     result[label] = (("unknown", None, observed, entry.get("source"))
                                      if label in result else (state, reset, observed, entry.get("source")))
@@ -311,13 +308,13 @@ def _codex_window_readings(entry, account, now, authoritative, automatic):
     return result
 
 
-def _codex_probe_sample(status, account: dict, now: float, *, automatic: bool = False) -> dict:
+def _codex_probe_sample(status, account: dict, now: float) -> dict:
     """Extract this registered account's independent current window states.
 
-    Parameters: status - shared poller document; account - registered Codex account; now - current epoch seconds; automatic - apply the stricter pane-based expiry rule.
+    Parameters: status - shared poller document; account - registered Codex account; now - current epoch seconds.
     Returns: per-window classification, reset and observation time, or an empty dict.
     """
-    print(f"status={status} account={account} now={now} automatic={automatic}", file=sys.stderr)
+    print(f"status={status} account={account} now={now}", file=sys.stderr)
     clis = status.get("clis") if isinstance(status, dict) else None
     codex = clis.get("codex") if isinstance(clis, dict) else None
     codex = codex if isinstance(codex, dict) else {}
@@ -330,15 +327,15 @@ def _codex_probe_sample(status, account: dict, now: float, *, automatic: bool = 
     if isinstance(entry, dict) and "timer_windows" in entry:
         timer = {"home": entry.get("timer_home"), "observed_at": entry.get("timer_observed_at"),
                  "windows": entry.get("timer_windows"), "source": "codex_metadata"}
-        result = _codex_window_readings(timer, account, now, True, automatic)
+        result = _codex_window_readings(timer, account, now, True)
         # A newer usage sample can rule out a probe, never authorize one.
         if result:
-            latest = _codex_window_readings(entry, account, now, False, automatic)
+            latest = _codex_window_readings(entry, account, now, False)
             for label, reading in latest.items():
                 if label in result and reading[0] == "rolling" and reading[2] > result[label][2]:
                     result[label] = reading
     else:
-        result = _codex_window_readings(entry, account, now, False, automatic)
+        result = _codex_window_readings(entry, account, now, False)
     print(result, file=sys.stderr)
     return result
 
@@ -469,304 +466,3 @@ def _start_registered_codex_probes(project_path: str) -> bool:
     succeeded = len(results) == len(rows) and "failed" not in results
     print(succeeded, file=sys.stderr)
     return succeeded
-
-
-def _status_poller_panes() -> set[str]:
-    """Find the configured status poller's dedicated Codex tmux panes.
-
-    Parameters: none.
-    Returns: pane identifiers belonging to the poller's Codex windows.
-    """
-    print("parameters=none", file=sys.stderr)
-    root = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
-    path = root / "agentic-cli-status" / "config.json"
-    session = "agentic-cli-status"
-    try:
-        config = json.loads(path.read_text(encoding="utf-8"))
-        session = str(config.get("tmux", {}).get("session") or session)
-    except (OSError, ValueError, AttributeError):
-        pass
-    panes = set()
-    try:
-        result = subprocess.run(["tmux", "list-panes", "-a", "-F", "#{pane_id}\t#{session_name}\t#{window_name}"],
-                                capture_output=True, text=True, timeout=3, check=False)
-        if result.returncode == 0:
-            for line in (result.stdout or "").splitlines():
-                parts = line.split("\t")
-                if len(parts) == 3 and parts[1] == session and re.fullmatch(r"codex(?:-[0-9]+)?", parts[2]):
-                    panes.add(parts[0])
-    except (OSError, subprocess.SubprocessError):
-        pass
-    print(panes, file=sys.stderr)
-    return panes
-
-
-def _is_codex_status_reader(
-    metadata_command: bool, parent_program: str, pane: str | None, skip_tracker: str | None, poller_panes: set[str],
-) -> bool:
-    """Recognize the status poller's dedicated Codex console or metadata reader.
-
-    Parameters: metadata_command - whether the child uses the metadata reader argv; parent_program - basename of the parent executable;
-        pane - candidate tmux pane; skip_tracker - tracker bypass setting; poller_panes - tmux panes owned by the status poller.
-    Returns: True if the process belongs to status polling.
-    """
-    print(f"metadata_command={metadata_command} parent_program={parent_program} pane={pane} skip_tracker={skip_tracker} poller_panes={poller_panes}", file=sys.stderr)
-    result = skip_tracker == "1" and (
-        pane in poller_panes or (metadata_command and parent_program == "agentic-cli-status")
-    )
-    print(result, file=sys.stderr)
-    return result
-
-
-def _codex_editor_has_open_rollout(pid: int) -> bool:
-    """Check whether the editor bridge has loaded a conversation.
-
-    Parameters: pid - verified Codex editor bridge process identifier.
-    Returns: True if there is an open rollout or its file descriptors cannot be inspected.
-    """
-    print(f"pid={pid}", file=sys.stderr)
-    result = False
-    try:
-        for descriptor in Path(f"/proc/{pid}/fd").iterdir():
-            try:
-                filename = descriptor.readlink().name.removesuffix(" (deleted)")
-            except FileNotFoundError:
-                continue
-            if filename.startswith("rollout-") and filename.endswith(".jsonl"):
-                result = True
-                break
-    except OSError:
-        result = True
-    print(result, file=sys.stderr)
-    return result
-
-
-def _is_idle_codex_editor(pid: int, executable: str, editor_command: bool, parent_pid: int | None) -> bool:
-    """Recognize Cursor's unloaded OpenAI extension bridge.
-
-    Parameters: pid - candidate process ID; executable - native executable path; editor_command - whether the child uses the editor app-server argv;
-        parent_pid - candidate parent process ID.
-    Returns: True only for the recognized bridge with no open conversation.
-    """
-    print(f"pid={pid} executable={executable} editor_command={editor_command} parent_pid={parent_pid}", file=sys.stderr)
-    result = False
-    if parent_pid and editor_command and re.search(r"/\.cursor/extensions/openai\.chatgpt-[^/]+/bin/[^/]+/codex$", executable):
-        # Electron replaces argv[0] with a process title. Verify its executable
-        # from procfs rather than comparing that title with the binary name.
-        try:
-            parent_program = Path(f"/proc/{parent_pid}/exe").readlink().name
-        except OSError:
-            parent_program = ""
-        result = parent_program == "cursor" and not _codex_editor_has_open_rollout(pid)
-    print(result, file=sys.stderr)
-    return result
-
-
-def _completed_open_codex_rollout(pid: int, account_home: str, registered_at: datetime) -> bool:
-    """Verify a finished turn in the rollout the native process is writing.
-
-    Parameters: pid - live native Codex process; account_home - canonical account home;
-        registered_at - time this process's tracker wrapper registered.
-    Returns: True when the sole writable account rollout has a finished turn from this launch.
-    """
-    print(f"pid={pid} account_home={account_home} registered_at={registered_at}", file=sys.stderr)
-    from session_worktree import read_provider_rollout_turn
-
-    proc = Path(f"/proc/{pid}")
-    rollouts = set()
-    result = False
-    try:
-        root = (Path(account_home) / "sessions").resolve()
-        for descriptor in (proc / "fd").iterdir():
-            try:
-                path = descriptor.readlink()
-                if not (path.is_relative_to(root) and path.name.startswith("rollout-") and path.suffix == ".jsonl"):
-                    continue
-                fdinfo = (proc / "fdinfo" / descriptor.name).read_text(encoding="utf-8")
-            except FileNotFoundError:
-                continue
-            flags = next((line.partition(":")[2] for line in fdinfo.splitlines() if line.startswith("flags:")), "0")
-            access_mode = int(flags, 8) & os.O_ACCMODE
-            if access_mode in (os.O_WRONLY, os.O_RDWR):
-                rollouts.add(path)
-        if len(rollouts) == 1:
-            path = next(iter(rollouts))
-            turn = read_provider_rollout_turn(path, path.stem[-36:])
-            if turn is not None:
-                _, started_at, _, ended_ns = turn
-                result = ended_ns > 0 and registered_at.timestamp() <= started_at <= ended_ns / 1_000_000_000
-    except (OSError, ValueError):
-        pass
-    print(result, file=sys.stderr)
-    return result
-
-
-def _is_idle_tracked_codex(agent, wrapper_pid: int, account_home: str, feature: str, native_pid: int) -> bool:
-    """Verify a finished Codex turn against its live wrapper and account.
-
-    Parameters: agent - tracker record retrieved by the child's run token; wrapper_pid - live wrapper process ID;
-        account_home - canonical home of the Codex process; feature - feature key from the process environment;
-        native_pid - native Codex child process ID.
-    Returns: True when tracker or current native rollout evidence confirms the exact run finished.
-    """
-    print(f"agent={object.__repr__(agent)} wrapper_pid={wrapper_pid} account_home={account_home} feature={feature} native_pid={native_pid}", file=sys.stderr)
-    result = False
-    if (
-        isinstance(agent, dict) and agent.get("kind") == "codex" and agent.get("pid") == wrapper_pid
-        and agent.get("codex_home") and Path(agent["codex_home"]).expanduser().resolve() == Path(account_home)
-        and (agent.get("feature_key") or "") == feature and agent.get("active_turn") is False
-        and not agent.get("active_turn_id") and not agent.get("session_completion_pending_hook")
-    ):
-        result = bool(agent.get("active_completed_at"))
-        if not result:
-            registered_at = parse_time(agent.get("started_at"))
-            if registered_at is not None and registered_at.tzinfo is not None:
-                result = _completed_open_codex_rollout(native_pid, account_home, registered_at)
-    print(result, file=sys.stderr)
-    return result
-
-
-def _codex_account_has_live_instance(account: dict) -> bool:
-    """Check for active or unverified Codex work on this account.
-
-    Parameters: account - registered account row with id and home.
-    Returns: True when work is active, starting or cannot be ruled out.
-    """
-    print(f"account={account}", file=sys.stderr)
-    account_id = str(account.get("id") or "")
-    if not account.get("home") or not account_id:
-        print(True, file=sys.stderr)
-        return True
-    account_home = str(Path(account["home"]).expanduser().resolve())
-    agents = load_state()["agents"]
-    poller_panes = _status_poller_panes()
-    processes = all_processes()
-    busy = set()
-    idle_wrappers = set()
-    idle_features = set()
-    for process in processes.values():
-        command = process.get("cmdline") or []
-        if not any(Path(part).name in ("codex", "codex-native") for part in command[:3]):
-            continue
-        pid = process["pid"]
-        env = read_environ(pid)
-        if not env:
-            print(True, file=sys.stderr)
-            return True
-        home = str(Path(env.get("CODEX_HOME") or Path.home() / ".codex").expanduser().resolve())
-        if home != account_home:
-            continue
-        parent_pid = process.get("ppid")
-        parent_command = processes.get(parent_pid, {}).get("cmdline") or []
-        parent_program = Path(parent_command[0]).name if parent_command else ""
-        if _is_codex_status_reader(
-            command[1:] == ["app-server", "--stdio"], parent_program,
-            env.get("TMUX_PANE"), env.get("ACC_SKIP_TRACKER"), poller_panes,
-        ):
-            continue
-        editor_command = command[-2:] == ["app-server", "--analytics-default-enabled"]
-        if _is_idle_codex_editor(pid, command[0], editor_command, parent_pid):
-            continue
-        agent = agents.get(env.get("ACC_RUN_ID"))
-        feature = env.get("ACC_FEATURE_KEY") or ""
-        # The native child inherits the run token exported by its wrapper.
-        # The live wrapper itself appears separately in /proc without that token.
-        if parent_pid in processes and _is_idle_tracked_codex(agent, parent_pid, account_home, feature, pid):
-            idle_wrappers.add(parent_pid)
-            if feature:
-                idle_features.add(feature)
-        else:
-            busy.add(pid)
-    if busy - idle_wrappers:
-        print(True, file=sys.stderr)
-        return True
-    # Bookmarks number in the thousands, so ask tmux once instead of per row.
-    bookmarks = [
-        row for row in list_sessions()
-        if str(row.get("kind") or "").lower() == "codex" and row.get("tmux_name")
-    ]
-    live_names = live_tmux_session_names() if bookmarks else set()
-    for row in bookmarks:
-        if str(row["tmux_name"]) not in live_names:
-            continue
-        env = row.get("launch_env") or {}
-        if not isinstance(env, dict):
-            print(True, file=sys.stderr)
-            return True
-        home = str(env.get("CODEX_HOME") or "")
-        ident = str(env.get(ACC_CODEX_INSTANCE_ENV) or "")
-        if (home and str(Path(home).expanduser().resolve()) == account_home) or ident == account_id or (not home and not ident):
-            if env.get("ACC_FEATURE_KEY") not in idle_features:
-                print(True, file=sys.stderr)
-                return True
-    print(False, file=sys.stderr)
-    return False
-
-
-def _automatic_codex_probes(project_path: str, previous: dict | None = None) -> bool:
-    """Probe verified idle Codex windows while their accounts have no active work.
-
-    Parameters: project_path - probe working directory; previous - prior monitor observations.
-    Returns: True when current observations were processed safely.
-    """
-    print(f"project_path={project_path} previous={previous}", file=sys.stderr)
-    cache = previous if previous is not None else {}
-    STATE_DIR.mkdir(parents=True, exist_ok=True)
-    ledger_path = STATE_DIR / "auto-rate-limit-attempts.json"
-    with (STATE_DIR / "auto-rate-limit-attempts.lock").open("a") as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX)
-        try:
-            attempts = json.loads(ledger_path.read_text(encoding="utf-8")) if ledger_path.exists() else {}
-            if not isinstance(attempts, dict):
-                raise ValueError("invalid attempt ledger")
-        except (OSError, ValueError) as exc:
-            append_log(f"automatic Codex probes deferred: attempt ledger unavailable: {exc}")
-            print(False, file=sys.stderr)
-            return False
-        status = read_rate_limit_status()
-        now = time.time()
-        restricted = codex_weekly_restrictions(status, now=now)
-        for row in list_instances():
-            try:
-                ident = int(row.get("id"))
-            except (ValueError, TypeError, AttributeError):
-                continue
-            if ident <= 0 or ident in restricted:
-                continue
-            key = str(ident)
-            record = cache.setdefault(key, {})
-            sample = _codex_probe_sample(status, row, now, automatic=True)
-            if not any(data[0] in ("idle", "observe") for data in sample.values()):
-                record.pop("sample", None)
-                continue
-            if _codex_account_has_live_instance(row):
-                record.pop("sample", None)
-                continue
-            prior = record.get("sample", {})
-            states = {label: data[0] for label, data in sample.items()}
-            retained = dict(sample)
-            for label, state in tuple(states.items()):
-                if state == "observe" and label in prior:
-                    first, latest = prior[label], sample[label]
-                    states[label] = _codex_observed_window_state(first, latest)
-                    minimum = 45 if first[3] == "codex_metadata" else 180
-                    if first[3] == latest[3] and latest[2] - first[2] < minimum:
-                        retained[label] = first
-            record["sample"] = retained
-            attempted = attempts.get(key, 0)
-            if not isinstance(attempted, (int, float)) or isinstance(attempted, bool) or not math.isfinite(attempted):
-                attempted = now
-            if "idle" not in states.values() or now - attempted < 600:
-                continue
-            if _codex_account_has_live_instance(row):
-                record.pop("sample", None)
-                continue
-            attempts[key] = now
-            temporary = ledger_path.with_name(f"{ledger_path.name}.{os.getpid()}.tmp")
-            temporary.write_text(json.dumps(attempts), encoding="utf-8")
-            os.replace(temporary, ledger_path)
-            idle_windows = ",".join(label for label, state in states.items() if state == "idle")
-            append_log(f"automatic Codex probe launching instance={ident} idle_windows={idle_windows}")
-            _spawn_rate_limit_probe(ident, project_path)
-    print(True, file=sys.stderr)
-    return True

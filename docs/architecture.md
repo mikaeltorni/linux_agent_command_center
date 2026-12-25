@@ -210,7 +210,7 @@ Model-catalog generation uses `configs/lmstudio/defaults.py` from this repositor
 
 - Bash for setup, systemd user-service generation, and wrapper entrypoints.
 - Python 3.12+ for tracker state, prompt activation, model catalogs, and notifications.
-- Rust for the agent run wrapper, the Vibe and Antigravity hooks, the Local queue worker, the NVIDIA proxy, the commit-msg hook, the Claude session-start hook and CLI settings edits.
+- Rust for the agent run wrapper, the Vibe and Antigravity hooks, the Local queue and quota workers, the NVIDIA proxy, the commit-msg hook, the Claude session-start hook and CLI settings edits.
 - tmux for the live monitor and Local queue worker.
 - systemd user services for persistent startup.
 - LM Studio CLI integration for Local model service startup and throughput stats.

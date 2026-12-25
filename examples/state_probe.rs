@@ -1,8 +1,9 @@
 //! Test-only access to the shared state library. It is never installed.
 use acc_tools::antigravity_hook::{self, Launch};
+use acc_tools::quota::{accounts::Account, antigravity, occupancy, Worker};
 use acc_tools::state::{home_dir, registry, store};
 use acc_tools::workflow::{checkpoint, progress};
-use acc_tools::tracker::{queue, Tracker};
+use acc_tools::tracker::{queue, scan::own_commands, Tracker};
 use serde_json::{json, Map, Value};
 use std::io::{self, BufRead};
 use std::path::Path;
@@ -67,6 +68,24 @@ fn call(request: &Map<String, Value>) -> io::Result<Value> {
             };
             antigravity_hook::handle(&launch, request["payload"].to_string().as_bytes(), number("at"))?;
             Value::Null
+        }
+        "in_use" => {
+            let tracker = Tracker { root: path.to_path_buf(), ..Tracker::from_env() };
+            occupancy::account_in_use(&tracker, &Account { id: 1, home: text("home").into() }, &own_commands())?.into()
+        }
+        "quota" => {
+            // One worker sees every step; each step has its own clock and published status.
+            let tracker = Tracker { root: path.to_path_buf(), ..Tracker::from_env() };
+            let mut worker = Worker::new(tracker.clone(), text("program").into(), path.to_path_buf());
+            let mut attempts = Vec::new();
+            for step in request.get("steps").and_then(Value::as_array).into_iter().flatten() {
+                let now = step["now"].as_f64().unwrap_or_default();
+                std::fs::write(Path::new(text("status")), step["status"].to_string())?;
+                worker.check_codex(now)?;
+                antigravity::check(&tracker, now)?;
+                attempts.push(json!([store::read(&path.join("auto-rate-limit-attempts.json"))?, store::read(&path.join("antigravity-rate-limit-attempts.json"))?]));
+            }
+            attempts.into()
         }
         "settle" => {
             let tracker = Tracker { root: path.to_path_buf(), ..Tracker::from_env() };

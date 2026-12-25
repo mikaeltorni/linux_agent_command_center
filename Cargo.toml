@@ -31,6 +31,10 @@ name = "acc-antigravity-hook"
 path = "src/bin/acc-antigravity-hook.rs"
 
 [[bin]]
+name = "acc-rate-limit-worker"
+path = "src/bin/acc-rate-limit-worker.rs"
+
+[[bin]]
 name = "acc-vibe-hook"
 path = "src/bin/acc-vibe-hook.rs"
 
