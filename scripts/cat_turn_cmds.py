@@ -413,13 +413,8 @@ def _complete_tracked_turn_impl(
                     )
             else:
                 append_log(f"finish speech suppressed for interrupted turn token={completed_agent.get('token', '')}")
-            if completed_agent.get("kind") == "qwen":
-                queue_qwen_interrupt(state, completed_agent, "notify-turn-complete")
-                should_spawn_interrupt_processor = True
         update_all_finished_announcement(state)
-    if should_spawn_interrupt_processor:
-        spawn_pending_qwen_interrupt_processor()
-    print(matched)
+    print(matched, file=sys.stderr)
     return matched
 
 

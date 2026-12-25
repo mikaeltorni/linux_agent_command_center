@@ -532,60 +532,34 @@ def announce_finish_once(
 
 
 def interrupt_qwen_wrapper_after_turn(agent: dict, reason: str) -> None:
-    """Interrupt a Qwen wrapper after its tracked turn completes."""
-    if agent.get("kind") != "qwen" or not (agent.get("queue_id") or agent.get("followup_chain")):
-        return
-    child_pid = int(agent.get("child_pid") or 0)
-    if child_pid > 0 and pid_alive(child_pid):
-        try:
-            os.kill(child_pid, signal.SIGINT)
-            append_log(f"interrupt qwen child pid={child_pid} wrapper_pid={agent.get('pid')} reason={reason}")
-            return
-        except Exception as exc:
-            append_log(f"interrupt qwen child failed pid={child_pid}: {exc}")
-    wrapper_pid = int(agent.get("pid") or 0)
-    if wrapper_pid <= 0 or not pid_alive(wrapper_pid):
-        return
-    try:
-        pgid = os.getpgid(wrapper_pid)
-        if pgid > 0 and pgid != os.getpgrp():
-            os.killpg(pgid, signal.SIGINT)
-            append_log(f"interrupt qwen wrapper pgid={pgid} pid={wrapper_pid} reason={reason}")
-            return
-    except Exception as exc:
-        append_log(f"interrupt qwen wrapper pgid failed pid={wrapper_pid}: {exc}")
-    try:
-        os.kill(wrapper_pid, signal.SIGINT)
-        append_log(f"interrupt qwen wrapper pid={wrapper_pid} reason={reason}")
-    except Exception as exc:
-        append_log(f"interrupt qwen wrapper failed pid={wrapper_pid}: {exc}")
+    """Retain compatibility hook without sending SIGINT to live Local Codex sessions.
+
+    Parameters: agent - tracked agent record; reason - completion reason string.
+    Returns: None.
+    """
+    print(f"agent={object.__repr__(agent)} reason={reason}", file=sys.stderr)
+    print(None, file=sys.stderr)
 
 
 def queue_qwen_interrupt(state: dict, agent: dict, reason: str) -> None:
-    """Record a pending Qwen wrapper interrupt."""
-    token = agent.get("token") or ""
-    if not token:
-        return
-    state.setdefault("pending_qwen_interrupts", {})[token] = {
-        "requested_at": now(),
-        "reason": reason,
-    }
+    """Retain compatibility hook without queueing turn-complete Local interrupts.
+
+    Parameters: state - tracker state dictionary; agent - tracked agent record; reason - completion reason.
+    Returns: None.
+    """
+    print(f"state={object.__repr__(state)} agent={object.__repr__(agent)} reason={reason}", file=sys.stderr)
+    print(None, file=sys.stderr)
 
 
 def process_pending_qwen_interrupts(state: dict) -> None:
-    """Process pending Qwen wrapper interrupts."""
-    pending = state.setdefault("pending_qwen_interrupts", {})
-    for token, item in list(pending.items()):
-        agent = state.get("agents", {}).get(token)
-        if not agent:
-            pending.pop(token, None)
-            continue
-        pid = int(agent.get("pid") or 0)
-        if pid <= 0 or not pid_alive(pid):
-            pending.pop(token, None)
-            continue
-        interrupt_qwen_wrapper_after_turn(agent, item.get("reason", "pending-turn-complete"))
-        pending.pop(token, None)
+    """Clear any legacy pending_qwen_interrupts entries without interrupting live sessions.
+
+    Parameters: state - mutable tracker state dictionary.
+    Returns: None.
+    """
+    print(f"state={object.__repr__(state)}", file=sys.stderr)
+    state.setdefault("pending_qwen_interrupts", {}).clear()
+    print(None, file=sys.stderr)
 
 
 def spawn_pending_qwen_interrupt_processor(delay: float = 0.4) -> None:
@@ -679,11 +653,11 @@ def complete_agent_turn_from_session(state: dict, path: Path, context: dict) -> 
     Parameters: state - tracker state; path - native rollout; context - matched session context.
     Returns: None.
     """
-    print(f'state={object.__repr__(state)} path={path} context={object.__repr__(context)}')
+    print(f'state={object.__repr__(state)} path={path} context={object.__repr__(context)}', file=sys.stderr)
     agent = best_agent_for_session(state, path, context.get("cwd"))
     if not agent.get("token"):
         append_log(f"turn complete ignored untracked kind={session_kind(path)} cwd={context.get('cwd') or ''}")
-        print(None)
+        print(None, file=sys.stderr)
         return
     completed = mark_agent_turn_completed(state, agent, path, context)
     queue_id = agent.get("queue_id", "")
@@ -699,6 +673,4 @@ def complete_agent_turn_from_session(state: dict, path: Path, context: dict) -> 
                               context.get('workflow_outcome', 'Complete'))
         kind = session_kind(path)
         append_log(f"session turn complete awaiting end hook token={agent.get('token', '')} kind={kind}")
-        if kind == "qwen":
-            queue_qwen_interrupt(state, agent, "session-task-complete")
-    print(None)
+    print(None, file=sys.stderr)

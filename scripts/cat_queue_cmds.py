@@ -229,7 +229,6 @@ def _cmd_resume_qwen_impl(args) -> int:
         with locked_state() as state:
             instance = active_project_instance_number(state, project_path, "qwen")
         env = agent_metadata_env("qwen", project_path, project_name, instance)
-        env["ACC_FOLLOWUP_CHAIN"] = "1"
         command = [AGENT_TYPES["qwen"]["command"], *AGENT_TYPES["qwen"].get("args", [])]
         command.extend(programming_prompt_launch_args("qwen", no_skills=no_skills))
         if not resume_all:

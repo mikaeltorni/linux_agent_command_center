@@ -120,7 +120,7 @@ The standalone installer:
 - Adds shell helpers: `ca`, `cap`, `cca`, `cla`, `qa`, `oa`, `na`, `cr`, `ccr`, `clr`,
   `qr`, `nr`, `cac`, `ccc`, `clac`, `qac`, `fr`, and `acc`.
 - Installs the isolated **OpenRouter Codex** launchers `oa` (tracking-aware,
-  with the reserved energetic-female voice and follow-up) and `openr` (plain,
+  with the reserved energetic-female voice) and `openr` (plain,
   un-tracked). Both
   point an isolated `~/.codex-openrouter` Codex home at the OpenRouter HTTP API
   with a configurable model (`OPENROUTER_CODEX_MODEL`, default
