@@ -22,23 +22,6 @@ OPEN = ACTIVE | {"reviewing"}
 CONTINUATION_PREFIX = "ag-resume-"
 
 
-def antigravity_question_picker(pane_text: str) -> bool:
-    """Identify a numbered question with live picker controls near the footer.
-
-    Parameters: pane_text - current Antigravity terminal capture.
-    Returns: whether the picker is waiting for a selection.
-    """
-    print("pane_text=<redacted>", file=sys.stderr)
-    tail = "\n".join(pane_text.rstrip().splitlines()[-4:])
-    result = bool(
-        re.search(r"^\s*Question\s+\d+/\d+:", pane_text, re.MULTILINE)
-        and re.search(r"Navigate\s*·\s*enter Select\s*·\s*esc Skip(?:\s*·\s*ctrl\+r Review)?\s*$",
-                      tail, re.MULTILINE | re.IGNORECASE)
-    )
-    print(result, file=sys.stderr)
-    return result
-
-
 def antigravity_footer_model(pane_text: str) -> str:
     """Read the selected model only from the last nonblank native status line.
 

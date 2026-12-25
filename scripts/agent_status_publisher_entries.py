@@ -7,7 +7,6 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Mapping
 from agent_task_estimation import TaskTimeHistory, attach_task_estimates, task_time_dimensions
-from antigravity_status import antigravity_question_picker
 from tracker_sessions import read_task_category, save_observed_reasoning_efforts
 from agent_phase_resolve import (
     DEFAULT_IDLE_DONE_THRESHOLD_SECONDS,

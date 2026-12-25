@@ -51,7 +51,7 @@ from agent_activity_age import (
 from agent_note_tags import note_tags_for_entries
 from agent_task_estimation import TaskTimeHistory, attach_task_estimates, task_time_dimensions
 from antigravity_status import (
-    ACTIVE as ANTIGRAVITY_WORKING, antigravity_footer_model, antigravity_question_picker, read_launch_status,
+    ACTIVE as ANTIGRAVITY_WORKING, antigravity_footer_model, read_launch_status,
 )
 from tracker_sessions import read_task_category, save_observed_reasoning_efforts
 from agent_workflow_status import assigned_workflow_path
@@ -138,26 +138,6 @@ READINESS_FIELDS = (
     "rate_wait_active", "queued_reset_at", "model_at_capacity",
 )
 AWAITING_USER_ANSWER = "awaiting-user-answer"
-_VIBE_INPUT_LINE = re.compile(
-    r"^\s*[\u2800-\u28ff]+\s+User input required(?:…|\.\.\.)\s*\(",
-    re.MULTILINE,
-)
-_VIBE_QUESTION_CHROME = re.compile(
-    r"^\s*■\s+Asking \d+ questions?\b|^\s*│[^\n]*Enter (?:select|submit)[^\n]*Esc cancel",
-    re.MULTILINE,
-)
-_CODEX_QUESTION_CONTROL = re.compile(r"\benter to submit (?:answer|all)\b", re.IGNORECASE)
-_CLAUDE_QUESTION_CONTROL = re.compile(
-    r"\benter to (?:select|submit|confirm)\b.*\besc to cancel\b", re.IGNORECASE
-)
-# Claude's permission dialog replaces the input box: a selected numbered option,
-# then a shortcut line that ends the pane.
-_CLAUDE_SELECTED_OPTION = re.compile(r"^\s*❯\s*\d+\.\s", re.MULTILINE)
-_CLAUDE_CANCEL_CONTROL = re.compile(r"\besc to cancel\b", re.IGNORECASE)
-_NATIVE_QUESTION_STATUS = re.compile(
-    r"^\s*[│┃◦•⠋ ]*\s*(?:waiting for (?:your answer|user input)|user input required)[.!… ]*$",
-    re.IGNORECASE | re.MULTILINE,
-)
 
 # --- Focused sibling modules -------------------------------------------
 # The monolithic body of this script lives in the sibling modules below.

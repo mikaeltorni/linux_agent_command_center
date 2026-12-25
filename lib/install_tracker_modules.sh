@@ -23,7 +23,7 @@ install_tracker_modules() {
     opencode_status openrouter_key
     pane_text programming_prompts rate_limit_timer session_prompt_antigravity
     session_prompt_cache session_prompt_history session_prompt_image_files session_prompt_images
-    session_prompt_media session_prompt_opencode session_prompt_text session_skills
+    session_prompt_opencode session_prompt_text session_skills
     session_worktree sibling_loader scan_pass stale_pane_monitor summary_inline_x11 summary_rename
     task_category tracker_formatting tracker_phrase_automation tracker_project_context
     tracker_research tracker_sessions vibe_admin_usage workflow_code_summaries

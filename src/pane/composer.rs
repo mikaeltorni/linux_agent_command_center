@@ -1,6 +1,7 @@
 //! Find the text box and the text typed into it.
 
-use super::{chrome, patterns as p, split_lines, vibe};
+use crate::pytext::split_lines;
+use super::{chrome, patterns as p, vibe};
 use crate::pytext::strip;
 
 /// Hints that CLIs draw in an empty text box. A capture drops their dim style,

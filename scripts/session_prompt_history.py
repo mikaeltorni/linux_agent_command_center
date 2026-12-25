@@ -24,7 +24,6 @@ from pathlib import Path
 from typing import Any, Callable, Iterable
 
 from acc_logging_utils import get_logger
-from agent_model_catalog import strip_free_marker
 from session_worktree import (
     _claude_session_files,
     _grok_session_files,
@@ -34,27 +33,15 @@ from session_worktree import (
 )
 from session_prompt_images import (
     IMAGE_CONTEXT_HEADER,
-    append_native_image_marker,
-    appendix_image_marker,
     compact_context_images,
     compact_context_preview,
     history_prompt_identity,
-    split_image_appendix,
 )
 from session_prompt_antigravity import (
     antigravity_launch_images,
-    antigravity_prompts,
     antigravity_transcript_files,
-    antigravity_turns,
 )
 from session_prompt_image_files import launch_image_sources, prompt_image_sources
-from session_prompt_media import (
-    codex_content_image_sources,
-    codex_event_image_sources,
-    content_image_sources,
-    grok_content,
-    grok_stream_content,
-)
 from session_prompt_opencode import (
     opencode_conversation as _opencode_conversation,
     opencode_prompts as _opencode_prompts,
@@ -75,6 +62,6 @@ CODEX_TRANSCRIPT_KINDS = frozenset({"codex", "qwen", "openrouter", "nvidia", "ap
 # name, module attribute and CLI entrypoint keeps working unchanged.
 from sibling_loader import load_siblings
 
-load_siblings(globals(), ['session_prompt_history_text', 'session_prompt_history_codex_prompt', 'session_prompt_history_markers', 'session_prompt_history_history_text', 'session_prompt_history_vibe_prompts', 'session_prompt_history_prompts', 'session_prompt_history_vibe_roots', 'session_prompt_history_vibe_meta', 'session_prompt_history_vibe_goal', 'session_prompt_history_readers', 'session_prompt_history_conversations', 'session_prompt_history_transfer', 'session_prompt_history_popup', 'session_prompt_history_popup_images', 'session_prompt_history_popup_run', 'session_prompt_history_popup_show'])
+load_siblings(globals(), ['session_prompt_history_text', 'session_prompt_history_markers', 'session_prompt_history_history_text', 'session_prompt_history_vibe_prompts', 'session_prompt_history_prompts', 'session_prompt_history_vibe_roots', 'session_prompt_history_vibe_meta', 'session_prompt_history_vibe_goal', 'session_prompt_history_readers', 'session_prompt_history_conversations', 'session_prompt_history_transfer', 'session_prompt_history_popup', 'session_prompt_history_popup_images', 'session_prompt_history_popup_run', 'session_prompt_history_popup_show'])
 
 

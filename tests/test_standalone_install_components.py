@@ -69,7 +69,7 @@ def test_prompt_history_reader_is_copied_by_both_install_paths():
     print("parameters=none")
     assert {
         "session_prompt_history.py", "session_prompt_images.py", "session_prompt_image_files.py",
-        "session_prompt_antigravity.py", "session_prompt_media.py", "session_prompt_opencode.py",
+        "session_prompt_antigravity.py", "session_prompt_opencode.py",
         "session_prompt_text.py",
     } <= installed_tracker_modules()
     for path in ("lib/codex_agent_tracker.sh", "scripts/install_standalone.sh"):

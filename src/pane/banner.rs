@@ -1,6 +1,7 @@
 //! Find banners that report a blocked, interrupted or waiting run.
 
-use super::{chrome, duration_seconds, patterns as p, split_lines};
+use crate::pytext::split_lines;
+use super::{chrome, duration_seconds, patterns as p};
 use crate::pytext::{is_space, strip};
 
 /// Longer rows are prose that quotes a banner.

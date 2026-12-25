@@ -1,6 +1,7 @@
 //! Read the turn markers in the rows above the text box.
 
-use super::{duration_seconds, patterns as p, split_lines, vibe};
+use crate::pytext::split_lines;
+use super::{duration_seconds, patterns as p, vibe};
 use crate::pytext::is_space;
 
 /// Rows searched for a turn marker. Older rows can quote a spinner or a finish.
