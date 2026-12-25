@@ -342,8 +342,59 @@ def test_afk_weekly_runtime_headers_and_meter_geometry(monkeypatch):
     print(None)
 
 
-def test_token_meter_stands_out_from_every_commit_shade(monkeypatch):
-    """Keep the token meter distinct from quiet, medium and busy day cells.
+def test_token_meter_recedes_but_stays_visible(monkeypatch):
+    """Keep the blended token meter tellable from the time meter and visible on its cell.
+
+    Contract revised on 2026-12-25 at the user's request: the token meter now
+    blends over its day cell like the time meter instead of standing out as a
+    fixed amber, so the old "distance >= 70 from every commit shade" rule no
+    longer applies. The new intent: the two meters stay distinguishable from
+    each other on the same cell, and the token bar stays visible against its
+    own cell by a documented margin (the chosen violet-blue tint's minimum
+    across the commit ramp is ~30 on the brightest shade; the bound is 20).
+
+    Parameters: monkeypatch - isolated calendar date.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch}")
+    import acc_afk_indicator as indicator
+
+    monkeypatch.setattr(indicator, "date", MagicMock(wraps=date))
+    indicator.date.today.return_value = date(2026, 11, 28)
+    days = [f"2026-11-{day}" for day in range(22, 29)]
+    canvas = MagicMock()
+    indicator.draw_daily_activity(canvas, {"daily": {
+        "tokens": dict.fromkeys(days, 1000),
+        "commits": {day: index * 10 for index, day in enumerate(days)},
+        "runtime": {day: {"seconds": 3600} for day in days},
+    }}, 0, 1600, 1)
+    cell = None
+    pairs = []
+    for call in canvas.create_rectangle.call_args_list:
+        fill = bytes.fromhex(call.kwargs["fill"][1:])
+        tags = call.kwargs.get("tags")
+        if tags == "activity-time-meter":
+            pairs.append({"cell": cell, "time": fill})
+        elif tags == "activity-token-meter":
+            pairs[-1]["token"] = fill
+        elif not tags:
+            cell = fill
+    assert len(pairs) == 7
+    for pair in pairs:
+        assert pair["token"] != pair["time"], pair
+        distance = sum((a - b) ** 2 for a, b in zip(pair["token"], pair["cell"])) ** .5
+        assert distance >= 20, (pair, distance)
+    print(None)
+
+
+def test_token_meter_blends_over_its_cell(monkeypatch):
+    """Lock the per-cell violet-blue blend the token meter now paints.
+
+    The token meter composites its tint (80, 100, 190) over each day cell at
+    32% with the same formula as the time meter, so the bar recedes into the
+    cell family instead of standing out as a fixed color (requested
+    2026-12-25). The expectation is recomputed here independently from the
+    cell fills the draw call produced.
 
     Parameters: monkeypatch - isolated calendar date.
     Returns: None.
@@ -359,46 +410,23 @@ def test_token_meter_stands_out_from_every_commit_shade(monkeypatch):
         "tokens": dict.fromkeys(days, 1000),
         "commits": {day: index * 10 for index, day in enumerate(days)},
     }}, 0, 1600, 1)
+    tint = (80, 100, 190)
     cell = None
-    distances = []
+    fills = []
     for call in canvas.create_rectangle.call_args_list:
-        fill = bytes.fromhex(call.kwargs["fill"][1:])
+        fill = call.kwargs["fill"]
         if call.kwargs.get("tags") == "activity-token-meter":
-            distances.append(sum((a - b) ** 2 for a, b in zip(fill, cell)) ** .5)
+            rgb = bytes.fromhex(cell[1:])
+            expected = "#%02x%02x%02x" % tuple(
+                round(base * .68 + channel * .32) for base, channel in zip(rgb, tint)
+            )
+            assert fill == expected, (cell, fill, expected)
+            fills.append(fill)
         elif not call.kwargs.get("tags"):
             cell = fill
-    assert len(distances) == 7
-    assert min(distances) >= 70, distances
-    print(None)
-
-
-def test_token_meter_uses_dimmed_amber(monkeypatch):
-    """Lock the dimmed amber token-meter fill that stays clear of the time meter.
-
-    The amber was dimmed in two steps on request: each channel of the
-    original #8a5a1c scaled by 0.85, then further to 0.64 (#583a12) because
-    the first step was too subtle, keeping the hue while stopping the
-    vertical bar from washing out the muted violet time meter beside it.
-
-    Parameters: monkeypatch - isolated calendar date.
-    Returns: None.
-    """
-    print(f"monkeypatch={monkeypatch}")
-    import acc_afk_indicator as indicator
-
-    monkeypatch.setattr(indicator, "date", MagicMock(wraps=date))
-    indicator.date.today.return_value = date(2026, 11, 28)
-    days = [f"2026-11-{day}" for day in range(22, 29)]
-    canvas = MagicMock()
-    indicator.draw_daily_activity(canvas, {"daily": {
-        "tokens": dict.fromkeys(days, 1000),
-    }}, 0, 1600, 1)
-    fills = {
-        call.kwargs["fill"]
-        for call in canvas.create_rectangle.call_args_list
-        if call.kwargs.get("tags") == "activity-token-meter"
-    }
-    assert fills == {"#583a12"}, fills
+    assert len(fills) == 7
+    assert len(set(fills)) > 1, fills
+    assert "#273b60" in fills
     print(None)
 
 

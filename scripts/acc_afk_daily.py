@@ -10,7 +10,30 @@ from datetime import date, datetime, timedelta, timezone
 
 from acc_daily_runtime import runtime_cell
 
+# Meter tints composited over each day cell (Tk rectangles are opaque, so the
+# blend is precomputed per cell). The time meter keeps its muted violet; the
+# token meter uses a violet-blue tint so both vertical bars recede into the
+# cell family instead of washing each other out. The token bar was a fixed
+# amber until 2026-12-25, when the user asked for the time-meter look.
+TIME_METER_TINT = (110, 89, 158)
+TOKEN_METER_TINT = (80, 100, 190)
+METER_CELL_SHARE = .68
+METER_TINT_SHARE = .32
 
+
+def blend_meter_tint(cell_rgb, tint):
+    """Composite one meter tint over a day cell's commit shade for an opaque Tk fill.
+
+    Parameters: cell_rgb - (r, g, b) commit shade of the day cell; tint - (r, g, b) meter tint to blend in.
+    Returns: the (r, g, b) tuple with the cell at 68% and the tint at 32%.
+    """
+    print(f"cell_rgb={cell_rgb} tint={tint}")
+    result = tuple(
+        round(base * METER_CELL_SHARE + channel * METER_TINT_SHARE)
+        for base, channel in zip(cell_rgb, tint)
+    )
+    print(result)
+    return result
 
 
 def draw_daily_activity(canvas, activity, top, width, scale, presence=None):
@@ -118,11 +141,10 @@ def _draw_daily_activity_impl(canvas, activity, top, width, scale, presence=None
             intensity = min(1.0, count / peak)
             cell_rgb = (int(19 + 26 * intensity), int(39 + 119 * intensity), int(52 + 75 * intensity))
             color = "#%02x%02x%02x" % cell_rgb
-            # Tk rectangles use opaque colors, so composite the 32% time tint
+            # Tk rectangles use opaque colors, so composite each meter's tint
             # over the cell before painting it beneath the text.
-            time_color = "#%02x%02x%02x" % tuple(
-                round(base * .68 + tint * .32) for base, tint in zip(cell_rgb, (110, 89, 158))
-            )
+            time_color = "#%02x%02x%02x" % blend_meter_tint(cell_rgb, TIME_METER_TINT)
+            token_color = "#%02x%02x%02x" % blend_meter_tint(cell_rgb, TOKEN_METER_TINT)
             canvas.create_rectangle(x, y, x + cell_width - 3 * scale, y + cell_height - 3 * scale, fill=color, outline="")
             if day <= today:
                 day_cells.append((x, y, x + cell_width - 3 * scale, y + cell_height - 3 * scale, key))
@@ -130,11 +152,11 @@ def _draw_daily_activity_impl(canvas, activity, top, width, scale, presence=None
             right = x + cell_width - 3 * scale
             for fraction, left_edge, fill, tag in (
                 (weekly_seconds[week] / seconds_peak, x, time_color, "activity-time-meter"),
-                # Dimmed amber (each channel of the original #8a5a1c scaled by
-                # 0.64, after a first 0.85 step proved too subtle on request):
-                # the vertical token bar stays distinct from the commit shades
-                # without washing out the muted violet time meter beside it.
-                (weekly_tokens[week] / token_peak, right - meter_width, "#583a12", "activity-token-meter"),
+                # The token bar blends over the cell with its own violet-blue
+                # tint (same formula as the time meter), so it recedes into
+                # the cell family like the time bar instead of standing out
+                # as a fixed color (requested 2026-12-25).
+                (weekly_tokens[week] / token_peak, right - meter_width, token_color, "activity-token-meter"),
             ):
                 meter_top = start_y + 7 * cell_height * (1 - fraction)
                 if meter_width > 0 and meter_bottom > meter_top:
