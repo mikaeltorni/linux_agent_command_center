@@ -356,7 +356,7 @@ def test_placement_trace_redacts_credentials(settings, capsys, caplog):
     Returns: None.
     """
     print(f"settings={settings} capsys={capsys} caplog={caplog}")
-    caplog.set_level("DEBUG", logger=placement.LOGGER_NAME)
+    caplog.set_level("DEBUG", logger="acc_workspace_placement")
     placement.resolve_project_placement("/projects/absent", launch_env={"OPENROUTER_API_KEY": "credential-sentinel"}, notes_files=[])
     captured = capsys.readouterr()
     assert "credential-sentinel" not in captured.out + captured.err

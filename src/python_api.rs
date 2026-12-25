@@ -6,6 +6,7 @@
 use crate::goal_clock;
 use crate::opencode_session;
 use crate::pane;
+use crate::placement::{desktop, primary, resolve};
 use crate::skills::{self, Scope};
 use crate::prompt_history;
 use crate::runtime_history;
@@ -56,6 +57,13 @@ enum Request {
     PanePlain { styled: String },
     ChangeTimes { paths: Vec<String> },
     NumberWindows { windows: Vec<(String, Option<i64>, [i64; 4])>, monitors: Vec<[i64; 4]> },
+    PlacementNotes(resolve::Query),
+    PlacementResolve(resolve::Query),
+    PlacementRun(desktop::Job),
+    PlacementSchedule { program: String, job: desktop::Job },
+    PrimaryMonitor,
+    CurrentWindow,
+    CurrentWindowClass,
     RuntimeSpans { home: PathBuf, state: PathBuf },
     SourceSpans { kind: String, path: PathBuf },
     // serde cannot read an f64 in a tagged request while numbers keep their exact text.
@@ -102,6 +110,17 @@ fn answer(request: Request) -> Value {
     match request {
         Request::WindowStates { windows } => finish(window_states(&windows), json!([])),
         Request::NumberWindows { windows, monitors } => json!({"result": number_windows(windows, monitors), "events": []}),
+        Request::PlacementNotes(query) => json!({"result": resolve::notes_files(&query), "events": []}),
+        Request::PlacementResolve(query) => {
+            let mut events = Vec::new();
+            let found = resolve::placement(&query, &mut events);
+            finish(found, json!(events))
+        }
+        Request::PlacementRun(job) => json!({"result": desktop::place_now(&job), "events": []}),
+        Request::PlacementSchedule { program, job } => finish(desktop::schedule(&program, &job), json!([])),
+        Request::PrimaryMonitor => json!({"result": primary::monitor(), "events": []}),
+        Request::CurrentWindow => json!({"result": primary::window(), "events": []}),
+        Request::CurrentWindowClass => json!({"result": primary::window_class(), "events": []}),
         Request::ChangeTimes { paths } => json!({"result": worktree::change_times(&paths), "events": []}),
         Request::WorktreeRoot { path } => json!({"result": worktree::root(&path), "events": []}),
         Request::GoalClock(query) => json!({"result": goal_clock::read(&query), "events": []}),

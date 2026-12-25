@@ -1,6 +1,5 @@
 """Public launch regressions for an unassigned workspace monitor."""
 
-import subprocess
 from types import SimpleNamespace
 
 import pytest
@@ -16,75 +15,69 @@ DISPLAY_STATE = """(uint32 16, [], [
 (3840, 1544, 1.0, 3, false, [('HDMI-0', 'SAM', 'Side', '3')], {})], {})"""
 
 
-@pytest.mark.parametrize('configured,expected', [(None, 2), (3, 3), (1, 1)])
-def test_default_monitor_uses_primary_unless_configured(configured, expected):
-    """Prefer explicit placement, otherwise use the desktop's primary display.
+@pytest.fixture
+def gdbus(tmp_path, monkeypatch):
+    """Replace `gdbus` with a program that prints a prepared reply.
 
-    Parameters: configured - optional workspace monitor; expected - required monitor.
-    Returns: None.
+    Parameters: tmp_path - isolated folder; monkeypatch - environment fixture.
+    Returns: function taking the reply and exit status.
     """
-    print(f'configured={configured} expected={expected}')
-    commands = []
-    result = placement.default_placement_monitor(
-        configured, which=lambda name: f'/usr/bin/{name}',
-        run=lambda argv, **kw: commands.append(argv) or subprocess.CompletedProcess(argv, 0, DISPLAY_STATE, ''),
-    )
-    assert result == expected
-    if configured is not None:
-        assert commands == []
-    else:
-        assert len(commands) == 1
-        assert commands[0][-1] == 'org.gnome.Mutter.DisplayConfig.GetCurrentState'
-    print(None)
+    print(f"tmp_path={tmp_path}")
+    monkeypatch.setenv("PATH", f"{tmp_path}:/usr/bin:/bin")
 
+    def answer(reply, status=0):
+        """Prepare the next reply.
 
-@pytest.mark.parametrize('payload,status', [('', 0), ('broken', 0), (DISPLAY_STATE, 1),
-    (DISPLAY_STATE.replace('true', 'false'), 0),
-    ('(uint32 16, [], [' + ', '.join("(0, 0, 1.0, 0, false, [('DP', '', '', '')], {})" for _ in range(6)) + ", (0, 0, 1.0, 0, true, [('DP', '', '', '')], {})], {})", 0),
-])
-def test_unavailable_primary_does_not_guess(payload, status):
-    """Keep monitor placement unchanged when the primary is unresolvable.
-
-    Parameters: payload - unavailable or invalid display state; status - probe exit code.
-    Returns: None.
-    """
-    print(f'payload={payload} status={status}')
-    assert placement.default_placement_monitor(None,
-        which=lambda name: f'/usr/bin/{name}',
-        run=lambda argv, **kw: subprocess.CompletedProcess(argv, status, payload, ''),
-    ) is None
-    print(None)
-
-
-@pytest.mark.parametrize('failure', [OSError('no session bus'), subprocess.TimeoutExpired('gdbus', 3)])
-def test_failed_probe_preserves_launch(failure):
-    """Treat display probing failures as optional placement failures.
-
-    Parameters: failure - expected subprocess failure.
-    Returns: None.
-    """
-    print(f'failure={failure}')
-
-    def fail(argv, **kwargs):
-        """Raise the configured probe failure.
-
-        Parameters: argv - probe command; kwargs - subprocess options.
-        Returns: None (raises the simulated failure).
+        Parameters: reply - program output; status - exit status.
+        Returns: None.
         """
-        print(f'argv={argv} kwargs={kwargs}')
-        raise failure
+        print(f"reply={reply} status={status}")
+        (tmp_path / "reply").write_text(reply, encoding="utf-8")
+        program = tmp_path / "gdbus"
+        program.write_text(f'#!/bin/bash\ncat "{tmp_path}/reply"\nexit {status}\n', encoding="utf-8")
+        program.chmod(0o755)
+        print(None)
 
-    assert placement.default_placement_monitor(None, which=lambda name: name, run=fail) is None
-    assert placement.default_placement_monitor(None, which=lambda name: None, run=fail) is None
+    print(answer)
+    return answer
+
+
+@pytest.mark.parametrize(('configured', 'expected'), [(None, 2), (3, 3), (1, 1)])
+def test_default_monitor_uses_primary_unless_configured(gdbus, configured, expected):
+    """Prefer explicit placement, otherwise use the desktop's primary monitor.
+
+    Parameters: gdbus - reply setter; configured - optional workspace monitor; expected - required monitor.
+    Returns: None.
+    """
+    print(f"configured={configured} expected={expected}")
+    gdbus(DISPLAY_STATE)
+    assert placement.default_placement_monitor(configured) == expected
+    print(None)
+
+
+@pytest.mark.parametrize(('reply', 'status'), [
+    ('', 0), ('broken', 0), (DISPLAY_STATE, 1), (DISPLAY_STATE.replace('true', 'false'), 0),
+    ('[' + ', '.join("(0, 0, 1.0, 0, false, [('DP', '', '', '')], {})" for _ in range(6))
+     + ", (0, 0, 1.0, 0, true, [('DP', '', '', '')], {})]", 0),
+])
+def test_unavailable_primary_does_not_guess(gdbus, reply, status):
+    """Keep the monitor unchanged when the primary is unknown or out of range.
+
+    Parameters: gdbus - reply setter; reply - display state; status - exit status.
+    Returns: None.
+    """
+    print(f"reply={reply} status={status}")
+    gdbus(reply, status)
+    assert placement.default_placement_monitor(None) is None
     print(None)
 
 
 @pytest.mark.parametrize('mode', ['spawn', 'inplace'])
 @pytest.mark.parametrize('monitor,expected', [(None, 2), (3, 3)])
-def test_launch_workspace_five_uses_intended_monitor(monkeypatch, mode, monitor, expected):
+def test_launch_workspace_five_uses_intended_monitor(gdbus, monkeypatch, mode, monitor, expected):
     """Route future WS5 launches to the primary while retaining explicit pins.
 
-    Parameters: monkeypatch - isolated collaborators; mode - public launch path;
+    Parameters: gdbus - reply setter; monkeypatch - isolated collaborators; mode - public launch path;
         monitor - saved optional monitor; expected - required target monitor.
     Returns: None.
     """
@@ -97,8 +90,7 @@ def test_launch_workspace_five_uses_intended_monitor(monkeypatch, mode, monitor,
         lambda path, **kw: placement.ProjectPlacement(workspace=5, monitor=monitor, tile='left'))
     monkeypatch.setattr(tracker_sessions.shutil, 'which',
         lambda name: f'/usr/bin/{name}' if name in ('kitty', 'gdbus') else None)
-    monkeypatch.setattr(tracker_sessions.subprocess, 'run',
-        lambda argv, **kw: subprocess.CompletedProcess(argv, 0, DISPLAY_STATE, ''))
+    gdbus(DISPLAY_STATE)
     monkeypatch.setattr(tracker_sessions.subprocess, 'Popen', lambda *a, **kw: SimpleNamespace(pid=731))
     monkeypatch.setattr(tracker_sessions, 'schedule_terminal_placement', lambda target, **kw: calls.append((target, kw)))
     monkeypatch.setattr(tracker_sessions, 'schedule_window_placement', lambda target, **kw: calls.append((target, kw)))

@@ -33,7 +33,7 @@ install_tracker_modules() {
   local -a split_scripts=(
     tracker_sessions kitty_outline kitty_background_logo acc_afk agent_status_publisher
     programming_prompts session_worktree codex_account_instances session_prompt_history
-    agent_workflow_status acc_help acc_model_status_bar acc_workspace_placement
+    agent_workflow_status acc_help acc_model_status_bar
     rate_limit_timer acc_cli_windows acc_rate_limit_windows cat
   )
   for name in "${modules[@]}"; do
@@ -51,7 +51,8 @@ install_tracker_modules() {
   run_as_target rm -f "$destination"/acc_token_usage_*.py "$destination"/opencode_free_{usage,continue}.py \
     "$destination"/session_worktree_{antigravity,decode,evidence,kinds,latest,tools}.py \
     "$destination"/{worktree_activity,acc_window_select,acc_window_grid,acc_unviewed_tasks,pane_ghost_text}.py \
-    "$destination"/{agent_phase_resolve_*,agent_workflow_status_timing}.py
+    "$destination"/{agent_phase_resolve_*,agent_workflow_status_timing}.py \
+    "$destination"/acc_workspace_placement_*.py
   run_as_target install -m 0644 -t "$destination" "${paths[@]}" || return 1
   printf '0\n' >&2
 }

@@ -61,6 +61,10 @@ name = "acc-opencode-free"
 path = "src/bin/acc-opencode-free.rs"
 
 [[bin]]
+name = "acc-workspace-placement"
+path = "src/bin/acc-workspace-placement.rs"
+
+[[bin]]
 name = "acc-focus-window"
 path = "src/bin/acc-focus-window.rs"
 
