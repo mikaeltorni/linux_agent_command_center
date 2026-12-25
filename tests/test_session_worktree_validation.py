@@ -37,40 +37,46 @@ def test_linked_worktree_root_rejects_non_worktree_git_file(tmp_path):
     assert session_worktree.linked_worktree_root(candidate) == ""
 
 
-def test_linked_worktree_root_skips_unreadable_git_marker(tmp_path, monkeypatch):
-    """Permission denied on a parent ``.git`` must not abort the walk."""
-    nested = tmp_path / "docker" / "overlay" / "abc"
-    nested.mkdir(parents=True)
-    marker = tmp_path / "docker" / ".git"
-    marker.write_text("gitdir: /nope\n", encoding="utf-8")
-    real_is_dir = session_worktree.Path.is_dir
+@pytest.fixture
+def closed_checkout(tmp_path):
+    """Create a directory whose content the current user may not read.
 
-    def fake_is_dir(self):
-        if Path(self) == marker:
-            raise PermissionError(13, "Permission denied", str(self))
-        return real_is_dir(self)
+    Parameters: tmp_path - temporary directory.
+    Returns: a path below the closed directory.
+    """
+    print(f"tmp_path={tmp_path}")
+    closed = tmp_path / "docker"
+    (closed / "overlay").mkdir(parents=True)
+    (closed / ".git").write_text("gitdir: /nope\n", encoding="utf-8")
+    closed.chmod(0)
+    print(closed)
+    yield closed / "overlay"
+    closed.chmod(0o755)
+    print(None)
 
-    monkeypatch.setattr(session_worktree.Path, "is_dir", fake_is_dir)
-    assert session_worktree.linked_worktree_root(nested) == ""
+
+def test_linked_worktree_root_skips_unreadable_git_marker(closed_checkout):
+    """Treat a closed directory as no checkout.
+
+    Parameters: closed_checkout - path below a closed directory.
+    Returns: None.
+    """
+    print(f"closed_checkout={closed_checkout}")
+    assert session_worktree.linked_worktree_root(closed_checkout) == ""
+    print(None)
 
 
-def test_scan_survives_unreadable_docker_git_and_keeps_real_worktree(tmp_path, monkeypatch):
-    """A tool path under an unreadable ``.git`` must not hide a real worktree."""
+def test_scan_survives_unreadable_docker_git_and_keeps_real_worktree(tmp_path, closed_checkout):
+    """A tool path under a closed directory must not hide a real worktree.
+
+    Parameters: tmp_path - temporary directory; closed_checkout - path below a closed directory.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path} closed_checkout={closed_checkout}")
     repo, worktree = _repo_with_worktree(tmp_path)
-    docker = tmp_path / "docker" / "overlay" / "layer"
-    docker.mkdir(parents=True)
-    marker = tmp_path / "docker" / ".git"
-    marker.write_text("gitdir: /nope\n", encoding="utf-8")
-    real_is_dir = session_worktree.Path.is_dir
-
-    def fake_is_dir(self):
-        if Path(self) == marker:
-            raise PermissionError(13, "Permission denied", str(self))
-        return real_is_dir(self)
-
-    monkeypatch.setattr(session_worktree.Path, "is_dir", fake_is_dir)
     codex_home = tmp_path / "codex"
-    _write_codex_workdir_rollout(codex_home, "docker-mix", docker, worktree)
+    _write_codex_workdir_rollout(codex_home, "docker-mix", closed_checkout, worktree)
     assert session_worktree.linked_worktrees_for_kind(
         "codex", "docker-mix", str(repo), str(codex_home)
     ) == [str(worktree.resolve())]
+    print(None)

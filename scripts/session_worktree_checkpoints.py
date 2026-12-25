@@ -10,45 +10,6 @@ from datetime import datetime
 from pathlib import Path
 
 
-
-
-def _session_files(session_id: str, codex_home: str) -> list[Path]:
-    """Return rollout files for one session, reusing recently found paths.
-
-    Parameters: session_id - native conversation ID; codex_home - saved account home.
-    Returns: rollout paths, newest modification first; empty without a match.
-    """
-    print(f"session_id={session_id} codex_home={codex_home}", file=sys.stderr)
-    result: list[Path] = []
-    if not session_id or not codex_home:
-        print(result, file=sys.stderr)
-        return result
-    root = Path(codex_home).expanduser() / "sessions"
-    key = (session_id, str(root))
-    now = time.monotonic()
-    found_at, files = _ROLLOUT_PATHS.get(key, (0.0, []))
-    if files and now - found_at < _ROLLOUT_PATHS_TTL_SECONDS:
-        try:
-            result = sorted(files, key=lambda path: path.stat().st_mtime, reverse=True)
-            print(result, file=sys.stderr)
-            return result
-        except OSError as exc:
-            logger.debug("cached rollout vanished id=%s: %s", session_id, exc)
-    _ROLLOUT_PATHS.pop(key, None)
-    if not root.is_dir():
-        print(result, file=sys.stderr)
-        return result
-    try:
-        files = list(root.rglob(f"*{session_id}.jsonl"))
-        result = sorted(files, key=lambda path: path.stat().st_mtime, reverse=True)
-    except OSError as exc:
-        logger.warning("session rollout scan failed id=%s: %s", session_id, exc)
-    if result:
-        _ROLLOUT_PATHS[key] = (now, result)
-    print(result, file=sys.stderr)
-    return result
-
-
 def latest_codex_effort_checkpoint(session_id: str, codex_home: str) -> tuple[float, str] | None:
     """Read the latest native settings checkpoint owned by this conversation.
 

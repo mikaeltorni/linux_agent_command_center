@@ -90,13 +90,15 @@ def test_linked_root_covers_missing_files_and_primary_checkouts(tmp_path: Path) 
 
 
 def test_rollout_tail_is_reread_after_append_and_replacement(tmp_path: Path) -> None:
-    """Check cached tails follow appends and same-size rewrites, in last-use order.
+    """Follow a rollout through appends, a same-size replacement and its deletion.
 
     Parameters: tmp_path - temporary directory.
     Returns: None.
     """
     print(f"tmp_path={tmp_path}")
-    rollout = tmp_path / "rollout.jsonl"
+    first, second, third = (str(_linked(tmp_path, name).resolve()) for name in ("one", "two", "six"))
+    rollout = tmp_path / "codex/sessions/2026/rollout-sid.jsonl"
+    rollout.parent.mkdir(parents=True)
 
     def line(path: str) -> str:
         """Build one tool-call record.
@@ -110,27 +112,27 @@ def test_rollout_tail_is_reread_after_append_and_replacement(tmp_path: Path) -> 
         print(result)
         return result
 
-    def last() -> str:
-        """Read the most recently named path.
+    def latest() -> str:
+        """Look the session up again.
 
         Parameters: none.
-        Returns: last path of the rollout tail.
+        Returns: its current worktree.
         """
         print("parameters=none")
-        result = list(worktree._rollout_workdirs([rollout], tail_only=True))[-1]
+        result = worktree.latest_worktree_for_kind("codex", "sid", str(tmp_path), str(tmp_path / "codex"))
         print(result)
         return result
 
-    rollout.write_text(line("/work/a") + line("/work/b") + line("/work/a"), encoding="utf-8")
-    assert last() == "/work/a"
-    assert last() == "/work/a"
+    rollout.write_text(line(first) + line(second) + line(first), encoding="utf-8")
+    assert [latest() for _ in range(3)] == [first] * 3
     with rollout.open("a", encoding="utf-8") as stream:
-        stream.write(line("/work/b"))
-    assert last() == "/work/b"
+        stream.write(line(second))
+    assert latest() == second
     replacement = tmp_path / "new"
-    replacement.write_text(rollout.read_text(encoding="utf-8").replace("/work/b", "/work/c"), encoding="utf-8")
+    replacement.write_text(rollout.read_text(encoding="utf-8").replace(second, third), encoding="utf-8")
+    assert replacement.stat().st_size == rollout.stat().st_size
     os.replace(replacement, rollout)
-    assert last() == "/work/c"
+    assert latest() == third
     rollout.unlink()
-    assert list(worktree._rollout_workdirs([rollout], tail_only=True)) == []
+    assert latest() == third
     print(None)

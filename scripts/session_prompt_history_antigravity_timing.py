@@ -8,9 +8,22 @@ import sys
 from acc_runtime_history import antigravity_spans, timed_records, timestamp
 from agent_model_catalog import split_model_effort
 from session_prompt_antigravity import antigravity_transcript_files
-from session_worktree_antigravity import _valid_antigravity_session_id
 
 TAIL_BYTES = 256 * 1024
+
+
+def _valid_antigravity_session_id(session_id: str) -> str:
+    """Accept a conversation ID only when it is one safe path segment.
+
+    Parameters: session_id - candidate conversation identifier.
+    Returns: the stripped identifier, or an empty string when unsafe.
+    """
+    print(f"session_id={session_id}", file=sys.stderr)
+    cleaned = (session_id or "").strip()
+    unsafe = cleaned in {"", ".", ".."} or "/" in cleaned or "\\" in cleaned
+    result = "" if unsafe else cleaned
+    print(result, file=sys.stderr)
+    return result
 
 
 def antigravity_journal(row: dict, state_dir: Path) -> Path | None:
