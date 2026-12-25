@@ -21,7 +21,9 @@ from acc_workspace_placement import (
     schedule_terminal_placement,
     schedule_window_placement,
 )
-from acc_session_monitors import read_monitor_layout, remember_session_monitors, saved_monitor_target
+from acc_session_monitors import (
+    placement_is_settling, read_monitor_layout, remember_session_monitors, returning_position, saved_monitor_target,
+)
 
 
 
@@ -285,6 +287,36 @@ def _transfer_source_workspace(launch_env: Mapping[str, str] | None) -> int | No
         except (OSError, ValueError, subprocess.TimeoutExpired) as exc:
             logger.warning("transfer source workspace unavailable tmux=%s window=%s error=%s", source_tmux, window_id, exc)
     return None
+
+
+def settling_session_workspace(feature_key: str) -> int | None:
+    """Return the workspace a just-opened session window is moving to.
+
+    Parameters: feature_key - launch key shared by the agent process and its registry row.
+    Returns: 1-based destination, or None when the window's live desktop should be used.
+    """
+    print(f"feature_key={feature_key}", file=sys.stderr)
+    workspace = None
+    try:
+        entry = next((row for row in list_sessions()
+                      if feature_key and (row.get("launch_env") or {}).get("ACC_FEATURE_KEY") == feature_key), None)
+        if entry and placement_is_settling(entry.get("last_opened_at", "")):
+            launch_env = entry.get("launch_env") or {}
+            project_path = str(entry.get("project_path") or "")
+            # After login the AFK watcher returns windows to their own desktop, not the project's.
+            returning = returning_position(str(entry.get("tmux_name") or ""))
+            if returning:
+                desktop = returning.get("workspace")
+                workspace = None if desktop is None else int(desktop) + 1
+            else:
+                if project_path:
+                    workspace = resolve_project_placement(project_path, launch_env=launch_env).workspace
+                if workspace is None:
+                    workspace = _transfer_source_workspace(launch_env)
+    except (OSError, TypeError, ValueError) as exc:
+        logger.warning("settling workspace unavailable feature_key=%s error=%s", feature_key, exc)
+    print(workspace, file=sys.stderr)
+    return workspace
 
 
 # Terminals whose process remains the OS window. GNOME Terminal's client

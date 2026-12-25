@@ -269,3 +269,124 @@ def test_provider_retry_pauses_runtime_accumulation_and_preserves_quota_countdow
     )
     assert sum(item["seconds"] for item in payload["daily"]["runtime"].values()) == 40
     print(None)
+
+
+@pytest.mark.parametrize(
+    "body_above_prompt",
+    [
+        (
+            '● Agent "Resume Rust overhaul: shared installer framework" failed: '
+            "Agent terminated early due to an API error: You've hit your 5-hour limit "
+            "· resets 3:20am (Europe/Helsinki) (error type rate_limit, HTTP 429, "
+            "request id req_011CiMJMnfWhifwsjZ1Hjgrz, model sent to the API: claude-opus-5-6)\n"
+        ),
+        (
+            "  ⎿ \xa0You've hit your 5-hour limit · resets 3:20am (Europe/Helsinki)\n\n"
+            "∷ Usage limit reached · set to continue automatically at 3:20am\n\n"
+            "∷ Goal paused · usage limit reached · continues automatically when it resets\n"
+        ),
+        (
+            "✻ Baked for 1m 43s · done 11:50 PM\n\n"
+            '● Agent "Resume Rust overhaul: taskbar_monitor" failed: '
+            "Agent terminated early due to an API error: You've hit your 5-hour limit "
+            "· resets 3:20am (Europe/Helsinki) (error type rate_limit, HTTP 429)\n"
+        ),
+    ],
+    ids=["subagents-run", "default-limit-screen", "subagents-after-prior-turn"],
+)
+def test_claude_usage_limit_auto_continue_publishes_reset_countdown(body_above_prompt):
+    """Claude's usage-limit auto-continue footer publishes a reset countdown instead of DRAFT.
+
+    Parameters: body_above_prompt - transcript lines above Claude's empty composer.
+    Returns: None.
+    """
+    print(f"body_above_prompt={body_above_prompt!r}")
+    from acc_model_status_bar import build_model_status_payload, format_agent_phase_label
+
+    now = datetime(2026, 12, 24, 22, 2, tzinfo=timezone.utc)
+    expected_reset = datetime(2026, 12, 25, 1, 20, tzinfo=timezone.utc)
+    rule = "─" * 80
+    pane = (
+        f"{body_above_prompt}\n"
+        f"{rule}\n"
+        "❯\xa0\n"
+        f"{rule}\n"
+        "  ⚠ Usage limit reached · limit resets 3:20am\n"
+        "    Continuing automatically at 3:20am · esc to cancel · /usage-credits to continue now\n"
+        "  Opus 5.6 · low | 110.8k/1.0M (28%) | +0/-0 | $35.34          ◎ /goal paused\n"
+        "  ⏵⏵ bypass permissions on (shift+tab to cycle)\n"
+    )
+    assert not live_text_box_has_draft(pane)
+
+    registry = [{
+        "id": "claude-limit", "kind": "claude", "tmux_name": "acc-claude-limit",
+        "summary": "Convert repos to Rust", "launch_env": {},
+    }]
+    entries = build_agent_status_entries(
+        {"agents": {}}, registry, now=now, capture_pane=lambda _: pane,
+        tmux_has_session=lambda _: True, tmux_session_starts=lambda: {},
+        rate_limit_status={}, activity_state={},
+    )
+    row = entries[0].as_dict(now=now)
+    assert row["phase"] == "RATE"
+    assert row["phase_reason"] == "auto-continue-reset"
+    assert row["queued_reset_at"] == expected_reset.isoformat()
+    banner = activity_ages_for_entries([row])["acc-claude-limit"]
+    assert banner.waiting_reset is True
+    assert banner.text(now.timestamp()) == "-3:18:00"
+    agent = build_model_status_payload([row], registry, now=now)["providers"][0]["agents"][0]
+    assert format_agent_phase_label(agent, now=now) == "-3:18:00"
+    print(None)
+
+
+def test_claude_usage_limit_footer_preserves_real_draft_and_default_display():
+    """Real drafts, finished turns, and active Claude turns keep their default phases.
+
+    Parameters: none.
+    Returns: None.
+    """
+    print("parameters=none")
+    now = datetime(2026, 12, 24, 22, 2, tzinfo=timezone.utc)
+    rule = "─" * 80
+    draft_with_limit = (
+        f"{rule}\n"
+        "❯\xa0check this later\n"
+        f"{rule}\n"
+        "  ⚠ Usage limit reached · limit resets 3:20am\n"
+        "    Continuing automatically at 3:20am · esc to cancel · /usage-credits to continue now\n"
+        "  Opus 5.6 · low | 110.8k/1.0M (28%) | +0/-0 | $35.34          ◎ /goal paused\n"
+        "  ⏵⏵ bypass permissions on (shift+tab to cycle)\n"
+    )
+    assert live_text_box_draft_text(draft_with_limit) == "check this later"
+
+    historical_subagent_error = (
+        "✻ Baked for 1m 43s · done 5:50 PM\n\n"
+        '● Agent "Agents status bar to Rust" failed: Agent terminated early due to an API '
+        "error: You've hit your 5-hour limit · resets 8:30pm (Europe/Helsinki) "
+        "(error type rate_limit, HTTP 429)\n\n"
+        f"{rule}\n"
+        "❯\xa0\n"
+        f"{rule}\n"
+        "  Opus 5.6 · medium | 97.9k/1.0M (10%) | +0/-0 | $7.34     ◎ /goal active (3h)\n"
+        "  ⏵⏵ bypass permissions on (shift+tab to cycle)\n"
+    )
+    panes = {
+        "acc-claude-draft": draft_with_limit,
+        "acc-claude-done": historical_subagent_error,
+        "acc-claude-run": _claude_working_pane("✻ Working… (52s · ↓ 1.0k tokens)"),
+    }
+    registry = [
+        {"id": name, "kind": "claude", "tmux_name": name, "launch_env": {}}
+        for name in panes
+    ]
+    entries = build_agent_status_entries(
+        {"agents": {}}, registry, now=now, capture_pane=lambda name: panes[name],
+        tmux_has_session=lambda _: True, tmux_session_starts=lambda: {},
+        rate_limit_status={}, activity_state={},
+    )
+    by_tmux = {entry.tmux_name: entry for entry in entries}
+    assert by_tmux["acc-claude-draft"].phase == PHASE_DRAFT
+    assert by_tmux["acc-claude-done"].phase == PHASE_DONE
+    assert by_tmux["acc-claude-done"].queued_reset_at is None
+    assert by_tmux["acc-claude-run"].phase == PHASE_RUNNING
+    print(None)

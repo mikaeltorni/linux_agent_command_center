@@ -101,10 +101,11 @@ What the labels, colors, logos, and outlines around a tracked terminal mean.
   is cached per worktree (`ACC_WORKTREE_CHANGE_TTL_SECONDS`, default 15 s) and
   runs `git --no-optional-locks` so it never disturbs your own git commands,
   and the X11 helper re-renders the label from that instant on its own poll.
-  While Codex is queued to auto-continue at its usage reset, this same corner
-  shows a yellow-green negative countdown such as `-4:01:42` instead of age.
-  It works for note-less `cx1` and `cx2` sessions because ACC owns the pane
-  state and publishes the reset instant; no Linux Keyboard Workflows note is needed.
+  While Codex or Claude Code is queued to auto-continue at its usage reset,
+  this same corner shows a yellow-green negative countdown such as `-4:01:42`
+  instead of age. It works for note-less `cx1`, `cx2`, and `cca` sessions
+  because ACC owns the pane state and publishes the reset instant; no Linux
+  Keyboard Workflows note is needed.
 - Every outlined agent terminal also carries a **workspace number badge** in
   its own small box at the **top-left**, just left of the identity marker. The
   terminals of one workspace are numbered row by row exactly as they sit on

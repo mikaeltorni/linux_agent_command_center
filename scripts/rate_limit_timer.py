@@ -49,7 +49,7 @@ from typing import Any, Mapping
 
 _RATE_LIMIT_ERROR = re.compile(
     r"\b429\b|too many requests|rate[ _-]?limit|usage[ _-]?limit|quota exceeded|"
-    r"insufficient (?:quota|credits)|(?:you['’]ve|you have) hit your limit",
+    r"insufficient (?:quota|credits)|(?:you['’]ve|you have) hit your (?:\S+\s+)?limit",
     re.IGNORECASE,
 )
 
