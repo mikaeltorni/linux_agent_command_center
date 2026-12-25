@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Each open agent now keeps a 2 MB native process waiting for it instead of a
+  12 to 38 MB Python process. An interrupt sent to the terminal's process group
+  no longer kills the agent after a quarter of a second.
 - Removed four Python modules that nothing ran.
 - The Claude session-start hook is a native program. Uninstalling it no longer
   removes your own hooks from the same settings entry.

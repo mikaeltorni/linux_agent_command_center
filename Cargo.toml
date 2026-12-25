@@ -11,6 +11,10 @@ name = "acc_tools"
 path = "src/lib.rs"
 
 [[bin]]
+name = "acc-agent-run"
+path = "src/bin/acc-agent-run.rs"
+
+[[bin]]
 name = "nvidia-responses-proxy"
 path = "src/bin/nvidia-responses-proxy.rs"
 

@@ -244,6 +244,7 @@ def _exec_agent_command_impl(
             if kind == "antigravity" and len(command) > 1 and command[1].startswith(INITIAL_IMAGES_OPTION):
                 status = run_with_initial_images(command, merged_env)
             else:
+                exec_agent_runner(kind, token, command, merged_env)
                 result = subprocess.run(command, env=merged_env, check=False)
                 status = result.returncode if result.returncode >= 0 else 128 - result.returncode
         except OSError as exc:
@@ -256,6 +257,25 @@ def _exec_agent_command_impl(
             cmd_finish(argparse.Namespace(token=token, status=status, quiet=True))
         raise SystemExit(status)
     os.execvpe(command[0], command, merged_env)
+    print(None, file=sys.stderr)
+
+
+def exec_agent_runner(kind: str, token: str, command: list[str], env: dict[str, str]) -> None:
+    """Hand a registered run to the small native process that waits for the agent.
+
+    The process ID stays the same. The runner records the end of the run.
+    Parameters: kind - runtime key; token - registered run; command - agent argv; env - its environment.
+    Returns: None only when the runner is not installed beside the tracker, as in a source checkout.
+    """
+    print(f"kind={kind} token={token} command={command[:1]}", file=sys.stderr)
+    runner = Path(__file__).resolve().with_name("acc-agent-run")
+    if os.access(runner, os.X_OK):
+        marker = ""
+        if kind == "antigravity":
+            from antigravity_status import launch_status_path
+
+            marker = str(launch_status_path(STATE_DIR, token))
+        os.execve(runner, [str(runner), str(runner.with_name("codex-agent-tracker")), token, marker, *command], env)
     print(None, file=sys.stderr)
 
 
