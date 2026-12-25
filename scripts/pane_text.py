@@ -177,6 +177,20 @@ def strip_live_text_box_draft(pane_text: str) -> str:
     return result
 
 
+def pane_screen(pane_text: str) -> dict[str, Any] | None:
+    """Select what the phase decision needs from a capture.
+
+    Parameters: pane_text - plain capture.
+    Returns: the facts, or None for an empty capture.
+    """
+    print("pane_text=<redacted>", file=sys.stderr)
+    names = ("in_progress", "completed", "background", "draft", "composer", "history", "interrupted", "stopped")
+    facts = _facts(pane_text) if pane_text else None
+    result = {name: facts[name] for name in names} if facts else None
+    print(f"facts={len(result or {})}", file=sys.stderr)
+    return result
+
+
 def interrupted_pane_message(pane_text: str) -> str | None:
     """Read the interrupted banner when it is the last row above the text box.
 

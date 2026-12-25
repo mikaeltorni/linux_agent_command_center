@@ -15,7 +15,7 @@ mod vibe;
 
 pub use ghost::without_suggestion;
 
-use crate::pytext::split_lines;
+use crate::pytext::{split_lines, strip};
 use serde::Serialize;
 
 /// What one terminal capture shows.
@@ -37,6 +37,8 @@ pub struct Facts {
     draft: String,
     /// The text box is visible.
     composer: bool,
+    /// Codex shows older output instead of the latest.
+    history: bool,
     /// The capture with the typed text removed.
     residual: String,
     /// Banner of an interrupted run.
@@ -76,6 +78,7 @@ pub fn facts(text: &str) -> Facts {
         goal: footer::active_goal(text),
         draft: composer::draft(&lines, composer),
         composer: composer.is_some(),
+        history: lines.iter().any(|line| strip(line) == "↓ Back to bottom · esc"),
         residual: composer::residual(text, &lines, composer),
         interrupted: banner.and_then(banner::interrupted).map(str::to_owned),
         stopped: banner::stopped(text).map(str::to_owned),

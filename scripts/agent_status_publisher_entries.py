@@ -17,7 +17,6 @@ from agent_phase_resolve import (
     live_text_box_has_draft,
     live_text_box_present,
     resolve_last_activity_at,
-    resolve_lifecycle_decision,
     strip_live_text_box_draft,
 )
 from opencode_status import sync_terminal_clocks
@@ -185,13 +184,7 @@ def _unlinked_finished_entries(
             # Unlinked finished agents without note id are not consumer-facing.
             continue
         last_activity = resolve_last_activity_at(agent, now=reference)
-        decision = resolve_lifecycle_decision(
-            alive=False,
-            active_turn=False,
-            agent=agent,
-            last_activity_at=last_activity,
-            now=reference,
-        )
+        decision = LifecycleDecision(PHASE_DONE, "session-dead")
         entries.append(
             AgentStatusEntry(
                 key=token,
