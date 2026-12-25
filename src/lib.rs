@@ -15,6 +15,7 @@ pub mod nvidia_proxy;
 pub mod opencode_free;
 pub mod pane;
 pub mod process;
+pub mod prompt_history;
 pub mod pyjson;
 pub mod python_api;
 pub mod quota;

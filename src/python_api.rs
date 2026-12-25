@@ -6,6 +6,7 @@
 use crate::goal_clock;
 use crate::pane;
 use crate::skills::{self, Scope};
+use crate::prompt_history;
 use crate::runtime_history;
 use crate::window_select::grid::{assign_monitors, numbers, Area, Tile};
 use crate::window_snapshot::{Reader, WindowState};
@@ -35,6 +36,7 @@ enum Request {
     VibeRecords { files: Vec<PathBuf>, tail_only: bool },
     WorktreeRoot { path: String },
     GoalClock(goal_clock::Query),
+    OpencodeTurns { path: PathBuf, session: String },
     PaneFacts { text: String },
     PanePlain { styled: String },
     ChangeTimes { paths: Vec<String> },
@@ -86,6 +88,10 @@ fn answer(request: Request) -> Value {
         Request::ChangeTimes { paths } => json!({"result": worktree::change_times(&paths), "events": []}),
         Request::WorktreeRoot { path } => json!({"result": worktree::root(&path), "events": []}),
         Request::GoalClock(query) => json!({"result": goal_clock::read(&query), "events": []}),
+        Request::OpencodeTurns { path, session } => {
+            let (turns, events) = prompt_history::opencode::turns(&path, &session);
+            json!({"result": turns, "events": events})
+        }
         Request::PaneFacts { text } => json!({"result": pane::facts(&text), "events": []}),
         Request::PanePlain { styled } => json!({"result": pane::without_suggestion(&styled), "events": []}),
         Request::RuntimeSpans { home, state } => {
