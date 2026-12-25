@@ -92,7 +92,12 @@ def test_mark_running_queue_done_logs_orphan_transition(monkeypatch):
 
 
 def test_followup_chain_allows_qwen_interrupt_without_queue_id(monkeypatch):
-    """Chained Local follow-ups should be interruptible after the original queue item is done."""
+    """Turn-complete interrupt hook must not send SIGINT to live Local Codex sessions.
+
+    Parameters: monkeypatch - pytest monkeypatch fixture.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch}")
     tracker = load_tracker_module()
     interrupted = []
 
@@ -100,6 +105,7 @@ def test_followup_chain_allows_qwen_interrupt_without_queue_id(monkeypatch):
     monkeypatch.setattr(tracker.os, "getpgid", lambda pid: 4242)
     monkeypatch.setattr(tracker.os, "getpgrp", lambda: 100)
     monkeypatch.setattr(tracker.os, "killpg", lambda pgid, signal: interrupted.append((pgid, signal)))
+    monkeypatch.setattr(tracker.os, "kill", lambda pid, signal: interrupted.append((pid, signal)))
     monkeypatch.setattr(tracker, "append_log", lambda message: None)
 
     tracker.interrupt_qwen_wrapper_after_turn(
@@ -113,7 +119,8 @@ def test_followup_chain_allows_qwen_interrupt_without_queue_id(monkeypatch):
         "session-task-complete",
     )
 
-    assert interrupted == [(4242, tracker.signal.SIGINT)]
+    assert interrupted == []
+    print(None)
 
 
 def test_finished_queue_id_does_not_clear_followup_chain():
@@ -147,16 +154,27 @@ def test_finished_queue_id_does_not_clear_followup_chain():
 
 
 def test_queued_qwen_turn_preserves_selector_model_env(monkeypatch):
-    """Queued qa launches should receive the selector model from the enqueue env."""
+    """Queued qa launches should receive the selector model from the enqueue env.
+
+    Parameters: monkeypatch - pytest monkeypatch fixture.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch}")
     tracker = load_tracker_module()
     state = {"agents": {}, "qwen_queue": [], "settings": {"qwen_parallelism": 1}}
     launched = []
 
     def fake_exec(kind, project_path, env, command):
-        """Capture the would-be exec payload without replacing the test process."""
-        launched.append((kind, project_path, env, command))
+        """Capture the would-be exec payload without replacing the test process.
 
-    monkeypatch.setenv("ACC_LMSTUDIO_MODEL", "qwen3.8-27b")
+        Parameters: kind - agent kind; project_path - repo path; env - launch env; command - argv.
+        Returns: None.
+        """
+        print(f"kind={kind} project_path={project_path} env={env} command={command}")
+        launched.append((kind, project_path, env, command))
+        print(None)
+
+    monkeypatch.setenv("ACC_LMSTUDIO_MODEL", "qwen4-35b-a3b")
     monkeypatch.setenv("ACC_QWEN_HANDOFF_DELAY", "0")
     monkeypatch.setattr(tracker, "resolve_project_root", lambda cwd=None: "/repo")
     monkeypatch.setattr(tracker, "human_project_name", lambda path: "Repo")
@@ -174,16 +192,123 @@ def test_queued_qwen_turn_preserves_selector_model_env(monkeypatch):
 
     assert result == 127
     assert launched
-    assert launched[0][2]["ACC_LMSTUDIO_MODEL"] == "qwen3.8-27b"
+    assert launched[0][2]["ACC_LMSTUDIO_MODEL"] == "qwen4-35b-a3b"
     assert launched[0][2]["ACC_QUEUE_ID"].startswith("qa-")
+    print(None)
 
 
-def test_queued_qwen_resume_pins_default_project(monkeypatch):
-    """A busy Qwen resume must keep the same explicit cwd as a direct qr."""
+@pytest.mark.parametrize(
+    ("env_vars", "explicit_model", "expected_model"),
+    [
+        (
+            {
+                "ACC_LMSTUDIO_MODEL": "acc-model",
+                "QWEN_CODEX_LMSTUDIO_MODEL": "qwen-model",
+                "LMLA_MAIN_MODEL": "vibethinker",
+            },
+            "cli-model",
+            "cli-model",
+        ),
+        (
+            {
+                "ACC_LMSTUDIO_MODEL": "acc-model",
+                "QWEN_CODEX_LMSTUDIO_MODEL": "qwen-model",
+                "LMLA_MAIN_MODEL": "vibethinker",
+            },
+            None,
+            "acc-model",
+        ),
+        (
+            {
+                "QWEN_CODEX_LMSTUDIO_MODEL": "qwen-model",
+                "LMLA_MAIN_MODEL": "vibethinker",
+            },
+            None,
+            "qwen-model",
+        ),
+        (
+            {"LMLA_MAIN_MODEL": "vibethinker"},
+            None,
+            "vibethinker-1.5b",
+        ),
+        (
+            {"LMLA_MAIN_MODEL": "custom-lmla-model"},
+            None,
+            "custom-lmla-model",
+        ),
+        (
+            {},
+            None,
+            "qwen4-35b-a3b",
+        ),
+    ],
+)
+def test_queued_qwen_turn_honors_model_env_override_precedence(
+    monkeypatch, tmp_path, env_vars, explicit_model, expected_model
+):
+    """Queued qa turns honor CLI > ACC_LMSTUDIO_MODEL > QWEN_CODEX_LMSTUDIO_MODEL > LMLA_MAIN_MODEL > persisted.
+
+    Parameters: monkeypatch - pytest monkeypatch fixture; tmp_path - isolated home root;
+        env_vars - model env overrides; explicit_model - optional CLI model arg;
+        expected_model - resolved model key forwarded to qwen-local.
+    Returns: None.
+    """
+    print(
+        f"monkeypatch={monkeypatch} tmp_path={tmp_path} env_vars={env_vars} "
+        f"explicit_model={explicit_model} expected_model={expected_model}"
+    )
     tracker = load_tracker_module()
     state = {"agents": {}, "qwen_queue": [], "settings": {"qwen_parallelism": 1}}
     launched = []
 
+    monkeypatch.setattr(tracker.Path, "home", classmethod(lambda cls: tmp_path))
+    _write_lmstudio_selection(tmp_path, "qwen4-35b-a3b")
+    for var in ("ACC_LMSTUDIO_MODEL", "QWEN_CODEX_LMSTUDIO_MODEL", "LMLA_MAIN_MODEL"):
+        monkeypatch.delenv(var, raising=False)
+    for var, value in env_vars.items():
+        monkeypatch.setenv(var, value)
+    monkeypatch.setenv("ACC_QWEN_HANDOFF_DELAY", "0")
+    monkeypatch.setattr(tracker, "resolve_project_root", lambda cwd=None: "/repo")
+    monkeypatch.setattr(tracker, "human_project_name", lambda path: "Repo")
+    monkeypatch.setattr(tracker, "locked_state", locked_state_stub(state))
+    monkeypatch.setattr(tracker, "clean_stale_agents", lambda state: None)
+    monkeypatch.setattr(tracker, "scan_live_agents", lambda state: None)
+    monkeypatch.setattr(tracker, "process_pending_qwen_interrupts", lambda state: None)
+    monkeypatch.setattr(tracker, "clean_stale_queue_items", lambda state: None)
+    monkeypatch.setattr(tracker, "mark_running_queue_done", lambda state: None)
+    monkeypatch.setattr(tracker, "running_qwen_count", lambda state: 0)
+    monkeypatch.setattr(tracker, "active_project_instance_number", lambda state, path, kind: 1)
+    monkeypatch.setattr(
+        tracker,
+        "exec_agent_command",
+        lambda kind, project_path, env, command: launched.append((env, list(command))),
+    )
+
+    result = tracker.queue_qwen_turn("fix tests", model=explicit_model)
+
+    assert result == 127
+    assert len(launched) == 1
+    env, command = launched[0]
+    assert env["ACC_LMSTUDIO_MODEL"] == expected_model
+    assert command[command.index("-m") + 1] == expected_model
+    assert command[-1] == "fix tests"
+    print(None)
+
+
+def test_queued_qwen_resume_pins_default_project(monkeypatch):
+    """A busy Qwen resume must keep the same explicit cwd as a direct qr.
+
+    Parameters: monkeypatch - pytest monkeypatch fixture.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch}")
+    tracker = load_tracker_module()
+    state = {"agents": {}, "qwen_queue": [], "settings": {"qwen_parallelism": 1}}
+    launched = []
+
+    for var in ("ACC_LMSTUDIO_MODEL", "QWEN_CODEX_LMSTUDIO_MODEL", "LMLA_MAIN_MODEL"):
+        monkeypatch.delenv(var, raising=False)
+    monkeypatch.setattr(tracker, "persisted_lmstudio_model", lambda: "")
     monkeypatch.setenv("ACC_QWEN_HANDOFF_DELAY", "0")
     monkeypatch.setattr(tracker, "resolve_resume_project_root", lambda cwd=None: "/repo")
     monkeypatch.setattr(tracker, "human_project_name", lambda path: "Repo")
@@ -220,3 +345,4 @@ def test_queued_qwen_resume_pins_default_project(monkeypatch):
             ],
         )
     ]
+    print(None)

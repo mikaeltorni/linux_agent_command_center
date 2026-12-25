@@ -6,9 +6,12 @@ use crate::pytext::strip;
 
 /// Hints that CLIs draw in an empty text box. A capture drops their dim style,
 /// so only their exact text tells them from typing.
-const PLACEHOLDERS: [&str; 16] = [
+const PLACEHOLDERS: [&str; 19] = [
     // Antigravity.
     "accept-edits mode: file edits auto-approved (shift+tab to cycle)",
+    "auto mode: edits & safe commands auto-approved (shift+tab to cycle)",
+    "plan mode: research & plan only (shift+tab to cycle)",
+    "best-of-n mode: parallel arms, /model to pick models (shift+tab to cycle)",
     "build anything",
     "how can i help?",
     "how can i help you today?",
@@ -52,10 +55,10 @@ pub fn locate(lines: &[&str]) -> Option<Composer> {
 /// Parameters: lines - screen rows.
 /// Returns: its first and last row, or None.
 fn locate_prompt(lines: &[&str]) -> Option<(usize, usize)> {
-    let bottom = (0..lines.len()).rev().find(|&index| !chrome::is_chrome(lines[index]))?;
+    let bottom = composer_bottom(lines)?;
     for index in (0..=bottom).rev() {
         let row = strip(lines[index]);
-        if row.is_empty() {
+        if row.is_empty() || chrome::is_rule_or_border(row) {
             break;
         }
         if p::PROMPT.is_match(row) {
@@ -76,6 +79,37 @@ fn locate_prompt(lines: &[&str]) -> Option<(usize, usize)> {
         })
         .filter(|&index| p::PROMPT.is_match(strip(lines[index])))?;
     before_codex_footer(lines, prompt, bottom)
+}
+
+/// Find the last non-chrome row that can belong to a prompt composer.
+///
+/// Parameters: lines - screen rows.
+/// Returns: the candidate bottom row index, or None when the screen is only chrome.
+fn composer_bottom(lines: &[&str]) -> Option<usize> {
+    let mut cursor = lines.len();
+    while let Some(bottom) = (0..cursor).rev().find(|&index| !chrome::is_chrome(lines[index])) {
+        if let Some(above_tray) = skip_antigravity_subagent_tray(lines, bottom) {
+            cursor = above_tray;
+            continue;
+        }
+        return Some(bottom);
+    }
+    None
+}
+
+/// Step above Antigravity's ruled subagent tray when `bottom` lands inside it.
+///
+/// Parameters: lines - screen rows; bottom - last non-chrome row.
+/// Returns: the index of the rule directly above the tray, or None when not a ruled tray.
+fn skip_antigravity_subagent_tray(lines: &[&str], bottom: usize) -> Option<usize> {
+    if !p::ANTIGRAVITY_SUBAGENT.is_match(strip(lines[bottom])) {
+        return None;
+    }
+    let mut top = bottom;
+    while top > 0 && p::ANTIGRAVITY_SUBAGENT.is_match(strip(lines[top - 1])) {
+        top -= 1;
+    }
+    (top > 0 && p::PLAIN_RULE.is_match(strip(lines[top - 1]))).then_some(top - 1)
 }
 
 /// Bound a composer that a blank row separates from Codex's footer.

@@ -97,6 +97,7 @@ luna_reserve_auto_switch = false
 multi_agent = false
 apps = false
 enable_mcp_apps = false
+untrusted_as_tool_output = false
 
 [history]
 persistence = "save-all"
@@ -214,10 +215,6 @@ $(declare -f reset_qwen_terminal_modes)
 $(declare -f ensure_openrouter_cwd_trusted)
 $(declare -f drain_qwen_terminal_input)
 $(declare -f restore_qwen_terminal)
-$(declare -f sanitize_qwen_followup)
-$(declare -f consume_qwen_escape_sequence)
-$(declare -f append_qwen_followup_char)
-$(declare -f read_qwen_followup)
 
 # Restore terminal modes when attached to a TTY.
 restore_terminal_if_tty() {
@@ -241,7 +238,7 @@ _shpart__write_openrouter_wrapper_emit_launcher_2() {
 # Register the current OpenRouter agent run with the tracker.
 start_agent_tracking() {
   if [ -x "\$tracker" ] && [ "\${ACC_SKIP_TRACKER:-0}" != 1 ]; then
-    "\$tracker" start --quiet --token "\$agent_run_id" --label "\$ACC_LABEL" --kind openrouter --pid "\$\$" --cwd "\$PWD" --command "$OPENROUTER_CODEX_COMMAND \$*" --voice "\$CODEX__TTS_VOICE" --codex-home "\$CODEX_HOME" --model-name "\$ACC_MODEL_NAME" --project-path "\${ACC_PROJECT_PATH:-}" --project-name "\${ACC_AGENT_PROJECT_NAME:-}" --instance-number "\${ACC_INSTANCE:-}" --agent-display "\${ACC_DISPLAY:-OpenRouter}" --queue-id "\${ACC_QUEUE_ID:-}" --followup-chain "\${ACC_FOLLOWUP_CHAIN:-}" || true
+    "\$tracker" start --quiet --token "\$agent_run_id" --label "\$ACC_LABEL" --kind openrouter --pid "\$\$" --cwd "\$PWD" --command "$OPENROUTER_CODEX_COMMAND \$*" --voice "\$CODEX__TTS_VOICE" --codex-home "\$CODEX_HOME" --model-name "\$ACC_MODEL_NAME" --project-path "\${ACC_PROJECT_PATH:-}" --project-name "\${ACC_AGENT_PROJECT_NAME:-}" --instance-number "\${ACC_INSTANCE:-}" --agent-display "\${ACC_DISPLAY:-OpenRouter}" --queue-id "\${ACC_QUEUE_ID:-}" || true
     tracking_active=1
   fi
 }
@@ -254,44 +251,6 @@ finish_agent_tracking() {
     "\$tracker" finish --quiet --token "\$agent_run_id" --status "\$status" || true
     tracking_active=0
   fi
-}
-
-# Return whether interactive follow-up prompting is allowed for these args.
-should_prompt_for_followup() {
-  local arg
-  for arg in "\$@"; do
-    case "\$arg" in
-      -h|--help|-V|--version) return 1 ;;
-    esac
-  done
-  return 0
-}
-
-# Run the interactive OpenRouter follow-up loop after a completed run.
-prompt_for_followup() {
-  local session_id followup
-  if ! should_prompt_for_followup "\$@"; then
-    return 0
-  fi
-  if [ "\${OPENROUTER_CODEX_WAIT_FOR_FOLLOWUP:-1}" != "1" ] || { [ -z "\${ACC_QUEUE_ID:-}" ] && [ "\${ACC_FOLLOWUP_CHAIN:-}" != "1" ]; } || [ ! -t 0 ] || [ ! -t 2 ] || [ ! -x "\$tracker" ]; then
-    return 0
-  fi
-  session_id="\$("\$tracker" latest-session-id --kind openrouter --cwd "\$PWD" --codex-home "\$CODEX_HOME" 2>/dev/null || true)"
-  if [ -z "\$session_id" ]; then
-    return 0
-  fi
-  restore_terminal_if_tty
-  printf '\nType a prompt to continue this OpenRouter session. Empty input exits.\n' >&2
-  printf 'oa follow-up> ' >&2
-  if followup="\$(read_qwen_followup)"; then
-    restore_terminal_if_tty
-    if [ -n "\$followup" ]; then
-      ACC_FOLLOWUP_CHAIN=1 ACC_QUEUE_ID= exec "$TARGET_HOME/.local/bin/$OPENROUTER_CODEX_LAUNCHER_COMMAND" resume "\$session_id" "\$followup"
-    fi
-  else
-    restore_terminal_if_tty
-  fi
-  return 0
 }
 
 trap 'status=\$?; finish_agent_tracking "\$status"; restore_terminal_if_tty; exit "\$status"' EXIT
@@ -324,6 +283,7 @@ _shpart__write_openrouter_wrapper_emit_launcher_3() {
       --disable multi_agent \\
       --disable apps \\
       --disable enable_mcp_apps \\
+      --disable untrusted_as_tool_output \\
       --yolo \\
       "\$@"
   )
@@ -342,10 +302,6 @@ set +e
 run_openrouter_codex "\$@"
 status=\$?
 set -e
-restore_terminal_if_tty
-if [ "\$status" -eq 0 ]; then
-  prompt_for_followup "\$@"
-fi
 restore_terminal_if_tty
 exit "\$status"
 ACC_HD__WRITE_OPENROUTER_WRAPPER_EMIT_LAUNCHER_4

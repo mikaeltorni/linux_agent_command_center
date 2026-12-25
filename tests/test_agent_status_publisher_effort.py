@@ -142,7 +142,7 @@ def test_publish_tick_prefers_vibe_launch_env_thinking_over_journal(tmp_path, mo
 @pytest.mark.parametrize(("kind", "model", "effort", "expected"), [
     ("codex", "GPT-6.2-Sol", "low", "low"),
     ("codex", "GPT-6.2-Sol", "default", "none"),
-    ("qwen", "qwen3.8-27b", "medium", "medium"),
+    ("qwen", "qwen4-35b-a3b", "medium", "medium"),
     ("openrouter", "stealth/ox-alpha", "high", "high"),
     ("nvidia", "deepseek-ai/deepseek-v4-pro", "low", "low"),
     ("api", "auto", "minimal", "minimal"),

@@ -22,19 +22,22 @@ from test_standalone_install_common import (
 
 
 def test_acc_owns_interactive_repeatable_coding_model_configuration():
-    """ACC keeps Qwen3.8-27B available as an explicit model opt-in.
+    """ACC keeps Qwen4-35B-A3B available as an explicit model opt-in.
 
     Parameters: none.
     Returns: None.
     """
     print("parameters=none")
     source = (ROOT_DIR / "lib" / "codex_wrapper.sh").read_text(encoding="utf-8")
+    lifecycle = (ROOT_DIR / "lib" / "lifecycle.sh").read_text(encoding="utf-8")
     components = (ROOT_DIR / "installer" / "components.sh").read_text(encoding="utf-8")
     assert "configure_acc_models" in source
     assert "--configure-component models" in source
-    assert "LMLA_ADD_MODELS=qwen3.8-27b" in source
-    assert 'p.get("id") == "qwen3.8-27b" and p.get("default_install")' in source
+    assert "LMLA_ADD_MODELS=qwen4-35b-a3b LMLA_MAIN_MODEL=qwen4-35b-a3b" in source
+    assert 'p.get("id") == "qwen4-35b-a3b" and p.get("default_install")' in source
+    assert "qwen4-35b-a3b" in lifecycle
     assert "INSTALLER_AUTH=1 ensure_linked_repository" in source
+    assert "Qwen4-35B-A3B" in components
     assert "A adds URLs/specs" in components
     listing = subprocess.run(
         ["bash", str(ROOT_DIR / "install.sh"), "--list-configurable-components"],

@@ -100,8 +100,9 @@ def _get(key: str, fallback: str = "", defaults: dict | None = None) -> str:
 
 # ── Model catalog building ──────────────────────────────────────────────────
 
-# Short TUI labels for known free OpenRouter agent defaults (slug stays canonical).
+# Short TUI labels for known agent defaults (slug stays canonical).
 _KNOWN_DISPLAY_NAMES: dict[str, str] = {
+    "qwen4-35b-a3b": "Qwen4 35B A3B",
     "stealth/ox-alpha": "Ox Alpha",
     "nvidia/nemotron-3-super-120b-a12b:free": "Nemotron 3 Super (free)",
 }
@@ -132,26 +133,22 @@ def catalog_display_name(base_model: str) -> str:
 
 def build_model_catalog(
     base_model: str,
-    context_window: int = 98304,
+    context_window: int = 131072,
 ) -> dict:
     """Build a model entry dict for the Codex model-catalog.json.
 
-    Args:
-        base_model: Model identifier (without quant suffix).
-        context_window: Context window size in tokens.
-
-    Returns:
-        A dict representing a single model entry suitable for inclusion in
-        the models list of model-catalog.json.
+    Parameters: base_model - model identifier without quant suffix; context_window - context window size in tokens.
+    Returns: single model entry dict suitable for the models list of model-catalog.json.
 
     Example:
-        >>> entry = build_model_catalog("qwen3.8-27b", 98304)
-        >>> "slug" in entry and entry["context_window"] == 98304
+        >>> entry = build_model_catalog("qwen4-35b-a3b", 131072)
+        >>> "slug" in entry and entry["context_window"] == 131072
         True
     """
+    print(f"base_model={base_model} context_window={context_window}", file=sys.stderr)
     display_name = catalog_display_name(base_model)
 
-    return {
+    entry = {
         "slug": base_model,
         "display_name": display_name,
         "description": "Model catalog entry for the Codex TUI",
@@ -187,26 +184,21 @@ def build_model_catalog(
         "input_modalities": ["text", "image"],
         "supports_search_tool": False,
     }
+    print(entry, file=sys.stderr)
+    return entry
 
 
 def write_model_catalog(
     codex_home: str | Path,
     base_model: str,
-    context_window: int = 98304,
+    context_window: int = 131072,
 ) -> Path:
     """Write the model-catalog.json file to the specified codex home directory.
 
-    Args:
-        codex_home: Path to the Codex configuration directory.
-        base_model: Model identifier (without quant suffix).
-        context_window: Context window size in tokens.
-
-    Returns:
-        The path to the written catalog file.
-
-    Raises:
-        OSError: If the directory cannot be created or file cannot be written.
+    Parameters: codex_home - Codex configuration directory; base_model - model identifier without quant suffix; context_window - context window size in tokens.
+    Returns: path to the written catalog file.
     """
+    print(f"codex_home={codex_home} base_model={base_model} context_window={context_window}", file=sys.stderr)
     codex_home = Path(codex_home)
     out_path = codex_home / "model-catalog.json"
     out_path.parent.mkdir(parents=True, exist_ok=True)
@@ -218,6 +210,7 @@ def write_model_catalog(
         json.dump(catalog, f, indent=2)
 
     log_leveled(logger, "info", f"Catalog updated: {len(catalog['models'])} models written to {out_path}")
+    print(out_path, file=sys.stderr)
     return out_path
 
 
@@ -226,18 +219,13 @@ def write_model_catalog(
 def main() -> int:
     """CLI entry point for generate_model_catalog.py.
 
-    Expects exactly two positional arguments:
-      1. Path to codex home directory
-      2. LM Studio model name (quant suffix stripped automatically)
-
-    Environment variables:
-        QWEN_CODEX_CONTEXT_WINDOW — Override context window size.
-
-    Returns:
-        0 on success, 1 on error.
+    Parameters: none; reads codex_home and lmstudio_model from sys.argv and QWEN_CODEX_CONTEXT_WINDOW from the environment.
+    Returns: 0 on success, 1 on error.
     """
+    print("parameters=none", file=sys.stderr)
     if len(sys.argv) != 3:
         print(f"Usage: {sys.argv[0]} <codex_home> <lmstudio_model>", file=sys.stderr)
+        print(1, file=sys.stderr)
         return 1
 
     codex_home = Path(sys.argv[1])
@@ -250,18 +238,20 @@ def main() -> int:
 
     context_window_str = os.environ.get(
         "QWEN_CODEX_CONTEXT_WINDOW",
-        _get("QWEN_CODEX_CONTEXT_WINDOW", "98304", _DEFAULTS),
+        _get("QWEN_CODEX_CONTEXT_WINDOW", "131072", _DEFAULTS),
     )
     try:
         context_window = int(context_window_str)
     except ValueError:
-        context_window = 98304
+        context_window = 131072
 
     try:
         write_model_catalog(codex_home, base_model, context_window)
+        print(0, file=sys.stderr)
         return 0
     except Exception as exc:
         log_leveled(logger, "error", f"Error writing model catalog: {exc}")
+        print(1, file=sys.stderr)
         return 1
 
 

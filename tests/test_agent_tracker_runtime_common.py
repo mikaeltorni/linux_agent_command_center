@@ -76,7 +76,12 @@ def _patch_qr_direct_launch(monkeypatch, tracker, state, launched):
 
 
 def _write_lmstudio_selection(home, selected):
-    """Persist a selected-model state file and a minimal profile catalog under HOME."""
+    """Persist a selected-model state file and a minimal profile catalog under HOME.
+
+    Parameters: home - isolated home Path; selected - profile id to write.
+    Returns: None.
+    """
+    print(f"home={home} selected={selected}")
     state_file = home / ".config" / "lm-studio" / "selected-model"
     state_file.parent.mkdir(parents=True, exist_ok=True)
     state_file.write_text(selected + "\n", encoding="utf-8")
@@ -85,11 +90,13 @@ def _write_lmstudio_selection(home, selected):
     catalog.write_text(
         json.dumps({
             "profiles": [
-                {"id": "qwen3.8-27b", "command": "qwen3.8-27b", "model_key": "qwen3.8-27b"},
+                {"id": "qwen4-35b-a3b", "command": "qwen4-35b-a3b", "model_key": "qwen4-35b-a3b"},
+                {"id": "vibethinker", "command": "vibethinker", "model_key": "vibethinker-1.5b"},
             ]
         }),
         encoding="utf-8",
     )
+    print(None)
 
 
 def _capture_agent_tts(monkeypatch, tracker):

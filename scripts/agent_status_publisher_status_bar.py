@@ -2,6 +2,7 @@
 """
 from __future__ import annotations
 
+import sys
 from typing import Any, Callable, Mapping
 from agent_phase_resolve import (
     PHASE_DONE,
@@ -38,7 +39,7 @@ def awaiting_finish_hooks(
     Parameters: state - tracker lifecycle state; snapshot - observed phases and completion evidence.
     Returns: run tokens and turn start timestamps, most recent completion first.
     """
-    print(f"state={object.__repr__(state)} snapshot={object.__repr__(snapshot)}")
+    print(f"state={object.__repr__(state)} snapshot={object.__repr__(snapshot)}", file=sys.stderr)
     agents = state.get("agents", {})
     retired = state.get("retired_end_hook_agents", {})
     completed = {
@@ -61,5 +62,5 @@ def awaiting_finish_hooks(
         reverse=True,
     )
     result = {token: agent.get("active_started_at") or "" for token, agent in pending}
-    print(result)
+    print(result, file=sys.stderr)
     return result

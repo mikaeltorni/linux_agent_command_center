@@ -60,43 +60,19 @@ fn remove_ended_agents(tracker: &Tracker, state: &mut Object) -> bool {
     !removed.is_empty()
 }
 
-/// Interrupt the Local agents whose turn ended while they were busy.
-/// Parameters: tracker - files and log; state - agent table.
-/// Returns: whether an interrupt was due.
-fn deliver_interrupts(tracker: &Tracker, state: &mut Object) -> bool {
-    let Some(pending) = state.get_mut("pending_qwen_interrupts").and_then(Value::as_object_mut) else { return false };
-    let pending = std::mem::take(pending);
-    for (token, item) in &pending {
-        if let Some((_, agent)) = rows(state, "agents").find(|(id, _)| *id == token).filter(|(_, agent)| alive(pid(agent, "pid"))) {
-            interrupt(tracker, agent, item["reason"].as_str().unwrap_or("pending-turn-complete"));
-        }
-    }
-    !pending.is_empty()
-}
-
-/// Send Ctrl+C to a queued Local agent, or to its wrapper when the agent cannot take it.
-/// Parameters: tracker - files and log; agent - agent row; reason - text for the log.
-/// Returns: None.
-fn interrupt(tracker: &Tracker, agent: &Object, reason: &str) {
-    if text(agent, "kind") != "qwen" || !(flag(agent, "queue_id") || flag(agent, "followup_chain")) {
-        return;
-    }
-    let (child, wrapper) = (pid(agent, "child_pid"), pid(agent, "pid"));
-    // SAFETY: these calls only take process identifiers. A negative target is a process group.
-    let send = |target: i32| if unsafe { libc::kill(target, libc::SIGINT) } == 0 { Ok(()) } else { Err(std::io::Error::last_os_error()) };
-    let (group, own) = unsafe { (libc::getpgid(wrapper), libc::getpgrp()) };
-    let targets = [
-        (alive(child), child, format!("child pid={child} wrapper_pid={wrapper}")),
-        // Group 1 is excluded because -1 would reach every process of the user.
-        (alive(wrapper) && group > 1 && group != own, -group, format!("wrapper pgid={group} pid={wrapper}")),
-        (alive(wrapper), wrapper, format!("wrapper pid={wrapper}")),
-    ];
-    for (_, target, name) in targets.into_iter().filter(|(usable, ..)| *usable) {
-        match send(target) {
-            Ok(()) => return tracker.log.add(&format!("interrupt qwen {name} reason={reason}")),
-            Err(error) => tracker.log.add(&format!("interrupt qwen {name} failed: {error}")),
-        }
-    }
+/// Clear any legacy pending Local interrupt entries without interrupting live sessions.
+/// Parameters: _tracker - files and log; state - agent table.
+/// Returns: whether any stale entries were cleared.
+fn deliver_interrupts(_tracker: &Tracker, state: &mut Object) -> bool {
+    eprintln!("state_keys={:?}", state.keys().collect::<Vec<_>>());
+    let Some(pending) = state.get_mut("pending_qwen_interrupts").and_then(Value::as_object_mut) else {
+        eprintln!("false");
+        return false;
+    };
+    let cleared = !pending.is_empty();
+    pending.clear();
+    eprintln!("{cleared}");
+    cleared
 }
 
 /// Close queue items whose waiting command is gone.

@@ -123,17 +123,21 @@ EOF
 
 # install_qwen3_8_27b_model - configure ACC coding models through their owner.
 # Interactive runs open the repeatable model screen; when this optional component
-# is explicitly selected, automated runs add Qwen3.8-27B as the main model while
+# is explicitly selected, automated runs add Qwen4-35B-A3B as the main model while
 # preserving separately selected custom models. The owner catalog keeps Qwen off
 # by default and available for this opt-in path.
+# Parameters: none.
+# Returns: 0 when the delegated model install succeeds, or its non-zero status.
 install_qwen3_8_27b_model() {
+  printf 'parameters=none\n' >&2
   msg "Configuring Agent Command Center models through linux_lmstudio_local_agents"
   if [ ! -f "$ACC_LMSTUDIO_LOCAL_AGENTS_DIR/install.sh" ]; then
     INSTALLER_AUTH=1 ensure_linked_repository \
       "LM Studio local-agents" "$ACC_LMSTUDIO_LOCAL_AGENTS_DIR" \
-      "$ACC_LMSTUDIO_LOCAL_AGENTS_REPO_URL" || return 1
+      "$ACC_LMSTUDIO_LOCAL_AGENTS_REPO_URL" || { printf '1\n' >&2; return 1; }
   fi
   local catalog="$TARGET_HOME/.config/lmstudio-local-agents/configs/lmstudio/model-profiles.json"
+  local status=0
   if [ ! -f "$catalog" ] || ! python3 - "$catalog" <<'PY'
 import json, sys
 try:
@@ -141,15 +145,17 @@ try:
 except (OSError, ValueError):
     raise SystemExit(1)
 raise SystemExit(0 if any(
-    p.get("id") == "qwen3.8-27b" and p.get("default_install") for p in profiles
+    p.get("id") == "qwen4-35b-a3b" and p.get("default_install") for p in profiles
 ) else 1)
 PY
   then
-    LMLA_ADD_MODELS=qwen3.8-27b LMLA_MAIN_MODEL=qwen3.8-27b \
-      run_lmstudio_local_agents_installer --select models
+    LMLA_ADD_MODELS=qwen4-35b-a3b LMLA_MAIN_MODEL=qwen4-35b-a3b \
+      run_lmstudio_local_agents_installer --select models || status=$?
   else
-    run_lmstudio_local_agents_installer --select models
+    run_lmstudio_local_agents_installer --select models || status=$?
   fi
+  printf '%s\n' "$status" >&2
+  return "$status"
 }
 
 # configure_acc_models — open the LM Studio owner's full A/E/G/S model screen.

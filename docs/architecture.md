@@ -225,7 +225,7 @@ linux_agent_command_center/
 │   ├── codex_agent_tracker.sh      # Shared setup helper used by standalone and installation_scripts
 │   ├── codex_main_runtime.sh       # Reuses the local fork main binary for NVIDIA
 │   ├── pxpipe_proxy.sh              # Optional Claude token-saving proxy component
-│   ├── qwen_terminal.sh            # Qwen terminal restoration and follow-up input helpers
+│   ├── qwen_terminal.sh            # Codex provider terminal restoration helpers
 │   └── qwen_codex.sh               # Qwen/Codex wrapper installation and model catalog helpers
 ├── scripts/
 │   ├── codex-agent-tracker         # Main tracker CLI

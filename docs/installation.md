@@ -120,7 +120,7 @@ The standalone installer:
 - Adds shell helpers: `ca`, `cap`, `cca`, `cla`, `qa`, `oa`, `na`, `cr`, `ccr`, `clr`,
   `qr`, `nr`, `cac`, `ccc`, `clac`, `qac`, `fr`, and `acc`.
 - Installs the isolated **OpenRouter Codex** launchers `oa` (tracking-aware,
-  with the reserved energetic-female voice and follow-up) and `openr` (plain,
+  with the reserved energetic-female voice) and `openr` (plain,
   un-tracked). Both
   point an isolated `~/.codex-openrouter` Codex home at the OpenRouter HTTP API
   with a configurable model (`OPENROUTER_CODEX_MODEL`, default
@@ -178,7 +178,7 @@ or none, and **Enter** installs the selection. Components:
 | `codex_wrapper` | Tracking-aware Codex wrapper | on |
 | `grok_wrapper` | Tracking-aware Grok wrapper | on |
 | `lm_studio` | LM Studio local-agent serving (optional delegated install; the master installer exposes `linux_lmstudio_local_agents` directly) | off |
-| `qwen3_8_27b_model` | Local LM Studio Qwen3.8-27B model and catalog configurator | off |
+| `qwen3_8_27b_model` | Local LM Studio Qwen4-35B-A3B model and catalog configurator | off |
 | `qwen_notify_hook` | Qwen notify hook refresh | on |
 | `openrouter_notify_hook` | OpenRouter Codex (`oa`/`openr`) CLI install/refresh | on |
 | `nvidia_notify_hook` | NVIDIA Codex (`na`/`nvi`) CLI install/refresh | on |
@@ -205,7 +205,7 @@ owns installation of the native provider CLIs.
 
 The `qwen3_8_27b_model` component is optional and off by default. Select it with
 `bash install.sh --select qwen3_8_27b_model`, or enable it in the standalone or
-master component menu. It delegates Qwen3.8-27B model installation to
+master component menu. It delegates Qwen4-35B-A3B model installation to
 `linux_lmstudio_local_agents`, where the model is also not installed or loaded
 at startup by default. In the model configurator, press `A` to add Hugging Face
 URLs or `owner/model@quant` entries. Model downloads and runtime

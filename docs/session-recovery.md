@@ -229,21 +229,10 @@ interactive TUI with a positional prompt, `gr`/`gra` use `--continue`, and the
 automated commit command `gac` uses headless `--single` mode. `ga`, `gr`, and
 `gra` auto-prefix `/goal` by default (suppress with `-ng/--no-goal` or the
 `goal-default` setting); all four still accept `-g/--goal` to force the prefix.
-`qa`/`qr` launches keep Local/Qwen queue behavior.
-Queued Local runs restore terminal modes after Codex exits, then show a
-`qwen follow-up>` prompt in the invoking terminal. Entering text resumes the
-latest Local session through `qr`; empty input exits. Follow-up-launched `qr`
-turns are marked as the same prompt chain, so the wrapper regains control and
-shows the next `qwen follow-up>` prompt after each completed Local turn. The
-prompt waits indefinitely for user input (no timeout), allowing arbitrarily long prompts to be entered. Direct follow-up turns also watch the selected
-session log for a new `task_complete` event, so the prompt chain continues even
-if the external monitor is restarted or unavailable.
-
-Running `qr` without a prompt opens Qwen's full `resume --all` picker in the
-current terminal. After a session is selected, the wrapper detects the new
-Qwen shell snapshot, interrupts the Codex TUI, and returns to the normal
-`qwen follow-up>` prompt for that selected thread. If no selection is detected
-within `QWEN_CODEX_PICKER_HANDOFF_TIMEOUT`, Qwen remains in control.
+`qa`/`qr` launches keep Local/Qwen queue behavior and stay directly inside the
+native Codex TUI after each turn. Running `qr` without a prompt opens Codex's
+cwd-scoped `resume` picker (or `resume --all` for `qra`) in the current
+terminal. When Codex exits, the wrapper restores terminal modes cleanly.
 
 Agent window statuses are sampled independently of process scanning, log watching,
 and announcements, with a 200 ms target polling interval. After a login or
