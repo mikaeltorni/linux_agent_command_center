@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Removed four Python modules that nothing ran.
 - The Claude session-start hook is a native program. Uninstalling it no longer
   removes your own hooks from the same settings entry.
 - The installer edits CLI settings with a native tool. It now keeps symlinks and

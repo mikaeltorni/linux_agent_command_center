@@ -92,7 +92,6 @@ from test_codex_account_instances_shortcuts import (
     test_ca2_keeps_flags_and_multiword_prompt,
     test_cr2_and_cac2_rewrite_to_family_commands,
     test_unknown_ca9_fails_before_launch,
-    test_wrapper_template_pins_instance_from_command_name,
     test_ca2_then_plain_ca_reuses_instance_two,
     test_ca1_reselects_primary_for_later_ca,
     test_list_marks_the_selected_instance,
