@@ -71,7 +71,8 @@ def test_monitor_schedules_automatic_codex_checks(monkeypatch):
     monkeypatch.setattr(tracker, "_monitor_loop", lambda _guard, output=None: 0)
     assert tracker.cmd_monitor(None) == 0
     assert [Path(part).name for part in events[0]] == ["acc-rate-limit-worker", "codex-agent-tracker"]
-    assert events[1:] == ["terminate", "wait"]
+    assert [Path(part).name for part in events[1]] == ["acc-github-activity"]
+    assert sorted(events[2:]) == ["terminate"] * 2 + ["wait"] * 2
     print(None)
 
 

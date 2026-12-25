@@ -105,7 +105,7 @@ sources or counting copied Codex sessions twice.
 
 Vibe splits across two sources so the `vibe` row shows in the same harness
 rate strip as Codex and Antigravity without double counting. Live rates come
-from the local session journals: `acc_token_usage` scans
+from the local session journals: `acc-harness-rates` scans
 `~/.vibe/logs/session/**/journal/*.jsonl` (marker-matched and mtime-cached,
 `child-*` subagent sessions skipped) and converts each session's cumulative
 `session.tokenUsage` counters into timestamped deltas — `outputTokens` deltas

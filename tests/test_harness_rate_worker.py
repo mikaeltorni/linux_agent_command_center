@@ -8,6 +8,7 @@ from pathlib import Path
 
 import acc_model_status_bar as model
 import agent_status_publisher as publisher
+from rust_tools import tool_path
 
 SCRIPTS = Path(__file__).resolve().parents[1] / "scripts"
 
@@ -36,7 +37,7 @@ def worker_pids():
     """
     print("parameters=none")
     found = subprocess.run(
-        ["pgrep", "-P", str(os.getpid()), "-f", "harness_rate_worker.py"], capture_output=True, text=True
+        ["pgrep", "-P", str(os.getpid()), "-f", "acc-harness-rates"], capture_output=True, text=True
     )
     result = [int(pid) for pid in found.stdout.split()]
     print(result)
@@ -50,6 +51,7 @@ def test_rates_come_from_a_child_that_restarts_and_stops(monkeypatch, tmp_path):
     Returns: None.
     """
     print(f"monkeypatch={monkeypatch} tmp_path={tmp_path}")
+    monkeypatch.setattr("harness_rate_worker.rates_program", lambda: tool_path("acc-harness-rates"))
     monkeypatch.setenv("HOME", str(tmp_path))
     monkeypatch.setenv("ACC_TRACKER_STATE_DIR", str(tmp_path / "state"))
     local_calls = []
@@ -84,7 +86,7 @@ def test_worker_exits_when_the_monitor_disappears(tmp_path):
     print(f"tmp_path={tmp_path}")
     env = {**os.environ, "HOME": str(tmp_path), "ACC_TRACKER_STATE_DIR": str(tmp_path / "state")}
     worker = subprocess.Popen(
-        [sys.executable, str(SCRIPTS / "harness_rate_worker.py")],
+        [tool_path("acc-harness-rates")],
         stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, env=env,
     )
     try:

@@ -158,8 +158,8 @@ and HEAD, including unpushed work, and counts each hash once by committer
 time when the author or committer matches the configured Git email. It
 does not fetch or count remote-only history.
 
-ACC itself is the source of GitHub star activity: the tracker monitor polls
-every registered project's origin stargazers through `gh` and records each
+ACC itself is the source of GitHub star activity: the monitor's
+`acc-github-activity` program polls every registered project's origin stargazers through `gh` and records each
 `starred`, `unstarred`, and `forked` event — including the username of who
 removed a star — in
 `$ACC_TRACKER_STATE_DIR/github_activity.json`. The snapshot nets star

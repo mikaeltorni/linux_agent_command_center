@@ -6,9 +6,14 @@ unmocked code paths that reach the tracker do not speak real announcements.
 
 from __future__ import annotations
 
+import atexit
+import functools
 import importlib.util
 import os
+import shutil
+import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 import pytest
@@ -81,6 +86,52 @@ def _isolated_summary_cache(tmp_path, monkeypatch):
 
     print(None)
 
+def isolate_session_bus() -> None:
+    """Keep every child process away from the desktop session of the user.
+
+    The installer libraries fall back to `/run/user/<uid>/bus`, so a test that
+    passes its own `env` would otherwise reach the real desktop settings.
+    Parameters: none.
+    Returns: None.
+    """
+    print("parameters=none", file=sys.stderr)
+    isolated = {"DBUS_SESSION_BUS_ADDRESS": "unix:path=/dev/null", "XDG_RUNTIME_DIR": _runtime_dir()}
+    os.environ.update(isolated)
+    if not hasattr(subprocess.Popen, "acc_isolated"):
+        start = subprocess.Popen.__init__
+
+        @functools.wraps(start)
+        def start_isolated(self, *args, **kwargs) -> None:
+            """Add the isolated session to an environment that lacks one.
+
+            Parameters: self - process; args, kwargs - arguments of `Popen`.
+            Returns: None.
+            """
+            print("self=Popen", file=sys.stderr)
+            if kwargs.get("env") is not None:
+                kwargs["env"] = isolated | dict(kwargs["env"])
+            start(self, *args, **kwargs)
+            print(None, file=sys.stderr)
+
+        subprocess.Popen.__init__ = start_isolated
+        subprocess.Popen.acc_isolated = True
+    print(None, file=sys.stderr)
+
+
+@functools.lru_cache(maxsize=None)
+def _runtime_dir() -> str:
+    """Create the private runtime directory of this test run.
+
+    Parameters: none.
+    Returns: its path, removed when the run ends.
+    """
+    print("parameters=none", file=sys.stderr)
+    folder = tempfile.mkdtemp(prefix="acc-run-")
+    atexit.register(shutil.rmtree, folder, ignore_errors=True)
+    print(folder, file=sys.stderr)
+    return folder
+
+
 def pytest_sessionstart(session) -> None:
     """Detach tests and their child processes from the desktop and mute tracker audio.
 
@@ -102,7 +153,7 @@ def pytest_sessionstart(session) -> None:
                 "WAYLAND_DISPLAY", "WAYLAND_SOCKET", "XDG_ACTIVATION_TOKEN", "DESKTOP_STARTUP_ID"):
         os.environ.pop(key, None)
     os.environ["DISPLAY"] = os.environ.get("ACC_TEST_X11_DISPLAY", "")
-    os.environ["DBUS_SESSION_BUS_ADDRESS"] = "unix:path=/dev/null"
+    isolate_session_bus()
     os.environ["ATTS_NO_AUDIO"] = "1"
     os.environ["ACC_TRACKER_NO_AUDIO"] = "1"
     os.environ.setdefault("ACC_USE_EXTERNAL_KITTY_DESCRIPTION", "0")

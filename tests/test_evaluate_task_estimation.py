@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import gc
 import hashlib
 import json
 import sqlite3
+from contextlib import closing
 
 import pytest
 
@@ -20,15 +22,19 @@ def seed_forecasts(tmp_path, rows):
     print(f"tmp_path={tmp_path} rows={rows}")
     history = TaskTimeHistory(tmp_path)
     history.record_completed("schema-seed", seconds=60, units=1)
-    with sqlite3.connect(history.path) as db:
+    with closing(sqlite3.connect(history.path)) as db, db:
         db.executemany(
             "INSERT INTO forecasts (task_key, done, bucket, project, kind, model, effort, active, "
             "raw_seconds, unit_rate, actual_seconds, recorded_at, history_kind, predicted_seconds, total_steps) "
             "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             rows,
         )
-    print(history.path)
-    return history.path
+    path = history.path
+    # A connection that is closed later would rewrite the file during the test.
+    del history
+    gc.collect()
+    print(path)
+    return path
 
 
 def forecast(task_key, done, predicted, actual, *, bucket="middle", history_kind="workflow stages"):

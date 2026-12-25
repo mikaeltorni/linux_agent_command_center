@@ -152,7 +152,7 @@ def dashboard_entries(snapshot, now):
     Parameters: snapshot - decoded tracker status document; now - current time in UTC.
     Returns: list of session rows paired with remaining wait seconds or None.
     """
-    print(f"snapshot={snapshot} now={now}")
+    print(f"snapshot={type(snapshot).__name__} now={now}")
     rows = snapshot.get("entries", [])
     result = []
     for row in rows if isinstance(rows, list) else ():
@@ -165,7 +165,7 @@ def dashboard_entries(snapshot, now):
                 or run_phase_is_active(row.get("phase"))
             ):
                 result.append((row, wait_seconds))
-    print(result)
+    print(f"count={len(result)}")
     return result
 
 

@@ -1,116 +1,167 @@
-#!/usr/bin/env python3
-"""Count reported CLI tokens and estimate per-harness tokens-per-second.
+"""Token rates and daily totals of the CLIs, read by the native `acc-harness-rates`.
 
-Agent Command Center aggregates usage across providers and delegates Codex
-rollout parsing to linux_codex_token_counter_dep. It reads local Claude,
-OpenCode, and Gemini history shapes Phrase Automation used to scan, plus Grok
-CLI ``inference_done`` records and the per-call usage stored in Antigravity's
-``~/.gemini/antigravity-cli/conversations/*.db`` stores, but it
-does not import or call that project. Counters are reported values only —
-records without a usage field are skipped, never estimated from prompt text.
-Vibe usage is split across two sources so the same ``vibe`` harness appears in
-both views without double counting: live per-turn rates come from the local
-session journals (``~/.vibe/logs/session/**/journal/*.jsonl``, cumulative
-``session.tokenUsage`` counters converted to timestamped deltas), while the
-Mistral admin usage console (``admin.mistral.ai`` … ``view=costs``) scraped
-periodically by ``vibe_admin_usage`` feeds only the retained
-daily/total graph from its cached state.
-
-Codex-family homes map to harness ids (``.codex`` / ``.codex-account-N`` →
-``codex``, ``.codex-qwen`` → ``qwen``, and so on) so numbered instances never
-become their own rate rows.
-
-Components:
-  - ``scan_token_increments``: walk CLI histories into timestamped deltas
-  - ``collect_usage``: retain missing sources and publish daily/project totals
-  - ``tokens_in_window``: sum increments whose timestamps fall in a window
-  - ``harness_rates``: per-harness tok/s rows for the model-status payload
+The program scans the history files of every CLI, publishes
+``daily_token_usage.json`` and prints one rate row per harness.
 """
 
 from __future__ import annotations
 
 import json
-import math
 import os
-import sqlite3
-import tempfile
-from dataclasses import dataclass, field
-from datetime import datetime, timezone
+import subprocess
+import sys
+from datetime import datetime
 from pathlib import Path
-from typing import Any, Callable, Iterable, Sequence
+from typing import Any, Sequence
 
-from acc_logging_utils import get_logger, log_call
-
-import vibe_admin_usage
+from acc_logging_utils import get_logger
 
 logger = get_logger(__name__)
 
-# Display order matches acc_model_status_bar.PROVIDERS. Gemini is scanned for
-# daily totals but is not an ACC harness rate row.
-DEFAULT_RATE_HARNESSES: tuple[tuple[str, str], ...] = (
-    ("claude", "Claude"),
-    ("codex", "Codex"),
-    ("grok", "Grok"),
-    ("qwen", "Qwen"),
-    ("openrouter", "OpenRouter"),
-    ("nvidia", "NVIDIA"),
-    ("opencode", "OpenCode"),
-    ("antigravity", "Antigravity"),
-    ("cline", "Cline"),
-    ("api", "API"),
-    ("vibe", "Vibe"),
-)
-
-_FILE_CACHE: dict[str, tuple[tuple[float, ...], tuple[Any, ...]]] = {}
-
-DAILY_PAYLOAD_FILENAME = "daily_token_usage.json"
-SOURCE_STATE_FILENAME = "token_usage_sources.json"
-SOURCE_IDS_FILENAME = "token_usage_source_ids.json"
+RATES_PROGRAM = "acc-harness-rates"
+SCAN_TIMEOUT_SECONDS = 300
 
 
-@dataclass(frozen=True)
-class TokenIncrement:
-    """One reported token delta at a known timestamp.
+def harness_kind_for_root(name: str) -> str:
+    """Map provider homes and retained usage identifiers to ACC harnesses.
 
-    Attributes:
-        timestamp: Unix epoch seconds of the usage record.
-        tokens: Positive reported delta (Codex cumulative counters already
-            converted to a delta).
-        harness: ACC provider kind (``codex``, ``claude``, ``qwen``, …).
-        project: Normalized session cwd, or empty when the record has none.
-        source: Absolute history file that produced this increment.
-        processed_tokens: Input/context/output usage for daily graphs. When
-            absent, the provider's existing reported total is used.
+    Parameters: name - native home basename or retained source label.
+    Returns: harness kind, or an empty string for an unknown source.
     """
+    print(f"name={name}")
+    known = {
+        ".codex-qwen": "qwen",
+        ".codex-openrouter": "openrouter",
+        ".codex-nvidia": "nvidia",
+        ".codex-api": "api",
+        ".grok": "grok",
+        ".gemini": "gemini",
+        "opencode": "opencode",
+        "antigravity": "antigravity",
+        "vibe-admin": "vibe",
+    }
+    result = known.get(name, "")
+    if not result:
+        result = next((kind for kind in ("codex", "claude", "cline") if name.startswith("." + kind)), "")
+    print(result)
+    return result
 
-    timestamp: float
-    tokens: int
-    harness: str
-    project: str
-    source: str
-    processed_tokens: int | None = None
+
+def parse_timestamp(value: object) -> float | None:
+    """Convert a CLI timestamp to Unix epoch seconds."""
+    try:
+        if isinstance(value, bool):
+            return None
+        if isinstance(value, (int, float)):
+            timestamp = float(value)
+            if timestamp > 1e12:
+                timestamp /= 1000.0
+            return timestamp
+        if isinstance(value, str):
+            return datetime.fromisoformat(value.replace("Z", "+00:00")).timestamp()
+    except (OverflowError, OSError, ValueError):
+        return None
+    return None
 
 
-@dataclass
-class UsageSnapshot:
-    """Live increments plus retained daily totals for Phrase Automation.
+def resolve_usage_home(home: Path | None = None) -> Path:
+    """Return the home directory whose CLI histories should be scanned.
 
-    Attributes:
-        increments: Timestamped deltas from files that still exist.
-        daily: Workspace totals keyed by local calendar day.
-        by_project: Daily totals keyed by normalized project path.
+    Pytest must not walk the developer's real ``~/.codex`` trees. Callers that
+    need a fixture home pass it explicitly.
+
+    Args:
+        home: Explicit scan root. ``None`` uses ``Path.home()`` outside tests.
+
+    Returns:
+        Directory to glob for CLI history files.
     """
-
-    increments: list[TokenIncrement] = field(default_factory=list)
-    daily: dict[str, int] = field(default_factory=dict)
-    by_project: dict[str, dict[str, int]] = field(default_factory=dict)
-
-# --- Focused sibling modules -------------------------------------------
-# The monolithic body of this script lives in the sibling modules below.
-# Each sibling is exec'd into this module's own namespace so every public
-# name, module attribute and CLI entrypoint keeps working unchanged.
-from sibling_loader import load_siblings
-
-load_siblings(globals(), ['acc_token_usage_paths', 'acc_token_usage_parse', 'acc_token_usage_increments', 'acc_token_usage_more_increments', 'acc_token_usage_vibe', 'acc_token_usage_projects', 'acc_token_usage_io', 'acc_token_usage_merge2', 'acc_token_usage_proxy', 'acc_token_usage_collect', 'acc_token_usage_rates'])
+    if home is not None:
+        return home
+    if os.environ.get("PYTEST_CURRENT_TEST"):
+        logger.debug("token scan using empty home under pytest")
+        return Path("/nonexistent-acc-token-usage-home")
+    return Path.home()
 
 
+def format_compact_tokens(value: object) -> str:
+    """Format a token count using whole thousands and compact larger units.
+
+    Parameters: value - token count to format.
+    Returns: compact label or n/a for invalid values.
+    """
+    print(f"value={value}")
+    result = "n/a"
+    if value is not None and not isinstance(value, bool):
+        try:
+            amount = int(value)
+        except (TypeError, ValueError):
+            pass
+        else:
+            if 0 <= amount < 1000:
+                result = str(amount)
+            elif amount >= 1000:
+                scaled = float(amount)
+                suffixes = ("k", "M", "B", "T")
+                index = -1
+                while scaled >= 1000 and index < len(suffixes) - 1:
+                    scaled /= 1000
+                    index += 1
+                text = f"{scaled:.0f}" if index == 0 or scaled >= 10 else f"{scaled:.1f}".replace(".0", "")
+                result = f"{text}{suffixes[index]}"
+    print(result)
+    return result
+
+
+def harness_has_minute_activity(row: dict[str, object]) -> bool:
+    """True when a published harness row reported tokens in the last minute."""
+    value = row.get("tokens_per_minute")
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and value > 0
+
+
+def active_harness_rates(rows: Sequence[dict[str, object]]) -> list[dict[str, object]]:
+    """Keep harness rows that have tokens-per-minute activity.
+
+    Idle 0 tok/s rows and missing counters are omitted from the status menu
+    and ``model-status`` plain text. Hour-only totals stay in the JSON payload.
+    """
+    return [row for row in rows if harness_has_minute_activity(row)]
+
+
+def rates_program() -> Path:
+    """Locate the scanner beside the installed scripts, or in the build of a checkout.
+
+    Parameters: none.
+    Returns: its path, which may not exist.
+    """
+    print("parameters=none", file=sys.stderr)
+    folder = Path(__file__).resolve().parent
+    installed = folder / RATES_PROGRAM
+    result = installed if installed.exists() else folder.parent / "target" / "release" / RATES_PROGRAM
+    print(result, file=sys.stderr)
+    return result
+
+
+def build_published_harness_rates(
+    home: Path | None = None, *, now: datetime | None = None, state_dir: Path | None = None
+) -> list[dict[str, Any]]:
+    """Scan the CLI histories once, publish the daily totals and return the rates.
+
+    Parameters: home - CLI history root; now - end of the rate windows, defaults to the current time; state_dir - tracker state directory.
+    Returns: one row per harness, or no rows when the scan fails.
+    """
+    print(f"home={home} now={now} state_dir={state_dir}", file=sys.stderr)
+    command = [str(rates_program()), "--once"]
+    if now is not None:
+        command.append(str(now.timestamp()))
+    environment = os.environ | {"HOME": str(resolve_usage_home(home))}
+    if state_dir is not None:
+        environment["ACC_TRACKER_STATE_DIR"] = str(state_dir)
+    try:
+        reply = subprocess.run(command, env=environment, capture_output=True, text=True, timeout=SCAN_TIMEOUT_SECONDS, check=True)
+        rows = json.loads(reply.stdout)
+    except (OSError, subprocess.SubprocessError, ValueError) as error:
+        logger.warning("Cannot read token rates: %s", error)
+        rows = []
+    print(rows, file=sys.stderr)
+    return rows

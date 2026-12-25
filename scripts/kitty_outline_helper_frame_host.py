@@ -50,6 +50,9 @@ from agent_workflow_status import (  # type: ignore
 
 
 
+# A changed plan is read at once. Estimates, summaries and skills may follow later.
+WORKFLOW_RECHECK_SECONDS = 2.0
+
 
 class OutlineFrameHost:
     """Four solid X11 strips for one note."""
@@ -199,7 +202,7 @@ class OutlineFrameHost:
         print(f"self={object.__repr__(self)}")
         now = time.monotonic()
         signature = workflow_file_signature(self.workflow_project) if self.workflow_project else None
-        if (now - self._workflow_checked_at < 0.5
+        if (now - self._workflow_checked_at < WORKFLOW_RECHECK_SECONDS
                 and signature == getattr(self, "_workflow_signature", None)):
             print(None)
             return

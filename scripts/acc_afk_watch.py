@@ -5,12 +5,17 @@ import select
 from concurrent.futures import ThreadPoolExecutor
 import os
 import subprocess
+import time
 import tkinter as tk
 from tkinter import Canvas as TkCanvas, TclError
 from pathlib import Path
 from datetime import date, datetime, timedelta, timezone
 
 
+
+
+# The hidden dashboard is kept drawn, so that a shortcut shows it at once.
+HIDDEN_REFRESH_SECONDS = 5.0
 
 
 def watch(manual=False):
@@ -161,7 +166,7 @@ def _watch_impl(manual=False):
         Parameters: monitor - primary display geometry, snapshot - joined dashboard data.
         Returns: None.
         """
-        print(f"monitor={monitor} snapshot={snapshot}")
+        print(f"monitor={monitor} snapshot=<redacted>")
         nonlocal geometry
         if monitor is None and isinstance(canvas, TkCanvas):
             monitor = f"{window.winfo_screenwidth()}x{window.winfo_screenheight()}+0+0"
@@ -280,7 +285,7 @@ def _watch_impl(manual=False):
         Returns: None.
         """
         print("parameters=none")
-        nonlocal pending_frame, cancel_input
+        nonlocal pending_frame, cancel_input, drawn_at
         nonlocal visible
         if closed:
             print(None)
@@ -306,13 +311,16 @@ def _watch_impl(manual=False):
             standby.update(idle_seconds, input_known=idle is not None or b"activity" in activity)
         power_saved = standby is not None and standby.saved
         show_status = idle_seconds >= screensaver_seconds and not power_saved
-        sources = dashboard_sources(state) if show_status or hotkey is not None else ({}, {})
+        due = visible or time.monotonic() - drawn_at >= HIDDEN_REFRESH_SECONDS
+        sources = dashboard_sources(state) if show_status or due and hotkey is not None else ({}, {})
         automatic = show_status and dashboard_entries(sources[0], datetime.now(timezone.utc))
         if loader is not None:
-            if pending_frame is None and not power_saved:
+            if pending_frame is None and not power_saved and (due or show_status):
+                drawn_at = time.monotonic()
                 pending_frame = loader.submit(_load_dashboard, sources, state, status_root, False)
                 window.after(16, finish_refresh)
-        elif automatic or hotkey is not None:
+        elif automatic or due and hotkey is not None:
+            drawn_at = time.monotonic()
             # Prime the canvas once before accepting hotkeys.
             prepare_dashboard(*_load_dashboard(
                 sources, state, status_root, not visible and hotkey is None,
@@ -330,6 +338,7 @@ def _watch_impl(manual=False):
         print(None)
 
     pending_frame = loader = None
+    drawn_at = float("-inf")
     try:
         if manual:
             refresh_manual()

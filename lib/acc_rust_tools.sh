@@ -111,6 +111,8 @@ acc_install_tracker_tools() {
   acc_install_rust_tool acc-antigravity-hook "$1/acc-antigravity-hook" || return 1
   acc_install_rust_tool acc-queue-worker "$1/acc-queue-worker" || return 1
   acc_install_rust_tool acc-rate-limit-worker "$1/acc-rate-limit-worker" || return 1
+  acc_install_rust_tool acc-github-activity "$1/acc-github-activity" || return 1
+  acc_install_rust_tool acc-harness-rates "$1/acc-harness-rates" || return 1
   acc_install_rust_tool acc-vibe-hook "$1/acc-vibe-hook" || return 1
   printf '0\n' >&2
 }

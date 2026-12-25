@@ -27,7 +27,6 @@ STATE_FILENAME = "vibe_admin_usage.json"
 ADMIN_ORIGIN = "https://admin.mistral.ai"
 TIMESERIES_PROC = "usage.costTimeseries"
 DEFAULT_WORKSPACE_ID = "6b685734-9baf-462e-b0d0-4136b5dc5c63"
-VIBE_SOURCE_PREFIX = "vibe-admin://"
 # API-key logins are billed as "vibe"; subscription (OIDC) logins as "usage".
 VIBE_USAGE_TYPES = frozenset({"vibe", "usage"})
 TOKEN_BILLING_GROUPS = frozenset({"input", "output", "cached"})
@@ -451,28 +450,6 @@ def save_state(state_dir: Path, state: dict[str, Any]) -> None:
         raise
     print(None)
     return None
-
-
-def daily_map(state: dict[str, Any]) -> dict[str, int]:
-    """Return the validated daily Vibe token map from a state dict.
-    Parameters: state - state dict from load_state/refresh_state.
-    Returns: ``{local ISO day: tokens}`` mapping.
-    """
-    print(f"state={state}")
-    result = _valid_daily(state.get("daily")) if isinstance(state, dict) else {}
-    print(result)
-    return result
-
-
-def needs_login(state: dict[str, Any]) -> bool:
-    """Return whether the cached state says the admin session must log in again.
-    Parameters: state - state dict from load_state/refresh_state.
-    Returns: True when ``login_required`` is set.
-    """
-    print(f"state={state}")
-    result = bool(state.get("login_required")) if isinstance(state, dict) else False
-    print(result)
-    return result
 
 
 def refresh_state(

@@ -46,9 +46,20 @@ path = "src/bin/load-project-agents.rs"
 name = "acc-queue-worker"
 path = "src/bin/acc-queue-worker.rs"
 
+[[bin]]
+name = "acc-github-activity"
+path = "src/bin/acc-github-activity.rs"
+
+[[bin]]
+name = "acc-harness-rates"
+path = "src/bin/acc-harness-rates.rs"
+
 [dependencies]
 libc = "0.2"
+memchr = "2"
 regex-lite = "0.1"
+rusqlite = { version = "0.44", default-features = false, features = ["bundled"] }
+serde = { version = "1", features = ["derive"] }
 sha2 = "0.10"
 toml = { version = "1.1", default-features = false, features = ["parse", "serde", "std"] }
 serde_json = { version = "1", features = ["preserve_order", "arbitrary_precision"] }
