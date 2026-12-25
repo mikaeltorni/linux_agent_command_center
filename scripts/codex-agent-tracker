@@ -584,6 +584,7 @@ def __build_parser_impl():
     sub.add_parser("queue-worker").set_defaults(func=cmd_queue_worker)
     process_pending = _register_process_pending_parser(sub, parser)
     turn_start = _register_turn_start_parser(sub, parser)
+    _register_vibe_resumed_turn_parser(sub, parser)
     turn_input = _register_turn_input_parser(sub, parser)
     turn_complete = _register_turn_complete_parser(sub, parser)
     child_pid = _register_child_pid_parser(sub, parser)

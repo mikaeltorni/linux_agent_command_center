@@ -6,7 +6,7 @@
 pub mod registry;
 pub mod store;
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 /// Locate the tracker state directory.
 /// Parameters: none; reads the environment.
@@ -22,4 +22,15 @@ pub fn state_dir() -> PathBuf {
 /// Returns: HOME, or an empty path when it is unset.
 pub fn home_dir() -> PathBuf {
     std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default()
+}
+
+/// Replace a leading `~`.
+/// Parameters: path - configured path; home - home directory.
+/// Returns: the expanded path.
+pub fn expand_home(path: &str, home: &Path) -> PathBuf {
+    match path.strip_prefix('~') {
+        Some("") => home.to_path_buf(),
+        Some(rest) if rest.starts_with('/') => home.join(rest.trim_start_matches('/')),
+        _ => PathBuf::from(path),
+    }
 }

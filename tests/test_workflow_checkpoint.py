@@ -8,6 +8,7 @@ import sys
 import time
 
 from agent_workflow_status import read_workflow_progress
+from rust_tools import tool_path
 from test_kitty_outline import _host_with_mock_display
 
 
@@ -30,7 +31,7 @@ PLAN = """# Workflow
 | 4 | Write code | clicks | 3.2 | Fix clicks | pending | |
 | 5 | Write code | clicks | 3.3 | Commit fix | pending | |
 """
-HOOK = Path(__file__).resolve().parents[1] / "scripts/vibe_session_hook.py"
+HOOK = tool_path("acc-vibe-hook")
 
 
 def test_overdue_plan_is_distinguished_from_current_outline_progress(tmp_path):
@@ -112,7 +113,7 @@ def test_native_vibe_shell_completion_reminds_once_to_update_overdue_plan(tmp_pa
             newer = previous + 60 * 10**9
             os.utime(plan, ns=(newer, newer))
         result = subprocess.run(
-            [sys.executable, str(HOOK), "--workflow-checkpoint"],
+            [str(HOOK), "--workflow-checkpoint"],
             input=json.dumps(payload), env=env, capture_output=True, text=True, timeout=5,
         )
         assert result.returncode == 0, (name, result.stderr)

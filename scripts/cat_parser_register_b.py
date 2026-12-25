@@ -522,6 +522,21 @@ def _register_turn_start_parser(sub, parser):
 
 
 
+def _register_vibe_resumed_turn_parser(sub, parser):
+    """Register the internal command that the native Vibe hook uses on resume.
+
+    Parameters: sub - subparsers action of the root dispatcher parser; parser - the root parser.
+    Returns: the new subparser.
+    """
+    print(f"sub={sub} parser={parser}", file=sys.stderr)
+    resumed = sub.add_parser("vibe-resumed-turn")
+    resumed.add_argument("--session", required=True)
+    resumed.add_argument("--transcript", required=True)
+    resumed.set_defaults(func=cmd_vibe_resumed_turn)
+    print(resumed, file=sys.stderr)
+    return resumed
+
+
 def _register_turn_input_parser(sub, parser):
     """Register the 'turn_input' subparser, nested subparsers, options and defaults.
 

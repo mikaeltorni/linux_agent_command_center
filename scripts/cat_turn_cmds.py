@@ -67,6 +67,22 @@ def reset_prompt_workflow(agent: dict, turn_id: str, prompt: str, submitted_at: 
     return result
 
 
+def cmd_vibe_resumed_turn(args: argparse.Namespace) -> int:
+    """Print the turn that a resumed Vibe conversation carries across a reboot.
+
+    The native Vibe hook asks once for each resumed session.
+    Parameters: args - session and transcript directory.
+    Returns: zero, with an empty line when no turn needs recovery.
+    """
+    print(f"session={args.session} transcript={args.transcript}", file=sys.stderr)
+    transcript = Path(args.transcript)
+    entry = get_session(args.session)
+    turn_id = recover_vibe_resumed_turn(entry, transcript.name, transcript, STATE_DIR) if entry else ""
+    print(turn_id)
+    print(0, file=sys.stderr)
+    return 0
+
+
 def cmd_turn_start(args) -> int:
     """Handle the turn start command.
 

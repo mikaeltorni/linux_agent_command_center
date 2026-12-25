@@ -239,7 +239,6 @@ configure_codex_agent_tracker() {
   run_as_target install -D -m 0755 "$scripts_source/acc_help_overlay.py" "$bin_dir/acc-help-overlay"
   run_as_target install -D -m 0755 "$scripts_source/antigravity_status.py" "$bin_dir/antigravity_status.py"
   acc_install_tracker_tools "$bin_dir" || return 1
-  run_as_target install -D -m 0755 "$scripts_source/vibe_session_hook.py" "$bin_dir/acc-vibe-hook"
   run_as_target install -D -m 0644 "$scripts_source/acc-opencode-lifecycle.js" "$TARGET_HOME/.config/opencode/plugins/acc-opencode-lifecycle.js"
   run_as_target rm -f "$TARGET_HOME/.config/opencode/commands/goal.md"
   acc_install_rate_limit_window_hotkeys "$bin_dir"

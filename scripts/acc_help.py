@@ -284,6 +284,7 @@ MANAGEMENT_COMMANDS: dict[str, str] = {
     "_auto-rate-limit-worker": "internal: monitor idle Codex account windows",
     "queue-worker": "internal: drain the Local/Qwen launch queue",
     "process-pending-qwen-interrupts": "internal: deliver queued Local interrupts",
+    "vibe-resumed-turn": "internal: print the turn a resumed Vibe session carries across a reboot",
     "turn-start": "internal: mark the start of a queued turn",
     "turn-input": "internal: open or clear a request for input on an active OpenCode turn",
     "turn-complete": "internal: mark a queued turn finished",

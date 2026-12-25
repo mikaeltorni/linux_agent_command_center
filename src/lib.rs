@@ -11,4 +11,5 @@ pub mod pyjson;
 pub mod session_start;
 pub mod pytext;
 pub mod state;
+pub mod vibe_hook;
 pub mod workflow;

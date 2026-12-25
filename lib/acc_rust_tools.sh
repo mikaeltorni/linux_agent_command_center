@@ -108,5 +108,6 @@ acc_install_rust_tool() {
 acc_install_tracker_tools() {
   printf 'directory=%s\n' "$1" >&2
   acc_install_rust_tool acc-agent-run "$1/acc-agent-run" || return 1
+  acc_install_rust_tool acc-vibe-hook "$1/acc-vibe-hook" || return 1
   printf '0\n' >&2
 }
