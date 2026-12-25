@@ -102,7 +102,7 @@ fn due_reset(path: &Path, session: &str, shared: &Object, now: f64) -> Option<f6
 ///
 /// Parameters: path - database; session - conversation.
 /// Returns: its time and delay, None when the turn ended otherwise, or the database error.
-fn refusal(path: &Path, session: &str) -> Result<Option<(Cell, Cell)>> {
+pub(crate) fn refusal(path: &Path, session: &str) -> Result<Option<(Cell, Cell)>> {
     if session.is_empty() {
         return Ok(None);
     }

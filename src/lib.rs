@@ -13,6 +13,7 @@ pub mod goal_clock;
 pub mod installer_config;
 pub mod nvidia_proxy;
 pub mod opencode_free;
+pub mod opencode_session;
 pub mod pane;
 pub mod process;
 pub mod prompt_history;

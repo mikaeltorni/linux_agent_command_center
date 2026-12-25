@@ -1,15 +1,17 @@
 """Resolve native OpenCode sessions for ACC recovery and status publishing."""
 
-from contextlib import closing
 from datetime import datetime, timezone
 from pathlib import Path
+import logging
 import os
 import re
-import sqlite3
 import subprocess
 import sys
 
+import acc_native
 from acc_runtime_history import opencode_session_database
+
+logger = logging.getLogger(__name__)
 
 
 def restore_options(command):
@@ -67,34 +69,15 @@ def project_session_id(project_path, *, data_home="", since_epoch=None, exclude_
     """
     print(f"project_path={project_path} data_home={data_home} exact={exact} since_epoch={since_epoch} "
           f"exclude_ids={exclude_ids}", file=sys.stderr)
-    path = opencode_session_database(data_home)
-    blocked = {str(item or "").strip() for item in (exclude_ids or set())}
-    rows = []
     try:
         directory = str(Path(project_path).resolve())
-        with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True, timeout=1)) as db:
-            for table in ("session_v2", "session"):
-                columns = {row[1] for row in db.execute(f"PRAGMA table_info({table})")}
-                if not columns:
-                    continue
-                updated = "time_updated" if "time_updated" in columns else "time_created"
-                query = f"SELECT {updated}, time_created, id FROM {table} WHERE directory = ?"
-                params = [directory]
-                if "parent_id" in columns:
-                    query += " AND parent_id IS NULL"
-                if exact:
-                    query += " AND id = ?"
-                    params.append(exact)
-                if since_epoch is not None:
-                    # Native and ACC creation timestamps can differ by up to two seconds.
-                    query += " AND time_created >= ?"
-                    params.append(int(since_epoch * 1000) - 2000)
-                rows.extend(db.execute(query, params))
-                if exact and rows:
-                    break
-        eligible = (row for row in rows if row[2] and row[2] not in blocked)
-        result = max(eligible, default=(0, 0, ""))[2]
-    except (OSError, sqlite3.Error, TypeError, ValueError):
+        result = acc_native.call(
+            logger, "opencode_find", path=str(opencode_session_database(data_home)), directory=directory, exact=exact,
+            # Native and ACC creation timestamps can differ by up to two seconds.
+            since_ms=None if since_epoch is None else int(since_epoch * 1000) - 2000,
+            exclude=[str(item or "").strip() for item in (exclude_ids or ())],
+        )
+    except (OSError, TypeError, ValueError):
         result = ""
     print(result, file=sys.stderr)
     return result
@@ -125,38 +108,35 @@ def valid_session(entry, identity, created_at):
     return result
 
 
-def interval(row, now):
-    """Reject missing, malformed and future native timestamps.
-    Parameters: row - SQLite busy and idle milliseconds; now - sample time.
-    Returns: UTC start and optional finish, or None without reliable evidence.
+def read_session(reg, op, missing, **fields):
+    """Ask the native library about the session of one launch.
+    Parameters: reg - ACC launch record; op - operation; missing - answer without a session;
+        fields - further arguments of the operation.
+    Returns: the library's answer.
     """
-    print(f"row={row} now={now}")
-    result = None
-    if row and all(type(value) is int and 0 < value <= now.timestamp() * 1000
-                   for value in (row[0], row[1] or row[0])):
-        start, end = row
-        result = (datetime.fromtimestamp(start / 1000, timezone.utc),
-                  datetime.fromtimestamp(end / 1000, timezone.utc) if end and end >= start else None)
-    print(result)
+    print(f"reg={object.__repr__(reg)} op={op} missing={missing} fields={sorted(fields)}")
+    identity = session_id(reg)
+    result = missing
+    if identity:
+        path = opencode_session_database((reg.get("launch_env") or {}).get("XDG_DATA_HOME") or "")
+        result = acc_native.call(logger, op, path=str(path), session=identity, **fields)
+    print(object.__repr__(result))
     return result
 
 
-def session_row(reg, query):
-    """Read one session-scoped row without creating or waiting on a missing store.
-    Parameters: reg - ACC launch record; query - SQL taking one native ID.
-    Returns: first selected row or None.
+def utc_time(milliseconds):
+    """Turn a native timestamp into a date.
+    Parameters: milliseconds - epoch milliseconds or None.
+    Returns: UTC time, or None when it is missing or out of range.
     """
-    print(f"reg={object.__repr__(reg)} query={query}")
-    identity = session_id(reg)
+    print(f"milliseconds={milliseconds}")
     result = None
-    if identity:
-        path = opencode_session_database((reg.get("launch_env") or {}).get("XDG_DATA_HOME") or "")
+    if milliseconds is not None:
         try:
-            with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True, timeout=0.05)) as db:
-                result = db.execute(query, (identity,)).fetchone()
-        except (OSError, sqlite3.Error, ValueError):
+            result = datetime.fromtimestamp(milliseconds / 1000, timezone.utc)
+        except (OverflowError, OSError, ValueError):
             pass
-    print(object.__repr__(result))
+    print(result)
     return result
 
 
@@ -166,8 +146,8 @@ def native_turn(reg, now):
     Returns: interval or None for legacy, unavailable or unbound sessions.
     """
     print(f"reg={object.__repr__(reg)} now={now}")
-    row = session_row(reg, "SELECT time_busy, time_idle FROM session_v2 WHERE id=?")
-    result = interval(row, now)
+    turn = read_session(reg, "opencode_turn", None, now_ms=int(now.timestamp() * 1000))
+    result = turn and (utc_time(turn[0]), utc_time(turn[1]))
     print(result)
     return result
 
@@ -178,17 +158,7 @@ def goal_objective(reg):
     Returns: unwrapped objective or empty text without a current goal.
     """
     print(f"reg={object.__repr__(reg)}")
-    row = session_row(reg, """
-        SELECT json_extract(m.data, '$.text')
-        FROM session_v2 s JOIN session_message m ON m.session_id=s.id
-        WHERE s.id=? AND (s.time_idle IS NULL OR s.time_busy > s.time_idle)
-          AND m.time_created >= s.time_busy AND m.type='synthetic'
-          AND json_valid(m.data) AND json_extract(m.data, '$.metadata.source')='goal'
-        ORDER BY m.time_created DESC LIMIT 1
-    """)
-    text = row[0] if row and isinstance(row[0], str) else ""
-    body, closing_tag, _ = text.partition("<untrusted_objective>")[2].partition("</untrusted_objective>")
-    result = body.strip() if closing_tag else ""
+    result = read_session(reg, "opencode_goal", "")
     print(f"objective_length={len(result)}")
     return result
 
@@ -308,52 +278,6 @@ def sync_terminal_clocks(entries):
     print(None)
 
 
-def retry_deadline(created, delay):
-    """Validate the native millisecond fields before scheduling an attempt.
-    Parameters: created - error epoch in ms; delay - provider retryAfterMs.
-    Returns: UTC deadline or None when the provider supplied no usable time.
-    """
-    print(f"created={created} delay={delay if type(delay) is int else type(delay).__name__}")
-    result = None
-    if type(created) is int and type(delay) is int and created > 0 and delay >= 0:
-        try:
-            result = datetime.fromtimestamp((created + delay) / 1000, timezone.utc)
-        except (OverflowError, OSError, ValueError):
-            pass
-    print(result)
-    return result
-
-
-def free_limit_state(reg, db_path=None):
-    """Read only the bound conversation's latest idle result, ignoring older errors.
-    Parameters: reg - ACC launch record; db_path - optional native database override.
-    Returns: clear, legacy or blocked state and optional native deadline.
-    """
-    print(f"reg={object.__repr__(reg)} db_path={db_path}")
-    identity = session_id(reg)
-    path = db_path or opencode_session_database((reg.get("launch_env") or {}).get("XDG_DATA_HOME") or "")
-    result = ("clear", None)
-    if identity:
-        try:
-            with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True, timeout=0.05)) as db:
-                row = db.execute("""
-                    SELECT m.type, m.time_created, json_extract(m.data,'$.error.type'),
-                           json_extract(m.data,'$.error.retryAfterMs')
-                    FROM session_message m JOIN session_v2 s ON s.id=m.session_id
-                    WHERE m.session_id=? AND s.time_idle >= s.time_busy AND m.time_created >= s.time_busy
-                    ORDER BY m.time_created DESC, m.rowid DESC LIMIT 1
-                """, (identity,)).fetchone()
-                if row and row[0] == "idle" and row[2] == "provider.free-limit":
-                    result = ("blocked", retry_deadline(row[1], row[3]))
-        except sqlite3.OperationalError as exc:
-            if "no such column: s.time_" in str(exc):
-                result = ("legacy", None)
-        except (OSError, sqlite3.Error, ValueError):
-            pass
-    print(result)
-    return result
-
-
 def auto_continue_enabled():
     """Tell whether acc-opencode-free may continue blocked sessions.
     Parameters: none.
@@ -373,9 +297,10 @@ def session_wait(reg, decision, now, exhausted, reset_at):
     """
     print(f"reg={object.__repr__(reg)} decision={decision} now={now} exhausted={exhausted} reset_at={reset_at}")
     from agent_phase_resolve import LifecycleDecision
-    state, deadline = free_limit_state(reg)
-    if state == "blocked" and decision.phase not in {"STOPPED", "INTERRUPTED", "ATTN"}:
+    blocked, retry_ms = read_session(reg, "opencode_free_limit", (False, None))
+    if blocked and decision.phase not in {"STOPPED", "INTERRUPTED", "ATTN"}:
         decision = LifecycleDecision("RATE", "opencode-free-limit")
+        deadline = utc_time(retry_ms)
         reset_at = deadline if deadline and deadline > now and auto_continue_enabled() else None
         exhausted = True
     print((decision, reset_at, exhausted))

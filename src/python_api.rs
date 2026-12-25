@@ -4,6 +4,7 @@
 //! or `{"error": TEXT}`. One resolver lives as long as the process.
 
 use crate::goal_clock;
+use crate::opencode_session;
 use crate::pane;
 use crate::skills::{self, Scope};
 use crate::prompt_history;
@@ -42,6 +43,10 @@ enum Request {
     HarnessTurns { kind: String, files: Vec<PathBuf>, launch: String, agent: bool },
     ClaudePrompt { record: Value },
     OpencodeTurns { path: PathBuf, session: String },
+    OpencodeTurn { path: PathBuf, session: String, now_ms: i64 },
+    OpencodeGoal { path: PathBuf, session: String },
+    OpencodeFreeLimit { path: PathBuf, session: String },
+    OpencodeFind(opencode_session::Search),
     CleanPrompt { text: String, kind: String, images: usize },
     CompactImages { text: String, tags: bool },
     PreviewPrompt { text: String, limit: usize },
@@ -114,6 +119,16 @@ fn answer(request: Request) -> Value {
             let (turns, events) = prompt_history::opencode::turns(&path, &session);
             json!({"result": turns, "events": events})
         }
+        Request::OpencodeTurn { path, session, now_ms } => {
+            json!({"result": opencode_session::turn(&path, &session, now_ms), "events": []})
+        }
+        Request::OpencodeGoal { path, session } => {
+            json!({"result": opencode_session::goal(&path, &session), "events": []})
+        }
+        Request::OpencodeFreeLimit { path, session } => {
+            json!({"result": opencode_session::free_limit(&path, &session), "events": []})
+        }
+        Request::OpencodeFind(search) => json!({"result": opencode_session::find(&search), "events": []}),
         Request::CleanPrompt { text, kind, images } => {
             json!({"result": prompt_history::cleaning::clean(&text, &kind, images), "events": []})
         }
