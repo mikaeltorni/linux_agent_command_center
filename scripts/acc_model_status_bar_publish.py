@@ -103,3 +103,68 @@ def publish_task_rename(
             _write_model_document(payload, target)
     print(changed)
     return changed
+
+
+def taskbar_question(agent: dict[str, Any]) -> bool:
+    """Match the taskbar's separate question row.
+    Parameters: agent - one published terminal.
+    Returns: whether the terminal is in Awaiting answers.
+    """
+    print("agent=<taskbar row>")
+    result = agent.get("phase") == "ATTN" and agent.get("phase_reason") == "awaiting-user-answer"
+    print(result)
+    return result
+
+
+def _apply_question_updates(payload, updates):
+    """Apply pane observations to matching tiles and adjust the running totals.
+    Parameters: payload - taskbar document; updates - answer times by session and terminal.
+    Returns: whether a tile changed.
+    """
+    print(f"payload=<taskbar> updates={updates}")
+    changed = False
+    for provider in payload.get("providers", []):
+        for agent in provider.get("agents", []):
+            observed = updates.get((agent.get("session_id"), agent.get("tmux_name")))
+            if observed is None or not taskbar_question(agent):
+                continue
+            agent.update(phase="RUNNING", phase_reason="question-answered", run_active=True,
+                         question_observed_at=observed)
+            provider["running"] += 1
+            payload["total_running"] += 1
+            changed = True
+    print(changed)
+    return changed
+
+
+def publish_question_updates(target: Path, updates: dict) -> None:
+    """Refresh only changed question tiles without waiting for a lifecycle pass.
+    Parameters: target - published taskbar file; updates - observations by session and terminal.
+    Returns: None.
+    """
+    print(f"target={target} updates={updates}")
+    with _model_payload_lock(target):
+        payload = read_model_status_payload(target)
+        if _apply_question_updates(payload, updates):
+            payload["updated_at"] = datetime.now(timezone.utc).isoformat()
+            _write_model_document(payload, target)
+    print(None)
+
+
+def _keep_newer_questions(payload, target):
+    """Prevent a slow scan from undoing answers received after it started.
+    Parameters: payload - incoming lifecycle document; target - current taskbar file.
+    Returns: None.
+    """
+    print(f"payload=<taskbar> target={target}")
+    started = parse_iso_instant(payload.get("lifecycle_observed_at"))
+    if started and target.exists():
+        previous = read_model_status_payload(target)
+        updates = {
+            (agent.get("session_id"), agent.get("tmux_name")): agent["question_observed_at"]
+            for provider in previous.get("providers", []) for agent in provider.get("agents", [])
+            if (at := parse_iso_instant(agent.get("question_observed_at"))) and at > started
+        }
+        if updates:
+            _apply_question_updates(payload, updates)
+    print(None)

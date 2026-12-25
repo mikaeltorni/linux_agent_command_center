@@ -258,7 +258,9 @@ def _background_status_publisher_impl(
     worker = threading.Thread(target=run, name="acc-status-publisher", daemon=True)
     starts_worker = threading.Thread(target=observe_starts, name="acc-workflow-starts", daemon=True)
     effort_worker = threading.Thread(target=observe_efforts, name="acc-reasoning-effort", daemon=True)
-    optional_workers = (starts_worker, effort_worker, calibration, rates_worker)
+    question_worker = threading.Thread(target=watch_taskbar_questions, args=(stop,),
+                                       name="acc-taskbar-questions", daemon=True)
+    optional_workers = (question_worker, starts_worker, effort_worker, calibration, rates_worker)
     started_workers = []
     worker.start()
     try:

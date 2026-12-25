@@ -96,7 +96,9 @@ def pane_awaits_answer(
     elif kind == "antigravity" and antigravity_question_picker(pane_text):
         result = True
     elif kind == "vibe":
-        result = bool(_VIBE_INPUT_LINE.search(pane_text) and _VIBE_QUESTION_CHROME.search(pane_text))
+        # A completed picker can remain above a newer status line in the same frame.
+        live = re.split(r"(?m)^[ \t]*(?:[▾▸▼]\s+)?Answered\b", pane_text)[-1]
+        result = bool(_VIBE_INPUT_LINE.search(live) and _VIBE_QUESTION_CHROME.search(live))
     else:
         tail = "\n".join([line for line in pane_text.splitlines() if line.strip()][-8:])
         if kind in CODEX_TRANSCRIPT_KINDS:
