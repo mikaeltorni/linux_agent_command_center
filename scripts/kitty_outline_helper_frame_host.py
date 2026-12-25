@@ -319,12 +319,13 @@ class OutlineFrameHost:
         # Reparented X11 children can disappear when Mutter unmaps the frame
         # on a workspace switch. Probe before the cached-place early return so
         # a terminal never remains permanently outline-less after coming back.
+        parent = self.display.toplevel_ancestor(self.spec.x11_id)
+        self.display.load_children(parent)
         self._recover_missing_strips()
         # Adopt every strip into the terminal's frame window. Children move,
         # clip and stack with their parent, so windows/UI covering the
         # terminal always cover the outline (no bleed-through), and the WM
         # can never restack a strip independently.
-        parent = self.display.toplevel_ancestor(self.spec.x11_id)
         offset = (
             self.display.window_geometry(parent) if parent is not None else None
         )

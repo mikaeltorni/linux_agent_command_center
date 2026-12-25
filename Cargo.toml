@@ -60,6 +60,14 @@ path = "src/bin/acc-harness-rates.rs"
 name = "acc-opencode-free"
 path = "src/bin/acc-opencode-free.rs"
 
+[[bin]]
+name = "acc-focus-window"
+path = "src/bin/acc-focus-window.rs"
+
+[[bin]]
+name = "acc-afk-hotkey"
+path = "src/bin/acc-afk-hotkey.rs"
+
 [dependencies]
 libc = "0.2"
 memchr = "2"
@@ -71,6 +79,7 @@ toml = { version = "1.1", default-features = false, features = ["parse", "serde"
 serde_json = { version = "1", features = ["preserve_order", "arbitrary_precision"] }
 # ureq 2 applies its read timeout to each read, which long streams need.
 ureq = { version = "2.12", default-features = false, features = ["tls", "native-certs", "proxy-from-env"] }
+x11rb = { version = "0.13", default-features = false }
 
 [profile.release]
 strip = true

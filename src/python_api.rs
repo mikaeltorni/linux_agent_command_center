@@ -4,6 +4,8 @@
 //! or `{"error": TEXT}`. One resolver lives as long as the process.
 
 use crate::runtime_history;
+use crate::window_select::grid::{assign_monitors, numbers, Area, Tile};
+use crate::window_snapshot::{Reader, WindowState};
 use crate::worktree::{self, Resolver, Session};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Number, Value};
@@ -13,22 +15,57 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::PathBuf;
 use std::sync::{LazyLock, Mutex, PoisonError};
 
+/// X11 connection kept between polls; opened by the first request.
+static WINDOWS: Mutex<Option<Reader>> = Mutex::new(None);
 static RESOLVER: LazyLock<Mutex<Resolver>> = LazyLock::new(Mutex::default);
 
 /// One request from Python.
 #[derive(Deserialize)]
 #[serde(tag = "op", rename_all = "snake_case")]
 enum Request {
+    WindowStates { windows: Vec<u32> },
     LatestWorktree(Session),
     LinkedWorktrees(Session),
     SessionFiles(Session),
     AntigravityEdits(Session),
     VibeRecords { files: Vec<PathBuf>, tail_only: bool },
     WorktreeRoot { path: String },
+    ChangeTimes { paths: Vec<String> },
+    NumberWindows { windows: Vec<(String, Option<i64>, [i64; 4])>, monitors: Vec<[i64; 4]> },
     RuntimeSpans { home: PathBuf, state: PathBuf },
     SourceSpans { kind: String, path: PathBuf },
     // serde cannot read an f64 in a tagged request while numbers keep their exact text.
     TurnSpans { turn: String, start: Number, end: Number, journals: Vec<PathBuf> },
+}
+
+/// Read the state of several windows, reconnecting after a lost connection.
+///
+/// Parameters: windows - window IDs.
+/// Returns: one state per window, or why the display could not be read.
+fn window_states(windows: &[u32]) -> Result<Vec<WindowState>, String> {
+    let mut reader = WINDOWS.lock().unwrap_or_else(PoisonError::into_inner);
+    if reader.is_none() {
+        *reader = Some(Reader::open().map_err(|error| error.to_string())?);
+    }
+    let result = reader.as_ref().expect("opened above").read(windows);
+    if result.is_err() {
+        *reader = None;
+    }
+    result.map_err(|error| error.to_string())
+}
+
+/// Number the terminals of every workspace.
+///
+/// Parameters: windows - key, workspace and `[x, y, width, height]` of each; monitors - rectangles.
+/// Returns: number and monitor rank per key.
+fn number_windows(windows: Vec<(String, Option<i64>, [i64; 4])>, monitors: Vec<[i64; 4]>) -> Value {
+    let mut tiles: Vec<Tile> = windows
+        .into_iter()
+        .map(|(key, desktop, area)| Tile { key, desktop, area: area.into(), monitor: None, order: None })
+        .collect();
+    assign_monitors(&mut tiles, &monitors.into_iter().map(Area::from).collect::<Vec<_>>());
+    let numbers = numbers(&tiles);
+    tiles.iter().map(|tile| (tile.key.clone(), json!([numbers[tile.key.as_str()], tile.monitor]))).collect()
 }
 
 /// Answer one request.
@@ -37,6 +74,9 @@ enum Request {
 /// Returns: the reply object.
 fn answer(request: Request) -> Value {
     match request {
+        Request::WindowStates { windows } => finish(window_states(&windows), json!([])),
+        Request::NumberWindows { windows, monitors } => json!({"result": number_windows(windows, monitors), "events": []}),
+        Request::ChangeTimes { paths } => json!({"result": worktree::change_times(&paths), "events": []}),
         Request::WorktreeRoot { path } => json!({"result": worktree::root(&path), "events": []}),
         Request::RuntimeSpans { home, state } => {
             let mut problems = Vec::new();

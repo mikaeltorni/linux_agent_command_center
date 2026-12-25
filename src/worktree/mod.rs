@@ -4,10 +4,13 @@
 //! the inputs of executed tool calls count, and only live linked worktrees.
 //! They may belong to another repository than the one the session started in.
 
+mod changes;
 mod extract;
 mod files;
 mod git;
 pub(crate) mod records;
+
+pub use changes::change_times;
 
 use crate::pytext::strip;
 use crate::state::{expand_home, home_dir};

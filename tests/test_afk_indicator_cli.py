@@ -79,6 +79,8 @@ def test_installer_uses_the_interpreter_it_checks(tmp_path):
 acc_hotkey_register() { :; }
 acc_hotkey_unregister() { :; }
 source "$1/lib/afk_indicator.sh"
+# The native program has its own tests; this PATH has no Rust toolchain.
+acc_install_rust_tool() { :; }
 TARGET_HOME="$2"; SCRIPT_DIR="$1"
 run_as_target() { "$@"; }
 systemctl() { :; }
@@ -285,6 +287,8 @@ def test_installer_reports_missing_x11_media_tools_without_sudo(tmp_path):
 acc_hotkey_register() { printf 'REGISTER:%s\n' "$3"; }
 acc_hotkey_unregister() { :; }
 source "$1/lib/afk_indicator.sh"
+# The native program has its own tests; this PATH has no Rust toolchain.
+acc_install_rust_tool() { :; }
 TARGET_HOME="$2"; SCRIPT_DIR="$1"
 run_as_target() { "$@"; }
 systemctl() { :; }

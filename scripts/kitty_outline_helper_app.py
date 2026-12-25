@@ -31,12 +31,7 @@ from kitty_outline import (  # type: ignore
     titlebar_button_zone_px,
 )
 
-from acc_window_grid import (  # type: ignore
-    MonitorRect,
-    assign_monitor_ranks,
-    assign_workspace_indexes,
-    grid_windows_from_samples,
-)
+from kitty_outline_window_reads import MonitorRect, number_windows  # type: ignore
 
 from acc_window_index import (  # type: ignore
     IndexedWindow,
@@ -53,6 +48,10 @@ from kitty_outline_poll_pace import PollPace  # type: ignore
 from kitty_outline_shell_pause import PAUSED_POLL_SECONDS, ShellRestartPause  # type: ignore
 
 
+
+
+# A clock label may change this much late; nothing else waits.
+SETTLED_SECONDS = 0.25
 
 
 class OutlineHelperApp:
@@ -526,11 +525,9 @@ class OutlineHelperApp:
         Args:
             samples: Per-note ``(desktop, geometry)`` from :meth:`_sample_host`.
         """
-        windows = assign_monitor_ranks(
-            grid_windows_from_samples(samples), self.display.monitor_layout()
-        )
-        indexes = assign_workspace_indexes(windows)
-        monitors = {window.key: window.monitor for window in windows}
+        placed = number_windows(samples, self.display.monitor_layout())
+        indexes = {note_id: number for note_id, (number, _) in placed.items()}
+        monitors = {note_id: monitor for note_id, (_, monitor) in placed.items()}
         if indexes != self._index_map:
             LOGGER.debug("outline window indexes changed: %s", indexes)
             self._index_map = indexes
@@ -687,6 +684,49 @@ class OutlineHelperApp:
         Returns: True when any frame's geometry jumped.
         """
         print(f"self={object.__repr__(self)}")
+        self.display.load_windows([host.spec.x11_id for host in self.frames.values()])
+        try:
+            jumped = self._place_loaded()
+        finally:
+            self.display.forget_windows()
+        print(jumped)
+        return jumped
+
+    def _settled(self, host: OutlineFrameHost) -> bool:
+        """Check whether a frame looks the same as when it was last laid out.
+
+        Clocks and saved progress still change by themselves, so a frame rests
+        only briefly. A pulsing or edited frame is always laid out again.
+        Parameters: self - the outline helper; host - the frame to check.
+        Returns: True when this pass can leave the frame alone.
+        """
+        print(f"self={object.__repr__(self)} host={host}")
+        state = self.display.loaded_window(host.spec.x11_id)
+        pulse = getattr(host, "ready_glow", None)
+        pulsing = pulse is not None and (pulse.started is not None or
+                                         pulse.focus_started is not None)
+        if not isinstance(state, dict) or pulsing or self.summary_editor.host is host:
+            host.settled_key = None
+            print(False)
+            return False
+        key = (state, self._current_desktop_cache, self._focused_toplevel_cache,
+               host.display_id, self._index_map.get(host.spec.note_id),
+               getattr(host.workflow, "_workflow_collapsed", False))
+        now = time.monotonic()
+        if key == getattr(host, "settled_key", None) and now < host.settled_until:
+            print(True)
+            return True
+        host.settled_key, host.settled_until = key, now + SETTLED_SECONDS
+        print(False)
+        return False
+
+    def _place_loaded(self) -> bool:
+        """Place every frame from the window states read for this pass.
+
+        Parameters: self - the outline helper.
+        Returns: True when any frame's geometry jumped.
+        """
+        print(f"self={object.__repr__(self)}")
         samples = {}
         for note_id, host in list(self.frames.items()):
             if self._shell_restarting():
@@ -701,6 +741,8 @@ class OutlineHelperApp:
             if self._shell_restarting():
                 print(False)
                 return False
+            if self._settled(host):
+                continue
             if self._place_host(host, samples.get(note_id)):
                 jumped = True
         print(jumped)

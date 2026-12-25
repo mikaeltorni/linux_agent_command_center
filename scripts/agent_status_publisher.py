@@ -115,7 +115,6 @@ from stale_pane_monitor import (
 from codex_account_instances import preferred_codex_instance, selected_instance_id
 import codex_failover
 from acc_daily_runtime import RuntimeLedger
-from worktree_activity import newest_change_epochs
 from worktree_behind import WorktreeBehindCache, compute_unpushed_commits
 from session_prompt_history import CODEX_TRANSCRIPT_KINDS, vibe_goal_for_session, vibe_session_effort
 from session_skills import attach_session_skills

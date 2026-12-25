@@ -560,14 +560,13 @@ def test_completion_survives_boot_before_terminal_is_reopened(
     Returns: None.
     """
     print(f"tmp_path={tmp_path} monkeypatch={monkeypatch} unread={unread} legacy_snapshot={legacy_snapshot}")
-    import acc_unviewed_tasks
-    from acc_window_index import IndexedWindow
+    import window_selector
+    from acc_window_index import IndexedWindow, publish_window_index
     from kitty_outline_helper import ReadyGlowJournal
 
     monkeypatch.setattr(publisher, "remember_finished_cli_windows", MagicMock())
     monkeypatch.setattr(publisher, "list_acc_tmux_session_starts", lambda: {})
-    monkeypatch.setattr(acc_unviewed_tasks, "window_index_path",
-                        lambda: tmp_path / "outline_window_index.json")
+    monkeypatch.setenv("ACC_STATE_DIR", str(tmp_path))
     now = _now()
     stamp = now.isoformat()
     name = "acc-codex-boot"
@@ -631,10 +630,13 @@ def test_completion_survives_boot_before_terminal_is_reopened(
     panel_row = payload["providers"][0]["agents"][0]
     assert (panel_row["session_id"], panel_row["phase"],
             panel_row["ready_completed_at"]) == ("boot-session", "DONE", stamp)
-    monkeypatch.setattr(acc_unviewed_tasks.time, "time", lambda: restarted.timestamp())
     windows = [IndexedWindow(name, 1, 98765, 0, 0, 0, 800, 600)]
-    tasks = acc_unviewed_tasks.unviewed_tasks(windows, None)
-    assert [task.completed_at for task in tasks] == ([stamp] if unread else [])
+    publish_window_index(windows, tmp_path / "outline_window_index.json")
+    desktop = MagicMock(return_value=MagicMock(returncode=0, stdout="0"))
+    status = window_selector.main(["--next-unviewed"], which=lambda _name: "xdotool", run=desktop)
+    viewed = tmp_path / "window-cycle-viewed.json"
+    assert status == (0 if unread else 1)
+    assert (json.loads(viewed.read_text()) if viewed.exists() else {}) == ({"boot-session": stamp} if unread else {})
 
     registry[0]["id"] = "replacement-session"
     replacement = tick(restarted + timedelta(minutes=2), True, {"agents": {}})

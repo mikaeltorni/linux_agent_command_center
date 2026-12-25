@@ -4,6 +4,8 @@
 ACC_AFK_LIB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=/dev/null
 command -v acc_hotkey_register >/dev/null 2>&1 || source "$ACC_AFK_LIB_DIR/acc_hotkeys.sh"
+# shellcheck source=/dev/null
+command -v acc_install_rust_tool >/dev/null 2>&1 || source "$ACC_AFK_LIB_DIR/acc_rust_tools.sh"
 ACC_AFK_STATUS_KEY_PATH="$(acc_hotkey_key_path acc-afk-status)"
 
 # Install the AFK program in the target user's bin directory.
@@ -43,18 +45,16 @@ UNIT
 }
 # Write the AFK hotkey binding helper scripts.
 _configure_afk_indicator_bindings() {
-  # The resolver logs entry/exit lines; the binding is the bare accelerator line.
   binding="$(run_as_target env "ACC_AFK_STATUS_HOTKEY=${ACC_AFK_STATUS_HOTKEY:-}" \
     "ACC_TRACKER_STATE_DIR=$state_dir" \
-    python3 "$bin_dir/acc_afk_hotkey.py" resolve 2>/dev/null \
-    | grep -E '^(<[^>]+>)+[^<]+$|^[A-Za-z]$' | tail -n 1 || true)"
+    "$bin_dir/acc-afk-hotkey" resolve 2>/dev/null || true)"
   if [ -z "$binding" ]; then
     # Last-resort fallback when the resolver cannot run; <Super>d is reserved
     # for the system hide-all-windows hotkey, so use the next closest letter.
     binding="<Super>f"
   fi
   run_as_target env "ACC_TRACKER_STATE_DIR=$state_dir" \
-    python3 "$bin_dir/acc_afk_hotkey.py" persist "$binding" >/dev/null 2>&1 || true
+    "$bin_dir/acc-afk-hotkey" persist "$binding" >/dev/null 2>&1 || true
   acc_hotkey_register "$ACC_AFK_STATUS_KEY_PATH" 'ACC AFK Status' "$binding" \
     "/bin/bash ${bin_dir}/acc-afk-status" \
     || msg "Register the AFK status hotkey manually, or run acc-afk-status directly"
@@ -186,8 +186,9 @@ configure_afk_indicator() {
   fi
   run_as_target mkdir -p "$unit_dir" || { printf '1\n' >&2; return 1; }
   install_afk_indicator_program || { printf '1\n' >&2; return 1; }
-  run_as_target install -D -m 0644 "$SCRIPT_DIR/scripts/acc_afk_hotkey.py" \
-    "$bin_dir/acc_afk_hotkey.py" || { printf '1\n' >&2; return 1; }
+  acc_install_rust_tool acc-afk-hotkey "$bin_dir/acc-afk-hotkey" || { printf '1\n' >&2; return 1; }
+  # The native program replaced this script.
+  run_as_target rm -f "$bin_dir/acc_afk_hotkey.py"
 
   _configure_afk_indicator_install_unit
   local state_dir="$TARGET_HOME/.local/state/codex-agent-tracker"
@@ -254,6 +255,7 @@ uninstall_afk_indicator() {
     "$TARGET_HOME/.local/bin/afk_windows.py" \
     "$TARGET_HOME/.local/state/codex-agent-tracker/afk-window-positions.json" \
     "$TARGET_HOME/.local/bin/acc-afk-status" \
+    "$TARGET_HOME/.local/bin/acc-afk-hotkey" \
     "$TARGET_HOME/.local/bin/acc_afk_hotkey.py" || { printf '1\n' >&2; return 1; }
   run_as_target systemctl --user daemon-reload || { printf '1\n' >&2; return 1; }
   acc_hotkey_unregister "$ACC_AFK_STATUS_KEY_PATH"

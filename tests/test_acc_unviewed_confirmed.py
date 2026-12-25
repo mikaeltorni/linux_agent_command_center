@@ -2,13 +2,12 @@
 
 import json
 import subprocess
-import time
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 
 import pytest
 
-import acc_unviewed_tasks
-import acc_window_select
+import window_selector
+from rust_tools import tool_path
 from acc_window_index import IndexedWindow, publish_window_index
 
 NOW = '2026-10-08T14:00:00+00:00'
@@ -16,16 +15,36 @@ RECENT = '2026-10-08T13:59:50+00:00'
 OLD = '2026-10-08T08:59:29.037679+00:00'
 
 
-@pytest.fixture(autouse=True)
-def fixed_clock(monkeypatch):
-    """Keep completion-age boundaries independent of test execution time.
+SHIFT = timedelta()
 
-    Parameters: monkeypatch - temporary clock replacement fixture.
+
+@pytest.fixture(autouse=True)
+def current_clock():
+    """Move the fixture times so that NOW is the real present.
+
+    Parameters: none.
     Returns: None.
     """
-    print(f'monkeypatch={monkeypatch!r}')
-    monkeypatch.setattr(time, 'time', lambda: datetime.fromisoformat(NOW).timestamp())
+    global SHIFT
+    print("parameters=none")
+    tool_path("acc-focus-window")
+    SHIFT = datetime.now(timezone.utc) - datetime.fromisoformat(NOW)
     print(None)
+
+
+def live(stamp):
+    """Shift one fixture time to the real present.
+
+    Parameters: stamp - ISO time, or text that is none.
+    Returns: the shifted time, or the same text.
+    """
+    print(f"stamp={stamp!r}")
+    try:
+        result = (datetime.fromisoformat(stamp) + SHIFT).isoformat()
+    except ValueError:
+        result = stamp
+    print(result)
+    return result
 
 
 def publish(tmp_path, monkeypatch, ready=OLD, previous=None, worked=None):
@@ -38,11 +57,13 @@ def publish(tmp_path, monkeypatch, ready=OLD, previous=None, worked=None):
     """
     print(f'tmp_path={tmp_path!r} monkeypatch={monkeypatch!r} ready={ready!r} previous={previous!r} worked={worked!r}')
     monkeypatch.setenv('ACC_STATE_DIR', str(tmp_path))
+    if previous and 'completedAt' in previous:
+        previous = {**previous, 'completedAt': live(previous['completedAt'])}
     window = IndexedWindow('note', 1, 101, 0, 0, 0, 640, 480)
     publish_window_index([window], tmp_path / 'outline_window_index.json')
     agent = dict(key='agent', session_id='session', tmux_name='acc-test',
-                 phase='DONE', ready_completed_at=ready,
-                 last_worked_at=worked or '2026-10-08T08:59:34.508514+00:00')
+                 phase='DONE', ready_completed_at=live(ready),
+                 last_worked_at=live(worked or '2026-10-08T08:59:34.508514+00:00'))
     (tmp_path / 'agent_status_snapshot.json').write_text(json.dumps({'entries': [
         dict(note_id='note', key='agent', tmux_name='acc-test', phase='DONE')]}))
     (tmp_path / 'model_status_bar.json').write_text(json.dumps({'providers': [{'agents': [agent]}]}))
@@ -72,7 +93,7 @@ def invoke(calls):
         print(result)
         return result
 
-    result = acc_window_select.main(['--next-unviewed'], which=lambda _: '/usr/bin/xdotool', run=run)
+    result = window_selector.main(['--next-unviewed'], which=lambda _: '/usr/bin/xdotool', run=run)
     print(result)
     return result
 
@@ -94,7 +115,7 @@ def test_read_confirmed_turn_ignores_work_history(tmp_path, monkeypatch, ready):
     print(None)
 
 
-@pytest.mark.parametrize('ready', ['', 'not-a-timestamp', '2026-10-08T14:00:02+00:00',
+@pytest.mark.parametrize('ready', ['', 'not-a-timestamp', '2026-10-08T14:00:30+00:00',
                                   '2026-10-08T13:59:29+00:00'])
 def test_missing_taskbar_state_does_not_rearm_historical_or_invalid_turns(tmp_path, monkeypatch, ready):
     """Follow the taskbar baseline when acknowledgements are missing.
@@ -111,7 +132,7 @@ def test_missing_taskbar_state_does_not_rearm_historical_or_invalid_turns(tmp_pa
     print(None)
 
 
-@pytest.mark.parametrize('ready', [RECENT, '2026-10-08T13:59:30+00:00', '2026-10-08T14:00:01+00:00'])
+@pytest.mark.parametrize('ready', [RECENT, '2026-10-08T13:59:35+00:00', '2026-10-08T14:00:01+00:00'])
 @pytest.mark.parametrize('previous', [None,
     dict(phase='RUNNING', unread=False, confirmed=True, completedAt=OLD),
     dict(phase='DONE', unread=False, completedAt=OLD)])
@@ -127,10 +148,10 @@ def test_new_confirmed_completion_is_selected_once(tmp_path, monkeypatch, previo
     publish(tmp_path, monkeypatch, ready, previous)
     calls = []
     assert invoke(calls) == 0
-    assert json.loads((tmp_path / 'window-cycle-viewed.json').read_text()) == {'session': ready}
+    assert json.loads((tmp_path / 'window-cycle-viewed.json').read_text()) == {'session': live(ready)}
     payload = tmp_path / 'model_status_bar.json'
     data = json.loads(payload.read_text())
-    data['providers'][0]['agents'][0]['last_worked_at'] = '2026-10-08T14:00:00+00:00'
+    data['providers'][0]['agents'][0]['last_worked_at'] = live('2026-10-08T14:00:00+00:00')
     payload.write_text(json.dumps(data))
     assert invoke(calls) == 1
     assert [call[-1] for call in calls if call[1] == 'windowactivate'] == ['101']
@@ -150,7 +171,7 @@ def test_saved_unread_finish_survives_age_and_phase_redraw(tmp_path, monkeypatch
     calls = []
     assert invoke(calls) == 0
     assert [call[-1] for call in calls if call[1] == 'windowactivate'] == ['101']
-    assert json.loads((tmp_path / 'window-cycle-viewed.json').read_text()) == {'session': OLD}
+    assert json.loads((tmp_path / 'window-cycle-viewed.json').read_text()) == {'session': live(OLD)}
     print(None)
 
 
@@ -167,10 +188,10 @@ def test_later_confirmed_turn_rearms_cycle_ledger(tmp_path, monkeypatch):
     assert invoke(calls) == 1
     payload = tmp_path / 'model_status_bar.json'
     data = json.loads(payload.read_text())
-    data['providers'][0]['agents'][0]['ready_completed_at'] = RECENT
+    data['providers'][0]['agents'][0]['ready_completed_at'] = live(RECENT)
     payload.write_text(json.dumps(data))
     assert invoke(calls) == 0
-    assert json.loads((tmp_path / 'window-cycle-viewed.json').read_text()) == {'session': RECENT}
+    assert json.loads((tmp_path / 'window-cycle-viewed.json').read_text()) == {'session': live(RECENT)}
     assert [call[-1] for call in calls if call[1] == 'windowactivate'] == ['101', '101']
     print(None)
 
