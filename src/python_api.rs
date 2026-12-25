@@ -3,10 +3,12 @@
 //! A request and its reply are JSON texts. Reply: `{"result": ..., "events": [[LEVEL, MESSAGE], ...]}`,
 //! or `{"error": TEXT}`. One resolver lives as long as the process.
 
+use crate::runtime_history;
 use crate::worktree::{self, Resolver, Session};
-use serde::Deserialize;
-use serde_json::{Value, json};
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Number, Value};
 use std::ffi::{CStr, CString, c_char};
+use std::fmt::Display;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::PathBuf;
 use std::sync::{LazyLock, Mutex, PoisonError};
@@ -23,6 +25,10 @@ enum Request {
     AntigravityEdits(Session),
     VibeRecords { files: Vec<PathBuf>, tail_only: bool },
     WorktreeRoot { path: String },
+    RuntimeSpans { home: PathBuf, state: PathBuf },
+    SourceSpans { kind: String, path: PathBuf },
+    // serde cannot read an f64 in a tagged request while numbers keep their exact text.
+    TurnSpans { turn: String, start: Number, end: Number, journals: Vec<PathBuf> },
 }
 
 /// Answer one request.
@@ -30,9 +36,39 @@ enum Request {
 /// Parameters: request - decoded request.
 /// Returns: the reply object.
 fn answer(request: Request) -> Value {
-    if let Request::WorktreeRoot { path } = &request {
-        return json!({"result": worktree::root(path), "events": []});
+    match request {
+        Request::WorktreeRoot { path } => json!({"result": worktree::root(&path), "events": []}),
+        Request::RuntimeSpans { home, state } => {
+            let mut problems = Vec::new();
+            let spans = runtime_history::collect(&home, &state, &mut problems);
+            let events: Vec<_> = problems.into_iter().map(|problem| ("warning", problem)).collect();
+            finish(spans, json!(events))
+        }
+        Request::SourceSpans { kind, path } => finish(runtime_history::source_spans(&kind, &path, &[]), json!([])),
+        Request::TurnSpans { turn, start, end, journals } => {
+            let [start, end] = [start, end].map(|at| at.as_f64().unwrap_or_default());
+            finish(runtime_history::turn_spans(&turn, start, end, &journals), json!([]))
+        }
+        request => look_up(request),
     }
+}
+
+/// Turn an outcome into a reply.
+///
+/// Parameters: outcome - result or error; events - messages for the caller's log.
+/// Returns: the reply object.
+fn finish<T: Serialize, E: Display>(outcome: Result<T, E>, events: Value) -> Value {
+    match outcome {
+        Ok(result) => json!({"result": result, "events": events}),
+        Err(error) => json!({"error": error.to_string()}),
+    }
+}
+
+/// Answer a request about sessions from what earlier requests found.
+///
+/// Parameters: request - decoded request.
+/// Returns: the reply object.
+fn look_up(request: Request) -> Value {
     let mut resolver = RESOLVER.lock().unwrap_or_else(PoisonError::into_inner);
     let result = match request {
         Request::LatestWorktree(session) => json!(resolver.latest(&session)),
@@ -40,7 +76,7 @@ fn answer(request: Request) -> Value {
         Request::SessionFiles(session) => json!(resolver.files(&session)),
         Request::AntigravityEdits(session) => json!(resolver.antigravity_edits(&session)),
         Request::VibeRecords { files, tail_only } => Value::Array(resolver.vibe_records(&files, tail_only)),
-        Request::WorktreeRoot { .. } => Value::Null,
+        _ => Value::Null,
     };
     json!({"result": result, "events": std::mem::take(&mut resolver.events)})
 }

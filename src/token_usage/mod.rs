@@ -16,6 +16,7 @@ mod tail;
 mod vibe;
 
 pub use scanner::Scanner;
+pub(crate) use sources::kind;
 
 use crate::clock;
 use serde_json::Value;
@@ -78,7 +79,7 @@ fn add_tokens(projects: &mut Projects, project: &str, day: &str, tokens: i64) {
 ///
 /// Parameters: value - JSON value; large numbers are milliseconds.
 /// Returns: the time, or None.
-fn timestamp(value: &Value) -> Option<f64> {
+pub(crate) fn timestamp(value: &Value) -> Option<f64> {
     if let Some(text) = value.as_str() {
         let seconds = clock::parse_iso(text)? as f64 / 1e6;
         let zoned = text.ends_with('Z') || text.get(10..).is_some_and(|time| time.contains(['+', '-']));

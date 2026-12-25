@@ -365,53 +365,33 @@ def _daily_runtime_parts(
 def daily_runtime_cells(
     state_dir: Path, *, tokens: dict | None = None, tokens_by_harness: dict | None = None,
     history_home: Path | None = None,
-) -> dict[str, dict]:
+) -> tuple[dict[str, dict], dict[str, dict[str, dict]]]:
     """Combine sampled activity, native measurements and gray token estimates.
 
     Parameters: state_dir - tracker state directory; tokens - workspace
         processed tokens by day; tokens_by_harness - processed tokens by
         harness and day; history_home - optional isolated native log root.
-    Returns: shared date-to-display-cell mapping.
+    Returns: display cells by day, and by day and harness.
     """
     print(f"state_dir={state_dir} tokens={tokens} tokens_by_harness={tokens_by_harness} history_home={history_home}")
     days, kind_estimates, day_estimates = _daily_runtime_parts(
         state_dir, tokens=tokens, tokens_by_harness=tokens_by_harness, history_home=history_home,
     )
-    result = {}
+    totals = {}
+    by_harness = {}
     for day in sorted(set(days) | set(kind_estimates) | set(day_estimates)):
-        measured = sum(days.get(day, {}).values())
-        estimated = sum(kind_estimates.get(day, {}).values()) + day_estimates.get(day, 0)
-        result[day] = runtime_cell(
-            measured + estimated,
+        measured, estimated = days.get(day, {}), kind_estimates.get(day, {})
+        totals[day] = runtime_cell(
+            sum(measured.values()) + (sum(estimated.values()) + day_estimates.get(day, 0)),
             estimated=day in kind_estimates or day in day_estimates,
         )
-    print(result)
-    return result
-
-
-def daily_harness_runtime_cells(
-    state_dir: Path, *, tokens: dict | None = None, tokens_by_harness: dict | None = None,
-    history_home: Path | None = None,
-) -> dict[str, dict[str, dict]]:
-    """Per-harness daily runtime cells sharing the aggregate token calibration.
-
-    Parameters: state_dir - tracker state directory; tokens - workspace
-        processed tokens by day; tokens_by_harness - processed tokens by
-        harness and day; history_home - optional isolated native log root.
-    Returns: day-to-harness-to-display-cell mapping.
-    """
-    print(f"state_dir={state_dir} tokens={tokens} tokens_by_harness={tokens_by_harness} history_home={history_home}")
-    days, kind_estimates, _day_estimates = _daily_runtime_parts(
-        state_dir, tokens=tokens, tokens_by_harness=tokens_by_harness, history_home=history_home,
-    )
-    result = {}
-    for day in sorted(set(days) | set(kind_estimates)):
         cells = {}
-        for kind in sorted(set(days.get(day, {})) | set(kind_estimates.get(day, {}))):
-            seconds = days.get(day, {}).get(kind, 0) + kind_estimates.get(day, {}).get(kind, 0)
+        for kind in sorted(set(measured) | set(estimated)):
+            seconds = measured.get(kind, 0) + estimated.get(kind, 0)
             if seconds > 0:
-                cells[kind] = runtime_cell(seconds, estimated=kind in kind_estimates.get(day, {}))
+                cells[kind] = runtime_cell(seconds, estimated=kind in estimated)
         if cells:
-            result[day] = cells
+            by_harness[day] = cells
+    result = (totals, by_harness)
     print(result)
     return result

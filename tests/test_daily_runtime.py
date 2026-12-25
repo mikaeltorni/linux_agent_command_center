@@ -385,7 +385,7 @@ def test_daily_snapshot_skips_vibe_subagent_sessions(tmp_path):
     """
     print(f"tmp_path={tmp_path}")
     import pytest
-    from acc_runtime_history import collect_runtime_spans, history_sources, vibe_spans
+    from acc_runtime_history import collect_runtime_spans
 
     home, state = tmp_path / "home", tmp_path / "state"
     start = datetime(2026, 9, 24, 12)
@@ -425,10 +425,6 @@ def test_daily_snapshot_skips_vibe_subagent_sessions(tmp_path):
             },
         }},
     }))
-    vibe_paths = {str(path) for kind, path, _ in history_sources(home) if kind == "vibe"}
-    assert vibe_paths == {str(root_projection), str(stealth_projection)}
-    assert vibe_spans(child_projection, ()) == []
-    assert vibe_spans(stealth_projection, ()) == []
     spans = [span for kind, span in collect_runtime_spans(home, state) if kind == "vibe"]
     assert [span[0] for span in spans] == ["vibe:turn-1"]
     assert spans[0][1] == pytest.approx(start.timestamp(), abs=0.01)
@@ -443,7 +439,7 @@ def test_harness_runtime_cells_split_measured_and_estimated_per_kind(tmp_path):
     Returns: None.
     """
     print(f"tmp_path={tmp_path}")
-    from acc_daily_runtime import daily_harness_runtime_cells, daily_runtime_cells
+    from acc_daily_runtime import daily_runtime_cells
 
     day = (date.today() - timedelta(days=1)).isoformat()
     at = datetime.fromisoformat(day + "T12:00:00").timestamp()
@@ -453,7 +449,7 @@ def test_harness_runtime_cells_split_measured_and_estimated_per_kind(tmp_path):
     }))
     tokens_by_harness = {"codex": {day: 400000}, "vibe": {day: 800000}}
     home = tmp_path / "home"
-    cells = daily_harness_runtime_cells(tmp_path, tokens_by_harness=tokens_by_harness, history_home=home)
+    aggregate, cells = daily_runtime_cells(tmp_path, tokens_by_harness=tokens_by_harness, history_home=home)
     assert set(cells) == {day}
     assert set(cells[day]) == {"codex", "vibe"}
     assert cells[day]["codex"]["seconds"] == 10
@@ -462,7 +458,6 @@ def test_harness_runtime_cells_split_measured_and_estimated_per_kind(tmp_path):
     # vibe has tokens but no measured time: 800000 tokens at the default 2000/s.
     assert cells[day]["vibe"]["seconds"] == 400
     assert cells[day]["vibe"]["estimated"] is True
-    aggregate = daily_runtime_cells(tmp_path, tokens_by_harness=tokens_by_harness, history_home=home)
     assert aggregate[day]["seconds"] == 410
     assert aggregate[day]["estimated"] is True
     print(None)

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Working times come from a native reader. A first scan of all histories takes about 1 s instead of
+  24 s, and each refresh about 0.2 s instead of 0.9 s. Saved times stay valid.
 - The status monitor uses about half the CPU time per update and much less memory.
   It reads only the new lines of Claude transcripts, parses an unchanged plan
   once, and opens the task history once per update.

@@ -14,6 +14,7 @@ pub mod opencode_free;
 pub mod pyjson;
 pub mod python_api;
 pub mod quota;
+pub mod runtime_history;
 pub mod session_start;
 pub mod pytext;
 pub mod state;

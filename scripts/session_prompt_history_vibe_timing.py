@@ -4,9 +4,7 @@ from datetime import datetime, timezone
 import json
 import sys
 
-from acc_runtime_history import (
-    active_segments, timestamp, vibe_projection_is_subagent, vibe_waits,
-)
+from acc_runtime_history import timestamp, vibe_projection_is_subagent, vibe_turn_spans
 from session_worktree import vibe_projection_checkpoint
 
 
@@ -55,8 +53,7 @@ def vibe_task_timing(row: dict, turn_id: str):
             turn = _confirmed_turn(json.loads(path.read_bytes()), session, turn_id)
             if turn is not None:
                 model, effort, start, end = turn
-                waits = vibe_waits(sorted((root / "journal").glob("*.jsonl")))
-                spans = active_segments(turn_id, start, end, waits.get(turn_id, []))
+                spans = vibe_turn_spans(turn_id, start, end, sorted((root / "journal").glob("*.jsonl")))
                 result = (model, effort), [(datetime.fromtimestamp(a, timezone.utc),
                                             datetime.fromtimestamp(b, timezone.utc)) for _, a, b in spans]
         except (OSError, ValueError, TypeError, AttributeError, OverflowError):

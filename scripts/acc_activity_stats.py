@@ -14,7 +14,6 @@ from pathlib import Path
 import vibe_admin_usage
 from acc_daily_runtime import (
     _token_day_counts,
-    daily_harness_runtime_cells,
     daily_runtime_cells,
     github_slug,
     write_activity_json,
@@ -299,16 +298,12 @@ def _publish_activity_snapshot_impl(
                 clean_tokens[day] = other + count
                 vibe[day] = count
     daily = {"commits": all_commits, "stars": all_stars, "minus_stars": all_minus_stars, "star_actors": all_star_actors, "tokens": clean_tokens}
-    runtime = daily_runtime_cells(
+    runtime, harness_runtime = daily_runtime_cells(
         destination.parent, tokens=clean_tokens,
         tokens_by_harness=clean_harness_tokens, history_home=history_home,
     )
     if runtime:
         daily["runtime"] = runtime
-    harness_runtime = daily_harness_runtime_cells(
-        destination.parent, tokens=clean_tokens,
-        tokens_by_harness=clean_harness_tokens, history_home=history_home,
-    )
     if harness_runtime:
         daily["runtime_by_harness"] = harness_runtime
     if clean_harness_tokens:
