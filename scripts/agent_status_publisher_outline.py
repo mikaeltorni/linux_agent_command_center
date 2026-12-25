@@ -106,7 +106,7 @@ def get_default_background_logo_sync() -> KittyBackgroundLogoSync:
     print("parameters=none")
     global _background_logo_sync
     if _background_logo_sync is None:
-        _background_logo_sync = KittyBackgroundLogoSync(logger=_OutlineLoggerAdapter())
+        _background_logo_sync = KittyBackgroundLogoSync()
     result = _background_logo_sync
     print(object.__repr__(result))
     return result

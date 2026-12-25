@@ -7,6 +7,7 @@ use crate::goal_clock;
 use crate::opencode_session;
 use crate::pane;
 use crate::cli_windows::{self, done, ids};
+use crate::logo;
 use crate::placement::{desktop, primary, resolve};
 use crate::skills::{self, Scope};
 use crate::prompt_history;
@@ -64,6 +65,7 @@ enum Request {
     CliWindowRemember { windows: Vec<cli_windows::Row>, state_dir: Option<PathBuf>, env_file: Option<PathBuf> },
     CliWindowSelect { selector: String, state_dir: Option<PathBuf> },
     CliWindowDone { env_file: Option<PathBuf> },
+    LogoSync(logo::Request),
     PlacementNotes(resolve::Query),
     PlacementResolve(resolve::Query),
     PlacementRun(desktop::Job),
@@ -137,6 +139,7 @@ fn answer(request: Request) -> Value {
         Request::CliWindowDone { env_file } => {
             json!({"result": done::read(done::env_path(env_file).as_deref()), "events": []})
         }
+        Request::LogoSync(request) => json!({"result": logo::sync(&request), "events": []}),
         Request::PlacementNotes(query) => json!({"result": resolve::notes_files(&query), "events": []}),
         Request::PlacementResolve(query) => {
             let mut events = Vec::new();

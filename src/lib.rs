@@ -12,6 +12,7 @@ pub mod commit_message;
 pub mod github_activity;
 pub mod goal_clock;
 pub mod installer_config;
+pub mod logo;
 pub mod nvidia_proxy;
 pub mod opencode_free;
 pub mod opencode_session;

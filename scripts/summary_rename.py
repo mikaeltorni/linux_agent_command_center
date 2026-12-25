@@ -48,7 +48,7 @@ def rename_summary(session_id: str, summary: str, *, category: str | None = None
         print(f'taskbar rename push skipped: {exc}')
     try:
         # Recolor this terminal's logo now; a full publisher tick takes seconds.
-        from kitty_background_logo_push import push_session_logo
+        from kitty_background_logo import push_session_logo
         push_session_logo(updated, category=resolved_category)
     except Exception as exc:  # noqa: BLE001 - UI push must never break a rename
         print(f'logo rename push skipped: {exc}')

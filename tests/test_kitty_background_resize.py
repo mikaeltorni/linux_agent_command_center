@@ -8,8 +8,9 @@ import time
 
 import pytest
 
-from kitty_background_logo import BackgroundLogoStyle, KittyBackgroundLogoSync, KNOWN_LOGO_KINDS
+from kitty_background_logo import BackgroundLogoStyle, KittyBackgroundLogoSync
 from kitty_outline import KittyOutlineTarget
+from test_kitty_background_logo import KINDS
 from test_workflow_overlay_x11 import workflow_display
 
 
@@ -43,7 +44,7 @@ def _check_fit(grab, difference, w, h, fullscreen):
     return fullscreen
 
 
-@pytest.mark.parametrize("kind", sorted(KNOWN_LOGO_KINDS))
+@pytest.mark.parametrize("kind", KINDS)
 def test_kitty_tracks_center_between_publications(workflow_display, tmp_path, monkeypatch, kind):
     """Check fullscreen, Super+T tile dimensions and live resizes between updates.
 
@@ -58,6 +59,7 @@ def test_kitty_tracks_center_between_publications(workflow_display, tmp_path, mo
     monkeypatch.delenv("WAYLAND_DISPLAY", raising=False)
     monkeypatch.setenv("HOME", str(tmp_path))
     monkeypatch.setenv("ACC_KITTY_BACKGROUND_LOGO", "1")
+    monkeypatch.setenv("ACC_KITTY_BACKGROUND_LOGO_OPACITY", "0.6")
     address = f"unix:@acc-resize-{os.getpid()}"
     control = ["kitty", "@", "--to", address]
     with subprocess.Popen([
@@ -79,11 +81,8 @@ def test_kitty_tracks_center_between_publications(workflow_display, tmp_path, mo
             window = json.loads(query.stdout)[0]
             xid = window["platform_window_id"]
             target = KittyOutlineTarget("note", address, str(window["tabs"][0]["windows"][0]["id"]), xid)
-            sync = KittyBackgroundLogoSync(cache_dir=tmp_path, opacity=0.6)
+            sync = KittyBackgroundLogoSync(cache_dir=tmp_path)
             styles = {"note": BackgroundLogoStyle(kind, "bugfix")}
-            # Replace an existing image set by the previous ACC release.
-            old = KittyBackgroundLogoSync(cache_dir=tmp_path, layout="scaled")
-            assert old.sync(styles=styles, targets=[target])
             assert sync.sync(styles=styles, targets=[target])
             time.sleep(0.2)
             fullscreen = None
