@@ -14,9 +14,14 @@ def cmd_rate_limit_start(args) -> int:
     print(f"args={args}", file=sys.stderr)
     project_path = resolve_project_root()
     if getattr(args, "automatic", False):
-        codex_ok = _automatic_codex_probes(project_path)
-        antigravity_ok = _automatic_antigravity_probes()
-        result = 0 if codex_ok and antigravity_ok else 1
+        tracker = Path(__file__).resolve()
+        worker = tracker.with_name("acc-rate-limit-worker")
+        try:
+            done = subprocess.run([str(worker), "--once", str(tracker), str(project_path)], check=False, stderr=subprocess.DEVNULL)
+            result = done.returncode
+        except OSError as exc:
+            append_log(f"automatic probe check failed to start: {exc}")
+            result = 1
         print(result, file=sys.stderr)
         return result
     try:

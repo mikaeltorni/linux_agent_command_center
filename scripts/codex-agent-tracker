@@ -434,7 +434,6 @@ def __build_parser_impl():
     sub.add_parser("reset").set_defaults(func=cmd_reset)
     sub.add_parser("watch-sessions-once").set_defaults(func=cmd_watch_sessions_once)
     sub.add_parser("monitor").set_defaults(func=cmd_monitor)
-    sub.add_parser("_auto-rate-limit-worker", help=argparse.SUPPRESS).set_defaults(func=cmd_auto_rate_limit_worker)
     model_status = _register_model_status_parser(sub, parser)
     voice = _register_voice_parser(sub, parser)
     announce = _register_announce_parser(sub, parser)

@@ -31,12 +31,20 @@ name = "acc-antigravity-hook"
 path = "src/bin/acc-antigravity-hook.rs"
 
 [[bin]]
+name = "acc-rate-limit-worker"
+path = "src/bin/acc-rate-limit-worker.rs"
+
+[[bin]]
 name = "acc-vibe-hook"
 path = "src/bin/acc-vibe-hook.rs"
 
 [[bin]]
 name = "load-project-agents"
 path = "src/bin/load-project-agents.rs"
+
+[[bin]]
+name = "acc-queue-worker"
+path = "src/bin/acc-queue-worker.rs"
 
 [dependencies]
 libc = "0.2"

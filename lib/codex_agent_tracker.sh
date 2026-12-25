@@ -381,7 +381,7 @@ start_agent_command_center_session() {
     if start_recorded_monitor; then monitor_started_now=1; fi
   fi
   if ! agent_command_center_window_exists qwen-queue; then
-    tmux new-window -t "\$session:" -n qwen-queue "\$tracker queue-worker" || true
+    tmux new-window -t "\$session:" -n qwen-queue "$bin_dir/acc-queue-worker" || true
   fi
   if ! agent_command_center_window_exists lmstudio; then
     tmux new-window -t "\$session:" -n lmstudio "${lmstudio_log_runner}" || true
@@ -398,8 +398,8 @@ start_agent_command_center_session() {
 # monitor kept from before an install would keep serving the phase/status code
 # it imported at its own start time, so the status bar silently stays stale
 # after every upgrade. Restarting the service is the documented reapply step,
-# so reload the monitor here. The queue worker is left alone on purpose: it may
-# be mid-job and restarting it would drop queued work.
+# so reload the monitor here. The queue worker holds nothing in memory, but its
+# window is left alone until it is closed.
 # Parameters: none. Returns: None.
 reload_agent_command_center_monitor() {
   printf 'parameters=none\n'

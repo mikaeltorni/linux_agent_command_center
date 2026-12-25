@@ -22,6 +22,8 @@ import tempfile
 from pathlib import Path
 
 
+from rust_tools import tool_path
+
 ROOT_DIR = Path(__file__).resolve().parent.parent
 NVIDIA_LIB = ROOT_DIR / "lib" / "nvidia_codex.sh"
 DEFAULTS = ROOT_DIR / "configs" / "lmstudio" / "defaults.sh"
@@ -145,6 +147,7 @@ def test_nvidia_proxy_host_loopback_guard():
 
 def test_install_nvidia_responses_proxy_refuses_non_loopback_host():
     """install_nvidia_responses_proxy fails closed on a non-loopback proxy host."""
+    tool_path("nvidia-responses-proxy")  # The fake runner skips the build.
     with tempfile.TemporaryDirectory() as tmp:
         proc = subprocess.run(
             [
@@ -237,6 +240,7 @@ def test_install_nvidia_responses_proxy_refuses_non_allowlisted_upstream():
     an empty value falls back to the default and is baked into the unit; an
     allowlisted sub-path is accepted verbatim.
     """
+    tool_path("nvidia-responses-proxy")  # The fake runner skips the build.
     with tempfile.TemporaryDirectory() as tmp:
         proc = subprocess.run(
             [
