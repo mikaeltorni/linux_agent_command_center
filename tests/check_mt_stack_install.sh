@@ -107,7 +107,7 @@ for action in --select --reconfigure; do
   fi
 done
 printf 'Focus: --select outline\nCLI: --select codex_cli\nCLI: --select codex_cli\n' | diff -u - "$calls"
-test -f "$fixture_home/.claude/load_project_agents.py"
+test -f "$fixture_home/.claude/load-project-agents"
 test -f "$fixture_home/.local/bin/global_instructions.py"
 dispatcher="$fixture_home/.local/bin/agent-command-center"
 "${test_env[@]}" "$dispatcher" help cla > "$sandbox/help.log" 2>&1

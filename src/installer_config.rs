@@ -12,19 +12,43 @@ use std::io;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 
+/// Python hooks that earlier versions installed beside the settings file.
+const RETIRED_HOOKS: [&str; 2] = ["notify_agent.py", "load_project_agents.py"];
+
 type Object = Map<String, Value>;
 
-/// Load the project AGENTS.md at session start and drop the retired notify hook.
-/// Parameters: settings - Claude settings file; agents_script - loader script.
+/// Run the startup hook at session start and drop the retired Python hooks.
+/// Parameters: settings - Claude settings file; hook - installed hook program.
 /// Returns: nothing, or the file error.
-pub fn claude_notifications(settings: &Path, agents_script: &Path) -> io::Result<()> {
-    eprintln!("claude_notifications settings={} agents_script={}", settings.display(), agents_script.display());
-    let retired = settings.with_file_name("notify_agent.py");
+pub fn claude_notifications(settings: &Path, hook: &Path) -> io::Result<()> {
+    eprintln!("claude_notifications settings={} hook={}", settings.display(), hook.display());
     let mut root = read_object(settings)?;
     let hooks = child_object(&mut root, "hooks");
-    remove_command(hooks, &format!("python3 {}", retired.display()));
-    ensure_command(hooks, "SessionStart", &format!("python3 {}", agents_script.display()));
+    for retired in RETIRED_HOOKS {
+        remove_command(hooks, &format!("python3 {}", settings.with_file_name(retired).display()));
+    }
+    ensure_command(hooks, "SessionStart", &hook.display().to_string());
     write_object(settings, root)
+}
+
+/// Remove the startup hook, current or retired, and keep all other hooks.
+/// Parameters: settings - Claude settings file; hook - installed hook program.
+/// Returns: nothing, or the file error.
+pub fn remove_claude_notifications(settings: &Path, hook: &Path) -> io::Result<()> {
+    eprintln!("remove_claude_notifications settings={} hook={}", settings.display(), hook.display());
+    let mut root = read_object(settings)?;
+    if let Some(hooks) = root.get_mut("hooks").and_then(Value::as_object_mut) {
+        remove_command(hooks, &hook.display().to_string());
+        for retired in RETIRED_HOOKS {
+            remove_command(hooks, &format!("python3 {}", settings.with_file_name(retired).display()));
+        }
+        hooks.retain(|_, entries| entries.as_array().is_none_or(|list| !list.is_empty()));
+        if hooks.is_empty() {
+            root.shift_remove("hooks");
+        }
+        write_object(settings, root)?;
+    }
+    Ok(())
 }
 
 /// Turn off Claude's commit trailer and keep a plain PR footer.

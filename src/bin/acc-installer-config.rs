@@ -5,7 +5,8 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 const USAGE: &str = "usage: acc-installer-config COMMAND FILE
-  configure-claude-notifications SETTINGS_FILE AGENTS_SCRIPT
+  configure-claude-notifications SETTINGS_FILE HOOK
+  remove-claude-notifications SETTINGS_FILE HOOK
   configure-claude-attribution SETTINGS_FILE
   configure-codex-attribution CONFIG_FILE
   configure-vibe-attribution CONFIG_FILE
@@ -18,7 +19,8 @@ fn main() -> ExitCode {
     let args: Vec<PathBuf> = std::env::args_os().skip(1).map(PathBuf::from).collect();
     let command = args.first().and_then(|name| name.to_str()).unwrap_or_default();
     let result = match (command, args.get(1..).unwrap_or_default()) {
-        ("configure-claude-notifications", [settings, script]) => config::claude_notifications(settings, script),
+        ("configure-claude-notifications", [settings, hook]) => config::claude_notifications(settings, hook),
+        ("remove-claude-notifications", [settings, hook]) => config::remove_claude_notifications(settings, hook),
         ("configure-claude-attribution", [settings]) => config::claude_attribution(settings),
         ("configure-codex-attribution", [file]) => config::codex_attribution(file),
         ("configure-vibe-attribution", [file]) => config::vibe_attribution(file),

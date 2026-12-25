@@ -33,7 +33,7 @@ def test_configure_claude_notifications_removes_legacy_notify_and_preserves_hook
     """
     print(f"tmp_path={tmp_path}")
     settings_file = tmp_path / ".claude" / "settings.json"
-    agents_script = tmp_path / ".claude" / "load_project_agents.py"
+    agents_script = tmp_path / ".claude" / "load-project-agents"
     settings_file.parent.mkdir()
     settings_file.write_text(
         json.dumps(
@@ -65,7 +65,7 @@ def test_configure_claude_notifications_removes_legacy_notify_and_preserves_hook
     ]
     assert f"python3 {settings_file.parent / 'notify_agent.py'}" not in commands
     assert "echo keep" in commands
-    assert commands.count(f"python3 {agents_script}") == 1
+    assert commands.count(str(agents_script)) == 1
     print(None)
 
 
@@ -323,6 +323,27 @@ def test_unreadable_claude_settings_survive_the_notification_edit(tmp_path):
     settings.write_text("{broken", encoding="utf-8")
     edit("configure-claude-notifications", settings, tmp_path / "load.py")
     assert (tmp_path / "settings.json.invalid.bak").read_text(encoding="utf-8") == "{broken"
+    print(None)
+
+
+def test_hook_upgrade_and_removal_keep_the_users_hooks(tmp_path):
+    """The Python hook is replaced, and removal leaves a neighbouring hook.
+
+    Parameters: tmp_path - pytest temporary directory.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path}")
+    settings, hook = tmp_path / "settings.json", tmp_path / "load-project-agents"
+    mine = {"type": "command", "command": "echo mine"}
+    old = {"type": "command", "command": f"python3 {tmp_path}/load_project_agents.py"}
+    before = {"hooks": {"SessionStart": [{"matcher": "", "hooks": [mine, old]}]}}
+    settings.write_text(json.dumps(before), encoding="utf-8")
+    edit("configure-claude-notifications", settings, hook)
+    wired = json.loads(settings.read_text(encoding="utf-8"))["hooks"]["SessionStart"]
+    assert wired == [{"matcher": "", "hooks": [mine, {"type": "command", "command": str(hook)}]}]
+    edit("remove-claude-notifications", settings, hook)
+    after = json.loads(settings.read_text(encoding="utf-8"))
+    assert after == {"hooks": {"SessionStart": [{"matcher": "", "hooks": [mine]}]}}
     print(None)
 
 

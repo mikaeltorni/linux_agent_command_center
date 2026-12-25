@@ -22,6 +22,10 @@ path = "src/bin/acc-commit-msg.rs"
 name = "acc-installer-config"
 path = "src/bin/acc-installer-config.rs"
 
+[[bin]]
+name = "load-project-agents"
+path = "src/bin/load-project-agents.rs"
+
 [dependencies]
 regex-lite = "0.1"
 serde_json = { version = "1", features = ["preserve_order"] }

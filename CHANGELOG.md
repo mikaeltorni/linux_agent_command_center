@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- The Claude session-start hook is a native program. Uninstalling it no longer
+  removes your own hooks from the same settings entry.
 - The installer edits CLI settings with a native tool. It now keeps symlinks and
   file permissions, backs up unreadable Claude settings before every edit, and
   recognises a `[features]` header that has a comment.

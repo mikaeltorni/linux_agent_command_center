@@ -8,3 +8,4 @@ pub mod commit_message;
 pub mod installer_config;
 pub mod nvidia_proxy;
 pub mod pyjson;
+pub mod session_start;

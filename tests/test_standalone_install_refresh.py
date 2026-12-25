@@ -320,7 +320,7 @@ def test_claude_loader_removes_retired_notify_hook():
     source = (ROOT_DIR / "lib" / "codex_agent_tracker.sh").read_text(encoding="utf-8")
     helper = (ROOT_DIR / "src" / "installer_config.rs").read_text(encoding="utf-8")
 
-    assert "load_project_agents.py" in source
+    assert "load-project-agents" in source
     assert "acc_logging_utils.py" in source
     assert '"$claude_dir/acc_logging_utils.py"' in source
     assert "acc-installer-config" in source
