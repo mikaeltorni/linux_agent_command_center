@@ -3,6 +3,7 @@
 //! Hook output lands in the system turn, so the rules stay plain text even when
 //! a proxy compresses large user messages. A failure never stops the session.
 
+use crate::state::expand_home;
 use regex_lite::Regex;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -59,17 +60,6 @@ pub fn startup_text(get: impl Fn(&str) -> Option<String>, cwd: PathBuf) -> Strin
 /// Returns: true for 1, true, yes, y and on.
 fn is_true(text: &str) -> bool {
     matches!(text.to_lowercase().as_str(), "1" | "true" | "yes" | "y" | "on")
-}
-
-/// Replace a leading `~`.
-/// Parameters: path - configured path; home - home directory.
-/// Returns: the expanded path.
-fn expand_home(path: &str, home: &Path) -> PathBuf {
-    match path.strip_prefix('~') {
-        Some("") => home.to_path_buf(),
-        Some(rest) if rest.starts_with('/') => home.join(rest.trim_start_matches('/')),
-        _ => PathBuf::from(path),
-    }
 }
 
 /// Read a text file and report any problem other than a missing file.

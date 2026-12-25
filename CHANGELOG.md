@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- The Antigravity hook and status line are a native program, `acc-antigravity-hook`.
+  Sessions opened before an upgrade keep working through the old script name.
+- The Vibe hook is a native program that adds about 1 ms to each tool call
+  instead of 67 ms. Prompts over 128 KiB no longer lose the turn, and
+  a plan with many subagents is reminded once per revision.
+- Each open agent now keeps a 2 MB native process waiting for it instead of a
+  12 to 38 MB Python process. An interrupt sent to the terminal's process group
+  no longer kills the agent after a quarter of a second.
 - Removed four Python modules that nothing ran.
 - The Claude session-start hook is a native program. Uninstalling it no longer
   removes your own hooks from the same settings entry.

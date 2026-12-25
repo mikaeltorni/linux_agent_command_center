@@ -1,0 +1,72 @@
+//! Test-only access to the shared state library. It is never installed.
+use acc_tools::antigravity_hook::{self, Launch};
+use acc_tools::state::{home_dir, registry, store};
+use acc_tools::workflow::{checkpoint, progress};
+use serde_json::{json, Map, Value};
+use std::io::{self, BufRead};
+use std::path::Path;
+
+/// Run one library call for each JSON line on standard input.
+/// Parameters: none; each line holds `op` and its arguments.
+/// Returns: nothing, or the first input error. Prints one JSON result for each line.
+fn main() -> io::Result<()> {
+    for line in io::stdin().lock().lines() {
+        let request: Map<String, Value> = serde_json::from_str(&line?)?;
+        println!("{}", call(&request).unwrap_or_else(|error| json!({"error": error.to_string()})));
+    }
+    Ok(())
+}
+
+/// Dispatch one library call.
+/// Parameters: request - operation and arguments.
+/// Returns: its JSON result, or a file error.
+fn call(request: &Map<String, Value>) -> io::Result<Value> {
+    let text = |key: &str| request.get(key).and_then(Value::as_str).unwrap_or("");
+    let flag = |key: &str| request.get(key).and_then(Value::as_bool).unwrap_or(false);
+    let number = |key: &str| request.get(key).and_then(Value::as_f64).unwrap_or(0.0);
+    let path = Path::new(text("path"));
+    Ok(match text("op") {
+        "increment" => {
+            for _ in 0..number("count") as u32 {
+                store::update(path, Path::new(text("lock")), |document| {
+                    let count = document.get(text("key")).and_then(Value::as_u64).unwrap_or(0);
+                    document.insert(text("key").into(), (count + 1).into());
+                    true
+                })?;
+            }
+            Value::Null
+        }
+        "rewrite" => store::update(path, Path::new(text("lock")), |_| true)?.into(),
+        "bind" => registry::bind_runtime(path, text("id"), text("runtime"), None)?.into(),
+        "request" => checkpoint::record_request(path, &checkpoint::Prompt {
+            submitted_at: number("at"),
+            mode: text("mode").into(),
+            turn_id: text("turn").into(),
+            recovered_plan: request.get("recovered").and_then(Value::as_i64),
+            new_plan: flag("new_plan"),
+            steering: flag("steering"),
+            text: text("prompt").into(),
+            retain_plan: flag("retain"),
+        })?.into(),
+        "completion" => checkpoint::record_completion(path, number("at"), text("outcome"), flag("shutdown"))?.into(),
+        "progress" => {
+            let p = progress::read(path);
+            let steps: Vec<Value> = p.tables.steps.iter()
+                .map(|s| json!([s.number, s.phase, s.action, s.status, s.evidence, s.feature, s.stage])).collect();
+            let tasks: Vec<Value> = p.tables.tasks.iter().map(|t| json!([t.name, t.status])).collect();
+            json!([tasks, steps, p.awaiting_update, p.ended, p.unreported, p.skip_reason, p.mode, p.state, p.task_pending, p.checkpoint_due])
+        }
+        "antigravity" => {
+            let launch = Launch {
+                root: path.to_path_buf(),
+                token: text("token").into(),
+                tracker: home_dir().join(".local/bin/codex-agent-tracker"),
+                hook: flag("hook"),
+                hooks_enabled: !flag("status_only"),
+            };
+            antigravity_hook::handle(&launch, request["payload"].to_string().as_bytes(), number("at"))?;
+            Value::Null
+        }
+        other => return Err(io::Error::new(io::ErrorKind::InvalidInput, other.to_string())),
+    })
+}

@@ -3,9 +3,15 @@
 //! Diagnostics go to stderr. They report sizes and outcomes, never prompts,
 //! credentials or other request content.
 
+pub mod antigravity_hook;
 pub mod atomic_file;
+pub mod clock;
 pub mod commit_message;
 pub mod installer_config;
 pub mod nvidia_proxy;
 pub mod pyjson;
 pub mod session_start;
+pub mod pytext;
+pub mod state;
+pub mod vibe_hook;
+pub mod workflow;

@@ -3,6 +3,7 @@
 //! NVIDIA offers no usage endpoint, so the proxy counts every Codex turn in
 //! `$XDG_STATE_HOME/nvidia-responses-proxy/requests.json`, one week deep.
 
+use crate::clock::date;
 use crate::{atomic_file, pyjson};
 use serde_json::{json, Map, Value};
 use std::path::{Path, PathBuf};
@@ -14,23 +15,6 @@ const KEEP_DAYS: i64 = 7;
 pub struct RequestsLog {
     path: PathBuf,
     lock: Mutex<()>,
-}
-
-/// Format the UTC date of a day number.
-/// Parameters: days - days since 1970-01-01.
-/// Returns: the date as YYYY-MM-DD.
-fn date(days: i64) -> String {
-    // Howard Hinnant's civil-from-days algorithm.
-    let shifted = days + 719_468;
-    let era = shifted.div_euclid(146_097);
-    let day_of_era = shifted.rem_euclid(146_097);
-    let year_of_era = (day_of_era - day_of_era / 1460 + day_of_era / 36_524 - day_of_era / 146_096) / 365;
-    let day_of_year = day_of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
-    let shifted_month = (5 * day_of_year + 2) / 153;
-    let day = day_of_year - (153 * shifted_month + 2) / 5 + 1;
-    let month = if shifted_month < 10 { shifted_month + 3 } else { shifted_month - 9 };
-    let year = year_of_era + era * 400 + i64::from(month <= 2);
-    format!("{year:04}-{month:02}-{day:02}")
 }
 
 impl RequestsLog {
@@ -65,16 +49,6 @@ impl RequestsLog {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    /// Dates match the calendar across leap days and year ends.
-    /// Parameters: none.
-    /// Returns: None.
-    #[test]
-    fn dates_match_calendar() {
-        for (days, text) in [(0, "1970-01-01"), (11_016, "2000-02-29"), (19_782, "2024-02-29"), (20_818, "2026-12-31")] {
-            assert_eq!(date(days), text);
-        }
-    }
 
     /// Counts add up, old days leave, and a corrupt file starts over.
     /// Parameters: none.

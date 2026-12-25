@@ -197,7 +197,7 @@ preinstall_agent_command_center_runtime() {
   run_as_target rm -f "$bin_dir/agent_command_center_activation.py"
   run_as_target install -D -m 0755 "$SCRIPT_DIR/scripts/acc_help_overlay.py" "$bin_dir/acc-help-overlay"
   run_as_target install -D -m 0755 "$SCRIPT_DIR/scripts/antigravity_status.py" "$bin_dir/antigravity_status.py"
-  run_as_target install -D -m 0755 "$SCRIPT_DIR/scripts/vibe_session_hook.py" "$bin_dir/acc-vibe-hook"
+  acc_install_tracker_tools "$bin_dir" || return 1
   run_as_target install -D -m 0644 "$SCRIPT_DIR/scripts/acc-opencode-lifecycle.js" "$TARGET_HOME/.config/opencode/plugins/acc-opencode-lifecycle.js"
   run_as_target env HOME="$TARGET_HOME" python3 "$bin_dir/acc_window_icons.py" --install-all
   local bg_logo_icon_dir="$TARGET_HOME/.local/share/acc-afk-icons"

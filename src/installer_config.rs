@@ -254,7 +254,7 @@ fn read_text(path: &Path) -> io::Result<Option<String>> {
 /// Replace a config file, keeping its permissions and any symlink to it.
 /// Parameters: path - config file; text - complete new content.
 /// Returns: nothing, or the file error.
-fn write_text(path: &Path, text: &str) -> io::Result<()> {
+pub fn write_text(path: &Path, text: &str) -> io::Result<()> {
     if fs::read(path).is_ok_and(|current| current == text.as_bytes()) {
         eprintln!("write_text unchanged={}", path.display());
         return Ok(());

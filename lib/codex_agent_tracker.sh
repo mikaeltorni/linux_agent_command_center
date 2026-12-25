@@ -238,7 +238,7 @@ configure_codex_agent_tracker() {
   run_as_target install -D -m 0644 "$scripts_source/../configs/acc-usb-backup.service" "$systemd_dir/acc-usb-backup.service" || return 1
   run_as_target install -D -m 0755 "$scripts_source/acc_help_overlay.py" "$bin_dir/acc-help-overlay"
   run_as_target install -D -m 0755 "$scripts_source/antigravity_status.py" "$bin_dir/antigravity_status.py"
-  run_as_target install -D -m 0755 "$scripts_source/vibe_session_hook.py" "$bin_dir/acc-vibe-hook"
+  acc_install_tracker_tools "$bin_dir" || return 1
   run_as_target install -D -m 0644 "$scripts_source/acc-opencode-lifecycle.js" "$TARGET_HOME/.config/opencode/plugins/acc-opencode-lifecycle.js"
   run_as_target rm -f "$TARGET_HOME/.config/opencode/commands/goal.md"
   acc_install_rate_limit_window_hotkeys "$bin_dir"
@@ -502,8 +502,8 @@ fi
 if [[ "${ACC_SESSION_RUN:-0}" != 1 && "${ACC_RAW_LAUNCH:-0}" != 1 ]]; then
   exec "$HOME/.local/bin/agent-command-center" raw-launch --kind antigravity -- "$0" "$@"
 fi
-settings='{"agentMode":"accept-edits","toolPermission":"always-proceed","allowNonWorkspaceAccess":true,"showFeedbackSurvey":false,"statusLine":{"type":"command","command":"~/.local/bin/antigravity_status.py","stack_with_default":true,"enabled":true}}'
-if [[ -n "${ACC_RUN_ID:-}" ]] && "$HOME/.local/bin/antigravity_status.py" --configure-hooks; then
+settings='{"agentMode":"accept-edits","toolPermission":"always-proceed","allowNonWorkspaceAccess":true,"showFeedbackSurvey":false,"statusLine":{"type":"command","command":"~/.local/bin/acc-antigravity-hook","stack_with_default":true,"enabled":true}}'
+if [[ -n "${ACC_RUN_ID:-}" ]] && "$HOME/.local/bin/acc-antigravity-hook" --configure-hooks; then
   export ACC_ANTIGRAVITY_RUN_ID="$ACC_RUN_ID"
 fi
 # Native private mode: keep the signed-in email and plan tier out of the

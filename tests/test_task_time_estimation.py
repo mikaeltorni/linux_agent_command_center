@@ -366,6 +366,8 @@ PROGRAMMING_PROMPTS_DIR="$TARGET_HOME/unused-prompts"
 run_as_target() {{ printf 'arguments=%s\\n' "$*" >&2; local status=0; "$@" || status=$?; printf '%s\\n' "$status" >&2; return "$status"; }}
 # Skip the unrelated external collector. Parameters: none. Returns: success.
 install_codex_token_counter_dependency() {{ printf 'parameters=none\\n0\\n' >&2; }}
+# Leave out the native tools, which have their own tests. Parameters: $1 - directory. Returns: zero.
+acc_install_tracker_tools() {{ printf 'directory=%s\\n0\\n' "$1" >&2; }}
 {entrypoint}
 {function}
 preinstall_agent_command_center_runtime

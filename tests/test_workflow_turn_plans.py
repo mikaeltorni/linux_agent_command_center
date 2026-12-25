@@ -2,6 +2,8 @@
 
 import json
 from datetime import datetime, timezone
+import os
+from pathlib import Path
 
 import pytest
 
@@ -242,10 +244,7 @@ def antigravity_session(session, tmp_path, monkeypatch):
     Returns: session, event sender and native history file.
     """
     print(f'session=<isolated> tmp_path={tmp_path} monkeypatch={monkeypatch}')
-    import io
-    import sys
-    from types import SimpleNamespace
-    import antigravity_status as bridge
+    from rust_tools import antigravity_sample
 
     tracker, state, row, plan, other, clock = session
     row['kind'] = 'antigravity'
@@ -253,26 +252,28 @@ def antigravity_session(session, tmp_path, monkeypatch):
     monkeypatch.setenv('HOME', str(tmp_path))
     monkeypatch.setenv('ACC_ANTIGRAVITY_RUN_ID', 'owned')
     monkeypatch.delenv('ACC_ANTIGRAVITY_SESSION_ID', raising=False)
-    monkeypatch.setattr(bridge, 'time', SimpleNamespace(time=lambda: clock['epoch']))
     history = tmp_path / '.gemini/antigravity-cli/history.jsonl'
     history.parent.mkdir(parents=True)
 
-    def dispatch(command, **options):
-        """Route bridge commands to the isolated tracker.
+    calls = tmp_path / 'tracker-calls'
+    program = tmp_path / '.local/bin/codex-agent-tracker'
+    program.parent.mkdir(parents=True, exist_ok=True)
+    program.write_text('#!/bin/sh\nprintf "%s\\0" "$@" "$(printf "\\001")" >> "$HOME/tracker-calls"\n')
+    program.chmod(0o755)
 
-        Parameters: command - tracker argv; options - subprocess options.
-        Returns: a completed tracker process double.
+    def deliver():
+        """Run the recorded tracker commands in the isolated tracker.
+
+        Parameters: none.
+        Returns: None.
         """
-        print(f'command=<redacted> options={options}')
-        args = tracker.parse_args(command[1:])
-        assert args.func(args) == 0
-        process = SimpleNamespace(wait=lambda timeout: 0)
-        print(process)
-        return process
-
-    monkeypatch.setattr(bridge, 'subprocess', SimpleNamespace(
-        Popen=dispatch,
-        DEVNULL=-3, SubprocessError=RuntimeError))
+        print('parameters=none')
+        recorded = calls.read_text() if calls.exists() else ''
+        calls.unlink(missing_ok=True)
+        for command in recorded.split('\x01\0')[:-1]:
+            args = tracker.parse_args(command.split('\0')[:-1])
+            assert args.func(args) == 0
+        print(None)
 
     def send(event, prompt=None, conversation='12345678-1234-4321-8765-123456789abc', **fields):
         """Write native history before a hook or status sample.
@@ -291,8 +292,8 @@ def antigravity_session(session, tmp_path, monkeypatch):
         payload = ({'hookEventName': event, 'conversationId': conversation} if hook else
                    {'agent_state': event, 'conversation_id': conversation})
         payload.update(fields)
-        monkeypatch.setattr(sys, 'stdin', io.StringIO(json.dumps(payload)))
-        assert bridge.main(['--hook'] if hook else []) == 0
+        antigravity_sample(Path(os.environ['ACC_TRACKER_STATE_DIR']), 'owned', payload, clock['epoch'], hook)
+        deliver()
         print(None)
 
     result = session, send, history

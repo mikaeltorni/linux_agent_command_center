@@ -10,6 +10,7 @@ import sqlite3
 
 from acc_runtime_history import collect_runtime_spans
 from acc_token_usage import calendar_day, collect_usage, scan_token_increments
+from rust_tools import tool_path
 
 
 def _field(number, value):
@@ -165,14 +166,14 @@ def test_status_bridge_emits_lifecycle_and_drops_account_fields(tmp_path, monkey
     tracker.write_text('#!/bin/sh\nprintf "%s\\n" "$1" >> "$HOME/events"\n')
     tracker.chmod(0o700)
     conversation = str(uuid4())
-    bridge = Path(__file__).resolve().parents[1] / "scripts/antigravity_status.py"
+    bridge = tool_path("acc-antigravity-hook")
     for state, total in (("idle", 0), ("working", 0), ("tool_use", 10), ("idle", 20), ("idle", 20)):
         payload = {
             "conversation_id": conversation, "agent_state": state, "cwd": "/repo",
             "context_window": {"total_input_tokens": total, "total_output_tokens": 0},
             "email": "private@example.test", "conversation_title": "private prompt",
         }
-        subprocess.run([sys.executable, str(bridge)], input=json.dumps(payload), text=True, check=True)
+        subprocess.run([str(bridge)], input=json.dumps(payload), text=True, check=True)
     assert (tmp_path / "events").read_text().splitlines() == ["turn-start", "turn-complete"]
     samples = (tmp_path / "tracker/antigravity" / f"{conversation}.jsonl").read_text()
     assert len(samples.splitlines()) == 4
@@ -197,12 +198,12 @@ def test_native_hooks_track_turn_when_status_is_initializing(tmp_path, monkeypat
     tracker.parent.mkdir(parents=True)
     tracker.write_text('#!/bin/sh\nprintf "%s\\n" "$1" >> "$HOME/events"\n')
     tracker.chmod(0o700)
-    bridge = Path(__file__).resolve().parents[1] / "scripts/antigravity_status.py"
+    bridge = tool_path("acc-antigravity-hook")
     conversation = str(uuid4())
     for event in ("PreInvocation", "PreInvocation", "Stop"):
         payload = {"conversationId": conversation, "cwd": "/repo"}
         payload.update(hookEventName=event, fullyIdle=True)
-        result = subprocess.run([sys.executable, str(bridge), "--hook"], input=json.dumps(payload),
+        result = subprocess.run([str(bridge), "--hook"], input=json.dumps(payload),
                                 text=True, capture_output=True, check=True)
         assert json.loads(result.stdout) == {}
     assert (tmp_path / "events").read_text().splitlines() == ["turn-start", "turn-complete"]
@@ -256,7 +257,7 @@ def test_native_antigravity_lifecycle_reaches_working_and_question_cards(tmp_pat
     monkeypatch.setattr(afk.tkfont, "Font", lambda **kwargs: MagicMock(measure=lambda text: len(text) * 7))
     now = datetime.now(timezone.utc)
     conversation = str(uuid4())
-    bridge = Path(__file__).resolve().parents[1] / "scripts/antigravity_status.py"
+    bridge = tool_path("acc-antigravity-hook")
     state = {"agents": {}}
     registry = []
     for name in ("active", "neighbor"):
@@ -286,7 +287,7 @@ def test_native_antigravity_lifecycle_reaches_working_and_question_cards(tmp_pat
             arguments = []
             payload = {"conversation_id": conversation, "agent_state": native_state, "cwd": "/repo"}
             payload["context_window"] = dict(total_input_tokens=index, total_output_tokens=0)
-        subprocess.run([sys.executable, str(bridge), *arguments], input=json.dumps(payload),
+        subprocess.run([str(bridge), *arguments], input=json.dumps(payload),
                        text=True, capture_output=True, check=True)
         if not hook:
             _wait_for_total(root / "antigravity" / f"{conversation}.jsonl", index)
@@ -330,10 +331,10 @@ def test_native_antigravity_callback_binds_exact_acc_bookmark(tmp_path, monkeypa
             tmux_name=f"acc-antigravity-{session}", session_id=session, root=root,
         )
     saved_id = str(uuid4())
-    bridge = Path(__file__).resolve().parents[1] / "scripts/antigravity_status.py"
+    bridge = tool_path("acc-antigravity-hook")
     for conversation in (saved_id, str(uuid4())):
         payload = {"hookEventName": "PreInvocation", "conversationId": conversation, "cwd": str(tmp_path)}
-        result = subprocess.run([sys.executable, str(bridge), "--hook"], input=json.dumps(payload),
+        result = subprocess.run([str(bridge), "--hook"], input=json.dumps(payload),
                                 text=True, capture_output=True, check=True)
         assert json.loads(result.stdout) == {}
         assert get_session("own", root=root)["runtime_session_id"] == saved_id
@@ -358,17 +359,17 @@ def test_taskbar_age_after_antigravity_turn_between_polls(tmp_path, monkeypatch)
     monkeypatch.setenv("HOME", str(tmp_path))
     monkeypatch.setenv("ACC_TRACKER_STATE_DIR", str(root))
     monkeypatch.setenv("ACC_ANTIGRAVITY_RUN_ID", "ag")
-    bridge = Path(__file__).resolve().parents[1] / "scripts/antigravity_status.py"
+    bridge = tool_path("acc-antigravity-hook")
     conversation = str(uuid4())
     for event in ("PreInvocation", "Stop"):
         payload = {"hookEventName": event, "conversationId": conversation, "cwd": "/repo"}
-        subprocess.run([sys.executable, str(bridge), "--hook"], input=json.dumps(payload),
+        subprocess.run([str(bridge), "--hook"], input=json.dumps(payload),
                        text=True, capture_output=True, check=True)
     journal = root / "antigravity" / f"{conversation}.jsonl"
     stop = datetime.fromtimestamp(json.loads(journal.read_text().splitlines()[-1])["at"], timezone.utc)
     payload = {"conversation_id": conversation, "agent_state": "idle", "cwd": "/repo",
                "context_window": {"total_input_tokens": 10, "total_output_tokens": 2}}
-    subprocess.run([sys.executable, str(bridge)], input=json.dumps(payload),
+    subprocess.run([str(bridge)], input=json.dumps(payload),
                    text=True, capture_output=True, check=True)
     _wait_for_total(journal, 12)
     agents = {}
@@ -432,7 +433,7 @@ def test_stop_announces_once_after_tracker_contention(tmp_path):
                 release = threading.Timer(3.5, fcntl.flock, (lock, fcntl.LOCK_UN))
                 release.start()
             payload = dict(hookEventName=event, conversationId=conversation, cwd=str(tmp_path))
-            result = subprocess.run([sys.executable, str(scripts / "antigravity_status.py"), "--hook"],
+            result = subprocess.run([tool_path("acc-antigravity-hook"), "--hook"],
                                     env=env, input=json.dumps(payload), text=True, capture_output=True,
                                     check=True, timeout=12)
             assert result.stdout.strip() == "{}"
@@ -465,7 +466,7 @@ def test_statusline_returns_while_journal_locked(tmp_path):
     import subprocess
     from uuid import uuid4
 
-    bridge = Path(__file__).resolve().parents[1] / "scripts/antigravity_status.py"
+    bridge = tool_path("acc-antigravity-hook")
     env = dict(HOME=str(tmp_path), PATH=os.defpath, ACC_ANTIGRAVITY_RUN_ID="native",
                ACC_TRACKER_STATE_DIR=str(tmp_path))
     conversation = str(uuid4())

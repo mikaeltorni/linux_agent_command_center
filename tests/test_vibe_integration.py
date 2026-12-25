@@ -1,10 +1,13 @@
 """Public checks for the Mistral Vibe launcher family."""
 
+import json
 import os
 import re
 from pathlib import Path
 import subprocess
 import pytest
+
+from rust_tools import tool_path
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -66,7 +69,7 @@ def test_generated_vibe_launcher_opens_without_an_update_prompt(tmp_path, cache_
         cache.write_text(unrelated)
         legacy.write_text(json.dumps({"latest_version": "99.0.0", "stored_at_timestamp": 100, "extra": "keep"}))
     hook = binary / "acc-vibe-hook"
-    shutil.copy2(ROOT / "scripts/vibe_session_hook.py", hook)
+    shutil.copy2(tool_path("acc-vibe-hook"), hook)
     hook.chmod(0o755)
     native = binary / "vibe"
     native.write_text('#!/bin/sh\nprintf "%s\\n" "${VIBE_ENABLE_UPDATE_CHECKS-unset}" "$@"\n')
@@ -228,7 +231,7 @@ def test_vibe_hook_install_preserves_existing_hooks_and_is_idempotent(tmp_path):
     existing = '[[hooks]]\nname = "existing"\ntype = "session_start"\ncommand = "true"\n'
     hooks.write_text(existing)
     for _ in range(2):
-        result = subprocess.run(["python3", str(ROOT / "scripts/vibe_session_hook.py"), "--install", str(home)], text=True, capture_output=True)
+        result = subprocess.run([str(tool_path("acc-vibe-hook")), "--install", str(home)], text=True, capture_output=True)
         assert result.returncode == 0, result.stderr
     import tomllib
     parsed = tomllib.loads(hooks.read_text())
@@ -246,23 +249,26 @@ def test_vibe_hook_install_preserves_existing_hooks_and_is_idempotent(tmp_path):
     print(None)
 
 
-def test_vibe_hook_records_only_the_current_top_level_session(monkeypatch):
+def test_vibe_hook_records_only_the_current_top_level_session(tmp_path, monkeypatch):
     """Associate the hook's native ID only with its matching Vibe tmux row.
 
-    Parameters: monkeypatch - isolated registry and tmux substitutes.
+    Parameters: tmp_path - isolated registry; monkeypatch - import path.
     Returns: None.
     """
-    print(f"monkeypatch={monkeypatch}")
-    import sys
-    sys.path.insert(0, str(ROOT / "scripts"))
-    import vibe_session_hook
-    recorded = []
-    monkeypatch.setenv("ACC_VIBE_SESSION_ID", "a")
-    monkeypatch.setattr(vibe_session_hook, "get_session", lambda identifier: {"id": identifier, "kind": "vibe"})
-    monkeypatch.setattr(vibe_session_hook, "persist_runtime_session_id_for_entry", lambda entry, candidate: recorded.append((entry["id"], candidate)))
-    vibe_session_hook.capture({"hook_event_name": "session_start", "session_id": "native-a", "parent_session_id": None})
-    vibe_session_hook.capture({"hook_event_name": "session_start", "session_id": "nested", "parent_session_id": "native-a"})
-    assert recorded == [("a", "native-a")]
+    print(f"tmp_path={tmp_path} monkeypatch={monkeypatch}")
+    monkeypatch.syspath_prepend(str(ROOT / "scripts"))
+    import tracker_sessions
+    for identifier, kind in (("a", "vibe"), ("other", "codex")):
+        tracker_sessions.record_session(kind=kind, project_path="/repo", project_name="repo", summary=identifier,
+                                        tmux_name=f"acc-{identifier}", session_id=identifier, root=tmp_path)
+    for identifier, native, parent in (("a", "nested", "native-a"), ("a", "native-a", None), ("other", "native-b", None)):
+        subprocess.run(
+            [str(tool_path("acc-vibe-hook"))], check=True, capture_output=True, text=True,
+            env={**os.environ, "ACC_TRACKER_STATE_DIR": str(tmp_path), "ACC_VIBE_SESSION_ID": identifier},
+            input=json.dumps({"hook_event_name": "session_start", "session_id": native, "parent_session_id": parent}),
+        )
+    saved = {name: tracker_sessions.get_session(name, root=tmp_path).get("runtime_session_id") for name in ("a", "other")}
+    assert saved["a"] == "native-a" and not saved["other"]
     print(None)
 
 
@@ -396,7 +402,7 @@ def test_vibe_hook_rejects_user_name_collision(tmp_path):
     hooks = tmp_path / "hooks.toml"
     original = '[[hooks]]\nname="acc-session-id"\ntype="session_start"\ncommand="user-command"\n'
     hooks.write_text(original)
-    result = subprocess.run(["python3", str(ROOT / "scripts/vibe_session_hook.py"), "--install", str(tmp_path)], capture_output=True, text=True)
+    result = subprocess.run([str(tool_path("acc-vibe-hook")), "--install", str(tmp_path)], capture_output=True, text=True)
     assert result.returncode != 0
     assert hooks.read_text() == original
     print(None)
@@ -465,7 +471,7 @@ def test_vibe_hooks_keep_parallel_session_ids_separate(tmp_path):
     for identifier, native in (("two", "native-two"), ("one", "native-one")):
         env = {**os.environ, "ACC_TRACKER_STATE_DIR": str(tmp_path), "ACC_VIBE_SESSION_ID": identifier}
         payload = json.dumps({"hook_event_name": "session_start", "session_id": native, "parent_session_id": None})
-        result = subprocess.run(["python3", str(ROOT / "scripts/vibe_session_hook.py")], input=payload, env=env, text=True, capture_output=True)
+        result = subprocess.run([str(tool_path("acc-vibe-hook"))], input=payload, env=env, text=True, capture_output=True)
         assert result.returncode == 0, result.stderr
     assert tracker_sessions.get_session("one", root=tmp_path)["runtime_session_id"] == "native-one"
     assert tracker_sessions.get_session("two", root=tmp_path)["runtime_session_id"] == "native-two"
@@ -600,7 +606,7 @@ def test_installed_vibe_emits_matching_session_hook(tmp_path):
     binary.mkdir(parents=True)
     project.mkdir()
     hook = binary / "acc-vibe-hook"
-    shutil.copy2(ROOT / "scripts/vibe_session_hook.py", hook)
+    shutil.copy2(tool_path("acc-vibe-hook"), hook)
     hook.chmod(0o755)
     dispatcher = binary / "codex-agent-tracker"
     dispatcher.write_text('#!/bin/sh\nprintf "%s\\n" "$*" >> "$HOME/calls"\n')
@@ -641,8 +647,8 @@ def test_vibe_turn_hooks_forward_root_events_and_ignore_subagents(tmp_path):
     dispatcher.write_text('#!/bin/sh\nprintf "%s\\n" "$*" >> "$HOME/calls"\n')
     dispatcher.chmod(0o755)
     env = {**os.environ, "HOME": str(home), "ACC_RUN_ID": "vibe-run-1"}
-    hook = str(ROOT / "scripts/vibe_session_hook.py")
-    installed = subprocess.run(["python3", hook, "--install", str(home / ".vibe")], env=env, capture_output=True, text=True)
+    hook = str(tool_path("acc-vibe-hook"))
+    installed = subprocess.run([hook, "--install", str(home / ".vibe")], env=env, capture_output=True, text=True)
     assert installed.returncode == 0, installed.stderr
     hooks = tomllib.loads((home / ".vibe/hooks.toml").read_text())["hooks"]
     assert {h["type"] for h in hooks} >= {"session_start", "pre_agent", "post_agent"}
@@ -651,7 +657,7 @@ def test_vibe_turn_hooks_forward_root_events_and_ignore_subagents(tmp_path):
         {"hook_event_name": "pre_agent", "session_id": "child", "parent_session_id": "session", "turn_id": "child-1", "prompt": "ignore"},
         {"hook_event_name": "post_agent", "session_id": "session", "parent_session_id": None},
     ):
-        result = subprocess.run(["python3", hook], input=json.dumps(event), env=env, capture_output=True, text=True)
+        result = subprocess.run([hook], input=json.dumps(event), env=env, capture_output=True, text=True)
         assert result.returncode == 0, result.stderr
         assert not result.stdout
     assert (home / "calls").read_text().splitlines() == [
@@ -687,7 +693,7 @@ def test_nested_vibe_leaves_the_outer_agent_turn_alone(tmp_path, token):
         {"hook_event_name": "notification", "notification_type": "turn_failed", "transcript_path": str(journal.parent)},
     ):
         payload = {"session_id": "session", "parent_session_id": None, **event}
-        result = subprocess.run(["python3", str(ROOT / "scripts/vibe_session_hook.py")], input=json.dumps(payload),
+        result = subprocess.run([str(tool_path("acc-vibe-hook"))], input=json.dumps(payload),
                                 env=env, capture_output=True, text=True)
         assert result.returncode == 0, (event, result.stderr)
         assert not (home / "calls").exists(), (event, token)
@@ -706,7 +712,7 @@ def test_vibe_hook_upgrades_existing_session_hook_without_duplication(tmp_path):
     original = '[[hooks]]\nname = "acc-session-id"\ntype = "session_start"\ncommand = \'"$HOME/.local/bin/acc-vibe-hook" >/dev/null 2>&1\'\n'
     hooks.write_text(original)
     for _ in range(2):
-        result = subprocess.run(["python3", str(ROOT / "scripts/vibe_session_hook.py"), "--install", str(tmp_path)], capture_output=True, text=True)
+        result = subprocess.run([str(tool_path("acc-vibe-hook")), "--install", str(tmp_path)], capture_output=True, text=True)
         assert result.returncode == 0, result.stderr
     entries = tomllib.loads(hooks.read_text())["hooks"]
     assert hooks.read_text().startswith(original)
@@ -737,13 +743,13 @@ def test_vibe_failed_turn_uses_current_journal_identity(tmp_path):
     stream = journal / "0000000000000001.jsonl"
     event = {"hook_event_name": "notification", "notification_type": "turn_failed", "session_id": "session-a", "parent_session_id": None, "transcript_path": str(journal.parent)}
     env = {**os.environ, "HOME": str(home), "ACC_RUN_ID": "vibe-run-a"}
-    hook = str(ROOT / "scripts/vibe_session_hook.py")
+    hook = str(tool_path("acc-vibe-hook"))
     for status, session, expected in (("failed", "session-a", True), ("in_progress", "session-a", False), ("failed", "session-b", False)):
         state = {"type": "projection_delta", "payload": {"delta": [{"state": {"latestTurn": {"id": "turn-a", "sessionId": session, "status": status}}}]}}
         stream.write_text(json.dumps(state) + "\n")
         calls = home / "calls"
         calls.unlink(missing_ok=True)
-        result = subprocess.run(["python3", hook], input=json.dumps(event), env=env, capture_output=True, text=True)
+        result = subprocess.run([hook], input=json.dumps(event), env=env, capture_output=True, text=True)
         assert result.returncode == 0, (status, session, result.stderr)
         if expected:
             assert calls.read_text().strip() == "turn-complete --token vibe-run-a --turn-id turn-a --status 1"
@@ -752,7 +758,7 @@ def test_vibe_failed_turn_uses_current_journal_identity(tmp_path):
     old = {"type": "projection_delta", "payload": {"delta": [{"state": {"latestTurn": {"id": "old", "sessionId": "session-a", "status": "failed"}}}]}}
     new = {"type": "projection_delta", "payload": {"delta": [{"state": {"latestTurn": {"id": "new", "sessionId": "session-a", "status": "in_progress"}}}]}}
     stream.write_text(json.dumps(old) + "\n" + json.dumps(new) + "\n")
-    result = subprocess.run(["python3", hook], input=json.dumps(event), env=env, capture_output=True, text=True)
+    result = subprocess.run([hook], input=json.dumps(event), env=env, capture_output=True, text=True)
     assert result.returncode == 0 and not (home / "calls").exists()
     print(None)
 
@@ -777,7 +783,7 @@ def test_installed_vibe_failed_turn_forwards_journal_id(tmp_path):
     binary.mkdir(parents=True)
     project.mkdir()
     hook = binary / "acc-vibe-hook"
-    shutil.copy2(ROOT / "scripts/vibe_session_hook.py", hook)
+    shutil.copy2(tool_path("acc-vibe-hook"), hook)
     hook.chmod(0o755)
     dispatcher = binary / "codex-agent-tracker"
     dispatcher.write_text('#!/bin/sh\nprintf "%s\\n" "$*" >> "$HOME/calls"\n')
@@ -889,7 +895,7 @@ def test_vibe_workflow_hook_supplies_the_missing_plan_path(tmp_path, reserved):
     if reserved:
         plan.touch()
     env = {**os.environ, "VIBE_HOME": str(home), "ACC_WORKFLOW_FILE": str(plan)}
-    executable = str(ROOT / "scripts/vibe_session_hook.py")
+    executable = str(tool_path("acc-vibe-hook"))
     payload = {"hook_event_name": "pre_agent", "session_id": "root", "prompt": "Investigate the fixture"}
     managed = (
         "<!-- programming-prompts:vibe-workflow-startup:start -->\n"
@@ -899,7 +905,7 @@ def test_vibe_workflow_hook_supplies_the_missing_plan_path(tmp_path, reserved):
     )
     instructions.write_text(managed, encoding="utf-8")
     result = subprocess.run(
-        ["python3", executable, "--workflow-context"],
+        [executable, "--workflow-context"],
         input=json.dumps(payload), env=env, capture_output=True, text=True, check=True,
     )
     context = json.loads(result.stdout)["hook_specific_output"]
@@ -921,7 +927,7 @@ def test_vibe_workflow_hook_supplies_the_missing_plan_path(tmp_path, reserved):
             instructions.write_text(managed, encoding="utf-8")
             env["ACC_WORKFLOW_FILE"] = ""
         result = subprocess.run(
-            ["python3", executable, "--workflow-context"],
+            [executable, "--workflow-context"],
             input=json.dumps(event), env=env, capture_output=True, text=True, check=True,
         )
         assert result.stdout == "", case
