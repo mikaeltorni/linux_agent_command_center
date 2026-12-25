@@ -242,15 +242,6 @@ def test_unknown_ca9_fails_before_launch(isolated_home):
         tracker.apply_codex_instance_arg(args)
 
 
-def test_wrapper_template_pins_instance_from_command_name():
-    """Generated numbered wrappers must let the dispatcher own selection."""
-    text = (ROOT / "lib" / "codex_agent_tracker.sh").read_text(encoding="utf-8")
-    assert "ca${instance_id}" in text or "ca1" in text
-    assert r"^(ca|cx|cr|cac)([0-9]+)" not in text
-    assert '"cat${instance_id}"' in text
-    assert 'rm -f "$bin_dir/cat${instance_id}"' not in text
-
-
 def test_ca2_then_plain_ca_reuses_instance_two(isolated_home, monkeypatch):
     """After ``ca2``, a following ``ca`` launch uses instance 2 without the env var."""
     tracker = load_tracker()

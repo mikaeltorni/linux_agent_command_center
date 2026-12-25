@@ -209,7 +209,8 @@ Model-catalog generation uses `configs/lmstudio/defaults.py` from this repositor
 ## Technology stack
 
 - Bash for setup, systemd user-service generation, and wrapper entrypoints.
-- Python 3.12+ for tracker state, prompt activation, wrapper generation, model catalogs, and notifications.
+- Python 3.12+ for tracker state, prompt activation, model catalogs, and notifications.
+- Rust for the NVIDIA proxy, the commit-msg hook, the Claude session-start hook and CLI settings edits.
 - tmux for the live monitor and Local queue worker.
 - systemd user services for persistent startup.
 - LM Studio CLI integration for Local model service startup and throughput stats.
@@ -233,8 +234,8 @@ linux_agent_command_center/
 │   ├── agent_model_catalog.py      # Codex and Claude model flags
 │   ├── acc_help.py                 # `acc help` complete parameter reference
 │   ├── install_standalone.sh       # Standalone installer entrypoint
-│   ├── generate_model_catalog.py
-│   └── wrapper_template.py
+│   └── generate_model_catalog.py
+├── src/                            # Rust library and one small program per file in src/bin/
 ├── tests/
 │   └── test_*.py
 ├── utilities/

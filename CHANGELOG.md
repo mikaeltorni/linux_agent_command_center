@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- Removed four Python modules that nothing ran.
+- The Claude session-start hook is a native program. Uninstalling it no longer
+  removes your own hooks from the same settings entry.
+- The installer edits CLI settings with a native tool. It now keeps symlinks and
+  file permissions, backs up unreadable Claude settings before every edit, and
+  recognises a `[features]` header that has a comment.
+- The commit-msg hook is a native program that adds about 1 ms per commit and no
+  longer prints the message in the terminal.
+- The NVIDIA proxy is now a native program built during installation. It uses
+  about a fifth of the memory and no longer writes prompts to the system log.
+  The installer sets up Rust for the user when it is missing.
 - Agent Command Center provides project-aware launch commands for coding-agent
   CLIs, a tmux monitor, and a session browser for resuming tracked work.
 - The standalone installer validates selections before deploying packages and

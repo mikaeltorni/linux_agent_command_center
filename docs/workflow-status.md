@@ -327,7 +327,7 @@ or resume.
 For Claude Code (`cca`), enabling `workflow` or `v2:workflow` also inserts a
 top-of-file `claude-workflow-startup` policy into `~/.claude/CLAUDE.md` (and
 `$CLAUDE_CONFIG_DIR/CLAUDE.md` when set). Claude's installed `SessionStart`
-hook (`~/.claude/load_project_agents.py`) reads the managed global policy
+hook (`~/.claude/load-project-agents`) reads the managed global policy
 list from `CLAUDE.md` and prints a concise plain-text startup summary
 (including workflow and worktree contracts when selected) into Claude's
 system turn, keeping startup instructions sharp even when `pxpipe` compresses

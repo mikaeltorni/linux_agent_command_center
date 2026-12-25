@@ -86,12 +86,12 @@ def test_sanitizer_hook_installs_detects_and_uninstalls(tmp_path: Path) -> None:
     """
     print(f"tmp_path={tmp_path}")
     home = tmp_path / "home"
-    installed = _run('install_commit_msg_sanitizer "$SCRIPT_DIR/scripts"', home)
+    installed = _run('install_commit_msg_sanitizer', home)
     assert installed.returncode == 0, installed.stderr
 
     hooks_dir = home / ".git-hooks"
     assert (hooks_dir / "commit-msg").is_file()
-    assert (hooks_dir / "sanitize_commit_msg.py").is_file()
+    assert (hooks_dir / "acc-commit-msg").is_file()
     assert _git(home, "core.hooksPath") == str(hooks_dir)
 
     detected = _run("detect_git_identity", home)
@@ -100,11 +100,36 @@ def test_sanitizer_hook_installs_detects_and_uninstalls(tmp_path: Path) -> None:
     removed = _run("uninstall_git_identity", home)
     assert removed.returncode == 0, removed.stderr
     assert not (hooks_dir / "commit-msg").exists()
-    assert not (hooks_dir / "sanitize_commit_msg.py").exists()
+    assert not (hooks_dir / "acc-commit-msg").exists()
     assert _git(home, "core.hooksPath") == ""
 
     gone = _run("detect_git_identity", home)
     assert gone.returncode != 0
+    print(None)
+
+
+def test_installed_hook_replaces_the_python_one_and_cleans_commits(tmp_path: Path) -> None:
+    """An upgrade removes the old files, and Git runs the new hook.
+
+    Parameters: tmp_path - pytest temporary directory path.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path}")
+    home = tmp_path / "home"
+    hooks_dir = home / ".git-hooks"
+    hooks_dir.mkdir(parents=True)
+    for name in ("sanitize_commit_msg.py", "commit-msg"):
+        (hooks_dir / name).write_text("old\n", encoding="utf-8")
+    assert _run("detect_git_identity", home).returncode == 0
+    installed = _run("install_commit_msg_sanitizer", home)
+    assert installed.returncode == 0, installed.stderr
+    assert sorted(path.name for path in hooks_dir.iterdir()) == ["acc-commit-msg", "commit-msg"]
+    committed = _run(
+        f"git init -q {tmp_path}/repo && cd {tmp_path}/repo && git -c user.name=U -c user.email=u@example.com "
+        "commit -q --allow-empty -m $'Title\\n\\nCo-Authored-By: Claude <noreply@anthropic.com>' && git log --format=%B",
+        home,
+    )
+    assert committed.stdout.strip() == "Title", committed.stderr
     print(None)
 
 
@@ -144,7 +169,7 @@ def test_uninstall_leaves_unrelated_hooks_in_the_directory(tmp_path: Path) -> No
     """
     print(f"tmp_path={tmp_path}")
     home = tmp_path / "home"
-    assert _run('install_commit_msg_sanitizer "$SCRIPT_DIR/scripts"', home).returncode == 0
+    assert _run('install_commit_msg_sanitizer', home).returncode == 0
     other = home / ".git-hooks" / "pre-push"
     other.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
 

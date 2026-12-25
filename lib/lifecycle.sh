@@ -13,6 +13,8 @@ command -v acc_uninstall_rate_limit_window_hotkeys >/dev/null 2>&1 \
 # shellcheck source=/dev/null
 command -v acc_uninstall_window_select_hotkeys >/dev/null 2>&1 \
   || source "$ACC_LIFECYCLE_LIB_DIR/acc_window_select_hotkeys.sh"
+# shellcheck source=/dev/null
+source "$ACC_LIFECYCLE_LIB_DIR/acc_rust_tools.sh"
 
 # detect_lm_studio - true when the delegated LM Studio app is installed.
 detect_lm_studio() { [ -d /opt/lm-studio ]; }
@@ -76,9 +78,9 @@ detect_qwen_notify_hook() { [ -x "$TARGET_HOME/.local/bin/${QWEN_CODEX_LAUNCHER_
 
 # detect_claude_integration - true when the ACC AGENTS.md loader is wired in.
 detect_claude_integration() {
-  [ -f "$TARGET_HOME/.claude/load_project_agents.py" ] || {
+  [ -f "$TARGET_HOME/.claude/load-project-agents" ] || [ -f "$TARGET_HOME/.claude/load_project_agents.py" ] || {
     local f="$TARGET_HOME/.claude/settings.json"
-    [ -f "$f" ] && grep -q 'load_project_agents.py' "$f" 2>/dev/null
+    [ -f "$f" ] && grep -q 'load[-_]project[-_]agents' "$f" 2>/dev/null
   }
 }
 
@@ -98,7 +100,8 @@ detect_kitty_titles() { [ -x "$TARGET_HOME/.local/bin/kitty-terminal-description
 detect_git_identity() {
   local hooks_dir current
   hooks_dir="$(acc_git_hooks_dir)"
-  if run_as_target test -f "$hooks_dir/sanitize_commit_msg.py"; then
+  if run_as_target test -f "$hooks_dir/acc-commit-msg" ||
+    run_as_target test -f "$hooks_dir/sanitize_commit_msg.py"; then
     return 0
   fi
   current="$(run_as_target git config --global --get core.hooksPath 2>/dev/null || true)"
@@ -132,38 +135,15 @@ uninstall_qwen_notify_hook() {
 
 # uninstall_claude_integration - remove the ACC AGENTS.md loader and its hook.
 uninstall_claude_integration() {
-  local claude_dir="$TARGET_HOME/.claude" f
-  f="$claude_dir/settings.json"
+  local claude_dir="$TARGET_HOME/.claude"
+  local hook="$claude_dir/load-project-agents"
   msg "Removing ACC Claude AGENTS.md loader and SessionStart hook"
-  run_as_target rm -f "$claude_dir/load_project_agents.py" "$claude_dir/acc_logging_utils.py"
-  [ -f "$f" ] || return 0
-  run_as_target python3 - "$f" <<'PY'
-import json, sys
-try:
-    data = json.load(open(sys.argv[1]))
-except Exception:
-    sys.exit(0)
-hooks = data.get("hooks", {})
-def keep(entry):
-    return "load_project_agents.py" not in json.dumps(entry)
-changed = False
-for event in list(hooks):
-    if isinstance(hooks[event], list):
-        new = [e for e in hooks[event] if keep(e)]
-        if new != hooks[event]:
-            changed = True
-        if new:
-            hooks[event] = new
-        else:
-            hooks.pop(event)
-if changed:
-    if hooks:
-        data["hooks"] = hooks
-    else:
-        data.pop("hooks", None)
-    with open(sys.argv[1], "w") as fh:
-        json.dump(data, fh, indent=2); fh.write("\n")
-PY
+  if [ -f "$claude_dir/settings.json" ]; then
+    acc_build_rust_tool acc-installer-config || return 1
+    run_as_target "$ACC_RUST_TOOLS_DIR/target/release/acc-installer-config" \
+      remove-claude-notifications "$claude_dir/settings.json" "$hook" || return 1
+  fi
+  run_as_target rm -f "$hook" "$claude_dir/load_project_agents.py" "$claude_dir/acc_logging_utils.py"
 }
 
 # uninstall_agent_tracker - stop/disable the tmux user services this component

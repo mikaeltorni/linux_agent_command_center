@@ -1,29 +1,27 @@
-"""Tests for Claude Code SessionStart instruction hook (scripts/load_project_agents.py)."""
+"""Tests for Claude Code SessionStart instruction hook (load-project-agents)."""
 
 from __future__ import annotations
 
-import importlib.util
+import subprocess
 import sys
 from pathlib import Path
 
-
-ROOT = Path(__file__).resolve().parents[1]
-MODULE_PATH = ROOT / "scripts" / "load_project_agents.py"
+from rust_tools import tool_path
 
 
-def _load_module():
-    """Load scripts/load_project_agents.py as an isolated module.
+
+
+def _startup() -> str:
+    """Run the hook in the current environment.
 
     Parameters: none.
-    Returns: loaded load_project_agents module object.
+    Returns: the text it gives to Claude.
     """
     print("parameters=none", file=sys.stderr)
-    spec = importlib.util.spec_from_file_location("load_project_agents_under_test", MODULE_PATH)
-    module = importlib.util.module_from_spec(spec)
-    assert spec and spec.loader
-    spec.loader.exec_module(module)
-    print(module, file=sys.stderr)
-    return module
+    done = subprocess.run([tool_path("load-project-agents")], capture_output=True, text=True)
+    assert done.returncode == 0, done.stderr
+    print(done.stdout, file=sys.stderr)
+    return done.stdout
 
 
 def _write_managed_claude_md(claude_dir: Path, policies: tuple[str, ...]) -> Path:
@@ -48,14 +46,13 @@ def _write_managed_claude_md(claude_dir: Path, policies: tuple[str, ...]) -> Pat
     return path
 
 
-def test_session_start_emits_plain_text_global_policy_and_workflow_startup(tmp_path, monkeypatch, capsys):
+def test_session_start_emits_plain_text_global_policy_and_workflow_startup(tmp_path, monkeypatch):
     """Emit concise plain-text global policy, workflow, and worktree startup from CLAUDE.md.
 
-    Parameters: tmp_path - temporary directory fixture; monkeypatch - env patch fixture; capsys - output capture fixture.
+    Parameters: tmp_path - temporary directory fixture; monkeypatch - env patch fixture.
     Returns: None.
     """
-    print(f"tmp_path={tmp_path} monkeypatch={monkeypatch} capsys={capsys}", file=sys.stderr)
-    mod = _load_module()
+    print(f"tmp_path={tmp_path} monkeypatch={monkeypatch}", file=sys.stderr)
     project = tmp_path / "proj"
     project.mkdir()
     claude_dir = tmp_path / "claude"
@@ -68,10 +65,8 @@ def test_session_start_emits_plain_text_global_policy_and_workflow_startup(tmp_p
     monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(claude_dir))
     monkeypatch.setenv("ACC_WORKFLOW_FILE", str(workflow_file))
     monkeypatch.delenv("ACC_CLAUDE_NO_SKILLS", raising=False)
-    capsys.readouterr()
 
-    assert mod.main() == 0
-    out = capsys.readouterr().out
+    out = _startup()
     assert str(claude_md) in out
     assert "v2:commenting" in out
     assert "v2:workflow" in out
@@ -86,14 +81,13 @@ def test_session_start_emits_plain_text_global_policy_and_workflow_startup(tmp_p
     print(None, file=sys.stderr)
 
 
-def test_session_start_omits_workflow_guidance_when_workflow_unselected(tmp_path, monkeypatch, capsys):
+def test_session_start_omits_workflow_guidance_when_workflow_unselected(tmp_path, monkeypatch):
     """List selected global policies without workflow/worktree directives when unselected.
 
-    Parameters: tmp_path - temporary directory fixture; monkeypatch - env patch fixture; capsys - output capture fixture.
+    Parameters: tmp_path - temporary directory fixture; monkeypatch - env patch fixture.
     Returns: None.
     """
-    print(f"tmp_path={tmp_path} monkeypatch={monkeypatch} capsys={capsys}", file=sys.stderr)
-    mod = _load_module()
+    print(f"tmp_path={tmp_path} monkeypatch={monkeypatch}", file=sys.stderr)
     project = tmp_path / "proj"
     project.mkdir()
     claude_dir = tmp_path / "claude"
@@ -102,10 +96,8 @@ def test_session_start_omits_workflow_guidance_when_workflow_unselected(tmp_path
     monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(claude_dir))
     monkeypatch.delenv("ACC_WORKFLOW_FILE", raising=False)
     monkeypatch.delenv("ACC_CLAUDE_NO_SKILLS", raising=False)
-    capsys.readouterr()
 
-    assert mod.main() == 0
-    out = capsys.readouterr().out
+    out = _startup()
     assert str(claude_md) in out
     assert "v2:commenting" in out
     assert "v2:testing" in out
@@ -114,14 +106,13 @@ def test_session_start_omits_workflow_guidance_when_workflow_unselected(tmp_path
     print(None, file=sys.stderr)
 
 
-def test_session_start_respects_no_skills_and_missing_managed_policies(tmp_path, monkeypatch, capsys):
+def test_session_start_respects_no_skills_and_missing_managed_policies(tmp_path, monkeypatch):
     """Suppress global policy reminders when ACC_CLAUDE_NO_SKILLS=1 or CLAUDE.md has no managed block.
 
-    Parameters: tmp_path - temporary directory fixture; monkeypatch - env patch fixture; capsys - output capture fixture.
+    Parameters: tmp_path - temporary directory fixture; monkeypatch - env patch fixture.
     Returns: None.
     """
-    print(f"tmp_path={tmp_path} monkeypatch={monkeypatch} capsys={capsys}", file=sys.stderr)
-    mod = _load_module()
+    print(f"tmp_path={tmp_path} monkeypatch={monkeypatch}", file=sys.stderr)
     project = tmp_path / "proj"
     project.mkdir()
     claude_dir = tmp_path / "claude"
@@ -129,26 +120,22 @@ def test_session_start_respects_no_skills_and_missing_managed_policies(tmp_path,
     monkeypatch.setenv("CLAUDE_PROJECT_DIR", str(project))
     monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(claude_dir))
     monkeypatch.setenv("ACC_CLAUDE_NO_SKILLS", "1")
-    capsys.readouterr()
 
-    assert mod.main() == 0
-    assert capsys.readouterr().out == ""
+    assert _startup() == ""
 
     monkeypatch.delenv("ACC_CLAUDE_NO_SKILLS", raising=False)
     (claude_dir / "CLAUDE.md").write_text("# Personal notes only\n", encoding="utf-8")
-    assert mod.main() == 0
-    assert capsys.readouterr().out == ""
+    assert _startup() == ""
     print(None, file=sys.stderr)
 
 
-def test_project_agents_only_emits_pointer_without_duplicating_large_body(tmp_path, monkeypatch, capsys):
+def test_project_agents_only_emits_pointer_without_duplicating_large_body(tmp_path, monkeypatch):
     """Avoid duplicating or overflowing AGENTS.md when Claude Code loads it natively.
 
-    Parameters: tmp_path - temporary directory fixture; monkeypatch - env patch fixture; capsys - output capture fixture.
+    Parameters: tmp_path - temporary directory fixture; monkeypatch - env patch fixture.
     Returns: None.
     """
-    print(f"tmp_path={tmp_path} monkeypatch={monkeypatch} capsys={capsys}", file=sys.stderr)
-    mod = _load_module()
+    print(f"tmp_path={tmp_path} monkeypatch={monkeypatch}", file=sys.stderr)
     project = tmp_path / "proj"
     project.mkdir()
     agents_md = project / "AGENTS.md"
@@ -159,24 +146,21 @@ def test_project_agents_only_emits_pointer_without_duplicating_large_body(tmp_pa
     monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(claude_dir))
     monkeypatch.delenv("ACC_CLAUDE_FORCE_AGENTS_HOOK", raising=False)
     monkeypatch.delenv("ACC_CLAUDE_NO_SKILLS", raising=False)
-    capsys.readouterr()
 
-    assert mod.main() == 0
-    out = capsys.readouterr().out
+    out = _startup()
     assert str(agents_md) in out
     assert "LARGE_BODY_LINE" not in out
     assert len(out) < 1000
     print(None, file=sys.stderr)
 
 
-def test_project_with_claude_md_and_agents_md_injects_agents_body(tmp_path, monkeypatch, capsys):
+def test_project_with_claude_md_and_agents_md_injects_agents_body(tmp_path, monkeypatch):
     """Inject AGENTS.md via SessionStart when a project also ships CLAUDE.md without @AGENTS.md.
 
-    Parameters: tmp_path - temporary directory fixture; monkeypatch - env patch fixture; capsys - output capture fixture.
+    Parameters: tmp_path - temporary directory fixture; monkeypatch - env patch fixture.
     Returns: None.
     """
-    print(f"tmp_path={tmp_path} monkeypatch={monkeypatch} capsys={capsys}", file=sys.stderr)
-    mod = _load_module()
+    print(f"tmp_path={tmp_path} monkeypatch={monkeypatch}", file=sys.stderr)
     for claude_rel in ("CLAUDE.md", ".claude/CLAUDE.md"):
         project = tmp_path / f"proj_{claude_rel.replace('/', '_')}"
         project.mkdir(parents=True)
@@ -189,22 +173,19 @@ def test_project_with_claude_md_and_agents_md_injects_agents_body(tmp_path, monk
         monkeypatch.setenv("CLAUDE_PROJECT_DIR", str(project))
         monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(claude_dir))
         monkeypatch.delenv("ACC_CLAUDE_FORCE_AGENTS_HOOK", raising=False)
-        capsys.readouterr()
 
-        assert mod.main() == 0
-        out = capsys.readouterr().out
+        out = _startup()
         assert "UNIQUE_AGENTS_RULE" in out
     print(None, file=sys.stderr)
 
 
-def test_project_claude_md_importing_agents_md_does_not_duplicate(tmp_path, monkeypatch, capsys):
+def test_project_claude_md_importing_agents_md_does_not_duplicate(tmp_path, monkeypatch):
     """Do not duplicate AGENTS.md when project CLAUDE.md already imports @AGENTS.md.
 
-    Parameters: tmp_path - temporary directory fixture; monkeypatch - env patch fixture; capsys - output capture fixture.
+    Parameters: tmp_path - temporary directory fixture; monkeypatch - env patch fixture.
     Returns: None.
     """
-    print(f"tmp_path={tmp_path} monkeypatch={monkeypatch} capsys={capsys}", file=sys.stderr)
-    mod = _load_module()
+    print(f"tmp_path={tmp_path} monkeypatch={monkeypatch}", file=sys.stderr)
     project = tmp_path / "proj"
     project.mkdir()
     (project / "CLAUDE.md").write_text("See @AGENTS.md for shared rules.\n", encoding="utf-8")
@@ -215,23 +196,20 @@ def test_project_claude_md_importing_agents_md_does_not_duplicate(tmp_path, monk
     monkeypatch.setenv("CLAUDE_PROJECT_DIR", str(project))
     monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(claude_dir))
     monkeypatch.delenv("ACC_CLAUDE_FORCE_AGENTS_HOOK", raising=False)
-    capsys.readouterr()
 
-    assert mod.main() == 0
-    out = capsys.readouterr().out
+    out = _startup()
     assert str(agents_md) in out
     assert "SHARED_IMPORTED_RULE" not in out
     print(None, file=sys.stderr)
 
 
-def test_force_agents_hook_always_injects_full_agents_body(tmp_path, monkeypatch, capsys):
+def test_force_agents_hook_always_injects_full_agents_body(tmp_path, monkeypatch):
     """ACC_CLAUDE_FORCE_AGENTS_HOOK=1 should always inject the full AGENTS.md body.
 
-    Parameters: tmp_path - temporary directory fixture; monkeypatch - env patch fixture; capsys - output capture fixture.
+    Parameters: tmp_path - temporary directory fixture; monkeypatch - env patch fixture.
     Returns: None.
     """
-    print(f"tmp_path={tmp_path} monkeypatch={monkeypatch} capsys={capsys}", file=sys.stderr)
-    mod = _load_module()
+    print(f"tmp_path={tmp_path} monkeypatch={monkeypatch}", file=sys.stderr)
     project = tmp_path / "proj"
     project.mkdir()
     (project / "AGENTS.md").write_text("# Project AGENTS\nFORCED_AGENTS_RULE\n", encoding="utf-8")
@@ -240,9 +218,7 @@ def test_force_agents_hook_always_injects_full_agents_body(tmp_path, monkeypatch
     monkeypatch.setenv("CLAUDE_PROJECT_DIR", str(project))
     monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(claude_dir))
     monkeypatch.setenv("ACC_CLAUDE_FORCE_AGENTS_HOOK", "1")
-    capsys.readouterr()
 
-    assert mod.main() == 0
-    out = capsys.readouterr().out
+    out = _startup()
     assert "FORCED_AGENTS_RULE" in out
     print(None, file=sys.stderr)

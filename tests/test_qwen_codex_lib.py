@@ -398,7 +398,6 @@ def test_base_qwen_wrapper_syncs_codex_to_resident_lmstudio_model():
     assert proc.returncode == 0, proc.stderr + proc.stdout
 
 
-
 def _generated_qwen_launcher(tmp_path):
     """Create a generated launcher and direct-dispatch fixture in a test home.
 
@@ -578,8 +577,6 @@ def test_qwen_followup_reader_waits_for_tty_input():
         except ChildProcessError:
             pass
         os.close(master_fd)
-
-
 
 
 def test_qwen_followup_reader_moves_cursor_before_editing():
@@ -775,40 +772,6 @@ def test_base_qwen_wrapper_tracks_queued_codex_child_for_hook_handoff():
     assert queue_branch_idx < tty_idx < set_child_idx < watcher_idx < wait_idx < finish_idx
     assert 'status=\\$?\n    finish_agent_tracking "\\$status"\n    return "\\$status"' in source
     assert 'if should_show_qwen_followup_after_status "\\$status"; then\n  prompt_for_qwen_followup "\\$@"\nfi' in source
-
-
-def test_numbered_qwen_wrapper_template_is_valid_bash():
-    """Generated numbered qwen wrappers should pass bash syntax validation."""
-    with tempfile.TemporaryDirectory() as tmp:
-        wrapper_path = Path(tmp) / "qwen1"
-        proc = subprocess.run(
-            [
-                "python3",
-                "-c",
-                "\n".join(
-                    [
-                        "from scripts.wrapper_template import generate_wrapper_body",
-                        f"path = {str(wrapper_path)!r}",
-                        "body = generate_wrapper_body(1, '/tmp/codex-home', '/tmp/npm', 'model/name', 'lmstudio', 'af_heart', 'high')",
-                        "open(path, 'w', encoding='utf-8').write(body)",
-                    ]
-                ),
-            ],
-            cwd=ROOT_DIR,
-            text=True,
-            capture_output=True,
-            check=False,
-        )
-        assert proc.returncode == 0, proc.stderr
-        assert "--disable multi_agent" in wrapper_path.read_text(encoding="utf-8")
-        proc = subprocess.run(
-            ["bash", "-n", str(wrapper_path)],
-            cwd=ROOT_DIR,
-            text=True,
-            capture_output=True,
-            check=False,
-        )
-        assert proc.returncode == 0, proc.stderr
 
 
 def test_tts_model_files_are_sha256_pinned_in_defaults():

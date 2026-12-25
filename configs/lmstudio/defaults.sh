@@ -181,7 +181,7 @@ NVIDIA_CODEX_PROVIDER="nvidia"
 NVIDIA_CODEX_PROVIDER_NAME="NVIDIA"
 # Upstream NVIDIA build endpoint (Chat-Completions-only). Codex >=0.116 dropped
 # `wire_api = "chat"` and speaks ONLY the Responses API, which NVIDIA 404s. So a
-# local Responses->Chat proxy (scripts/nvidia_responses_proxy.py, run as a user
+# local Responses->Chat proxy (src/nvidia_proxy, run as a user
 # service) sits in front: Codex points at the proxy with wire_api="responses",
 # and the proxy forwards to this upstream as Chat Completions.
 NVIDIA_CODEX_BASE_URL="https://integrate.api.nvidia.com/v1"

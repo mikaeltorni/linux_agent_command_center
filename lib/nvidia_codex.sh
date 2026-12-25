@@ -23,7 +23,7 @@
 #   - write_nvidia_config_toml(): Write config.toml from shared defaults.
 #   - install_nvidia_codex_cli(): Provision the isolated NVIDIA runtime.
 #   - write_nvidia_wrapper() / write_nvidia_plain_wrapper(): launchers.
-#   - install_nvidia_responses_proxy(): proxy script + user service, loopback-
+#   - install_nvidia_responses_proxy(): proxy binary + user service, loopback-
 #     and upstream-allowlist guarded.
 #   - nvidia_proxy_host_is_loopback(): refuse non-loopback NVIDIA_CODEX_PROXY_HOST.
 #   - nvidia_proxy_upstream_allowed() / nvidia_proxy_upstream(): refuse a
@@ -39,6 +39,7 @@ ACC_LIB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ACC_DIR="$(cd "$ACC_LIB_DIR/.." && pwd)"
 source "$ACC_LIB_DIR/qwen_terminal.sh"
 source "$ACC_LIB_DIR/repo_paths.sh"
+source "$ACC_LIB_DIR/acc_rust_tools.sh"
 
 # _nvidia_env_file — resolve the primary project checkout's `.env` that holds
 # the NVIDIA API key, so generated launchers remain valid after the installer
@@ -244,7 +245,7 @@ nvidia_proxy_upstream_allowed() {
 # non-allowlisted upstream must never reach the generated unit).
 install_nvidia_responses_proxy() {
   local share_dir="$TARGET_HOME/.local/share/agent_command_center"
-  local proxy_script="$share_dir/nvidia_responses_proxy.py"
+  local proxy_binary="$share_dir/nvidia-responses-proxy"
   local systemd_dir="$TARGET_HOME/.config/systemd/user"
   local service_file="$systemd_dir/$NVIDIA_CODEX_PROXY_SERVICE"
   local upstream
@@ -254,8 +255,10 @@ install_nvidia_responses_proxy() {
   upstream="$(nvidia_proxy_upstream)"
   msg "Installing NVIDIA Responses->Chat proxy service (${NVIDIA_CODEX_PROXY_SERVICE} on ${NVIDIA_CODEX_PROVIDER_BASE_URL} -> ${upstream})"
   run_as_target mkdir -p "$share_dir" "$systemd_dir"
-  run_as_target install -D -m 0755 "$ACC_DIR/scripts/nvidia_responses_proxy.py" "$proxy_script"
+  acc_install_rust_tool nvidia-responses-proxy "$proxy_binary" || return 1
 
+  # Remove the Python proxy that earlier versions installed.
+  run_as_target rm -f "$share_dir/nvidia_responses_proxy.py"
   run_as_target tee "$service_file" >/dev/null <<EOF
 [Unit]
 Description=NVIDIA Codex Responses->Chat translating proxy (na/nvi)
@@ -266,7 +269,7 @@ Type=simple
 Environment=NVIDIA_PROXY_UPSTREAM=${upstream}
 Environment=NVIDIA_PROXY_HOST=${NVIDIA_CODEX_PROXY_HOST}
 Environment=NVIDIA_PROXY_PORT=${NVIDIA_CODEX_PROXY_PORT}
-ExecStart=/usr/bin/env python3 ${proxy_script}
+ExecStart=${proxy_binary}
 Restart=on-failure
 RestartSec=2
 
@@ -639,6 +642,7 @@ uninstall_nvidia_notify_hook() {
   run_as_target systemctl --user disable --now "$NVIDIA_CODEX_PROXY_SERVICE" 2>/dev/null || true
   run_as_target rm -f \
     "$TARGET_HOME/.config/systemd/user/$NVIDIA_CODEX_PROXY_SERVICE" \
+    "$TARGET_HOME/.local/share/agent_command_center/nvidia-responses-proxy" \
     "$TARGET_HOME/.local/share/agent_command_center/nvidia_responses_proxy.py"
   if declare -F reload_systemd_daemon >/dev/null 2>&1; then
     reload_systemd_daemon

@@ -162,6 +162,7 @@ def _worktree_fixture(tmp_path):
         "nvidia_codex.sh",
         "qwen_terminal.sh",
         "repo_paths.sh",
+        "acc_rust_tools.sh",
     ):
         shutil.copy2(ROOT_DIR / "lib" / name, project / "lib" / name)
     _git(project, "init", "--quiet")
