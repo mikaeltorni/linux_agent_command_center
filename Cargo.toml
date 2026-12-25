@@ -38,6 +38,10 @@ path = "src/bin/acc-vibe-hook.rs"
 name = "load-project-agents"
 path = "src/bin/load-project-agents.rs"
 
+[[bin]]
+name = "acc-queue-worker"
+path = "src/bin/acc-queue-worker.rs"
+
 [dependencies]
 libc = "0.2"
 regex-lite = "0.1"

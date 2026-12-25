@@ -438,18 +438,6 @@ def _wait_for_qwen_slot_and_exec_impl(item_id: str) -> int:
     print(None, file=sys.stderr)
 
 
-def queue_worker_tick() -> int:
-    """Start queued Qwen work while capacity is available."""
-    with locked_state() as state:
-        clean_stale_agents(state)
-        scan_live_agents(state)
-        process_pending_qwen_interrupts(state)
-        clean_stale_queue_items(state)
-        mark_running_queue_done(state)
-        update_all_finished_announcement(state)
-    return 0
-
-
 def mark_running_queue_done(state: dict) -> None:
     """Finish queue entries that no active agent owns."""
     active_queue_ids = {
@@ -472,23 +460,14 @@ def mark_running_queue_done(state: dict) -> None:
 
 
 def cmd_queue_worker(_args) -> int:
-    """Handle the queue worker command."""
-    print("Agent Command Center Local queue worker. Detach tmux with Ctrl-b, then d.", flush=True)
-    while True:
-        try:
-            launched = queue_worker_tick()
-            with locked_state() as state:
-                clean_stale_agents(state)
-                scan_live_agents(state)
-                process_pending_qwen_interrupts(state)
-                clean_stale_queue_items(state)
-                mark_running_queue_done(state)
-                update_all_finished_announcement(state)
-                counts = queue_counts(state)
-            print(f"{datetime.now().strftime('%Y-%m-%d %H:%M:%S')} queue {counts} launched={launched}", flush=True)
-        except KeyboardInterrupt:
-            return 130
-        except Exception as exc:
-            append_log(f"queue worker error: {exc}")
-            print(f"queue worker error: {exc}", file=sys.stderr, flush=True)
-        time.sleep(2)
+    """Hand over to the native queue worker.
+
+    Parameters: _args - parsed arguments without options.
+    Returns: 1 when the program is missing; otherwise this process becomes the worker.
+    """
+    print("args=none", file=sys.stderr)
+    worker = Path(__file__).resolve().with_name("acc-queue-worker")
+    if not worker.is_file():
+        print(f"{worker} is missing. Run the Agent Command Center installer.", file=sys.stderr)
+        return 1
+    os.execv(worker, [str(worker)])

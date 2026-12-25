@@ -15,3 +15,4 @@ pub mod pytext;
 pub mod state;
 pub mod vibe_hook;
 pub mod workflow;
+pub mod tracker;

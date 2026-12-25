@@ -2,6 +2,7 @@
 use acc_tools::antigravity_hook::{self, Launch};
 use acc_tools::state::{home_dir, registry, store};
 use acc_tools::workflow::{checkpoint, progress};
+use acc_tools::tracker::{queue, Tracker};
 use serde_json::{json, Map, Value};
 use std::io::{self, BufRead};
 use std::path::Path;
@@ -65,6 +66,11 @@ fn call(request: &Map<String, Value>) -> io::Result<Value> {
                 hooks_enabled: !flag("status_only"),
             };
             antigravity_hook::handle(&launch, request["payload"].to_string().as_bytes(), number("at"))?;
+            Value::Null
+        }
+        "settle" => {
+            let tracker = Tracker { root: path.to_path_buf(), ..Tracker::from_env() };
+            tracker.update(|state| queue::settle(&tracker, state))?;
             Value::Null
         }
         other => return Err(io::Error::new(io::ErrorKind::InvalidInput, other.to_string())),
