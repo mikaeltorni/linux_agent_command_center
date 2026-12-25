@@ -48,6 +48,7 @@ luna_reserve_auto_switch = false
 multi_agent = false
 apps = false
 enable_mcp_apps = false
+untrusted_as_tool_output = false
 
 [history]
 persistence = "save-all"
@@ -73,6 +74,7 @@ luna_reserve_auto_switch = false
 multi_agent = false
 apps = false
 enable_mcp_apps = false
+untrusted_as_tool_output = false
 
 [history]
 persistence = "save-all"
@@ -234,6 +236,7 @@ $(declare -f restore_qwen_terminal)
 $(declare -f sanitize_qwen_followup)
 $(declare -f consume_qwen_escape_sequence)
 $(declare -f append_qwen_followup_char)
+$(emit_qwen_followup_python_helpers)
 $(declare -f read_qwen_followup)
 
 # Restore terminal modes when attached to a TTY.
@@ -571,6 +574,7 @@ _shpart__write_qwen_wrapper_emit_launcher_7() {
         --disable multi_agent \\
         --disable apps \\
         --disable enable_mcp_apps \\
+        --disable untrusted_as_tool_output \\
         --yolo \\
         "\$@"
     )
@@ -598,6 +602,7 @@ _shpart__write_qwen_wrapper_emit_launcher_7() {
         --disable multi_agent \\
         --disable apps \\
         --disable enable_mcp_apps \\
+        --disable untrusted_as_tool_output \\
         --yolo \\
         "\$@"
     ) </dev/tty &
@@ -643,6 +648,7 @@ _shpart__write_qwen_wrapper_emit_launcher_8() {
         --disable multi_agent \\
         --disable apps \\
         --disable enable_mcp_apps \\
+        --disable untrusted_as_tool_output \\
         --yolo \\
         "\$@"
     )
@@ -667,6 +673,7 @@ _shpart__write_qwen_wrapper_emit_launcher_8() {
       --disable multi_agent \\
       --disable apps \\
       --disable enable_mcp_apps \\
+      --disable untrusted_as_tool_output \\
       --yolo \\
       "\$@"
   ) &

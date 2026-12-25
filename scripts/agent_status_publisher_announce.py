@@ -69,7 +69,7 @@ def rate_limit_announcement_deadline(row: dict, status: dict, at: datetime, *, c
         model - session model scoping provider quota pools such as Antigravity's.
     Returns: reset epoch, zero for a limit without timing, or None without evidence.
     """
-    print(f"row={row} status={object.__repr__(status)} at={at} capture={capture} model={model}")
+    print(f"row={row} status={object.__repr__(status)} at={at} capture={capture} model={model}", file=sys.stderr)
     result = None
     if row.get("phase") == "RATE" and "rate_speech_deadline" in row:
         deadline = row["rate_speech_deadline"]
@@ -97,7 +97,7 @@ def rate_limit_announcement_deadline(row: dict, status: dict, at: datetime, *, c
                 error = provider_error_message(pane)
                 if error and is_rate_limit_error(error):
                     result = 0.0
-    print(result)
+    print(result, file=sys.stderr)
     return result
 
 
@@ -107,11 +107,11 @@ def rate_limit_instance_key(row: dict) -> str:
     Parameters: row - lifecycle identity containing kind and optional CX account.
     Returns: stable harness/account key matching the terminal's instance identity.
     """
-    print(f"row={row}")
+    print(f"row={row}", file=sys.stderr)
     kind = str(row.get("kind") or "")
     instance = str(row.get("codex_instance") or "1") if kind == "codex" else "1"
     result = f"{kind}:{instance}"
-    print(result)
+    print(result, file=sys.stderr)
     return result
 
 
@@ -122,7 +122,7 @@ def rate_limit_announcement_text(row: dict, deadline: float, at: datetime) -> st
         deadline - reset epoch or zero when unknown; at - reference UTC instant.
     Returns: complete spoken rate-limit message.
     """
-    print(f"row={row} deadline={deadline} at={at}")
+    print(f"row={row} deadline={deadline} at={at}", file=sys.stderr)
     kind = str(row.get("kind") or "")
     names = {"codex": "Codex", "claude": "Claude", "grok": "Grok", "openrouter": "OpenRouter",
              "nvidia": "NVIDIA", "qwen": "Local", "opencode": "OpenCode", "antigravity": "Antigravity", "cline": "Cline", "api": "API"}
@@ -137,7 +137,7 @@ def rate_limit_announcement_text(row: dict, deadline: float, at: datetime) -> st
                  ((days, "day"), (hours, "hour"), (minutes, "minute")) if value]
         clock = datetime.fromtimestamp(deadline).strftime("%H:%M")
         result += f" Reset in {' and '.join(parts)} at {clock}."
-    print(result)
+    print(result, file=sys.stderr)
     return result
 
 
@@ -147,7 +147,7 @@ def rate_limit_clock_speech(deadline: float) -> str:
     Parameters: deadline - reset instant as epoch seconds.
     Returns: naturally spoken 24-hour clock wording.
     """
-    print(f"deadline={deadline}")
+    print(f"deadline={deadline}", file=sys.stderr)
     local = datetime.fromtimestamp(deadline)
     hour, minute = local.hour, local.minute
     if hour == 0 and minute == 0:
@@ -160,7 +160,7 @@ def rate_limit_clock_speech(deadline: float) -> str:
         result = f"{hour} oh {minute}"
     else:
         result = f"{hour} {minute}"
-    print(result)
+    print(result, file=sys.stderr)
     return result
 
 
@@ -170,12 +170,12 @@ def rate_limit_speech_text(message: str, deadline: float, at: datetime) -> str:
     Parameters: message - alert containing a digital clock if timed; deadline - reset epoch or zero; at - reference UTC instant.
     Returns: spoken rate-limit alert.
     """
-    print(f"message={message} deadline={deadline} at={at}")
+    print(f"message={message} deadline={deadline} at={at}", file=sys.stderr)
     result = message
     if deadline and deadline > at.timestamp():
         digital_clock = datetime.fromtimestamp(deadline).strftime("%H:%M")
         result = message.removesuffix(f"at {digital_clock}.") + f"at {rate_limit_clock_speech(deadline)}."
-    print(result)
+    print(result, file=sys.stderr)
     return result
 
 
@@ -188,7 +188,7 @@ def completion_running_tokens(
         previous_tokens - session identities from the last running observation.
     Returns: active work identities and turns held by model capacity or a pending answer.
     """
-    print(f"entries={entries} was_running={was_running} previous_tokens={previous_tokens}")
+    print(f"entries={entries} was_running={was_running} previous_tokens={previous_tokens}", file=sys.stderr)
     inferred_reasons = {REASON_RECENT_PANE_ACTIVITY, "empty-prompt-grace", "inactive-shell-grace"}
     # STOPPED/INTERRUPTED are deliberate endings and a RATE wait is announced
     # through the combined rate path, so an in-flight turn flag does not
@@ -220,7 +220,7 @@ def completion_running_tokens(
             # Native goals can resume between turns. Vibe's goal flag comes
             # from its last prompt and stays set after that prompt completes.
             running.add(token)
-    print(running)
+    print(running, file=sys.stderr)
     return running
 
 
@@ -254,7 +254,7 @@ def _claim_all_agents_finished_impl(
     Parameters: snapshot - timestamped lifecycle rows; state_dir - isolated tracker directory; awaiting_hooks - voiced turns awaiting end hooks; completed_hook - token and start time of the delivered end hook.
     Returns: True for a generic claim, a rate-limited row or timed-out hook token for a combined claim, False without a claim, or None when this hook was already covered.
     """
-    print(f"snapshot={snapshot} state_dir={state_dir} awaiting_hooks={awaiting_hooks} completed_hook={completed_hook}")
+    print(f"snapshot={snapshot} state_dir={state_dir} awaiting_hooks={awaiting_hooks} completed_hook={completed_hook}", file=sys.stderr)
     base = state_dir or default_state_dir()
     base.mkdir(parents=True, exist_ok=True)
     stamp = parse_iso_timestamp(snapshot.get("updated_at")) or datetime.now(timezone.utc)
@@ -322,7 +322,7 @@ def _claim_all_agents_finished_impl(
             temporary = path.with_suffix(".tmp")
             temporary.write_text(json.dumps(record))
             temporary.replace(path)
-    print(result)
+    print(result, file=sys.stderr)
     return result
 
 
@@ -332,7 +332,7 @@ def hook_running_snapshot(state: dict[str, Any], *, state_dir: Path | None = Non
     Parameters: state - locked tracker state after a hook; state_dir - tracker directory.
     Returns: timestamped running rows, preserving untracked sessions, blocked statuses and current goal deferrals.
     """
-    print(f"state={object.__repr__(state)} state_dir={state_dir}")
+    print(f"state={object.__repr__(state)} state_dir={state_dir}", file=sys.stderr)
     snapshot = read_status_snapshot(snapshot_path(state_dir or default_state_dir()))
     observed_at = parse_iso_timestamp(snapshot.get("updated_at"))
     boot_at = time.time() - time.clock_gettime(time.CLOCK_BOOTTIME)
@@ -383,7 +383,7 @@ def hook_running_snapshot(state: dict[str, Any], *, state_dir: Path | None = Non
                          "ready_completed_at": "" if newer_turn else row.get("ready_completed_at", ""),
                          "goal_active": goal_active})
     result = {"updated_at": datetime.now(timezone.utc).isoformat(), "entries": rows}
-    print(result)
+    print(result, file=sys.stderr)
     return result
 
 
@@ -393,12 +393,12 @@ def all_agents_finished_message(completion_message: str) -> str:
     Parameters: completion_message - final agent's spoken completion text.
     Returns: punctuated text for a single announcement.
     """
-    print(f"completion_message={completion_message}")
+    print(f"completion_message={completion_message}", file=sys.stderr)
     text = completion_message.strip()
     result = f"All agents finished with {text}" if text else "All agents finished"
     if not result.endswith((".", "!", "?")):
         result += "."
-    print(result)
+    print(result, file=sys.stderr)
     return result
 
 
@@ -417,7 +417,7 @@ def announce_finished_transition(
         guard_tracker_write - defer the claim while a tracker transaction is open.
     Returns: True after observing the transition, or False if the tracker is writing.
     """
-    print(f"state={object.__repr__(state)} snapshot={object.__repr__(snapshot)} state_dir={state_dir} completion_text={completion_text} guard_tracker_write={guard_tracker_write}")
+    print(f"state={object.__repr__(state)} snapshot={object.__repr__(snapshot)} state_dir={state_dir} completion_text={completion_text} guard_tracker_write={guard_tracker_write}", file=sys.stderr)
     awaiting_hooks = awaiting_finish_hooks(state, snapshot)
     with ((state_dir / "state.lock").open("a+") if guard_tracker_write else nullcontext()) as tracker_lock:
         if tracker_lock is not None:
@@ -427,7 +427,7 @@ def announce_finished_transition(
                 # state while display updates continue.
                 fcntl.flock(tracker_lock.fileno(), fcntl.LOCK_SH | fcntl.LOCK_NB)
             except BlockingIOError:
-                print(False)
+                print(False, file=sys.stderr)
                 return False
         claim = claim_all_agents_finished(
             snapshot, state_dir=state_dir, awaiting_hooks=awaiting_hooks,
@@ -445,7 +445,7 @@ def announce_finished_transition(
         announce_zero_running_agents(state_dir, message, agent.get("voice", ""))
     elif claim:
         announce_zero_running_agents(state_dir)
-    print(True)
+    print(True, file=sys.stderr)
     return True
 
 
@@ -455,7 +455,7 @@ def announce_zero_running_agents(state_dir: Path, completion_message: str = "", 
     Parameters: state_dir - tracker directory owning mute, speed and volume controls; completion_message - optional last-agent text; voice - optional final agent voice; rate_limited - speak a rate notice after the finish prefix.
     Returns: None.
     """
-    print(f"state_dir={state_dir} completion_message={completion_message} voice={voice} rate_limited={rate_limited}")
+    print(f"state_dir={state_dir} completion_message={completion_message} voice={voice} rate_limited={rate_limited}", file=sys.stderr)
     message = (f"All agents finished. {completion_message}" if rate_limited
                else all_agents_finished_message(completion_message))
     local = Path.home() / ".local/bin/agent-tts"
@@ -477,7 +477,7 @@ def announce_zero_running_agents(state_dir: Path, completion_message: str = "", 
             )
         except OSError:
             pass  # An unavailable engine never prevents lifecycle publication.
-    print(None)
+    print(None, file=sys.stderr)
 
 
 def announce_terminal_question(registry_entry: dict[str, Any], state_dir: Path) -> None:
@@ -487,7 +487,7 @@ def announce_terminal_question(registry_entry: dict[str, Any], state_dir: Path) 
         state used by the speech engine for shared audio settings.
     Returns: None after queuing speech or when the engine is unavailable.
     """
-    print(f"registry_entry={object.__repr__(registry_entry)} state_dir={state_dir}")
+    print(f"registry_entry={object.__repr__(registry_entry)} state_dir={state_dir}", file=sys.stderr)
     local = Path.home() / ".local/bin/agent-tts"
     engine = str(local) if local.is_file() else shutil.which("agent-tts")
     if engine:
@@ -526,7 +526,7 @@ def announce_terminal_question(registry_entry: dict[str, Any], state_dir: Path) 
             )
         except OSError:
             pass
-    print(None)
+    print(None, file=sys.stderr)
 
 
 def announce_new_questions(registry_rows, previous_questions, quiet, pane_store, snapshot, base):
@@ -537,7 +537,7 @@ def announce_new_questions(registry_rows, previous_questions, quiet, pane_store,
     Returns: None.
     """
     print(f"registry_rows={object.__repr__(registry_rows)} previous_questions={previous_questions} quiet={quiet} "
-          f"pane_store={object.__repr__(pane_store)} snapshot={object.__repr__(snapshot)} base={base}")
+          f"pane_store={object.__repr__(pane_store)} snapshot={object.__repr__(snapshot)} base={base}", file=sys.stderr)
     for session in registry_rows:
         name = session.get("tmux_name")
         row = snapshot["by_tmux"].get(name, {})
@@ -549,4 +549,4 @@ def announce_new_questions(registry_rows, previous_questions, quiet, pane_store,
                 and pane_store.get(name, {}).get("awaiting_user_answer")
                 and row.get("phase_reason") == AWAITING_USER_ANSWER):
             announce_terminal_question(session, base)
-    print(None)
+    print(None, file=sys.stderr)

@@ -82,7 +82,7 @@ def cmd_finish(args) -> int:
     Parameters: args - parsed finish command containing token and exit status.
     Returns: zero after processing the wrapper exit.
     """
-    print(f"args={args}")
+    print(f"args={args}", file=sys.stderr)
     should_poweroff = False
     with locked_state() as state:
         agent = state.get("agents", {}).pop(args.token, None)
@@ -124,7 +124,7 @@ def cmd_finish(args) -> int:
             append_log(f"wrapper exit ignored for finish speech token={args.token}")
     if should_poweroff:
         poweroff()
-    print(0)
+    print(0, file=sys.stderr)
     return 0
 
 
@@ -183,18 +183,18 @@ def close_discord() -> bool:
     Parameters: none.
     Returns: True when Discord was signalled or was not running.
     """
-    print("parameters=none")
+    print("parameters=none", file=sys.stderr)
     try:
         result = subprocess.run(["pkill", "-u", str(os.getuid()), "-i", "-x", "discord"],
                                 capture_output=True, text=True, timeout=10)
         success = result.returncode in (0, 1)
     except (OSError, subprocess.SubprocessError) as exc:
         print(f"Unable to close Discord: {exc}", file=sys.stderr)
-        print(False)
+        print(False, file=sys.stderr)
         return False
     if not success:
         print("Unable to close Discord; shutdown request was not armed.", file=sys.stderr)
-    print(success)
+    print(success, file=sys.stderr)
     return success
 
 
@@ -204,9 +204,9 @@ def cmd_request_shutdown(_args) -> int:
     Parameters: _args - parsed shutdown command options.
     Returns: zero on success or cancellation, or one when preparation fails.
     """
-    print(f"_args={_args}")
+    print(f"_args={_args}", file=sys.stderr)
     if not _args.keep_discord and not close_discord():
-        print(1)
+        print(1, file=sys.stderr)
         return 1
     with locked_state() as state:
         clean_stale_agents(state)
@@ -221,7 +221,7 @@ def cmd_request_shutdown(_args) -> int:
             print_agents(agents, state)
             print("Cancel with: codex-agents-cancel-shutdown")
             append_log("shutdown armed")
-            print(0)
+            print(0, file=sys.stderr)
             return 0
 
     if sys.stdin.isatty():
@@ -231,11 +231,11 @@ def cmd_request_shutdown(_args) -> int:
         else:
             print("Shutdown cancelled.")
             result = 0
-        print(result)
+        print(result, file=sys.stderr)
         return result
 
     print("No tracked sessions running. Not shutting down without interactive confirmation.")
-    print(1)
+    print(1, file=sys.stderr)
     return 1
 
 
@@ -319,7 +319,7 @@ def cmd_watch_sessions_once(_args) -> int:
     Parameters: _args - parsed public command arguments.
     Returns: successful command exit code.
     """
-    print(f"_args={_args}")
+    print(f"_args={_args}", file=sys.stderr)
     with locked_state() as state:
         clean_stale_agents(state)
         scan_live_agents(state)
@@ -351,5 +351,5 @@ def cmd_watch_sessions_once(_args) -> int:
         print(f"Announced {stopped} stopped agent(s).")
     if titles_fixed:
         print(f"Updated {titles_fixed} session title(s).")
-    print(0)
+    print(0, file=sys.stderr)
     return 0
