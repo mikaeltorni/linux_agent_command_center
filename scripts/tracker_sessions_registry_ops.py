@@ -458,12 +458,10 @@ def bind_opencode_runtime_session(acc_id: str, feature_key: str, runtime_id: str
     """
     print(f'acc_id={acc_id} feature_key={feature_key} runtime_id={runtime_id}', file=sys.stderr)
     if acc_id and feature_key and re.fullmatch(r"ses_[a-zA-Z0-9]+", runtime_id):
-        with locked_registry() as data:
-            row = data["sessions"].get(acc_id)
-            if (row and row.get("kind") == "opencode"
-                    and (row.get("launch_env") or {}).get("ACC_FEATURE_KEY") == feature_key):
-                row["runtime_session_id"] = runtime_id
-                row["opencode_hook_session_id"] = runtime_id
+        patch_sessions([{
+            "id": acc_id, "expected": {"kind": "opencode"}, "expected_env": {"ACC_FEATURE_KEY": feature_key},
+            "set": {"runtime_session_id": runtime_id, "opencode_hook_session_id": runtime_id},
+        }])
     print(None, file=sys.stderr)
 
 
@@ -541,43 +539,26 @@ def update_runtime_session_id(
     """
     print(f"acc_session_id={acc_session_id} runtime_session_id={runtime_session_id} root={root} "
           f"require_unclaimed={require_unclaimed} preserve_existing={preserve_existing}", file=sys.stderr)
-    runtime_id = str(runtime_session_id or "").strip()
-    if not runtime_id:
-        print(None, file=sys.stderr)
-        return None
-    with locked_registry(root) as data:
-        entry = data.get("sessions", {}).get(acc_session_id)
-        if not entry:
-            print(None, file=sys.stderr)
-            return None
-        if entry.get("kind") == "opencode" and entry.get("opencode_hook_session_id") not in (None, runtime_id):
-            print(None, file=sys.stderr)
-            return None
-        if (preserve_existing or entry.get("kind") == "antigravity") and entry.get("runtime_session_id") not in (None, "", runtime_id):
-            print(None, file=sys.stderr)
-            return None
-        # Read the current claims while the same lock holds off other writers.
-        if require_unclaimed and runtime_id in claimed_runtime_session_ids(
-            str(entry.get("project_path") or ""), str(entry.get("kind") or ""),
-            exclude_session_id=acc_session_id, root=root,
-        ):
-            logger.info("session restore could not claim runtime id=%s acc=%s", runtime_id, acc_session_id)
-            print(None, file=sys.stderr)
-            return None
-        if str(entry.get("runtime_session_id") or "").strip() == runtime_id:
-            result = dict(entry)
-            print(object.__repr__(result), file=sys.stderr)
-            return result
-        entry["runtime_session_id"] = runtime_id
-        data["sessions"][acc_session_id] = entry
-        logger.info(
-            "runtime session id recorded acc=%s runtime=%s",
-            acc_session_id,
-            runtime_id,
-        )
-        result = dict(entry)
-        print(object.__repr__(result), file=sys.stderr)
-        return result
+    result = acc_native.call(logger, "sessions", action="bind", root=str(root or state_dir()), binding={
+        "id": acc_session_id, "runtime_id": str(runtime_session_id or ""),
+        "require_unclaimed": require_unclaimed, "preserve_existing": preserve_existing,
+    })
+    logger.info("runtime session id acc=%s runtime=%s saved=%s", acc_session_id, runtime_session_id, result is not None)
+    print(object.__repr__(result), file=sys.stderr)
+    return result
+
+
+def patch_sessions(patches: list[dict[str, Any]], root: Path | None = None) -> list[dict[str, Any]]:
+    """Set fields of rows that still match what the caller read.
+
+    Parameters: patches - row id, fields to set, optional expected values and launch variables, and an optional
+        newest field that must not already be later; root - tracker state directory.
+    Returns: the matching rows after the change.
+    """
+    print(f"patches={len(patches)} root={root}", file=sys.stderr)
+    result = acc_native.call(logger, "sessions", action="patch", root=str(root or state_dir()), patches=patches)
+    print(f"result={len(result)}", file=sys.stderr)
+    return result
 
 
 def _require_retarget_rollout(entry: dict, destination_home: Path) -> tuple[str, Path, Path]:

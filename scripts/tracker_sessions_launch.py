@@ -311,78 +311,78 @@ def _record_observed_model_impl(
     The monitor observes the provider's bottom status row because launch-time
     metadata can be stale after a user selects another model in the TUI. The
     model is stored in the registry and inserted/replaced in ``launch_command``
-    under the same lock used by all other registry writes.
+    unless another writer changed the command or its environment meanwhile.
     """
     wanted_tmux = str(tmux_name or "").strip()
     observed_model = str(model or "").strip()
     if not wanted_tmux or not observed_model:
         return None
-    with locked_registry(root) as data:
-        for session_id, raw_entry in data["sessions"].items():
-            if str(raw_entry.get("tmux_name") or "").strip() != wanted_tmux:
-                continue
-            kind = str(raw_entry.get("kind") or "").strip()
-            if kind not in SESSION_KINDS:
-                return None
-            model_id = _canonical_observed_model(kind, observed_model)
-            if kind == "opencode":
-                base_model = model_id.split("#", 1)[0].strip()
-                provider_part, sep, model_part = base_model.partition("/")
-                if not sep or not provider_part or not model_part or any(ch.isspace() for ch in base_model):
-                    logger.info(
-                        "ignoring non-model OpenCode status label tmux=%s value=%s",
-                        wanted_tmux,
-                        observed_model,
-                    )
-                    return None
-            if model_id != observed_model:
-                logger.info(
-                    "observed Codex model normalized tmux=%s display=%s model=%s",
-                    wanted_tmux,
-                    observed_model,
-                    model_id,
-                )
-            updated_command = _command_with_model(
-                kind,
-                list(raw_entry.get("launch_command") or []),
-                model_id,
-            )
-            updated_env = dict(raw_entry.get("launch_env") or {})
-            if kind == "opencode" and updated_command[1:2] not in (["mini"], ["run"]):
-                existing_cfg: dict[str, Any] = {}
-                try:
-                    parsed_cfg = json.loads(updated_env.get("OPENCODE_CONFIG_CONTENT") or "{}")
-                    if isinstance(parsed_cfg, dict):
-                        existing_cfg = parsed_cfg
-                except ValueError:
-                    existing_cfg = {}
-                prior_model = str(existing_cfg.get("model") or "")
-                suffix = f"#{prior_model.split('#', 1)[1]}" if "#" in prior_model and "#" not in model_id else ""
-                model_spec = f"{model_id}{suffix}"
-                existing_cfg["model"] = model_spec
-                agents_cfg = dict(existing_cfg.get("agents") or {}) if isinstance(existing_cfg.get("agents"), dict) else {}
-                for role in ("build", "plan"):
-                    role_cfg = dict(agents_cfg.get(role) or {}) if isinstance(agents_cfg.get(role), dict) else {}
-                    role_cfg["model"] = model_spec
-                    agents_cfg[role] = role_cfg
-                existing_cfg["agents"] = agents_cfg
-                updated_env["OPENCODE_MODEL"] = model_id
-                updated_env["OPENCODE_CONFIG_CONTENT"] = json.dumps(existing_cfg, separators=(",", ":"))
-            updated_entry = {
-                **raw_entry,
-                "observed_model": model_id,
-                "launch_command": updated_command,
-                "launch_env": updated_env,
-            }
-            data["sessions"][session_id] = updated_entry
+    raw_entry = next((row for row in list_sessions(root)
+                      if str(row.get("tmux_name") or "").strip() == wanted_tmux), None)
+    if raw_entry is None:
+        return None
+    kind = str(raw_entry.get("kind") or "").strip()
+    if kind not in SESSION_KINDS:
+        return None
+    model_id = _canonical_observed_model(kind, observed_model)
+    if kind == "opencode":
+        base_model = model_id.split("#", 1)[0].strip()
+        provider_part, sep, model_part = base_model.partition("/")
+        if not sep or not provider_part or not model_part or any(ch.isspace() for ch in base_model):
             logger.info(
-                "observed model recorded tmux=%s kind=%s model=%s",
+                "ignoring non-model OpenCode status label tmux=%s value=%s",
                 wanted_tmux,
-                kind,
-                model_id,
+                observed_model,
             )
-            return dict(updated_entry)
-    return None
+            return None
+    if model_id != observed_model:
+        logger.info(
+            "observed Codex model normalized tmux=%s display=%s model=%s",
+            wanted_tmux,
+            observed_model,
+            model_id,
+        )
+    updated_command = _command_with_model(
+        kind,
+        list(raw_entry.get("launch_command") or []),
+        model_id,
+    )
+    updated_env = dict(raw_entry.get("launch_env") or {})
+    if kind == "opencode" and updated_command[1:2] not in (["mini"], ["run"]):
+        existing_cfg: dict[str, Any] = {}
+        try:
+            parsed_cfg = json.loads(updated_env.get("OPENCODE_CONFIG_CONTENT") or "{}")
+            if isinstance(parsed_cfg, dict):
+                existing_cfg = parsed_cfg
+        except ValueError:
+            existing_cfg = {}
+        prior_model = str(existing_cfg.get("model") or "")
+        suffix = f"#{prior_model.split('#', 1)[1]}" if "#" in prior_model and "#" not in model_id else ""
+        model_spec = f"{model_id}{suffix}"
+        existing_cfg["model"] = model_spec
+        agents_cfg = dict(existing_cfg.get("agents") or {}) if isinstance(existing_cfg.get("agents"), dict) else {}
+        for role in ("build", "plan"):
+            role_cfg = dict(agents_cfg.get(role) or {}) if isinstance(agents_cfg.get(role), dict) else {}
+            role_cfg["model"] = model_spec
+            agents_cfg[role] = role_cfg
+        existing_cfg["agents"] = agents_cfg
+        updated_env["OPENCODE_MODEL"] = model_id
+        updated_env["OPENCODE_CONFIG_CONTENT"] = json.dumps(existing_cfg, separators=(",", ":"))
+    # Another writer may have changed the row since it was read; the next sample then retries.
+    changed = patch_sessions([{
+        "id": raw_entry["id"],
+        "expected": {key: raw_entry.get(key) for key in ("tmux_name", "launch_command", "launch_env")},
+        "set": {"observed_model": model_id, "launch_command": updated_command, "launch_env": updated_env},
+    }], root)
+    if not changed:
+        return None
+    logger.info(
+        "observed model recorded tmux=%s kind=%s model=%s",
+        wanted_tmux,
+        kind,
+        model_id,
+    )
+    return changed[0]
 
 
 def save_observed_reasoning_efforts(
@@ -395,13 +395,10 @@ def save_observed_reasoning_efforts(
     Returns: None.
     """
     print(f"observations={observations} root={root} observed_at={observed_at}", file=sys.stderr)
-    with locked_registry(root) as registry:
-        for (session_id, tmux_name), effort in observations.items():
-            entry = registry["sessions"].get(session_id)
-            if (entry and entry.get("tmux_name") == tmux_name
-                    and entry.get("kind") in CODEX_STYLE_RESUME_KINDS
-                    and effort in CODEX_STATUS_EFFORTS
-                    and observed_at >= (entry.get("observed_reasoning_effort_at") or 0)):
-                entry["observed_reasoning_effort"] = effort
-                entry["observed_reasoning_effort_at"] = observed_at
+    patch_sessions([
+        {"id": session_id, "expected": {"tmux_name": tmux_name, "kind": kind}, "newest": "observed_reasoning_effort_at",
+         "set": {"observed_reasoning_effort": effort, "observed_reasoning_effort_at": observed_at}}
+        for (session_id, tmux_name), effort in observations.items() if effort in CODEX_STATUS_EFFORTS
+        for kind in CODEX_STYLE_RESUME_KINDS
+    ], root)
     print(None, file=sys.stderr)

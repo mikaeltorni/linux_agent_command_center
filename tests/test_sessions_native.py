@@ -181,3 +181,46 @@ def test_delete_keeps_the_receiver_history(tmp_path):
     assert {row["id"] for row in sessions.list_sessions(tmp_path)} == {"receiver", "other"}
     assert sessions.get_session("receiver", root=tmp_path)["transfer_source"]["runtime_session_id"] == "late-id"
     print(None)
+
+
+def test_patch_changes_only_rows_that_still_match(tmp_path):
+    """A patch needs its expected values and never replaces a newer sample.
+
+    Parameters: tmp_path - state directory.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path}")
+    record(tmp_path, "one", CODEX_AGENT_PROJECT_NAME="legacy")
+    row = sessions.get_session("one", root=tmp_path)
+    patch = {"id": "one", "expected": {"launch_env": row["launch_env"], "missing": None}, "newest": "at",
+             "expected_env": {"ACC_AGENT_PROJECT_NAME": "legacy"}}
+    assert sessions.patch_sessions([patch | {"set": {"at": 5, "value": "new"}}], tmp_path)[0]["value"] == "new"
+    before = sessions.registry_path(tmp_path).read_bytes()
+    for refused in ({"set": {"at": 4, "value": "old"}}, {"id": "none", "set": {"at": 9}},
+                    {"expected": {"summary": "other"}, "set": {"at": 9}},
+                    {"expected_env": {"ACC_AGENT_PROJECT_NAME": "other"}, "set": {"at": 9}}):
+        assert sessions.patch_sessions([patch | refused], tmp_path) == []
+    assert sessions.registry_path(tmp_path).read_bytes() == before
+    print(None)
+
+
+@pytest.mark.parametrize("command, owned", [
+    (["opencode", "--session", "ses_1"], True), (["opencode", "-s=ses_1", "--session", "ses_1"], True),
+    (["opencode", "--session=ses_1", "-s", "ses_2"], False), (["opencode", "--session", "--fork"], False),
+    (["opencode", "--prompt", "--session", "ses_1"], False), (["opencode", "--", "--session", "ses_1"], False),
+])
+def test_binding_respects_requested_opencode_conversations(tmp_path, command, owned):
+    """A conversation another OpenCode row asked to resume cannot be claimed.
+
+    Parameters: tmp_path - state directory; command - the other row's command; owned - whether it names ses_1.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path} command={command} owned={owned}")
+    for name, argv in (("other", command), ("own", ["opencode"])):
+        sessions.record_session(kind="opencode", project_path="/repo", project_name="repo", summary=name,
+                                tmux_name=name, session_id=name, launch_command=argv, root=tmp_path)
+    claimed = sessions.claimed_runtime_session_ids("/repo", "opencode", exclude_session_id="own", root=tmp_path)
+    assert ("ses_1" in claimed) is owned
+    saved = sessions.update_runtime_session_id("own", " ses_1 ", root=tmp_path, require_unclaimed=True)
+    assert (saved is None) is owned
+    print(None)

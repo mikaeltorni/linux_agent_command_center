@@ -3,6 +3,7 @@
 //! Reads never take the lock and never write. Changes run under the lock that
 //! the Python code shares, and an unchanged registry is not rewritten.
 
+pub mod edit;
 pub mod rows;
 
 use crate::clock;
@@ -26,6 +27,8 @@ pub enum Operation {
     MarkSource { root: PathBuf, tmux: String },
     RestoreSource { root: PathBuf, receiver: String },
     Delete { root: PathBuf, id: String },
+    Patch { root: PathBuf, patches: Vec<edit::Patch> },
+    Bind { root: PathBuf, binding: edit::Binding },
 }
 
 /// Run one operation.
@@ -47,6 +50,12 @@ pub fn run(operation: Operation) -> io::Result<Value> {
                 let restored = rows::restore_source(all, &receiver);
                 (restored, restored)
             })?.into()
+        }
+        Operation::Patch { root, patches } => {
+            change(&root, |all| edit::patch(all, patches))?.into_iter().map(Value::Object).collect()
+        }
+        Operation::Bind { root, binding } => {
+            change(&root, |all| edit::bind(all, binding))?.map_or(Value::Null, Value::Object)
         }
         Operation::Delete { root, id } => {
             change(&root, |all| {
