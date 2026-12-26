@@ -6,6 +6,9 @@ import shutil
 import subprocess
 import sys
 import tty
+import unicodedata
+
+from acc_native import call as _title_call
 from pathlib import Path
 from typing import Any, Callable, Mapping, Sequence
 
@@ -155,10 +158,10 @@ def _sanitize_window_title(title: str, *, max_length: int = 255) -> str:
     Returns: printable single-line title within the requested limit.
     """
     print(f"title=<redacted> max_length={max_length}", file=sys.stderr)
-    clean = " ".join((title or "").split())
-    clean = "".join(char for char in clean if char.isprintable() and char not in "\r\n")
-    if len(clean) > max_length:
-        clean = f"{clean[: max_length - 3].rstrip()}..."
+    clean = _title_call(
+        None, "session_title", action="clean", title=title or "", limit=max_length,
+        version=unicodedata.unidata_version,
+    )
     print("clean=<redacted>", file=sys.stderr)
     return clean
 

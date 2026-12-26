@@ -7,6 +7,7 @@ pub mod edit;
 pub mod launch;
 pub mod restore;
 pub mod rows;
+pub mod titles;
 
 use crate::clock;
 use crate::state::registry::{self, text};
