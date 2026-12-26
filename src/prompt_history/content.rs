@@ -2,7 +2,7 @@
 
 use crate::clock::{iso_micros, iso_time, parse_iso};
 use crate::nvidia_proxy::translate::truthy;
-use crate::pytext::strip;
+use crate::pytext::{strip, UnicodeVersion};
 use serde_json::Value;
 
 /// Numbers above this count milliseconds instead of seconds.
@@ -47,6 +47,44 @@ pub fn joined<'a>(parts: impl IntoIterator<Item = &'a Value>) -> String {
         _ => String::new(),
     });
     strip(&texts.filter(|text| !text.is_empty()).collect::<Vec<_>>().join("\n")).to_owned()
+}
+
+/// Read visible text with Python's `str(value or "")` scalar and container spelling.
+///
+/// Parameters: content - JSON text, one typed part or a list of parts; version - Python Unicode data.
+/// Returns: the visible parts in order, with only the outer whitespace stripped.
+pub fn python_text(content: &Value, version: UnicodeVersion) -> String {
+    match content {
+        Value::String(text) => strip(text).to_owned(),
+        Value::Array(parts) => python_joined(parts, version),
+        part => python_joined([part], version),
+    }
+}
+
+/// Join text parts using Python's scalar and nested container conversion.
+///
+/// Parameters: parts - typed parts; version - Python Unicode data.
+/// Returns: nonempty text parts joined by newlines and stripped at the outer edges.
+fn python_joined<'a>(parts: impl IntoIterator<Item = &'a Value>, version: UnicodeVersion) -> String {
+    let texts = parts.into_iter().map(|part| match part["type"].as_str() {
+        Some("text" | "input_text" | "output_text") => python_string(&part["text"], version),
+        _ => String::new(),
+    });
+    strip(&texts.filter(|text| !text.is_empty()).collect::<Vec<_>>().join("\n")).to_owned()
+}
+
+/// Convert one text field as Python's `str(value or "")` does for JSON values.
+///
+/// Parameters: value - recorded text field; version - Python Unicode data.
+/// Returns: direct string text or Python scalar/container repr, empty for falsy values.
+fn python_string(value: &Value, version: UnicodeVersion) -> String {
+    if !crate::pytext::truthy(value) {
+        return String::new();
+    }
+    match value {
+        Value::String(text) => text.clone(),
+        _ => crate::pytext::repr(value, version),
+    }
 }
 
 /// Write the time of a message.
@@ -148,6 +186,17 @@ mod tests {
         assert_eq!(text(&parts), "a\nc");
         assert_eq!(text(&json!(" plain ")), "plain");
         assert_eq!(text(&Value::Null), "");
+    }
+
+    /// Python compatibility keeps scalar spelling and nested repr escapes.
+    ///
+    /// Parameters: None.
+    /// Returns: None.
+    #[test]
+    fn reads_python_text() {
+        let content = json!({"type": "text", "text": [true, 1e-5, "\u{200b}", []]});
+        assert_eq!(python_text(&content, UnicodeVersion::V15_0), "[True, 1e-05, '\\u200b', []]");
+        assert_eq!(python_text(&json!({"type": "text", "text": false}), UnicodeVersion::V15_0), "");
     }
 
     /// A nested record keeps the outer media type.

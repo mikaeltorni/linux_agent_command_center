@@ -8,6 +8,7 @@ from __future__ import annotations
 import ctypes
 import json
 import sys
+import unicodedata
 from functools import lru_cache
 from pathlib import Path
 from typing import Any
@@ -62,9 +63,11 @@ def _library() -> ctypes.CDLL:
 def call(logger: Any, op: str, **fields: Any) -> Any:
     """Send one request to the library and log what it reports.
 
-    Parameters: logger - receives the library's messages; op - operation name; fields - its JSON arguments.
+    Parameters: logger - receives the library's messages; op - operation name; fields - its JSON arguments, with the runtime Unicode version added for afk_spotify.
     Returns: the decoded result; raises RuntimeError when the request fails.
     """
+    if op == "afk_spotify":
+        fields.setdefault("unicode_version", unicodedata.unidata_version)
     print(f"op={op} fields={sorted(fields)}", file=sys.stderr)
     library = _library()
     # ASCII escapes also carry the surrogates of undecodable file names.

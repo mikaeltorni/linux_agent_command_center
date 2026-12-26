@@ -35,12 +35,25 @@ def read_snapshot(path):
     Returns: snapshot dictionary or an empty dictionary.
     """
     print(f"path={path}")
-    try:
-        value = json.loads(path.read_text(encoding="utf-8"))
-        result = value if isinstance(value, dict) else {}
-    except (OSError, ValueError):
-        result = {}
+    result = acc_native.call(None, "afk_snapshot", action="read_snapshot", path=str(path))
     print(f"count={len(result)}")
+    return result
+
+
+def _display_value(value):
+    """Normalize non-JSON Python containers for native status formatting.
+
+    Parameters: value - published field that may contain Python containers.
+    Returns: the original JSON scalar, empty text for falsy containers, or Python repr for truthy containers.
+    """
+    print(f"value={type(value).__name__}")
+    if value is None or isinstance(value, (str, int, float, bool)):
+        result = value
+    elif not value:
+        result = ""
+    else:
+        result = repr(value)
+    print(f"result={type(result).__name__}")
     return result
 
 
@@ -52,11 +65,14 @@ def format_status(snapshot):
     """
     print(f"snapshot={type(snapshot).__name__}")
     rows = snapshot.get("entries", [])
-    if not isinstance(rows, list):
-        rows = []
-    lines = [" · ".join(filter(None, [f"{row.get('tmux_name') or row.get('key') or 'Agent'}: {row.get('phase') or 'UNKNOWN'}", str(row.get("kind") or ""), str(row.get("project_path") or ""), str(row.get("last_activity_ago") or "")])) for row in rows if isinstance(row, dict)]
-    result = "\n".join(lines) if lines else "No agents"
-    print(result)
+    normalized = snapshot
+    if isinstance(rows, list):
+        normalized = {**snapshot, "entries": [
+            {key: _display_value(value) for key, value in row.items()} if isinstance(row, dict) else row
+            for row in rows
+        ]}
+    result = acc_native.call(None, "afk_snapshot", action="format_status", snapshot=normalized)
+    print(f"result=<redacted status> characters={len(result)}")
     return result
 
 
@@ -86,7 +102,9 @@ def idle_delay_or(value, fallback):
     Returns: the effective delay in seconds.
     """
     print(f"value={value} fallback={fallback}")
-    result = value if type(value) is int and value > 0 else fallback
+    result = acc_native.call(
+        None, "afk_snapshot", action="idle_delay", value=value, fallback=fallback
+    )
     print(result)
     return result
 
@@ -115,15 +133,10 @@ def read_afk_timeout(path):
         override or unavailable audio output uses the base delay.
     """
     print(f"path={path}")
-    try:
-        settings = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        settings = {}
-    if not isinstance(settings, dict):
-        settings = {}
-
-    result = idle_delay_or(settings.get("afk_timeout_seconds"), 300)
-    muted_delay = idle_delay_or(settings.get("afk_muted_timeout_seconds"), result)
+    settings = read_snapshot(path)
+    result, muted_delay = acc_native.call(
+        None, "afk_snapshot", action="timeout_delays", settings=settings
+    )
     if muted_delay != result and default_audio_sink_muted():
         result = muted_delay
     print(result)
@@ -173,13 +186,10 @@ def inset_geometry(geometry):
     Returns: centered Tk geometry and drawing dimensions, or (None, None) for invalid geometry.
     """
     print(f"geometry={geometry}")
-    match = re.fullmatch(r"(\d+)x(\d+)([+-]\d+)([+-]\d+)", geometry or "")
-    result = (None, None)
-    if match:
-        width, height, x, y = map(int, match.groups())
-        inner_width, inner_height = round(width * 0.9), round(height * 0.9)
-        left, top = x + (width - inner_width) // 2, y + (height - inner_height) // 2
-        result = (f"{inner_width}x{inner_height}{left:+d}{top:+d}", (inner_width, inner_height))
+    geometry, dimensions = acc_native.call(
+        None, "afk_snapshot", action="inset_geometry", geometry=geometry or ""
+    )
+    result = (geometry, None if dimensions is None else tuple(dimensions))
     print(result)
     return result
 
@@ -261,7 +271,9 @@ def finite_number(value):
     Returns: finite float, or None when the field is unusable.
     """
     print(f"value={value}")
-    result = float(value) if isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value) else None
+    result = None if isinstance(value, float) and not math.isfinite(value) else acc_native.call(
+        None, "afk_snapshot", action="finite_number", value=value
+    )
     print(result)
     return result
 
@@ -297,13 +309,15 @@ def session_identity_tag(row, instance_count, restricted_codex_tags):
     Parameters: row - published agent session row; instance_count - registered Codex account count; restricted_codex_tags - weekly-restricted Codex account ids as strings.
     Returns: (badge text, #rrggbb color) pair, or None when the card shows only the logo.
     """
-    print(f"row={row} instance_count={instance_count} restricted_codex_tags={restricted_codex_tags}")
-    result = None
-    kind = str(row.get("kind") or "").strip().lower() if isinstance(row, dict) else ""
-    if kind == "codex":
-        tag = codex_instance_tag(row.get("codex_instance"), instance_count)
-        if tag is not None and str(row.get("codex_instance")) not in restricted_codex_tags:
-            result = (tag[0][2:], tag[1])
+    print(f"row=<redacted> instance_count={instance_count} restricted_codex_tags={restricted_codex_tags}")
+    data = row if isinstance(row, dict) else {}
+    native = acc_native.call(
+        None, "afk_snapshot", action="session_identity",
+        kind=str(data.get("kind") or ""), instance=data.get("codex_instance"),
+        instance_key=str(data.get("codex_instance")), count=instance_count,
+        restricted=list(restricted_codex_tags),
+    )
+    result = tuple(native) if native else None
     print(result)
     return result
 
@@ -342,11 +356,11 @@ def quota_provider_status(status, provider):
     Parameters: status - taskbar status document; provider - provider key in the published snapshot.
     Returns: the provider's account object or an empty dict.
     """
-    print(f"status={status} provider={provider}")
-    clis = status.get("clis") if isinstance(status, dict) else None
-    account = clis.get(provider) if isinstance(clis, dict) else None
-    result = account if isinstance(account, dict) else {}
-    print(result)
+    print(f"status=<redacted> provider={provider}")
+    result = acc_native.call(
+        None, "afk_snapshot", action="quota_provider", status=status, provider=provider
+    )
+    print(f"result=<redacted account> fields={len(result)}")
     return result
 
 
@@ -396,8 +410,9 @@ def clip_card_text(value, limit):
     Parameters: value - field to display; limit - maximum character count.
     Returns: single-line field shortened when necessary.
     """
-    print(f"value={value} limit={limit}")
-    text = " ".join(str(value).split())
-    result = text if len(text) <= limit else text[:limit - 1].rstrip() + "…"
+    print(f"value=<redacted> limit={limit}")
+    result = acc_native.call(
+        None, "afk_snapshot", action="clip_card_text", value=str(value), limit=limit
+    )
     print(result)
     return result

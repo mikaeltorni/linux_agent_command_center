@@ -1,5 +1,6 @@
 """acc_afk_indicator.py — dashboard section/grid layout and per-card drawing.
 """
+import acc_native
 import sys
 import shutil
 import time
@@ -27,14 +28,12 @@ def task_category_badge(row):
     Parameters: row - published agent session row.
     Returns: (badge text, #rrggbb color) pair; empty text when uncategorized.
     """
-    print(f"row={row}")
-    category = str(row.get("category") or "").strip().lower()
-    color = str(row.get("category_color") or "").strip()
-    if category not in TASK_COLORS:
-        result = ("", "")
-    else:
-        resolved = color if re.fullmatch(r"[0-9a-fA-F]{6}", color) else TASK_COLORS[category]
-        result = (category.upper(), f"#{resolved}")
+    print(f"row=<redacted> category={row.get('category')}")
+    result = tuple(acc_native.call(
+        None, "afk_presentation", action="category_badge",
+        category=str(row.get("category") or ""), color=str(row.get("category_color") or ""),
+        palette=TASK_COLORS,
+    ))
     print(result)
     return result
 
@@ -45,13 +44,13 @@ def card_at(regions, x, y):
     Parameters: regions - list of (x0, y0, x1, y1, row) card boxes; x - click x; y - click y.
     Returns: the published row of the hit card, or None.
     """
-    print(f"regions={regions} x={x} y={y}")
-    result = None
-    for x0, y0, x1, y1, row in regions:
-        if x0 <= x <= x1 and y0 <= y <= y1:
-            result = row
-            break
-    print(result)
+    print(f"regions=<redacted> count={len(regions)} x={x} y={y}")
+    index = acc_native.call(
+        dashboard_logger, "afk_card_geometry", action="card_at",
+        regions=[list(region[:4]) for region in regions], x=x, y=y,
+    )
+    result = None if index is None else regions[index][4]
+    print("result=<redacted row>" if result is not None else None)
     return result
 
 
@@ -61,13 +60,17 @@ def focus_agent_argv(row):
     Parameters: row - published agent session row.
     Returns: argv list for acc-window-select --note-id, or None when the row has no note id.
     """
-    print(f"row={row}")
-    note_id = str(row.get("note_id") or "").strip() if isinstance(row, dict) else ""
-    if note_id:
+    print("row=<redacted>")
+    data = row if isinstance(row, dict) else {}
+    note_id = acc_native.call(
+        None, "afk_card_helpers", action="focus_note_id", note_id=str(data.get("note_id") or "")
+    )
+    result = None
+    if note_id is not None:
         selector = shutil.which("acc-window-select") or str(Path.home() / ".local" / "bin" / "acc-window-select")
-        result = [selector, "--note-id", note_id]
-    else:
-        result = None
+        result = acc_native.call(
+            None, "afk_card_helpers", action="focus_argv", note_id=note_id, selector=selector
+        )
     print(result)
     return result
 
@@ -102,20 +105,13 @@ def dashboard_grid(width, scale, sections, top, footer_top):
     Returns: fitted scale and column count, preferring wider cards on ties.
     """
     print(f"width={width} scale={scale} sections=<redacted> top={top} footer_top={footer_top}")
-    largest = max((len(group) for _, group in sections), default=1)
-    headings = sum(SECTION_HEADING_HEIGHT for label, _ in sections if label)
-    breaks = max(0, len(sections) - 1) * 2 * CARD_GAP
-    best = (0, 1)
-    for columns in range(1, largest + 1):
-        rows = sum(math.ceil(len(group) / columns) for _, group in sections)
-        required = headings + breaks + rows * CARD_HEIGHT + (rows - len(sections)) * CARD_GAP
-        candidate = min(scale, width / (96 + columns * 300), (footer_top - top) / max(1, required))
-        if candidate > best[0]:
-            best = (candidate, columns)
-        if candidate == scale:
-            break
-    print(best)
-    return best
+    geometry = [{"label": label, "count": len(group)} for label, group in sections]
+    result = tuple(acc_native.call(
+        dashboard_logger, "afk_card_geometry", action="grid",
+        width=width, scale=scale, sections=geometry, top=top, footer_top=footer_top,
+    ))
+    print(result)
+    return result
 
 
 def dashboard_positions(sections, top, scale, columns):
@@ -126,13 +122,15 @@ def dashboard_positions(sections, top, scale, columns):
     Returns: cards with heading, group index, heading position and row position.
     """
     print(f"sections=<redacted> top={top} scale={scale} columns={columns}")
-    positions = []
-    stride = int(CARD_HEIGHT * scale) + int(CARD_GAP * scale)
-    for label, group in sections:
-        start = top + (SECTION_HEADING_HEIGHT * scale if label else 0)
-        for index, card in enumerate(group):
-            positions.append((card, label, index, top, start + (index // columns) * stride))
-        top = start + math.ceil(len(group) / columns) * stride + int(CARD_GAP * scale)
+    geometry = [{"label": label, "count": len(group)} for label, group in sections]
+    native = acc_native.call(
+        dashboard_logger, "afk_card_geometry", action="positions",
+        sections=geometry, top=top, scale=scale, columns=columns,
+    )
+    positions = [
+        (sections[group][1][card], label, index, top, y)
+        for group, card, label, index, top, y in native
+    ]
     print(f"positions=<redacted> count={len(positions)}")
     return positions
 
@@ -156,19 +154,15 @@ def antigravity_active_pools(rows):
     Returns: set of active Antigravity quota pool names ("gemini", "claude_gpt").
     """
     print(f"rows=<redacted> count={len(rows)}")
-    pools = set()
+    native_rows = []
     for row, _ in rows:
-        if str(row.get("kind") or "").lower() != "antigravity" or not run_phase_is_active(row.get("phase")):
-            continue
         estimate = row.get("task_time_estimate")
         raw_model = row.get("model") or (estimate.get("model") if isinstance(estimate, dict) else None)
-        model = str(raw_model or "").strip().lower()
-        if not model:
-            pools.update(("gemini", "claude_gpt"))
-        elif model.startswith(("claude", "gpt")):
-            pools.add("claude_gpt")
-        else:
-            pools.add("gemini")
+        native_rows.append({
+            "kind": str(row.get("kind") or ""), "model": str(raw_model or ""),
+            "active": run_phase_is_active(row.get("phase")),
+        })
+    pools = set(acc_native.call(None, "afk_presentation", action="active_pools", rows=native_rows))
     print(pools)
     return pools
 
@@ -182,14 +176,17 @@ def dashboard_provider_lines(status, rows, now):
     print(f"status=<quota snapshot> rows=<redacted> now={now}")
     active = {str(row.get("kind") or "").lower() for row, _ in rows if run_phase_is_active(row.get("phase"))}
     antigravity_pools = antigravity_active_pools(rows)
-    lines = []
+    lines = {}
+    visible = {}
     for provider, kind in (("claude_code", "claude"), ("vibe", "vibe"), ("antigravity", "antigravity")):
         provider_active = antigravity_pools if provider == "antigravity" else (kind in active)
         line = provider_limit_line(status, provider, now, provider_active)
-        if line is not None:
-            lines.append(line)
-    print(lines)
-    return lines
+        lines[provider] = line
+        visible[provider] = line is not None
+    ordered = acc_native.call(None, "afk_card_helpers", action="provider_lines", visible=visible)
+    result = [lines[provider] for provider in ordered]
+    print(f"result=<redacted provider rows> count={len(result)}")
+    return result
 
 
 def _draw_dashboard_impl(canvas, snapshot, viewport=None):

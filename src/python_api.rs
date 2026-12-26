@@ -9,7 +9,7 @@ use crate::lifecycle;
 use crate::opencode_session;
 use crate::opencode_theme;
 use crate::pane;
-use crate::afk::{activity_socket, daily, dashboard, presence, review};
+use crate::afk::{activity_socket, card_geometry, card_helpers, daily, daily_geometry, dashboard, media, presence, presentation, review, snapshot, spotify, workflow_format};
 use crate::sessions;
 use crate::cli_windows::{self, done, ids};
 use crate::logo;
@@ -56,6 +56,14 @@ enum Request {
     WindowIcons(window_icons::api::Operation),
     AfkReview(review::Operation),
     AfkActivitySocket(activity_socket::Operation),
+    AfkMedia(media::Operation),
+    AfkSpotify(spotify::Operation),
+    AfkCardGeometry(card_geometry::Operation),
+    AfkSnapshot(snapshot::Operation),
+    AfkPresentation(presentation::Operation),
+    AfkWorkflowFormat(workflow_format::Operation),
+    AfkCardHelpers(card_helpers::Operation),
+    AfkDailyGeometry(daily_geometry::Operation),
     LatestWorktree(Session),
     LinkedWorktrees(Session),
     SessionFiles(Session),
@@ -73,6 +81,7 @@ enum Request {
     CodexTurns { files: Vec<PathBuf>, metadata: bool, agent: bool },
     HarnessTurns { kind: String, files: Vec<PathBuf>, launch: String, agent: bool },
     PromptRecords(prompt_history::records::Query),
+    PromptText { content: Value, unicode_version: crate::pytext::UnicodeVersion },
     ClaudePrompt { record: Value },
     OpencodeTurns { path: PathBuf, session: String },
     OpencodeTurn { path: PathBuf, session: String, now_ms: i64 },
@@ -187,6 +196,14 @@ fn answer(request: Request) -> Value {
         Request::WindowIcons(operation) => window_icons::api::answer(operation),
         Request::AfkReview(operation) => review::answer(operation),
         Request::AfkActivitySocket(operation) => activity_socket::answer(operation),
+        Request::AfkMedia(operation) => media::answer(operation),
+        Request::AfkSpotify(operation) => spotify::answer(operation),
+        Request::AfkCardGeometry(operation) => card_geometry::answer(operation),
+        Request::AfkSnapshot(operation) => snapshot::answer(operation),
+        Request::AfkPresentation(operation) => presentation::answer(operation),
+        Request::AfkWorkflowFormat(operation) => workflow_format::answer(operation),
+        Request::AfkCardHelpers(operation) => card_helpers::answer(operation),
+        Request::AfkDailyGeometry(operation) => daily_geometry::answer(operation),
         Request::NumberWindows { windows, monitors } => json!({"result": number_windows(windows, monitors), "events": []}),
         Request::CliWindowAssign { windows, state_dir } => {
             let folder = state_dir.unwrap_or_else(state_folder);
@@ -292,6 +309,7 @@ fn answer(request: Request) -> Value {
             let (records, events) = prompt_history::records::read(&query);
             json!({"result": records, "events": events})
         }
+        Request::PromptText { content, unicode_version } => json!({"result": prompt_history::content::python_text(&content, unicode_version), "events": []}),
         Request::ClaudePrompt { record } => json!({"result": prompt_history::claude::prompt(&record), "events": []}),
         Request::OpencodeTurns { path, session } => {
             let (turns, events) = prompt_history::opencode::turns(&path, &session);

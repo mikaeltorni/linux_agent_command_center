@@ -1,9 +1,12 @@
 """acc_afk_indicator.py — desktop media monitor and its starter.
 """
+import base64
 import time
 import os
 import re
 import subprocess
+
+import acc_native
 
 
 
@@ -34,7 +37,6 @@ class DesktopMediaMonitor:
         Returns: activity and media notifications without key identities.
         """
         print(f"self={self}")
-        result = set()
         try:
             for _ in range(4):
                 chunk = os.read(self.process.stdout.fileno(), 65536)
@@ -45,26 +47,17 @@ class DesktopMediaMonitor:
             pass
         except OSError:
             pass
-        lines = self.buffer.split(b"\n")
-        self.buffer = lines.pop()[-65536:]
-        for line in lines:
-            if b"EVENT type" in line:
-                self.raw_key = b"RawKeyPress" in line or b"RawKeyRelease" in line
-                self.event_time = None
-            elif self.raw_key:
-                time_match = re.search(rb"time:\s*(\d+)", line)
-                if time_match:
-                    self.event_time = int(time_match.group(1))
-                match = re.search(rb"detail:\s*(\d+)", line)
-                if match:
-                    if int(match.group(1)) in self.media_codes:
-                        now = time.monotonic()
-                        age = ((int(now * 1000) - self.event_time) & 0xffffffff) / 1000 if self.event_time is not None else 0
-                        timestamp = now - age if age <= 5 else now
-                        result.add(f"media:{timestamp:.6f}".encode())
-                    else:
-                        result.add(b"activity")
-                    self.raw_key = False
+        parsed = acc_native.call(
+            None, "afk_media", action="drain",
+            buffer=base64.b64encode(self.buffer).decode("ascii"),
+            raw_key=self.raw_key,
+            event_time=None if self.event_time is None else str(self.event_time),
+            media_codes=sorted(self.media_codes), now=time.monotonic(),
+        )
+        self.buffer = base64.b64decode(parsed["buffer"])
+        self.raw_key = parsed["raw_key"]
+        self.event_time = None if parsed["event_time"] is None else int(parsed["event_time"])
+        result = {base64.b64decode(data) for data in parsed["signals"]}
         print(result)
         return result
 
