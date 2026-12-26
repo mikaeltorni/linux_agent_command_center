@@ -604,7 +604,7 @@ def _register_latest_parser(sub, parser):
     latest.add_argument("--kind", choices=["codex", "qwen", "api", "openrouter", "nvidia"], default="qwen")
     latest.add_argument("--cwd", default="")
     latest.add_argument("--codex-home", default="")
-    latest.set_defaults(func=cmd_latest_session_id)
+    latest.set_defaults(func=native_command("latest-session-id", options=("kind", "cwd", "codex_home")))
     print(latest, file=sys.stderr)
     return latest
 

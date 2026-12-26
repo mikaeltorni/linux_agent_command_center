@@ -289,3 +289,113 @@ echo '[{"identifier":"m","queued":3,"status":"loaded"},{"modelKey":"a","promptTo
     assert run(tmp_path, "lmstudio-status", "extra", program=program).returncode != 0
     assert load(tmp_path)["lmstudio"] == before
     print(None)
+
+
+@pytest.mark.parametrize("program", ["standalone", "python"])
+def test_latest_session_id(tmp_path, program):
+    """Select the newest matching rollout across provider homes.
+    Parameters: tmp_path - isolated tracker root; program - public tracker entrypoint.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path} program={program}")
+    root = tmp_path / ".codex-qwen" / "sessions" / "2026"
+    root.mkdir(parents=True)
+    for index, project in enumerate(("wanted", "other", "malformed"), 1):
+        path = root / f"{index}.jsonl"
+        payload = {"id": f"session-{index}", "cwd": str(tmp_path / project)}
+        path.write_text("{" if index == 3 else json.dumps({"type": "session_meta", "payload": payload}))
+        os.utime(path, (index, index))
+    cases = [
+        ([], 0, "session-2"),
+        (["--cwd", str(tmp_path / "wanted")], 0, "session-1"),
+        (["--kind=api"], 1, ""),
+        (["--kind", "codex", "--codex-home=~/.codex-qwen"], 0, "session-2"),
+        (["--kind", "bad"], 2, ""),
+        (["--cwd"], 2, ""),
+    ]
+    for options, status, expected in cases:
+        result = run(tmp_path, "latest-session-id", *options, program=program)
+        assert result.returncode == status, (options, result.stderr)
+        if expected:
+            assert result.stdout.rstrip().endswith(expected), (options, result.stdout)
+        else:
+            assert "session-" not in result.stdout, options
+    print(None)
+
+
+@pytest.mark.parametrize("program", ["standalone", "python"])
+def test_status_refresh(tmp_path, program):
+    """Report active sessions and retire stale rows without triggering shutdown.
+    Parameters: tmp_path - isolated tracker root; program - public tracker entrypoint.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path} program={program}")
+    active = {"pid": os.getpid(), "kind": "vibe", "active_turn": True, "project_name": "Visible"}
+    stale = {"pid": 2147483647, "label": "Gone"}
+    queued = {"status": "queued", "owner_pid": 2147483647, "id": "stale-item"}
+    save(tmp_path, agents={"live": active, "gone": stale}, qwen_queue=[queued],
+         shutdown_requested=True, pending_qwen_interrupts={"old": {}})
+    result = run(tmp_path, "status", program=program)
+    assert result.returncode == 0, result.stderr
+    assert "Removed stale sessions: Gone" in result.stdout
+    assert "Removed stale queue item(s): stale-item" in result.stdout
+    assert "1 tracked session(s) running:" in result.stdout
+    assert "Visible (Mistral Vibe, pid " in result.stdout
+    assert "Shutdown is armed" in result.stdout
+    state = load(tmp_path)
+    assert state["agents"]["live"] == active and "gone" not in state["agents"]
+    assert state["qwen_queue"][0]["status"] == "cancelled"
+    assert state["pending_qwen_interrupts"] == {} and state["shutdown_requested"]
+    save(tmp_path)
+    empty = run(tmp_path, "status", program=program)
+    assert empty.returncode == 0 and "No tracked sessions running." in empty.stdout
+    print(None)
+
+
+@pytest.mark.parametrize("program", ["standalone", "python"])
+def test_pending_interrupt_cleanup(tmp_path, program):
+    """Reject malformed delays and clear legacy requests without touching live agents.
+    Parameters: tmp_path - isolated tracker root; program - public tracker entrypoint.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path} program={program}")
+    command = "process-pending-qwen-interrupts"
+    agents = {"live": {"pid": os.getpid(), "active_turn": True}}
+    save(tmp_path, agents=agents, pending_qwen_interrupts={"old": {}})
+    initial = load(tmp_path)
+    assert run(tmp_path, command, "--delay=bad", program=program).returncode == 2
+    assert load(tmp_path) == initial
+    assert run(tmp_path, command, "--delay", "0.001", program=program).returncode == 0
+    state = load(tmp_path)
+    assert state["pending_qwen_interrupts"] == {} and state["agents"] == agents
+    assert run(tmp_path, command, program=program).returncode == 0
+    print(None)
+
+
+@pytest.mark.parametrize("program", ["standalone", "python"])
+def test_codex_select(tmp_path, program):
+    """Switch the persisted Codex login without launching or accepting extra words.
+    Parameters: tmp_path - isolated tracker root; program - public tracker entrypoint.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path} program={program}")
+    registry = tmp_path / "codex-instances.json"
+    rows = [
+        {"id": 1, "home": str(tmp_path / ".codex"), "label": "", "builtin": True},
+        {"id": 2, "home": str(tmp_path / ".codex-account-2"), "label": "Second"},
+    ]
+    registry.write_text(json.dumps({"version": 1, "selected": 1, "instances": rows}))
+    selected = run(tmp_path, "codex-select", "2", program=program)
+    assert selected.returncode == 0, selected.stderr
+    assert f"selected Codex instance 2 home={rows[1]['home']} label=Second" in selected.stdout
+    assert json.loads(registry.read_text())["selected"] == 2
+    for words in (("2", "-h", "fix"), ("bad",), ("9",)):
+        before = registry.read_text()
+        rejected = run(tmp_path, "codex-select", *words, program=program)
+        assert rejected.returncode == 2, (words, rejected.stderr)
+        assert registry.read_text() == before, words
+        if words == ("9",):
+            assert "unknown Codex instance 9" in rejected.stderr
+    assert run(tmp_path, "codex-select", "1", program=program).returncode == 0
+    assert json.loads(registry.read_text())["selected"] == 1
+    print(None)

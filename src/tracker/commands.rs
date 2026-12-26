@@ -24,9 +24,13 @@ pub enum Command {
     SetChildPid { token: String, pid: i64 },
     CancelShutdown,
     Reset,
+    Status,
+    CodexSelect { id: i64 },
+    ProcessPendingInterrupts { delay: f64 },
     /// Store the statistics of an LM Studio log line from standard input.
     LmstudioLog,
     LmstudioStatus,
+    LatestSession { kind: String, cwd: String, home: String },
     Setting(Setting),
     ModelStatus { raw: bool },
     /// Start idle quota windows: every one now, or only those of accounts nobody uses.
@@ -41,47 +45,64 @@ impl Command {
     /// Parameters: words - arguments after the program name.
     /// Returns: the command, or None when the Python program must read the line.
     pub fn parse(words: &[&str]) -> Option<Command> {
-        let (name, rest) = words.split_first()?;
-        Some(match (*name, rest) {
-            ("queue", ["list"]) => Command::QueueList,
-            ("queue", ["clear-done"]) => Command::QueueClearDone,
-            ("queue", ["cancel", id]) if positional(id) => Command::QueueCancel(id.to_string()),
-            ("queue", ["retry", id]) if positional(id) => Command::QueueRetry(id.to_string()),
-            ("cancel-shutdown", []) => Command::CancelShutdown,
-            ("reset", []) => Command::Reset,
-            ("lmstudio-log", []) => Command::LmstudioLog,
-            ("lmstudio-status", []) => Command::LmstudioStatus,
-            ("model-status", flags) if flags.iter().all(|word| *word == "--json") => {
-                Command::ModelStatus { raw: !flags.is_empty() }
-            }
-            ("s", rest) if rest.iter().all(|word| matches!(*word, "-nn" | "--automatic")) => {
-                Command::RateLimitStart { automatic: rest.contains(&"--automatic") }
-            }
-            ("set-child-pid", _) => {
-                let [token, pid] = options(rest, ["--token", "--pid"])?;
-                Command::SetChildPid { token: token?, pid: pid?.parse().ok()? }
-            }
-            ("speed" | "sp", _) => setting("speed", rest)?,
-            ("volume" | "vol", _) => setting("volume", rest)?,
-            ("silent" | "sil", _) => silent(rest)?,
-            ("voice", _) => {
-                let muted = rest.contains(&"--no-play");
-                let rest: Vec<&str> = rest.iter().copied().filter(|word| *word != "--no-play").collect();
-                let [text, voice, home] = options(&rest, ["--text", "--voice", "--codex-home"])?;
-                let text = spoken_numbers(&text?);
-                let mut arguments = strings(&["voice", "--text", &text, "--voice", &voice?, "--codex-home", &home?]);
-                arguments.extend(muted.then(|| "--no-play".into()));
-                Command::Speech { arguments, setting: false }
-            }
-            ("clarify", _) => {
-                let names = ["--voice", "--codex-home", "--project-name", "--project-path", "--task-description", "--question"];
-                let [voice, home, name, path, _, _] = options(rest, names)?;
-                let (name, path) = (name.unwrap_or_default(), path.unwrap_or_default());
-                let arguments = ["clarify", "--voice", &voice?, "--codex-home", &home?, "--project-name", &name, "--project-path", &path];
-                Command::Speech { arguments: strings(&arguments), setting: false }
-            }
-            _ => Command::Setting(Setting::parse(words)?),
-        })
+        eprintln!("words=<redacted command>");
+        let result = (|| {
+            let (name, rest) = words.split_first()?;
+            let parsed = match (*name, rest) {
+                ("queue", ["list"]) => Command::QueueList,
+                ("queue", ["clear-done"]) => Command::QueueClearDone,
+                ("queue", ["cancel", id]) if positional(id) => Command::QueueCancel(id.to_string()),
+                ("queue", ["retry", id]) if positional(id) => Command::QueueRetry(id.to_string()),
+                ("cancel-shutdown", []) => Command::CancelShutdown,
+                ("reset", []) => Command::Reset,
+                ("status", []) => Command::Status,
+                ("codex-select", [id]) => Command::CodexSelect { id: id.parse().ok()? },
+                ("process-pending-qwen-interrupts", _) => Command::ProcessPendingInterrupts { delay: delay(rest)? },
+                ("lmstudio-log", []) => Command::LmstudioLog,
+                ("latest-session-id", _) => {
+                    let [kind, cwd, home] = options(rest, ["--kind", "--cwd", "--codex-home"])?;
+                    let kind = kind.unwrap_or_else(|| "qwen".into());
+                    if !matches!(kind.as_str(), "codex" | "qwen" | "api" | "openrouter" | "nvidia") {
+                        return None;
+                    }
+                    Command::LatestSession { kind, cwd: cwd.unwrap_or_default(), home: home.unwrap_or_default() }
+                }
+                ("lmstudio-status", []) => Command::LmstudioStatus,
+                ("model-status", flags) if flags.iter().all(|word| *word == "--json") => {
+                    Command::ModelStatus { raw: !flags.is_empty() }
+                }
+                ("s", rest) if rest.iter().all(|word| matches!(*word, "-nn" | "--automatic")) => {
+                    Command::RateLimitStart { automatic: rest.contains(&"--automatic") }
+                }
+                ("set-child-pid", _) => {
+                    let [token, pid] = options(rest, ["--token", "--pid"])?;
+                    Command::SetChildPid { token: token?, pid: pid?.parse().ok()? }
+                }
+                ("speed" | "sp", _) => setting("speed", rest)?,
+                ("volume" | "vol", _) => setting("volume", rest)?,
+                ("silent" | "sil", _) => silent(rest)?,
+                ("voice", _) => {
+                    let muted = rest.contains(&"--no-play");
+                    let rest: Vec<&str> = rest.iter().copied().filter(|word| *word != "--no-play").collect();
+                    let [text, voice, home] = options(&rest, ["--text", "--voice", "--codex-home"])?;
+                    let text = spoken_numbers(&text?);
+                    let mut arguments = strings(&["voice", "--text", &text, "--voice", &voice?, "--codex-home", &home?]);
+                    arguments.extend(muted.then(|| "--no-play".into()));
+                    Command::Speech { arguments, setting: false }
+                }
+                ("clarify", _) => {
+                    let names = ["--voice", "--codex-home", "--project-name", "--project-path", "--task-description", "--question"];
+                    let [voice, home, name, path, _, _] = options(rest, names)?;
+                    let (name, path) = (name.unwrap_or_default(), path.unwrap_or_default());
+                    let arguments = ["clarify", "--voice", &voice?, "--codex-home", &home?, "--project-name", &name, "--project-path", &path];
+                    Command::Speech { arguments: strings(&arguments), setting: false }
+                }
+                _ => Command::Setting(Setting::parse(words)?),
+            };
+            Some(parsed)
+        })();
+        eprintln!("result=<redacted command> supported={}", result.is_some());
+        result
     }
 }
 
@@ -116,6 +137,26 @@ fn options<const N: usize>(words: &[&str], names: [&str; N]) -> Option<[Option<S
         values[names.iter().position(|known| *known == name)?] = Some(value.to_string());
     }
     Some(values)
+}
+
+/// Read the optional cleanup delay.
+///
+/// Parameters: words - arguments after the command name.
+/// Returns: the last delay in seconds, or None for malformed arguments.
+fn delay(words: &[&str]) -> Option<f64> {
+    eprintln!("words=<redacted delay arguments>");
+    let mut words = words.iter();
+    let mut result = 0.0;
+    while let Some(word) = words.next() {
+        let value = match word.split_once('=') {
+            Some(("--delay", value)) => value,
+            None if *word == "--delay" => *words.next()?,
+            _ => return None,
+        };
+        result = value.parse().ok()?;
+    }
+    eprintln!("result={result}");
+    Some(result)
 }
 
 /// Read a speech setting.
@@ -167,8 +208,9 @@ fn spoken_numbers(text: &str) -> String {
 /// Parameters: tracker - files and log; command - what to do.
 /// Returns: the exit status.
 pub fn run(tracker: &Tracker, command: Command) -> u8 {
+    eprintln!("tracker=<redacted> command=<redacted>");
     let done = match command {
-        Command::Speech { arguments, setting } => return speak(tracker, &arguments, setting),
+        Command::Speech { arguments, setting } => Ok(speak(tracker, &arguments, setting)),
         Command::QueueList => list(tracker),
         Command::QueueCancel(id) => cancel(tracker, &id),
         Command::QueueRetry(id) => retry(tracker, &id),
@@ -176,16 +218,22 @@ pub fn run(tracker: &Tracker, command: Command) -> u8 {
         Command::SetChildPid { token, pid } => set_child_pid(tracker, &token, pid),
         Command::CancelShutdown => cancel_shutdown(tracker),
         Command::Reset => reset(tracker),
+        Command::Status => super::status::show(tracker),
+        Command::CodexSelect { id } => Ok(super::accounts::select(tracker, id)),
+        Command::ProcessPendingInterrupts { delay } => super::status::process_pending(tracker, delay),
         Command::LmstudioLog => lmstudio_log(tracker),
+        Command::LatestSession { kind, cwd, home } => Ok(super::latest::show(&kind, &cwd, &home)),
         Command::LmstudioStatus => super::lmstudio::show(tracker),
         Command::Setting(setting) => settings::run(tracker, setting),
         Command::RateLimitStart { automatic } => start_windows(tracker, automatic),
         Command::ModelStatus { raw } => Ok(super::model_status::show(&tracker.root, raw)),
     };
-    done.unwrap_or_else(|error| {
+    let status = done.unwrap_or_else(|error| {
         eprintln!("Cannot run the command: {error}");
         1
-    })
+    });
+    eprintln!("result={status}");
+    status
 }
 
 /// Show the local queue without items whose program ended.
@@ -193,9 +241,10 @@ pub fn run(tracker: &Tracker, command: Command) -> u8 {
 /// Parameters: tracker - files and log.
 /// Returns: status 0, or the file error.
 fn list(tracker: &Tracker) -> io::Result<u8> {
+    eprintln!("tracker=<redacted>");
     let mut lines = String::new();
     tracker.update(|state| {
-        let changed = queue::cancel_orphans(tracker, state);
+        let changed = !queue::cancel_orphans(tracker, state).is_empty();
         for item in items(state) {
             let prompt = text(item, "prompt");
             let short: String = prompt.chars().take(PROMPT_WIDTH - 3).collect();
@@ -206,6 +255,7 @@ fn list(tracker: &Tracker) -> io::Result<u8> {
         changed
     })?;
     print!("{}", if lines.is_empty() { "Local queue is empty.\n" } else { &lines });
+    eprintln!("result=0");
     Ok(0)
 }
 
@@ -477,10 +527,16 @@ mod tests {
     /// Returns: None.
     #[test]
     fn leaves_other_lines_to_python() {
-        for line in ["", "status", "queue", "queue cancel", "queue cancel -h", "queue list x", "reset --help",
+        for line in ["", "queue", "queue cancel", "queue cancel -h", "queue list x", "reset --help", "status extra",
+                     "codex-select", "codex-select bad", "codex-select 2 extra",
+                     "process-pending-qwen-interrupts --delay=bad", "process-pending-qwen-interrupts --delay",
                      "set-child-pid --token a", "set-child-pid --token a --pid x", "speed 1 2", "silent maybe", "voice --text a"] {
             assert_eq!(Command::parse(&line.split_whitespace().collect::<Vec<_>>()), None, "{line}");
         }
+        assert_eq!(Command::parse(&["status"]), Some(Command::Status));
+        assert_eq!(Command::parse(&["codex-select", "2"]), Some(Command::CodexSelect { id: 2 }));
+        assert_eq!(Command::parse(&["process-pending-qwen-interrupts", "--delay", "0.001"]),
+                   Some(Command::ProcessPendingInterrupts { delay: 0.001 }));
         let child = Command::SetChildPid { token: "a".into(), pid: 7 };
         assert_eq!(Command::parse(&["set-child-pid", "--pid=7", "--token", "a"]), Some(child));
     }
