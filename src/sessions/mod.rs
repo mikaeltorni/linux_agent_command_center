@@ -40,7 +40,8 @@ pub enum Operation {
 /// Parameters: operation - decoded request.
 /// Returns: the JSON result, or a file error that left the registry unchanged.
 pub fn run(operation: Operation) -> io::Result<Value> {
-    Ok(match operation {
+    eprintln!("operation=<redacted session>");
+    let result = match operation {
         Operation::Get { root, id } => get(&root, &id)?.map_or(Value::Null, Value::Object),
         Operation::List { root } => list(&root)?.into(),
         Operation::Record { root, entry } => {
@@ -67,7 +68,9 @@ pub fn run(operation: Operation) -> io::Result<Value> {
                 (removed, removed)
             })?.into()
         }
-    })
+    };
+    eprintln!("result=<redacted session>");
+    Ok(result)
 }
 
 /// Change the rows under the registry lock.

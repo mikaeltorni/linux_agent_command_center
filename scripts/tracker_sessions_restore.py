@@ -39,9 +39,10 @@ def restore_session(
 ) -> bool:
     """Resume a conversation or confirm a manual retry of an unbound Vibe transfer.
 
-    Thin wrapper delegating to _restore_session_impl.
-    Parameters: session_id, root, runtime_session_id, runtime_id_resolver, runtime_id_validator, replace_live, boot_restore, retry_queued_turn.
-    Returns: the _restore_session_impl result.
+    Parameters: session_id - bookmark; root - state directory; runtime_session_id - override;
+        runtime_id_resolver - fallback lookup; runtime_id_validator - conversation check;
+        replace_live - respawn a pane; boot_restore - login mode; retry_queued_turn - retry Codex turn.
+    Returns: whether the session is available.
     """
     print(f"session_id={session_id}, root={root}, runtime_session_id={runtime_session_id}, runtime_id_resolver={runtime_id_resolver}, runtime_id_validator={runtime_id_validator}, replace_live={replace_live}, boot_restore={boot_restore}, retry_queued_turn={retry_queued_turn}", file=sys.stderr)
     _result = _restore_session_impl(session_id, root, runtime_session_id=runtime_session_id, runtime_id_resolver=runtime_id_resolver, runtime_id_validator=runtime_id_validator, replace_live=replace_live, boot_restore=boot_restore, retry_queued_turn=retry_queued_turn)
@@ -101,6 +102,7 @@ def _restore_session_impl(
     )
     identity = _restore_identity(request, entry, override_id)
     if identity is None:
+        print(False, file=sys.stderr)
         return False
     entry, runtime_id = identity.entry, identity.runtime_id
     if automatic_restore and kind == "codex":
@@ -114,11 +116,13 @@ def _restore_session_impl(
     if login_recovery:
         continuation = _login_continuation(request, identity, restore_env)
         if continuation is None:
+            print(False, file=sys.stderr)
             return False
     retry_command: list[str] = []
     if kind == "vibe" and not runtime_id and not login_recovery and not replace_live:
         retry_command, finished = _confirmed_vibe_retry(request, entry)
         if finished is not None:
+            print(finished, file=sys.stderr)
             return finished
     if kind == "vibe":
         if runtime_id or retry_command:
@@ -154,6 +158,7 @@ def _restore_session_impl(
     reopened_at_ns = time.time_ns() if continuation.vibe_turn else 0
     rc, finished = _open_restored_pane(request, restore_path, inner)
     if finished is not None:
+        print(finished, file=sys.stderr)
         return finished
     if rc == 0:
         logger.info(

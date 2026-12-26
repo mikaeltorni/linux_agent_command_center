@@ -39,6 +39,7 @@ def _explicit_identity(request: _RestoreRequest, entry: dict[str, Any]) -> _Rest
     Parameters: request - restore request; entry - saved registry row.
     Returns: the identity, with an empty ID when none is named, or None when it is rejected.
     """
+    print("request=<redacted> entry=<redacted>", file=sys.stderr)
     runtime_id = ""
     validated_stored_id = False
     explicit_id = _explicit_resume_id(request.kind, list(entry.get("launch_command") or []))
@@ -47,6 +48,7 @@ def _explicit_identity(request: _RestoreRequest, entry: dict[str, Any]) -> _Rest
         if not validated_stored_id and (request.login_recovery or request.validator is not None):
             logger.warning("session restore could not validate explicit session id=%s kind=%s", request.session_id, request.kind)
             print(False, file=sys.stderr)
+            print(None, file=sys.stderr)
             return None
         runtime_id = explicit_id
         if runtime_id != request.stored_id:
@@ -56,7 +58,9 @@ def _explicit_identity(request: _RestoreRequest, entry: dict[str, Any]) -> _Rest
             )
             if entry is None:
                 print(False, file=sys.stderr)
+                print(None, file=sys.stderr)
                 return None
+    print("result=<redacted identity>", file=sys.stderr)
     return _RestoreIdentity(entry, runtime_id, validated_stored_id)
 
 
@@ -66,6 +70,7 @@ def _stored_identity(request: _RestoreRequest, entry: dict[str, Any]) -> _Restor
     Parameters: request - restore request; entry - saved registry row.
     Returns: the identity, with an empty ID when the captured one is stale.
     """
+    print("request=<redacted> entry=<redacted>", file=sys.stderr)
     runtime_id = ""
     assigned_id = assigned_runtime_session_id(entry)
     validated_stored_id = request.validator is not None and request.validator(entry, request.stored_id)
@@ -85,6 +90,7 @@ def _stored_identity(request: _RestoreRequest, entry: dict[str, Any]) -> _Restor
             request.stored_id,
             request.session_id,
         )
+    print("result=<redacted identity>", file=sys.stderr)
     return _RestoreIdentity(entry, runtime_id, validated_stored_id)
 
 
@@ -94,6 +100,7 @@ def _resolved_identity(request: _RestoreRequest, entry: dict[str, Any]) -> _Rest
     Parameters: request - restore request; entry - saved registry row.
     Returns: the identity, with an empty ID when no candidate can be claimed.
     """
+    print("request=<redacted> entry=<redacted>", file=sys.stderr)
     runtime_id = ""
     # Login can recover an uncaptured provider rollout when the dispatcher can
     # match its original prompt. Project-wide "latest" is only for manual use.
@@ -121,6 +128,7 @@ def _resolved_identity(request: _RestoreRequest, entry: dict[str, Any]) -> _Rest
                     candidate,
                     request.session_id,
                 )
+    print("result=<redacted identity>", file=sys.stderr)
     return _RestoreIdentity(entry, runtime_id)
 
 
@@ -132,21 +140,26 @@ def _restore_identity(
     Parameters: request - restore request; entry - saved registry row; override_id - ID the caller chose.
     Returns: the chosen identity, or None when the restore must stop.
     """
+    print("request=<redacted> entry=<redacted> override_id=<redacted>", file=sys.stderr)
     kind = request.kind
     stored_id = request.stored_id
     identity: _RestoreIdentity | None = _RestoreIdentity(entry, override_id)
     if not override_id and (kind in {"cline", "claude"} or kind in {"antigravity", "opencode"} and not stored_id):
         identity = _explicit_identity(request, entry)
         if identity is None:
+            print(None, file=sys.stderr)
             return None
     if not identity.runtime_id and stored_id:
         identity = _stored_identity(request, identity.entry)
     if identity.runtime_id:
+        print("result=<redacted identity>", file=sys.stderr)
         return identity
     entry = identity.entry
     if kind == "opencode" and (stored_id or entry.get("opencode_hook_session_id")):
         logger.warning("session restore could not validate the native OpenCode session id=%s", request.session_id)
         print(False)
+        print(None, file=sys.stderr)
         return None
     resolved = _resolved_identity(request, entry)
+    print("result=<redacted identity>", file=sys.stderr)
     return _RestoreIdentity(resolved.entry, resolved.runtime_id, identity.validated)
