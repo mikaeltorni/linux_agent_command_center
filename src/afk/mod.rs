@@ -18,3 +18,4 @@ pub mod snapshot;
 pub mod presentation;
 pub mod workflow_format;
 pub mod card_helpers;
+pub mod daily_geometry;

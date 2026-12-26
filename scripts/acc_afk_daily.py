@@ -309,7 +309,7 @@ def position_day_popup(popup, canvas, cell):
     Parameters: popup - popup Toplevel; canvas - dashboard canvas; cell - (x0, y0, x1, y1, day) box in canvas coordinates.
     Returns: None.
     """
-    print(f"popup={popup} canvas={canvas} cell={cell}")
+    print("popup=<redacted> canvas=<redacted> cell=<redacted>")
     x0, y0, x1, y1, _day = cell
     width = popup.winfo_reqwidth()
     height = popup.winfo_reqheight()
@@ -320,13 +320,12 @@ def position_day_popup(popup, canvas, cell):
         root_y = canvas.winfo_rooty()
     except (TclError, RuntimeError, AttributeError, TypeError):
         screen_width, screen_height, root_x, root_y = 1920, 1080, 0, 0
-    left = root_x + (x0 + x1) / 2 - width / 2
-    top = root_y + y0 - height - 8
-    if top < 4:
-        top = root_y + y1 + 8
-    left = max(4, min(left, screen_width - width - 4))
-    top = max(4, min(top, screen_height - height - 4))
-    popup.geometry(f"{int(width)}x{int(height)}+{int(left)}+{int(top)}")
+    geometry = acc_native.call(
+        None, "afk_daily_geometry", action="popup_geometry", cell=[x0, y0, x1, y1],
+        width=width, height=height, screen_width=screen_width, screen_height=screen_height,
+        root_x=root_x, root_y=root_y,
+    )
+    popup.geometry(geometry)
     print(None)
 
 
@@ -398,18 +397,25 @@ def reanchor_day_popup(window, canvas):
     Parameters: window - parent dashboard Tk; canvas - dashboard canvas.
     Returns: None when no popup is open.
     """
-    print(f"window={window} canvas={canvas}")
+    print("window=<redacted> canvas=<redacted>")
     popup = getattr(canvas, "_afk_day_popup", None)
     day = getattr(canvas, "_afk_popup_day", None)
     result = None
     if popup is not None and day:
-        cell = next((box for box in (getattr(canvas, "_afk_day_cells", None) or []) if box[4] == day), None)
+        cells = getattr(canvas, "_afk_day_cells", None) or []
+        try:
+            index = acc_native.call(
+                None, "afk_daily_geometry", action="day_cell_index", cells=cells, day=day
+            )
+        except TypeError:
+            index = next((index for index, box in enumerate(cells) if box[4] == day), None)
+        cell = None if index is None else cells[index]
         if cell is None:
             hide_day_popup(canvas)
         else:
             position_day_popup(popup, canvas, cell)
             result = popup
-    print(result)
+    print("result=<redacted popup>" if result is not None else None)
     return result
 
 
