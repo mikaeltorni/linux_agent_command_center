@@ -7,13 +7,17 @@ use serde_json::{json, Number, Value};
 #[derive(Debug, Deserialize)]
 #[serde(tag = "action", rename_all = "snake_case")]
 pub enum Operation {
-    /// Place a popup above or below its cell and clamp it to the screen.
+    /// Place a popup above or below its cell and clamp it to the screen or monitor.
     PopupGeometry {
         cell: [Number; 4],
         width: Number,
         height: Number,
         screen_width: Number,
         screen_height: Number,
+        #[serde(default)]
+        screen_x: f64,
+        #[serde(default)]
+        screen_y: f64,
         root_x: Number,
         root_y: Number,
     },
@@ -37,6 +41,8 @@ pub fn answer(operation: Operation) -> Value {
             height,
             screen_width,
             screen_height,
+            screen_x,
+            screen_y,
             root_x,
             root_y,
         } => Ok(json!(popup_geometry(
@@ -45,6 +51,8 @@ pub fn answer(operation: Operation) -> Value {
             height.as_f64().unwrap_or_default(),
             screen_width.as_f64().unwrap_or_default(),
             screen_height.as_f64().unwrap_or_default(),
+            screen_x,
+            screen_y,
             root_x.as_f64().unwrap_or_default(),
             root_y.as_f64().unwrap_or_default(),
         ))),
@@ -60,8 +68,8 @@ pub fn answer(operation: Operation) -> Value {
     reply
 }
 
-/// Calculate clamped popup geometry from canvas and screen measurements.
-/// Parameters: cell - x0, y0, x1, y1; width, height - popup size; screen_width, screen_height - display size; root_x, root_y - canvas origin.
+/// Calculate clamped popup geometry from canvas and monitor measurements.
+/// Parameters: cell - x0, y0, x1, y1; width, height - popup size; screen_width, screen_height - monitor or screen size; screen_x, screen_y - monitor origin; root_x, root_y - canvas origin.
 /// Returns: Tk width/height/position geometry.
 fn popup_geometry(
     cell: &[Number; 4],
@@ -69,21 +77,29 @@ fn popup_geometry(
     height: f64,
     screen_width: f64,
     screen_height: f64,
+    screen_x: f64,
+    screen_y: f64,
     root_x: f64,
     root_y: f64,
 ) -> String {
-    eprintln!("afk::daily_geometry::popup_geometry width={width} height={height}");
+    eprintln!(
+        "afk::daily_geometry::popup_geometry width={width} height={height} screen_x={screen_x} screen_y={screen_y}"
+    );
     let values = cell
         .each_ref()
         .map(|value| value.as_f64().unwrap_or_default());
     let [x0, y0, x1, y1] = values;
     let mut left = root_x + (x0 + x1) / 2.0 - width / 2.0;
     let mut top = root_y + y0 - height - 8.0;
-    if top < 4.0 {
+    if top < screen_y + 4.0 {
         top = root_y + y1 + 8.0;
     }
-    left = left.min(screen_width - width - 4.0).max(4.0);
-    top = top.min(screen_height - height - 4.0).max(4.0);
+    left = left
+        .min(screen_x + screen_width - width - 4.0)
+        .max(screen_x + 4.0);
+    top = top
+        .min(screen_y + screen_height - height - 4.0)
+        .max(screen_y + 4.0);
     let result = format!(
         "{}x{}+{}+{}",
         width as i64, height as i64, left as i64, top as i64
@@ -128,8 +144,41 @@ mod tests {
             Number::from(240),
         ];
         assert_eq!(
-            popup_geometry(&cell, 200.0, 100.0, 1000.0, 800.0, 50.0, 60.0),
+            popup_geometry(&cell, 200.0, 100.0, 1000.0, 800.0, 0.0, 0.0, 50.0, 60.0),
             "200x100+90+152"
+        );
+        // Flip below and clamp inside a monitor whose origin is below monitor 1 (DP-4 at +0+2160).
+        let top_cell = [
+            Number::from(100),
+            Number::from(10),
+            Number::from(180),
+            Number::from(40),
+        ];
+        assert_eq!(
+            popup_geometry(
+                &top_cell, 200.0, 200.0, 3840.0, 2160.0, 0.0, 2160.0, 192.0, 2268.0
+            ),
+            "200x200+232+2316"
+        );
+        let right_cell = [
+            Number::from(3600),
+            Number::from(1500),
+            Number::from(3680),
+            Number::from(1530),
+        ];
+        assert_eq!(
+            popup_geometry(
+                &right_cell,
+                200.0,
+                100.0,
+                3840.0,
+                2160.0,
+                0.0,
+                2160.0,
+                192.0,
+                2268.0
+            ),
+            "200x100+3636+3660"
         );
         let cells = vec![
             json!([0, 0, 20, 20, "2026-01-01"]),

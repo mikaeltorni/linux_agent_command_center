@@ -303,8 +303,21 @@ def hide_day_popup(canvas):
     print(None)
 
 
+def _monitor_bounds(geometry):
+    """Parse an X11 monitor geometry string into origin and dimensions.
+
+    Parameters: geometry - X11 geometry string such as '3840x2160+0+2160', or None.
+    Returns: (x, y, width, height) integers, or None when invalid.
+    """
+    print(f"geometry={geometry}")
+    match = re.fullmatch(r"(\d+)x(\d+)([+-]\d+)([+-]\d+)", geometry.strip()) if isinstance(geometry, str) else None
+    result = None if match is None else (int(match.group(3)), int(match.group(4)), int(match.group(1)), int(match.group(2)))
+    print(result)
+    return result
+
+
 def position_day_popup(popup, canvas, cell):
-    """Place a day popup above its cell, clamped to the screen edges.
+    """Place a day popup above its cell, clamped to the dashboard monitor or screen edges.
 
     Parameters: popup - popup Toplevel; canvas - dashboard canvas; cell - (x0, y0, x1, y1, day) box in canvas coordinates.
     Returns: None.
@@ -313,17 +326,27 @@ def position_day_popup(popup, canvas, cell):
     x0, y0, x1, y1, _day = cell
     width = popup.winfo_reqwidth()
     height = popup.winfo_reqheight()
-    try:
-        screen_width = canvas.winfo_screenwidth()
-        screen_height = canvas.winfo_screenheight()
-        root_x = canvas.winfo_rootx()
-        root_y = canvas.winfo_rooty()
-    except (TclError, RuntimeError, AttributeError, TypeError):
-        screen_width, screen_height, root_x, root_y = 1920, 1080, 0, 0
+    monitor = _monitor_bounds(getattr(canvas, "_afk_monitor_geometry", None))
+    if monitor is not None:
+        screen_x, screen_y, screen_width, screen_height = monitor
+        try:
+            root_x = canvas.winfo_rootx()
+            root_y = canvas.winfo_rooty()
+        except (TclError, RuntimeError, AttributeError, TypeError):
+            root_x, root_y = screen_x, screen_y
+    else:
+        screen_x, screen_y = 0, 0
+        try:
+            screen_width = canvas.winfo_screenwidth()
+            screen_height = canvas.winfo_screenheight()
+            root_x = canvas.winfo_rootx()
+            root_y = canvas.winfo_rooty()
+        except (TclError, RuntimeError, AttributeError, TypeError):
+            screen_width, screen_height, root_x, root_y = 1920, 1080, 0, 0
     geometry = acc_native.call(
         None, "afk_daily_geometry", action="popup_geometry", cell=[x0, y0, x1, y1],
         width=width, height=height, screen_width=screen_width, screen_height=screen_height,
-        root_x=root_x, root_y=root_y,
+        screen_x=screen_x, screen_y=screen_y, root_x=root_x, root_y=root_y,
     )
     popup.geometry(geometry)
     print(None)
@@ -340,6 +363,7 @@ def show_day_popup(window, canvas, activity, cell):
     day = cell[4]
     bg = canvas.__dict__.get("_afk_bg", DASHBOARD_BG)
     popup = tk.Toplevel(window)
+    popup.withdraw()
     popup.overrideredirect(True)
     popup.attributes("-topmost", True)
     popup.attributes("-alpha", DAY_POPUP_ALPHA)
@@ -359,6 +383,7 @@ def show_day_popup(window, canvas, activity, cell):
     canvas._afk_popup_day = day
     popup.update_idletasks()
     position_day_popup(popup, canvas, cell)
+    popup.deiconify()
     popup.lift()
     print(popup)
     return popup
