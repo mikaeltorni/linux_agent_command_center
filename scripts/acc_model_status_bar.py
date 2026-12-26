@@ -55,7 +55,7 @@ from agent_workflow_status import (AWAITING_WORKFLOW_LABEL, INVESTIGATE_PHASE, W
 from agent_task_estimation import workflow_source
 from rate_limit_timer import window_phase
 from session_skills import session_skill_reads
-from codex_account_instances import REGISTRY_NAME
+from codex_accounts import REGISTRY_NAME
 from session_worktree import latest_worktree_for_kind, linked_worktrees_for_kind, linked_worktree_root
 from tracker_project_context import window_title_description
 

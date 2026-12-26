@@ -3,6 +3,7 @@
 //! A request and its reply are JSON texts. Reply: `{"result": ..., "events": [[LEVEL, MESSAGE], ...]}`,
 //! or `{"error": TEXT}`. One resolver lives as long as the process.
 
+use crate::codex_accounts;
 use crate::goal_clock;
 use crate::lifecycle;
 use crate::opencode_session;
@@ -48,6 +49,7 @@ enum Request {
     Project(project::Query),
     Recovery(recovery::Query),
     NoteLink(note_link::Operation),
+    CodexAccounts(codex_accounts::Operation),
     CodexTurns { files: Vec<PathBuf>, metadata: bool, agent: bool },
     HarnessTurns { kind: String, files: Vec<PathBuf>, launch: String, agent: bool },
     ClaudePrompt { record: Value },
@@ -114,6 +116,11 @@ fn answer(request: Request) -> Value {
         Request::NumberWindows { windows, monitors } => json!({"result": number_windows(windows, monitors), "events": []}),
         Request::ChangeTimes { paths } => json!({"result": worktree::change_times(&paths), "events": []}),
         Request::WorktreeRoot { path } => json!({"result": worktree::root(&path), "events": []}),
+        // A refusal is an ordinary answer, so that the caller can tell it from a broken library.
+        Request::CodexAccounts(operation) => {
+            let result = codex_accounts::run(operation).map_or_else(|reason| json!({"refused": reason}), |value| json!({"done": value}));
+            json!({"result": result, "events": []})
+        }
         Request::NoteLink(operation) => json!({"result": note_link::run(&operation), "events": []}),
         Request::Recovery(query) => json!({"result": recovery::answer(&query), "events": []}),
         Request::Project(query) => json!({"result": project::answer(&query), "events": []}),

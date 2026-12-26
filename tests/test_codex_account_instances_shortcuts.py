@@ -13,17 +13,15 @@ from contextlib import closing
 from importlib.machinery import SourceFileLoader
 from pathlib import Path
 import pytest
-from codex_account_instances import INSTANCE_ENV, CodexInstanceError, configure_codex_priority, create_instance, format_instance_list, list_instances, move_instance, preferred_codex_instance, remove_instance, resolve_instance, resolve_selected_instance, run_instance_command, run_login_console, select_instance, selected_codex_home, selected_instance_id
+from codex_account_tools import resolve_selected_instance, instance_table, INSTANCE_ENV, CodexInstanceError, create_instance, list_instances, select_instance, selected_instance_id
 from tracker_sessions import get_session, get_session_by_tmux_name, record_session
 
 from test_codex_account_instances_common import (
     ROOT,
     SCRIPTS,
-    _ConsoleScript,
     _fake_jwt,
     _fake_spawn_recorder,
     _install_codex_account_launchers,
-    _run_console_script,
     _seed_state_agents,
     isolated_home,
     load_tracker,
@@ -271,14 +269,14 @@ def test_ca1_reselects_primary_for_later_ca(isolated_home, monkeypatch):
     assert env["CODEX_HOME"] == str(isolated_home / ".codex")
 
 
-def test_list_marks_the_selected_instance(isolated_home):
+def test_list_marks_the_selected_instance(isolated_home, capsys):
     """The instance list marks which account later ``ca`` launches will use."""
     create_instance(open_login=False, spawn_terminal=lambda *_a, **_k: 0)
     select_instance(2)
     rows = {row["id"]: row for row in list_instances()}
     assert rows[1]["selected"] is False
     assert rows[2]["selected"] is True
-    rendered = format_instance_list(list_instances())
+    rendered = instance_table(capsys)
     assert "*" in rendered
     assert "2" in rendered
 
@@ -294,7 +292,7 @@ def test_cat2_switches_the_login_without_launching(isolated_home, capsys, monkey
     assert args.command == "codex-select"
     assert tracker.run_cli(args) == 0
     assert selected_instance_id() == 2
-    assert selected_codex_home() == created["home"]
+    assert resolve_selected_instance()["home"] == created["home"]
     assert "selected Codex instance 2" in capsys.readouterr().out
 
 

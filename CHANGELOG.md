@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Codex accounts (`acc ca instance`, `caN`, `catN`) are handled by native code, and the login
+  terminal is a native program, `acc-codex-login`. A failed account move puts
+  the Codex home back, and errors about unknown accounts list the known ones.
 - An update that cannot build the native library now stops with an error and leaves the installed version unchanged. Before, it kept an old library next to new scripts.
 - Session records, project titles, note links and the check for work cut off by a restart now
   use the native library. Reading one session no longer rewrites the session file, and a

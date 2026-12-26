@@ -14,7 +14,7 @@ from acc_token_usage import (
     build_published_harness_rates,
     format_compact_tokens,
 )
-from codex_account_instances import REGISTRY_NAME
+from codex_accounts import REGISTRY_NAME
 
 
 

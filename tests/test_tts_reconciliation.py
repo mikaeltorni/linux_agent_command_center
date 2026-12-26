@@ -3,7 +3,7 @@
 import os
 from pathlib import Path
 
-from codex_account_instances import run_instance_command
+from codex_account_tools import run_instance_command
 
 
 def test_instance_creation_reconciles_installed_tts(tmp_path, monkeypatch):
@@ -35,7 +35,7 @@ def test_tracker_uses_owner_voice_preferences_and_preserves_fallbacks(tmp_path, 
     Returns: None.
     """
     print(f'tmp_path={tmp_path}, monkeypatch={monkeypatch}')
-    from test_codex_account_instances import load_tracker
+    from test_codex_account_instances_common import load_tracker
     tracker = load_tracker()
     home = tmp_path / 'home'
     library = home / '.local/share/codex-claude-tts-announcements/lib/agent_tts/voices.py'
@@ -108,7 +108,7 @@ def test_antigravity_has_its_own_voice(monkeypatch, tmp_path):
     Returns: None.
     """
     print(f"monkeypatch={monkeypatch} tmp_path={tmp_path}")
-    from test_codex_account_instances import load_tracker
+    from test_codex_account_instances_common import load_tracker
     monkeypatch.setenv("HOME", str(tmp_path))
     monkeypatch.delenv("ATTS_VOICE", raising=False)
     monkeypatch.delenv("ATTS_ANTIGRAVITY_VOICE", raising=False)

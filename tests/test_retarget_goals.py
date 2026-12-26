@@ -6,7 +6,7 @@ from contextlib import closing
 import pytest
 
 import tracker_sessions as sessions
-from codex_account_instances import create_instance, run_instance_command
+from codex_account_tools import create_instance, run_instance_command
 
 
 SCHEMA = """

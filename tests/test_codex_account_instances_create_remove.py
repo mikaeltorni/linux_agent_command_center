@@ -13,17 +13,15 @@ from contextlib import closing, contextmanager
 from importlib.machinery import SourceFileLoader
 from pathlib import Path
 import pytest
-from codex_account_instances import INSTANCE_ENV, CodexInstanceError, configure_codex_priority, create_instance, format_instance_list, list_instances, move_instance, preferred_codex_instance, remove_instance, resolve_instance, resolve_selected_instance, run_instance_command, run_login_console, select_instance, selected_codex_home, selected_instance_id
+from codex_account_tools import resolve_instance, run_instance_command, instance_table, CodexInstanceError, create_instance, list_instances, remove_instance
 from tracker_sessions import get_session, get_session_by_tmux_name, record_session
 
 from test_codex_account_instances_common import (
     ROOT,
     SCRIPTS,
-    _ConsoleScript,
     _fake_jwt,
     _fake_spawn_recorder,
     _install_codex_account_launchers,
-    _run_console_script,
     _seed_state_agents,
     isolated_home,
     load_tracker,
@@ -134,12 +132,12 @@ def test_create_opens_login_console_instead_of_browser(isolated_home):
         print(0)
         return 0
 
-    created = create_instance(open_login=True, spawn_terminal=fake_spawn)
+    assert run_instance_command(["create"], spawn_terminal=fake_spawn) == 0
+    created = resolve_instance(2)
     assert created["id"] == 2
     assert len(spawned) == 1
     command = spawned[0]["command"]
-    assert "login-console 2" in command
-    assert "codex_account_instances.py" in command
+    assert command.endswith("acc-codex-login 2")
     assert " login\"" not in command and "codex login" not in command
     assert spawned[0]["kind"] == "codex"
     assert spawned[0]["title"] == "Codex login [2]"
@@ -179,7 +177,7 @@ def test_remove_keep_home_leaves_directory(isolated_home):
     assert [row["id"] for row in list_instances()] == [1]
 
 
-def test_list_reports_login_from_auth_without_exposing_token(isolated_home):
+def test_list_reports_login_from_auth_without_exposing_token(isolated_home, capsys):
     """List shows a logged-in email from the id_token and never stores the JWT."""
     create_instance(open_login=False, spawn_terminal=lambda *_a, **_k: 0)
     token = _fake_jwt({"email": "trial@example.com"})
@@ -188,7 +186,7 @@ def test_list_reports_login_from_auth_without_exposing_token(isolated_home):
     rows = {row["id"]: row for row in list_instances()}
     assert rows[2]["logged_in"] is True
     assert rows[2]["account"] == "trial@example.com"
-    rendered = format_instance_list(list_instances())
+    rendered = instance_table(capsys)
     assert "trial@example.com" in rendered
     assert "eyJ" not in rendered
     assert token not in rendered

@@ -111,7 +111,7 @@ from stale_pane_monitor import (
     stale_pane_message,
     pane_model_at_capacity,
 )
-from codex_account_instances import preferred_codex_instance, selected_instance_id
+from codex_accounts import preferred_codex_instance, selected_instance_id
 import codex_failover
 from acc_daily_runtime import RuntimeLedger
 from worktree_behind import WorktreeBehindCache, compute_unpushed_commits

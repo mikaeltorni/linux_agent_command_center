@@ -18,7 +18,7 @@ install_tracker_modules() {
     acc_workspace_placement active_harnesses agent_activity_age
     agent_model_catalog agent_note_tags agent_parameter_catalog agent_phase_resolve
     agent_run_start agent_status_publisher agent_task_estimation agent_work_history
-    agent_workflow_status codex_account_instances codex_failover codex_model_definitions
+    agent_workflow_status codex_accounts codex_failover codex_model_definitions
     kitty_background_logo kitty_outline kitty_outline_helper kitty_session_title
     opencode_status openrouter_key
     pane_text programming_prompts rate_limit_timer session_prompt_antigravity
@@ -32,7 +32,7 @@ install_tracker_modules() {
   # Scripts split into <name>_*.py siblings, which sibling_loader.py reads at runtime.
   local -a split_scripts=(
     tracker_sessions kitty_outline kitty_background_logo acc_afk agent_status_publisher
-    programming_prompts session_worktree codex_account_instances session_prompt_history
+    programming_prompts session_worktree codex_accounts session_prompt_history
     agent_workflow_status acc_help acc_model_status_bar acc_workspace_placement
     rate_limit_timer acc_cli_windows cat
   )
@@ -52,7 +52,7 @@ install_tracker_modules() {
     "$destination"/session_worktree_{antigravity,decode,evidence,kinds,latest,tools}.py \
     "$destination"/{worktree_activity,acc_window_select,acc_window_grid,acc_unviewed_tasks,pane_ghost_text}.py \
     "$destination"/{agent_phase_resolve_*,agent_workflow_status_timing,vibe_admin_usage}.py \
-    "$destination"/acc_rate_limit_windows*.py
+    "$destination"/acc_rate_limit_windows*.py "$destination"/codex_account_instances*.py
   run_as_target install -m 0644 -t "$destination" "${paths[@]}" || return 1
   printf '0\n' >&2
 }
