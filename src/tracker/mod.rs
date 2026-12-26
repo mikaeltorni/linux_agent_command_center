@@ -17,6 +17,7 @@ mod settings;
 pub mod speech;
 pub mod start;
 pub mod status;
+mod vibe;
 pub mod windows;
 pub mod worker;
 

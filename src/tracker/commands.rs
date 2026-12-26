@@ -30,6 +30,7 @@ pub enum Command {
     WindowWait(String),
     QueueWorker,
     SessionsList { plain: bool },
+    VibeLogin,
     ProcessPendingInterrupts { delay: f64 },
     /// Store the statistics of an LM Studio log line from standard input.
     LmstudioLog,
@@ -67,6 +68,7 @@ impl Command {
                 ("sessions", ["list", flags @ ..]) if flags.iter().all(|word| *word == "--plain") => {
                     Command::SessionsList { plain: !flags.is_empty() }
                 }
+                ("vibe-login", []) => Command::VibeLogin,
                 ("process-pending-qwen-interrupts", _) => Command::ProcessPendingInterrupts { delay: delay(rest)? },
                 ("lmstudio-log", []) => Command::LmstudioLog,
                 ("latest-session-id", _) => {
@@ -234,6 +236,7 @@ pub fn run(tracker: &Tracker, command: Command) -> u8 {
         Command::WindowWait(selector) => Ok(super::windows::wait(tracker, &selector)),
         Command::QueueWorker => Ok(super::worker::run()),
         Command::SessionsList { plain } => super::sessions::list(tracker, plain),
+        Command::VibeLogin => Ok(super::vibe::login(tracker)),
         Command::ProcessPendingInterrupts { delay } => super::status::process_pending(tracker, delay),
         Command::LmstudioLog => lmstudio_log(tracker),
         Command::LatestSession { kind, cwd, home } => Ok(super::latest::show(&kind, &cwd, &home)),
@@ -544,7 +547,7 @@ mod tests {
         for line in ["", "queue", "queue cancel", "queue cancel -h", "queue list x", "reset --help", "status extra",
                      "start", "start --token t", "start --token t --label x --kind codex --pid bad",
                      "codex-select", "codex-select bad", "codex-select 2 extra", "w", "w 2 extra", "queue-worker extra",
-                     "sessions list extra", "process-pending-qwen-interrupts --delay=bad", "process-pending-qwen-interrupts --delay",
+                     "sessions list extra", "vibe-login extra", "process-pending-qwen-interrupts --delay=bad", "process-pending-qwen-interrupts --delay",
                      "set-child-pid --token a", "set-child-pid --token a --pid x", "speed 1 2", "silent maybe", "voice --text a"] {
             assert_eq!(Command::parse(&line.split_whitespace().collect::<Vec<_>>()), None, "{line}");
         }
@@ -555,6 +558,7 @@ mod tests {
         assert_eq!(Command::parse(&["w", "2,4"]), Some(Command::WindowWait("2,4".into())));
         assert_eq!(Command::parse(&["queue-worker"]), Some(Command::QueueWorker));
         assert_eq!(Command::parse(&["sessions", "list", "--plain"]), Some(Command::SessionsList { plain: true }));
+        assert_eq!(Command::parse(&["vibe-login"]), Some(Command::VibeLogin));
         assert_eq!(Command::parse(&["process-pending-qwen-interrupts", "--delay", "0.001"]),
                    Some(Command::ProcessPendingInterrupts { delay: 0.001 }));
         let child = Command::SetChildPid { token: "a".into(), pid: 7 };
