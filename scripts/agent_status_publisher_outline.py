@@ -287,6 +287,9 @@ def _apply_outlines_from_entries_impl(
     return result
 
 
+_last_model_status_payload: dict[str, Any] | None = None
+
+
 @log_call(logger)
 def publish_model_status_bar(
     entries: list[AgentStatusEntry],
@@ -295,26 +298,30 @@ def publish_model_status_bar(
     now: datetime | None = None,
     state_dir: Path | None = None,
     harness_rates: list[dict[str, object]] | None = None,
-) -> None:
+) -> dict[str, Any] | None:
     """Publish the provider-grouped dock indicator payload (best effort).
 
     The optional model status bar extension reads this document; a failure here
     must never break lifecycle publishing or outlines, so every error is logged
     and swallowed.
 
-    Parameters: entries - status rows for this tick.
-        registry_rows: ACC session registry rows.
-        now: Reference clock.
-        state_dir: Tracker state directory owning the payload file.
-        harness_rates: Optional rates already collected outside lifecycle publication.
-    Returns: None.
+    Parameters: entries - status rows for this tick;
+        registry_rows - ACC session registry rows;
+        now - Reference clock;
+        state_dir - Tracker state directory owning the payload file;
+        harness_rates - Optional rates already collected outside lifecycle publication.
+    Returns: the published payload dict, or None when publication failed.
     """
     print(f"entries={object.__repr__(entries)} registry_rows={object.__repr__(registry_rows)} now={now} state_dir={state_dir} harness_rates={harness_rates}")
+    global _last_model_status_payload
+    result: dict[str, Any] | None = None
     try:
         from acc_model_status_bar import publish_model_status
 
-        publish_model_status(entries, registry_rows, now=now, state_dir=state_dir,
-                             harness_rates=harness_rates)
+        result = publish_model_status(entries, registry_rows, now=now, state_dir=state_dir,
+                                      harness_rates=harness_rates)
+        _last_model_status_payload = result
     except Exception as exc:  # noqa: BLE001 - indicator payload is best effort
         logger.warning("model status bar publish failed: %s", exc)
-    print(None)
+    print(object.__repr__(result))
+    return result
