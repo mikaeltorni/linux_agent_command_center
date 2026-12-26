@@ -6,6 +6,7 @@
 use crate::goal_clock;
 use crate::lifecycle;
 use crate::opencode_session;
+use crate::opencode_theme;
 use crate::pane;
 use crate::skills::{self, Scope};
 use crate::prompt_history;
@@ -60,6 +61,7 @@ enum Request {
     NumberWindows { windows: Vec<(String, Option<i64>, [i64; 4])>, monitors: Vec<[i64; 4]> },
     RuntimeSpans { home: PathBuf, state: PathBuf },
     SourceSpans { kind: String, path: PathBuf },
+    OpencodeTheme(opencode_theme::Environment),
     TaskCategory(task_category::Operation),
     // serde cannot read an f64 in a tagged request while numbers keep their exact text.
     // The same applies to the numbers inside `work`.
@@ -155,6 +157,7 @@ fn answer(request: Request) -> Value {
             finish(spans, json!(events))
         }
         Request::SourceSpans { kind, path } => finish(runtime_history::source_spans(&kind, &path, &[]), json!([])),
+        Request::OpencodeTheme(environment) => finish(opencode_theme::overrides(&environment), json!([])),
         Request::TaskCategory(operation) => {
             let (result, events) = task_category::run(&operation);
             json!({"result": result, "events": events})

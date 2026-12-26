@@ -122,6 +122,34 @@ def _tracker_executable_path() -> str:
     return resolved or "codex-agent-tracker"
 
 
+def apply_opencode_theme(env: dict[str, str]) -> None:
+    """Select a transparent background for one standalone OpenCode child.
+
+    Parameters: env - mutable child environment after session restoration.
+    Returns: None. Unusable settings leave the launch unchanged.
+    """
+    print("env=<redacted environment>", file=sys.stderr)
+    from acc_native import call
+    from kitty_background_logo import background_logo_enabled
+
+    if background_logo_enabled(env):
+        try:
+            overrides = call(
+                None,
+                "opencode_theme",
+                home=env.get("HOME", ""),
+                config_home=env.get("XDG_CONFIG_HOME", ""),
+                config_dir=env.get("OPENCODE_CONFIG_DIR", ""),
+                overrides=env.get("OPENCODE_CLI_CONFIG_CONTENT", ""),
+            )
+            if overrides:
+                env["OPENCODE_CLI_CONFIG_CONTENT"] = overrides
+        except (OSError, RuntimeError) as exc:
+            # A read-only home or damaged OpenCode settings must never block a launch.
+            append_log(f"opencode theme skipped: {exc}")
+    print(None, file=sys.stderr)
+
+
 def terminal_history_command(
     kind: str, command: list[str], env: dict[str, str],
 ) -> list[str]:
@@ -149,9 +177,7 @@ def terminal_history_command(
         env.setdefault("CLAUDE_CODE_DISABLE_VIRTUAL_SCROLL", "1")
     elif kind == "opencode":
         if options[:1] == ["--standalone"]:
-            from cat_opencode_theme import apply_console_theme
-
-            apply_console_theme(env)
+            apply_opencode_theme(env)
         print(f"<redacted argv, {len(command)} items>", file=sys.stderr)
         return command
     result = [command[0], *defaults, *args]

@@ -16,6 +16,7 @@ pub mod lifecycle;
 pub mod nvidia_proxy;
 pub mod opencode_free;
 pub mod opencode_session;
+pub mod opencode_theme;
 pub mod pane;
 pub mod process;
 pub mod prompt_history;
