@@ -47,7 +47,7 @@ Task menu segment revision: `test_task_menu_segments_follow_measured_phase_actio
 checks complete, active, pending, skipped phases and actionable microstep subdivision.
 Existing payload checks retain per-session isolation, invalid source fallback,
 live updates, missing plans and confirmed-finish removal. No CLI operands change.
-Runner from task checkout: `env -u ACC_CODEX_INSTANCE /home/mk/projects/agent_command_center/.venv/bin/python -m pytest tests/test_workflow_progress.py tests/test_acc_model_status_bar.py tests/test_standalone_install.py`.
+Runner from task checkout: `env -u ACC_CODEX_INSTANCE .venv/bin/python -m pytest tests/test_workflow_progress.py tests/test_acc_model_status_bar.py tests/test_standalone_install.py`.
 
 
 Compact task badge revision: `test_task_menu_count_matches_phase_caption_without_phase_name`
@@ -57,7 +57,7 @@ its saved GJS checks cover timer updates, rate-limit clock, missing/invalid coun
 and confirmed completion. Public commands and timer calculation are unchanged.
 
 Feature-cycle display revision (seven-column agent plans): run
-`env -u ACC_CODEX_INSTANCE ISC_COMPONENT_LIB_DIR=/home/mk/projects/linux_installation_scripts_functions /home/mk/projects/agent_command_center/.venv/bin/python -m pytest tests/test_workflow_feature_cycle.py tests/test_workflow_progress.py tests/test_acc_model_status_bar.py tests/test_kitty_outline_commands.py tests/test_kitty_outline_draft_indicator.py tests/test_kitty_outline_workflow.py tests/test_workflow_bootstrap_indicator.py tests/test_workflow_launch_indicator.py tests/test_standalone_install.py`.
+`env -u ACC_CODEX_INSTANCE ISC_COMPONENT_LIB_DIR=/home/mk/projects/linux_installation_scripts_functions .venv/bin/python -m pytest tests/test_workflow_feature_cycle.py tests/test_workflow_progress.py tests/test_acc_model_status_bar.py tests/test_kitty_outline_commands.py tests/test_kitty_outline_draft_indicator.py tests/test_kitty_outline_workflow.py tests/test_workflow_bootstrap_indicator.py tests/test_workflow_launch_indicator.py tests/test_standalone_install.py`.
 
 | Public contract | Saved case and independently expected observation |
 | --- | --- |

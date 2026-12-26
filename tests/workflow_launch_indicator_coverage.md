@@ -1,7 +1,7 @@
 # Workflow launch indicator coverage
 
 Run from the ACC task checkout:
-`env -u ACC_CODEX_INSTANCE /home/mk/projects/agent_command_center/.venv/bin/python -m pytest tests/test_workflow_launch_indicator.py tests/test_workflow_progress.py tests/test_kitty_outline_commands.py tests/test_kitty_outline_draft_indicator.py tests/test_kitty_outline_workflow.py tests/test_workflow_bootstrap_indicator.py tests/test_agent_status_publisher.py tests/test_standalone_install.py -k "not test_dispatcher_is_installed_for_every_selection"`.
+`env -u ACC_CODEX_INSTANCE .venv/bin/python -m pytest tests/test_workflow_launch_indicator.py tests/test_workflow_progress.py tests/test_kitty_outline_commands.py tests/test_kitty_outline_draft_indicator.py tests/test_kitty_outline_workflow.py tests/test_workflow_bootstrap_indicator.py tests/test_agent_status_publisher.py tests/test_standalone_install.py -k "not test_dispatcher_is_installed_for_every_selection"`.
 
 | Public interface | Success, boundary or rejection | Executable case and expected result |
 | --- | --- | --- |
