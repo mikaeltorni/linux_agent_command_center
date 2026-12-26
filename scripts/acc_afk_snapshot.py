@@ -517,10 +517,28 @@ def vibe_limit_line(status, now, active=False):
     return result
 
 
+def window_is_active(provider, label, active):
+    """Check whether a provider's active state applies to a specific quota window.
+
+    Parameters: provider - poller key; label - raw window label; active - bool or active pool names.
+    Returns: True when a running session applies to this window.
+    """
+    print(f"provider={provider} label={label} active={active}")
+    if isinstance(active, bool):
+        result = active
+    elif provider == "antigravity":
+        pool = "claude_gpt" if label.startswith("Claude/GPT ") else "gemini"
+        result = pool in active if active else False
+    else:
+        result = bool(active)
+    print(result)
+    return result
+
+
 def antigravity_limit_line(status, now, active=False):
     """Summarize Antigravity's Gemini and Claude/GPT quotas.
 
-    Parameters: status - taskbar snapshot; now - epoch seconds; active - whether Antigravity is running.
+    Parameters: status - taskbar snapshot; now - epoch seconds; active - whether Antigravity is running (bool or active pool names).
     Returns: the quota or refresh row, or None when hidden.
     """
     print(f"status=<quota snapshot> now={now} active={active}")
@@ -532,7 +550,7 @@ def antigravity_limit_line(status, now, active=False):
 def provider_limit_line(status, provider, now, active):
     """Format current windows and refresh messages for a dashboard provider.
 
-    Parameters: status - taskbar snapshot; provider - poller key; now - epoch seconds; active - whether the provider is running.
+    Parameters: status - taskbar snapshot; provider - poller key; now - epoch seconds; active - whether the provider is running (bool or active pool names).
     Returns: a label, color and window list, or None when hidden.
     """
     print(f"status=<quota snapshot> provider={provider} now={now} active={active}")
@@ -552,7 +570,7 @@ def provider_limit_line(status, provider, now, active):
             if remaining_percent == 0:
                 rate_detail, color = None, "#b6c8d8"
             else:
-                rate_detail, color = quota_rate_text(window, now, False, active)
+                rate_detail, color = quota_rate_text(window, now, False, window_is_active(provider, label, active))
             pieces.append((summary, rate_detail, color))
             if provider == "vibe":
                 break
