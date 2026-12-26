@@ -373,9 +373,9 @@ on demand and stays open until you click away or select an agent.
 The first frame uses the
 display's dimensions for readable text, with the window centered on the
 primary monitor when available. Click outside the window to dismiss it or
-click an agent card to focus that agent's terminal. Hovering a day cell in
+click an agent card to focus that agent's terminal. Hovering or clicking a day cell in
 the bottom activity grid instantly opens a semi-transparent (50% opacity)
-popup above the cell with that day's details: per-repository star and unstar
+popup on the dashboard's monitor above the cell with that day's details: per-repository star and unstar
 actors (`★ owner/repo +user`, `✖ owner/repo -user`), the day's totals, and a
 per-harness breakdown of runtime, tokens and commits (commit counts are
 attributed by each harness's runtime share and marked with `~`). The default
