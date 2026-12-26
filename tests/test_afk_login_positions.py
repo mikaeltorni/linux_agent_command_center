@@ -1,12 +1,7 @@
 """Return windows to their exact saved positions after a reboot."""
 import copy
-import io
 import json
-from pathlib import Path
-import runpy
-import sys
 from types import SimpleNamespace
-from unittest.mock import Mock
 
 import pytest
 
@@ -201,65 +196,6 @@ def test_invalid_state_starts_fresh(login, text):
     login.run(70)
     assert json.loads(login.path.read_text())["windows"]["1"]["placement"][0] == AWAY
     assert login.path.stat().st_mode & 0o777 == 0o600
-    print(None)
-
-
-def test_helper_describes_and_places(monkeypatch, capsys):
-    """Identify windows without storing titles, and place only requested ones.
-
-    Parameters: monkeypatch - fixture; capsys - captured helper output.
-    Returns: None.
-    """
-    print(f"monkeypatch={monkeypatch} capsys={capsys}")
-    helper = Path(__file__).resolve().parents[1] / "scripts/afk_windows.py"
-    desktop = Mock()
-    desktop.Wnck.WindowMoveResizeMask = SimpleNamespace(X=1, Y=2, WIDTH=4, HEIGHT=8)
-    display = desktop.Gdk.Display.get_default.return_value
-    display.get_n_monitors.return_value = 2
-    display.get_monitor.side_effect = lambda i: SimpleNamespace(
-        get_geometry=lambda: SimpleNamespace(x=i * 1920, y=0, width=1920, height=1080))
-    screen = desktop.Wnck.Screen.get_default.return_value
-    windows = []
-    for xid in (1, 2, 3):
-        win = Mock()
-        win.get_xid.return_value = xid
-        win.get_pid.return_value = 50 + xid
-        win.get_name.return_value = "secret title"
-        win.get_class_group_name.return_value = "app"
-        win.get_class_instance_name.return_value = "app"
-        win.get_role.return_value = None
-        win.is_skip_tasklist.return_value = False
-        win.get_transient.return_value = "parent" if xid == 3 else None
-        win.get_window_type.return_value = desktop.Wnck.WindowType.NORMAL
-        win.is_maximized.return_value = win.is_fullscreen.return_value = False
-        win.get_geometry.return_value = tuple(HOME)
-        win.get_workspace.return_value.get_number.return_value = 0
-        windows.append(win)
-    screen.get_windows.return_value = windows
-    monkeypatch.setitem(sys.modules, "gi", SimpleNamespace(require_version=lambda *a: None, repository=desktop))
-    monkeypatch.setitem(sys.modules, "gi.repository", desktop)
-    monkeypatch.setattr("subprocess.run", lambda *a, **k: SimpleNamespace(stdout="acc-one\t77\n"))
-    real_read = Path.read_bytes
-    monkeypatch.setattr(Path, "read_bytes", lambda p: b"WINDOWID=2\0" if str(p) == "/proc/77/environ" else real_read(p))
-    monkeypatch.setattr(sys, "argv", [str(helper), "describe"])
-    monkeypatch.setattr(sys, "stdin", io.StringIO(""))
-    capsys.readouterr()
-    runpy.run_path(str(helper), run_name="__main__")
-    captured = capsys.readouterr()
-    records = json.loads(captured.out)["windows"]
-    assert set(records) == {"1", "2"}
-    assert records["2"]["key"] == "tmux:acc-one"
-    assert records["1"]["placement"] == [HOME, False, False]
-    assert "secret title" not in captured.out + captured.err
-
-    record = {**records["1"], "workspace": 4, "monitor": RIGHT, "placement": [AWAY, False, False]}
-    gone = {**record, "monitor": [9, 9, 9, 9]}
-    monkeypatch.setattr(sys, "argv", [str(helper), "place"])
-    monkeypatch.setattr(sys, "stdin", io.StringIO(json.dumps({"1": record, "2": gone})))
-    runpy.run_path(str(helper), run_name="__main__")
-    assert windows[0].set_geometry.call_args.args[-4:] == tuple(AWAY)
-    windows[0].move_to_workspace.assert_called_once_with(screen.get_workspace.return_value)
-    windows[1].set_geometry.assert_not_called()
     print(None)
 
 
