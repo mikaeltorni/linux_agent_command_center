@@ -93,10 +93,13 @@ pub fn claim_runtime(root: &Path, id: &str, runtime_id: &str) -> io::Result<bool
 /// Parameters: row - session row; runtime_id - proposed conversation.
 /// Returns: false for an empty ID, the one seen before launch, or a different existing one.
 fn accepts(row: &Row, runtime_id: &str) -> bool {
+    eprintln!("row=<redacted> runtime_id=<redacted>");
     let existing = text(row, "runtime_session_id");
-    !runtime_id.is_empty()
+    let accepted = !runtime_id.is_empty()
         && runtime_id != text(row, "pre_launch_runtime_session_id")
-        && (existing.is_empty() || existing == runtime_id)
+        && (existing.is_empty() || existing == runtime_id);
+    eprintln!("{accepted}");
+    accepted
 }
 
 /// Tell whether another session of the same agent and project owns a conversation.

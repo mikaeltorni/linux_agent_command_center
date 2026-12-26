@@ -43,11 +43,15 @@ def spawn_terminal_with_command(
 ) -> int:
     """Open a provider terminal on its assigned project workspace.
 
-    Thin wrapper delegating to _spawn_terminal_with_command_impl.
-    Parameters: shell_command, title, kind, project_path, launch_env, close_on_child_exit, saved_monitor, hidden_startup_session_id.
-    Returns: the _spawn_terminal_with_command_impl result.
+    Parameters: shell_command - shell script; title - initial title; kind - provider;
+        project_path - working directory; launch_env - saved launch settings;
+        close_on_child_exit - close temporary terminal; saved_monitor - remembered screen;
+        hidden_startup_session_id - login identity; saved_position - whether to restore geometry.
+    Returns: 0 if a terminal stayed open or 1 on failure.
     """
-    print(f"shell_command={shell_command}, title={title}, kind={kind}, project_path={project_path}, launch_env={launch_env}, close_on_child_exit={close_on_child_exit}, saved_monitor={saved_monitor}, hidden_startup_session_id={hidden_startup_session_id}", file=sys.stderr)
+    print(f"shell_command=<redacted> title=<redacted> kind={kind} project_path={project_path} "
+          f"launch_env=<redacted> close_on_child_exit={close_on_child_exit} saved_monitor={saved_monitor} "
+          f"hidden_startup_session_id={hidden_startup_session_id} saved_position={saved_position}", file=sys.stderr)
     _result = _spawn_terminal_with_command_impl(shell_command, title=title, kind=kind, project_path=project_path, launch_env=launch_env, close_on_child_exit=close_on_child_exit, saved_monitor=saved_monitor, hidden_startup_session_id=hidden_startup_session_id, saved_position=saved_position)
     print(_result, file=sys.stderr)
     return _result
@@ -120,7 +124,7 @@ def _build_terminal_launchers(
     Returns: ordered list of candidate terminal argv lists.
     """
     print(
-        f"script={script} window_title={window_title} kind={kind} "
+        f"script=<redacted> window_title=<redacted> kind={kind} "
         f"close_on_child_exit={close_on_child_exit} hidden_startup_session_id={hidden_startup_session_id}",
         file=sys.stderr,
     )
@@ -248,7 +252,7 @@ def _resolve_spawn_placement(
     Returns: (workspace, monitor, tile, ok) where ok is False when startup restore has no valid monitor.
     """
     print(
-        f"project_path={project_path} launch_env={launch_env} "
+        f"project_path={project_path} launch_env=<redacted> "
         f"saved_monitor={saved_monitor} startup_restore={startup_restore}",
         file=sys.stderr,
     )
@@ -296,8 +300,8 @@ def _spawn_terminal_with_command_impl(
     Returns: 0 when a terminal process stayed up, otherwise 1.
     """
     print(
-        f"shell_command={shell_command} title={title} kind={kind} "
-        f"project_path={project_path} launch_env={launch_env} "
+        f"shell_command=<redacted> title=<redacted> kind={kind} "
+        f"project_path={project_path} launch_env=<redacted> "
         f"close_on_child_exit={close_on_child_exit} saved_monitor={saved_monitor} "
         f"hidden_startup_session_id={hidden_startup_session_id} saved_position={saved_position}"
     )

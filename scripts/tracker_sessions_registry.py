@@ -159,7 +159,7 @@ def normalize_legacy_launch_env(env: dict[str, Any] | None) -> dict[str, Any]:
     Parameters: env - persisted launch_env or live process environment mapping.
     Returns: shallow copy with missing ``ACC_*`` keys populated from legacy names.
     """
-    print(f"env_keys={len(env) if isinstance(env, dict) else 0}", file=sys.stderr)
+    print("env=<redacted>", file=sys.stderr)
     if not isinstance(env, dict):
         result: dict[str, Any] = {}
         print("normalized_keys=0", file=sys.stderr)

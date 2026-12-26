@@ -333,15 +333,22 @@ def should_accept_runtime_session_id(
     *,
     root: Path | None = None,
 ) -> bool:
-    """Return whether ``candidate_id`` is a new upstream session, not a pre-launch snapshot."""
+    """Check that the proposed conversation is available to this bookmark.
+    Parameters: entry - saved launch; candidate_id - proposed conversation; root - optional state directory.
+    Returns: whether the conversation is eligible and unclaimed.
+    """
+    print(f"entry=<redacted> candidate_id=<redacted> root={root}", file=sys.stderr)
     runtime_id = str(candidate_id or "").strip()
     if not runtime_id:
+        print(False, file=sys.stderr)
         return False
     pre_launch = str(entry.get("pre_launch_runtime_session_id") or "").strip()
     if runtime_id == pre_launch:
+        print(False, file=sys.stderr)
         return False
     existing = str(entry.get("runtime_session_id") or "").strip()
     if existing and existing != runtime_id:
+        print(False, file=sys.stderr)
         return False
     kind = str(entry.get("kind") or "")
     project_path = str(entry.get("project_path") or "")
@@ -351,7 +358,9 @@ def should_accept_runtime_session_id(
         exclude_session_id=str(entry.get("id") or ""),
         root=root,
     ):
+        print(False, file=sys.stderr)
         return False
+    print(True, file=sys.stderr)
     return True
 
 
