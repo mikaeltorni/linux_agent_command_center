@@ -192,12 +192,9 @@ def format_opencode_model_arg(model_id: str, variant: str | None) -> str:
     Returns: model selector string accepted by OpenCode v2 mini/run.
     """
     print(f"model_id={model_id} variant={variant}", file=sys.stderr)
-    base = (model_id or "").strip()
-    suffix = (variant or "").strip()
-    if base and suffix and suffix != "default" and "#" not in base:
-        result = f"{base}#{suffix}"
-    else:
-        result = base
+    result = acc_native.call(
+        None, "opencode_launch", action="model_arg", model=model_id, variant=variant,
+    )
     print(result, file=sys.stderr)
     return result
 

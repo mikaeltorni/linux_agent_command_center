@@ -344,8 +344,28 @@ def cmd_launch_cline(args) -> int:
 
 
 def default_opencode_variant() -> str:
-    """Return the configured default OpenCode reasoning variant."""
-    return os.environ.get("OPENCODE_VARIANT", "high")
+    """Read the default OpenCode reasoning variant.
+    Parameters: none.
+    Returns: the configured variant or high.
+    """
+    print("parameters=none", file=sys.stderr)
+    result = os.environ.get("OPENCODE_VARIANT", "high")
+    print(result, file=sys.stderr)
+    return result
+
+
+def _opencode_config(raw):
+    """Decode optional settings before sending them to the model selector.
+    Parameters: raw - JSON configuration text or None.
+    Returns: the decoded value or None when absent or malformed.
+    """
+    print("raw=<private configuration>", file=sys.stderr)
+    try:
+        data = json.loads(raw) if raw else None
+    except ValueError:
+        data = None
+    print("data=<private configuration>", file=sys.stderr)
+    return data
 
 
 def build_opencode_config_content(
@@ -359,45 +379,12 @@ def build_opencode_config_content(
     Returns: serialized JSON string for OPENCODE_CONFIG_CONTENT.
     """
     print(f"model_id={model_id} variant={variant} existing={bool(existing)}", file=sys.stderr)
-    data: dict[str, Any] = {}
-    if existing:
-        try:
-            parsed = json.loads(existing)
-            if isinstance(parsed, dict):
-                data = parsed
-        except ValueError:
-            pass
-    raw_model = (model_id or "").strip()
-    embedded_variant = ""
-    if "#" in raw_model:
-        raw_model, embedded_variant = raw_model.split("#", 1)
-        raw_model = raw_model.strip()
-        embedded_variant = embedded_variant.strip()
-    selected_variant = (variant or "").strip()
-    if selected_variant in {"", "default"}:
-        selected_variant = embedded_variant if embedded_variant not in {"", "default"} else ""
-    if raw_model:
-        model_spec = f"{raw_model}#{selected_variant}" if selected_variant else raw_model
-        data["model"] = model_spec
-        agents = data.get("agents")
-        if not isinstance(agents, dict):
-            agents = {}
-        else:
-            agents = dict(agents)
-        for role in ("build", "plan"):
-            role_cfg = agents.get(role)
-            merged_role = dict(role_cfg) if isinstance(role_cfg, dict) else {}
-            merged_role["model"] = model_spec
-            agents[role] = merged_role
-        data["agents"] = agents
-        provider_id = raw_model.split("/", 1)[0] if "/" in raw_model else ""
-        if provider_id and provider_id != "opencode-go":
-            disabled = list(data.get("disabled_providers") or []) if isinstance(data.get("disabled_providers"), list) else []
-            if "opencode-go" not in disabled:
-                disabled.append("opencode-go")
-            data["disabled_providers"] = disabled
+    data = acc_native.call(
+        None, "opencode_launch", action="configure", model=model_id,
+        variant=variant, data=_opencode_config(existing),
+    )
     result = json.dumps(data, separators=(",", ":"))
-    print(result, file=sys.stderr)
+    print("result=<private configuration>", file=sys.stderr)
     return result
 
 
@@ -408,22 +395,7 @@ def _extract_model_from_opencode_config(raw: str) -> str:
     Returns: model string if present, otherwise an empty string.
     """
     print(f"raw_len={len(raw or '')}", file=sys.stderr)
-    result = ""
-    if raw:
-        try:
-            data = json.loads(raw)
-        except ValueError:
-            data = None
-        if isinstance(data, dict):
-            top_model = data.get("model")
-            if isinstance(top_model, str) and top_model.strip():
-                result = top_model.strip()
-            else:
-                agent_cfg = data.get("agents") if isinstance(data.get("agents"), dict) else data.get("agent")
-                if isinstance(agent_cfg, dict):
-                    build_cfg = agent_cfg.get("build")
-                    if isinstance(build_cfg, dict) and isinstance(build_cfg.get("model"), str):
-                        result = build_cfg["model"].strip()
+    result = acc_native.call(None, "opencode_launch", action="config_model", data=_opencode_config(raw))
     print(result, file=sys.stderr)
     return result
 
@@ -435,37 +407,16 @@ def sync_opencode_state_variant(model_id: str | None, variant: str | None) -> No
     Returns: None.
     """
     print(f"model_id={model_id} variant={variant}", file=sys.stderr)
-    base_model = (model_id or "").strip().split("#", 1)[0].strip()
-    if not base_model:
-        print(None, file=sys.stderr)
-        return
     state_home = Path(os.environ.get("XDG_STATE_HOME") or (Path.home() / ".local/state"))
     model_json = state_home / "opencode" / "model.json"
-    data: dict[str, Any] = {}
     try:
-        if model_json.is_file():
-            parsed = json.loads(model_json.read_text(encoding="utf-8"))
-            if isinstance(parsed, dict):
-                data = parsed
-        variants = data.get("variant")
-        if not isinstance(variants, dict):
-            variants = {}
-        selected = (variant or "").strip()
-        if selected in {"", "default"}:
-            variants.pop(base_model, None)
-        else:
-            variants[base_model] = selected
-        data["variant"] = variants
-        if "/" in base_model:
-            provider_id, model_name = base_model.split("/", 1)
-            recent = data.get("recent")
-            existing_recent = list(recent) if isinstance(recent, list) else []
-            entry = {"providerID": provider_id, "modelID": model_name}
-            filtered = [
-                item for item in existing_recent
-                if not (isinstance(item, dict) and item.get("providerID") == provider_id and item.get("modelID") == model_name)
-            ]
-            data["recent"] = [entry, *filtered]
+        data = json.loads(model_json.read_text(encoding="utf-8")) if model_json.is_file() else {}
+        data = acc_native.call(
+            None, "opencode_launch", action="state", model=model_id, variant=variant, data=data,
+        )
+        if data is None:
+            print(None, file=sys.stderr)
+            return
         model_json.parent.mkdir(parents=True, exist_ok=True)
         tmp_path = model_json.with_suffix(".json.tmp")
         tmp_path.write_text(json.dumps(data, separators=(",", ":")), encoding="utf-8")
@@ -488,18 +439,16 @@ def build_opencode_launch_command(
     Parameters: prompt - task prompt; resume - whether to continue a session; variant_override - ignored on argv (applied via OPENCODE_CONFIG_CONTENT); model - ignored on argv (applied via OPENCODE_CONFIG_CONTENT); image_paths - validated attached images.
     Returns: the complete OpenCode v2 argument vector.
     """
-    print(f"prompt={prompt} resume={resume} variant_override={variant_override} model={model} image_paths={image_paths}", file=sys.stderr)
+    print(f"prompt=<private> resume={resume} variant_override={variant_override} model={model} image_paths=<private>", file=sys.stderr)
     executable = AGENT_TYPES["opencode"]["command"]
     _unused_command, prompt = apply_image_inputs(
         "opencode", [], prompt, image_paths or []
     )
     command = [executable, *AGENT_TYPES["opencode"].get("args", [])]
-    if resume:
-        command.append("--continue")
-    if prompt.strip():
-        command.extend(["--prompt", prompt])
-    _selector_result = command
-    print(_selector_result, file=sys.stderr)
+    _selector_result = acc_native.call(
+        None, "opencode_launch", action="launch", command=command, prompt=prompt, resume=resume,
+    )
+    print("result=<private command>", file=sys.stderr)
     return _selector_result
 
 
@@ -509,7 +458,7 @@ def parse_github_owner_repo(remote_url: str) -> str | None:
     Parameters: remote_url - Git remote URL string.
     Returns: owner/repo slug when the URL targets github.com, or None otherwise.
     """
-    print(f"remote_url={remote_url}", file=sys.stderr)
+    print("remote_url=<private remote>", file=sys.stderr)
     raw = (remote_url or "").strip()
     patterns = (
         r"^https?://(?:[^@/\s]+@)?github\.com/([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+?)(?:\.git)?/?$",
@@ -614,15 +563,8 @@ def _extract_model_from_command(command: list[str]) -> str:
     Parameters: command - runtime argument vector.
     Returns: model string if present, otherwise an empty string.
     """
-    print(f"command={command}", file=sys.stderr)
-    result = ""
-    for index, token in enumerate(command):
-        if token in {"--model", "-m"} and index + 1 < len(command):
-            result = str(command[index + 1]).strip()
-            break
-        if token.startswith("--model="):
-            result = token.split("=", 1)[1].strip()
-            break
+    print("command=<private command>", file=sys.stderr)
+    result = acc_native.call(None, "opencode_launch", action="command_model", command=command)
     print(result, file=sys.stderr)
     return result
 

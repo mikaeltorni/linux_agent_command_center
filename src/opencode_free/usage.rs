@@ -12,7 +12,7 @@ use std::time::Duration;
 const DEFAULT_CAP: i64 = 200;
 const PAID_ACTIVE_SECONDS: i64 = 6 * 3600;
 const RESET_MEMORY_SECONDS: f64 = 7.0 * 24.0 * 3600.0;
-const PAID: &str = "opencode-go";
+pub(crate) const PAID: &str = "opencode-go";
 const FREE_MODEL: &str = "json_extract(s.model,'$.providerID')='opencode' AND json_extract(s.model,'$.id') LIKE '%-free'";
 const NO_ERROR: &str = "json_extract(sm.data,'$.error.type') IS NULL";
 const REPLIES: &str = "FROM session_message sm JOIN session_v2 s ON s.id=sm.session_id WHERE sm.type='assistant'";

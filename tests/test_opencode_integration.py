@@ -621,3 +621,60 @@ def test_session_exec_submits_only_pending_opencode_goal(monkeypatch, tmp_path):
         sends = [call.args[0] for call in run.call_args_list if "send-keys" in call.args[0]]
         assert sends == [["tmux", "send-keys", "-t", "%41", "Enter"]] * count, draft
     print(None)
+
+
+def test_opencode_model_selection_preserves_user_configuration() -> None:
+    """Verify variant precedence and independent role settings across malformed and valid inputs.
+    Parameters: none.
+    Returns: None.
+    """
+    print("parameters=none")
+    import json
+    tracker = load_tracker()
+    prior = {
+        "agents": {"build": {"temperature": 0.3}, "plan": None, "other": {"model": "keep"}},
+        "disabled_providers": ["other", "opencode-go"],
+        "nested": {"name": "ä", "token": "private-fixture"},
+    }
+    for model, variant, expected in (
+        (" x/y #high ", "default", "x/y#high"),
+        ("x/y#low", "max", "x/y#max"),
+        ("x/y#default", None, "x/y"),
+    ):
+        actual = tracker.build_opencode_config_content(model, variant, json.dumps(prior))
+        assert json.loads(actual) == {
+            **prior, "model": expected,
+            "agents": {"build": {"temperature": 0.3, "model": expected},
+                       "plan": {"model": expected}, "other": {"model": "keep"}},
+        }, (model, variant)
+    for existing in ("not json", "[]", "null"):
+        assert tracker.build_opencode_config_content(None, existing=existing) == "{}", existing
+    assert tracker.format_opencode_model_arg("x/y#low", "max") == "x/y#low"
+    assert tracker.format_opencode_model_arg(" x/y ", " high ") == "x/y#high"
+    print(None)
+
+
+def test_opencode_state_retains_other_models_and_invalid_files(tmp_path, monkeypatch) -> None:
+    """Keep unrelated recent entries and leave broken state untouched.
+    Parameters: tmp_path - isolated state root; monkeypatch - redirect XDG state.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path} monkeypatch={monkeypatch}")
+    import json
+    tracker = load_tracker()
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
+    path = tmp_path / "opencode/model.json"
+    path.parent.mkdir(exist_ok=True)
+    path.write_text("{", encoding="utf-8")
+    tracker.sync_opencode_state_variant("x/y", "max")
+    assert path.read_text(encoding="utf-8") == "{"
+    first = {"providerID": "x", "modelID": "y"}
+    peer = {"providerID": "other", "modelID": "y"}
+    path.write_text(json.dumps({"recent": [peer, first, first], "variant": {"other/y": "high"}}))
+    tracker.sync_opencode_state_variant(" x/y#low ", "max")
+    assert json.loads(path.read_text()) == {
+        "recent": [first, peer], "variant": {"other/y": "high", "x/y": "max"},
+    }
+    tracker.sync_opencode_state_variant("x/y", "default")
+    assert json.loads(path.read_text())["variant"] == {"other/y": "high"}
+    print(None)
