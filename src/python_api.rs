@@ -81,6 +81,7 @@ enum Request {
     CodexTurns { files: Vec<PathBuf>, metadata: bool, agent: bool },
     HarnessTurns { kind: String, files: Vec<PathBuf>, launch: String, agent: bool },
     PromptRecords(prompt_history::records::Query),
+    PromptText { content: Value, unicode_version: crate::pytext::UnicodeVersion },
     ClaudePrompt { record: Value },
     OpencodeTurns { path: PathBuf, session: String },
     OpencodeTurn { path: PathBuf, session: String, now_ms: i64 },
@@ -308,6 +309,7 @@ fn answer(request: Request) -> Value {
             let (records, events) = prompt_history::records::read(&query);
             json!({"result": records, "events": events})
         }
+        Request::PromptText { content, unicode_version } => json!({"result": prompt_history::content::python_text(&content, unicode_version), "events": []}),
         Request::ClaudePrompt { record } => json!({"result": prompt_history::claude::prompt(&record), "events": []}),
         Request::OpencodeTurns { path, session } => {
             let (turns, events) = prompt_history::opencode::turns(&path, &session);
