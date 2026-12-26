@@ -6,7 +6,7 @@ import time
 import re
 import subprocess
 
-
+import acc_native
 
 
 _spotify_title = None
@@ -20,15 +20,18 @@ def spotify_artists(metadata):
     Parameters: metadata - textual GVariant response from the player.
     Returns: nonempty artist names in their published order.
     """
-    print(f"metadata={metadata}")
-    result = []
-    match = re.search(r"[\"']xesam:artist[\"']:\s*<(\[(?:(?:'(?:\\.|[^'\\])*'|\"(?:\\.|[^\"\\])*\")\s*,?\s*)*\])>", metadata)
-    if match:
-        try:
-            values = ast.literal_eval(match.group(1))
-            result = [value.strip() for value in values if isinstance(value, str) and value.strip()]
-        except (ValueError, SyntaxError):
-            pass
+    print(f"metadata=<redacted MPRIS>")
+    if "\\N{" in metadata:
+        result = []
+        match = re.search(r"[\"']xesam:artist[\"']:\s*<(\[(?:(?:'(?:\\.|[^'\\])*'|\"(?:\\.|[^\"\\])*\")\s*,?\s*)*\])>", metadata)
+        if match:
+            try:
+                values = ast.literal_eval(match.group(1))
+                result = [value.strip() for value in values if isinstance(value, str) and value.strip()]
+            except (ValueError, SyntaxError):
+                pass
+    else:
+        result = acc_native.call(None, "afk_spotify", action="artists", metadata=metadata)
     print(result)
     return result
 
@@ -42,11 +45,17 @@ def query_spotify_playback():
     print("parameters=none")
     try:
         result = subprocess.run(["gdbus", "call", "--session", "--dest", "org.mpris.MediaPlayer2.spotify", "--object-path", "/org/mpris/MediaPlayer2", "--method", "org.freedesktop.DBus.Properties.GetAll", "org.mpris.MediaPlayer2.Player"], capture_output=True, text=True, timeout=1, check=False)
-        playing = re.search(r"['\"]PlaybackStatus['\"]:\s*<(['\"])Playing\1>", result.stdout)
-        match = re.search(r"['\"]xesam:title['\"]:\s*<((?:'[^'\\]*(?:\\.[^'\\]*)*'|\"[^\"\\]*(?:\\.[^\"\\]*)*\"))>", result.stdout)
-        title = ast.literal_eval(match.group(1)).strip() if result.returncode == 0 and playing and match else None
-        artists = spotify_artists(result.stdout) if title else []
-        result = (f"{', '.join(artists)} - {title}" if artists else title) if title and title != "Spotify Premium" else None
+        if "\\N{" in result.stdout:
+            playing = re.search(r"['\"]PlaybackStatus['\"]:\s*<(['\"])Playing\1>", result.stdout)
+            match = re.search(r"['\"]xesam:title['\"]:\s*<((?:'[^'\\]*(?:\\.[^'\\]*)*'|\"[^\"\\]*(?:\\.[^\"\\]*)*\"))>", result.stdout)
+            title = ast.literal_eval(match.group(1)).strip() if result.returncode == 0 and playing and match else None
+            artists = spotify_artists(result.stdout) if title else []
+            result = (f"{', '.join(artists)} - {title}" if artists else title) if title and title != "Spotify Premium" else None
+        else:
+            result = acc_native.call(
+                None, "afk_spotify", action="playback",
+                returncode=result.returncode, stdout=result.stdout,
+            )
     except (OSError, subprocess.SubprocessError, ValueError, SyntaxError):
         result = None
     print(result)

@@ -157,6 +157,10 @@ def test_spotify_artist_metadata_handles_escaping_and_absence(monkeypatch):
     assert module.query_spotify_playback() == "A Song"
     reply = "({'PlaybackStatus': <'Paused'>, 'Metadata': <{'xesam:title': <'A Song'>, 'xesam:artist': <['Artist']>}>},)"
     assert module.query_spotify_playback() is None
+    reply = r"({'PlaybackStatus': <'Playing'>, 'Metadata': <{'xesam:title': <'A\n\u00e9'>, 'xesam:artist': <[' Artist ', 'A\x2db']>}>},)"
+    assert module.query_spotify_playback() == "Artist, A-b - A\né"
+    reply = r"({'PlaybackStatus': <'Playing'>, 'Metadata': <{'xesam:title': <'\N{LATIN SMALL LETTER A}'>, 'xesam:artist': <['\N{LATIN SMALL LETTER A}']>}>},)"
+    assert module.query_spotify_playback() == "a - a"
     print(None)
 
 
