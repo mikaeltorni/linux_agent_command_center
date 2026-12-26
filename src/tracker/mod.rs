@@ -1,6 +1,7 @@
 //! The tracker's live agent table, shared with the Python commands.
 
 pub mod commands;
+pub mod console;
 pub mod finish;
 pub mod log;
 pub mod lmstudio;

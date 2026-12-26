@@ -66,7 +66,7 @@ pub fn refresh(mut models: Value) -> Value {
 /// Group a prediction count by thousands.
 /// Parameters: value - model input or output count.
 /// Returns: grouped count or a question mark for invalid counters.
-fn count(value: &Value) -> String {
+pub(super) fn count(value: &Value) -> String {
     eprintln!("value=<redacted counter>");
     let numeric = value
         .as_str()
@@ -94,11 +94,7 @@ fn count(value: &Value) -> String {
 /// Returns: compact throughput, counts, status and queue depth.
 pub fn summary(stats: &Value) -> String {
     eprintln!("stats=<redacted>");
-    let tps = &stats["tokensPerSecond"];
-    let rate = tps.as_f64().or_else(|| tps.as_str()?.trim().parse().ok());
-    let mut parts = vec![rate
-        .map(|n| format!("{n:.1} tok/s"))
-        .unwrap_or_else(|| "n/a".into())];
+    let mut parts = vec![throughput(&stats["tokensPerSecond"])];
     if stats.as_object().is_none_or(Object::is_empty) {
         parts[0] = "LM TPS n/a".into();
     }
@@ -148,4 +144,28 @@ pub fn show(tracker: &Tracker) -> io::Result<u8> {
     println!("{}", lines.join("\n"));
     eprintln!("result=0");
     Ok(0)
+}
+
+/// Convert a numeric or text metric.
+/// Parameters: value - model or usage counter.
+/// Returns: number when available.
+pub(super) fn numeric(value: &Value) -> Option<f64> {
+    eprintln!("value=<redacted metric>");
+    let result = value
+        .as_f64()
+        .or_else(|| value.as_str()?.trim().parse().ok());
+    eprintln!("result={result:?}");
+    result
+}
+
+/// Format one prediction speed.
+/// Parameters: value - tokens per second.
+/// Returns: speed with units or an unavailable marker.
+pub(super) fn throughput(value: &Value) -> String {
+    eprintln!("value=<redacted metric>");
+    let result = numeric(value)
+        .map(|n| format!("{n:.1} tok/s"))
+        .unwrap_or_else(|| "n/a".into());
+    eprintln!("result={result}");
+    result
 }
