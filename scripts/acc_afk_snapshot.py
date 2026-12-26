@@ -35,11 +35,7 @@ def read_snapshot(path):
     Returns: snapshot dictionary or an empty dictionary.
     """
     print(f"path={path}")
-    try:
-        value = json.loads(path.read_text(encoding="utf-8"))
-        result = value if isinstance(value, dict) else {}
-    except (OSError, ValueError):
-        result = {}
+    result = acc_native.call(None, "afk_snapshot", action="read_snapshot", path=str(path))
     print(f"count={len(result)}")
     return result
 
@@ -86,7 +82,9 @@ def idle_delay_or(value, fallback):
     Returns: the effective delay in seconds.
     """
     print(f"value={value} fallback={fallback}")
-    result = value if type(value) is int and value > 0 else fallback
+    result = acc_native.call(
+        None, "afk_snapshot", action="idle_delay", value=value, fallback=fallback
+    )
     print(result)
     return result
 
@@ -115,15 +113,10 @@ def read_afk_timeout(path):
         override or unavailable audio output uses the base delay.
     """
     print(f"path={path}")
-    try:
-        settings = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        settings = {}
-    if not isinstance(settings, dict):
-        settings = {}
-
-    result = idle_delay_or(settings.get("afk_timeout_seconds"), 300)
-    muted_delay = idle_delay_or(settings.get("afk_muted_timeout_seconds"), result)
+    settings = read_snapshot(path)
+    result, muted_delay = acc_native.call(
+        None, "afk_snapshot", action="timeout_delays", settings=settings
+    )
     if muted_delay != result and default_audio_sink_muted():
         result = muted_delay
     print(result)
@@ -173,13 +166,10 @@ def inset_geometry(geometry):
     Returns: centered Tk geometry and drawing dimensions, or (None, None) for invalid geometry.
     """
     print(f"geometry={geometry}")
-    match = re.fullmatch(r"(\d+)x(\d+)([+-]\d+)([+-]\d+)", geometry or "")
-    result = (None, None)
-    if match:
-        width, height, x, y = map(int, match.groups())
-        inner_width, inner_height = round(width * 0.9), round(height * 0.9)
-        left, top = x + (width - inner_width) // 2, y + (height - inner_height) // 2
-        result = (f"{inner_width}x{inner_height}{left:+d}{top:+d}", (inner_width, inner_height))
+    geometry, dimensions = acc_native.call(
+        None, "afk_snapshot", action="inset_geometry", geometry=geometry or ""
+    )
+    result = (geometry, None if dimensions is None else tuple(dimensions))
     print(result)
     return result
 
@@ -261,7 +251,9 @@ def finite_number(value):
     Returns: finite float, or None when the field is unusable.
     """
     print(f"value={value}")
-    result = float(value) if isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value) else None
+    result = None if isinstance(value, float) and not math.isfinite(value) else acc_native.call(
+        None, "afk_snapshot", action="finite_number", value=value
+    )
     print(result)
     return result
 
@@ -396,8 +388,9 @@ def clip_card_text(value, limit):
     Parameters: value - field to display; limit - maximum character count.
     Returns: single-line field shortened when necessary.
     """
-    print(f"value={value} limit={limit}")
-    text = " ".join(str(value).split())
-    result = text if len(text) <= limit else text[:limit - 1].rstrip() + "…"
+    print(f"value=<redacted> limit={limit}")
+    result = acc_native.call(
+        None, "afk_snapshot", action="clip_card_text", value=str(value), limit=limit
+    )
     print(result)
     return result

@@ -14,3 +14,4 @@ pub mod activity_socket;
 pub mod media;
 pub mod spotify;
 pub mod card_geometry;
+pub mod snapshot;
