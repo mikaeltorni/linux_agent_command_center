@@ -25,6 +25,7 @@ use crate::prompt_history;
 use crate::run_record;
 use crate::runtime_history;
 use crate::window_select::index::state_dir as state_folder;
+use crate::window_icons;
 use crate::{task_category, task_time};
 use crate::window_select::grid::{assign_monitors, numbers, Area, Tile};
 use crate::window_snapshot::{Reader, WindowState};
@@ -52,6 +53,7 @@ static RESOLVER: LazyLock<Mutex<Resolver>> = LazyLock::new(Mutex::default);
 #[serde(tag = "op", rename_all = "snake_case")]
 enum Request {
     WindowStates { windows: Vec<u32> },
+    WindowIcons(window_icons::api::Operation),
     LatestWorktree(Session),
     LinkedWorktrees(Session),
     SessionFiles(Session),
@@ -179,6 +181,7 @@ fn number_windows(windows: Vec<(String, Option<i64>, [i64; 4])>, monitors: Vec<[
 fn answer(request: Request) -> Value {
     match request {
         Request::WindowStates { windows } => finish(window_states(&windows), json!([])),
+        Request::WindowIcons(operation) => window_icons::api::answer(operation),
         Request::NumberWindows { windows, monitors } => json!({"result": number_windows(windows, monitors), "events": []}),
         Request::CliWindowAssign { windows, state_dir } => {
             let folder = state_dir.unwrap_or_else(state_folder);

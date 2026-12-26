@@ -51,9 +51,9 @@ PROGRAMMING_PROMPTS_DIR="{tmp_path / 'unused-prompts'}"
 # Keep the token-counter component outside this staged runtime installation.
 # Parameters: none. Returns: zero.
 install_codex_token_counter_dependency() {{ printf 'parameters=none\\n0\\n'; }}
-# Leave out the native tools, which have their own tests. Parameters: $1 - directory. Returns: zero.
-acc_install_tracker_library() {{ printf 'directory=%s\\n0\\n' "$1" >&2; }}
-acc_install_tracker_tools() {{ printf 'directory=%s\\n0\\n' "$1" >&2; }}
+# Copy the tested native library and icon tool; omit unrelated tools. Parameters: $1 - directory. Returns: zero.
+acc_install_tracker_library() {{ printf 'directory=%s\\n' "$1" >&2; install -D -m 0755 "$SCRIPT_DIR/target/release/libacc_tools.so" "$1/libacc_tools.so" && printf '0\\n' >&2; }}
+acc_install_tracker_tools() {{ printf 'directory=%s\\n' "$1" >&2; install -D -m 0755 "$SCRIPT_DIR/target/release/acc-window-icons" "$1/acc-window-icons" && printf '0\\n' >&2; }}
 # Run the fixture installer. Parameters: command arguments. Returns: command status.
 run_as_target() {{ printf 'parameters=%s\\n' "$*" >&2; local status=0; "$@" || status=$?; printf '%s\\n' "$status" >&2; return "$status"; }}
 {_extract_bash_function(tracker_lib, "install_acc_entrypoint")}
@@ -108,9 +108,9 @@ PROGRAMMING_PROMPTS_DIR="$TARGET_HOME/unused-prompts"
 # Keep the token-counter component outside this staged runtime installation.
 # Parameters: none. Returns: zero.
 install_codex_token_counter_dependency() {{ printf 'parameters=none\\n0\\n'; }}
-# Leave out the native tools, which have their own tests. Parameters: $1 - directory. Returns: zero.
-acc_install_tracker_library() {{ printf 'directory=%s\\n0\\n' "$1" >&2; }}
-acc_install_tracker_tools() {{ printf 'directory=%s\\n0\\n' "$1" >&2; }}
+# Copy the tested native library and icon tool; omit unrelated tools. Parameters: $1 - directory. Returns: zero.
+acc_install_tracker_library() {{ printf 'directory=%s\\n' "$1" >&2; install -D -m 0755 "$SCRIPT_DIR/target/release/libacc_tools.so" "$1/libacc_tools.so" && printf '0\\n' >&2; }}
+acc_install_tracker_tools() {{ printf 'directory=%s\\n' "$1" >&2; install -D -m 0755 "$SCRIPT_DIR/target/release/acc-window-icons" "$1/acc-window-icons" && printf '0\\n' >&2; }}
 run_as_target() {{ "$@"; }}
 msg() {{ :; }}
 apt_install() {{ printf '%s\\n' "$@" >> "$TARGET_HOME/packages"; }}

@@ -140,7 +140,7 @@ def build_native_library() -> None:
     """
     print("parameters=none", file=sys.stderr)
     if shutil.which("cargo"):
-        subprocess.run(["cargo", "build", "--quiet", "--release", "--locked", "--lib", "--bin", "acc-afk-windows"], cwd=_REPO_ROOT, check=True)
+        subprocess.run(["cargo", "build", "--quiet", "--release", "--locked", "--lib", "--bin", "acc-afk-windows", "--bin", "acc-window-icons"], cwd=_REPO_ROOT, check=True)
     print(None, file=sys.stderr)
 
 

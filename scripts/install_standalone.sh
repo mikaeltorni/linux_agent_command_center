@@ -200,7 +200,7 @@ preinstall_agent_command_center_runtime() {
   run_as_target install -D -m 0755 "$SCRIPT_DIR/scripts/antigravity_status.py" "$bin_dir/antigravity_status.py"
   acc_install_tracker_tools "$bin_dir" || return 1
   run_as_target install -D -m 0644 "$SCRIPT_DIR/scripts/acc-opencode-lifecycle.js" "$TARGET_HOME/.config/opencode/plugins/acc-opencode-lifecycle.js"
-  run_as_target env HOME="$TARGET_HOME" python3 "$bin_dir/acc_window_icons.py" --install-all
+  run_as_target env HOME="$TARGET_HOME" "$bin_dir/acc-window-icons" --install-all
   local bg_logo_icon_dir="$TARGET_HOME/.local/share/acc-afk-icons"
   run_as_target mkdir -p "$bg_logo_icon_dir" || return 1
   run_as_target cp "$SCRIPT_DIR/assets/afk-icons"/*.{png,svg} "$bg_logo_icon_dir/" || return 1
