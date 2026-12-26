@@ -212,6 +212,7 @@ pub fn run(tracker: &Tracker, command: Command) -> u8 {
 /// Parameters: tracker - files and log.
 /// Returns: status 0, or the file error.
 fn list(tracker: &Tracker) -> io::Result<u8> {
+    eprintln!("tracker=<redacted>");
     let mut lines = String::new();
     tracker.update(|state| {
         let changed = queue::cancel_orphans(tracker, state);
@@ -225,6 +226,7 @@ fn list(tracker: &Tracker) -> io::Result<u8> {
         changed
     })?;
     print!("{}", if lines.is_empty() { "Local queue is empty.\n" } else { &lines });
+    eprintln!("result=0");
     Ok(0)
 }
 

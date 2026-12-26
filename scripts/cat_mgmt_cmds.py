@@ -129,7 +129,11 @@ def cmd_finish(args) -> int:
 
 
 def cmd_status(_args) -> int:
-    """Handle the status command."""
+    """Handle the status command.
+    Parameters: _args - unused command options.
+    Returns: zero after processing.
+    """
+    print("_args=<redacted command options>", file=sys.stderr)
     with locked_state() as state:
         removed = clean_stale_agents(state)
         discovered = scan_live_agents(state)
@@ -151,6 +155,7 @@ def cmd_status(_args) -> int:
         print("No tracked sessions running.")
     if shutdown_requested:
         print("Shutdown is armed and will run when tracked sessions finish.")
+    print(0, file=sys.stderr)
     return 0
 
 

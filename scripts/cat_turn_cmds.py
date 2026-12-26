@@ -419,9 +419,14 @@ def _complete_tracked_turn_impl(
 
 
 def cmd_process_pending_qwen_interrupts(args) -> int:
-    """Handle the process pending qwen interrupts command."""
+    """Handle the process pending qwen interrupts command.
+    Parameters: args - cleanup delay.
+    Returns: zero after processing.
+    """
+    print("args=<redacted command options>", file=sys.stderr)
     if args.delay > 0:
         time.sleep(args.delay)
     with locked_state() as state:
         process_pending_qwen_interrupts(state)
+    print(0, file=sys.stderr)
     return 0

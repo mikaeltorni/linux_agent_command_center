@@ -15,12 +15,13 @@ const IGNORED: [&str; 5] = ["codex-agent-tracker", "/notify_agent.py", "kokoro-t
 /// Parameters: tracker - files and log; state - agent table.
 /// Returns: whether an agent was added.
 pub fn discover(tracker: &Tracker, state: &mut Object) -> bool {
+    eprintln!("tracker=<redacted> state=<redacted>");
     let commands = own_commands();
     let found: BTreeMap<i32, Object> = commands.iter().filter_map(|(id, words)| Some((*id, classify(*id, words)?))).collect();
     let tracked: HashSet<i32> = rows(state, "agents").map(|(_, agent)| pid(agent, "pid")).collect();
     let nested = |id: i32| ancestors(id, &commands).any(|parent| found.contains_key(&parent));
     let new: Vec<(&i32, &Object)> = found.iter().filter(|(id, _)| !tracked.contains(id) && !nested(**id)).collect();
-    let Some(agents) = state.get_mut("agents").and_then(Value::as_object_mut) else { return false };
+    let Some(agents) = state.get_mut("agents").and_then(Value::as_object_mut) else { eprintln!("result=false"); return false };
     for (id, agent) in &new {
         let token = format!("scan-{id}-{}", parent_and_start(**id).1);
         let mut agent = (*agent).clone();
@@ -31,7 +32,9 @@ pub fn discover(tracker: &Tracker, state: &mut Object) -> bool {
         let labels: Vec<&str> = new.iter().map(|(_, agent)| text(agent, "label")).collect();
         tracker.log.add(&format!("discovered: {}", labels.join(", ")));
     }
-    !new.is_empty()
+    let changed = !new.is_empty();
+    eprintln!("result={changed}");
+    changed
 }
 
 /// List the processes of this user.
