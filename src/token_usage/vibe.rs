@@ -9,6 +9,8 @@ use std::path::Path;
 
 /// Start of the source name of the web console.
 pub const CONSOLE: &str = "vibe-admin://";
+/// Saved totals, in the tracker state directory.
+pub const STATE: &str = "vibe_admin_usage.json";
 const WORKSPACE: &str = "6b685734-9baf-462e-b0d0-4136b5dc5c63";
 
 /// A line of a session journal.
@@ -102,23 +104,38 @@ pub struct Console {
     pub error: Value,
 }
 
+/// Read the settings of the web console.
+/// Parameters: none; reads the environment.
+/// Returns: the workspace, and whether the console may be read.
+pub fn settings() -> (String, bool) {
+    let variable = |name: &str| std::env::var(name).ok().map(|value| crate::pytext::strip(&value).to_string());
+    let workspace = variable("ACC_VIBE_ADMIN_WORKSPACE_ID").unwrap_or_else(|| WORKSPACE.to_string());
+    let switch = variable("ACC_VIBE_ADMIN_USAGE").unwrap_or_default().to_lowercase();
+    let enabled = !workspace.is_empty() && !["0", "false", "no"].contains(&switch.as_str());
+    (workspace, enabled)
+}
+
+/// Read the saved totals of the web console.
+/// Parameters: saved - contents of its state file.
+/// Returns: positive tokens by valid day.
+pub fn saved_days(saved: &crate::tracker::Object) -> Days {
+    let days = saved.get("daily").and_then(Value::as_object).into_iter().flatten();
+    days.filter_map(|(day, tokens)| Some((day.clone(), tokens.as_i64().filter(|tokens| *tokens > 0 && is_date(day))?))).collect()
+}
+
 impl Console {
     /// Read the settings and the saved totals.
     ///
     /// Parameters: state - tracker state directory.
     /// Returns: the totals; empty when the console is switched off.
     pub fn read(state: &Path) -> Self {
-        let variable = |name: &str| std::env::var(name).ok().map(|value| crate::pytext::strip(&value).to_string());
-        let workspace = variable("ACC_VIBE_ADMIN_WORKSPACE_ID").unwrap_or_else(|| WORKSPACE.to_string());
-        let switch = variable("ACC_VIBE_ADMIN_USAGE").unwrap_or_default().to_lowercase();
-        let enabled = !workspace.is_empty() && !["0", "false", "no"].contains(&switch.as_str());
-        let saved = if enabled { crate::tracker::read_or_empty(&state.join("vibe_admin_usage.json")) } else { Default::default() };
+        let (workspace, enabled) = settings();
+        let saved = if enabled { crate::tracker::read_or_empty(&state.join(STATE)) } else { Default::default() };
         let text = |name: &str| saved.get(name).filter(|value| value.is_string()).cloned().unwrap_or_default();
-        let days = saved.get("daily").and_then(Value::as_object).into_iter().flatten();
         Self {
             enabled,
             source: format!("{CONSOLE}{workspace}"),
-            days: days.filter_map(|(day, tokens)| Some((day.clone(), tokens.as_i64().filter(|tokens| *tokens > 0 && is_date(day))?))).collect(),
+            days: saved_days(&saved),
             login_required: saved.get("login_required").is_some_and(super::filled),
             fetched_day: text("fetched_day"),
             error: text("error"),

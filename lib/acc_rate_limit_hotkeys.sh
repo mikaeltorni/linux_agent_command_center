@@ -43,7 +43,7 @@ if [ -f "$HOME/.config/codex-agent-tracker/env" ]; then
   # shellcheck disable=SC1091
   . "$HOME/.config/codex-agent-tracker/env"
 fi
-exec python3 "${HOME}/.local/bin/acc_rate_limit_windows.py" "$@"
+exec "${HOME}/.local/bin/acc-limited-windows" "$@"
 EOF
   run_as_target chmod +x "$bin_dir/acc-rate-limit-windows"
   acc_hotkey_register "$ACC_RATE_LIMIT_HIDE_KEY_PATH" \

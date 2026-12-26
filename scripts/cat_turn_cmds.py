@@ -427,17 +427,6 @@ def cmd_process_pending_qwen_interrupts(args) -> int:
     return 0
 
 
-def cmd_set_child_pid(args) -> int:
-    """Handle the set child pid command."""
-    with locked_state() as state:
-        agent = state.get("agents", {}).get(args.token)
-        if not agent:
-            return 1
-        agent["child_pid"] = args.pid
-        append_log(f"child pid {agent.get('kind')} {agent.get('label')} wrapper={agent.get('pid')} child={args.pid}")
-    return 0
-
-
 def cmd_latest_session_id(args) -> int:
     """Handle the latest session id command."""
     session_id = latest_session_id(args.kind, args.cwd, args.codex_home)

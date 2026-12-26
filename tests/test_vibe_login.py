@@ -6,6 +6,8 @@ from pathlib import Path
 import subprocess
 import sys
 
+from rust_tools import tool_path
+
 TRACKER = Path(__file__).resolve().parents[1] / "scripts/codex-agent-tracker"
 
 
@@ -55,7 +57,7 @@ fi
     assert len(calls) == 2 and "--new-window" in calls[0]
     assert "https://admin.mistral.ai/organization/workspaces/ws-test/usage" in calls[0]
     assert "--headless" in calls[1] and "usage.costTimeseries" in calls[1]
-    refresh = [sys.executable, str(TRACKER.with_name("vibe_admin_usage.py")), "--refresh", "--force"]
+    refresh = [tool_path("acc-vibe-usage"), "--refresh", "--force"]
     with (profile / ".acc-lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         saved = cache.read_bytes()

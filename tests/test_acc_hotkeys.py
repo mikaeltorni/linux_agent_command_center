@@ -239,8 +239,8 @@ def test_tracker_installs_the_nordic_hotkeys_through_the_shared_helper():
     assert "acc-rate-limit-windows hide" in source
     assert "acc-rate-limit-windows show" in source
     assert "acc_hotkey_register" in source
-    # The wrapper must reach the installed module, not the repository copy.
-    assert 'exec python3 "${HOME}/.local/bin/acc_rate_limit_windows.py" "$@"' in source
+    # The wrapper must reach the installed program, not the repository copy.
+    assert 'exec "${HOME}/.local/bin/acc-limited-windows" "$@"' in source
     print(None)
 
 

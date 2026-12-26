@@ -8,6 +8,7 @@ pub mod probe;
 pub mod rollout;
 pub mod windows;
 
+pub use accounts::weekly_floor;
 use crate::state::home_dir;
 use crate::tracker::scan::own_commands;
 use crate::tracker::{read_or_empty, Object, Tracker};

@@ -2,19 +2,19 @@
 
 import pytest
 
+from rust_tools import tool_path
 from test_acc_help import _reference, tracker
 
 
-def test_weekly_floor_configuration(tmp_path, monkeypatch, capsys):
+def test_weekly_floor_configuration(tmp_path, monkeypatch, capfd):
     """Query, persist, override and clear the threshold using ACC commands.
 
     Parameters: tmp_path - isolated tracker state; monkeypatch - env overrides;
-        capsys - captured command output.
+        capfd - captured command output.
     Returns: None.
     """
-    print(f"tmp_path={tmp_path} monkeypatch={monkeypatch} capsys={capsys}")
-    monkeypatch.setattr(tracker, "STATE_DIR", tmp_path)
-    monkeypatch.setattr(tracker, "SETTINGS_FILE", tmp_path / "settings.json")
+    print(f"tmp_path={tmp_path} monkeypatch={monkeypatch} capfd={capfd}")
+    tool_path("acc-tracker")
     monkeypatch.setenv("ACC_TRACKER_STATE_DIR", str(tmp_path))
     monkeypatch.delenv("ACC_CODEX_WEEKLY_FLOOR_PERCENT", raising=False)
     for argv, status, expected in (
@@ -27,16 +27,16 @@ def test_weekly_floor_configuration(tmp_path, monkeypatch, capsys):
     ):
         args = tracker.parse_args(["cx-weekly-floor", *argv])
         assert args.func(args) == status, argv
-        output = capsys.readouterr()
+        output = capfd.readouterr()
         assert expected in output.out + output.err, argv
     monkeypatch.setenv("ACC_CODEX_WEEKLY_FLOOR_PERCENT", "7.5")
     args = tracker.parse_args(["cx-weekly-floor"])
     assert args.func(args) == 0
-    assert "7.5%" in capsys.readouterr().out
+    assert "7.5%" in capfd.readouterr().out
     monkeypatch.delenv("ACC_CODEX_WEEKLY_FLOOR_PERCENT")
     args = tracker.parse_args(["cx-weekly-floor", "--clear"])
     assert args.func(args) == 0
-    assert "off" in capsys.readouterr().out
+    assert "off" in capfd.readouterr().out
     print(None)
 
 
@@ -59,17 +59,17 @@ def test_weekly_floor_help(topic):
     (95, 3600, True), (96, 3600, True), (95, -1, False), (94.9, 3600, False),
 ])
 def test_weekly_floor_switching_and_visibility(
-    tmp_path, monkeypatch, capsys, account, used, reset_delta, blocked,
+    tmp_path, monkeypatch, capfd, account, used, reset_delta, blocked,
 ):
     """Apply the same weekly reset boundary to launches, switchers and AFK quota rows.
 
     Parameters: tmp_path - isolated tracker state; monkeypatch - env and launch patches;
-        capsys - captured command output; account - protected account to check;
+        capfd - captured command output; account - protected account to check;
         used - weekly percentage used;
         reset_delta - seconds until reset; blocked - expected weekly restriction.
     Returns: None.
     """
-    print(f"tmp_path={tmp_path} monkeypatch={monkeypatch} capsys={capsys} account={account} used={used} reset_delta={reset_delta} blocked={blocked}")
+    print(f"tmp_path={tmp_path} monkeypatch={monkeypatch} capfd={capfd} account={account} used={used} reset_delta={reset_delta} blocked={blocked}")
     import json
     import time
     from unittest.mock import Mock
@@ -102,9 +102,9 @@ def test_weekly_floor_switching_and_visibility(
     path.parent.mkdir()
     path.write_text(json.dumps(status))
     expected = [instance for instance in (1, 2, 3) if not blocked or instance != account]
-    capsys.readouterr()
+    capfd.readouterr()
     assert accounts.run_instance_command(["list", "--json"]) == 0
-    assert [row["id"] for row in json.loads(capsys.readouterr().out)["instances"]] == expected
+    assert [row["id"] for row in json.loads(capfd.readouterr().out)["instances"]] == expected
     assert list(available_cli_instances(status)) == [f"CX{account}" for account in expected]
     assert [row[0] for row in codex_limit_lines(status, 3, set())] == [f"CX{account}" for account in expected]
     transcript = tmp_path / ".codex/sessions/2026/12/09/rollout-thread-weekly-floor.jsonl"

@@ -19,7 +19,7 @@ const XDOTOOL_TIMEOUT: Duration = Duration::from_secs(5);
 ///
 /// Parameters: arguments - its command and options.
 /// Returns: its output, or None when it is missing or fails.
-fn xdotool(arguments: &[&str]) -> Option<String> {
+pub(crate) fn xdotool(arguments: &[&str]) -> Option<String> {
     match output_within(Command::new("xdotool").args(arguments), XDOTOOL_TIMEOUT) {
         Ok(output) => Some(String::from_utf8_lossy(&output).into_owned()),
         Err(error) => {

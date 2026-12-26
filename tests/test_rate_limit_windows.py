@@ -1,555 +1,321 @@
-"""Tests for hiding ACC agent terminals whose harness is rate limited."""
+"""Public checks for hiding rate-limited terminals, with a fake desktop and real processes."""
 
 from __future__ import annotations
 
+import json
 import os
 import subprocess
 import time
 from pathlib import Path
 
-import acc_rate_limit_windows as W
+import pytest
+
+from rust_tools import tool_path
 from test_standalone_install_common import installed_tracker_modules
 
-NOW = 1_000_000.0
-
-# Process tree of a real ACC terminal: kitty owns the window, the tmux client
-# that names the session is a descendant.
-AGENT_TABLE: dict[int, tuple[int, str]] = {
-    1: (0, "/sbin/init"),
-    100: (1, "/usr/bin/kitty --class kitty-acc-agent-claude bash -lc exec"),
-    101: (100, "tmux attach -t acc-claude-90b3c9092ac4"),
-    200: (1, "/usr/bin/kitty --class kitty-acc-agent-codex bash -lc exec"),
-    201: (200, "tmux attach -t acc-codex-02c6aea9b72d"),
-    300: (1, "/usr/bin/kitty --class kitty"),
-}
-
-WINDOW_PIDS = {"100001": 100, "100002": 200, "100003": 300}
-
-REGISTRY_ROWS = [
-    {
-        "tmux_name": "acc-codex-02c6aea9b72d",
-        "launch_env": {"ACC_CODEX_INSTANCE": "2"},
-    },
-    {"tmux_name": "acc-claude-90b3c9092ac4", "launch_env": {}},
-]
+CLAUDE = "acc-claude-90b3c9092ac4"
+CODEX = "acc-codex-02c6aea9b72d"
+XDOTOOL = """#!/bin/bash
+echo "xdotool $*" >> "$DESK/calls"
+case "$1" in
+  search) cat "$DESK/windows" ;;
+  getwindowpid) cat "$DESK/pid-$2" ;;
+  *) [[ ! -e "$DESK/refuse-${!#}" ]] ;;
+esac
+"""
 
 
-class FakeRunner:
-    """Injectable ``subprocess.run`` double recording every xdotool call."""
+class Desk:
+    """A fake desktop whose terminals are real processes."""
 
-    def __init__(self, *, window_ids: list[str], minimize_failures: set[str] = frozenset()):
-        """Store the windows ``xdotool search`` should report.
+    def __init__(self, root: Path) -> None:
+        """Create the fake programs.
 
-        Args:
-            window_ids: Ids returned by the search call.
-            minimize_failures: Window ids whose minimize call must fail.
+        Parameters: root - isolated directory, also the tracker state.
+        Returns: None.
         """
-        self.window_ids = window_ids
-        self.minimize_failures = set(minimize_failures)
-        self.calls: list[list[str]] = []
+        print(f"root={root}")
+        self.root, self.processes = root, []
+        (root / "windows").touch()
+        (root / "calls").touch()
+        for name, text in {"xdotool": XDOTOOL, "gdbus": '#!/bin/bash\necho "gdbus $*" >> "$DESK/calls"\n'}.items():
+            (root / name).write_text(text)
+            (root / name).chmod(0o700)
+        self.publish({})
+        print(None)
 
-    def __call__(self, argv, **kwargs):
-        """Return a canned result for one xdotool invocation."""
-        self.calls.append(list(argv))
-        action = argv[1]
-        if action == "search":
-            return subprocess.CompletedProcess(
-                argv, 0, "\n".join(self.window_ids) + "\n", ""
-            )
-        if action == "getwindowpid":
-            pid = WINDOW_PIDS.get(argv[2], 0)
-            return subprocess.CompletedProcess(argv, 0 if pid else 1, str(pid), "")
-        if action == "windowminimize":
-            failed = argv[2] in self.minimize_failures
-            return subprocess.CompletedProcess(argv, 1 if failed else 0, "", "")
-        raise AssertionError(f"unexpected xdotool call: {argv}")
+    def open(self, window: str, title: str) -> None:
+        """Open a terminal whose child process has the given command line.
 
-    def minimized(self) -> list[str]:
-        """Return the window ids a minimize call targeted, in order."""
-        return [call[2] for call in self.calls if call[1] == "windowminimize"]
+        Parameters: window - window ID; title - command line of the child.
+        Returns: None.
+        """
+        print(f"self={self!r} window={window} title={title}")
+        script = 'bash -c \'exec -a "$0" sleep 60\' "$1" & wait'
+        process = subprocess.Popen(["bash", "-c", script, "terminal", title], start_new_session=True)
+        self.processes.append(process)
+        (self.root / f"pid-{window}").write_text(f"{process.pid}\n")
+        with (self.root / "windows").open("a") as windows:
+            windows.write(f"{window}\n")
+        wanted = title.encode()
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline:
+            children = Path(f"/proc/{process.pid}/task/{process.pid}/children").read_text().split()
+            if any(Path(f"/proc/{child}/cmdline").read_bytes().startswith(wanted) for child in children):
+                break
+            time.sleep(0.01)
+        else:
+            raise AssertionError("the terminal did not start")
+        print(None)
 
+    def publish(self, programs: dict) -> None:
+        """Publish the quotas.
 
-def _which(name: str) -> str | None:
-    """Resolve only the executables this module is allowed to use."""
-    return "/usr/bin/xdotool" if name == "xdotool" else None
+        Parameters: programs - quota by program.
+        Returns: None.
+        """
+        print(f"self={self!r} programs={programs}")
+        path = self.root / "agentic-cli-status/status.json"
+        path.parent.mkdir(exist_ok=True)
+        temporary = path.with_suffix(".tmp")
+        temporary.write_text(json.dumps({"clis": programs}))
+        temporary.replace(path)
+        print(None)
 
+    def run(self, *arguments: str) -> subprocess.CompletedProcess:
+        """Run the program.
 
-def _status(cli: str, windows: list[dict]) -> dict:
-    """Build a poller status document holding one CLI's windows."""
-    return {"clis": {cli: {"enabled": True, "windows": windows}}}
+        Parameters: arguments - command line after the state directory.
+        Returns: the completed process.
+        """
+        print(f"self={self!r} arguments={arguments}")
+        env = {**os.environ, "DESK": str(self.root), "PATH": f"{self.root}:{os.environ['PATH']}",
+               "XDG_STATE_HOME": str(self.root), "ACC_RATE_LIMIT_WATCH_INTERVAL": "0.1"}
+        command = [tool_path("acc-limited-windows"), "--state-root", str(self.root), *arguments]
+        result = subprocess.run(command, env=env, capture_output=True, text=True, timeout=30)
+        print(result)
+        return result
 
+    def calls(self, word: str) -> list[str]:
+        """List the desktop calls that contain a word.
 
-def _exhausted(cli: str, *, resets_at: float = NOW + 3600) -> dict:
-    """Build a poller document whose only window has no budget left."""
-    return _status(cli, [{"label": "5h", "used_percent": 100.0, "resets_at": resets_at}])
+        Parameters: word - text to find.
+        Returns: the matching command lines.
+        """
+        print(f"self={self!r} word={word}")
+        result = [line for line in (self.root / "calls").read_text().splitlines() if word in line]
+        print(result)
+        return result
 
+    def hidden(self) -> list[dict]:
+        """Read the list of hidden terminals.
 
-def _discover(runner: FakeRunner) -> list[W.AgentWindow]:
-    """Discover agent windows against the fake process tree and registry."""
-    return W.discover_agent_windows(
-        which=_which,
-        run=runner,
-        table=AGENT_TABLE,
-        registry_rows=REGISTRY_ROWS,
-    )
+        Parameters: self - desktop.
+        Returns: the saved entries.
+        """
+        print(f"self={self!r}")
+        path = self.root / "rate-limit-hidden.json"
+        result = json.loads(path.read_text())["hidden"] if path.exists() else []
+        print(result)
+        return result
 
+    def save(self, *windows: tuple[str, str, str]) -> None:
+        """Save a list of hidden terminals.
 
-def test_tmux_session_is_resolved_through_the_process_tree():
-    """A window's tmux session comes from its descendants, not its own argv."""
-    assert (
-        W.tmux_session_for_pid(100, table=AGENT_TABLE) == "acc-claude-90b3c9092ac4"
-    )
-    assert W.tmux_session_for_pid(300, table=AGENT_TABLE) == ""
-
-
-def test_prompt_text_naming_a_session_is_not_mistaken_for_an_attachment():
-    """A launcher argv quoting a session name without tmux resolves to nothing."""
-    table = {50: (1, "/usr/bin/kitty cca -m fix acc-claude-90b3c9092ac4 please")}
-    assert W.tmux_session_for_pid(50, table=table) == ""
-
-
-def test_discovery_keeps_agent_windows_and_drops_plain_terminals():
-    """Only kitty windows owning an ACC tmux session become agent windows."""
-    runner = FakeRunner(window_ids=["100001", "100002", "100003"])
-    windows = _discover(runner)
-    assert [window.tmux_name for window in windows] == [
-        "acc-claude-90b3c9092ac4",
-        "acc-codex-02c6aea9b72d",
-    ]
-    assert [window.kind for window in windows] == ["claude", "codex"]
-
-
-def test_discovery_pins_the_codex_account_from_the_registry():
-    """A Codex terminal carries the ChatGPT login it was launched on."""
-    runner = FakeRunner(window_ids=["100001", "100002"])
-    windows = {window.kind: window for window in _discover(runner)}
-    assert windows["codex"].codex_instance == "2"
-    assert windows["claude"].codex_instance == ""
-
-
-def test_discovery_reports_nothing_without_xdotool():
-    """A machine without xdotool logs and returns no windows instead of raising."""
-    assert (
-        W.discover_agent_windows(
-            which=lambda _name: None, table=AGENT_TABLE, registry_rows=[]
-        )
-        == []
-    )
-
-
-def test_only_exhausted_harnesses_are_reported_as_rate_limited():
-    """A window with budget left is never selected for hiding."""
-    runner = FakeRunner(window_ids=["100001", "100002"])
-    windows = _discover(runner)
-    blocked = W.rate_limited_windows(
-        windows, status=_exhausted("claude_code"), now=NOW
-    )
-    assert [window.kind for window, _timer in blocked] == ["claude"]
+        Parameters: windows - window ID, session and Codex account of each.
+        Returns: None.
+        """
+        print(f"self={self!r} windows={windows}")
+        rows = [{"window_id": window, "tmux_name": name, "kind": name.split("-")[1], "codex_instance": account}
+                for window, name, account in windows]
+        (self.root / "rate-limit-hidden.json").write_text(json.dumps({"hidden": rows}))
+        print(None)
 
 
-def test_hide_minimizes_blocked_windows_and_writes_the_ledger(tmp_path):
-    """Hiding records each minimized terminal with the reset it waits for."""
-    runner = FakeRunner(window_ids=["100001", "100002"])
-    records = W.hide_rate_limited(
-        which=_which,
-        run=runner,
-        status=_exhausted("claude_code", resets_at=NOW + 1800),
-        now=NOW,
-        root=tmp_path,
-        windows=_discover(runner),
-    )
-    assert runner.minimized() == ["100001"]
-    assert [record.tmux_name for record in records] == ["acc-claude-90b3c9092ac4"]
-    assert records[0].deadline == int(NOW + 1800)
-    assert records[0].hidden_at == NOW
-    assert W.read_hidden_state(tmp_path) == records
+@pytest.fixture
+def desk(tmp_path):
+    """Provide a fake desktop and stop everything it started.
+
+    Parameters: tmp_path - isolated directory.
+    Returns: an iterator over the desktop.
+    """
+    print(f"tmp_path={tmp_path}")
+    result = Desk(tmp_path)
+    yield result
+    result.publish({})
+    pid = tmp_path / "rate-limit-watch.pid"
+    if pid.exists():
+        subprocess.run(["kill", pid.read_text().strip()], stderr=subprocess.DEVNULL)
+    for process in result.processes:
+        os.killpg(process.pid, 9)
+        process.wait()
+    print(None)
 
 
-def test_hide_is_idempotent_and_keeps_the_original_deadline(tmp_path):
-    """Pressing the hotkey twice never re-minimizes or loses a pending restore."""
-    status = _exhausted("claude_code", resets_at=NOW + 1800)
-    first = FakeRunner(window_ids=["100001", "100002"])
-    W.hide_rate_limited(
-        which=_which,
-        run=first,
-        status=status,
-        now=NOW,
-        root=tmp_path,
-        windows=_discover(first),
-    )
-    second = FakeRunner(window_ids=["100001", "100002"])
-    records = W.hide_rate_limited(
-        which=_which,
-        run=second,
-        status=_exhausted("claude_code", resets_at=NOW + 9999),
-        now=NOW + 60,
-        root=tmp_path,
-        windows=_discover(second),
-    )
-    assert second.minimized() == []
-    assert [record.deadline for record in records] == [int(NOW + 1800)]
+def limit(used: float = 100.0, seconds: float = 3600, label: str = "5h", **fields: object) -> dict:
+    """Build the quota of one account.
+
+    Parameters: used - percent used; seconds - time until the reset; label - window; fields - further fields.
+    Returns: the quota.
+    """
+    print(f"used={used} seconds={seconds} label={label} fields={fields}")
+    window = {"label": label, "used_percent": used, "resets_at": time.time() + seconds}
+    result = {"enabled": True, "windows": [window], **fields}
+    print(result)
+    return result
 
 
-def test_hide_drops_ledger_rows_whose_terminal_closed(tmp_path):
-    """A session that no longer has a window stops waiting for a restore."""
-    W.write_hidden_state(
-        [
-            W.HiddenWindow(
-                window_id="999",
-                tmux_name="acc-grok-deadbeefcafe",
-                kind="grok",
-                deadline=int(NOW),
-            )
-        ],
-        tmp_path,
-    )
-    runner = FakeRunner(window_ids=["100001", "100002"])
-    records = W.hide_rate_limited(
-        which=_which,
-        run=runner,
-        status=_exhausted("claude_code"),
-        now=NOW,
-        root=tmp_path,
-        windows=_discover(runner),
-    )
-    assert [record.tmux_name for record in records] == ["acc-claude-90b3c9092ac4"]
+def test_hide_records_blocked_terminals_once(desk):
+    """Hide only blocked agents, keep the entry on a second press and forget closed terminals.
+
+    Parameters: desk - fake desktop.
+    Returns: None.
+    """
+    print(f"desk={desk!r}")
+    desk.open("1", f"tmux attach -t {CLAUDE}")
+    desk.open("2", f"tmux attach -t {CODEX}")
+    desk.open("3", "plain shell")
+    desk.open("4", "launcher acc-claude-aaaaaaaaaaaa")
+    desk.open("5", f"tmux attach -t {CLAUDE}")
+    desk.save(("9", "acc-grok-deadbeefcafe", ""))
+    quota = limit()
+    desk.publish({"claude_code": quota, "codex": limit(used=10)})
+    assert desk.run("hide").stdout == "hidden=1\nwaiting=1\n"
+    [entry] = desk.hidden()
+    assert (entry["window_id"], entry["tmux_name"], entry["kind"]) == ("1", CLAUDE, "claude")
+    assert entry["deadline"] == int(quota["windows"][0]["resets_at"])
+    assert desk.run("hide").stdout == "hidden=0\nwaiting=1\n"
+    assert desk.hidden() == [entry] and desk.calls("windowminimize") == ["xdotool windowminimize 1"]
+    print(None)
 
 
-def test_hide_skips_a_window_the_window_manager_refused(tmp_path):
-    """A rejected minimize leaves the terminal out of the restore ledger."""
-    runner = FakeRunner(window_ids=["100001"], minimize_failures={"100001"})
-    records = W.hide_rate_limited(
-        which=_which,
-        run=runner,
-        status=_exhausted("claude_code"),
-        now=NOW,
-        root=tmp_path,
-        windows=_discover(runner),
-    )
-    assert records == []
-    assert W.read_hidden_state(tmp_path) == []
+@pytest.mark.parametrize(("blocked", "hidden"), [(2, 1), (1, 0)])
+def test_codex_account_decides(desk, blocked, hidden):
+    """Use the limit of the account that the session signed in with.
+
+    Parameters: desk - fake desktop; blocked - account at its limit; hidden - expected count.
+    Returns: None.
+    """
+    print(f"desk={desk!r} blocked={blocked} hidden={hidden}")
+    desk.open("2", f"tmux attach -t {CODEX}")
+    (desk.root / "sessions").mkdir()
+    row = {"tmux_name": CODEX, "launch_env": {"ACC_CODEX_INSTANCE": "2"}}
+    (desk.root / "sessions/registry.json").write_text(json.dumps({"sessions": {"02c6aea9b72d": row}}))
+    accounts = [{"id": number, "selected": number == 1, **limit(100.0 if number == blocked else 5.0)} for number in (1, 2)]
+    desk.publish({"codex": {"enabled": True, "instances": accounts}})
+    assert desk.run("hide").stdout.startswith(f"hidden={hidden}\n")
+    print(None)
 
 
-def test_hide_does_nothing_when_no_harness_is_blocked(tmp_path):
-    """With budget everywhere the hotkey minimizes no window at all."""
-    runner = FakeRunner(window_ids=["100001", "100002"])
-    records = W.hide_rate_limited(
-        which=_which,
-        run=runner,
-        status=_status(
-            "claude_code", [{"label": "5h", "used_percent": 10.0, "resets_at": NOW + 60}]
-        ),
-        now=NOW,
-        root=tmp_path,
-        windows=_discover(runner),
-    )
-    assert runner.minimized() == []
-    assert records == []
+def test_refused_minimize_and_damaged_list(desk):
+    """Leave out a terminal that stays visible, and ignore a damaged list.
+
+    Parameters: desk - fake desktop.
+    Returns: None.
+    """
+    print(f"desk={desk!r}")
+    desk.open("1", f"tmux attach -t {CLAUDE}")
+    desk.publish({"claude_code": limit()})
+    (desk.root / "rate-limit-hidden.json").write_text("{not json")
+    (desk.root / "refuse-1").touch()
+    assert desk.run("hide").stdout == "hidden=0\nwaiting=0\n"
+    (desk.root / "refuse-1").unlink()
+    assert desk.run("hide").stdout == "hidden=1\nwaiting=1\n"
+    print(None)
 
 
-def test_corrupt_ledger_is_treated_as_empty(tmp_path):
-    """A damaged restore ledger never blocks the hotkey."""
-    W.hidden_state_path(tmp_path).write_text("{not json", encoding="utf-8")
-    assert W.read_hidden_state(tmp_path) == []
+def test_show_restores_in_order_and_drops_closed_windows(desk):
+    """Restore all windows, tile the ones that still exist and empty the list.
+
+    Parameters: desk - fake desktop.
+    Returns: None.
+    """
+    print(f"desk={desk!r}")
+    names = [(str(number), f"acc-claude-00000000000{number}", "") for number in range(1, 7)]
+    desk.save(*names)
+    (desk.root / "refuse-2").touch()
+    assert desk.run("show").stdout == "restored=6\nwaiting=0\n"
+    assert desk.hidden() == []
+    assert desk.calls("windowmap") == [f"xdotool windowmap {number}" for number in range(1, 7)]
+    places = [line.rsplit(".", 1)[1] for line in desk.calls("gdbus")]
+    assert places == ["TileLeftHalf", "TileRightHalf", "TileTopHalf", "TileBottomHalf", "TileLeftHalf"]
+    print(None)
 
 
-def test_hide_command_reports_counts(tmp_path, capsys):
-    """``hide`` prints how many terminals it hid and how many are waiting."""
-    runner = FakeRunner(window_ids=["100001", "100002"])
-    discovered = _discover(runner)
+@pytest.mark.parametrize(("quota", "waiting"), [
+    ({"claude_code": limit()}, 1),
+    ({"claude_code": limit(label="month")}, 1),
+    ({"claude_code": limit(used=99.9)}, 0),
+    ({"claude_code": limit(seconds=-5)}, 0),
+    ({"claude_code": limit(label="other")}, 0),
+    ({"claude_code": {**limit(), "enabled": False}}, 0),
+    ({"claude_code": limit(used=1, credits={"blocked": True})}, 1),
+    ({"codex": limit()}, 0),
+    ({}, 0),
+])
+def test_current_quota_decides_what_is_ready(desk, quota, waiting):
+    """Restore a terminal as soon as the published quota no longer blocks it.
 
-    def fake_hide(**kwargs):
-        """Stand in for the real hide so the CLI contract is tested alone."""
-        assert kwargs["root"] == tmp_path
-        return [
-            W.HiddenWindow(
-                window_id=discovered[0].window_id,
-                tmux_name=discovered[0].tmux_name,
-                kind="claude",
-                deadline=int(NOW),
-            )
-        ]
-
-    parser = W.build_parser()
-    args = parser.parse_args(["--state-root", str(tmp_path), "hide"])
-    spawned: list[Path | None] = []
-    original = W.hide_rate_limited
-    original_spawn = W.spawn_watcher
-    W.hide_rate_limited = fake_hide  # type: ignore[assignment]
-    # Patch on the defining module: a real spawn would leave a background
-    # watcher process running after the test.
-    W.spawn_watcher = lambda *, root=None: spawned.append(root) or True  # type: ignore[assignment]
-    try:
-        assert args.handler(args) == 0
-    finally:
-        W.hide_rate_limited = original  # type: ignore[assignment]
-        W.spawn_watcher = original_spawn  # type: ignore[assignment]
-    assert spawned == [tmp_path]
-    out = capsys.readouterr().out
-    assert "hidden=1" in out
-    assert "waiting=1" in out
+    Parameters: desk - fake desktop; quota - published quotas; waiting - terminals that stay hidden.
+    Returns: None.
+    """
+    print(f"desk={desk!r} quota={quota} waiting={waiting}")
+    desk.save(("1", CLAUDE, ""))
+    for entry in quota.values():
+        for window in entry["windows"]:
+            window["resets_at"] = time.time() + (3600 if window["resets_at"] > time.time() - 1 else -5)
+    desk.publish(quota)
+    assert desk.run("show", "--when-ready").stdout == f"restored={1 - waiting}\nwaiting={waiting}\n"
+    assert len(desk.hidden()) == waiting
+    print(None)
 
 
-def test_installers_copy_the_rate_limit_window_module() -> None:
-    """The shared installer deploys the rate limit window module.
+def test_watcher_restores_when_the_limit_ends(desk):
+    """Start one watcher with the first hidden terminal, which restores it and exits.
+
+    Parameters: desk - fake desktop.
+    Returns: None.
+    """
+    print(f"desk={desk!r}")
+    # A number left by an earlier start of the computer must not stop the watcher.
+    (desk.root / "rate-limit-watch.pid").write_text(f"{os.getpid()}\n")
+    desk.open("1", f"tmux attach -t {CLAUDE}")
+    desk.publish({"claude_code": limit()})
+    desk.run("hide")
+    first = (desk.root / "rate-limit-watch.pid").read_text()
+    assert first != f"{os.getpid()}\n"
+    desk.run("hide")
+    assert (desk.root / "rate-limit-watch.pid").read_text() == first
+    time.sleep(0.4)
+    assert len(desk.hidden()) == 1
+    desk.publish({"claude_code": limit(used=0)})
+    deadline = time.monotonic() + 5
+    while desk.hidden() and time.monotonic() < deadline:
+        time.sleep(0.05)
+    assert desk.hidden() == [] and desk.calls("windowmap") == ["xdotool windowmap 1"]
+    assert desk.run("watch").stdout == "restored=0\n"
+    print(None)
+
+
+@pytest.mark.parametrize("arguments", [[], ["other"], ["hide", "--when-ready"], ["--state-root"]])
+def test_wrong_command_exits_2(desk, arguments):
+    """Explain the commands after a wrong one.
+
+    Parameters: desk - fake desktop; arguments - invalid command line.
+    Returns: None.
+    """
+    print(f"desk={desk!r} arguments={arguments}")
+    done = desk.run(*arguments)
+    assert done.returncode == 2 and "{hide,show,watch}" in done.stdout + done.stderr
+    print(None)
+
+
+def test_installer_removes_the_old_module() -> None:
+    """Keep the replaced Python modules out of the installed files.
 
     Parameters: none.
     Returns: None.
     """
     print("parameters=none")
-    assert {"acc_rate_limit_windows.py"} <= installed_tracker_modules()
+    assert not any(name.startswith("acc_rate_limit_windows") for name in installed_tracker_modules())
     print(None)
-
-
-class RestoreRunner:
-    """Injectable ``subprocess.run`` double for restore and tile calls."""
-
-    def __init__(self, *, activate_failures: set[str] = frozenset()):
-        """Record calls and fail activation for the given window ids.
-
-        Args:
-            activate_failures: Window ids whose ``windowactivate`` must fail.
-        """
-        self.activate_failures = set(activate_failures)
-        self.calls: list[list[str]] = []
-
-    def __call__(self, argv, **kwargs):
-        """Return a canned result for one xdotool or gdbus invocation."""
-        self.calls.append(list(argv))
-        if argv[0].endswith("gdbus"):
-            return subprocess.CompletedProcess(argv, 0, "()", "")
-        if argv[1] == "windowactivate":
-            failed = argv[-1] in self.activate_failures
-            return subprocess.CompletedProcess(argv, 1 if failed else 0, "", "")
-        return subprocess.CompletedProcess(argv, 0, "", "")
-
-
-def _restore_which(name):
-    """Resolve the executables the restore and tile path is allowed to use."""
-    return f"/usr/bin/{name}" if name in {"xdotool", "gdbus"} else None
-
-
-def _free(cli: str) -> dict:
-    """Build a poller document whose only window still has budget."""
-    return _status(cli, [{"label": "5h", "used_percent": 10.0, "resets_at": NOW + 60}])
-
-
-def _codex_instance_status(*, blocked_instance: int, resets_at: float) -> dict:
-    """Build a poller document blocking exactly one Codex login."""
-    return {
-        "clis": {
-            "codex": {
-                "enabled": True,
-                "instances": [
-                    {
-                        "instance": blocked_instance,
-                        "selected": True,
-                        "windows": [
-                            {
-                                "label": "5h",
-                                "used_percent": 100.0,
-                                "resets_at": resets_at,
-                            }
-                        ],
-                    }
-                ],
-            }
-        }
-    }
-
-
-def _merged(*documents: dict) -> dict:
-    """Merge several single-CLI poller documents into one."""
-    clis: dict = {}
-    for document in documents:
-        clis.update(document.get("clis") or {})
-    return {"clis": clis}
-
-
-def _hidden(window_id, tmux_name, *, kind="claude", deadline=NOW + 600, instance=""):
-    """Build one ledger record."""
-    return W.HiddenWindow(
-        window_id=window_id,
-        tmux_name=tmux_name,
-        kind=kind,
-        codex_instance=instance,
-        deadline=int(deadline),
-        hidden_at=int(NOW),
-    )
-
-
-def test_restorable_splits_expired_from_still_blocked():
-    """A harness with budget back is ready; one still blocked keeps waiting."""
-    records = [
-        _hidden("100001", "acc-claude-90b3c9092ac4", kind="claude"),
-        _hidden("100002", "acc-codex-02c6aea9b72d", kind="codex", instance="2"),
-    ]
-    status = _merged(
-        _free("claude_code"),
-        _codex_instance_status(blocked_instance=2, resets_at=NOW + 600),
-    )
-    ready, waiting = W.restorable_windows(records, status=status, now=NOW)
-    assert [record.window_id for record in ready] == ["100001"]
-    assert [record.window_id for record in waiting] == ["100002"]
-
-
-def test_restorable_releases_a_window_whose_live_deadline_passed():
-    """A stale poller that still claims a block cannot strand a window."""
-    records = [_hidden("100001", "acc-claude-90b3c9092ac4")]
-    status = _exhausted("claude_code", resets_at=NOW - 5)
-    ready, waiting = W.restorable_windows(records, status=status, now=NOW)
-    assert [record.window_id for record in ready] == ["100001"]
-    assert waiting == []
-
-
-def test_show_restores_and_tiles_every_hidden_window(tmp_path):
-    """A manual show unminimizes all recorded windows and tiles them in order."""
-    records = [
-        _hidden("100001", "acc-claude-90b3c9092ac4"),
-        _hidden("100002", "acc-codex-02c6aea9b72d", kind="codex", instance="2"),
-    ]
-    W.write_hidden_state(records, tmp_path)
-    runner = RestoreRunner()
-    restored = W.show_hidden(root=tmp_path, which=_restore_which, run=runner)
-
-    assert [record.window_id for record in restored] == ["100001", "100002"]
-    assert W.read_hidden_state(tmp_path) == []
-    mapped = [call for call in runner.calls if call[1:2] == ["windowmap"]]
-    assert [call[-1] for call in mapped] == ["100001", "100002"]
-    tiles = [call for call in runner.calls if call[0].endswith("gdbus")]
-    assert len(tiles) == 2
-    # Windows take the half-screen slots in TILE_CYCLE order.
-    assert W.tile_half_method("left") in " ".join(tiles[0])
-    assert W.tile_half_method("right") in " ".join(tiles[1])
-
-
-def test_show_when_ready_leaves_still_limited_windows_hidden(tmp_path):
-    """``--when-ready`` restores only the harness whose limit window is over."""
-    records = [
-        _hidden("100001", "acc-claude-90b3c9092ac4", kind="claude"),
-        _hidden("100002", "acc-codex-02c6aea9b72d", kind="codex", instance="2"),
-    ]
-    W.write_hidden_state(records, tmp_path)
-    status = _merged(
-        _free("claude_code"),
-        _codex_instance_status(blocked_instance=2, resets_at=NOW + 600),
-    )
-    runner = RestoreRunner()
-    restored = W.show_hidden(
-        when_ready=True,
-        root=tmp_path,
-        status=status,
-        now=NOW,
-        which=_restore_which,
-        run=runner,
-    )
-
-    assert [record.window_id for record in restored] == ["100001"]
-    remaining = W.read_hidden_state(tmp_path)
-    assert [record.window_id for record in remaining] == ["100002"]
-
-
-def test_show_drops_a_window_that_no_longer_exists(tmp_path):
-    """A closed window leaves the ledger instead of being retried forever."""
-    W.write_hidden_state([_hidden("100001", "acc-claude-90b3c9092ac4")], tmp_path)
-    runner = RestoreRunner(activate_failures={"100001"})
-    restored = W.show_hidden(root=tmp_path, which=_restore_which, run=runner)
-
-    assert len(restored) == 1
-    assert W.read_hidden_state(tmp_path) == []
-    # A window that failed to restore is never handed to the tiler.
-    assert not [call for call in runner.calls if call[0].endswith("gdbus")]
-
-
-def test_watch_restores_when_the_limit_window_ends(tmp_path, monkeypatch):
-    """The watcher waits while blocked, then restores and stops."""
-    W.write_hidden_state([_hidden("100001", "acc-claude-90b3c9092ac4")], tmp_path)
-    # The watcher reads the wall clock, so the blocked round must reset in the
-    # real future or its own deadline backstop would release it immediately.
-    documents = [
-        _exhausted("claude_code", resets_at=time.time() + 600),
-        _free("claude_code"),
-    ]
-    monkeypatch.setattr(W, "read_status", lambda: documents.pop(0) if documents else {})
-    slept: list[float] = []
-    restored = W.watch_until_restored(
-        root=tmp_path,
-        interval=0.0,
-        sleep=slept.append,
-        which=_restore_which,
-        run=RestoreRunner(),
-        max_rounds=5,
-    )
-
-    assert restored == 1
-    assert W.read_hidden_state(tmp_path) == []
-    # One wait for the blocked round, none after the ledger emptied.
-    assert slept == [0.0]
-
-
-def test_watch_exits_immediately_with_an_empty_ledger(tmp_path):
-    """Nothing hidden means the watcher never touches a window."""
-    runner = RestoreRunner()
-    assert (
-        W.watch_until_restored(
-            root=tmp_path, interval=0.0, sleep=lambda _: None,
-            which=_restore_which, run=runner, max_rounds=3,
-        )
-        == 0
-    )
-    assert runner.calls == []
-
-
-def test_spawn_watcher_skips_a_live_watcher(tmp_path):
-    """A second hide reuses the running watcher instead of stacking one."""
-    W.watch_pid_path(tmp_path).write_text(f"{os.getpid()}\n", encoding="utf-8")
-    spawns: list[list[str]] = []
-
-    def fake_popen(argv, **kwargs):
-        spawns.append(list(argv))
-        raise AssertionError("watcher must not be spawned twice")
-
-    assert W.spawn_watcher(root=tmp_path, popen=fake_popen) is False
-    assert spawns == []
-
-
-def test_spawn_watcher_starts_a_detached_watch_and_records_its_pid(tmp_path):
-    """The spawned command is this module's watch subcommand, fully detached."""
-    class FakeChild:
-        pid = 4242
-
-    captured: dict[str, object] = {}
-
-    def fake_popen(argv, **kwargs):
-        captured["argv"] = list(argv)
-        captured["kwargs"] = kwargs
-        return FakeChild()
-
-    assert W.spawn_watcher(root=tmp_path, popen=fake_popen) is True
-    argv = captured["argv"]
-    assert argv[-3:] == ["--state-root", str(tmp_path), "watch"]
-    assert captured["kwargs"]["start_new_session"] is True
-    assert captured["kwargs"]["stdout"] is subprocess.DEVNULL
-    assert W.watch_pid_path(tmp_path).read_text(encoding="utf-8").strip() == "4242"
-
-
-def test_show_command_reports_restored_and_waiting(tmp_path, capsys):
-    """The show subcommand prints both counts for the hotkey wrapper."""
-    W.write_hidden_state([_hidden("100001", "acc-claude-90b3c9092ac4")], tmp_path)
-    parser = W.build_parser()
-    args = parser.parse_args(["--state-root", str(tmp_path), "show"])
-    original = W.show_hidden
-
-    def fake_show(*, when_ready=False, root=None):
-        assert when_ready is False
-        W.write_hidden_state([], root)
-        return [_hidden("100001", "acc-claude-90b3c9092ac4")]
-
-    W.show_hidden = fake_show  # type: ignore[assignment]
-    try:
-        assert args.handler(args) == 0
-    finally:
-        W.show_hidden = original  # type: ignore[assignment]
-    out = capsys.readouterr().out
-    assert "restored=1" in out
-    assert "waiting=0" in out
