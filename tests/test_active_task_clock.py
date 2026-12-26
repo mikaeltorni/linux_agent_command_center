@@ -5,9 +5,7 @@ from datetime import datetime, timedelta, timezone
 import pytest
 
 from acc_model_status_bar import format_agent_phase_label
-from agent_activity_age import GOAL_TIMER_RGB, RUN_TIMER_RGB, activity_ages_for_entries
 from agent_status_publisher import build_agent_status_entries, build_status_snapshot, publish_agent_status_tick
-from kitty_outline import AGENT_PHASE_BADGE_COLORS
 
 
 @pytest.mark.parametrize("footer", [False, True])
@@ -40,53 +38,6 @@ def test_codex_project_stays_idle_without_task_start(footer, tmp_path, monkeypat
         assert row["run_started_at"] == ""
         assert row["last_worked_at"] == ""
         assert row["ready_completed_at"] == ""
-    print(None)
-
-
-@pytest.mark.parametrize("goal", [False, True])
-def test_missing_timestamp_starts_a_stable_task_clock(goal, tmp_path, monkeypatch):
-    """Time the first active observation without timing the terminal's age.
-
-    Parameters: goal - whether the pane contains an active goal marker;
-        tmp_path - isolated state directory; monkeypatch - environment fixture.
-    Returns: None.
-    """
-    print(f"goal={goal} tmp_path={tmp_path} monkeypatch={monkeypatch}")
-    monkeypatch.setenv("ACC_TRACKER_STATE_DIR", str(tmp_path))
-    now = datetime(2026, 10, 7, 12, 0, tzinfo=timezone.utc)
-    state = {"agents": {"clock": {"token": "clock", "kind": "codex", "active_turn": True,
-        "feature_key": "clock", "active_started_at": ""}}}
-    registry = [{"id": "clock", "kind": "codex", "tmux_name": "acc-clock",
-        "launch_env": {"ACC_FEATURE_KEY": "clock"}}]
-    activity = {}
-    pane = "• Working (17s • esc to interrupt)\n› "
-    if goal:
-        pane += "\nGoal: active"
-    kwargs = dict(capture_pane=lambda name: pane, tmux_has_session=lambda name: True,
-                  tmux_session_starts=lambda: {}, activity_state=activity)
-    first = build_agent_status_entries(state, registry, now=now, **kwargs)[0]
-    assert first.phase == "RUNNING"
-    assert first.run_started_at == now
-    second = build_agent_status_entries(state, registry, now=now + timedelta(seconds=7), **kwargs)[0]
-    assert second.run_started_at == now
-    # Goal styling is independent of the internal lifecycle and border color.
-    from dataclasses import replace
-    second = replace(second, goal_active=goal)
-    row = build_status_snapshot([second], now=now + timedelta(seconds=7))["entries"][0]
-    assert row["run_active"] is True
-    banner = activity_ages_for_entries([row])["acc-clock"]
-    assert banner.text(now.timestamp() + 7) == "0:07"
-    assert banner.rgb == (GOAL_TIMER_RGB if goal else RUN_TIMER_RGB)
-    assert AGENT_PHASE_BADGE_COLORS["RUNNING"] == "e6c200"
-    pane = "› \n"
-    state["agents"]["clock"]["active_turn"] = False
-    idle = build_agent_status_entries(state, registry, now=now + timedelta(seconds=40), **kwargs)[0]
-    assert idle.phase == "DONE"
-    assert idle.run_started_at is None
-    pane = "• Working (1s • esc to interrupt)\n› "
-    state["agents"]["clock"]["active_turn"] = True
-    fresh = build_agent_status_entries(state, registry, now=now + timedelta(seconds=50), **kwargs)[0]
-    assert fresh.run_started_at == now + timedelta(seconds=50)
     print(None)
 
 

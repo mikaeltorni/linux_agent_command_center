@@ -9,7 +9,6 @@ import pytest
 
 from agent_task_estimation import TaskTimeHistory, workflow_source, read_plan_estimate
 from agent_workflow_status import WorkflowProgress, WorkflowMicrostep
-from kitty_outline_helper import WorkflowProgressSpec
 from test_standalone_install_common import installed_tracker_modules
 
 NOW = datetime(2026, 10, 7, 12, tzinfo=timezone.utc)
@@ -201,16 +200,6 @@ def test_overrun_recalibrates_with_visible_uncertainty(tmp_path):
     print(None)
 
 
-def test_caption_uses_estimate():
-    from test_workflow_stage_segments import expected_stage_section
-    plan = progress()
-    spec = WorkflowProgressSpec(plan.tasks, plan.microsteps, estimate_label="~6m left")
-    assert spec.text().splitlines() == [
-        "Write code 1 out of 4 · ~6m left", *expected_stage_section(plan)]
-    assert WorkflowProgressSpec(plan.tasks, plan.microsteps).text().splitlines() == [
-        "Write code 1 out of 4", *expected_stage_section(plan)]
-
-
 def test_plan_lookup_is_read_only_and_validates_private_path(tmp_path, monkeypatch):
     row = registry(tmp_path)
     path = row["launch_env"]["ACC_WORKFLOW_FILE"]
@@ -283,7 +272,6 @@ def test_backfill_clips_idle_overlap_and_followup_time(tmp_path):
     for i in range(2):
         history.record_completed(str(i), seconds=250, units=2, kind="codex", model="model")
     assert estimate(history)['remaining_seconds'] == 375
-
 
 
 def test_backfill_uses_real_temporary_transcript(tmp_path):

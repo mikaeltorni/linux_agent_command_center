@@ -61,6 +61,14 @@ name = "acc-opencode-free"
 path = "src/bin/acc-opencode-free.rs"
 
 [[bin]]
+name = "acc-outline-helper"
+path = "src/bin/acc-outline-helper.rs"
+
+[[bin]]
+name = "acc-workspace-placement"
+path = "src/bin/acc-workspace-placement.rs"
+
+[[bin]]
 name = "acc-focus-window"
 path = "src/bin/acc-focus-window.rs"
 
@@ -85,6 +93,7 @@ name = "acc-tracker"
 path = "src/bin/acc-tracker.rs"
 
 [dependencies]
+base64 = "0.22"
 libc = "0.2"
 memchr = "2"
 regex-lite = "0.1"

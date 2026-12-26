@@ -53,7 +53,7 @@ def test_published_menu_identity_selects_exact_window(
 ):
     """A written menu row selects its own terminal across workspaces."""
     import window_selector
-    from acc_window_index import IndexedWindow, publish_window_index
+    from window_index_files import IndexedWindow, publish_window_index
     from agent_status_publisher import AgentStatusEntry
 
     identities = [

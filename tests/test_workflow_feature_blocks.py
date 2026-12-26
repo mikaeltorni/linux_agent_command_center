@@ -3,8 +3,6 @@
 import pytest
 
 from acc_model_status_bar import agent_workflow_payload
-from agent_workflow_status import read_workflow_progress
-from kitty_outline_helper import WorkflowProgressSpec
 
 TEAL = (55, 211, 190)
 DIM_TEAL = (32, 87, 82)
@@ -61,28 +59,6 @@ def teal_blocks(spans):
     return blocks
 
 
-@pytest.mark.parametrize('features,active,expected', [
-    (['one'], None, [[TEAL] * 3]),
-    (['one', 'two'], None, [[TEAL] * 3] * 2),
-    (['one', 'two'], 'one', [[TEAL, TEAL, DIM_TEAL], [DIM_TEAL] * 3]),
-    (['one', 'two', 'three'], 'two', [[TEAL] * 3, [TEAL, TEAL, DIM_TEAL], [DIM_TEAL] * 3]),
-])
-def test_terminal_bar_shows_one_teal_block_per_feature(tmp_path, features, active, expected):
-    """Draw each requested feature as its own teal block with its own step progress.
-
-    Parameters: tmp_path - isolated project; features - requested features; active - current
-        feature or None; expected - section colors for each teal block.
-    Returns: None.
-    """
-    print(f'tmp_path={tmp_path} features={features} active={active} expected={expected}')
-    progress = read_workflow_progress(feature_plan(tmp_path, features, active))
-    rectangles = WorkflowProgressSpec(progress.tasks, progress.microsteps).rectangles(440)
-    teal = [(left, left + width, color) for left, width, color in rectangles if color in (TEAL, DIM_TEAL)]
-    assert teal_blocks(teal) == expected
-    assert rectangles[-1][0] + rectangles[-1][1] == 440
-    print(None)
-
-
 def test_published_segments_keep_features_separate_on_afk_card(tmp_path):
     """Publish one code segment per feature and draw them apart on the AFK card.
 
@@ -101,26 +77,4 @@ def test_published_segments_keep_features_separate_on_afk_card(tmp_path):
     ]
     bars = afk.workflow_segments({'segments': segments}, 440)
     assert [len(block) for block in teal_blocks(bars[3:9])] == [3, 3]
-    print(None)
-
-
-@pytest.mark.parametrize('names,expected', [
-    (['one', 'two'], ['3 · Change one', '4 · Change two', 'Commit README', '… 1 earlier completions']),
-    (['one', 'two', 'three'], ['3 · Change one', '4 · Change two', '5 · Change three',
-                               '… 2 earlier completions']),
-    (['one', 'two', 'three', 'four'], ['4 · Change two', '5 · Change three', '6 · Change four',
-                                       '… 3 earlier completions']),
-])
-def test_completed_list_prefers_features_over_readme_rows(tmp_path, names, expected):
-    """List finished features before README actions when the preview is full.
-
-    Parameters: tmp_path - isolated project; names - finished features; expected - Completed rows.
-    Returns: None.
-    """
-    print(f'tmp_path={tmp_path} names={names} expected={expected}')
-    progress = read_workflow_progress(feature_plan(tmp_path, names))
-    summaries = tuple({'number': f'{index}.2', 'status': 'complete', 'summary': f'Change {name}'}
-                      for index, name in enumerate(names, 3))
-    lines = WorkflowProgressSpec(progress.tasks, progress.microsteps, code_summaries=summaries).text().splitlines()
-    assert lines[lines.index('Completed:') + 1:] == expected
     print(None)

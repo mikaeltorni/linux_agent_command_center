@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import subprocess
 from pathlib import Path
-from test_standalone_install_common import installed_tracker_modules
 
 ROOT = Path(__file__).resolve().parents[1]
 BASH = "/bin/bash"
@@ -495,7 +494,6 @@ def test_tracker_installs_the_number_focus_hotkeys_and_modules():
     tracker = (ROOT / "lib" / "codex_agent_tracker.sh").read_text(encoding="utf-8")
     assert 'source "$ACC_TRACKER_LIB_DIR/acc_window_select_hotkeys.sh"' in tracker
     assert 'acc_install_window_select_hotkeys "$bin_dir"' in tracker
-    assert {"acc_window_index.py"} <= installed_tracker_modules()
 
     lifecycle = (ROOT / "lib" / "lifecycle.sh").read_text(encoding="utf-8")
     assert "acc_uninstall_window_select_hotkeys" in lifecycle

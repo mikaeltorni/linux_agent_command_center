@@ -12,7 +12,7 @@ import agent_status_publisher as publisher
 import acc_model_status_bar as model
 import agent_workflow_status as workflow
 from test_workflow_followup_reset import session, write_plan
-from test_kitty_outline import _host_with_mock_display
+from outline_panel import _host_with_mock_display
 from test_workflow_stage_segments import expected_stage_section
 from agent_workflow_status import read_workflow_progress
 

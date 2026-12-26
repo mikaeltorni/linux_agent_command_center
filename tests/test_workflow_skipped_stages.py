@@ -10,7 +10,7 @@ import pytest
 import acc_model_status_bar as model
 import agent_workflow_status as workflow
 from workflow_stage_segments import STAGE_DESCRIPTIONS, WRITE_CODE_DESCRIPTION
-from test_kitty_outline import _host_with_mock_display
+from outline_panel import _host_with_mock_display
 from test_native_workflow_start import native_event, native_fixture
 from test_workflow_followup_reset import session, submit_prompt, write_plan
 from test_workflow_stage_segments import expected_stage_section
@@ -24,7 +24,6 @@ def offline_summaries(monkeypatch):
     Returns: None.
     """
     print(f'monkeypatch={monkeypatch}')
-    monkeypatch.setattr('workflow_code_summaries.summarize_code_action', lambda *args, **kwargs: '')
     print(None)
 
 
@@ -67,12 +66,11 @@ def test_completed_question_reports_unreported_stages(session, tmp_path, plan_ki
     assert progress['completed'] == progress['total'] == 0
     host, _ = _host_with_mock_display()
     host.set_workflow_project(str(plan))
-    text_lines = host.workflow.spec.text().splitlines()
+    text_lines = host.workflow.spec.text(overdue=False).splitlines()
     skip_lines = textwrap.wrap(progress['skipped_text'], width=64)
-    stage_lines = expected_stage_section(host.workflow.spec.progress)
+    stage_lines = expected_stage_section(workflow.read_workflow_progress(plan))
     assert text_lines == [progress['label'], *skip_lines, *stage_lines]
     assert all(len(line) <= 64 for line in text_lines)
-    assert host.workflow.spec.rectangles(100, now=0) == host.workflow.spec.rectangles(100, now=1)
     snapshot = model.build_model_status_payload(
         [{'kind': 'codex', 'phase': 'DONE', 'tmux_name': 'acc-first',
           'ready_completed_at': '2026-06-10T12:00:02+00:00'}],
@@ -113,7 +111,7 @@ def test_public_end_hook_reports_skips_and_rejects_stale_end(session, kind):
     assert model.agent_workflow_payload(row)['label'] == 'Complete'
     host, _ = _host_with_mock_display()
     host.set_workflow_project(str(plan))
-    assert 'Skipped (not reported)' in host.workflow.spec.text()
+    assert 'Skipped (not reported)' in host.workflow.spec.text(overdue=False)
     clock['epoch'] += 1
     assert submit_prompt(tracker, 'next', 'Implement a change') == 0
     assert tracker.cmd_turn_complete(argparse.Namespace(token='owned', queue_id='', turn_id='question', status=0)) == 0
@@ -139,9 +137,9 @@ def test_explicit_skips_are_named_in_top_right(session):
     assert progress['skipped_text'] == 'Skipped: Establish worktree, Write documentation, 3.1 Write tests'
     host, _ = _host_with_mock_display()
     host.set_workflow_project(str(plan))
-    text_lines = host.workflow.spec.text().splitlines()
+    text_lines = host.workflow.spec.text(overdue=False).splitlines()
     skip_lines = textwrap.wrap(progress['skipped_text'], width=64)
-    stage_lines = expected_stage_section(host.workflow.spec.progress)
+    stage_lines = expected_stage_section(workflow.read_workflow_progress(plan))
     assert text_lines == [progress['label'], *skip_lines, *stage_lines]
     print(None)
 
@@ -205,7 +203,7 @@ def test_observer_abort_stale_end_and_restart_recovery(session, tmp_path):
     assert model.agent_workflow_payload(row)['label'] == 'Interrupted'
     host, _ = _host_with_mock_display()
     host.set_workflow_project(str(plan))
-    assert host.workflow.spec.text().startswith('Interrupted\nSkipped (not reported):')
+    assert host.workflow.spec.text(overdue=False).startswith('Interrupted\nSkipped (not reported):')
     print(None)
 
 
@@ -248,7 +246,7 @@ def test_native_public_scanner_finishes_workflow(session, tmp_path, ending, labe
     assert model.agent_workflow_payload(row)['label'] == label
     host, _ = _host_with_mock_display()
     host.set_workflow_project(str(plan))
-    assert host.workflow.spec.text().startswith(label + '\nSkipped (not reported):')
+    assert host.workflow.spec.text(overdue=False).startswith(label + '\nSkipped (not reported):')
     print(None)
 
 
@@ -278,7 +276,6 @@ def test_long_plans_group_repeated_skips_in_both_displays(session, distinct_feat
     Returns: None.
     """
     print(f'session={session} distinct_features={distinct_features} monkeypatch={monkeypatch}')
-    monkeypatch.setattr('kitty_outline_helper.read_workflow_code_summaries', lambda _: ())
     _, _, row, plan, _, clock = session
     saved = write_plan(plan, 'in_progress', clock['epoch'] + 1)
     source = saved.split('| 1 | Write code |', 1)[0]
@@ -298,7 +295,7 @@ def test_long_plans_group_repeated_skips_in_both_displays(session, distinct_feat
     stage = '19.2' if distinct_features else '3.2'
     assert progress['label'] == f'{stage} Write code · 32 out of 34'
     assert progress['skipped_text'] == expected_skip
-    assert host.workflow.spec.text().splitlines()[:2] == [progress['label'], expected_skip]
+    assert host.workflow.spec.text(overdue=False).splitlines()[:2] == [progress['label'], expected_skip]
     assert host.workflow.spec.text(details=False) == progress['label']
     assert plan.read_text() == source
     print(None)

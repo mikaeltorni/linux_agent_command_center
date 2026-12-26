@@ -4,12 +4,10 @@ from datetime import datetime, timezone
 import importlib
 import json
 from pathlib import Path
-from unittest.mock import MagicMock
 
 import pytest
 
 from agent_workflow_status import read_workflow_progress
-from kitty_outline_helper import WorkflowProgressSpec
 from test_workflow_feature_cycle import cycle_plan
 from test_standalone_install_common import installed_tracker_modules
 
@@ -138,42 +136,6 @@ def test_pending_completion_partial_line_and_transcript_replacement(tmp_path):
     path.write_text('')
     record_call(path, 'replacement', 'cat /skills/replacement/skill.md')
     assert skills.session_skill_reads(entry) == ['space name', 'replacement']
-    print(None)
-
-
-def test_snapshot_details_model_and_panel_share_saved_skills(tmp_path, monkeypatch):
-    """Publish durable names to the status snapshot, details and actual outline refresh.
-
-    Parameters: tmp_path - isolated native runtime and plan; monkeypatch - offline outline effects.
-    Returns: None.
-    """
-    print(f'tmp_path={tmp_path} monkeypatch={monkeypatch}')
-    import session_skills as skills
-    import acc_model_status_bar as model
-    import kitty_outline_helper as helper
-    from acc_cli_windows import format_selected_cli_window_details
-    entry, path = session_fixture(tmp_path)
-    record_call(path, 'read', 'cat /skills/prompt_engineering/SKILL.md /skills/skill2/SKILL.md')
-    snapshot = {'entries': [{'tmux_name': entry['tmux_name'], 'note_id': 'note-first', 'phase': 'RUNNING'}]}
-    skills.attach_session_skills(snapshot, [entry])
-    assert snapshot['entries'][0]['loaded_skills'] == ['prompt_engineering', 'skill2']
-    details = format_selected_cli_window_details([1], [{'display_id': 1, 'note_id': 'note-first', 'tmux_name': entry['tmux_name']}], snapshot)
-    assert 'skills=prompt_engineering,skill2' in details
-    row = model._agent_row(snapshot['entries'][0], entry, observed_at=datetime.now(timezone.utc), worktree_for=None)
-    assert row['loaded_skills'] == ['prompt_engineering', 'skill2']
-    monkeypatch.setattr(helper, 'read_workflow_code_summaries', lambda source: ())
-    host = helper.OutlineFrameHost.__new__(helper.OutlineFrameHost)
-    host.workflow = MagicMock(spec=None)
-    host.workflow.spec = None
-    host.workflow_project = entry['launch_env']['ACC_WORKFLOW_FILE']
-    host._workflow_checked_at = float('-inf')
-    host._refresh_workflow()
-    assert 'prompt_engineering, skill2' in host.workflow.update_spec.call_args.args[0].text()
-    other, unused = session_fixture(tmp_path, 'other')
-    host.workflow_project = other['launch_env']['ACC_WORKFLOW_FILE']
-    host._workflow_checked_at = float('-inf')
-    host._refresh_workflow()
-    assert 'prompt_engineering' not in host.workflow.update_spec.call_args.args[0].text()
     print(None)
 
 

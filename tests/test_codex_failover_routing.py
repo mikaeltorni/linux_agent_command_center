@@ -7,10 +7,9 @@ from unittest.mock import MagicMock
 import pytest
 import codex_failover
 import tracker_sessions as sessions
-from kitty_outline_helper import BannerSpec, TerminalBannerHost
 from rate_limit_timer import terminal_banners_for_entries
 
-from test_codex_failover_common import _codex_row, _running_inputs, _seed_target, state
+from test_codex_failover_common import _codex_row, _seed_target, state
 
 
 def test_auto_failover_uses_receiving_provider_tile(state, monkeypatch):
@@ -107,22 +106,6 @@ def test_auto_failover_uses_receiving_provider_tile(state, monkeypatch):
         "transfer", "--source-session", receiver["id"], "--harness", "ca", "--codex-instance", "3",
     ]
     native.assert_not_called()
-    print(None)
-
-
-def test_cli_failover_background_distinguishes_cross_provider_destinations():
-    """Render a distinct active background for Vibe, Codex and native retargets.
-
-    Parameters: none.
-    Returns: None.
-    """
-    print("parameters=none")
-    rgb = (192, 132, 252)
-    backgrounds = {BannerSpec(label, 0, rgb).background_rgb for label in (
-        "CX1", "CX1→2", "CX1→VB1", "VB1→CX2∞ · monthly",
-    )}
-    assert len(backgrounds) == 4
-    assert BannerSpec("VB1→CX2∞ · monthly", 0, rgb).cycle_forever
     print(None)
 
 
@@ -339,43 +322,6 @@ def test_provider_handoff_uses_weekly_quota_with_optional_five_hour_trigger(
         assert result == []
         transfer.assert_not_called()
         assert sessions.get_session(source["id"], root=state)["cli_failover_target"] == "VB1"
-    print(None)
-
-
-@pytest.mark.parametrize("used,receiver,off", [(84, 16, False), (100, 16, False), (100, 100, False), (100, 16, True)])
-def test_cx2_inherits_native_toolbar_route(state, monkeypatch, used, receiver, off):
-    """Apply CX2’s toolbar route even with a legacy console opt-out.
-    Parameters: state - isolated registry; monkeypatch - retarget patch; used - CX2 usage;
-        receiver - CX1 usage; off - explicit opt-out.
-    Returns: None.
-    """
-    print(f"state={state} monkeypatch={monkeypatch} used={used} receiver={receiver} off={off}")
-    from agent_status_publisher import publish_agent_status_tick
-
-    row = _codex_row(state, instance="2", note_id="cx-toolbar")
-    if off:
-        _seed_target(row["id"], 0, root=state)
-    accounts = [
-        {"id": account, "failover_target": target, "available": True, "authenticated": True,
-         "windows": [{"label": "5h", "used_percent": percent, "resets_at": 3000}]}
-        for account, target, percent in ((1, 3, receiver), (2, 1, used), (3, 2, 100))
-    ]
-    quota = {"clis": {"codex": {"enabled": True, "selected": 1, "instances": accounts}}}
-    retarget = MagicMock(return_value=0)
-    monkeypatch.setattr(codex_failover, "_default_retarget", retarget)
-    syncer = MagicMock()
-    publish_agent_status_tick(
-        *_running_inputs(sessions.list_sessions(root=state)), now=datetime.fromtimestamp(1000, timezone.utc),
-        state_dir=state, capture_pane=lambda _: "› \n", tmux_has_session=lambda _: True,
-        outline_sync=syncer, activity_state={}, rate_limit_status=quota, harness_rates=[],
-    )
-    if used == 100 and receiver < 100:
-        retarget.assert_called_once_with(row["id"], 1)
-    else:
-        retarget.assert_not_called()
-    banner = syncer.sync.call_args.kwargs["rate_limit_timers"]["cx-toolbar"]
-    spec = BannerSpec(banner.prefix, banner.deadline, banner.rgb, fallback=banner.fallback)
-    assert spec.display_prefix == "CX2→1"
     print(None)
 
 

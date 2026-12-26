@@ -10,7 +10,7 @@ import pytest
 import acc_model_status_bar as model
 from agent_workflow_status import NativeWorkflowStarts, read_workflow_progress
 from test_workflow_stage_segments import expected_stage_section
-from test_kitty_outline import _host_with_mock_display
+from outline_panel import _host_with_mock_display
 from test_native_workflow_start import native_event, native_fixture
 from test_workflow_followup_reset import session, submit_prompt, write_plan
 

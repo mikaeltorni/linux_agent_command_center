@@ -10,6 +10,7 @@ import sys
 import time
 from datetime import datetime, timezone
 from pathlib import Path
+from types import SimpleNamespace
 
 
 # Detached window placement may spend five seconds settling the workspace.
@@ -237,16 +238,16 @@ def current_indexed_windows(root: Path | None = None) -> dict:
     Returns: current published windows by stable note or tmux identity; older-boot snapshots are ignored.
     """
     print(f'root={root}', file=sys.stderr)
-    from acc_window_index import read_window_index
     from tracker_sessions import state_dir
 
     path = (root or state_dir()) / 'outline_window_index.json'
     result = {}
     try:
         if path.stat().st_mtime >= time.time() - time.monotonic():
-            result = {window.note_id: window for window in read_window_index(path)}
-    except OSError:
-        pass
+            rows = json.loads(path.read_text(encoding='utf-8'))['windows']
+            result = {row['note_id']: SimpleNamespace(**row) for row in rows}
+    except (OSError, ValueError, KeyError, TypeError):
+        result = {}
     print(result, file=sys.stderr)
     return result
 

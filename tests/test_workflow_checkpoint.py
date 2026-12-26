@@ -9,7 +9,7 @@ import time
 
 from agent_workflow_status import read_workflow_progress
 from rust_tools import tool_path
-from test_kitty_outline import _host_with_mock_display
+from outline_panel import _host_with_mock_display
 
 
 PLAN = """# Workflow

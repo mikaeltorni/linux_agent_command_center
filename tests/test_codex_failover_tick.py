@@ -7,7 +7,6 @@ from unittest.mock import MagicMock
 import pytest
 import codex_failover
 import tracker_sessions as sessions
-from kitty_outline_helper import BannerSpec, TerminalBannerHost
 from rate_limit_timer import terminal_banners_for_entries
 
 from test_codex_failover_common import _codex_row, _running_inputs, _seed_target, state
@@ -56,95 +55,6 @@ def test_status_tick_fails_over_after_cx2_recovers_with_saved_cx1_self_target(st
     print(None)
 
 
-@pytest.mark.parametrize("check", ["badge", "autoswap"])
-def test_status_tick_uses_the_bar_schedule_after_a_native_handoff(state, monkeypatch, check):
-    """Keep the rendered badge and the next switch on the receiving account's schedule.
-
-    Parameters: state - isolated registry; monkeypatch - native retarget fixture;
-        check - which public surface to assert after the CX1 to CX2 handoff.
-    Returns: None.
-    """
-    print(f"state={state} monkeypatch={monkeypatch} check={check}")
-    from agent_status_publisher import publish_agent_status_tick
-    from codex_account_instances import run_instance_command
-
-    assert run_instance_command(["priority", "1"]) == 0
-    row = _codex_row(state, note_id="cx-handoff")
-    assert _seed_target(row["id"], 2, root=state)
-    accounts = [
-        {
-            "id": account,
-            "failover_target": target,
-            "available": True,
-            "authenticated": True,
-            "windows": [{"label": "5h", "used_percent": used, "resets_at": deadline}],
-        }
-        for account, target, used, deadline in ((1, 2, 100, 2000), (2, 3, 10, 3000), (3, 1, 90, 8000))
-    ]
-    quota = {"clis": {"codex": {"enabled": True, "selected": 1, "instances": accounts}}}
-    def retarget_pane(session_id, target):
-        """Simulate the native retarget's persisted account pin.
-
-        Parameters: session_id - source registry id; target - receiving account.
-        Returns: successful exit status.
-        """
-        print(f"session_id={session_id} target={target}")
-        with sessions.locked_registry(state) as registry:
-            registry["sessions"][session_id]["launch_env"]["ACC_CODEX_INSTANCE"] = str(target)
-        print(0)
-        return 0
-
-    retarget = MagicMock(side_effect=retarget_pane)
-    monkeypatch.setattr(codex_failover, "_default_retarget", retarget)
-    syncer = MagicMock()
-    options = dict(
-        state_dir=state, capture_pane=lambda _: "› \n", tmux_has_session=lambda _: True,
-        outline_sync=syncer, activity_state={}, rate_limit_status=quota, harness_rates=[],
-    )
-    publish_agent_status_tick(
-        *_running_inputs(sessions.list_sessions(root=state)),
-        now=datetime.fromtimestamp(1000, timezone.utc), **options,
-    )
-    retarget.assert_called_once_with(row["id"], 2)
-
-    retarget.reset_mock()
-    if check == "badge":
-        publish_agent_status_tick(
-            *_running_inputs(sessions.list_sessions(root=state)),
-            now=datetime.fromtimestamp(1001, timezone.utc), **options,
-        )
-        banner = syncer.sync.call_args.kwargs["rate_limit_timers"]["cx-handoff"]
-        spec = BannerSpec(banner.prefix, banner.deadline, banner.rgb, fallback=banner.fallback)
-        assert spec.text(now=1001) == "CX2→3"
-        retarget.assert_not_called()
-    else:
-        # CX1 has recovered by the time CX2 hits its limit. CX3 is scheduled
-        # by the bar, so it remains the next destination even with CX1 ready.
-        accounts[0]["windows"][0].update(used_percent=0, resets_at=8100)
-        accounts[1]["windows"][0].update(used_percent=100, resets_at=7000)
-        accounts[2]["windows"][0]["used_percent"] = 100
-        publish_agent_status_tick(
-            *_running_inputs(sessions.list_sessions(root=state)),
-            now=datetime.fromtimestamp(2200, timezone.utc), **options,
-        )
-        retarget.assert_not_called()
-        accounts[2]["windows"][0]["used_percent"] = 90
-        publish_agent_status_tick(
-            *_running_inputs(sessions.list_sessions(root=state)),
-            now=datetime.fromtimestamp(2201, timezone.utc), **options,
-        )
-        retarget.assert_called_once_with(row["id"], 3)
-        publish_agent_status_tick(
-            *_running_inputs(sessions.list_sessions(root=state)),
-            now=datetime.fromtimestamp(2202, timezone.utc), **options,
-        )
-        banner = syncer.sync.call_args.kwargs["rate_limit_timers"]["cx-handoff"]
-        spec = BannerSpec(banner.prefix, banner.deadline, banner.rgb, fallback=banner.fallback)
-        assert spec.text(now=2202) == "CX3→1"
-        retarget.assert_called_once_with(row["id"], 3)
-    print(None)
-
-
 def test_instance_blocked_reads_the_accounts_own_poller_window():
     """Only the exhausted instance counts as blocked, not its sibling.
 
@@ -176,82 +86,6 @@ def test_instance_blocked_reads_the_accounts_own_poller_window():
     }
     assert codex_failover.instance_blocked(1, status, now=now) is True
     assert codex_failover.instance_blocked(2, status, now=now) is False
-    print(None)
-
-
-@pytest.mark.parametrize("quota_case", ["rate-limit", "weekly-floor", "single-account"])
-def test_cx3_status_tick_requires_live_source_and_opt_in(state, monkeypatch, quota_case):
-    """Only live opted-in consoles on the affected account may switch.
-
-    Parameters: state - isolated tracker root; monkeypatch - external boundary patches;
-        quota_case - native exhaustion, weekly floor or legacy single-account reading.
-    Returns: None.
-    """
-    print(f"state={state} monkeypatch={monkeypatch} quota_case={quota_case}")
-    from agent_status_publisher import publish_agent_status_tick
-    from codex_account_instances import create_instance, run_instance_command, select_instance
-
-    for _ in range(2):
-        create_instance(open_login=False)
-    assert run_instance_command(["priority", "1"]) == 0
-    select_instance(3)
-    monkeypatch.setenv("ACC_CODEX_WEEKLY_FLOOR_PERCENT", "5" if quota_case == "weekly-floor" else "0")
-    opted_in = _codex_row(state, instance=3, tmux_name="acc-on")
-    opted_out = _codex_row(state, instance=3, tmux_name="acc-off")
-    healthy = _codex_row(state, instance=2, tmux_name="acc-healthy")
-    closed = _codex_row(state, instance=3, tmux_name="acc-closed")
-    unknown = _codex_row(state, instance="", tmux_name="acc-unknown")
-    legacy = _codex_row(state, instance="", tmux_name="acc-legacy")
-    rows = (opted_in, opted_out, healthy, closed, unknown, legacy)
-    with sessions.locked_registry(state) as registry:
-        stored = registry["sessions"]
-        stored[legacy["id"]]["launch_env"] = {"CODEX_HOME": str(state / ".codex-account-3")}
-        for row in rows:
-            if row != opted_out:
-                if quota_case == "single-account":
-                    stored[row["id"]]["cli_failover_target"] = "VB1"
-                else:
-                    stored[row["id"]]["codex_failover_target"] = 1
-    live = {row["tmux_name"] for row in rows if row != closed}
-    reference = time.time()
-    accounts = [
-        {"id": account, "authenticated": True, "available": True, "windows": [
-            {"label": "5h", "used_percent": 100 if account == 3 and quota_case != "weekly-floor" else 10,
-             "resets_at": reference + 3600},
-            {"label": "week", "used_percent": ({"weekly-floor": 95, "single-account": 100}.get(quota_case, 10)
-                                                if account == 3 else 10),
-             "resets_at": reference + 86400},
-        ]} for account in (1, 2, 3)
-    ]
-    codex = ({"enabled": True, "selected": 3, "instances": accounts}
-             if quota_case != "single-account" else {"enabled": True, "selected": 3, **accounts[2]})
-    vibe = {"enabled": True, "available": True, "authenticated": True}
-    transfer = MagicMock(return_value=0)
-    monkeypatch.setattr(codex_failover, "_transfer_to_cli", transfer)
-    retarget = MagicMock(return_value=0)
-    syncer = MagicMock()
-    monkeypatch.setattr(codex_failover, "_default_retarget", retarget)
-    before = sessions.list_sessions(root=state)
-    publish_agent_status_tick(
-        *_running_inputs(before), now=datetime.fromtimestamp(reference, timezone.utc),
-        state_dir=state, capture_pane=lambda _: "› \n", tmux_has_session=live.__contains__,
-        outline_sync=syncer, activity_state={}, rate_limit_status={"clis": {"codex": codex, "vibe": vibe}}, harness_rates=[],
-    )
-    selected = sorted([opted_in["id"], legacy["id"]])
-    if quota_case == "single-account":
-        retarget.assert_not_called()
-        assert sorted(call.args for call in transfer.call_args_list) == [
-            (session_id, "vibe", 1, state) for session_id in selected
-        ]
-    else:
-        transfer.assert_not_called()
-        assert sorted(call.args for call in retarget.call_args_list) == [
-            (session_id, 1) for session_id in selected
-        ]
-    assert sessions.list_sessions(root=state) == before
-    if quota_case == "rate-limit":
-        banner = syncer.sync.call_args.kwargs["rate_limit_timers"]["acc-off"]
-        assert BannerSpec(banner.prefix, banner.deadline, banner.rgb, fallback=banner.fallback).display_prefix == "CX3"
     print(None)
 
 

@@ -4,7 +4,6 @@ from datetime import datetime, timedelta, timezone
 import pytest
 from agent_status_publisher import build_agent_status_entries
 from acc_model_status_bar import build_model_status_payload
-from kitty_outline import resolve_outline_color
 from stale_pane_monitor import interrupted_pane_message, update_stopped_agents_from_panes
 
 NOW = datetime(2026, 10, 11, 12, tzinfo=timezone.utc)
@@ -43,19 +42,6 @@ def test_current_interrupt_survives_notices_and_drafts(pane):
     print(f'pane={pane}')
     assert interrupted_pane_message(pane) == BANNER
     assert published({'agents': {}}, pane).phase == 'INTERRUPTED'
-    print(None)
-
-
-@pytest.mark.parametrize('focused', [False, True])
-@pytest.mark.parametrize('limited', [False, True])
-def test_interrupt_outline_is_red_even_focused_or_limited(focused, limited):
-    """Preserve red interruption on both outline surfaces despite overrides.
-
-    Parameters: focused - selected terminal; limited - account blocked.
-    Returns: None.
-    """
-    print(f'focused={focused} limited={limited}')
-    assert resolve_outline_color((1, 2, 3), 'INTERRUPTED', focused=focused, rate_limited=limited).hex_rgb == 'ef4444'
     print(None)
 
 

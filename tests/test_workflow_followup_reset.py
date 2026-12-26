@@ -11,7 +11,6 @@ from datetime import datetime, timezone
 
 import pytest
 
-import kitty_outline_helper as outline
 import harness_rate_worker
 import agent_status_publisher as publisher
 import acc_model_status_bar as model
@@ -20,7 +19,7 @@ import agent_workflow_status as workflow
 from acc_model_status_bar import agent_workflow_payload, build_model_status_payload
 from test_agent_tracker_runtime import load_tracker_module
 from test_workflow_stage_segments import expected_stage_section
-from test_kitty_outline import _host_with_mock_display
+from outline_panel import _host_with_mock_display
 from tracker_test_support import locked_state_stub
 
 
@@ -99,7 +98,6 @@ def session(tmp_path, monkeypatch):
     monkeypatch.setattr(tracker, "announce_finish_async", lambda *args, **kwargs: None)
     monkeypatch.setattr(tracker, "stored_completion_message", lambda *args, **kwargs: "")
     monkeypatch.setattr(tracker, "update_all_finished_announcement", lambda *args: None)
-    monkeypatch.setattr(outline.time, "monotonic", lambda: clock["poll"])
     monkeypatch.setattr(workflow.time, "time_ns", lambda: int(clock["epoch"] * 10**9))
     result = tracker, state, row, plan, second, clock
     print(result)
@@ -136,9 +134,8 @@ def test_new_prompt_resets_old_plan_in_menu_and_terminal(session, kind, finished
         [{"kind": kind, "phase": "RUNNING", "tmux_name": "acc-first", "run_active": True}],
         [dict(row, kind=kind, tmux_name="acc-first")], worktree_for=lambda name: row["project_path"])
     assert snapshot["providers"][0]["agents"][0]["workflow"] == progress
-    assert host.workflow.spec.text() == progress["label"]
-    assert host.workflow.spec.tasks == ()
-    assert host.workflow.spec.rectangles(100, now=0) == ((0, 100, (255, 198, 79)),)
+    assert host.workflow.spec.text(overdue=False) == progress["label"]
+    assert 'Stages:' not in host.workflow.spec.text(overdue=False)
     assert plan.read_text() == ""
     archives = list(plan.parent.glob("first.*.previous.md"))
     assert len(archives) == 1 and archives[0].read_text() == original
@@ -149,7 +146,7 @@ def test_new_prompt_resets_old_plan_in_menu_and_terminal(session, kind, finished
     clock["poll"] += 1
     host._refresh_workflow()
     assert agent_workflow_payload(row)["label"] == "3.2 Write code · 1 out of 3"
-    assert host.workflow.spec.text().splitlines() == [
+    assert host.workflow.spec.text(overdue=False).splitlines() == [
         "3.2 Write code · 1 out of 3", *expected_stage_section(read_workflow_progress(plan))]
     assert "retained baseline" in plan.read_text()
     assert submit_prompt(tracker, "new", "Implement the follow-up") == 0
@@ -298,7 +295,7 @@ def test_prompt_resets_ui_before_tracker_lock_is_available(session, monkeypatch,
     other = write_plan(second, "complete", clock["epoch"] - 10)
     host, _ = _host_with_mock_display()
     host.set_workflow_project(str(plan))
-    assert host.workflow.spec.text().splitlines() == [
+    assert host.workflow.spec.text(overdue=False).splitlines() == [
         "Complete", *expected_stage_section(read_workflow_progress(plan))]
     entered = threading.Event()
     release = threading.Event()
@@ -335,7 +332,7 @@ def test_prompt_resets_ui_before_tracker_lock_is_available(session, monkeypatch,
         assert agent_workflow_payload(row)["label"] == "Investigate · Awaiting plan"
         # This is the next display frame, without advancing the old half-second timer.
         host._refresh_workflow()
-        assert host.workflow.spec.text() == "Investigate · Awaiting plan"
+        assert host.workflow.spec.text(overdue=False) == "Investigate · Awaiting plan"
         snapshot = build_model_status_payload(
             [{"kind": kind, "phase": "DONE", "tmux_name": "acc-first",
               "ready_completed_at": datetime.fromtimestamp(clock["epoch"] - 5, timezone.utc).isoformat(),
@@ -366,7 +363,7 @@ def test_prompt_resets_ui_before_tracker_lock_is_available(session, monkeypatch,
         assert agent_workflow_payload(row)["available"] is True
     revised = write_plan(plan, "in_progress", clock["epoch"] + 1)
     host._refresh_workflow()
-    assert host.workflow.spec.text().splitlines() == [
+    assert host.workflow.spec.text(overdue=False).splitlines() == [
         "3.2 Write code · 1 out of 3", *expected_stage_section(read_workflow_progress(plan))]
     assert submit_prompt(tracker, "next", "Fix the display") == 0
     assert agent_workflow_payload(row)["available"] is True

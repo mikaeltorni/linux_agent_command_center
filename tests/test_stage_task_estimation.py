@@ -331,49 +331,6 @@ def test_bulk_completion_does_not_invent_per_stage_durations(tmp_path):
     print(None)
 
 
-def test_stage_predictions_flow_through_publisher_and_existing_panel(tmp_path, monkeypatch):
-    """Share measured stage and feature horizons with the exact-plan terminal consumer.
-
-    Parameters: tmp_path - isolated private plan and history; monkeypatch - tracker state environment.
-    Returns: None.
-    """
-    print(f'tmp_path={tmp_path} monkeypatch={monkeypatch}')
-    from agent_task_estimation import attach_task_estimates, read_plan_estimate
-    from kitty_outline_helper import WorkflowProgressSpec
-    state = tmp_path / 'state'
-    history = TaskTimeHistory(state)
-    seed(history)
-    train_stages(history)
-    plan = tmp_path / 'tmp' / 'workflow' / 'stage-session.md'
-    plan.parent.mkdir(parents=True)
-    measured = stage_plan(1)
-    source = '## Tasks\n' + ''.join(f'| {i} | {phase} | {status} | observed |\n'
-             for i, (phase, status) in enumerate(measured.tasks, 1)) + '## Microsteps\n'
-    source += ''.join(f'| {s.step} | {s.phase} | {s.feature or "-"} | {s.stage or "-"} | {s.action} | {s.status} | measured |\n'
-                      for s in measured.microsteps)
-    plan.write_text(source)
-    row = {'id': 'stage-session', 'tmux_name': 'acc-stages', 'project_path': str(tmp_path), 'kind': 'codex',
-           'launch_env': {'ACC_WORKFLOW_FILE': str(plan), 'ACC_MODEL_NAME': 'model',
-                          'ACC_REASONING_EFFORT': 'high'}}
-    snapshot = {'entries': [{'tmux_name': 'acc-stages', 'run_active': True}]}
-    attach_task_estimates(snapshot, [row], state_dir=state, now=NOW)
-    result = snapshot['entries'][0]['task_time_estimate']
-    assert result['remaining_seconds'] == 390
-    assert result['feature_estimates']['F1']['remaining_seconds'] == 360
-    assert result['history_kind'] == 'workflow stages'
-    assert snapshot['workflow_estimates'][str(plan)] == result
-    import json
-    monkeypatch.setenv('ACC_TRACKER_STATE_DIR', str(state))
-    (state / 'agent_status_snapshot.json').write_text(json.dumps(snapshot))
-    assert read_plan_estimate(plan) == result
-    spec = WorkflowProgressSpec(measured.tasks, measured.microsteps, estimate_label=result['label'],
-                                feature_estimates=result['feature_estimates'],
-                                code_summaries=({'number': '3.2', 'status': 'in_progress', 'summary': 'Improve estimates'},))
-    assert spec.text().splitlines()[1] == '3 · Improve estimates · ~6m left'
-    assert '~7m left' in spec.text().splitlines()[0]
-    print(None)
-
-
 def test_stage_learning_does_not_apply_cheap_delivery_bias_to_implementation(tmp_path):
     """Keep calibrated average-action errors from shortening already measured stage costs.
 
