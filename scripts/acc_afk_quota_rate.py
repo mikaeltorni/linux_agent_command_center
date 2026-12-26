@@ -2,11 +2,34 @@
 """
 
 
+MAX_PROJECTED_LIMIT_SECONDS = 365 * 86400
+
+
+def is_over_horizon_rate(window, now):
+    """Check whether a window's depletion projection exceeds the one-year display horizon.
+
+    Parameters: window - published rate-limit window; now - finite epoch seconds or None.
+    Returns: True when the published deadline or measured rate implies depletion beyond one year.
+    """
+    print(f"window={window} now={now}")
+    exhaustion = finite_number(window.get("exhaustion_at"))
+    over_deadline = exhaustion is not None and now is not None and exhaustion - now > MAX_PROJECTED_LIMIT_SECONDS
+    rate = finite_number(window.get("usage_rate"))
+    used = finite_number(window.get("used_percent"))
+    over_rate = (
+        rate is not None and rate > 0 and used is not None and used < 100
+        and (100 - used) / rate > MAX_PROJECTED_LIMIT_SECONDS
+    )
+    result = over_deadline or over_rate
+    print(result)
+    return result
+
+
 def retained_deadline(window, now):
-    """Project quota exhaustion from the published deadline or the last measured rate.
+    """Project quota exhaustion within one year from the published deadline or last measured rate.
 
     Parameters: window - published rate-limit window; now - finite epoch seconds.
-    Returns: exhaustion epoch later than now, or None when no rising rate was measured.
+    Returns: exhaustion epoch later than now within one year, or None when no meaningful rising rate was measured.
     """
     print(f"window={window} now={now}")
     result = finite_number(window.get("exhaustion_at"))
@@ -16,6 +39,8 @@ def retained_deadline(window, now):
         used = finite_number(window.get("used_percent"))
         measured = rate is not None and rate > 0 and used is not None and used < 100
         result = now + (100 - used) / rate if measured else None
+    if result is not None and result - now > MAX_PROJECTED_LIMIT_SECONDS:
+        result = None
     print(result)
     return result
 
@@ -57,7 +82,11 @@ def quota_rate_text(window, now, stale, active):
         if deadline is not None:
             result = projected_limit_text(deadline, finite_number(window.get("resets_at")), reference)
         if result[0] is None:
-            if window.get("exhaustion_state") == "flat" or finite_number(window.get("usage_rate")) == 0:
+            if (
+                window.get("exhaustion_state") == "flat"
+                or finite_number(window.get("usage_rate")) == 0
+                or is_over_horizon_rate(window, reference)
+            ):
                 rate = "0%/h · no depletion"
             else:
                 rate = "unavailable" if stale else "estimating"
