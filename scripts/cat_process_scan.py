@@ -49,115 +49,27 @@ def has_ancestor(pid: int, ancestor_pids: set[int], parent_by_pid: dict[int, int
 def classify_process(proc: dict) -> dict | None:
     """Classify a process as a supported agent runtime.
 
-    Thin wrapper delegating to _classify_process_impl.
-    Parameters: proc.
-    Returns: the _classify_process_impl result.
+    Parameters: proc - process record populated with the matched environment.
+    Returns: agent metadata or None for unrelated commands.
     """
-    print(f"proc={proc}", file=sys.stderr)
-    _result = _classify_process_impl(proc)
-    print(_result, file=sys.stderr)
-    return _result
-
-def _classify_process_impl(proc: dict) -> dict | None:
-    """Classify a process as a supported agent runtime."""
+    print("proc=<redacted process>", file=sys.stderr)
     cmdline = proc["cmdline"]
-    joined = " ".join(cmdline)
-    exe = cmdline[0]
-    args = cmdline[1:]
-
-    ignored_fragments = (
-        "codex-agent-tracker",
-        "/notify_agent.py",
-        "kokoro-tts",
-        "app-server --analytics-default-enabled",
-        "/.cursor/extensions/",
-    )
-    if any(fragment in joined for fragment in ignored_fragments):
-        return None
-
-    wrapper_path = None
-    if exe.endswith("/bash") or exe == "bash" or exe.endswith("/sh") or exe == "sh":
-        for arg in args[:2]:
-            if arg.startswith(str(Path.home() / ".local/bin/")):
-                name = Path(arg).name
-                if (
-                    name in {"codex", "qwen", "api"}
-                    or name.startswith("codex")
-                    or name.startswith("qwen")
-                    or name.startswith("api")
-                ):
-                    wrapper_path = arg
-                    break
-
-    codex_bin = str(Path.home() / ".local/node/bin/codex")
-    qwen_bin = str(Path.home() / ".local/codex-qwen/bin/codex")
-    api_bin = str(Path.home() / ".local/codex-api/bin/codex")
-    is_codex_node = exe == "node" and any(arg == codex_bin for arg in args)
-    is_qwen_node = exe == "node" and any(arg == qwen_bin for arg in args)
-    is_api_node = exe == "node" and any(arg == api_bin for arg in args)
-    is_codex_vendor = "/.local/node/lib/node_modules/@openai/codex/" in exe and exe.endswith("/codex")
-    is_qwen_vendor = "/.local/codex-qwen/lib/node_modules/@openai/codex/" in exe and exe.endswith("/codex")
-    is_api_vendor = "/.local/codex-api/lib/node_modules/@openai/codex/" in exe and exe.endswith("/codex")
-    fork_bins = {
-        "codex": str(Path.home() / ".local/share/linux_codex_claude_code_setup/npm/bin/codex"),
-        "qwen": str(Path.home() / ".local/codex-qwen/bin/codex"),
-        "openrouter": str(Path.home() / ".local/codex-openrouter/bin/codex"),
-        "nvidia": str(Path.home() / ".local/codex-nvidia/bin/codex"),
-    }
-    fork_kind = next((kind for kind, binary in fork_bins.items() if exe == binary), None)
-
-    if not (
-        wrapper_path
-        or is_codex_node
-        or is_qwen_node
-        or is_api_node
-        or is_codex_vendor
-        or is_qwen_vendor
-        or is_api_vendor
-        or fork_kind
-    ):
+    launch = acc_native.call(None, "scan_candidate", words=cmdline, home=str(Path.home()))
+    if launch is None:
+        print(None, file=sys.stderr)
         return None
 
     from tracker_sessions import normalize_legacy_launch_env
     env = normalize_legacy_launch_env(read_environ(proc["pid"]))
     proc["env"] = env
-    if (
-        is_api_node
-        or is_api_vendor
-        or (wrapper_path and Path(wrapper_path).name.startswith("api"))
-        or env.get("CODEX_HOME", "").endswith(".codex-api")
-    ):
-        kind = "api"
-    elif (
-        is_qwen_node
-        or is_qwen_vendor
-        or fork_kind == "qwen"
-        or (wrapper_path and Path(wrapper_path).name.startswith("qwen"))
-        or env.get("CODEX_HOME", "").endswith(".codex-qwen")
-        or "--profile qwen" in joined
-    ):
-        kind = "qwen"
-    else:
-        kind = "codex"
-
-    label = env.get("ACC_LABEL")
-    if not label:
-        if wrapper_path:
-            name = Path(wrapper_path).name
-            if name.startswith("codex") and name[5:].isdigit():
-                label = f"Codex {name[5:]}"
-            elif name.startswith("qwen") and name[4:].isdigit():
-                label = f"Local {name[4:]}"
-            elif name.startswith("api") and name[3:].isdigit():
-                label = f"API {name[3:]}"
-            elif name == "qwen":
-                label = "Local"
-            elif name == "api":
-                label = "API"
-            else:
-                label = "Codex"
-        else:
-            label = AGENT_TYPES.get(kind, AGENT_TYPES["codex"])["display"]
+    # Python wrapper names also accept non-ASCII digits such as codex４.
+    digits = "".join(ch for ch in launch["wrapper"] or "" if not ch.isascii() and ch.isdigit())
+    kind, wrapper_label = acc_native.call(
+        None, "scan_identity", launch=launch, codex_home=env.get("CODEX_HOME", ""), digits=digits,
+    )
+    display = AGENT_TYPES.get(kind, AGENT_TYPES["codex"])["display"]
+    label = env.get("ACC_LABEL") or wrapper_label or display
+    joined = " ".join(cmdline)
 
     cwd = ""
     try:
@@ -165,7 +77,7 @@ def _classify_process_impl(proc: dict) -> dict | None:
     except Exception:
         cwd = env.get("PWD", "")
 
-    return {
+    result = {
         "kind": kind,
         "label": label,
         "cwd": cwd,
@@ -178,9 +90,11 @@ def _classify_process_impl(proc: dict) -> dict | None:
         "project_path": env.get("ACC_PROJECT_PATH", ""),
         "project_name": env.get("ACC_AGENT_PROJECT_NAME", ""),
         "instance_number": env.get("ACC_INSTANCE", ""),
-        "agent_display": env.get("ACC_DISPLAY", AGENT_TYPES.get(kind, AGENT_TYPES["codex"])["display"]),
+        "agent_display": env.get("ACC_DISPLAY", display),
         "feature_key": env.get("ACC_FEATURE_KEY", ""),
     }
+    print("result=<redacted agent>", file=sys.stderr)
+    return result
 
 
 def scan_live_agents(state: dict) -> list[str]:

@@ -77,18 +77,28 @@ fn ancestors<'a>(id: i32, commands: &'a HashMap<i32, Vec<String>>) -> impl Itera
     .skip(1)
 }
 
-/// Recognize an agent by its command line.
-/// Parameters: id - process identifier; words - its command line.
-/// Returns: the row for the agent table, or None for other programs.
-fn classify(id: i32, words: &[String]) -> Option<Object> {
+#[derive(serde::Serialize, serde::Deserialize)]
+pub struct Candidate {
+    api: bool,
+    qwen: bool,
+    profile: bool,
+    wrapper: Option<String>,
+}
+
+/// Identify launcher evidence before opening the potentially private process environment.
+/// Parameters: words - process arguments; home - account directory; wrapper_dir - caller's wrapper prefix.
+/// Returns: launch evidence for recognized commands.
+pub fn candidate(words: &[String], home: &Path, wrapper_dir: &str) -> Option<Candidate> {
+    eprintln!("words=<redacted command> home={home:?} wrapper_dir={wrapper_dir}");
     let joined = words.join(" ");
     if IGNORED.iter().any(|fragment| joined.contains(fragment)) {
+        eprintln!("result=None");
         return None;
     }
-    let (program, home) = (words[0].as_str(), home_dir());
+    let program = words.first()?.as_str();
     let inside = |path: &str| home.join(path).to_string_lossy().into_owned();
     let shell = matches!(program, "bash" | "sh") || program.ends_with("/bash") || program.ends_with("/sh");
-    let commands = inside(".local/bin/");
+    let commands = inside(wrapper_dir);
     let wrapper = words[1..].iter().take(if shell { 2 } else { 0 }).filter(|word| word.starts_with(&commands)).find_map(|word| {
         let name = Path::new(word).file_name()?.to_str()?;
         ["codex", "qwen", "api"].iter().any(|kind| name.starts_with(kind)).then_some(name)
@@ -101,25 +111,55 @@ fn classify(id: i32, words: &[String]) -> Option<Object> {
     let forks = [".local/share/linux_codex_claude_code_setup/npm/bin/codex", ".local/codex-openrouter/bin/codex", ".local/codex-nvidia/bin/codex"];
     let (api, qwen) = (runs("codex-api"), runs("codex-qwen") || program == inside(".local/codex-qwen/bin/codex"));
     if !(wrapper.is_some() || api || qwen || runs("node") || forks.iter().any(|path| program == inside(path))) {
+        eprintln!("result=None");
         return None;
     }
+    let result = Candidate {
+        api, qwen, wrapper: wrapper.map(str::to_owned), profile: joined.contains("--profile qwen")
+    };
+    eprintln!("result=<launcher evidence>");
+    Some(result)
+}
+
+impl Candidate {
+    /// Apply profile and environment precedence to an identified launcher.
+    /// Parameters: self - launch evidence; codex_home - configured runtime home; digits - extra wrapper digits accepted by the host.
+    /// Returns: runtime key and optional wrapper label.
+    pub fn identity(&self, codex_home: &str, digits: &str) -> (&'static str, Option<String>) {
+        eprintln!("self=<launcher evidence> codex_home={codex_home} digits={digits}");
+        let starts = |kind: &str| self.wrapper.as_deref().is_some_and(|name| name.starts_with(kind));
+        let kind = if self.api || starts("api") || codex_home.ends_with(".codex-api") {
+            "api"
+        } else if self.qwen || starts("qwen") || codex_home.ends_with(".codex-qwen") || self.profile {
+            "qwen"
+        } else {
+            "codex"
+        };
+        let label = self.wrapper.as_deref().map(|name| wrapper_label(name, digits));
+        eprintln!("result=({kind}, {label:?})");
+        (kind, label)
+    }
+}
+
+/// Recognize an agent by its command line.
+/// Parameters: id - process identifier; words - its command line.
+/// Returns: the row for the agent table, or None for other programs.
+fn classify(id: i32, words: &[String]) -> Option<Object> {
+    eprintln!("id={id} words=<redacted command>");
+    let home = home_dir();
+    let launch = candidate(words, &home, ".local/bin/")?;
+    let joined = words.join(" ");
+    let inside = |path: &str| home.join(path).to_string_lossy().into_owned();
     let env = environment(id);
     let value = |key: &str| env.get(key).map_or("", String::as_str);
-    let starts = |kind: &str| wrapper.is_some_and(|name| name.starts_with(kind));
-    let kind = if api || starts("api") || value("CODEX_HOME").ends_with(".codex-api") {
-        "api"
-    } else if qwen || starts("qwen") || value("CODEX_HOME").ends_with(".codex-qwen") || joined.contains("--profile qwen") {
-        "qwen"
-    } else {
-        "codex"
-    };
+    let (kind, wrapper) = launch.identity(value("CODEX_HOME"), "");
     let display = match kind {
         "api" => "API",
         "qwen" => "Local",
         _ => "Codex Agent",
     };
     let label = match (value("ACC_LABEL"), wrapper) {
-        ("", Some(name)) => wrapper_label(name),
+        ("", Some(label)) => label,
         ("", None) => display.into(),
         (label, _) => label.into(),
     };
@@ -147,24 +187,30 @@ fn classify(id: i32, words: &[String]) -> Option<Object> {
         "feature_key": value("ACC_FEATURE_KEY"),
         "discovered": true,
     });
+    eprintln!("result=<redacted agent>");
     agent.as_object().cloned()
 }
 
 /// Name an agent after its numbered wrapper.
-/// Parameters: name - wrapper file name.
+/// Parameters: name - wrapper file name; digits - additional accepted digit characters.
 /// Returns: a label such as `Local 2`.
-fn wrapper_label(name: &str) -> String {
+fn wrapper_label(name: &str, digits: &str) -> String {
+    eprintln!("name={name} digits={digits}");
     for (prefix, label) in [("codex", "Codex"), ("qwen", "Local"), ("api", "API")] {
-        if let Some(number) = name.strip_prefix(prefix).filter(|rest| !rest.is_empty() && rest.bytes().all(|byte| byte.is_ascii_digit())) {
-            return format!("{label} {number}");
+        if let Some(number) = name.strip_prefix(prefix).filter(|rest| !rest.is_empty() && rest.chars().all(|ch| ch.is_ascii_digit() || digits.contains(ch))) {
+            let result = format!("{label} {number}");
+            eprintln!("result={result}");
+            return result;
         }
     }
-    match name {
+    let result = match name {
         "qwen" => "Local",
         "api" => "API",
         _ => "Codex",
     }
-    .into()
+    .into();
+    eprintln!("result={result}");
+    result
 }
 
 /// Read the environment of a process, adding the current names of renamed ACC variables.
