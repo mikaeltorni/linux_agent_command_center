@@ -35,7 +35,7 @@ def test_idle_window_appears_and_hides(monkeypatch, tmp_path, capsys):
     monkeypatch.setattr(module, "start_desktop_media_monitor", lambda: None)
     events = []
     (tmp_path / "settings.json").write_text(json.dumps({"afk_timeout_seconds": 10, "private_setting": "DO_NOT_EXPOSE"}))
-    idle = iter([11000, 500])
+    idle = iter([11000, 500, 500])
 
     class Window:
         """Minimal window exercising the public watcher."""
@@ -100,7 +100,7 @@ def test_idle_window_appears_and_hides(monkeypatch, tmp_path, capsys):
             """
             print(f"self={self} delay={delay} callback={callback}")
             self.calls += 1
-            if self.calls < 2:
+            if self.calls < 3:
                 callback()
             print(None)
         def update_idletasks(self):
@@ -243,7 +243,7 @@ def test_visibility_follows_running_agents_while_idle(monkeypatch, tmp_path):
     canvas.winfo_height.return_value = 900
     monkeypatch.setattr(module, "tk", MagicMock(Tk=MagicMock(return_value=window), Canvas=MagicMock(return_value=canvas)))
     monkeypatch.setattr(module, "primary_geometry", lambda: "1920x1080+0+0")
-    readings = iter([400000, 400000, 400000, 400000, 0])
+    readings = iter([400000, 400000, 400000, 400000, 0, 0])
     monkeypatch.setattr(module, "idle_milliseconds", lambda: next(readings))
     monkeypatch.setenv("ACC_TRACKER_STATE_DIR", str(tmp_path))
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
@@ -259,6 +259,7 @@ def test_visibility_follows_running_agents_while_idle(monkeypatch, tmp_path):
         phase = next(states, None)
         if phase is not None:
             (tmp_path / "agent_status_snapshot.json").write_text(json.dumps({"entries":[{"phase":phase, "tmux_name":"agent"}]}))
+        if phase is not None or delay == 350:
             callback()
         print(None)
     window.after.side_effect = next_tick
