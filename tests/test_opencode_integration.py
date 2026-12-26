@@ -24,14 +24,19 @@ def load_tracker():
 
 
 def test_opencode_agent_type_and_commands_exist() -> None:
+    """Check that the tracker and installer expose the OpenCode commands.
+    Parameters: none.
+    Returns: None.
+    """
+    print("parameters=none")
     tracker = (ROOT / "scripts/codex-agent-tracker").read_text(encoding="utf-8")
     installer = (ROOT / "lib/codex_agent_tracker.sh").read_text(encoding="utf-8")
     sessions = (ROOT / "scripts/tracker_sessions.py").read_text(encoding="utf-8")
     assert '"opencode": {' in tracker
     assert "opencode" in sessions
     for command in ("oca", "ocr", "ocac"):
-        assert f'sub.add_parser("{command}"' in tracker
         assert command in installer
+    print(None)
 
 
 def test_build_opencode_launch_command_uses_normal_standalone_tui(monkeypatch) -> None:

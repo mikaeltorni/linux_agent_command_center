@@ -99,3 +99,33 @@ def test_reanchor_day_popup_rejects_short_cell_like_python_indexing(monkeypatch)
         daily.reanchor_day_popup(MagicMock(), canvas)
     hide.assert_not_called()
     print(None)
+
+
+def test_position_day_popup_clamps_to_dashboard_monitor_bounds():
+    """Keep the day popup inside the dashboard's monitor on multi-monitor desktops.
+
+    Parameters: none.
+    Returns: None.
+    """
+    print("parameters=none")
+    # Primary monitor DP-4 sits below monitor 1 (DP-0 at +0+0) on a 6000x5384 desktop.
+    popup, canvas = _popup_canvas(
+        width=200, height=200, screen_width=6000, screen_height=5384, root_x=192, root_y=2268
+    )
+    canvas._afk_monitor_geometry = "3840x2160+0+2160"
+    daily.position_day_popup(popup, canvas, (100, 10, 180, 40, "day"))
+    popup.geometry.assert_called_once_with("200x200+232+2316")
+
+    popup, canvas = _popup_canvas(
+        width=200, height=100, screen_width=6000, screen_height=5384, root_x=192, root_y=2268
+    )
+    canvas._afk_monitor_geometry = "3840x2160+0+2160"
+    daily.position_day_popup(popup, canvas, (3600, 1500, 3680, 1530, "day"))
+    popup.geometry.assert_called_once_with("200x100+3636+3660")
+
+    popup, canvas = _popup_canvas(width=200, height=100)
+    canvas._afk_monitor_geometry = "3840x2160+0+2160"
+    canvas.winfo_rootx.side_effect = daily.TclError("unmapped")
+    daily.position_day_popup(popup, canvas, (100, 200, 180, 240, "day"))
+    popup.geometry.assert_called_once_with("200x100+40+2252")
+    print(None)

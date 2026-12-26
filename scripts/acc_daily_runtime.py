@@ -154,22 +154,31 @@ class RuntimeLedger:
         stored = read_runtime(state_dir)
         self.first_observed_at = stored.get("first_observed_at")
         self.daily = validated_runtime_days(stored.get("daily"))
+        self.daily_models = validated_runtime_models(stored.get("daily_models"))
         self.coverage = _observed_windows(stored, self.path)
         self.previous_at = None
         self.previous_counts = {}
+        self.previous_models: dict[tuple[str, str, str], int] = {}
         self.saved_at = None
         self.dirty = False
         print(None)
 
-    def observe(self, at: float, active_counts: dict[str, int]) -> None:
+    def observe(
+        self,
+        at: float,
+        active_counts: dict[str, int],
+        active_models: dict[tuple[str, str, str], int] | None = None,
+    ) -> None:
         """Record elapsed active time and checkpoint on stops or periodically.
 
         Parameters: self - tracker ledger; at - sample Unix timestamp;
-            active_counts - count of running agents by harness at this sample.
+            active_counts - count of running agents by harness at this sample;
+            active_models - optional count of running agents by (model, kind, effort).
         Returns: None.
         """
-        print(f"self={self} at={at} active_counts={active_counts}")
+        print(f"self={self} at={at} active_counts={active_counts} active_models={active_models}")
         previous = self.previous_at
+        normalized_models = dict(active_models) if active_models else {}
         if self.first_observed_at is None:
             self.first_observed_at = at
             self.dirty = True
@@ -179,20 +188,43 @@ class RuntimeLedger:
                     self.coverage[-1] = (self.coverage[-1][0], max(self.coverage[-1][1], at))
                 else:
                     self.coverage.append((previous, at))
-                slices = local_day_slices(previous, at) if self.previous_counts else ()
+                slices = local_day_slices(previous, at) if (self.previous_counts or self.previous_models) else ()
                 for day, seconds in slices:
                     totals = self.daily.setdefault(day, {})
                     for kind, count in self.previous_counts.items():
                         totals[kind] = totals.get(kind, 0) + count * seconds
+                    day_models = self.daily_models.setdefault(day, {})
+                    for (model_name, kind, effort), count in self.previous_models.items():
+                        if not model_name or count <= 0:
+                            continue
+                        entry = day_models.get(model_name)
+                        if entry is None:
+                            entry = {"seconds": 0.0, "kind": kind, "efforts": {}}
+                            day_models[model_name] = entry
+                        entry["seconds"] = entry.get("seconds", 0.0) + count * seconds
+                        if kind and not entry.get("kind"):
+                            entry["kind"] = kind
+                        if effort:
+                            efforts = entry.setdefault("efforts", {})
+                            efforts[effort] = efforts.get(effort, 0.0) + count * seconds
+                    if not day_models:
+                        self.daily_models.pop(day, None)
                 self.dirty = True
-            stopped = any(active_counts.get(kind, 0) < count for kind, count in self.previous_counts.items())
+            stopped = any(active_counts.get(kind, 0) < count for kind, count in self.previous_counts.items()) or any(
+                normalized_models.get(key, 0) < count for key, count in self.previous_models.items()
+            )
             self.previous_at = at
             self.previous_counts = dict(active_counts)
+            self.previous_models = normalized_models
             if self.dirty and (stopped or self.saved_at is None or at - self.saved_at >= CHECKPOINT_SECONDS):
-                write_activity_json(self.path, {
+                payload = {
                     "first_observed_at": self.first_observed_at,
-                    "coverage": self.coverage, "daily": self.daily,
-                })
+                    "coverage": self.coverage,
+                    "daily": self.daily,
+                }
+                if self.daily_models:
+                    payload["daily_models"] = self.daily_models
+                write_activity_json(self.path, payload)
                 self.saved_at = at
                 self.dirty = False
         print(None)
@@ -245,6 +277,53 @@ def validated_runtime_days(daily: object) -> dict[str, dict[str, float]]:
                  if type(amount) in (int, float) and 0 < amount <= 1e12 and math.isfinite(amount)}
         if valid:
             result[day] = valid
+    print(result)
+    return result
+
+
+def validated_runtime_models(daily_models: object) -> dict[str, dict[str, dict]]:
+    """Normalize stored positive finite per-model durations for real calendar days.
+
+    Parameters: daily_models - decoded daily_models ledger value.
+    Returns: valid dates mapped to model entries with seconds, kind, and efforts.
+    """
+    print(f"daily_models={daily_models}")
+    result: dict[str, dict[str, dict]] = {}
+    for day, models in daily_models.items() if isinstance(daily_models, dict) else ():
+        try:
+            parsed = date.fromisoformat(day)
+        except (TypeError, ValueError):
+            continue
+        if day != parsed.isoformat() or not isinstance(models, dict):
+            continue
+        valid_models: dict[str, dict] = {}
+        for model_name, entry in models.items():
+            if not isinstance(model_name, str) or not model_name.strip() or not isinstance(entry, dict):
+                continue
+            amount = entry.get("seconds")
+            if type(amount) not in (int, float) or not (0 < amount <= 1e12 and math.isfinite(amount)):
+                continue
+            kind = entry.get("kind")
+            clean_kind = kind.strip().lower() if isinstance(kind, str) else ""
+            raw_efforts = entry.get("efforts")
+            valid_efforts = {}
+            if isinstance(raw_efforts, dict):
+                for effort_name, eff_amount in raw_efforts.items():
+                    if (
+                        isinstance(effort_name, str)
+                        and effort_name.strip()
+                        and type(eff_amount) in (int, float)
+                        and 0 < eff_amount <= 1e12
+                        and math.isfinite(eff_amount)
+                    ):
+                        valid_efforts[effort_name.strip().lower()] = float(eff_amount)
+            valid_models[model_name.strip()] = {
+                "seconds": float(amount),
+                "kind": clean_kind,
+                "efforts": valid_efforts,
+            }
+        if valid_models:
+            result[day] = valid_models
     print(result)
     return result
 

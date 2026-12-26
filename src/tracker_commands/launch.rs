@@ -6,7 +6,10 @@ use serde_json::{json, Value};
 fn launcher(name: &str, callback: &str, defaults: Value) -> Value {
     eprintln!("name={name} callback={callback} defaults={defaults}");
     let mut args = vec![json!({"names":["--help"],"action":"help"})];
-    if matches!(name, "na" | "cca" | "cla" | "qa") {
+    if matches!(
+        name,
+        "na" | "cca" | "cla" | "qa" | "ca" | "oa" | "ga" | "oca"
+    ) {
         args.push(json!({"flags":"image"}));
     }
     if matches!(name, "qr" | "qra") {
@@ -26,11 +29,17 @@ fn launcher(name: &str, callback: &str, defaults: Value) -> Value {
     if name == "clr" {
         args.push(json!({"names":["--id"],"dest":"session_id","default":""}));
     }
-    if !matches!(name, "cla" | "clr" | "clac") {
+    let grok = matches!(name, "ga" | "gr" | "gra" | "gac");
+    let opencode = matches!(name, "oca" | "ocr" | "ocac");
+    if grok {
+        args.push(json!({"flags":"grok_reasoning"}));
+    }
+    if !grok && !opencode && !matches!(name, "cla" | "clr" | "clac") {
         args.push(json!({"names":["-sg","--supergoal"],"dest":"supergoal_repo","default":""}));
     }
     let model = match name {
-        "na" | "cla" | "clr" | "clac" => Some(""),
+        "na" | "cla" | "clr" | "clac" | "oa" | "ca" => Some(""),
+        _ if grok || opencode => Some(""),
         "cca" => Some("@claude_model"),
         "ccc" => Some("claude-haiku-4-5-20251001"),
         _ => None,
@@ -40,18 +49,26 @@ fn launcher(name: &str, callback: &str, defaults: Value) -> Value {
     } else if name == "cac" {
         args.push(json!({"names":["--model"]}));
     }
+    if opencode {
+        args.push(json!({"flags":"opencode_variant"}));
+    }
     let effort = match name {
-        "na" | "nr" => Some("high"),
+        "na" | "nr" | "oa" => Some("high"),
+        "ca" => Some("@codex_effort"),
         "cca" | "cla" | "clr" | "clac" => Some("medium"),
         "cr" | "ccr" | "cra" | "cac" | "ccc" => Some("low"),
         _ => None,
     };
     if let Some(level) = effort {
         args.push(json!({"flags":"reasoning_effort","default":level,
-            "include_persistent":matches!(name,"cr"|"cra"|"cac")}));
+            "include_persistent":matches!(name,"cr"|"cra"|"cac"|"ca")}));
     }
     args.push(json!({"names":["prompt"],"nargs":"..."}));
-    let spec = json!({"parser":{"add_help":false},"arguments":args,
+    let mut parser = json!({"add_help":false});
+    if name == "ca" {
+        parser["aliases"] = json!(["cx"]);
+    }
+    let spec = json!({"parser":parser,"arguments":args,
         "handler":{"callback":callback},"defaults":defaults});
     eprintln!("spec=<command metadata>");
     spec
@@ -64,6 +81,27 @@ pub(super) fn launchers() -> Value {
     eprintln!("parameters=none");
     let mut commands = serde_json::Map::new();
     for (name, callback, defaults) in [
+        ("ca", "cmd_launch_codex", json!({})),
+        ("oa", "cmd_launch_codex", json!({"kind":"openrouter"})),
+        ("ga", "cmd_launch_grok", json!({})),
+        ("gr", "cmd_resume_grok", json!({})),
+        ("gra", "cmd_resume_grok", json!({})),
+        ("gac", "cmd_launch_grok", json!({"commit_mode":true})),
+        (
+            "oca",
+            "cmd_launch_opencode",
+            json!({"opencode_variant":null}),
+        ),
+        (
+            "ocr",
+            "cmd_resume_opencode",
+            json!({"opencode_variant":null}),
+        ),
+        (
+            "ocac",
+            "cmd_launch_opencode",
+            json!({"opencode_variant":null,"commit_mode":true}),
+        ),
         ("na", "cmd_launch_codex", json!({"kind":"nvidia"})),
         ("nr", "cmd_resume_codex", json!({"kind":"nvidia"})),
         ("cca", "cmd_launch_claude", json!({})),

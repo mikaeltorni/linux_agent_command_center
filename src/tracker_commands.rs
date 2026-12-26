@@ -1,5 +1,6 @@
 //! Static tracker commands. Python binds live handlers and runtime defaults.
 mod launch;
+mod nested;
 use serde_json::{json, Value};
 
 /// Describe lifecycle commands in dispatcher order.
@@ -239,6 +240,7 @@ pub(crate) fn registry() -> Value {
         reference(),
         turns(),
         launch::launchers(),
+        nested::groups(),
     ] {
         if let Value::Object(entries) = family {
             commands.extend(entries);
