@@ -4,10 +4,11 @@
 //! the inputs of executed tool calls count, and only live linked worktrees.
 //! They may belong to another repository than the one the session started in.
 
+pub mod checkout;
 mod changes;
 pub(crate) mod extract;
 mod files;
-mod git;
+pub(crate) mod git;
 pub(crate) mod records;
 
 pub use changes::change_times;

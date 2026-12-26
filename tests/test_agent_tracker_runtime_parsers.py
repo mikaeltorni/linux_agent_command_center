@@ -15,7 +15,7 @@ from contextlib import redirect_stdout, contextmanager
 from datetime import datetime
 from importlib.machinery import SourceFileLoader
 from pathlib import Path
-import tracker_project_context
+from test_tracker_project_context import linked_worktree
 import tracker_sessions
 
 from test_agent_tracker_runtime_common import (
@@ -457,26 +457,16 @@ def test_commit_alias_parser_accepts_flags():
     assert args.prompt == ["keep", "working"]
 
 
-def test_commit_aliases_apply_workflow_and_project_titles(monkeypatch):
+def test_commit_aliases_apply_workflow_and_project_titles(monkeypatch, tmp_path):
     """Commit aliases should prefix prompts, use project/git titles, and carry completion messages."""
     tracker = load_tracker_module()
+    project = str(linked_worktree(tmp_path, "example", "example-wt"))
     launched = []
     titled = []
     queued = []
 
-    monkeypatch.setattr(tracker, "resolve_project_root", lambda cwd=None: "/repo/example")
+    monkeypatch.setattr(tracker, "resolve_project_root", lambda cwd=None: project)
     monkeypatch.setattr(tracker, "human_project_name", lambda path: "Project X")
-    monkeypatch.setattr(tracker_project_context, "human_project_name", lambda path: "Project X")
-    monkeypatch.setattr(
-        tracker_project_context,
-        "git_repo_root_name",
-        lambda path: "example",
-    )
-    monkeypatch.setattr(
-        tracker_project_context,
-        "git_worktree_root_name",
-        lambda path: "example-wt",
-    )
     monkeypatch.setattr(tracker, "read_pending_tty_paste", lambda: "")
     monkeypatch.setattr(tracker, "set_terminal_prompt_title", titled.append)
     monkeypatch.setattr(tracker, "inject_programming_instructions", lambda prompt, path, **kwargs: f"enriched:{prompt}")
@@ -550,7 +540,6 @@ def test_bare_commit_alias_runs_commit_skill_without_prompt(monkeypatch):
 
     monkeypatch.setattr(tracker, "resolve_project_root", lambda cwd=None: "/repo/example")
     monkeypatch.setattr(tracker, "human_project_name", lambda path: "Project X")
-    monkeypatch.setattr(tracker, "git_summary_for_project", lambda project_path="": "main abc1234")
     monkeypatch.setattr(tracker, "read_pending_tty_paste", lambda: "")
     monkeypatch.setattr(tracker, "set_terminal_prompt_title", lambda *a, **k: None)
     monkeypatch.setattr(tracker, "inject_programming_instructions", lambda prompt, path, **kwargs: prompt)

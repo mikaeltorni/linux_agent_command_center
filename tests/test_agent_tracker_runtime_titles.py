@@ -15,7 +15,7 @@ from contextlib import redirect_stdout, contextmanager
 from datetime import datetime
 from importlib.machinery import SourceFileLoader
 from pathlib import Path
-import tracker_project_context
+from test_tracker_project_context import linked_worktree
 import tracker_sessions
 
 from test_agent_tracker_runtime_common import (
@@ -140,21 +140,6 @@ def test_terminal_prompt_title_falls_back_when_kitty_rpc_times_out(monkeypatch, 
     )
 
     assert terminal.read_text(encoding="utf-8") == "\033]2;follow up prompt\007"
-
-
-def test_prompt_title_with_git_context_includes_project_and_commit(monkeypatch):
-    """Commit-mode titles should keep the project name and Git summary visible."""
-    tracker = load_tracker_module()
-    monkeypatch.setattr(tracker_project_context, "human_project_name", lambda path: "Project X")
-    monkeypatch.setattr(
-        tracker_project_context,
-        "git_summary_for_project",
-        lambda project_path="": "main abc1234",
-    )
-
-    assert tracker_project_context.prompt_title_with_git_context("fix tests", "/repo/example") == (
-        "fix tests · Project X · main abc1234"
-    )
 
 
 def test_session_attach_passes_restored_title_to_terminal_setter(monkeypatch):
@@ -447,7 +432,7 @@ def test_resume_prompt_keeps_trailing_title_like_tokens():
     print(None, file=sys.stderr)
 
 
-def test_summarized_prompt_title_falls_back_when_kitty_absent(monkeypatch):
+def test_summarized_prompt_title_falls_back_when_kitty_absent(monkeypatch, tmp_path):
     """Use a neutral title when the kitty CLI is unavailable.
 
     Parameters: monkeypatch - isolated title service.
@@ -457,53 +442,37 @@ def test_summarized_prompt_title_falls_back_when_kitty_absent(monkeypatch):
     tracker = load_tracker_module()
     monkeypatch.setattr(tracker, "external_kitty_description", lambda *a, **k: None)
     monkeypatch.setattr(tracker, "normalize_task_description", lambda prompt: prompt)
-    monkeypatch.setattr(
-        tracker_project_context,
-        "git_repo_root_name",
-        lambda path: "agent_command_center",
-    )
-    monkeypatch.setattr(
-        tracker_project_context,
-        "git_worktree_root_name",
-        lambda path: "agent_command_center-wt-title-proj-worktree",
-    )
-    assert tracker.summarized_prompt_title("fix the crash", "/repo") == (
+    linked_worktree(tmp_path, "agent_command_center", "agent_command_center-wt-title-proj-worktree")
+    project = str(tmp_path / "agent_command_center-wt-title-proj-worktree")
+    assert tracker.summarized_prompt_title("fix the crash", project) == (
         "Task - agent_command_center-wt-title-proj-worktree"
     )
     print(None)
 
 
-def test_summarized_prompt_title_reuses_stored_session_label(monkeypatch):
+def test_summarized_prompt_title_reuses_stored_session_label(monkeypatch, tmp_path):
     """The first prompt's label is reused for later prompts in the session."""
     tracker = load_tracker_module()
     monkeypatch.setattr(tracker, "normalize_task_description", lambda prompt: prompt)
     monkeypatch.setattr(
         tracker, "read_project_feature_label", lambda path, key: "first task label"
     )
-    monkeypatch.setattr(
-        tracker_project_context,
-        "git_repo_root_name",
-        lambda path: "agent_command_center",
-    )
-    monkeypatch.setattr(
-        tracker_project_context,
-        "git_worktree_root_name",
-        lambda path: "agent_command_center-wt-title-proj-worktree",
-    )
+    linked_worktree(tmp_path, "agent_command_center", "agent_command_center-wt-title-proj-worktree")
+    project = str(tmp_path / "agent_command_center-wt-title-proj-worktree")
     def _must_not_call(*a, **k):
         """Fail the test if the external summarizer is invoked on reuse."""
         raise AssertionError("external_kitty_description must not be called on reuse")
 
     monkeypatch.setattr(tracker, "external_kitty_description", _must_not_call)
     title = tracker.summarized_prompt_title(
-        "totally different follow-up prompt", "/repo", feature_key="session-1"
+        "totally different follow-up prompt", project, feature_key="session-1"
     )
     assert title == (
         "first task label - agent_command_center-wt-title-proj-worktree"
     )
 
 
-def test_summarized_prompt_title_stores_label_on_first_prompt(monkeypatch):
+def test_summarized_prompt_title_stores_label_on_first_prompt(monkeypatch, tmp_path):
     """With no stored label the external label is stored for session reuse."""
     tracker = load_tracker_module()
     stored: dict = {}
@@ -514,16 +483,8 @@ def test_summarized_prompt_title_stores_label_on_first_prompt(monkeypatch):
         "store_project_feature_label",
         lambda path, label, key=None: stored.update({"label": label, "key": key}),
     )
-    monkeypatch.setattr(
-        tracker_project_context,
-        "git_repo_root_name",
-        lambda path: "installation_scripts",
-    )
-    monkeypatch.setattr(
-        tracker_project_context,
-        "git_worktree_root_name",
-        lambda path: "installation_scripts",
-    )
+    linked_worktree(tmp_path, "installation_scripts", "other")
+    project = str(tmp_path / "installation_scripts")
     monkeypatch.setattr(
         tracker,
         "external_kitty_description",
@@ -535,7 +496,7 @@ def test_summarized_prompt_title_stores_label_on_first_prompt(monkeypatch):
         },
     )
     title = tracker.summarized_prompt_title(
-        "first prompt", "/repo", feature_key="session-1"
+        "first prompt", project, feature_key="session-1"
     )
     assert title == (
         "first task label - no worktree"

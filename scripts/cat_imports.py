@@ -38,14 +38,10 @@ from agent_parameter_catalog import (
 from tracker_project_context import (
     completion_message_for_project,
     default_project_root,
-    git_summary_for_project,
     human_project_name,
-    normalize_task_description,
-    project_folder_name,
-    project_git_context,
+    clean_title_prompt as normalize_task_description,
     build_window_title,
     task_description_from_command,
-    test_run_message_for_project,
 )
 from tracker_formatting import (
     fmt_number,

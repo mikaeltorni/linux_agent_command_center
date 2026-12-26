@@ -16,6 +16,7 @@ pub mod opencode_free;
 pub mod opencode_session;
 pub mod pane;
 pub mod process;
+pub mod project;
 pub mod prompt_history;
 pub mod pyjson;
 pub mod python_api;
