@@ -9,7 +9,7 @@ use crate::lifecycle;
 use crate::opencode_session;
 use crate::opencode_theme;
 use crate::pane;
-use crate::afk::{activity_socket, card_geometry, daily, dashboard, media, presence, presentation, review, snapshot, spotify, workflow_format};
+use crate::afk::{activity_socket, card_geometry, card_helpers, daily, dashboard, media, presence, presentation, review, snapshot, spotify, workflow_format};
 use crate::sessions;
 use crate::cli_windows::{self, done, ids};
 use crate::logo;
@@ -62,6 +62,7 @@ enum Request {
     AfkSnapshot(snapshot::Operation),
     AfkPresentation(presentation::Operation),
     AfkWorkflowFormat(workflow_format::Operation),
+    AfkCardHelpers(card_helpers::Operation),
     LatestWorktree(Session),
     LinkedWorktrees(Session),
     SessionFiles(Session),
@@ -198,6 +199,7 @@ fn answer(request: Request) -> Value {
         Request::AfkSnapshot(operation) => snapshot::answer(operation),
         Request::AfkPresentation(operation) => presentation::answer(operation),
         Request::AfkWorkflowFormat(operation) => workflow_format::answer(operation),
+        Request::AfkCardHelpers(operation) => card_helpers::answer(operation),
         Request::NumberWindows { windows, monitors } => json!({"result": number_windows(windows, monitors), "events": []}),
         Request::CliWindowAssign { windows, state_dir } => {
             let folder = state_dir.unwrap_or_else(state_folder);

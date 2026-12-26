@@ -60,13 +60,17 @@ def focus_agent_argv(row):
     Parameters: row - published agent session row.
     Returns: argv list for acc-window-select --note-id, or None when the row has no note id.
     """
-    print(f"row={row}")
-    note_id = str(row.get("note_id") or "").strip() if isinstance(row, dict) else ""
-    if note_id:
+    print("row=<redacted>")
+    data = row if isinstance(row, dict) else {}
+    note_id = acc_native.call(
+        None, "afk_card_helpers", action="focus_note_id", note_id=str(data.get("note_id") or "")
+    )
+    result = None
+    if note_id is not None:
         selector = shutil.which("acc-window-select") or str(Path.home() / ".local" / "bin" / "acc-window-select")
-        result = [selector, "--note-id", note_id]
-    else:
-        result = None
+        result = acc_native.call(
+            None, "afk_card_helpers", action="focus_argv", note_id=note_id, selector=selector
+        )
     print(result)
     return result
 
@@ -172,14 +176,17 @@ def dashboard_provider_lines(status, rows, now):
     print(f"status=<quota snapshot> rows=<redacted> now={now}")
     active = {str(row.get("kind") or "").lower() for row, _ in rows if run_phase_is_active(row.get("phase"))}
     antigravity_pools = antigravity_active_pools(rows)
-    lines = []
+    lines = {}
+    visible = {}
     for provider, kind in (("claude_code", "claude"), ("vibe", "vibe"), ("antigravity", "antigravity")):
         provider_active = antigravity_pools if provider == "antigravity" else (kind in active)
         line = provider_limit_line(status, provider, now, provider_active)
-        if line is not None:
-            lines.append(line)
-    print(lines)
-    return lines
+        lines[provider] = line
+        visible[provider] = line is not None
+    ordered = acc_native.call(None, "afk_card_helpers", action="provider_lines", visible=visible)
+    result = [lines[provider] for provider in ordered]
+    print(f"result=<redacted provider rows> count={len(result)}")
+    return result
 
 
 def _draw_dashboard_impl(canvas, snapshot, viewport=None):
