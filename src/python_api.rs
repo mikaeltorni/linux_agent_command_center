@@ -8,6 +8,7 @@ use crate::lifecycle;
 use crate::opencode_session;
 use crate::opencode_theme;
 use crate::pane;
+use crate::tracker::nested::is_nested_hook;
 use crate::skills::{self, Scope};
 use crate::prompt_history;
 use crate::runtime_history;
@@ -61,6 +62,7 @@ enum Request {
     NumberWindows { windows: Vec<(String, Option<i64>, [i64; 4])>, monitors: Vec<[i64; 4]> },
     RuntimeSpans { home: PathBuf, state: PathBuf },
     SourceSpans { kind: String, path: PathBuf },
+    NestedHook { root: PathBuf, command: String, token: String },
     OpencodeTheme(opencode_theme::Environment),
     TaskCategory(task_category::Operation),
     // serde cannot read an f64 in a tagged request while numbers keep their exact text.
@@ -157,6 +159,10 @@ fn answer(request: Request) -> Value {
             finish(spans, json!(events))
         }
         Request::SourceSpans { kind, path } => finish(runtime_history::source_spans(&kind, &path, &[]), json!([])),
+        Request::NestedHook { root, command, token } => {
+            let pid = std::process::id().cast_signed();
+            finish(is_nested_hook(&root, &command, &token, pid), json!([]))
+        }
         Request::OpencodeTheme(environment) => finish(opencode_theme::overrides(&environment), json!([])),
         Request::TaskCategory(operation) => {
             let (result, events) = task_category::run(&operation);

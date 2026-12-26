@@ -192,6 +192,26 @@ def test_detached_hook_without_a_cli_keeps_announcing(outer_run):
     print(None)
 
 
+def test_hook_reports_and_keeps_a_damaged_state_file(tmp_path):
+    """A hook that cannot read the agent table must not replace it.
+
+    Parameters: tmp_path - isolated home and state.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path}")
+    state = tmp_path / "state.json"
+    state.write_text("{damaged", encoding="utf-8")
+    env = {**os.environ, "HOME": str(tmp_path), "ACC_TRACKER_STATE_DIR": str(tmp_path), "ACC_RUN_ID": TOKEN}
+    env["ACC_LOG_DIR"] = str(tmp_path / "log")
+    command = [str(TRACKER), "turn-start", "--token", TOKEN, "--turn-id", "one", "--prompt", "work"]
+    result = subprocess.run(command, env=env, capture_output=True, text=True, timeout=30)
+    assert result.returncode == 1
+    assert "acc: turn-start: native nested_hook failed" in result.stderr
+    assert state.read_text(encoding="utf-8") == "{damaged"
+    assert "turn-start failed" in (tmp_path / "log/events.log").read_text(encoding="utf-8")
+    print(None)
+
+
 @pytest.mark.parametrize("subcommand", ("session-exec", "raw-launch"))
 def test_wrapped_launch_command_is_not_a_run_hook(subcommand, monkeypatch):
     """A launch whose command is an argument list must pass the nested-hook check.

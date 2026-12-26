@@ -4,6 +4,7 @@ pub mod commands;
 pub mod finish;
 pub mod log;
 pub mod names;
+pub mod nested;
 pub mod queue;
 pub mod scan;
 mod settings;

@@ -5,6 +5,9 @@
 - Choosing the category of a renamed window is native. A failing description helper is
   now logged when it exits with an error, not only when it cannot run.
   A title such as "Show the latest sessions" no longer counts as naming the `test` category.
+- Recognizing hooks of nested agent CLIs and choosing the OpenCode background theme are
+  native. A hook that finds a damaged state file reports it and keeps the file. Damaged
+  OpenCode settings are noted in the event log.
 - The queue, `set-child-pid`, `cancel-shutdown`, `reset` and speech commands of
   `agent-command-center` run in a native program, `acc-tracker`. `cancel-shutdown` and
   `set-child-pid` no longer replace a damaged state file with an empty one; `reset` still does.

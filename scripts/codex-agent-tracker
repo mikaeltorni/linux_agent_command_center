@@ -43,13 +43,14 @@ from programming_prompts import (
 # The monolithic body of this script lives in the sibling modules below.
 # Each sibling is exec'd into this module's own namespace so every public
 # name, module attribute and CLI entrypoint keeps working unchanged.
+import acc_native
 from sibling_loader import load_siblings
 
 if __name__ == "__main__" and "--quiet" in sys.argv[1:]:
     with open(os.devnull, "w", encoding="utf-8") as _quiet_devnull, redirect_stdout(_quiet_devnull), redirect_stderr(_quiet_devnull):
-        load_siblings(globals(), ['cat_parser_register_a', 'cat_parser_register_b', 'cat_imports', 'cat_runtime_guard', 'cat_launch_args', 'cat_tts', 'cat_state', 'cat_commit', 'cat_time_shell', 'cat_codex_cmd', 'cat_sessions_cmds', 'cat_transfer_cmds', 'cat_title_kitty', 'cat_argv', 'cat_launch_meta', 'cat_process_scan', 'cat_nested_run', 'cat_watch', 'cat_turns', 'cat_queue_print', 'cat_mgmt_cmds', 'cat_monitor', 'cat_voice', 'cat_titles', 'cat_instance_login', 'cat_probes', 'cat_rate_limit_cmd', 'cat_launch_cmds', 'cat_cline', 'cat_queue_cmds', 'cat_turn_cmds', 'cat_misc_cmds', 'cat_pp_inject'])
+        load_siblings(globals(), ['cat_parser_register_a', 'cat_parser_register_b', 'cat_imports', 'cat_runtime_guard', 'cat_launch_args', 'cat_tts', 'cat_state', 'cat_commit', 'cat_time_shell', 'cat_codex_cmd', 'cat_sessions_cmds', 'cat_transfer_cmds', 'cat_title_kitty', 'cat_argv', 'cat_launch_meta', 'cat_process_scan', 'cat_watch', 'cat_turns', 'cat_queue_print', 'cat_mgmt_cmds', 'cat_monitor', 'cat_voice', 'cat_titles', 'cat_instance_login', 'cat_probes', 'cat_rate_limit_cmd', 'cat_launch_cmds', 'cat_cline', 'cat_queue_cmds', 'cat_turn_cmds', 'cat_misc_cmds', 'cat_pp_inject'])
 else:
-    load_siblings(globals(), ['cat_parser_register_a', 'cat_parser_register_b', 'cat_imports', 'cat_runtime_guard', 'cat_launch_args', 'cat_tts', 'cat_state', 'cat_commit', 'cat_time_shell', 'cat_codex_cmd', 'cat_sessions_cmds', 'cat_transfer_cmds', 'cat_title_kitty', 'cat_argv', 'cat_launch_meta', 'cat_process_scan', 'cat_nested_run', 'cat_watch', 'cat_turns', 'cat_queue_print', 'cat_mgmt_cmds', 'cat_monitor', 'cat_voice', 'cat_titles', 'cat_instance_login', 'cat_probes', 'cat_rate_limit_cmd', 'cat_launch_cmds', 'cat_cline', 'cat_queue_cmds', 'cat_turn_cmds', 'cat_misc_cmds', 'cat_pp_inject'])
+    load_siblings(globals(), ['cat_parser_register_a', 'cat_parser_register_b', 'cat_imports', 'cat_runtime_guard', 'cat_launch_args', 'cat_tts', 'cat_state', 'cat_commit', 'cat_time_shell', 'cat_codex_cmd', 'cat_sessions_cmds', 'cat_transfer_cmds', 'cat_title_kitty', 'cat_argv', 'cat_launch_meta', 'cat_process_scan', 'cat_watch', 'cat_turns', 'cat_queue_print', 'cat_mgmt_cmds', 'cat_monitor', 'cat_voice', 'cat_titles', 'cat_instance_login', 'cat_probes', 'cat_rate_limit_cmd', 'cat_launch_cmds', 'cat_cline', 'cat_queue_cmds', 'cat_turn_cmds', 'cat_misc_cmds', 'cat_pp_inject'])
 
 AGENT_TYPES = {
     "antigravity": {
@@ -683,9 +684,21 @@ def run_cli(args_obj: argparse.Namespace) -> int:
     Returns: integer command status.
     """
     print(f"args_obj={args_obj}", file=sys.stderr)
-    if is_nested_run_hook(args_obj):
-        print(0, file=sys.stderr)
-        return 0
+    # session-exec and raw-launch reuse args.command for the agent's argument list.
+    command = getattr(args_obj, "command", None)
+    token = os.environ.get("ACC_RUN_ID", "")
+    if token and isinstance(command, str):
+        try:
+            nested = acc_native.call(None, "nested_hook", root=str(STATE_DIR), command=command, token=token)
+        except (OSError, RuntimeError) as exc:
+            append_log(f"{command} failed: {exc}")
+            print(f"acc: {command}: {exc}", file=sys.stderr)
+            print(1, file=sys.stderr)
+            return 1
+        if nested:
+            append_log(f"{command} ignored from nested agent CLI token={token}")
+            print(0, file=sys.stderr)
+            return 0
     if getattr(args_obj, "image_clipboard", False):
         try:
             image_path = capture_clipboard_image()
