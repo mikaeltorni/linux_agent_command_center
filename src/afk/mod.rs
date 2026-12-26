@@ -11,3 +11,4 @@ pub mod rate;
 pub mod allowance;
 pub mod review;
 pub mod activity_socket;
+pub mod media;
