@@ -52,6 +52,7 @@ PROGRAMMING_PROMPTS_DIR="{tmp_path / 'unused-prompts'}"
 # Parameters: none. Returns: zero.
 install_codex_token_counter_dependency() {{ printf 'parameters=none\\n0\\n'; }}
 # Leave out the native tools, which have their own tests. Parameters: $1 - directory. Returns: zero.
+acc_install_tracker_library() {{ printf 'directory=%s\\n0\\n' "$1" >&2; }}
 acc_install_tracker_tools() {{ printf 'directory=%s\\n0\\n' "$1" >&2; }}
 # Run the fixture installer. Parameters: command arguments. Returns: command status.
 run_as_target() {{ printf 'parameters=%s\\n' "$*" >&2; local status=0; "$@" || status=$?; printf '%s\\n' "$status" >&2; return "$status"; }}
@@ -108,6 +109,7 @@ PROGRAMMING_PROMPTS_DIR="$TARGET_HOME/unused-prompts"
 # Parameters: none. Returns: zero.
 install_codex_token_counter_dependency() {{ printf 'parameters=none\\n0\\n'; }}
 # Leave out the native tools, which have their own tests. Parameters: $1 - directory. Returns: zero.
+acc_install_tracker_library() {{ printf 'directory=%s\\n0\\n' "$1" >&2; }}
 acc_install_tracker_tools() {{ printf 'directory=%s\\n0\\n' "$1" >&2; }}
 run_as_target() {{ "$@"; }}
 msg() {{ :; }}

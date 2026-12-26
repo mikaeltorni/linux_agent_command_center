@@ -3,7 +3,7 @@ import sys
 from pathlib import Path
 from task_category import category_for_hotkey_digit, is_valid_category, resolve_session_category
 from tracker_sessions import (
-    locked_registry, session_window_title, apply_session_window_title,
+    patch_sessions, session_window_title, apply_session_window_title,
     list_sessions, state_dir, _feature_label_path,
 )
 
@@ -23,12 +23,10 @@ def rename_summary(session_id: str, summary: str, *, category: str | None = None
         raise ValueError('Summary cannot be blank')
     if category is not None and not is_valid_category(category):
         raise ValueError(f'Unknown category: {category}')
-    with locked_registry(root) as document:
-        entry = document['sessions'].get(session_id)
-        if entry is None:
-            raise ValueError('Unknown session')
-        entry['summary'] = normalized[:180]
-        updated = dict(entry)
+    changed = patch_sessions([{'id': session_id, 'set': {'summary': normalized[:180]}}], root)
+    if not changed:
+        raise ValueError('Unknown session')
+    updated = changed[0]
     env = updated.get('launch_env') or {}
     feature_key = str(env.get('ACC_FEATURE_KEY') or '')
     if feature_key:

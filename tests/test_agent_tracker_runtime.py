@@ -112,7 +112,6 @@ from test_agent_tracker_runtime_titles import (
     test_terminal_prompt_title_skips_non_tty,
     test_terminal_prompt_title_locks_kitty_window,
     test_terminal_prompt_title_falls_back_when_kitty_rpc_times_out,
-    test_prompt_title_with_git_context_includes_project_and_commit,
     test_session_attach_passes_restored_title_to_terminal_setter,
     test_raw_cli_session_attach_spawns_branded_window_and_closes_source,
     test_new_terminal_restore_routes_to_workspace_monitor,

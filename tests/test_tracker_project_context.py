@@ -5,9 +5,8 @@ from __future__ import annotations
 import subprocess
 from pathlib import Path
 
+import pytest
 import tracker_project_context
-
-from test_agent_tracker_runtime import load_tracker_module
 
 
 def _git(cwd, *args: str) -> None:
@@ -37,144 +36,160 @@ def test_default_project_root_maps_linked_worktree_to_primary_checkout(tmp_path)
     )
 
 
-def test_project_name_helpers_handle_paths_and_empty_values():
-    """Project labels should preserve existing path and fallback behavior."""
-    tracker = load_tracker_module()
+def linked_worktree(folder: Path, repo: str, worktree: str) -> Path:
+    """Create a repository with one linked worktree.
 
-    assert tracker.human_project_name("/repo/agent_command-center") == "Agent command center"
-    assert tracker.project_folder_name("/repo/agent_command-center") == "agent_command-center"
-    assert tracker.project_folder_name("") == "Project"
-
-
-def test_task_description_helpers_normalize_supported_commands():
-    """Task text should be normalized and extracted from known launch commands."""
-    tracker = load_tracker_module()
-
-    assert tracker.normalize_task_description("  fix\n  tests  ") == "fix tests"
-    assert tracker.normalize_task_description(None) == ""
-    assert tracker.task_description_from_command("codex  fix   tests") == "fix tests"
-    assert tracker.task_description_from_command("codex 'unterminated") == "codex 'unterminated"
+    Parameters: folder - parent folder; repo - repository name; worktree - worktree name.
+    Returns: the worktree path.
+    """
+    print(f"folder={folder} repo={repo} worktree={worktree}")
+    _seed_repo(folder / repo)
+    result = folder / worktree
+    _git(folder / repo, "worktree", "add", "--quiet", "-b", "task-branch", str(result))
+    print(result)
+    return result
 
 
-def test_clean_title_prompt_strips_raw_and_goal_markers():
-    """Title helpers must drop harness /goal and legacy RAW: without touching /goalie."""
-    assert tracker_project_context.clean_title_prompt("  /goal fix console title  ") == (
-        "fix console title"
+@pytest.mark.parametrize(
+    ("path", "name"),
+    [
+        ("/repo/agent_command-center", "Agent command center"),
+        ("/repo/agent__x/", "Agent x"),
+        ("écran", "Écran"),
+        ("--", "Project"),
+        ("", "Project"),
+        ("/", "/"),
+    ],
+)
+def test_project_name(path, name):
+    """A path becomes capitalized words, with a name for blank input.
+
+    Parameters: path - project path; name - expected words.
+    Returns: None.
+    """
+    print(f"path={path} name={name}")
+    assert tracker_project_context.human_project_name(path) == name
+    print(None)
+
+
+@pytest.mark.parametrize(
+    ("command", "task"),
+    [
+        ("codex  fix  tests", "fix tests"),
+        ("/usr/bin/QWEN 'fix  it' \"now\"", "fix it now"),
+        ("codex 'unterminated", "codex 'unterminated"),
+        ("codex", "codex"),
+        ("claude fix tests", "claude fix tests"),
+        ("  ", ""),
+    ],
+)
+def test_task_from_command(command, task):
+    """Only known agent names are removed, and broken quotes keep the command.
+
+    Parameters: command - launch command; task - expected text.
+    Returns: None.
+    """
+    print(f"command={command} task={task}")
+    assert tracker_project_context.task_description_from_command(command) == task
+    print(None)
+
+
+@pytest.mark.parametrize(
+    ("prompt", "text"),
+    [
+        (" /goal fix console title ", "fix console title"),
+        ("RAW:/goal fix console title", "fix console title"),
+        ("RAW:plain prompt", "plain prompt"),
+        ("  fix\n  tests  ", "fix tests"),
+        ("/goal", ""),
+        ("/goalie rename", "/goalie rename"),
+        (None, ""),
+    ],
+)
+def test_clean_title_prompt(prompt, text):
+    """Markers and spare spaces are removed, but similar words stay.
+
+    Parameters: prompt - typed prompt; text - expected text.
+    Returns: None.
+    """
+    print(f"prompt={prompt} text={text}")
+    assert tracker_project_context.clean_title_prompt(prompt) == text
+    print(None)
+
+
+def test_prompt_title_shows_project_and_branch(tmp_path):
+    """Titles end with the project and its branch, and stay within the limit.
+
+    Parameters: tmp_path - parent folder.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path}")
+    worktree = linked_worktree(tmp_path, "project-X", "wt")
+    title = tracker_project_context.prompt_title_with_git_context
+    assert title("fix  tests", str(tmp_path / "project-X")) == "fix tests · Project X · master"
+    assert title("", str(worktree)) == "Wt · task-branch"
+    _git(worktree, "checkout", "--quiet", "--detach")
+    assert title("fix", str(worktree)) == "fix · Wt · detached"
+    assert title("fix", str(tmp_path)).startswith("fix · Test prompt title")
+    long = title("x" * 300, str(tmp_path / "project-X"))
+    assert long.endswith("x... · Project X · master")
+    assert len(long) == 257
+    print(None)
+
+
+@pytest.mark.parametrize(
+    ("name", "message"),
+    [("", "Agent Command Center commit complete"), ("Project X", "Project X commit complete")],
+)
+def test_completion_message(name, message):
+    """A blank project name falls back to this repository.
+
+    Parameters: name - project name; message - expected speech.
+    Returns: None.
+    """
+    print(f"name={name} message={message}")
+    assert tracker_project_context.completion_message_for_project(name) == message
+    print(None)
+
+
+def test_window_title_names_only_linked_worktrees(tmp_path):
+    """A title shows the linked worktree but not its branch or repository.
+
+    Parameters: tmp_path - parent folder.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path}")
+    worktree = str(linked_worktree(tmp_path, "repo", "repo-wt-task"))
+    repo = str(tmp_path / "repo")
+    title = tracker_project_context.build_window_title
+    assert title("RAW:/goal fix it", worktree) == "fix it - repo-wt-task"
+    assert title("fix it", repo, worktree_path=worktree) == "fix it - repo-wt-task"
+    assert title("fix it", repo) == "fix it - no worktree"
+    assert title("fix it", repo, worktree_path=repo) == "fix it - no worktree"
+    assert title("", str(tmp_path / "missing")) == "Agent - no worktree"
+    assert title("fix it", "~") == "fix it - no worktree"
+    assert title("x" * 121, repo) == "x" * 120 + "... - no worktree"
+    print(None)
+
+
+def test_project_root_outside_a_plain_checkout(tmp_path):
+    """Submodules and folders outside Git keep their own path.
+
+    Parameters: tmp_path - parent folder.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path}")
+    _seed_repo(tmp_path / "library")
+    _seed_repo(tmp_path / "app")
+    _git(
+        tmp_path / "app", "-c", "protocol.file.allow=always",
+        "submodule", "--quiet", "add", str(tmp_path / "library"), "module",
     )
-    assert tracker_project_context.clean_title_prompt("RAW:/goal fix console title") == (
-        "fix console title"
-    )
-    assert tracker_project_context.clean_title_prompt("RAW:plain prompt") == "plain prompt"
-    assert tracker_project_context.clean_title_prompt("/goal") == ""
-    assert tracker_project_context.clean_title_prompt("/goalie rename") == "/goalie rename"
-    assert tracker_project_context.clean_title_prompt(None) == ""
-    assert tracker_project_context.normalize_task_description("/goal do the thing") == (
-        "do the thing"
-    )
-
-
-def test_build_window_title_strips_goal_prefix_from_ai_segment(monkeypatch):
-    """Console auto-/goal prompts must not put /goal into the Kitty AI segment."""
-    monkeypatch.setattr(tracker_project_context, "git_repo_root_name", lambda path: "phrase_automation")
-    monkeypatch.setattr(
-        tracker_project_context,
-        "git_worktree_root_name",
-        lambda path: "phrase_automation",
-    )
-    title = tracker_project_context.build_window_title(
-        "/goal fix console title",
-        "/home/mk/projects/phrase_automation",
-    )
-    assert title == "fix console title - no worktree"
-    assert not title.startswith("RAW:")
-    assert not title.startswith("/goal")
-
-
-def test_prompt_title_preserves_context_and_maximum_length(monkeypatch):
-    """Prompt titles should retain project context while staying within 255 characters."""
-    tracker = load_tracker_module()
-    monkeypatch.setattr(tracker_project_context, "human_project_name", lambda path: "Project X")
-    monkeypatch.setattr(tracker_project_context, "git_summary_for_project", lambda path="": "main")
-
-    title = tracker_project_context.prompt_title_with_git_context("x" * 300, "/repo/example")
-
-    assert title.endswith(" · Project X · main")
-    assert len(title) == 257
-
-
-def test_completion_message_uses_default_project_name():
-    """Commit completion text should retain its existing default."""
-    tracker = load_tracker_module()
-
-    assert tracker.completion_message_for_project("") == "Agent Command Center commit complete"
-
-
-def test_test_run_message_is_project_aware():
-    """Test-run announcement should append 'test' to the project name."""
-    tracker = load_tracker_module()
-
-    assert tracker.test_run_message_for_project("Agent command center") == "Agent command center test"
-    assert tracker.test_run_message_for_project("") == "Agent Command Center test"
-
-
-def test_build_window_title_composes_ai_and_worktree(monkeypatch):
-    """Kitty titles must read ``AI - worktree``: no project segment at all."""
-    monkeypatch.setattr(tracker_project_context, "git_repo_root_name", lambda path: "agent_command_center")
-    monkeypatch.setattr(
-        tracker_project_context,
-        "git_worktree_root_name",
-        lambda path: "agent_command_center-wt-title-proj-worktree",
-    )
-
-    title = tracker_project_context.build_window_title(
-        "fix the login bug", "/repo/agent_command_center-wt-title-proj-worktree"
-    )
-    assert title == (
-        "fix the login bug - agent_command_center-wt-title-proj-worktree"
-    )
-    assert " - agent_command_center - " not in title
-
-
-def test_build_window_title_omits_branch_even_when_branch_lookup_works(monkeypatch):
-    """The branch segment is gone: the worktree name replaces it entirely."""
-    monkeypatch.setattr(tracker_project_context, "git_repo_root_name", lambda path: "repo")
-    monkeypatch.setattr(tracker_project_context, "git_worktree_root_name", lambda path: "repo-wt-task")
-    monkeypatch.setattr(
-        tracker_project_context, "git_branch_for_path", lambda path="": "task-branch"
-    )
-
-    title = tracker_project_context.build_window_title("do a thing", "/repo/repo-wt-task")
-    assert "task-branch" not in title
-    assert title == "do a thing - repo-wt-task"
-
-
-def test_build_window_title_handles_empty_prompt_and_fallbacks(monkeypatch):
-    """An empty prompt falls back to a generic AI label; missing Git uses defaults."""
-    monkeypatch.setattr(tracker_project_context, "git_repo_root_name", lambda path: None)
-    monkeypatch.setattr(tracker_project_context, "git_worktree_root_name", lambda path: None)
-
-    title = tracker_project_context.build_window_title("", "/repo/some-dir")
-    # Same basename for project and worktree → explicit "no worktree" placeholder.
-    assert title == "Agent - no worktree"
-
-
-def test_build_window_title_uses_no_worktree_on_main_checkout(monkeypatch):
-    """Main-checkout sessions must not show ``project - project`` as a fake WT."""
-    monkeypatch.setattr(
-        tracker_project_context, "git_repo_root_name", lambda path: "phrase_automation"
-    )
-    monkeypatch.setattr(
-        tracker_project_context,
-        "git_worktree_root_name",
-        lambda path: "phrase_automation",
-    )
-
-    title = tracker_project_context.build_window_title(
-        "Show unpushed git commits",
-        "/home/mk/projects/phrase_automation",
-        worktree_path="/home/mk/projects/phrase_automation",
-    )
-    assert title == "Show unpushed git commits - no worktree"
+    root = tracker_project_context.default_project_root
+    assert root(str(tmp_path / "app" / "module")) == str(tmp_path / "app" / "module")
+    assert root(str(tmp_path / "missing")) == str(tmp_path / "missing")
+    assert root(str(tmp_path)) == str(tmp_path)
+    print(None)
 
 
 def _seed_repo(root) -> None:
@@ -204,14 +219,14 @@ def test_session_title_has_no_commit_counters_or_history_queries(tmp_path, monke
     worktree = tmp_path / "repo_fix-task"
     _git(repo, "worktree", "add", "-b", "fix/task", str(worktree))
     _commit(worktree, "one.txt")
-    run = tracker_project_context.subprocess.run
+    run = subprocess.run
     commands = []
 
     def without_history(command, **kwargs):
         commands.append(command)
         return run(command, **kwargs)
 
-    monkeypatch.setattr(tracker_project_context.subprocess, "run", without_history)
+    monkeypatch.setattr(subprocess, "run", without_history)
     assert tracker_sessions.session_window_title({
         "summary": "Draft state detection", "project_path": str(worktree),
     }) == "Draft state detection - repo_fix-task"

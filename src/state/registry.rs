@@ -113,7 +113,7 @@ fn claimed(rows: &Map<String, Value>, id: &str, own: &Row, runtime_id: &str) -> 
 /// Resolve the project of a row for comparison.
 /// Parameters: row - session row.
 /// Returns: the path without symlinks, or as recorded when it no longer exists.
-fn project(row: &Row) -> PathBuf {
+pub(crate) fn project(row: &Row) -> PathBuf {
     let path = PathBuf::from(text(row, "project_path"));
     path.canonicalize().unwrap_or(path)
 }

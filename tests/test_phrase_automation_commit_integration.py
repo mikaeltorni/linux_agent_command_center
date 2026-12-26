@@ -5,12 +5,13 @@ from __future__ import annotations
 import argparse
 import importlib.util
 import json
-import subprocess
 import sys
 from importlib.machinery import SourceFileLoader
 from pathlib import Path
 
 import pytest
+from fake_phrase_automation import fake_pa
+import tracker_phrase_automation as phrase
 from tracker_test_support import locked_state_stub
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -29,180 +30,133 @@ def load_tracker_module(name: str = "codex_agent_tracker_phrase_commit"):
     return module
 
 
-def load_phrase_automation_module(name: str = "tracker_phrase_automation"):
-    """Load the phrase_automation integration helper module."""
-    spec = importlib.util.spec_from_file_location(name, SCRIPTS / "tracker_phrase_automation.py")
-    module = importlib.util.module_from_spec(spec)
-    sys.modules[name] = module
-    spec.loader.exec_module(module)
-    return module
-
-
-@pytest.fixture
-def phrase_mod():
-    return load_phrase_automation_module()
-
-
 @pytest.fixture
 def tracker():
     return load_tracker_module()
 
 
-def _recording_maybe_mark(phrase_mod, calls: list[list[str]]):
-    """Wrap the real maybe_mark helper with a runner that records invocations."""
-
-    def recording_maybe(agent, message, *, runner=None, log=None):
-        def recording_runner(argv):
-            calls.append(list(argv))
-            return subprocess.CompletedProcess(argv, 0, "", "")
-
-        return phrase_mod.maybe_mark_phrase_automation_note_done(
-            agent,
-            message,
-            runner=recording_runner,
-            log=log,
-        )
-
-    return recording_maybe
+LINKED = {"phrase_automation_note_id": "note-abc", "phrase_automation_notes_file": "/tmp/notes.json"}
+LINK_ARGUMENTS = ["--id", "note-abc", "--notes-file", "/tmp/notes.json"]
 
 
-@pytest.fixture
-def recording_mark(phrase_mod):
-    calls: list[list[str]] = []
-    return calls, _recording_maybe_mark(phrase_mod, calls)
+@pytest.mark.parametrize(
+    ("agent", "message", "finished"),
+    [
+        (LINKED, "commit", True),
+        (LINKED, "  commit \n", True),
+        (LINKED, "comit", False),
+        (LINKED, "commit this", False),
+        (LINKED, "", False),
+        (LINKED, None, False),
+        ({}, "commit", False),
+        ({"phrase_automation_note_id": "note-abc"}, "commit", False),
+    ],
+)
+def test_only_an_exact_commit_finishes_a_linked_note(fake_pa, agent, message, finished):
+    """Any other message or a missing link leaves the note alone.
+
+    Parameters: fake_pa - recorded command; agent - tracked agent; message - prompt;
+        finished - whether the note is finished.
+    Returns: None.
+    """
+    print(f"fake_pa={fake_pa.folder} agent={agent} message={message} finished={finished}")
+    assert phrase.maybe_mark_phrase_automation_note_done(agent, message) is finished
+    assert fake_pa.calls == ([["mark-in-progress-done", *LINK_ARGUMENTS]] if finished else [])
+    print(None)
 
 
-def test_is_exact_commit_message_matrix(phrase_mod):
-    assert phrase_mod.is_exact_commit_message("commit")
-    assert phrase_mod.is_exact_commit_message("  commit  ")
-    assert not phrase_mod.is_exact_commit_message("comit")
-    assert not phrase_mod.is_exact_commit_message("commit this")
-    assert not phrase_mod.is_exact_commit_message("")
+def test_a_transfer_names_the_new_agent(fake_pa):
+    """Every setting is sent, and an empty harness sends only the link.
 
-
-def test_should_mark_requires_linkage(phrase_mod):
-    linked = {"phrase_automation_note_id": "note-1"}
-    assert phrase_mod.should_mark_phrase_automation_note_done(linked, "commit")
-    assert not phrase_mod.should_mark_phrase_automation_note_done(linked, "comit")
-    assert not phrase_mod.should_mark_phrase_automation_note_done({}, "commit")
-
-
-def test_maybe_mark_invokes_pa_once_for_linked_commit(phrase_mod):
-    calls: list[list[str]] = []
-
-    def runner(argv):
-        calls.append(argv)
-        return subprocess.CompletedProcess(argv, 0, "", "")
-
-    agent = {
-        "phrase_automation_note_id": "note-abc",
-        "phrase_automation_notes_file": "/tmp/notes.json",
-    }
-    assert phrase_mod.maybe_mark_phrase_automation_note_done(
-        agent, "commit", runner=runner, log=lambda _msg: None
+    Parameters: fake_pa - recorded command.
+    Returns: None.
+    """
+    print(f"fake_pa={fake_pa.folder}")
+    logged = []
+    transfer = phrase.mark_phrase_automation_note_transferred
+    assert transfer(
+        "note-abc", notes_file="/tmp/notes.json", harness="ca", model="gpt-6-astra",
+        effort="high", codex_instance=2, worktree="/repo/wt", log=logged.append,
     )
-    assert len(calls) == 1
-    assert calls[0][-4:] == ["--id", "note-abc", "--notes-file", "/tmp/notes.json"]
-    assert "mark-in-progress-done" in calls[0]
-
-
-def test_maybe_mark_skips_comit_and_unlinked(phrase_mod):
-    calls: list[list[str]] = []
-
-    def runner(argv):
-        calls.append(argv)
-        return subprocess.CompletedProcess(argv, 0, "", "")
-
-    linked = {
-        "phrase_automation_note_id": "note-abc",
-        "phrase_automation_notes_file": "/tmp/notes.json",
-    }
-    assert not phrase_mod.maybe_mark_phrase_automation_note_done(
-        linked, "comit", runner=runner
-    )
-    assert not phrase_mod.maybe_mark_phrase_automation_note_done({}, "commit", runner=runner)
-    assert calls == []
-
-
-def test_mark_transferred_invokes_reserved_phrase_command(phrase_mod):
-    """ACC marks transfer provenance through the exact linked notes document."""
-    calls: list[list[str]] = []
-
-    def runner(argv):
-        calls.append(argv)
-        return subprocess.CompletedProcess(argv, 0, "", "")
-
-    assert phrase_mod.mark_phrase_automation_note_transferred(
-        "note-abc",
-        notes_file="/tmp/notes.json",
-        harness="ca",
-        model="gpt-6-astra",
-        effort="high",
-        codex_instance=2,
-        worktree="/repo/.worktrees/repo/repo_fix-forecast",
-        runner=runner,
-        log=lambda _msg: None,
-    )
-    assert len(calls) == 1
-    assert "mark-in-progress-transferred" in calls[0]
-    assert calls[0][-14:] == [
-        "--id",
-        "note-abc",
-        "--notes-file",
-        "/tmp/notes.json",
-        "--harness",
-        "ca",
-        "--model",
-        "gpt-6-astra",
-        "--effort",
-        "high",
-        "--codex-instance",
-        "2",
-        "--worktree",
-        "/repo/.worktrees/repo/repo_fix-forecast",
+    assert transfer("note-abc", notes_file="/tmp/notes.json", harness="cca", log=logged.append)
+    assert transfer("note-abc", notes_file="/tmp/notes.json", model="ignored", log=logged.append)
+    assert not transfer("note-abc", log=logged.append)
+    start = ["mark-in-progress-transferred", *LINK_ARGUMENTS]
+    assert fake_pa.calls == [
+        [*start, "--harness", "ca", "--model", "gpt-6-astra", "--effort", "high",
+         "--codex-instance", "2", "--worktree", "/repo/wt"],
+        [*start, "--harness", "cca", "--model", "", "--effort", "", "--codex-instance", "0", "--worktree", ""],
+        start,
     ]
+    assert [line.split(" ", 2)[2] for line in logged] == [
+        "ok note_id=note-abc receiver=ca",
+        "ok note_id=note-abc receiver=cca",
+        "ok note_id=note-abc receiver=(unchanged)",
+        'skipped note_id="note-abc" notes_file=""',
+    ]
+    print(None)
 
 
-def test_add_in_progress_note_preserves_terminal_prompt_and_metadata(phrase_mod):
-    """The tracker bridge passes the raw multi-word prompt and launch metadata."""
-    calls: list[list[str]] = []
+def test_a_new_note_keeps_the_prompt_and_settings(fake_pa):
+    """The prompt is one argument, and unset values are left out.
 
-    def runner(argv):
-        calls.append(list(argv))
-        return subprocess.CompletedProcess(
-            argv,
-            0,
-            json.dumps({"note_id": "note-abc", "notes_file": "/tmp/notes.json"}),
-            "",
-        )
-
-    note_id, notes_file = phrase_mod.add_phrase_automation_in_progress_note(
-        "quick idea with spaces",
-        harness="cca",
-        project_path="/repo/project",
-        model="opus-test",
-        effort="high",
-        runner=runner,
-    )
-
-    assert (note_id, notes_file) == ("note-abc", "/tmp/notes.json")
-    command = calls[0]
-    assert command[command.index("--text") + 1] == "quick idea with spaces"
-    assert command[command.index("--harness") + 1] == "cca"
-    assert command[command.index("--project-path") + 1] == "/repo/project"
-    assert command[command.index("--model") + 1] == "opus-test"
-    assert command[command.index("--effort") + 1] == "high"
+    Parameters: fake_pa - recorded command.
+    Returns: None.
+    """
+    print(f"fake_pa={fake_pa.folder}")
+    fake_pa.reply(json.dumps({"note_id": "note-abc", "notes_file": "/tmp/notes.json"}))
+    add = phrase.add_phrase_automation_in_progress_note
+    prompt = "quick idea\nwith 'quotes' $HOME é"
+    assert add(
+        f" {prompt} ", harness="cca", project_path="/repo/project", model="opus-test", effort="high"
+    ) == ("note-abc", "/tmp/notes.json")
+    assert add("next", harness=None) == ("note-abc", "/tmp/notes.json")
+    assert add("  ") == ("", "")
+    assert fake_pa.calls == [
+        ["add-in-progress", "--text", prompt, "--harness", "cca", "--project-path", "/repo/project",
+         "--model", "opus-test", "--effort", "high"],
+        ["add-in-progress", "--text", "next"],
+    ]
+    print(None)
 
 
-def test_add_in_progress_note_failures_do_not_block_agent_launch(phrase_mod):
-    """A missing phrase_automation bridge degrades to an unlinked launch."""
-    result = phrase_mod.add_phrase_automation_in_progress_note(
-        "idea",
-        runner=lambda argv: subprocess.CompletedProcess(argv, 1, "", "bridge failed"),
-        log=lambda _message: None,
-    )
+def test_a_failing_command_is_logged_and_harmless(fake_pa):
+    """A failure returns no link and tells why.
 
-    assert result == ("", "")
+    Parameters: fake_pa - recorded command.
+    Returns: None.
+    """
+    print(f"fake_pa={fake_pa.folder}")
+    fake_pa.reply(code=3, stderr="bridge failed\n")
+    logged = []
+    assert phrase.add_phrase_automation_in_progress_note("idea", log=logged.append) == ("", "")
+    assert not phrase.maybe_mark_phrase_automation_note_done(LINKED, "commit", log=logged.append)
+    assert logged == [
+        "phrase_automation add-in-progress command failed status=3 stderr=bridge failed",
+        "phrase_automation mark-done command failed note_id=note-abc status=3 stderr=bridge failed",
+    ]
+    print(None)
+
+
+def test_the_source_folder_is_used_without_an_installed_command(fake_pa, tmp_path, monkeypatch):
+    """A configured source folder replaces a missing command.
+
+    Parameters: fake_pa - recorded command; tmp_path - source folder; monkeypatch - environment.
+    Returns: None.
+    """
+    print(f"fake_pa={fake_pa.folder} tmp_path={tmp_path} monkeypatch={monkeypatch}")
+    monkeypatch.delenv("KBW_PROJECT_DIR", raising=False)
+    assert phrase.phrase_automation_available()
+    (fake_pa.folder / "pa").unlink()
+    logged = []
+    assert not phrase.phrase_automation_available()
+    assert not phrase.maybe_mark_phrase_automation_note_done(LINKED, "commit", log=logged.append)
+    assert "mark-done failed note_id=note-abc error=" in logged[0]
+    (tmp_path / "main.py").write_text("import sys\nsys.exit(sys.argv[1] != 'mark-in-progress-done')\n")
+    monkeypatch.setenv("KBW_PROJECT_DIR", str(tmp_path))
+    assert phrase.phrase_automation_available()
+    assert phrase.maybe_mark_phrase_automation_note_done(LINKED, "commit")
+    print(None)
 
 
 def test_cmd_start_persists_phrase_automation_linkage(monkeypatch, tracker):
@@ -517,10 +471,8 @@ def _user_message_line(message: str, timestamp: str) -> str:
 
 
 def test_user_message_linked_commit_triggers_one_mark_done(
-    monkeypatch, tracker, tmp_path, recording_mark
+    monkeypatch, tracker, tmp_path, fake_pa
 ):
-    calls, recording_maybe = recording_mark
-    monkeypatch.setattr(tracker, "maybe_mark_phrase_automation_note_done", recording_maybe)
     monkeypatch.setattr(tracker, "set_terminal_prompt_title", lambda *args, **kwargs: None)
 
     state, path = _codex_user_message_state(
@@ -531,15 +483,13 @@ def test_user_message_linked_commit_triggers_one_mark_done(
         },
     )
     tracker.process_session_line(state, path, _user_message_line("commit", "2026-06-10T12:00:00Z"))
-    assert len(calls) == 1
-    assert calls[0][-4:] == ["--id", "note-1", "--notes-file", str(tmp_path / "notes.json")]
+    assert len(fake_pa.calls) == 1
+    assert fake_pa.calls[0][-4:] == ["--id", "note-1", "--notes-file", str(tmp_path / "notes.json")]
 
 
 def test_user_message_linked_comit_triggers_no_mark_done(
-    monkeypatch, tracker, tmp_path, recording_mark
+    monkeypatch, tracker, tmp_path, fake_pa
 ):
-    calls, recording_maybe = recording_mark
-    monkeypatch.setattr(tracker, "maybe_mark_phrase_automation_note_done", recording_maybe)
     monkeypatch.setattr(tracker, "set_terminal_prompt_title", lambda *args, **kwargs: None)
 
     state, path = _codex_user_message_state(
@@ -550,19 +500,17 @@ def test_user_message_linked_comit_triggers_no_mark_done(
         },
     )
     tracker.process_session_line(state, path, _user_message_line("comit", "2026-06-10T12:00:00Z"))
-    assert calls == []
+    assert fake_pa.calls == []
 
 
 def test_user_message_unlinked_commit_triggers_no_mark_done(
-    monkeypatch, tracker, tmp_path, recording_mark
+    monkeypatch, tracker, tmp_path, fake_pa
 ):
-    calls, recording_maybe = recording_mark
-    monkeypatch.setattr(tracker, "maybe_mark_phrase_automation_note_done", recording_maybe)
     monkeypatch.setattr(tracker, "set_terminal_prompt_title", lambda *args, **kwargs: None)
 
     state, path = _codex_user_message_state(tmp_path, {})
     tracker.process_session_line(state, path, _user_message_line("commit", "2026-06-10T12:00:00Z"))
-    assert calls == []
+    assert fake_pa.calls == []
 
 
 def _turn_start_state(agent_fields: dict) -> dict:
@@ -584,10 +532,8 @@ def _patch_turn_start(monkeypatch, tracker, state):
 
 
 def test_turn_start_linked_commit_triggers_one_mark_done(
-    monkeypatch, tracker, recording_mark
+    monkeypatch, tracker, fake_pa
 ):
-    calls, recording_maybe = recording_mark
-    monkeypatch.setattr(tracker, "maybe_mark_phrase_automation_note_done", recording_maybe)
     state = _turn_start_state(
         {
             "phrase_automation_note_id": "note-2",
@@ -597,15 +543,13 @@ def test_turn_start_linked_commit_triggers_one_mark_done(
     _patch_turn_start(monkeypatch, tracker, state)
 
     tracker.cmd_turn_start(argparse.Namespace(token="claude-run", prompt="commit"))
-    assert len(calls) == 1
-    assert calls[0][-4:] == ["--id", "note-2", "--notes-file", "/tmp/notes.json"]
+    assert len(fake_pa.calls) == 1
+    assert fake_pa.calls[0][-4:] == ["--id", "note-2", "--notes-file", "/tmp/notes.json"]
 
 
 def test_turn_start_linked_comit_triggers_no_mark_done(
-    monkeypatch, tracker, recording_mark
+    monkeypatch, tracker, fake_pa
 ):
-    calls, recording_maybe = recording_mark
-    monkeypatch.setattr(tracker, "maybe_mark_phrase_automation_note_done", recording_maybe)
     state = _turn_start_state(
         {
             "phrase_automation_note_id": "note-2",
@@ -615,19 +559,17 @@ def test_turn_start_linked_comit_triggers_no_mark_done(
     _patch_turn_start(monkeypatch, tracker, state)
 
     tracker.cmd_turn_start(argparse.Namespace(token="claude-run", prompt="comit"))
-    assert calls == []
+    assert fake_pa.calls == []
 
 
 def test_turn_start_unlinked_commit_triggers_no_mark_done(
-    monkeypatch, tracker, recording_mark
+    monkeypatch, tracker, fake_pa
 ):
-    calls, recording_maybe = recording_mark
-    monkeypatch.setattr(tracker, "maybe_mark_phrase_automation_note_done", recording_maybe)
     state = _turn_start_state({})
     _patch_turn_start(monkeypatch, tracker, state)
 
     tracker.cmd_turn_start(argparse.Namespace(token="claude-run", prompt="commit"))
-    assert calls == []
+    assert fake_pa.calls == []
 
 
 def _codex_namespace(**overrides):

@@ -329,7 +329,7 @@ def remember_session_monitors(entries: list[dict], root: Path | None = None) -> 
     Returns: number of persisted monitor changes.
     """
     print(f'entries={object.__repr__(entries)} root={root}', file=sys.stderr)
-    from tracker_sessions import _environ_from_pid, _tmux_client_sessions, ensure_gui_session_env, locked_registry
+    from tracker_sessions import _environ_from_pid, _tmux_client_sessions, ensure_gui_session_env, patch_sessions
 
     clients = _tmux_client_sessions()
     candidates = [entry for entry in entries if entry.get('id') and clients.get(entry.get('tmux_name'))
@@ -359,12 +359,9 @@ def remember_session_monitors(entries: list[dict], root: Path | None = None) -> 
                     break
     count = 0
     if updates:
-        with locked_registry(root) as data:
-            for session_id, saved in updates.items():
-                entry = data['sessions'].get(session_id)
-                if isinstance(entry, dict) and entry.get('terminal_monitor') != saved:
-                    entry['terminal_monitor'] = saved
-                    count += 1
+        count = len(patch_sessions([
+            {"id": session_id, "set": {"terminal_monitor": saved}} for session_id, saved in updates.items()
+        ], root))
     print(count, file=sys.stderr)
     return count
 

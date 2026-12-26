@@ -5,6 +5,7 @@
 #   - acc_ensure_cargo(): find the user's cargo, or install the pinned toolchain.
 #   - acc_build_rust_tool(): build one binary for the installer itself.
 #   - acc_install_rust_tool(): build one binary and install a copy of it.
+#   - acc_install_tracker_library(): install the library before the scripts that call it.
 #   - acc_install_tracker_tools(): install the programs the tracker runs.
 #
 # Builds run as the target user and need no sudo. Cargo rebuilds only changed
@@ -104,12 +105,26 @@ acc_install_rust_tool() {
   printf '0\n' >&2
 }
 
+# acc_install_tracker_library - Build and install the library that the Python scripts call.
+# Call this before any script is replaced. New scripts need the library of the same version, so a
+# failed build must stop the install instead of keeping an old copy.
+# Parameters: $1 - directory that holds codex-agent-tracker.
+# Returns: 0 when the library is current, 1 otherwise; the installed files are then unchanged.
+acc_install_tracker_library() {
+  printf 'directory=%s\n' "$1" >&2
+  if ! acc_build_rust_tool libacc_tools.so; then
+    msg "ERROR: Could not build libacc_tools.so, so Agent Command Center was not updated. The installed version still works. It needs Rust, a C compiler (build-essential) and network access."
+    return 1
+  fi
+  run_as_target install -D -m 0755 "$ACC_RUST_TOOLS_DIR/target/release/libacc_tools.so" "$1/libacc_tools.so" || return 1
+  printf '0\n' >&2
+}
+
 # acc_install_tracker_tools - Install the native programs the tracker runs.
 # Parameters: $1 - directory that holds codex-agent-tracker.
 # Returns: 0 when every program is usable, 1 otherwise.
 acc_install_tracker_tools() {
   printf 'directory=%s\n' "$1" >&2
-  acc_install_rust_tool libacc_tools.so "$1/libacc_tools.so" || return 1
   acc_install_rust_tool acc-agent-run "$1/acc-agent-run" || return 1
   acc_install_rust_tool acc-antigravity-hook "$1/acc-antigravity-hook" || return 1
   acc_install_rust_tool acc-queue-worker "$1/acc-queue-worker" || return 1

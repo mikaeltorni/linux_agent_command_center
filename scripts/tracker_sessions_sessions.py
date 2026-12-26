@@ -5,10 +5,12 @@ from __future__ import annotations
 import os
 import shutil
 import subprocess
+import sys
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Mapping, Sequence
 
+import acc_native
 from acc_logging_utils import get_logger, log_call
 
 
@@ -61,12 +63,33 @@ def kill_tmux_session(name: str) -> None:
 
 @log_call(logger)
 def delete_session(session_id: str, root: Path | None = None) -> bool:
-    """Remove one registry row without touching its tmux pane."""
-    with locked_registry(root) as data:
-        if session_id not in data.get("sessions", {}):
-            return False
-        remove_session_row(data["sessions"], session_id)
-        return True
+    """Remove one registry row without touching its tmux pane.
+
+    Parameters: session_id - ACC session ID; root - tracker state directory.
+    Returns: whether the row existed.
+    """
+    print(f"session_id={session_id} root={root}", file=sys.stderr)
+    removed = acc_native.call(logger, "sessions", action="delete", root=str(root or state_dir()), id=session_id)
+    print(removed, file=sys.stderr)
+    return removed
+
+
+def close_and_delete(entries: list[dict[str, Any]], root: Path | None = None) -> list[str]:
+    """Stop each session's tmux session and remove its registry row.
+
+    Parameters: entries - registry rows to remove; root - tracker state directory.
+    Returns: the removed ACC session IDs.
+    """
+    print(f"entries={len(entries)} root={root}", file=sys.stderr)
+    removed = []
+    for entry in entries:
+        session_id = str(entry.get("id") or "")
+        if tmux_name := str(entry.get("tmux_name") or ""):
+            kill_tmux_session(tmux_name)
+        if delete_session(session_id, root=root):
+            removed.append(session_id)
+    print(removed, file=sys.stderr)
+    return removed
 
 
 @log_call(logger)
@@ -143,24 +166,13 @@ def prune_sessions(
     if not keep_id and not keep_tmux:
         logger.warning("prune aborted: no current wrapped acc tmux session identified")
         raise PruneNoCurrentSession("no current wrapped acc tmux session to keep")
-    with locked_registry(root) as data:
-        keep_found = any(
-            acc_id == keep_id or str(entry.get("tmux_name") or "") == keep_tmux
-            for acc_id, entry in data.get("sessions", {}).items()
-        )
-    if not keep_found:
+    rows = list_sessions(root)
+    kept = {row.get("id") for row in rows
+            if row.get("id") == keep_id or (keep_tmux and str(row.get("tmux_name") or "") == keep_tmux)}
+    if not kept:
         logger.warning("prune aborted: keep target missing from registry keep=%s", keep_id or keep_tmux)
         raise PruneNoCurrentSession("keep target not found in session registry")
-    pruned: list[str] = []
-    with locked_registry(root) as data:
-        for acc_id, entry in list(data.get("sessions", {}).items()):
-            tmux_name = str(entry.get("tmux_name") or "")
-            if acc_id == keep_id or (keep_tmux and tmux_name == keep_tmux):
-                continue
-            if tmux_name:
-                kill_tmux_session(tmux_name)
-            remove_session_row(data["sessions"], acc_id)
-            pruned.append(acc_id)
+    pruned = close_and_delete([row for row in rows if row.get("id") not in kept], root)
     logger.info(
         "sessions pruned count=%s kept=%s",
         len(pruned),
@@ -179,18 +191,11 @@ def prune_greeting_harness_sessions(
     """Kill and unregister greeting-harness rows for one project path."""
     wanted = _normalize_project_path(project_path)
     label = str(summary or "").strip()
-    pruned: list[str] = []
-    with locked_registry(root) as data:
-        for acc_id, entry in list(data.get("sessions", {}).items()):
-            if str(entry.get("summary") or "").strip() != label:
-                continue
-            if _normalize_project_path(str(entry.get("project_path") or "")) != wanted:
-                continue
-            tmux_name = str(entry.get("tmux_name") or "")
-            if tmux_name:
-                kill_tmux_session(tmux_name)
-            remove_session_row(data["sessions"], acc_id)
-            pruned.append(acc_id)
+    pruned = close_and_delete([
+        row for row in list_sessions(root)
+        if str(row.get("summary") or "").strip() == label
+        and _normalize_project_path(str(row.get("project_path") or "")) == wanted
+    ], root)
     logger.info(
         "pruned greeting harness sessions count=%s project=%s summary=%s",
         len(pruned),

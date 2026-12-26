@@ -7,7 +7,11 @@ use crate::goal_clock;
 use crate::lifecycle;
 use crate::opencode_session;
 use crate::pane;
+use crate::sessions;
 use crate::skills::{self, Scope};
+use crate::note_link;
+use crate::project;
+use crate::recovery;
 use crate::prompt_history;
 use crate::runtime_history;
 use crate::task_time;
@@ -40,6 +44,10 @@ enum Request {
     VibeRecords { files: Vec<PathBuf>, tail_only: bool },
     WorktreeRoot { path: String },
     GoalClock(goal_clock::Query),
+    Sessions(sessions::Operation),
+    Project(project::Query),
+    Recovery(recovery::Query),
+    NoteLink(note_link::Operation),
     CodexTurns { files: Vec<PathBuf>, metadata: bool, agent: bool },
     HarnessTurns { kind: String, files: Vec<PathBuf>, launch: String, agent: bool },
     ClaudePrompt { record: Value },
@@ -106,6 +114,10 @@ fn answer(request: Request) -> Value {
         Request::NumberWindows { windows, monitors } => json!({"result": number_windows(windows, monitors), "events": []}),
         Request::ChangeTimes { paths } => json!({"result": worktree::change_times(&paths), "events": []}),
         Request::WorktreeRoot { path } => json!({"result": worktree::root(&path), "events": []}),
+        Request::NoteLink(operation) => json!({"result": note_link::run(&operation), "events": []}),
+        Request::Recovery(query) => json!({"result": recovery::answer(&query), "events": []}),
+        Request::Project(query) => json!({"result": project::answer(&query), "events": []}),
+        Request::Sessions(operation) => finish(sessions::run(operation), json!([])),
         Request::GoalClock(query) => json!({"result": goal_clock::read(&query), "events": []}),
         Request::CodexTurns { files, metadata, agent } => {
             let (turns, events) = prompt_history::codex::turns(&files, metadata, agent);

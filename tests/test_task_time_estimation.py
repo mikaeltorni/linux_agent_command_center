@@ -367,8 +367,10 @@ PROGRAMMING_PROMPTS_DIR="$TARGET_HOME/unused-prompts"
 run_as_target() {{ printf 'arguments=%s\\n' "$*" >&2; local status=0; "$@" || status=$?; printf '%s\\n' "$status" >&2; return "$status"; }}
 # Skip the unrelated external collector. Parameters: none. Returns: success.
 install_codex_token_counter_dependency() {{ printf 'parameters=none\\n0\\n' >&2; }}
-# Copy the built library instead of building every tool. Parameters: $1 - directory. Returns: copy status.
-acc_install_tracker_tools() {{ printf 'directory=%s\\n' "$1" >&2; install -D -m 0755 "$SCRIPT_DIR/target/release/libacc_tools.so" "$1/libacc_tools.so"; }}
+# Leave out the other native tools. Parameters: $1 - directory. Returns: zero.
+acc_install_tracker_tools() {{ printf 'directory=%s\\n0\\n' "$1" >&2; }}
+# Copy the built library instead of building it. Parameters: $1 - directory. Returns: copy status.
+acc_install_tracker_library() {{ printf 'directory=%s\\n' "$1" >&2; install -D -m 0755 "$SCRIPT_DIR/target/release/libacc_tools.so" "$1/libacc_tools.so"; }}
 {entrypoint}
 {function}
 preinstall_agent_command_center_runtime

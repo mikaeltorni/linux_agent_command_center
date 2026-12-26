@@ -459,12 +459,13 @@ def _recover_cached_session_summary(entry: dict[str, Any], root: Path | None) ->
     if feature_key and _summary_is_fallback(entry):
         label = read_feature_label(str(entry.get("project_path") or ""), feature_key, root=root)
         if label and label != entry.get("summary"):
-            with locked_registry(root) as document:
-                current = document["sessions"].get(str(entry.get("id") or ""))
-                if current is not None:
-                    if current == entry and _summary_is_fallback(current):
-                        current["summary"] = label
-                    result = dict(current)
+            session_id = str(entry.get("id") or "")
+            changed = patch_sessions([{
+                "id": session_id, "set": {"summary": label},
+                "expected": {key: entry.get(key) for key in ("summary", "copy_prompt", "kind")},
+                "expected_env": {"ACC_FEATURE_KEY": feature_key},
+            }], root)
+            result = changed[0] if changed else get_session(session_id, root=root) or entry
     print(result, file=sys.stderr)
     return result
 

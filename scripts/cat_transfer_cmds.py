@@ -325,7 +325,7 @@ def _cmd_transfer_impl(args) -> int:
         bool(source_note_id or source_notes_file)
         and not getattr(args, "note_id", None)
         and not getattr(args, "notes_file", None)
-        and not resolve_pa_command(require_available=True)
+        and not phrase_automation_available()
     )
     if detach_missing_notes_bridge:
         source_note_id = source_notes_file = ""

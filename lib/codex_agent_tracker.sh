@@ -192,6 +192,7 @@ configure_codex_agent_tracker() {
   local harness_refresh_service_file="$systemd_dir/$harness_refresh_service_name"
   local programming_prompts_dir="${PROGRAMMING_PROMPTS_DIR:-$TARGET_HOME/projects/programming_prompts}"
 
+  acc_install_tracker_library "$bin_dir" || return 1
   run_as_target mkdir -p "$bin_dir" "$config_dir" "$systemd_dir" "$ACC_STATE_DIR"
   run_as_target install -D -m 0644 "$ACC_TRACKER_LIB_DIR/acc_project_env.sh" "$project_env_helper"
 
