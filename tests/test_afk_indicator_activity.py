@@ -556,3 +556,40 @@ def test_reanchor_day_popup_hides_when_cell_disappears():
     popup.destroy.assert_called_once()
     assert canvas._afk_day_popup is None
     print(None)
+
+
+def test_afk_presence_ranks_favorite_model_by_24h_usage_over_session_count(tmp_path):
+    """Rank the favourite model by 24h usage instead of open session counts.
+
+    Parameters: tmp_path - isolated tracker state directory.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path}")
+    import importlib.util
+    import time
+    from datetime import date, datetime, timezone
+    spec = importlib.util.spec_from_file_location("afk_presence_usage", SCRIPT)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    now = time.time()
+    today = date.today().isoformat()
+    stamp = datetime.fromtimestamp(now, timezone.utc).isoformat()
+    bar = {"providers": [
+        {"kind": "antigravity", "agents": [
+            {"model": "Gemini 4 Neon", "kind": "antigravity", "reasoning_effort": "high", "last_worked_at": stamp}
+            for _ in range(5)
+        ]},
+        {"kind": "vibe", "agents": [
+            {"model": "Mistral 5 Flash", "kind": "vibe", "last_worked_at": stamp},
+        ]},
+    ]}
+    activity = {"daily": {
+        "runtime": {today: {"seconds": 20100}},
+        "runtime_by_harness": {today: {
+            "antigravity": {"seconds": 4300},
+            "vibe": {"seconds": 15800},
+        }},
+    }}
+    line = module.activity_presence_line(tmp_path, {}, bar, activity, now)
+    assert line.endswith("| Mistral 5 Flash as favourite model"), line
+    print(None)
