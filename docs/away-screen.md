@@ -405,3 +405,69 @@ its next poll. The dashboard depends on ACC's tracker publishing its agent
 snapshot and model-status document. The quota projections use
 readings from the same account and carry the last measured rate forward while a
 session runs. They disappear when the account's last session finishes.
+
+## Maintainer regeneration of Spotify Unicode names
+
+The Spotify metadata reader uses checked-in Unicode name tables. Normal ACC
+installation and use do **not** run the generator, download Unicode data, or
+require its maintainer binary. Regeneration is a separate maintainer operation
+for reviewing changes to Python's named-escape behavior.
+
+Use the interpreter whose `unicodedata.unidata_version` exactly matches the
+requested table. The tested pairings and output paths are:
+
+| Unicode version | Interpreter | Checked-in table |
+| --- | --- | --- |
+| 15.0.0 | Python 3.12.3 | `src/afk/unicode_names_data_15_0.rs` |
+| 15.1.0 | Python 3.13.14 | `src/afk/unicode_names_data_15_1.rs` |
+| 16.0.0 | Python 3.14.5 | `src/afk/unicode_names_data_16_0.rs` |
+
+From a clean checkout, the following example uses only the matching Python
+interpreter and files downloaded from unicode.org. It writes all generated
+material to a temporary directory. Repeat it with each version/interpreter pair
+above when reviewing all three tables.
+
+```bash
+work=$(mktemp -d /tmp/acc-unicode-regenerate.XXXXXXXX)
+version=15.0.0
+python=python3.12
+mkdir -p "$work/sources"
+
+curl --fail --location "https://www.unicode.org/Public/$version/ucd/NameAliases.txt" \
+  --output "$work/sources/NameAliases-$version.txt"
+curl --fail --location "https://www.unicode.org/Public/$version/ucd/NamedSequences.txt" \
+  --output "$work/sources/NamedSequences-$version.txt"
+
+VERSION="$version" "$python" - "$work/sources/canonical-$version.tsv" <<'PY'
+import os
+from pathlib import Path
+import sys
+import unicodedata
+
+version = os.environ["VERSION"]
+if unicodedata.unidata_version != version:
+    raise ValueError(f"Python Unicode {unicodedata.unidata_version} != {version}")
+with Path(sys.argv[1]).open("w", encoding="utf-8", newline="\n") as output:
+    for codepoint in range(0x110000):
+        name = unicodedata.name(chr(codepoint), None)
+        if name is not None:
+            output.write(f"{codepoint:X}\t{name}\n")
+PY
+
+CARGO_BUILD_JOBS=2 cargo build --release --locked \
+  --bin acc-generate-afk-unicode-names
+"$python" scripts/generate_afk_unicode_names.py \
+  --version "$version" \
+  --canonical "$work/sources/canonical-$version.tsv" \
+  --aliases "$work/sources/NameAliases-$version.txt" \
+  --sequences "$work/sources/NamedSequences-$version.txt" \
+  --output "$work/generated.rs"
+sha256sum "$work/generated.rs"
+```
+
+The generator rejects unexpected source hashes and checks the canonical file
+against the matching interpreter's complete `unicodedata` catalog. Its output
+records the public source hashes and the Python facade and native owner hashes.
+Review the provenance and a normalized semantic diff before replacing the
+corresponding checked-in table; the temporary output is not installed
+automatically.

@@ -4,7 +4,9 @@
 // Canonical oracle SHA-256: 5c38bc510fdce0134004b163db5fc23a2893d3ad9eaf83d4290055b0bf80d74b
 // NameAliases SHA-256: 3e39509e8fae3e5d50ba73759d0b97194501d14a9c63107a6372a46b38be18e8
 // NamedSequences SHA-256: 1d5202155f14841973aa540b1625f4befbde185ac77ce5aceaaaa0501a68bd66
-// Generator SHA-256: 252a1b05b6b672fa73788c6f5bb50cfa99f1442699b47dae2e85fd53e9f480eb
+// Generator SHA-256: 5037ee896b35e4eb5baceb971573dd70605b2cc4485f9ce42e85f983a9493ca3
+// Native generator SHA-256: a23313bdff52c89c0993148a677374459a255bb3b030b05c56c98dbaa4118455
+// Native entrypoint SHA-256: c470bd76297175c6cc51507fea4d2d1e5111d4d42f606ac88c4d3e878a6b5de2
 // Oracle: exhaustive matching-interpreter ast.literal_eval \N{name} checks.
 pub const UNICODE_VERSION: &str = "15.0.0";
 pub const PYTHON_VERSION: &str = "3.12.3";
