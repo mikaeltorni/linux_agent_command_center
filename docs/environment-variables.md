@@ -122,6 +122,19 @@ Common environment overrides:
 | `ACC_OPENROUTER_ENV_FILE` | `<primary checkout>/.env` | Private `.env` path checked dynamically on every window-naming attempt for optional `OPENROUTER_API_KEY` |
 | `NVIDIA_API_KEY` | — | NVIDIA build API key (from this repo's `.env` or the environment) |
 | `NVIDIA_CODEX_TTS_VOICE` | `af_sarah` | NVIDIA agent launch metadata voice override |
+| `OPENCODE_CLI_CONFIG_CONTENT` | ACC-generated JSON; explicit content wins | OpenCode v2 CLI JSON overrides. An explicit theme takes precedence over acc-kitty. |
+| `OPENCODE_CONFIG_DIR` | `$XDG_CONFIG_HOME/opencode` | OpenCode configuration directory override for themes (default XDG config directory/opencode) |
+| `ACC_CODEX_WEEKLY_FLOOR_PERCENT` | off | override the saved weekly remaining percentage floor (0–100; 0 disables it, default off) |
+| `ACC_CODEX_WEEKLY_FLOOR_INSTANCES` | `2,3` | comma-separated Codex account IDs covered by the weekly floor (default 2,3) |
+| `ACC_AFK_SCREENSAVER_SECONDS` | `60` | idle delay for the automatic AFK status dashboard (default 60 seconds) |
+| `ACC_GROK_WRAPPER_RUN_ID` | per launch | internal guard preventing a tracked Grok wrapper from re-entering the same run |
+| `ACC_DEFAULT_WORKSPACE` | saved fallback | override the saved fallback workspace (1–10); explicit projects still win |
+| `ACC_PROJECTS_FILE` | `~/.config/agent-command-center/projects.json` | shared project metadata path (default ~/.config/agent-command-center/projects.json) |
+| `ACC_PROJECT_SHORTCUT_PATH` | internal cache | internal cache of the project path selected by the shortcut helper; do not set manually |
+| `ACC_PROJECT_SHORTCUT_FILE_CACHE` | internal cache | internal cache of the shortcut file path used by the project helper; do not set manually |
+| `ACC_PROJECT_SHORTCUT_SIGNATURE` | internal cache | internal shortcut-file change signature used to refresh cached project selection; do not set manually |
+| `ACC_CLI_WINDOW_DONE` | tracker `env` file | comma-separated stable ids of CLI instances that have finished, sourced from the tracker env file |
+| `QWEN_CODEX_LMSTUDIO_MODEL` | selected LM Studio model | default Local/Qwen LM Studio model override (honored by qa and qwen-local) |
 
 ## Installer variables
 
@@ -140,6 +153,9 @@ Set these in front of the install command, for example
 | `GRAPHIFY_PACKAGE` | pinned version | Exact graphify package to install. |
 | `GRAPHIFY_UPGRADE` | `0` | `1` asks for a graphify upgrade. |
 | `PXPIPE_NPM_PACKAGE` | pinned version | Exact pxpipe package to install. |
+| `ACC_AFK_STATUS_HOTKEY` | persisted binding or live scan | override the AFK status shortcut at installation (for example <Super>y) |
+| `ACC_HARNESS_REFRESH_ONLY` | internal; set by refresh | internal installer refresh flag; regenerates harnesses without rebuilding native runtimes |
+| `ACC_SKIP_SERVICE_START` | internal; set by refresh | internal installer flag; 1 refreshes files without starting or restarting user services |
 
 Each linked repository also has a `..._REPO_URL` variable for its download
 address: `CODEX_CLAUDE_SETUP_REPO_URL`, `WINDOW_SELECTION_INDICATOR_REPO_URL`,
@@ -170,6 +186,29 @@ Export these before you start an agent.
 | `API_TTS_VOICE` | `CODEX__TTS_VOICE`, then `af_aoede` | API agent voice. |
 | `CLAUDE_CLARIFY_VOICE` | `af_jessica` | Voice that tells you an agent is waiting for an answer. |
 | `OPENROUTER_WARNING_VOICE` | `af_nova` | Voice for OpenRouter warnings. |
+| `ATTS_SPEED` | saved agent-tts setting | TTS playback speed; wins over the saved setting and ACC_TTS_SPEED |
+| `ATTS_VOLUME_PERCENT` | saved agent-tts setting | TTS playback volume percent; wins over the saved setting and the fallback |
+| `CLAUDE_CODE_OAUTH_TOKEN_FILE` | `~/.config/claude-code/oauth-token` | private file containing an optional long-lived token for ACC Claude launches (default ~/.config/claude-code/oauth-token) |
+| `ACC_CLAUDE_NO_SKILLS` | `cca -ns` sets `1` | set to 1 by cca -ns so Claude's SessionStart hook omits managed global policy reminders for that launch |
+| `ACC_CLAUDE_FORCE_AGENTS_HOOK` | unset | set to 1 to force Claude's SessionStart hook to print the full project AGENTS.md even when no project CLAUDE.md exists (for older Claude Code releases without native AGENTS.md loading) |
+| `CLINE_DIR` | `~/.cline` | native Cline configuration directory, saved for managed launches (default ~/.cline) |
+| `CLINE_DATA_DIR` | Cline default | Cline data directory override, saved for session recovery |
+| `CLINE_DB_DATA_DIR` | Cline default | Cline database directory override, saved for session recovery |
+| `CLINE_SESSION_DATA_DIR` | Cline default | Cline transcript directory override, saved for session recovery |
+| `CLINE_SANDBOX` | Cline default | Cline sandbox mode, saved for session recovery |
+| `CLINE_SANDBOX_DATA_DIR` | Cline default | Cline sandbox data directory, saved for session recovery |
+| `CLINE_SESSION_BACKEND_MODE` | Cline default | Cline history backend selector, saved for session recovery |
+| `GROK_HOME` | `~/.grok` | native Grok configuration and conversation directory, saved for managed launches (default ~/.grok) |
+| `XDG_DATA_HOME` | `~/.local/share` | base directory for OpenCode session storage, saved for managed launches (default ~/.local/share) |
+| `VIBE_SESSION_LOGGING__SAVE_DIR` | Vibe default | native Vibe session directory, carried into managed panes; login restore uses the verified saved directory when available |
+| `VIBE_ENABLE_UPDATE_CHECKS` | `false` in managed launches | set to false inside managed Vibe launches and resumes; run vibe update separately |
+| `VIBE_ENABLED_SKILLS` | ACC sets an empty list for `va -ns` | Vibe skill allowlist; ACC sets an empty list for va -ns |
+| `VIBE_DISABLED_SKILLS` | ACC sets a wildcard for `va -ns` | Vibe skill denylist; ACC sets a wildcard for va -ns |
+| `ACC_VIBE_SESSION_ID` | per session | internal ACC registry id used by the Vibe session-start hook |
+| `ACC_VIBE_ADMIN_WORKSPACE_ID` | `6b685734-9baf-462e-b0d0-4136b5dc5c63` | Mistral admin workspace id whose usage page feeds Vibe tokens into the daily token totals (default 6b685734-9baf-462e-b0d0-4136b5dc5c63) |
+| `ACC_VIBE_ADMIN_USAGE` | enabled | set to 0 to disable the 5-minute admin.mistral.ai Vibe token refresh (default enabled, retries failures after 15 minutes) |
+| `ATTS_NO_AUDIO` | test-only | generate TTS clips without playing them (used by tests) |
+| `ATTS_LIFECYCLE_TRACKED` | per runtime | marks a runtime as lifecycle-tracked for announcements |
 
 ## Current project variables
 

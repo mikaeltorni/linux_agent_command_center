@@ -219,7 +219,7 @@ account homes keep sessions separate. The status snapshot and
 `acc model-status --json` include `loaded_skills`; the window details printed
 by `acc w 1` include `skills=prompt_engineering,skill2,skill3`. These details
 share the saved session observations with the terminal panel. Offline checks:
-`python3 -m pytest tests/test_session_skills.py tests/test_session_skill_panel.py -q`.
+`python3 -m pytest tests/test_session_skills.py -q`.
 
 Generated descriptions for unqualified features and their request claims are cached in
 `$ACC_TRACKER_STATE_DIR/workflow-summary-cache.sqlite3` (by default
@@ -237,7 +237,8 @@ same feature keeps its number and uses its latest code-row description.
 No workflow skill changes or additional launch commands are needed. The
 existing summary service and its OpenRouter credentials must be configured.
 Offline checks: `python3 -m pytest tests/test_outline_native.py
-tests/test_workflow_restored_summaries.py tests/test_workflow_description_groups.py -q`.
+tests/test_workflow_restored_summaries.py -q` and
+`cargo test --locked outline::summaries`.
 
 The top-right workflow panel sits below the first terminal text line so the
 goal remains visible. After every resize, the panel uses at most 75% of the
@@ -293,8 +294,9 @@ and [native instruction coverage](../tests/workflow_instruction_delivery_coverag
 [Feature-cycle display coverage](../tests/workflow_progress_coverage.md) records
 the exact reader, caption, feature-grouping, menu and mocked X11 checks and
 their runner. Fixtures use temporary homes and mocked displays.
-Pulse timing and frame repainting are covered by
-`python -m pytest tests/test_workflow_indicator_pulse.py tests/test_kitty_outline.py`.
+Launch indicator and split outline regressions:
+`python -m pytest tests/test_workflow_launch_indicator.py tests/test_workflow_bootstrap_indicator.py tests/test_kitty_outline_commands.py tests/test_kitty_outline_draft_indicator.py tests/test_kitty_outline_workflow.py -q`.
+Native pulse timing remains owned by `src/outline/panel.rs`; no standalone pulse test is currently documented.
 
 ## Enable and inspect programming skills
 

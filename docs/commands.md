@@ -34,12 +34,12 @@ Top-level `acc` subcommands (full operand lists via `acc help <command>`):
 
 | Command | Purpose |
 | --- | --- |
-| `sessions browse` / `sessions list` / `sessions attach` / `sessions rename` | List, browse, attach to, or rename wrapped agent tmux sessions. |
+| `sessions browse` / `sessions list` / `sessions attach` / `sessions rename` / `sessions close-transfer-source` | List, browse, attach to, or rename wrapped agent tmux sessions, or close an authorized transfer source. |
 | `sessions worktrees` / `sessions reload` / `sessions prune` / `sessions prune-greeting` | Linked-worktree listing, session reload, and session pruning. |
 | `w` | Window-id readiness probe (exit 0 when the given CLI window ids are done). |
 | `projects` | List/add registered project usage with name/label/color options. |
 | `ws` / `dws` | Current-repository workspace assignment / default-workspace query and override. |
-| `transfer` / `transfer-menu` / `transfer-window` / `transfer-stopped` / `copy-window` / `close-transfer-source` | Session and window transfer workflows between agents. |
+| `transfer` / `transfer-menu` / `transfer-window` / `transfer-stopped` / `copy-window` | Session and window transfer workflows between agents. |
 | `prompt-history` | Popup with this ACC session's conversation history. |
 | `status` / `monitor` / `watch-sessions-once` | Tracker status, continuous monitoring, one-shot session watch. |
 | `model-status` / `record-model` | Model status readout; persist an observed model for a pane. |

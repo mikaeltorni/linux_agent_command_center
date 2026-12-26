@@ -12,8 +12,10 @@ How the tracker, launchers, and installer fit together.
 
 `scripts/codex-agent-tracker` is the main CLI. It records live agent state in `~/.local/state/codex-agent-tracker/state.json`, watches Codex session logs, updates queue state, and renders the tmux monitor.
 
-`scripts/agent_command_center_activation.py` owns prompt instruction lookup.
-Agent launches do not modify project `AGENTS.md` files or plugin caches.
+`scripts/programming_prompts.py` and its `programming_prompts_*.py` siblings own
+prompt instruction lookup and native skill deployment. Installation retires the
+legacy `agent_command_center_activation.py` module. Agent launches do not modify
+project `AGENTS.md` files or plugin caches.
 
 `lib/codex_agent_tracker.sh` is the shared installation boundary. The standalone installer calls `configure_codex_agent_tracker()` from this file, which keeps service generation and shell-helper creation single-sourced. Both installation paths deploy the Python modules through `lib/install_tracker_modules.sh`; add a new importable script to its list once. Split scripts load their `<name>_*.py` siblings through `scripts/sibling_loader.py`.
 
@@ -209,8 +211,9 @@ Model-catalog generation uses `configs/lmstudio/defaults.py` from this repositor
 ## Technology stack
 
 - Bash for setup, systemd user-service generation, and wrapper entrypoints.
-- Python 3.12+ for tracker state, prompt activation, model catalogs, and notifications.
-- Rust for the agent run wrapper, the Vibe and Antigravity hooks, the Local queue and quota workers, the NVIDIA proxy, the commit-msg hook, the Claude session-start hook and CLI settings edits.
+- Python 3.12+ remains required for tracker state, prompt selection, model catalogs, notifications, protected agent integrations, and the Tk/canvas AFK dashboard. Live AFK smooth-text rendering still uses Python ctypes with Cairo and Pango.
+- Rust owns the agent run wrapper, Vibe and Antigravity hooks, Local queue and quota workers, NVIDIA proxy, commit-msg hook, Claude session-start hook and CLI settings edits. Native tracker/window/AFK helpers include window icons, AFK snapshots and readers, card/daily formatting, media and Spotify Unicode decoding, and the maintainer Unicode-table generator.
+- Remaining Python integrations call the matching `libacc_tools.so` through `acc_native.py`; the installer builds this library and the native helpers before replacing runtime modules.
 - tmux for the live monitor and Local queue worker.
 - systemd user services for persistent startup.
 - LM Studio CLI integration for Local model service startup and throughput stats.

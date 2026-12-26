@@ -229,7 +229,8 @@ env -u ACC_CODEX_INSTANCE \
   tests/test_workflow_bootstrap_indicator.py tests/test_workflow_launch_indicator.py \
   tests/test_workflow_instruction_delivery.py \
   tests/test_agent_status_publisher.py tests/test_acc_model_status_bar.py \
-  tests/test_kitty_outline.py tests/test_session_prompt_history.py \
+  tests/test_kitty_outline_commands.py tests/test_kitty_outline_draft_indicator.py \
+  tests/test_kitty_outline_workflow.py tests/test_session_prompt_history.py \
   tests/test_standalone_install.py
 ```
 

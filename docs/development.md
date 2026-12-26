@@ -50,8 +50,9 @@ or consult Linux CLI Setup for the prebuilt npm option.
 
 - Tracker lifecycle and diagnostic events go through `append_log()` and are
   written to `.log/events.log` with timestamps.
-- TTS generation and playback diagnostics go through `append_voice_log()` and
-  are written to `.log/voice.log`.
+- TTS generation and playback diagnostics are written by the sibling TTS
+  owner's native `voice()` logger to `voice.log`. `TTS_LOG_DIR` selects its
+  directory; installed integrations also honor `ACC_LOG_DIR`.
 - Python setup tools use their leveled `log()` or `_log()` helper for
   diagnostics; normal command output remains on stdout and warnings/errors go
   to stderr.
@@ -132,20 +133,18 @@ For example, if a private GNOME test session runs on Xvfb display `:199`,
 use `ACC_TEST_X11_DISPLAY=:199 .venv/bin/python -m pytest -q tests/test_help_overlay_window.py`.
 Never point this variable at your working desktop.
 
-After editing `scripts/codex-agent-tracker` or imported runtime modules, update the installed copy and restart the user tracker service:
+After editing `scripts/codex-agent-tracker`, imported runtime modules, or native owners, reapply the tracker component and restart the user tracker service. The installer keeps Python modules, generated wrappers, `libacc_tools.so`, and native helpers synchronized:
 
 ```bash
-cp scripts/codex-agent-tracker "$HOME/.local/bin/codex-agent-tracker"
-cp scripts/agent_command_center_activation.py "$HOME/.local/bin/agent_command_center_activation.py"
-chmod +x "$HOME/.local/bin/codex-agent-tracker"
+bash install.sh --select agent_tracker
 systemctl --user restart agent-command-center-tmux.service
 ```
 
 Verify:
 
 ```bash
-grep 'agent_command_center_activation' "$HOME/.local/bin/codex-agent-tracker"
-ps aux | grep codex-agent-tracker | grep -v grep
+acc help
+systemctl --user status agent-command-center-tmux.service
 ```
 
 ## Desktop placement and workflow checks

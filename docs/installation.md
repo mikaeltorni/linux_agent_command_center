@@ -91,6 +91,10 @@ The standalone installer:
   is shown when the fork revision changes.
 - Installs runtime packages including `tmux`, `ffmpeg`, `xdotool`, and
   `libglib2.0-bin` (which provides `gdbus` for monitor routing).
+- Builds and installs `libacc_tools.so` and native tracker/AFK helpers into
+  `~/.local/bin` before replacing runtime modules. Remaining Python integrations
+  load the matching library through `acc_native.py`; Cargo is bootstrapped with
+  pinned rustup when it is missing.
 - Copies `codex-agent-tracker`, `agent-command-center`, `programming_prompts.py`,
   `agent_model_catalog.py`, `acc_help.py`, and tracker helper modules to
   `~/.local/bin`. (OpenRouter summarization is no longer bundled here — it lives
@@ -117,8 +121,12 @@ The standalone installer:
   under unlimited history. See the [7 October closure investigation](terminal-closures-2026-10-07.md)
   for preserved evidence, overlay recovery, and the limits of the current
   background-buffer mitigation.
-- Adds shell helpers: `ca`, `cap`, `cca`, `cla`, `qa`, `oa`, `na`, `cr`, `ccr`, `clr`,
-  `qr`, `nr`, `cac`, `ccc`, `clac`, `qac`, `fr`, and `acc`.
+- Generates the shared-dispatcher front ends for the applicable selected components:
+  `ca`, `cx`, `cap`, `cca`, `cla`, `qa`, `ga`, `oa`, `na`, `oca`, `cr`, `ccr`,
+  `clr`, `qr`, `gr`, `nr`, `ocr`, `cra`, `ccra`, `clra`, `qra`, `gra`, `ora`,
+  `nra`, `fr`, `acc`, `cac`, `ccc`, `clac`, `qac`, `gac`, `ocac`, `oac`, `nac`,
+  `va`, `vx`, `aa`, `ag`, `at`, `sp`, `vol`, `sil`, and `gd`. Numbered
+  `vaN`/`vxN`/`caN`/`cxN`/`crN`/`cacN`/`catN` variants are generated for N=1..9.
 - Installs the isolated **OpenRouter Codex** launchers `oa` (tracking-aware,
   with the reserved energetic-female voice) and `openr` (plain,
   un-tracked). Both
@@ -283,15 +291,13 @@ attribution you never asked for.
 
 ## Sibling repositories ACC depends on
 
-does not exist.
-
 Agent Command Center installs and runs **standalone**; the sibling repositories
 below only enhance it and never block installation when absent.
 
 - **Installer support:** the maintained MIT library is included in
   `.installer-support/`, with its license and verifiable source manifest.
   Framework discovery works offline without a private checkout or credentials.
-- **Required setup preflight:**
+- **Delegated provider setup (attempted first; failure warns and leaves non-Codex components usable):**
   [`linux_codex_claude_code_setup`](https://github.com/mikaeltorni/linux_codex_claude_code_setup) —
   cloned and installed before any ACC component; it owns all three CLIs and consumes
   the content-only `programming_prompts` marketplaces. ACC excludes that
@@ -448,7 +454,7 @@ install command again.
 
 | Part | Ubuntu packages |
 | --- | --- |
-| Every installation | `python3` `python3-gi` `gir1.2-gtk-3.0` `librsvg2-common` `gpg` `util-linux`, and `chromium-browser` when neither Chrome nor Chromium is present |
+| Every installation | `python3` `python3-gi` `gir1.2-gtk-3.0` `librsvg2-common` `gpg` `util-linux` `build-essential` `curl`, and `chromium-browser` when neither Chrome nor Chromium is present |
 | `agent_tracker` | `tmux` `ffmpeg` `xdotool` `libglib2.0-bin` `libxinerama1` `xclip` `libnotify-bin` `wl-clipboard` `zenity` `gpg` `util-linux` `python3-gi` `gir1.2-gdkpixbuf-2.0` `librsvg2-common` |
 | `afk_indicator` | `python3-tk` `libcairo2` `libpango-1.0-0` `libpangocairo-1.0-0` `libglib2.0-0` `xinput` `x11-xserver-utils` `python3-gi` `gir1.2-wnck-3.0` `pulseaudio-utils` |
 | `qwen_notify_hook` | `curl` `libportaudio2` `python3` |
@@ -469,6 +475,7 @@ delete this checkout, your `.env` file or your session history in
 | Component | What to know |
 | --- | --- |
 | `agent_tracker` | Stops and removes its three user services and deletes `~/.config/codex-agent-tracker/env`. The line in `~/.bashrc` stays but does nothing without that file. |
+| `afk_indicator` | Stops/removes the service, programs and hotkey, and deletes `~/.local/state/codex-agent-tracker/afk-window-positions.json`. |
 | `nvidia_notify_hook` | **Deletes the whole NVIDIA Codex folder, `~/.codex-nvidia`,** including anything saved there. Back it up first if you need it. |
 | `openrouter_notify_hook` | Removes the launcher. `~/.codex-openrouter` stays. |
 | `git_identity` | Removes the commit message hook. Your Git name, email and attribution settings stay. |
