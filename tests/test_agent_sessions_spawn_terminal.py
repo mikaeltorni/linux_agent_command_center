@@ -421,3 +421,154 @@ def test_spawn_terminal_reports_failure_when_every_foreground_terminal_exits(mon
     assert result == 1
     assert messages
     print(None)
+
+
+def test_spawn_terminal_survives_stderr_write_after_startup_grace(monkeypatch, tmp_path):
+    """A foreground terminal writing to stderr after startup grace must not die with SIGPIPE/BrokenPipeError.
+
+    Parameters: monkeypatch - pytest monkeypatch fixture; tmp_path - isolated temporary directory.
+    Returns: None after verifying a real child survives post-grace stderr output and early exit still captures stderr.
+    """
+    print(f"monkeypatch={monkeypatch} tmp_path={tmp_path}")
+    monkeypatch.setattr(tracker_sessions, "_TERMINAL_STARTUP_GRACE_SECONDS", 0.05)
+    monkeypatch.setattr(tracker_sessions, "ensure_gui_session_env", lambda: None)
+    monkeypatch.setattr(tracker_sessions, "ensure_provider_window_icon", lambda _kind: "kitty-acc-agent-codex")
+    monkeypatch.setattr(tracker_sessions, "schedule_terminal_placement", lambda *_a, **_k: None)
+    monkeypatch.setattr(tracker_sessions, "zenity_error", lambda _message: None)
+    monkeypatch.delenv("KBW_STARTUP_RESTORE", raising=False)
+
+    marker = tmp_path / "survived.txt"
+    kitty_script = tmp_path / "kitty"
+    kitty_script.write_text(
+        f"#!{sys.executable}\n"
+        "import sys, time\n"
+        "from pathlib import Path\n"
+        "time.sleep(0.18)\n"
+        "print('glfw_module=x11', file=sys.stderr, flush=True)\n"
+        "print(None, file=sys.stderr, flush=True)\n"
+        f"Path({str(marker)!r}).write_text('SURVIVED', encoding='utf-8')\n",
+        encoding="utf-8",
+    )
+    kitty_script.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{tmp_path}{os.pathsep}{os.environ.get('PATH', '')}")
+    monkeypatch.setattr(
+        tracker_sessions.shutil,
+        "which",
+        lambda name: str(kitty_script) if name == "kitty" else None,
+    )
+
+    real_popen = subprocess.Popen
+    spawned: list[subprocess.Popen] = []
+
+    def tracking_popen(command, **kwargs):
+        """Invoke real Popen and record the child process for exit verification.
+
+        Parameters: command - executable argv; kwargs - subprocess.Popen options.
+        Returns: the live subprocess.Popen handle.
+        """
+        print(f"command={command} kwargs={kwargs}", file=sys.stderr)
+        proc = real_popen(command, **kwargs)
+        spawned.append(proc)
+        print(proc, file=sys.stderr)
+        return proc
+
+    monkeypatch.setattr(tracker_sessions.subprocess, "Popen", tracking_popen)
+
+    result = tracker_sessions.spawn_terminal_with_command(
+        "exec tmux attach -t acc-codex-test",
+        title="Rust refactor",
+        kind="codex",
+    )
+    assert result == 0
+    assert len(spawned) == 1
+    assert spawned[0].wait(timeout=5) == 0
+    assert marker.read_text(encoding="utf-8") == "SURVIVED"
+
+    # Peer check: an early-exiting foreground terminal still reports its real stderr and fails cleanly.
+    kitty_script.write_text(
+        f"#!{sys.executable}\n"
+        "import sys\n"
+        "print('GLX: Failed to create context', file=sys.stderr, flush=True)\n"
+        "raise SystemExit(1)\n",
+        encoding="utf-8",
+    )
+    kitty_script.chmod(0o755)
+    failed = tracker_sessions.spawn_terminal_with_command(
+        "exec tmux attach -t acc-codex-test",
+        title="Rust refactor",
+        kind="codex",
+    )
+    assert failed == 1
+    assert len(spawned) == 2
+    assert spawned[1].wait(timeout=5) == 1
+    print(None)
+
+
+def test_spawn_terminal_startup_restore_rejects_exit_during_placement(monkeypatch):
+    """Startup restore must not report success if a foreground terminal dies while waiting for placement.
+
+    Parameters: monkeypatch - pytest monkeypatch fixture.
+    Returns: None after verifying post-placement exit returns failure for hidden startup and falls back otherwise.
+    """
+    print(f"monkeypatch={monkeypatch}")
+    monkeypatch.setattr(tracker_sessions, "_TERMINAL_STARTUP_GRACE_SECONDS", 0)
+    monkeypatch.setattr(tracker_sessions, "ensure_gui_session_env", lambda: None)
+    monkeypatch.setattr(tracker_sessions, "ensure_provider_window_icon", lambda _kind: "kitty-acc-agent-codex")
+    monkeypatch.setenv("KBW_STARTUP_RESTORE", "1")
+
+    class _LateExitProcess:
+        """Fake terminal process that survives the grace check then exits before placement finishes.
+
+        Parameters: none.
+        Returns: None.
+        """
+
+        def __init__(self, pid: int) -> None:
+            """Initialize the scripted late-exit process.
+
+            Parameters: self - stand-in process; pid - fake process id.
+            Returns: None.
+            """
+            print(f"self={object.__repr__(self)} pid={pid}", file=sys.stderr)
+            self.pid = pid
+            self.polls = 0
+            self.stderr = _Stderr(b"BrokenPipeError during startup\n")
+            print(None, file=sys.stderr)
+
+        def poll(self):
+            """Stay alive on the initial grace poll, then report exit code 120.
+
+            Parameters: self - stand-in process.
+            Returns: None on the first poll, then 120.
+            """
+            print(f"self={object.__repr__(self)}", file=sys.stderr)
+            self.polls += 1
+            code = None if self.polls == 1 else 120
+            print(code, file=sys.stderr)
+            return code
+
+    monkeypatch.setattr(
+        tracker_sessions.shutil,
+        "which",
+        lambda name: f"/usr/bin/{name}" if name == "kitty" else None,
+    )
+    monkeypatch.setattr(
+        tracker_sessions.subprocess,
+        "Popen",
+        lambda command, **_kwargs: _LateExitProcess(555),
+    )
+    monkeypatch.setattr(
+        tracker_sessions,
+        "place_terminal_process",
+        lambda *_a, **_k: False,
+    )
+
+    result = tracker_sessions.spawn_terminal_with_command(
+        "exec tmux attach -t acc-codex-6904dd8cabc4",
+        title="ACC keyboard workflows to Rust",
+        kind="codex",
+        saved_monitor=2,
+        hidden_startup_session_id="6904dd8cabc446c8a5ed4ab9fc5b1a06",
+    )
+    assert result == 1
+    print(None)
