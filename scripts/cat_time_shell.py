@@ -171,7 +171,7 @@ def _exec_agent_command_impl(
         env - launch metadata and environment overrides; command - runtime argv.
     Returns: None; replaces the process or exits with the native child's status.
     """
-    print(f"kind={kind} project_path={project_path} env={ {key: '<redacted>' if any(part in key.upper() for part in ('KEY', 'TOKEN', 'SECRET', 'PASSWORD', 'CREDENTIAL', 'AUTH')) else value for key, value in env.items()} } command={command}", file=sys.stderr)
+    print(f"kind={kind} project_path={project_path} env=<redacted> command=<redacted>", file=sys.stderr)
     merged_env = os.environ.copy()
     merged_env.update(env)
     command = terminal_history_command(kind, command, merged_env)

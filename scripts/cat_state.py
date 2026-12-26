@@ -9,7 +9,12 @@ from contextlib import contextmanager, nullcontext, redirect_stdout
 
 
 def load_state() -> dict:
-    """Load and normalize tracker state from disk."""
+    """Load and normalize tracker state from disk.
+
+    Parameters: none.
+    Returns: the agent table for this boot.
+    """
+    print("parameters=none", file=sys.stderr)
     try:
         old_state = json.loads(STATE_FILE.read_text(encoding="utf-8"))
     except Exception:
@@ -35,6 +40,7 @@ def load_state() -> dict:
     state.setdefault("session_watch_initialized", False)
     state.setdefault("session_offsets", {})
     state.setdefault("session_context", {})
+    print("state=<private agent table>", file=sys.stderr)
     return state
 
 

@@ -624,11 +624,11 @@ def _normalize_vibe_instance_argv(argv: list[str]) -> list[str]:
     Parameters: argv - raw dispatcher arguments.
     Returns: arguments with a numbered Vibe launch alias normalized.
     """
-    print(f"argv={argv}", file=sys.stderr)
+    print("argv=<private command>" if argv is not None else "argv=None", file=sys.stderr)
     result = list(argv)
     if result and re.fullmatch(r"v[ax][1-9]", result[0]):
         result[0] = result[0][:2]
-    print(result, file=sys.stderr)
+    print("result=<private command>", file=sys.stderr)
     return result
 
 
@@ -638,7 +638,7 @@ def parse_args(argv=None):
     Parameters: argv - explicit arguments, or None to use the process arguments.
     Returns: parsed command namespace including account selection metadata.
     """
-    print(f"argv={argv}", file=sys.stderr)
+    print("argv=<private command>" if argv is not None else "argv=None", file=sys.stderr)
     parser = _build_parser()
     parsed_argv, instance_id, persist_instance = _normalize_codex_instance_argv(
         argv if argv is not None else sys.argv[1:]
@@ -672,7 +672,7 @@ def parse_args(argv=None):
     if instance_id is not None:
         args.codex_account_instance = instance_id
         args.persist_codex_account_instance = persist_instance
-    print(args, file=sys.stderr)
+    print("args=<private command>", file=sys.stderr)
     return args
 
 
@@ -682,7 +682,7 @@ def run_cli(args_obj: argparse.Namespace) -> int:
     Parameters: args_obj - parsed command namespace to dispatch.
     Returns: integer command status.
     """
-    print(f"args_obj={args_obj}", file=sys.stderr)
+    print("args_obj=<private command>", file=sys.stderr)
     if is_nested_run_hook(args_obj):
         print(0, file=sys.stderr)
         return 0
@@ -715,7 +715,7 @@ def main(argv=None) -> int:
     raw_argv = list(sys.argv[1:] if argv is None else argv)
     quiet_mode = "--quiet" in raw_argv
     if not quiet_mode:
-        print(f"argv={argv}", file=sys.stderr)
+        print("argv=<private command>" if argv is not None else "argv=None", file=sys.stderr)
         parsed_args = parse_args(raw_argv)
         result = run_cli(parsed_args)
         print(result, file=sys.stderr)
