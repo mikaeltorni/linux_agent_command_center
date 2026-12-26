@@ -4,15 +4,9 @@ from __future__ import annotations
 
 import json
 import subprocess
-from pathlib import Path
 
 import window_selector
-from acc_window_index import (
-    IndexedWindow,
-    publish_window_index,
-    read_window_index,
-    window_index_path,
-)
+from window_index_files import IndexedWindow, publish_window_index
 
 
 def _window(number: int, x11_id: int, desktop: int | None = 0) -> IndexedWindow:
@@ -32,56 +26,6 @@ def _window(number: int, x11_id: int, desktop: int | None = 0) -> IndexedWindow:
 def _ok(*_args, **_kwargs) -> subprocess.CompletedProcess[str]:
     """Return a successful CompletedProcess for injected runners."""
     return subprocess.CompletedProcess(args=[], returncode=0, stdout="0\n", stderr="")
-
-
-def test_publish_and_read_round_trip(tmp_path: Path):
-    """What the helper publishes is exactly what a hotkey press reads back."""
-    path = tmp_path / "outline_window_index.json"
-    windows = [_window(1, 0x11), _window(2, 0x22, desktop=3)]
-
-    assert publish_window_index(windows, path) is True
-    assert read_window_index(path) == windows
-
-
-def test_publish_replaces_the_file_atomically(tmp_path: Path):
-    """No temporary leftovers, and the newest numbering wins."""
-    path = tmp_path / "outline_window_index.json"
-    publish_window_index([_window(1, 0x11)], path)
-    publish_window_index([_window(1, 0x99)], path)
-
-    assert [window.x11_id for window in read_window_index(path)] == [0x99]
-    assert [entry.name for entry in tmp_path.iterdir()] == [path.name]
-
-
-def test_read_window_index_tolerates_missing_and_broken_files(tmp_path: Path):
-    """A stale or half-written file must not raise at the operator."""
-    missing = tmp_path / "nope.json"
-    assert read_window_index(missing) == []
-
-    broken = tmp_path / "broken.json"
-    broken.write_text("{not json", encoding="utf-8")
-    assert read_window_index(broken) == []
-
-    wrong_shape = tmp_path / "wrong.json"
-    wrong_shape.write_text(json.dumps({"windows": "nope"}), encoding="utf-8")
-    assert read_window_index(wrong_shape) == []
-
-    partial = tmp_path / "partial.json"
-    partial.write_text(
-        json.dumps({"windows": [{"number": 1}, {"note_id": "n", "number": "x"}]}),
-        encoding="utf-8",
-    )
-    assert read_window_index(partial) == []
-
-
-def test_window_index_path_follows_the_tracker_state_root(tmp_path, monkeypatch):
-    """The published file lives beside the other tracker state."""
-    monkeypatch.delenv("ACC_STATE_DIR", raising=False)
-    monkeypatch.setenv("ACC_TRACKER_STATE_DIR", str(tmp_path / "legacy"))
-    assert window_index_path() == tmp_path / "legacy/outline_window_index.json"
-
-    monkeypatch.setenv("ACC_STATE_DIR", str(tmp_path / "preferred"))
-    assert window_index_path() == tmp_path / "preferred/outline_window_index.json"
 
 
 def _focused(tmp_path, monkeypatch, windows, number, desktop):
@@ -247,6 +191,7 @@ def test_cli_list_prints_every_published_number(tmp_path, monkeypatch, capsys):
     path = tmp_path / "outline_window_index.json"
     publish_window_index([_window(2, 0x22), _window(1, 0x11)], path)
     monkeypatch.setenv("ACC_STATE_DIR", str(tmp_path))
+    capsys.readouterr()
 
     assert window_selector.main(["--list"], which=lambda _n: None, run=_ok) == 0
 
@@ -473,34 +418,6 @@ def test_move_follows_the_published_monitor_grid(tmp_path, monkeypatch):
             == 0
         ), (focused, direction)
         assert calls[-1][-1] == str(expected), (focused, direction)
-
-
-def test_an_index_without_monitors_is_still_readable(tmp_path):
-    """A file written before the layout existed must not be dropped."""
-    path = tmp_path / "outline_window_index.json"
-    path.write_text(
-        json.dumps(
-            {
-                "windows": [
-                    {
-                        "note_id": "n1",
-                        "number": 1,
-                        "x11_id": 0x11,
-                        "desktop": 0,
-                        "x": 0,
-                        "y": 0,
-                        "width": 640,
-                        "height": 500,
-                    }
-                ]
-            }
-        ),
-        encoding="utf-8",
-    )
-
-    windows = read_window_index(path)
-
-    assert [(win.number, win.x11_id, win.monitor) for win in windows] == [(1, 0x11, None)]
 
 
 def test_move_through_perfectly_stacked_terminals_follows_the_badges(

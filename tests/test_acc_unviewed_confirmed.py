@@ -8,7 +8,7 @@ import pytest
 
 import window_selector
 from rust_tools import tool_path
-from acc_window_index import IndexedWindow, publish_window_index
+from window_index_files import IndexedWindow, publish_window_index
 
 NOW = '2026-10-08T14:00:00+00:00'
 RECENT = '2026-10-08T13:59:50+00:00'

@@ -8,7 +8,7 @@ import pytest
 
 import acc_model_status_bar as model
 import agent_workflow_status as workflow
-from test_kitty_outline import _host_with_mock_display
+from outline_panel import _host_with_mock_display
 from test_native_workflow_start import native_event, native_fixture
 from test_workflow_followup_reset import session, submit_prompt, write_plan
 from test_workflow_goal_continuation import goal_start
@@ -21,7 +21,6 @@ def offline(monkeypatch):
     Returns: None.
     """
     print(f'monkeypatch={monkeypatch}')
-    monkeypatch.setattr('workflow_code_summaries.summarize_code_action', lambda *a, **k: '')
     print(None)
 
 

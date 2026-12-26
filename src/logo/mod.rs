@@ -18,7 +18,7 @@ use std::time::Duration;
 const KITTY_WAIT: Duration = Duration::from_secs(2);
 const MAX_CALLS: usize = 8;
 /// The shared default socket; it does not name one terminal.
-const SHARED_SOCKET: &str = "unix:@agent-command-center-kitty";
+const SHARED_SOCKET: &str = crate::outline::targets::SHARED_ADDRESS;
 
 /// Logo of one terminal.
 #[derive(Clone, Debug, Deserialize)]

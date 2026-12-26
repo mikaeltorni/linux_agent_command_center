@@ -266,5 +266,5 @@ def test_help_and_installer_cover_the_command() -> None:
     )
     assert "never reused" in help_text.stdout
     names = {name for name in installed_tracker_modules() if name.startswith("acc_cli_windows")}
-    assert names == {"acc_cli_windows.py", "acc_cli_windows_paint.py"}
+    assert names == {"acc_cli_windows.py"}
     print(None)

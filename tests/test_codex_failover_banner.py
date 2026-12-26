@@ -3,11 +3,9 @@
 import time
 from datetime import datetime, timezone
 from types import SimpleNamespace
-from unittest.mock import MagicMock
 import pytest
 import codex_failover
 import tracker_sessions as sessions
-from kitty_outline_helper import BannerSpec, TerminalBannerHost
 from rate_limit_timer import terminal_banners_for_entries
 
 from test_codex_failover_common import _codex_row, _running_inputs, _seed_target, state
@@ -80,79 +78,4 @@ def test_terminal_banner_shows_forever_marker():
         entries, status={}, failover_targets={"n1": 2}
     )
     assert banners["n1"].prefix == "CX1→2"
-    print(None)
-
-
-def test_parse_and_compose_codex_banner_forever_marker():
-    """The ∞ marker round-trips through the parse and compose helpers.
-
-    Parameters: none.
-    Returns: None.
-    """
-    print("parameters=none")
-    from kitty_outline_helper import parse_cli_banner
-    from rate_limit_timer import cli_banner_identity
-
-    assert parse_cli_banner("CX1→2∞ · 5h") == ("CX1", 2, True, " · 5h")
-    assert parse_cli_banner("CX1→2 · 5h") == ("CX1", 2, False, " · 5h")
-    assert parse_cli_banner("CX1∞") == ("CX1", 0, True, "")
-    assert parse_cli_banner("CX1") == ("CX1", 0, False, "")
-    assert parse_cli_banner("GK1") == ("GK1", 0, False, "")
-    assert parse_cli_banner("VB1→CX2∞ · monthly") == ("VB1", "CX2", True, " · monthly")
-    assert cli_banner_identity("CX1", 2, True) + " · 5h" == "CX1→2∞ · 5h"
-    assert cli_banner_identity("CX1", 0, True) == "CX1∞"
-    assert cli_banner_identity("CX1", 2, False) == "CX1→2"
-    print(None)
-
-
-def test_banner_background_teal_and_forever_flag():
-    """Teal background tracks the target; the forever flag tracks the marker.
-
-    Parameters: none.
-    Returns: None.
-    """
-    print("parameters=none")
-    from kitty_outline_helper import BANNER_BG_RGB, CODEX_FAILOVER_BG_RGB, BannerSpec
-
-    spec = BannerSpec("CX1→2∞", 0, (192, 132, 252))
-    assert spec.background_rgb == CODEX_FAILOVER_BG_RGB
-    assert spec.cycle_forever is True
-    spec = BannerSpec("CX1→2", 0, (192, 132, 252))
-    assert spec.background_rgb == CODEX_FAILOVER_BG_RGB
-    assert spec.cycle_forever is False
-    spec = BannerSpec("CX1∞", 0, (192, 132, 252))
-    assert spec.background_rgb == BANNER_BG_RGB
-    assert spec.cycle_forever is True
-    print(None)
-
-
-def test_banner_paints_purple_outline_only_in_forever_mode(monkeypatch):
-    """place() draws the purple square outline only when the ∞ marker is set.
-
-    Parameters: monkeypatch - fixture.
-    Returns: None.
-    """
-    print(f"monkeypatch={monkeypatch}")
-    import kitty_outline_helper as helper
-
-    monkeypatch.setattr(helper, "_X11", MagicMock())
-    display = MagicMock()
-    display.text_extents.return_value = (120, 14, 11)
-    banner = TerminalBannerHost(display, "n1", align="left")
-    banner.win = 7
-    banner._draw = object()
-    banner._ensure_window = lambda: True
-    banner._paint = lambda text, ascent: None
-
-    banner.spec = BannerSpec(prefix="CX1→2∞", deadline=0, rgb=(192, 132, 252))
-    banner.place(100, 200, 800, thickness=4, parent=None, offset=None, now=1.0)
-    display.paint_rect_outline.assert_called_once()
-    args = display.paint_rect_outline.call_args[0]
-    assert args[0] == 7
-    assert args[3] == helper.CODEX_FAILOVER_FOREVER_RGB
-
-    display.paint_rect_outline.reset_mock()
-    banner.spec = BannerSpec(prefix="CX1→2", deadline=0, rgb=(192, 132, 252))
-    banner.place(100, 200, 800, thickness=4, parent=None, offset=None, now=3.0)
-    display.paint_rect_outline.assert_not_called()
     print(None)

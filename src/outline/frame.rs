@@ -15,7 +15,7 @@ use crate::window_select::index::state_dir;
 use crate::workflow::{self, progress};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 const GAP: i32 = 6;
@@ -286,7 +286,7 @@ impl Frame {
             self.plan = None;
             return self.panel.set(None);
         };
-        let plan = if source.extension().is_some_and(|kind| kind == "md") { source.clone() } else { source.join("tmp/workflow.md") };
+        let plan = plan_file(source);
         let files = workflow::signature(&plan);
         let fresh = |(at, known): &(Instant, FileState)| at.elapsed() < PLAN_RECHECK && *known == files;
         if self.plan.as_ref() == Some(source) && self.checked.as_ref().is_some_and(fresh) {
@@ -294,23 +294,7 @@ impl Frame {
         }
         self.plan = Some(source.clone());
         self.checked = Some((Instant::now(), files));
-        let progress = progress::read(source);
-        let folder = state_dir();
-        let digest: String = Sha256::digest(source.to_string_lossy().as_bytes()).iter().map(|byte| format!("{byte:02x}")).collect();
-        let skills = read_json(folder.join(format!("session-skills/workflow-{digest}.json")));
-        let words = |value: &Value| value.as_array().into_iter().flatten().filter_map(Value::as_str).map(String::from).collect();
-        let mut panel = Panel { skills: words(&skills["names"]), ..Panel::default() };
-        if !progress.tables.tasks.is_empty() {
-            let mut snapshot = read_json(folder.join("agent_status_snapshot.json"));
-            let estimate = snapshot["workflow_estimates"][plan.to_string_lossy().as_ref()].take();
-            if !["Complete", "Interrupted"].contains(&progress.ended.as_str()) {
-                panel.estimate = estimate["label"].as_str().unwrap_or_default().into();
-            }
-            let forecasts = estimate["feature_estimates"].as_object().into_iter().flatten();
-            panel.forecasts = forecasts.map(|(name, row)| (name.clone(), row["label"].as_str().unwrap_or_default().into())).collect();
-            panel.summaries = summaries.read(&plan, &progress);
-        }
-        panel.progress = progress;
+        let panel = plan_panel(source, summaries);
         self.panel.set(Some(Content::Panel(Box::new(panel))));
     }
 
@@ -366,6 +350,40 @@ impl Extra {
         }
         self.dots = None;
     }
+}
+
+/// Read everything the panel of a plan shows.
+///
+/// Parameters: source - plan file or project folder; summaries - feature descriptions.
+/// Returns: the panel, empty when there is no plan.
+pub fn plan_panel(source: &Path, summaries: &Summaries) -> Panel {
+    let plan = plan_file(source);
+    let progress = progress::read(source);
+    let folder = state_dir();
+    let digest: String = Sha256::digest(source.to_string_lossy().as_bytes()).iter().map(|byte| format!("{byte:02x}")).collect();
+    let skills = read_json(folder.join(format!("session-skills/workflow-{digest}.json")));
+    let words = |value: &Value| value.as_array().into_iter().flatten().filter_map(Value::as_str).map(String::from).collect();
+    let mut panel = Panel { skills: words(&skills["names"]), ..Panel::default() };
+    if !progress.tables.tasks.is_empty() {
+        let mut snapshot = read_json(folder.join("agent_status_snapshot.json"));
+        let estimate = snapshot["workflow_estimates"][plan.to_string_lossy().as_ref()].take();
+        if !["Complete", "Interrupted"].contains(&progress.ended.as_str()) {
+            panel.estimate = estimate["label"].as_str().unwrap_or_default().into();
+        }
+        let forecasts = estimate["feature_estimates"].as_object().into_iter().flatten();
+        panel.forecasts = forecasts.map(|(name, row)| (name.clone(), row["label"].as_str().unwrap_or_default().into())).collect();
+        panel.summaries = summaries.read(&plan, &progress);
+    }
+    panel.progress = progress;
+    panel
+}
+
+/// Name the plan file of a session.
+///
+/// Parameters: source - plan file or project folder.
+/// Returns: the plan file.
+fn plan_file(source: &Path) -> PathBuf {
+    if source.extension().is_some_and(|kind| kind == "md") { source.to_path_buf() } else { source.join("tmp/workflow.md") }
 }
 
 /// Read a JSON file.

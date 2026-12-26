@@ -16,4 +16,6 @@ pub mod ready;
 pub mod rename;
 pub mod stages;
 pub mod summaries;
+pub mod sync;
+pub mod targets;
 mod xlib;

@@ -30,36 +30,12 @@ from tracker_sessions import store_task_category
 # category set and colors.
 TASK_CATEGORY_ORDER: tuple[str, ...] = tuple(TASK_COLORS)
 
-# Rename-editor hotkey slots: Alt+1..Alt+9 only.
-TASK_CATEGORY_HOTKEY_SLOTS = 9
 
 CATEGORY_AI_TIMEOUT_SECONDS = 20
 CATEGORY_CONTEXT_PROMPTS = 6
 CATEGORY_CONTEXT_PROMPT_CHARS = 400
 CATEGORY_CONTEXT_TOTAL_CHARS = 4000
 
-# Shown under the rename component in both editors; the JS taskbar editor
-# mirrors this sentence next to its Alt+1..9 category row.
-CATEGORY_AI_HINT = "No Alt+number: AI picks the category from the new title and this session's context"
-
-
-def category_picker_text(selected: str = "") -> str:
-    """Render the Alt+1..9 category row shown below the rename component.
-
-    Categories beyond the ninth hotkey slot render as a bare name, since no
-    Alt+number maps to them.
-
-    Parameters: selected - currently picked category, or empty for none.
-    Returns: one line such as ``Alt+1 feature  [Alt+2 bugfix]  ...  performance``.
-    """
-    print(f"selected={selected}", file=sys.stderr)
-    parts = []
-    for index, name in enumerate(TASK_CATEGORY_ORDER):
-        label = f"Alt+{index + 1} {name}" if index < TASK_CATEGORY_HOTKEY_SLOTS else name
-        parts.append(f"[{label}]" if name == selected else label)
-    result = "  ".join(parts)
-    print(result, file=sys.stderr)
-    return result
 
 _LOCAL_CATEGORY_KEYWORDS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("bugfix", ("fix", "bug", "hotfix", "error", "crash", "regression", "broken")),
@@ -116,43 +92,6 @@ def is_valid_category(value: Any) -> bool:
     """
     print(f"value={value}", file=sys.stderr)
     result = isinstance(value, str) and value.strip().lower() in TASK_CATEGORY_ORDER
-    print(result, file=sys.stderr)
-    return result
-
-
-def category_for_hotkey_digit(digit: int) -> str:
-    """Map an Alt+number digit to its category in the rename editors.
-
-    Only Alt+1..Alt+9 exist, so digits past the ninth slot never resolve,
-    even when the category set has more entries.
-
-    Parameters: digit - 1-based digit from Alt+1 through Alt+9.
-    Returns: the category name, or an empty string outside the range.
-    """
-    print(f"digit={digit}", file=sys.stderr)
-    result = (
-        TASK_CATEGORY_ORDER[digit - 1]
-        if 1 <= digit <= min(TASK_CATEGORY_HOTKEY_SLOTS, len(TASK_CATEGORY_ORDER))
-        else ""
-    )
-    print(result, file=sys.stderr)
-    return result
-
-
-def hotkey_for_category(category: str) -> str:
-    """Return the Alt+number label shown next to a category in the editors.
-
-    Parameters: category - known category name.
-    Returns: text such as ``Alt+2``, or an empty string for unknown categories
-        and for categories beyond the ninth Alt+number slot.
-    """
-    print(f"category={category}", file=sys.stderr)
-    normalized = category.strip().lower()
-    result = ""
-    if normalized in TASK_CATEGORY_ORDER:
-        index = TASK_CATEGORY_ORDER.index(normalized)
-        if index < TASK_CATEGORY_HOTKEY_SLOTS:
-            result = f"Alt+{index + 1}"
     print(result, file=sys.stderr)
     return result
 

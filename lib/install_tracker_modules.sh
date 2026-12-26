@@ -14,19 +14,19 @@ install_tracker_modules() {
     acc_activity_stats acc_cli_windows acc_daily_runtime acc_github_activity acc_help
     acc_logging_utils acc_native acc_model_status_bar acc_project_commands acc_project_registry
     acc_rate_limit_windows acc_runtime_history acc_session_monitors acc_token_usage
-    acc_window_icons acc_window_index
+    acc_window_icons
     acc_workspace_placement active_harnesses agent_activity_age
     agent_model_catalog agent_note_tags agent_parameter_catalog agent_phase_resolve
     agent_run_start agent_status_publisher agent_task_estimation agent_work_history
     agent_workflow_status codex_account_instances codex_failover codex_model_definitions
-    kitty_background_logo kitty_outline kitty_outline_helper kitty_session_title
+    kitty_background_logo kitty_outline kitty_session_title
     opencode_status openrouter_key
     pane_text programming_prompts rate_limit_timer session_prompt_antigravity
     session_prompt_cache session_prompt_history session_prompt_image_files session_prompt_images
     session_prompt_opencode session_prompt_text session_skills
-    session_worktree sibling_loader scan_pass stale_pane_monitor summary_inline_x11 summary_rename
+    session_worktree sibling_loader scan_pass stale_pane_monitor summary_rename
     task_category tracker_formatting tracker_phrase_automation tracker_project_context
-    tracker_research tracker_sessions vibe_admin_usage workflow_code_summaries
+    tracker_research tracker_sessions vibe_admin_usage
     checkout_signature workflow_stage_segments harness_rate_worker worktree_behind worktree_transfer
   )
   # Scripts split into <name>_*.py siblings, which sibling_loader.py reads at runtime.
@@ -54,6 +54,8 @@ install_tracker_modules() {
     "$destination"/{agent_phase_resolve_*,agent_workflow_status_timing}.py \
     "$destination"/acc_workspace_placement_*.py \
     "$destination"/kitty_background_logo_{cache,png,push,sync}.py \
+        "$destination"/kitty_outline_*.py \
+        "$destination"/{acc_window_index,summary_inline_x11,workflow_code_summaries,acc_cli_windows_paint}.py \
     "$destination"/acc_cli_windows_{active,details,done_env,finished,identify,publish,resolve,select}.py
   run_as_target install -m 0644 -t "$destination" "${paths[@]}" || return 1
   printf '0\n' >&2

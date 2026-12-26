@@ -7,7 +7,6 @@ from unittest.mock import MagicMock
 import pytest
 import codex_failover
 import tracker_sessions as sessions
-from kitty_outline_helper import BannerSpec, TerminalBannerHost
 from rate_limit_timer import terminal_banners_for_entries
 
 from test_codex_failover_common import _codex_row, _running_inputs, _seed_target, state

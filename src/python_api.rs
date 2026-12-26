@@ -8,6 +8,7 @@ use crate::opencode_session;
 use crate::pane;
 use crate::cli_windows::{self, done, ids};
 use crate::logo;
+use crate::outline::sync::{self, Outlines};
 use crate::placement::{desktop, primary, resolve};
 use crate::skills::{self, Scope};
 use crate::prompt_history;
@@ -19,6 +20,7 @@ use crate::window_snapshot::{Reader, WindowState};
 use crate::worktree::{self, Resolver, Session};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Number, Value};
+use std::collections::BTreeMap;
 use std::ffi::{CStr, CString, c_char};
 use std::fmt::Display;
 use std::panic::{AssertUnwindSafe, catch_unwind};
@@ -28,6 +30,8 @@ use std::time::Duration;
 
 /// X11 connection kept between polls; opened by the first request.
 static WINDOWS: Mutex<Option<Reader>> = Mutex::new(None);
+/// Outlines of this process, started by the first request.
+static OUTLINES: LazyLock<Mutex<Outlines>> = LazyLock::new(Mutex::default);
 static RESOLVER: LazyLock<Mutex<Resolver>> = LazyLock::new(Mutex::default);
 
 /// One request from Python.
@@ -66,6 +70,9 @@ enum Request {
     CliWindowSelect { selector: String, state_dir: Option<PathBuf> },
     CliWindowDone { env_file: Option<PathBuf> },
     LogoSync(logo::Request),
+    OutlineSync(sync::Request),
+    OutlineTargets { sessions: BTreeMap<String, String> },
+    OutlineClose,
     PlacementNotes(resolve::Query),
     PlacementResolve(resolve::Query),
     PlacementRun(desktop::Job),
@@ -138,6 +145,17 @@ fn answer(request: Request) -> Value {
         }
         Request::CliWindowDone { env_file } => {
             json!({"result": done::read(done::env_path(env_file).as_deref()), "events": []})
+        }
+        Request::OutlineSync(request) => {
+            let problems = OUTLINES.lock().unwrap_or_else(PoisonError::into_inner).sync(&request);
+            json!({"result": null, "events": problems.iter().map(|text| ("warning", text)).collect::<Vec<_>>()})
+        }
+        Request::OutlineTargets { sessions } => {
+            json!({"result": OUTLINES.lock().unwrap_or_else(PoisonError::into_inner).find(&sessions), "events": []})
+        }
+        Request::OutlineClose => {
+            OUTLINES.lock().unwrap_or_else(PoisonError::into_inner).close();
+            json!({"result": null, "events": []})
         }
         Request::LogoSync(request) => json!({"result": logo::sync(&request), "events": []}),
         Request::PlacementNotes(query) => json!({"result": resolve::notes_files(&query), "events": []}),

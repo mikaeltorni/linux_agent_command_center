@@ -1,116 +1,171 @@
-"""Live visible edge outlines on ACC agent Kitty terminals.
+#!/usr/bin/env python3
+"""Give Python callers the native terminal outlines of `src/outline/`.
 
-Owned by Agent Command Center so phrase_automation reloads cannot clear or
-stop refreshing outlines. Phase colors match the notes UI agent badge palette
-(RUNNING/ATTN/DRAFT/STOPPED/INTERRUPTED/UNKNOWN); DONE windows receive a
-bright green readiness pulse until selected. Optional project RGB is
-only used when no lifecycle phase is available.
-
-Implementation notes:
-    - Pure helpers resolve color and build remote-control argv lists so unit
-      tests can drive the shipped builders without a display.
-    - Visible outlines are drawn by a system-Python X11 helper
-      (:mod:`kitty_outline_helper`) as four click-through strips around each
-      Kitty OS window. That never resizes or moves the Kitty window.
-    - Kitty ``set-colors`` border colors are a secondary hint only when a real
-      per-process listen socket is known — never the shared dead default.
-    - I/O is injectable and intended for ACC's long-lived tracker monitor
-      only — never block interactive agent shells with these subprocess calls.
-    - This module has no phrase_automation imports so ACC-only installs work.
+The program `acc-outline-helper` draws borders, labels and workflow panels on X11.
+The native library decides colors, finds Kitty windows and sends only changes.
 """
-
 from __future__ import annotations
 
-import base64
-import json
-import math
-import os
-import re
-import shutil
-import subprocess
-import threading
-from collections.abc import Callable, Collection, Mapping, Sequence
-from dataclasses import dataclass, replace
-from datetime import datetime
+import sys
+from collections.abc import Iterable, Mapping, Sequence
+from dataclasses import asdict, dataclass
 from pathlib import Path
-from typing import Any, TextIO
+from typing import Any
 
-# Same palette as phrase_automation notes badges (kept local for ACC-only).
-AGENT_PHASE_BADGE_COLORS = {
-    "INIT": "7f8ea3",
-    "RUNNING": "e6c200",
-    "ATTN": "ffb454",
-    "DONE": "22c55e",
-    # Drafting shows an animated typing indicator without recoloring the outline.
-    "DRAFT": "22c55e",
-    "STOPPED": "ef4444",
-    "RATE": "f472b6",
-    "WAITING": "ffb454",
-    "INTERRUPTED": "ef4444",
-    "UNKNOWN": "7f8ea3",
-}
+import acc_native
+from acc_logging_utils import get_logger
 
-# Provider-block borders share RATE's pink badge, distinct from STOPPED red.
-RATE_LIMIT_OUTLINE_HEX = AGENT_PHASE_BADGE_COLORS["RATE"]
-
-# Focus uses the same teal as linux_window_selection_indicator in
-# installation_scripts; it is a selection cue while the rate-limit banner
-# continues to show the account state.
-FOCUSED_OUTLINE_HEX = "00ffe6"
-
-# Outline opacity: semi-transparent but high enough to read on dark terminals.
-# (Pure 0.5 of a dark project color is effectively invisible; ~0.78 stays
-# translucent while remaining clearly present.)
-OUTLINE_OPACITY = 0.78
-# Unread ready terminals pulse from the standard DONE green to vivid green.
-# The helper animates this RGB blend; the publisher sends completion identity.
-READY_GLOW_PEAK_RGB = (72, 255, 128)
-READY_GLOW_BASE_RGB = tuple(bytes.fromhex(AGENT_PHASE_BADGE_COLORS["DONE"]))
-READY_GLOW_MIN_OPACITY = 0.4
-READY_GLOW_VARIATION = 0.6
-READY_GLOW_PERIOD_SECONDS = 1.6
-DRAFT_TYPING_PERIOD_SECONDS = 1.2
-DRAFT_TYPING_DOT_STAGGER = 0.2
-# RGB blending alone only changes green from 220 to 255 at the raised floor.
-# Modulate the entire gradient's brightness as well, since child-window
-# opacity is ignored by Mutter. At the normal 0.4 trough this yields 55%.
-READY_GLOW_BRIGHTNESS_FLOOR = 0.25
-# Minimum opacity the visibility contract accepts (unit tests lock this).
-MIN_VISIBLE_OPACITY = 0.65
-# Outside-edge strip thickness in pixels. Does not change Kitty OS geometry —
-# strips are separate windows parented into the terminal's frame.
-OUTLINE_THICKNESS = 4
-# Small internal margin so kitty draws borders even for a single window.
-# Does not change outer OS-window geometry.
-OUTLINE_MARGIN = 2
-# Fallback when a client does not expose KITTY_LISTEN_ON (rare). Never use this
-# for live apply when no real per-process listen address was resolved — the
-# shared socket is usually unbound and only produces connection-refused spam.
+logger = get_logger("kitty_outline")
+PROGRAM = "acc-outline-helper"
 DEFAULT_KITTY_LISTEN_ON = "unix:@agent-command-center-kitty"
 KBW_IN_PROGRESS_NOTE_ID_ENV = "KBW_IN_PROGRESS_NOTE_ID"
-_PYTHON_CANDIDATES = (
-    "/usr/bin/python3",
-    "/usr/local/bin/python3",
-    "python3",
-)
 
-_GEOMETRY_VERBS = frozenset(
-    {
-        "resize-os-window",
-        "resize-window",
-        "windowmove",
-        "windowsize",
-        "set_desktop_for_window",
-        "move-window",
+
+@dataclass(frozen=True)
+class OutlineNoteInput:
+    """Terminal with the color of its project."""
+
+    note_id: str
+    project_color: tuple[int, int, int] | None = None
+
+
+@dataclass(frozen=True)
+class KittyOutlineTarget:
+    """Kitty window that shows a terminal; an unknown X11 window is 0."""
+
+    note_id: str
+    listen_on: str
+    window_id: str
+    platform_window_id: int = 0
+    kitty_pid: int = 0
+
+
+def outline_notes_from_status_entries(entries: Iterable[Any]) -> list[OutlineNoteInput]:
+    """Read terminals and project colors from status rows.
+
+    Parameters: entries - published status rows; anything but a mapping is skipped.
+    Returns: one note per row that names a terminal.
+    """
+    print("entries=<rows>", file=sys.stderr)
+    result = []
+    for entry in entries:
+        if not isinstance(entry, Mapping):
+            continue
+        name = str(entry.get("note_id") or "").strip() or str(entry.get("tmux_name") or "").strip()
+        color = entry.get("project_color")
+        usable = isinstance(color, (tuple, list)) and len(color) == 3 and all(isinstance(part, int) for part in color)
+        if name:
+            result.append(OutlineNoteInput(name, tuple(color) if usable else None))
+    print(f"notes={len(result)}", file=sys.stderr)
+    return result
+
+
+def resolve_kitty_targets_for_tmux(note_tmux: Mapping[str, str]) -> list[KittyOutlineTarget]:
+    """Find the Kitty windows that show tmux sessions.
+
+    Parameters: note_tmux - tmux session by terminal.
+    Returns: one target per window.
+    """
+    print(f"terminals={len(note_tmux)}", file=sys.stderr)
+    rows = acc_native.call(logger, "outline_targets", sessions=dict(note_tmux))
+    result = [KittyOutlineTarget(**row) for row in rows]
+    print(f"targets={len(result)}", file=sys.stderr)
+    return result
+
+
+def _program() -> str:
+    """Find the outline program beside the installed scripts or in the build folder.
+
+    Parameters: none.
+    Returns: its path, or its name when it is not built.
+    """
+    print("parameters=none", file=sys.stderr)
+    folder = Path(__file__).resolve().parent
+    paths = [folder / PROGRAM, folder.parent / "target/release" / PROGRAM]
+    result = next((str(path) for path in paths if path.is_file()), PROGRAM)
+    print(result, file=sys.stderr)
+    return result
+
+
+def _clock(age: Any) -> dict[str, Any]:
+    """Describe a work clock.
+
+    Parameters: age - ActivityAgeBanner.
+    Returns: fields for the native library.
+    """
+    print("age=<clock>", file=sys.stderr)
+    modes = (("pause", "paused"), ("run", "running"), ("wait", "waiting_reset"))
+    result = {
+        "rgb": age.rgb, "since": age.since,
+        "mode": next((mode for mode, field in modes if getattr(age, field, False)), "ago"),
+        "behind": getattr(age, "behind", 0) or 0, "unpushed": getattr(age, "unpushed", 0) or 0,
+        "estimate": getattr(age, "estimate_label", "") or "",
+        "launch": getattr(age, "antigravity_token", "") or "", "native_start": getattr(age, "native_start", 0) or 0,
     }
-)
-
-# --- Focused sibling modules -------------------------------------------
-# The monolithic body of this script lives in the sibling modules below.
-# Each sibling is exec'd into this module's own namespace so every public
-# name, module attribute and CLI entrypoint keeps working unchanged.
-from sibling_loader import load_siblings
-
-load_siblings(globals(), ['kitty_outline_colors', 'kitty_outline_place', 'kitty_outline_frame', 'kitty_outline_labels', 'kitty_outline_specs', 'kitty_outline_resolve', 'kitty_outline_xrandr', 'kitty_outline_build', 'kitty_outline_env', 'kitty_outline_targets', 'kitty_outline_sync', 'kitty_outline_session_env', 'kitty_outline_outliner', 'kitty_outline_notes'])
+    print(result["mode"], file=sys.stderr)
+    return result
 
 
+def _timer(banner: Any) -> dict[str, Any]:
+    """Describe an account banner.
+
+    Parameters: banner - TerminalBanner.
+    Returns: fields for the native library.
+    """
+    print("banner=<banner>", file=sys.stderr)
+    result = {
+        "prefix": banner.prefix, "deadline": banner.deadline or 0, "rgb": banner.rgb,
+        "preferred": bool(getattr(banner, "preferred", False)), "fallback": getattr(banner, "fallback", "") or "",
+        "limited": bool(getattr(banner, "limited", False)),
+    }
+    print(result["prefix"], file=sys.stderr)
+    return result
+
+
+class KittyOutlineSync:
+    """Shows the outlines of this process; the native library keeps what is drawn."""
+
+    def sync(
+        self, *, notes: Sequence[OutlineNoteInput], phases: Mapping[str, str], note_tmux: Mapping[str, str] | None = None,
+        targets: Sequence[KittyOutlineTarget] | None = None, rate_limit_timers: Mapping[str, Any] | None = None,
+        activity_ages: Mapping[str, Any] | None = None, note_tags: Mapping[str, Any] | None = None,
+        workflow_projects: Mapping[str, str] | None = None, completion_ids: Mapping[str, str] | None = None,
+        drafts: Mapping[str, bool] | None = None,
+    ) -> dict[str, str]:
+        """Show the current state of all terminals.
+
+        Parameters: notes - terminals with project colors; phases - phase by terminal, others are removed;
+            note_tmux - tmux session by terminal; targets - Kitty windows, looked up when None;
+            rate_limit_timers - account banners; activity_ages - work clocks; note_tags - skill tags;
+            workflow_projects - plan files; completion_ids - time of the finished turn; drafts - the user types.
+        Returns: the phases that were sent.
+        """
+        print(f"notes={len(notes)} phases={dict(phases)}", file=sys.stderr)
+        colors = {note.note_id: note.project_color for note in notes}
+        timers, ages, tags = rate_limit_timers or {}, activity_ages or {}, note_tags or {}
+        agents = {
+            note: {
+                "tmux": (note_tmux or {}).get(note, ""), "phase": phase or "", "project_color": colors.get(note),
+                "timer": _timer(timers[note]) if timers.get(note) else None,
+                "clock": _clock(ages[note]) if ages.get(note) else None,
+                "tags": list(tags[note].names) if tags.get(note) else [],
+                "plan": str((workflow_projects or {}).get(note) or ""), "completion": (completion_ids or {}).get(note, ""),
+                "draft": bool((drafts or {}).get(note)),
+            }
+            for note, phase in phases.items()
+        }
+        rows = None if targets is None else [asdict(target) for target in targets]
+        acc_native.call(logger, "outline_sync", agents=agents, targets=rows, program=_program())
+        result = dict(phases)
+        print(f"sent={len(result)}", file=sys.stderr)
+        return result
+
+    def close(self) -> None:
+        """Remove all outlines.
+
+        Parameters: self - outlines.
+        Returns: None.
+        """
+        print("self=<outlines>", file=sys.stderr)
+        acc_native.call(logger, "outline_close")
+        print(None, file=sys.stderr)
