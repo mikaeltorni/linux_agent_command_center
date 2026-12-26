@@ -50,15 +50,21 @@ def _repair_launch_command_order(command: list[str]) -> list[str]:
     it were the prompt. Detect a leading flag and rotate the first standalone
     (non-flag, non-flag-value) token — the executable — back to the front so the
     resume argv is rebuilt correctly without rewriting the registry on disk.
+    Parameters: command - saved launch arguments.
+    Returns: arguments with the executable first when identifiable.
     """
+    print("command=<redacted>", file=sys.stderr)
     if len(command) < 2 or not command[0].startswith("-"):
+        print("result=<redacted argv>", file=sys.stderr)
         return list(command)
     for index, value in enumerate(command):
         if value.startswith("-"):
             continue
         if index > 0 and command[index - 1] in _MODEL_VALUE_FLAGS:
             continue
+        print("result=<redacted argv>", file=sys.stderr)
         return [command[index], *command[:index], *command[index + 1:]]
+    print("result=<redacted argv>", file=sys.stderr)
     return list(command)
 
 
@@ -67,7 +73,10 @@ def _strip_model_flags(command: list[str]) -> list[str]:
 
     Used for LAUNCHER_MODEL_KINDS on resume: their wrapper re-injects the model,
     so any model flag carried over from the stored launch argv would duplicate it.
+    Parameters: command - saved launch arguments.
+    Returns: arguments without model overrides.
     """
+    print("command=<redacted>", file=sys.stderr)
     result: list[str] = []
     skip_next = False
     for value in command:
@@ -78,11 +87,16 @@ def _strip_model_flags(command: list[str]) -> list[str]:
             skip_next = True
             continue
         result.append(value)
+    print("result=<redacted argv>", file=sys.stderr)
     return result
 
 
 def _strip_flag_values(command: list[str], flags: frozenset[str]) -> list[str]:
-    """Drop each named option and its following value from ``command``."""
+    """Drop each named option and its following value from ``command``.
+    Parameters: command - saved arguments, flags - options to remove.
+    Returns: arguments without selected option pairs.
+    """
+    print(f"command=<redacted> flags={flags}", file=sys.stderr)
     result: list[str] = []
     skip_next = False
     for value in command:
@@ -93,6 +107,7 @@ def _strip_flag_values(command: list[str], flags: frozenset[str]) -> list[str]:
             skip_next = True
             continue
         result.append(value)
+    print("result=<redacted argv>", file=sys.stderr)
     return result
 
 
@@ -102,7 +117,7 @@ def cline_storage_options(command: list[str]) -> tuple[list[str], dict[str, str]
     Parameters: command - saved native Cline argv including the executable.
     Returns: argv with joined storage options and no native selector, plus parsed values.
     """
-    print(f"command={command}", file=sys.stderr)
+    print(f"command=<redacted>", file=sys.stderr)
     options = {}
     normalized = command[:1]
     index = 1
@@ -124,7 +139,7 @@ def cline_storage_options(command: list[str]) -> tuple[list[str], dict[str, str]
             normalized.append(argument)
         index += 1
     result = (normalized, options)
-    print(result, file=sys.stderr)
+    print("result=<redacted argv>", file=sys.stderr)
     return result
 
 
@@ -167,7 +182,7 @@ def antigravity_restore_options(command: list[str]) -> tuple[list[str], str]:
             prefix.extend(options)
         index += 1
     result = (prefix, selected)
-    print(result, file=sys.stderr)
+    print("result=<redacted argv>", file=sys.stderr)
     return result
 
 
@@ -202,7 +217,7 @@ def _vibe_restore_prefix(command: list[str], *, exact_resume: bool) -> list[str]
     Returns: executable and reusable options without saved prompts or session selectors,
         and without worktree creation for an exact resume.
     """
-    print(f"command={command} exact_resume={exact_resume}", file=sys.stderr)
+    print(f"command=<redacted> exact_resume={exact_resume}", file=sys.stderr)
     executable, *arguments = command
     result = [executable]
     omitted = {"-c", "--continue", "--resume", "-p", "--prompt", "--prompt-file"}
@@ -234,7 +249,7 @@ def _vibe_restore_prefix(command: list[str], *, exact_resume: bool) -> list[str]
             pending_option = option
         if option not in omitted:
             result.append(argument)
-    print(result, file=sys.stderr)
+    print("result=<redacted argv>", file=sys.stderr)
     return result
 
 
@@ -259,7 +274,7 @@ def _saved_vibe_transfer_command(entry: dict[str, Any]) -> list[str]:
         and _vibe_restore_prefix(command, exact_resume=False) == command[:-1]
     ):
         result = command
-    print(result, file=sys.stderr)
+    print("result=<redacted argv>", file=sys.stderr)
     return result
 
 
@@ -365,12 +380,13 @@ def build_restore_command(
     """Build agent argv that resumes in the session's default project.
 
     Thin wrapper delegating to _build_restore_command_impl.
-    Parameters: entry, runtime_session_id, resume_path, continuation_prompt.
+    Parameters: entry - saved session, runtime_session_id - native conversation ID,
+        resume_path - explicit project, continuation_prompt - interrupted turn prompt.
     Returns: the _build_restore_command_impl result.
     """
-    print(f"entry={entry}, runtime_session_id={runtime_session_id}, resume_path={resume_path}, continuation_prompt={continuation_prompt}", file=sys.stderr)
+    print(f"entry=<redacted>, runtime_session_id={runtime_session_id}, resume_path={resume_path}, continuation_prompt=<redacted>", file=sys.stderr)
     _result = _build_restore_command_impl(entry, runtime_session_id=runtime_session_id, resume_path=resume_path, continuation_prompt=continuation_prompt)
-    print(_result, file=sys.stderr)
+    print("result=<redacted argv>", file=sys.stderr)
     return _result
 
 def _build_restore_command_impl(
@@ -441,7 +457,7 @@ def _build_restore_command_impl(
         # identity selected by ``--resume`` below.
         prefix = _strip_flag_values(prefix, frozenset({"--session-id"}))
     if not prefix:
-        print([])
+        print([], file=sys.stderr)
         return []
     command = (
         _restore_codex_effort(prefix, _restore_reasoning_effort(entry, runtime_id))
