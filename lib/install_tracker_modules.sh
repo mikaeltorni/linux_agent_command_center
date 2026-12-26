@@ -25,7 +25,7 @@ install_tracker_modules() {
     session_prompt_cache session_prompt_history session_prompt_image_files session_prompt_images
     session_prompt_opencode session_prompt_text session_skills
     session_worktree sibling_loader scan_pass stale_pane_monitor summary_inline_x11 summary_rename
-    task_category tracker_formatting tracker_phrase_automation tracker_project_context
+    tracker_formatting tracker_phrase_automation tracker_project_context
     tracker_research tracker_sessions workflow_code_summaries
     checkout_signature workflow_stage_segments harness_rate_worker worktree_behind worktree_transfer
   )

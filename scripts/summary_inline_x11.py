@@ -4,10 +4,12 @@ import hashlib
 import os
 import socket
 import time
+import acc_native
+from acc_logging_utils import get_logger
 from agent_activity_age import TASK_COLORS
 from summary_rename import SummaryEditor, session_for_outline, rename_summary
-from task_category import CATEGORY_AI_HINT, category_picker_text, hotkey_for_category
 
+logger = get_logger(__name__)
 SHIFT_MASK = 1
 CONTROL_MASK = 4
 MOD1_MASK = 8  # X11 Mod1, normally Alt; Alt+left-click cycles only the clicked console
@@ -40,14 +42,8 @@ def category_notice_text(category: str, source: str, picked: str) -> str:
     Returns: one-line notice text naming the chosen category.
     """
     print(f'category={category} source={source} picked={picked}')
-    if not category:
-        result = 'Category: none'
-    elif source == 'manual' and picked:
-        result = f'Category: {category} ({hotkey_for_category(picked)})'
-    elif source == 'title':
-        result = f'Category: {category} (named in the new title)'
-    else:
-        result = f'Category: {category} (AI picked from the new title and session context)'
+    result = acc_native.call(
+        logger, 'task_category', action='notice', category=category, source=source, picked=picked)
     print(result)
     return result
 
@@ -266,8 +262,8 @@ class InlineSummaryController:
         offset = self.display.window_geometry(parent) if parent is not None else None
         if self.editor is not None:
             text = ('Rename: ' + self.editor.render() + '  Enter saves · Esc cancels\n'
-                    + category_picker_text(self.editor.category) + '\n'
-                    + CATEGORY_AI_HINT)
+                    + acc_native.call(logger, 'task_category', action='editor',
+                                      selected=self.editor.category))
             self.banner.update_spec(self.spec_factory(text, 0, BANNER_TEXT_RGB))
         elif self.notice is not None:
             text, notice_category, deadline = self.notice

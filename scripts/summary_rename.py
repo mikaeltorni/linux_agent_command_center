@@ -1,11 +1,42 @@
 """Session summary mutations and inline editor operations."""
 import sys
 from pathlib import Path
-from task_category import category_for_hotkey_digit, is_valid_category, resolve_session_category
+import acc_native
+from acc_logging_utils import get_logger, report_failure
+from agent_activity_age import TASK_COLORS
 from tracker_sessions import (
     locked_registry, session_window_title, apply_session_window_title,
-    list_sessions, state_dir, _feature_label_path,
+    list_sessions, state_dir, store_task_category, _feature_label_path,
 )
+
+logger = get_logger(__name__)
+
+
+def resolve_session_category(root: Path, entry: dict, name: str, category: str | None) -> tuple[str, str]:
+    """Choose and save the category of a renamed session.
+
+    Parameters: root - tracker state directory; entry - updated session record;
+        name - new title; category - explicit pick, or None to classify the title.
+    Returns: the category and its source: manual, title, ai or fallback.
+    """
+    print(f'root={root} session_id={entry.get("id")} category={category}', file=sys.stderr)
+    source = 'title' if category is None else 'manual'
+    chosen = category.strip().lower() if category else acc_native.call(
+        logger, 'task_category', action='title', name=name)
+    if not chosen:
+        try:
+            from session_prompt_history import prompts_for_session
+            prompts = [str(prompt) for prompt in prompts_for_session(entry) or []]
+        except Exception as exc:  # noqa: BLE001 - a rename must work without the history
+            report_failure(f'Prompt history unavailable: {exc}')
+            prompts = []
+        chosen, source = acc_native.call(
+            logger, 'task_category', action='pick', name=name, prompts=prompts)
+    env = entry.get('launch_env') or {}
+    feature_key = str(env.get('ACC_FEATURE_KEY') or env.get('CODEX_AGENT_FEATURE_KEY') or '')
+    store_task_category(root, str(entry.get('project_path') or ''), feature_key, chosen)
+    print((chosen, source), file=sys.stderr)
+    return chosen, source
 
 
 def rename_summary(session_id: str, summary: str, *, category: str | None = None, root: Path | None = None) -> dict:
@@ -21,7 +52,7 @@ def rename_summary(session_id: str, summary: str, *, category: str | None = None
     normalized = ' '.join(''.join(c for c in summary if c.isprintable()).split())
     if not normalized:
         raise ValueError('Summary cannot be blank')
-    if category is not None and not is_valid_category(category):
+    if category is not None and category.strip().lower() not in TASK_COLORS:
         raise ValueError(f'Unknown category: {category}')
     with locked_registry(root) as document:
         entry = document['sessions'].get(session_id)
@@ -250,7 +281,7 @@ class SummaryEditor:
                 self.value = self.value[:self.cursor]
             result = ('edit', self.value)
         elif 'alt' in modifiers and 'ctrl' not in modifiers and base in tuple(str(digit) for digit in range(1, 10)):
-            picked = category_for_hotkey_digit(int(base))
+            picked = acc_native.call(logger, 'task_category', action='hotkey', digit=int(base))
             if picked:
                 self.category = '' if self.category == picked else picked
                 result = ('category', self.value)

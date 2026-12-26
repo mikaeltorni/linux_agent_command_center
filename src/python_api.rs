@@ -10,7 +10,7 @@ use crate::pane;
 use crate::skills::{self, Scope};
 use crate::prompt_history;
 use crate::runtime_history;
-use crate::task_time;
+use crate::{task_category, task_time};
 use crate::window_select::grid::{assign_monitors, numbers, Area, Tile};
 use crate::window_snapshot::{Reader, WindowState};
 use crate::worktree::{self, Resolver, Session};
@@ -60,6 +60,7 @@ enum Request {
     NumberWindows { windows: Vec<(String, Option<i64>, [i64; 4])>, monitors: Vec<[i64; 4]> },
     RuntimeSpans { home: PathBuf, state: PathBuf },
     SourceSpans { kind: String, path: PathBuf },
+    TaskCategory(task_category::Operation),
     // serde cannot read an f64 in a tagged request while numbers keep their exact text.
     // The same applies to the numbers inside `work`.
     TaskTime { path: PathBuf, timeout: Number, work: Value },
@@ -154,6 +155,10 @@ fn answer(request: Request) -> Value {
             finish(spans, json!(events))
         }
         Request::SourceSpans { kind, path } => finish(runtime_history::source_spans(&kind, &path, &[]), json!([])),
+        Request::TaskCategory(operation) => {
+            let (result, events) = task_category::run(&operation);
+            json!({"result": result, "events": events})
+        }
         Request::TaskTime { path, timeout, work } => {
             let timeout = Duration::from_secs_f64(timeout.as_f64().unwrap_or_default().clamp(0.0, 60.0));
             let result = serde_json::from_value(work).map_err(|error| error.to_string())
