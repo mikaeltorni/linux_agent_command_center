@@ -5,6 +5,7 @@ import os
 import subprocess
 import sys
 import time
+import unicodedata
 from datetime import datetime, timezone
 
 
@@ -129,7 +130,11 @@ def cmd_finish(args) -> int:
 
 
 def cmd_status(_args) -> int:
-    """Handle the status command."""
+    """Handle the status command.
+    Parameters: _args - unused command options.
+    Returns: zero after processing.
+    """
+    print("_args=<redacted command options>", file=sys.stderr)
     with locked_state() as state:
         removed = clean_stale_agents(state)
         discovered = scan_live_agents(state)
@@ -151,6 +156,7 @@ def cmd_status(_args) -> int:
         print("No tracked sessions running.")
     if shutdown_requested:
         print("Shutdown is armed and will run when tracked sessions finish.")
+    print(0, file=sys.stderr)
     return 0
 
 
@@ -324,7 +330,12 @@ def native_command(*words: str, values: tuple = (), options: tuple = (), flags: 
         command += [f"--{name.replace('_', '-')}={getattr(args, name)}" for name in options]
         command += [f"--{name.replace('_', '-')}" for name in flags if getattr(args, name)]
         try:
-            env = {**os.environ, "ACC_TRACKER_STATE_DIR": str(STATE_DIR), "ACC_TRACKER_NATIVE_ONLY": "1"}
+            env = {
+                **os.environ,
+                "ACC_TRACKER_STATE_DIR": str(STATE_DIR),
+                "ACC_TRACKER_NATIVE_ONLY": "1",
+                "ACC_PYTHON_UNICODE_VERSION": unicodedata.unidata_version,
+            }
             result = subprocess.run(command, check=False, env=env).returncode
         except OSError as error:
             print(f"Cannot run acc-tracker: {error}. Run the Agent Command Center installer.", file=sys.stderr)

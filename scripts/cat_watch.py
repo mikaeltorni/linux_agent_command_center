@@ -14,39 +14,15 @@ from pathlib import Path
 
 
 def latest_session_id(kind: str, cwd: str | None = None, codex_home: str | None = None) -> str:
-    """Return the newest session identifier for a runtime."""
+    """Return the newest session identifier for a runtime.
+    Parameters: kind - provider; cwd - optional project filter; codex_home - optional provider home.
+    Returns: the newest matching session ID or an empty string.
+    """
+    print(f"kind={kind} cwd={cwd} codex_home={codex_home}", file=sys.stderr)
     root = session_root_for_kind(kind, codex_home)
-    if not root.is_dir():
-        return ""
-    try:
-        files = sorted(
-            (p for p in root.rglob("*.jsonl") if p.is_file()),
-            key=lambda path: path.stat().st_mtime,
-            reverse=True,
-        )
-    except Exception:
-        return ""
-    wanted_cwd = str(Path(cwd).resolve()) if cwd else ""
-    for path in files:
-        try:
-            with path.open("r", encoding="utf-8") as handle:
-                for line in handle:
-                    item = json.loads(line)
-                    if item.get("type") != "session_meta":
-                        continue
-                    payload = item.get("payload") or {}
-                    session_cwd = payload.get("cwd") or ""
-                    if wanted_cwd and session_cwd:
-                        try:
-                            if str(Path(session_cwd).resolve()) != wanted_cwd:
-                                break
-                        except Exception:
-                            if session_cwd != cwd:
-                                break
-                    return payload.get("id") or ""
-        except Exception:
-            continue
-    return ""
+    result = acc_native.call(None, "latest_session_id", folder=str(root), cwd=cwd or "")
+    print("result=<redacted session ID>", file=sys.stderr)
+    return result
 
 
 def initialize_session_watch(state: dict) -> None:

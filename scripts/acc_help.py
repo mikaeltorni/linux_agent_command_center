@@ -381,6 +381,7 @@ GLOBAL_ENVIRONMENT: dict[str, str] = {
     "ACC_DEFAULT_WORKSPACE": "override the saved fallback workspace (1–10); explicit projects still win",
     "ACC_PROJECTS_FILE": "shared project metadata path (default ~/.config/agent-command-center/projects.json)",
     "ACC_TRACKER_STATE_DIR": "state root for notes, queue, and the session registry (default ~/.local/state/codex-agent-tracker)",
+    "ACC_PYTHON_UNICODE_VERSION": "Unicode data for standalone native session-container formatting: 15.0.0, 15.1.0, or 16.0.0; Python dispatch sets unicodedata.unidata_version automatically, and missing/unknown input fails closed when required",
     "ACC_STATE_DIR": "preferred name for the state root; falls back to ACC_TRACKER_STATE_DIR",
     "ACC_DIR": "repository checkout the installed wrappers and service run from",
     "OPENROUTER_API_KEY": "optional OpenRouter API key for AI window naming, task categorization/logo tinting, workflow summaries, and oa/openr; checked dynamically from the private project .env on every attempt (when absent, no API calls are made, sessions use agent-kind names such as (codex), and the taskbar logo stays default white)",

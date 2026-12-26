@@ -18,6 +18,7 @@ dependencies = [
  "toml",
  "ureq",
  "x11rb",
+ "zmij",
 ]
 
 [[package]]

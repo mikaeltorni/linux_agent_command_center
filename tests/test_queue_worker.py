@@ -6,6 +6,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 import random
 import re
+import shutil
 import signal
 import subprocess
 import sys
@@ -339,4 +340,27 @@ def test_worker_runs_until_stopped_and_keeps_a_damaged_table(home):
     finally:
         worker.send_signal(signal.SIGINT)
         assert worker.wait(timeout=5) == -signal.SIGINT
+    print(None)
+
+
+def test_tracker_command_hands_over_to_native_worker(tmp_path):
+    """Exec the adjacent worker and report when that program is missing.
+    Parameters: tmp_path - isolated directory containing the copied public tracker.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path}")
+    tracker = tmp_path / "acc-tracker"
+    shutil.copy2(tool_path("acc-tracker"), tracker)
+    worker = tmp_path / "acc-queue-worker"
+    marker = tmp_path / "worker-ran"
+    worker.write_text('#!/bin/sh\nprintf "ran" > "$MARKER"\nexit 37\n')
+    worker.chmod(0o755)
+    env = {**environment(tmp_path), "ACC_TRACKER_NATIVE_ONLY": "1", "MARKER": str(marker)}
+    done = subprocess.run([tracker, "queue-worker"], env=env, capture_output=True, text=True, timeout=10)
+    assert done.returncode == 37, done.stderr
+    assert marker.read_text() == "ran"
+    worker.unlink()
+    missing = subprocess.run([tracker, "queue-worker"], env=env, capture_output=True, text=True, timeout=10)
+    assert missing.returncode == 1
+    assert "acc-queue-worker is missing. Run the Agent Command Center installer." in missing.stderr
     print(None)

@@ -1,8 +1,10 @@
 //! The tracker's live agent table, shared with the Python commands.
 
+pub mod accounts;
 pub mod commands;
 pub mod console;
 pub mod finish;
+pub mod latest;
 pub mod log;
 pub mod lmstudio;
 pub mod model_status;
@@ -10,8 +12,14 @@ pub mod names;
 pub mod nested;
 pub mod queue;
 pub mod scan;
+mod sessions;
 mod settings;
 pub mod speech;
+pub mod start;
+pub mod status;
+mod vibe;
+pub mod windows;
+pub mod worker;
 
 use crate::nvidia_proxy::translate::truthy;
 use crate::state::store;

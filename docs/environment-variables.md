@@ -34,6 +34,7 @@ also summarized under [Configuration](#common-environment-overrides).
 | `ACC_TMUX_SESSION` / `ACC_TRACKER_TMUX_SESSION` | ACC tmux session / tracker tmux session | `agent_command_center` / `codex_agents` | `lib/codex_agent_tracker.sh`; written to tracker `env` file |
 | `ACC_TRACKER_COMMAND` / `ACC_TRACKER_SERVICE_NAME` | tracker binary / user unit name | `codex-agent-tracker` / `codex-agent-tracker-tmux.service` | `lib/codex_agent_tracker.sh`; written to tracker `env` file |
 | `ACC_TRACKER_STATE_DIR` | tracker state root (sessions, workflow, history) | `~/.local/state/codex-agent-tracker` | `scripts/codex-agent-tracker`, `lib/*`, `scripts/*.py`; written to tracker `env` file |
+| `ACC_PYTHON_UNICODE_VERSION` | Python Unicode data selected for standalone native session TSV arrays/objects | No fallback: `15.0.0`, `15.1.0`, or `16.0.0` when required; Python native delegation sets `unicodedata.unidata_version` | `src/tracker/sessions.rs`, `src/pytext.rs`; `scripts/cat_mgmt_cmds.py` writes the running value for native children |
 | `ACC_TRACKER_STATUS_COMMAND` / `ACC_TRACKER_MONITOR_COMMAND` / `ACC_TRACKER_RESTART_COMMAND` | shell commands baked into the tracker env file | `codex-agents-status` / `tmux attach …` / `systemctl --user restart …` | written to tracker `env` file in `lib/codex_agent_tracker.sh` |
 | `ACC_HARNESS_REFRESH_SERVICE_NAME` | boot unit that rebuilds harnesses | `acc-harness-refresh.service` | `lib/codex_agent_tracker.sh`, `lib/agent_sessions.sh` |
 | `ACC_QWEN_PARALLELISM` | concurrent Local/Qwen turns | `1` | `lib/codex_agent_tracker.sh`; written to tracker `env` file |
@@ -52,6 +53,13 @@ also summarized under [Configuration](#common-environment-overrides).
 | `ACC_AGENT_PROJECT_NAME` / `ACC_PROJECT_PATH` | project name/path passed to the tracker | per launch | `lib/*_wrapper.sh`, `scripts/cat_launch_meta.py` (renamed from `CODEX_AGENT_PROJECT_NAME` to avoid colliding with the existing `ACC_PROJECT_NAME` checkout variable) |
 | `ACC_QUEUE_ID` / `ACC_COMPLETION_MESSAGE` / `ACC_TERMINAL_DEVICE` / `ACC_WORKSPACE` | queue/completion/terminal metadata for tracked launches | per launch | `lib/*_wrapper.sh`, `scripts/*.py` |
 | `ACC_PP_<HARNESS>` / `ACC_PP_V2_<HARNESS>` / `ACC_PP_CA` / `ACC_PP_DEFAULT_SKILLS` | per-harness prompt-action overrides / default skill set | see [Configuration](#common-environment-overrides) | `scripts/programming_prompts_*.py`, `lib/codex_agent_tracker.sh` |
+
+For standalone `acc-tracker sessions list`, ordinary scalar rows need no Unicode
+selection. A non-empty array/object requires `ACC_PYTHON_UNICODE_VERSION` to be
+exactly `15.0.0`, `15.1.0`, or `16.0.0`; missing and unknown values fail with an
+input error rather than choosing an older or newer table. The Python entrypoint
+uses its running interpreter for Python formatting and sets this variable from
+`unicodedata.unidata_version` whenever it delegates to a native child.
 
 Cross-repository variables ACC reads or writes are named with their owning
 repository's prefix, so this checkout never collides with the owner:
