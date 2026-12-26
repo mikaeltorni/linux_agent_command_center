@@ -45,13 +45,13 @@ def card_at(regions, x, y):
     Parameters: regions - list of (x0, y0, x1, y1, row) card boxes; x - click x; y - click y.
     Returns: the published row of the hit card, or None.
     """
-    print(f"regions={regions} x={x} y={y}")
-    result = None
-    for x0, y0, x1, y1, row in regions:
-        if x0 <= x <= x1 and y0 <= y <= y1:
-            result = row
-            break
-    print(result)
+    print(f"regions=<redacted> count={len(regions)} x={x} y={y}")
+    index = acc_native.call(
+        dashboard_logger, "afk_card_geometry", action="card_at",
+        regions=[list(region[:4]) for region in regions], x=x, y=y,
+    )
+    result = None if index is None else regions[index][4]
+    print("result=<redacted row>" if result is not None else None)
     return result
 
 
@@ -102,20 +102,13 @@ def dashboard_grid(width, scale, sections, top, footer_top):
     Returns: fitted scale and column count, preferring wider cards on ties.
     """
     print(f"width={width} scale={scale} sections=<redacted> top={top} footer_top={footer_top}")
-    largest = max((len(group) for _, group in sections), default=1)
-    headings = sum(SECTION_HEADING_HEIGHT for label, _ in sections if label)
-    breaks = max(0, len(sections) - 1) * 2 * CARD_GAP
-    best = (0, 1)
-    for columns in range(1, largest + 1):
-        rows = sum(math.ceil(len(group) / columns) for _, group in sections)
-        required = headings + breaks + rows * CARD_HEIGHT + (rows - len(sections)) * CARD_GAP
-        candidate = min(scale, width / (96 + columns * 300), (footer_top - top) / max(1, required))
-        if candidate > best[0]:
-            best = (candidate, columns)
-        if candidate == scale:
-            break
-    print(best)
-    return best
+    geometry = [{"label": label, "count": len(group)} for label, group in sections]
+    result = tuple(acc_native.call(
+        dashboard_logger, "afk_card_geometry", action="grid",
+        width=width, scale=scale, sections=geometry, top=top, footer_top=footer_top,
+    ))
+    print(result)
+    return result
 
 
 def dashboard_positions(sections, top, scale, columns):
@@ -126,13 +119,15 @@ def dashboard_positions(sections, top, scale, columns):
     Returns: cards with heading, group index, heading position and row position.
     """
     print(f"sections=<redacted> top={top} scale={scale} columns={columns}")
-    positions = []
-    stride = int(CARD_HEIGHT * scale) + int(CARD_GAP * scale)
-    for label, group in sections:
-        start = top + (SECTION_HEADING_HEIGHT * scale if label else 0)
-        for index, card in enumerate(group):
-            positions.append((card, label, index, top, start + (index // columns) * stride))
-        top = start + math.ceil(len(group) / columns) * stride + int(CARD_GAP * scale)
+    geometry = [{"label": label, "count": len(group)} for label, group in sections]
+    native = acc_native.call(
+        dashboard_logger, "afk_card_geometry", action="positions",
+        sections=geometry, top=top, scale=scale, columns=columns,
+    )
+    positions = [
+        (sections[group][1][card], label, index, top, y)
+        for group, card, label, index, top, y in native
+    ]
     print(f"positions=<redacted> count={len(positions)}")
     return positions
 
