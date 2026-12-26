@@ -46,6 +46,7 @@ pub mod token_usage;
 pub mod tracker;
 pub mod vibe_admin;
 pub mod vibe_hook;
+pub mod window_icons;
 pub mod window_select;
 pub mod window_snapshot;
 pub mod workflow;
