@@ -543,7 +543,7 @@ def _require_retarget_rollout(entry: dict, destination_home: Path) -> tuple[str,
     Parameters: entry - current registry row; destination_home - selected account home.
     Returns: runtime id, existing rollout and accepted destination rollout path.
     """
-    print(f"entry={entry} destination_home={destination_home}", file=sys.stderr)
+    print(f"entry=<redacted> destination_home={destination_home}", file=sys.stderr)
     if entry.get("kind") != "codex":
         raise ValueError("account retargeting requires a native Codex session")
     env = entry.get("launch_env") or {}
