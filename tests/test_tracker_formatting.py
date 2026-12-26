@@ -55,3 +55,23 @@ def test_format_duration():
     assert tf.format_duration(None) == "unknown"
     assert tf.format_duration("not-a-date") == "unknown"
     assert tf.format_duration("2000-01-01T00:00:00+00:00").endswith(("h 0m", "m 0s")) or "h " in tf.format_duration("2000-01-01T00:00:00+00:00")
+
+
+def test_console_lines():
+    """Render a full monitor snapshot without a Python command handler.
+    Parameters: none.
+    Returns: None.
+    """
+    print("parameters=none")
+    import acc_native
+
+    agents = [{"kind": "qwen", "cwd": "/tmp/test-project", "pid": 42, "lmstudio_model": "local"}]
+    state = {"usage": {"qwen": {"model_context_window": 1234, "rate_limits": {
+        "secondary": {"used_percent": 12.5}}}}, "lmstudio": {"local": {"tokensPerSecond": 2}}}
+    assert acc_native.call(None, "monitor_lines", agents=agents, usage=state["usage"],
+                           models=state["lmstudio"], displays={"qwen": "Local", "codex": "Codex Agent"}) == (
+        "- Test project (Local, pid 42, unknown) /tmp/test-project\n"
+        "  label Agent; command cwd /tmp/test-project\n"
+        "  ctx 1,234, s 12%; 2.0 tok/s\n"
+    )
+    print(None)

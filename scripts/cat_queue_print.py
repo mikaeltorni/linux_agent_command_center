@@ -37,23 +37,14 @@ def print_agents(agents: list[dict], state: dict, *, output=None) -> None:
     Parameters: agents - tracked agent rows; state - usage snapshot; output - console stream, defaulting to stdout.
     Returns: None.
     """
-    print(f"agents={agents} state={state} output={output}")
-    for agent in agents:
-        usage = format_usage_summary(usage_for_kind(state, agent.get("kind", "codex")))
-        lmstudio = format_lmstudio_summary(lmstudio_stats_for_agent(state, agent))
-        kind = agent.get("kind", "codex")
-        display = agent.get("agent_display") or AGENT_TYPES.get(kind, AGENT_TYPES["codex"])["display"]
-        project_path = agent.get("project_path") or agent.get("cwd", "")
-        project_name = agent.get("project_name") or human_project_name(project_path)
-        print(
-            f"- {project_name} "
-            f"({display}, pid {agent.get('pid')}, "
-            f"{format_duration(agent.get('started_at'))}) "
-            f"{project_path}\n"
-            f"  label {agent.get('label', 'Agent')}; command cwd {agent.get('cwd', '')}\n"
-            f"  {usage}; {lmstudio}", file=output
-        )
-    print(None)
+    print(f"agents=<redacted> state=<redacted> output={type(output).__name__}", file=sys.stderr)
+    lines = acc_native.call(
+        None, "monitor_lines", agents=agents, usage=state.get("usage", {}),
+        models=state.get("lmstudio", {}),
+        displays={kind: config["display"] for kind, config in AGENT_TYPES.items()},
+    )
+    print(lines, end="", file=output)
+    print(None, file=sys.stderr)
 
 
 def queue_counts(state: dict) -> dict[str, int]:
