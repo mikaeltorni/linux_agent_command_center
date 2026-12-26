@@ -1,10 +1,8 @@
 """acc_afk_indicator.py - unpushed and unreviewed change details on AFK cards"""
 
+import acc_native
 
-UNPUSHED_COLOR = "#7cc4ff"
-UNREVIEWED_COLOR = "#f5c451"
-ADDITIONS_COLOR = "#4ade80"
-DELETIONS_COLOR = "#f87171"
+
 SEPARATOR_COLOR = "#5f7f93"
 
 
@@ -15,7 +13,8 @@ def change_count(value):
     Returns: the count, or None when it is unusable.
     """
     print(f"value={value}")
-    result = value if type(value) is int and value >= 0 else None
+    count = acc_native.call(None, "afk_review", action="change_count", value=value)
+    result = None if count is None else int(count)
     print(result)
     return result
 
@@ -27,12 +26,10 @@ def attach_review_stats(entries, summaries):
     Returns: None.
     """
     print(f"entries={len(entries)} summaries={len(summaries)}")
-    for row in entries:
-        stats = summaries.get(row.get("tmux_name"))
-        paths = row.get("review_worktrees")
-        # Totals for an older worktree list would show another task's delta.
-        if isinstance(stats, dict) and isinstance(paths, list) and paths and stats.get("paths") == paths:
-            row["review_stats"] = stats
+    updated = acc_native.call(
+        None, "afk_review", action="attach", entries=entries, summaries=summaries
+    )
+    entries[:] = updated
     print(None)
 
 
@@ -43,16 +40,10 @@ def review_segments(row, commit_label="unreviewed commit"):
     Returns: groups of (text, color) pairs; empty when nothing is pending.
     """
     print(f"row={row.get('tmux_name')} commit_label={commit_label}")
-    groups = []
-    unpushed = change_count(row.get("worktree_unpushed"))
-    if unpushed:
-        groups.append([(f"↑{unpushed}", UNPUSHED_COLOR)])
-    stats = row.get("review_stats") or {}
-    commits, additions, deletions = (change_count(stats.get(key)) for key in ("commits", "additions", "deletions"))
-    if commits and commit_label:
-        groups.append([(f"{commits} {commit_label}{'' if commits == 1 else 's'}", UNREVIEWED_COLOR)])
-    if commits is not None and additions is not None and deletions is not None and (commits or additions or deletions):
-        groups.append([(f"+{additions}", ADDITIONS_COLOR), (f"-{deletions}", DELETIONS_COLOR)])
+    native = acc_native.call(
+        None, "afk_review", action="segments", row=row, commit_label=commit_label
+    )
+    groups = [[(text, color) for text, color in group] for group in native]
     print(groups)
     return groups
 

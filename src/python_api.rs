@@ -9,7 +9,7 @@ use crate::lifecycle;
 use crate::opencode_session;
 use crate::opencode_theme;
 use crate::pane;
-use crate::afk::{daily, dashboard, presence};
+use crate::afk::{daily, dashboard, presence, review};
 use crate::sessions;
 use crate::cli_windows::{self, done, ids};
 use crate::logo;
@@ -54,6 +54,7 @@ static RESOLVER: LazyLock<Mutex<Resolver>> = LazyLock::new(Mutex::default);
 enum Request {
     WindowStates { windows: Vec<u32> },
     WindowIcons(window_icons::api::Operation),
+    AfkReview(review::Operation),
     LatestWorktree(Session),
     LinkedWorktrees(Session),
     SessionFiles(Session),
@@ -182,6 +183,7 @@ fn answer(request: Request) -> Value {
     match request {
         Request::WindowStates { windows } => finish(window_states(&windows), json!([])),
         Request::WindowIcons(operation) => window_icons::api::answer(operation),
+        Request::AfkReview(operation) => review::answer(operation),
         Request::NumberWindows { windows, monitors } => json!({"result": number_windows(windows, monitors), "events": []}),
         Request::CliWindowAssign { windows, state_dir } => {
             let folder = state_dir.unwrap_or_else(state_folder);
