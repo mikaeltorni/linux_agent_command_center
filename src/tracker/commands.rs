@@ -25,6 +25,7 @@ pub enum Command {
     CancelShutdown,
     Reset,
     Status,
+    CodexSelect { id: i64 },
     ProcessPendingInterrupts { delay: f64 },
     /// Store the statistics of an LM Studio log line from standard input.
     LmstudioLog,
@@ -55,6 +56,7 @@ impl Command {
                 ("cancel-shutdown", []) => Command::CancelShutdown,
                 ("reset", []) => Command::Reset,
                 ("status", []) => Command::Status,
+                ("codex-select", [id]) => Command::CodexSelect { id: id.parse().ok()? },
                 ("process-pending-qwen-interrupts", _) => Command::ProcessPendingInterrupts { delay: delay(rest)? },
                 ("lmstudio-log", []) => Command::LmstudioLog,
                 ("latest-session-id", _) => {
@@ -217,6 +219,7 @@ pub fn run(tracker: &Tracker, command: Command) -> u8 {
         Command::CancelShutdown => cancel_shutdown(tracker),
         Command::Reset => reset(tracker),
         Command::Status => super::status::show(tracker),
+        Command::CodexSelect { id } => Ok(super::accounts::select(tracker, id)),
         Command::ProcessPendingInterrupts { delay } => super::status::process_pending(tracker, delay),
         Command::LmstudioLog => lmstudio_log(tracker),
         Command::LatestSession { kind, cwd, home } => Ok(super::latest::show(&kind, &cwd, &home)),
@@ -525,11 +528,13 @@ mod tests {
     #[test]
     fn leaves_other_lines_to_python() {
         for line in ["", "queue", "queue cancel", "queue cancel -h", "queue list x", "reset --help", "status extra",
+                     "codex-select", "codex-select bad", "codex-select 2 extra",
                      "process-pending-qwen-interrupts --delay=bad", "process-pending-qwen-interrupts --delay",
                      "set-child-pid --token a", "set-child-pid --token a --pid x", "speed 1 2", "silent maybe", "voice --text a"] {
             assert_eq!(Command::parse(&line.split_whitespace().collect::<Vec<_>>()), None, "{line}");
         }
         assert_eq!(Command::parse(&["status"]), Some(Command::Status));
+        assert_eq!(Command::parse(&["codex-select", "2"]), Some(Command::CodexSelect { id: 2 }));
         assert_eq!(Command::parse(&["process-pending-qwen-interrupts", "--delay", "0.001"]),
                    Some(Command::ProcessPendingInterrupts { delay: 0.001 }));
         let child = Command::SetChildPid { token: "a".into(), pid: 7 };

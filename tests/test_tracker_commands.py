@@ -370,3 +370,32 @@ def test_pending_interrupt_cleanup(tmp_path, program):
     assert state["pending_qwen_interrupts"] == {} and state["agents"] == agents
     assert run(tmp_path, command, program=program).returncode == 0
     print(None)
+
+
+@pytest.mark.parametrize("program", ["standalone", "python"])
+def test_codex_select(tmp_path, program):
+    """Switch the persisted Codex login without launching or accepting extra words.
+    Parameters: tmp_path - isolated tracker root; program - public tracker entrypoint.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path} program={program}")
+    registry = tmp_path / "codex-instances.json"
+    rows = [
+        {"id": 1, "home": str(tmp_path / ".codex"), "label": "", "builtin": True},
+        {"id": 2, "home": str(tmp_path / ".codex-account-2"), "label": "Second"},
+    ]
+    registry.write_text(json.dumps({"version": 1, "selected": 1, "instances": rows}))
+    selected = run(tmp_path, "codex-select", "2", program=program)
+    assert selected.returncode == 0, selected.stderr
+    assert f"selected Codex instance 2 home={rows[1]['home']} label=Second" in selected.stdout
+    assert json.loads(registry.read_text())["selected"] == 2
+    for words in (("2", "-h", "fix"), ("bad",), ("9",)):
+        before = registry.read_text()
+        rejected = run(tmp_path, "codex-select", *words, program=program)
+        assert rejected.returncode == 2, (words, rejected.stderr)
+        assert registry.read_text() == before, words
+        if words == ("9",):
+            assert "unknown Codex instance 9" in rejected.stderr
+    assert run(tmp_path, "codex-select", "1", program=program).returncode == 0
+    assert json.loads(registry.read_text())["selected"] == 1
+    print(None)
