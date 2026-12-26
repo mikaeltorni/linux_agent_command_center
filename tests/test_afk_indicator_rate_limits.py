@@ -994,3 +994,152 @@ def test_afk_antigravity_row_shows_estimated_rate_time_on_same_row(monkeypatch):
     texts = {call.kwargs.get("text") for call in canvas.create_text.call_args_list}
     assert "Antigravity" in texts and "Observed rate · estimating" not in texts and not any(str(text).startswith("Projected limit") for text in texts), texts
     print(None)
+
+
+def test_afk_antigravity_forecasts_are_scoped_to_active_model_pool(monkeypatch):
+    """Show Antigravity rate forecasts only on the quota pool matching running sessions.
+
+    Parameters: monkeypatch - isolated canvas fonts and fixed clock.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch}")
+    import importlib.util
+    from types import SimpleNamespace
+    from unittest.mock import MagicMock
+
+    spec = importlib.util.spec_from_file_location("afk_antigravity_pool_scope", SCRIPT)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    now = 1794996464
+    monkeypatch.setattr(module.time, "time", lambda: now)
+    monkeypatch.setattr(module, "provider_icon", lambda *args: None)
+    monkeypatch.setattr(module.tkfont, "Font", lambda **kwargs: SimpleNamespace(measure=lambda text: len(text) * 7))
+    canvas = MagicMock()
+    canvas.winfo_width.return_value = 1920
+    canvas.winfo_height.return_value = 1080
+    reset = now + 10800
+    antigravity = {
+        "available": True,
+        "windows": [
+            {"label": "5h", "used_percent": 40, "resets_at": reset,
+             "exhaustion_at": now + 3600, "exhaustion_state": "active"},
+            {"label": "week", "used_percent": 20, "resets_at": now + 4 * 86400},
+            {"label": "Claude/GPT 5h", "used_percent": 10, "resets_at": reset,
+             "exhaustion_at": now + 5400, "exhaustion_state": "active"},
+            {"label": "Claude/GPT week", "used_percent": 15, "resets_at": now + 4 * 86400},
+        ],
+    }
+
+    gemini_only = {
+        "entries": [{
+            "kind": "antigravity",
+            "phase": "RUNNING",
+            "workspace": 1,
+            "title": "Gemini task",
+            "task_time_estimate": {"model": "gemini-4-neon-high"},
+        }],
+        "codex_status": {"clis": {"antigravity": antigravity}},
+    }
+    module.draw_dashboard(canvas, gemini_only)
+    calls = canvas.create_text.call_args_list
+    gemini_row = next(call for call in calls if str(call.kwargs.get("text", "")).startswith("Gemini 5h "))
+    claude_row = next(call for call in calls if str(call.kwargs.get("text", "")).startswith("Claude/GPT 5h "))
+    gemini_details = [
+        str(call.kwargs.get("text", ""))
+        for call in calls
+        if call.args[1] == gemini_row.args[1]
+        and (str(call.kwargs.get("text", "")).startswith("Projected limit")
+             or str(call.kwargs.get("text", "")).startswith("Observed rate"))
+    ]
+    claude_details = [
+        str(call.kwargs.get("text", ""))
+        for call in calls
+        if call.args[1] == claude_row.args[1]
+        and (str(call.kwargs.get("text", "")).startswith("Projected limit")
+             or str(call.kwargs.get("text", "")).startswith("Observed rate"))
+    ]
+    assert len(gemini_details) == 2, gemini_details
+    assert not claude_details, claude_details
+
+    canvas.reset_mock()
+    claude_only = {
+        "entries": [{
+            "kind": "antigravity",
+            "phase": "RUNNING",
+            "workspace": 1,
+            "title": "Claude task",
+            "model": "claude-sonnet-5-5",
+        }],
+        "codex_status": {"clis": {"antigravity": antigravity}},
+    }
+    module.draw_dashboard(canvas, claude_only)
+    calls = canvas.create_text.call_args_list
+    gemini_row = next(call for call in calls if str(call.kwargs.get("text", "")).startswith("Gemini 5h "))
+    claude_row = next(call for call in calls if str(call.kwargs.get("text", "")).startswith("Claude/GPT 5h "))
+    gemini_details = [
+        str(call.kwargs.get("text", ""))
+        for call in calls
+        if call.args[1] == gemini_row.args[1]
+        and (str(call.kwargs.get("text", "")).startswith("Projected limit")
+             or str(call.kwargs.get("text", "")).startswith("Observed rate"))
+    ]
+    claude_details = [
+        str(call.kwargs.get("text", ""))
+        for call in calls
+        if call.args[1] == claude_row.args[1]
+        and (str(call.kwargs.get("text", "")).startswith("Projected limit")
+             or str(call.kwargs.get("text", "")).startswith("Observed rate"))
+    ]
+    assert not gemini_details, gemini_details
+    assert len(claude_details) == 2, claude_details
+    print(None)
+
+
+def test_quota_rate_treats_over_horizon_projections_as_no_depletion():
+    """Guard against century-scale exhaustion deadlines and near-zero usage rates.
+
+    Parameters: none.
+    Returns: None.
+    """
+    print("parameters=none")
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location("afk_over_horizon_rate", SCRIPT)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    now = 1794996464
+
+    far_deadline = {
+        "label": "Claude/GPT 5h",
+        "used_percent": 0,
+        "resets_at": now + 1800,
+        "exhaustion_state": "active",
+        "exhaustion_at": now + 38005 * 86400,
+    }
+    assert module.retained_deadline(far_deadline, now) is None
+    text, color = module.quota_rate_text(far_deadline, now, False, True)
+    assert text == "Observed rate · 0%/h · no depletion", (text, color)
+    assert color == "#b6c8d8", color
+
+    tiny_rate = {
+        "label": "Claude/GPT 5h",
+        "used_percent": 0,
+        "resets_at": now + 1800,
+        "usage_rate": 3e-8,
+    }
+    assert module.retained_deadline(tiny_rate, now) is None
+    text, color = module.quota_rate_text(tiny_rate, now, False, True)
+    assert text == "Observed rate · 0%/h · no depletion", (text, color)
+    assert color == "#b6c8d8", color
+
+    normal = {
+        "label": "5h",
+        "used_percent": 40,
+        "resets_at": now + 10800,
+        "exhaustion_state": "active",
+        "exhaustion_at": now + 3600,
+    }
+    assert module.retained_deadline(normal, now) == now + 3600
+    text, color = module.quota_rate_text(normal, now, False, True)
+    assert text.startswith("Projected limit") and "1h0m" in text, (text, color)
+    print(None)

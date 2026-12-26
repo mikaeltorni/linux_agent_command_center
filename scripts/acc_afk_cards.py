@@ -149,6 +149,30 @@ def draw_dashboard(canvas, snapshot, viewport=None):
     print(f"regions=<redacted> count={len(_result)}", file=sys.stderr)
     return _result
 
+def antigravity_active_pools(rows):
+    """Identify which Antigravity quota pools have a currently running session.
+
+    Parameters: rows - dashboard entries with their ages.
+    Returns: set of active Antigravity quota pool names ("gemini", "claude_gpt").
+    """
+    print(f"rows=<redacted> count={len(rows)}")
+    pools = set()
+    for row, _ in rows:
+        if str(row.get("kind") or "").lower() != "antigravity" or not run_phase_is_active(row.get("phase")):
+            continue
+        estimate = row.get("task_time_estimate")
+        raw_model = row.get("model") or (estimate.get("model") if isinstance(estimate, dict) else None)
+        model = str(raw_model or "").strip().lower()
+        if not model:
+            pools.update(("gemini", "claude_gpt"))
+        elif model.startswith(("claude", "gpt")):
+            pools.add("claude_gpt")
+        else:
+            pools.add("gemini")
+    print(pools)
+    return pools
+
+
 def dashboard_provider_lines(status, rows, now):
     """Match running session kinds to the poller's quota rows in display order.
 
@@ -157,9 +181,11 @@ def dashboard_provider_lines(status, rows, now):
     """
     print(f"status=<quota snapshot> rows=<redacted> now={now}")
     active = {str(row.get("kind") or "").lower() for row, _ in rows if run_phase_is_active(row.get("phase"))}
+    antigravity_pools = antigravity_active_pools(rows)
     lines = []
     for provider, kind in (("claude_code", "claude"), ("vibe", "vibe"), ("antigravity", "antigravity")):
-        line = provider_limit_line(status, provider, now, kind in active)
+        provider_active = antigravity_pools if provider == "antigravity" else (kind in active)
+        line = provider_limit_line(status, provider, now, provider_active)
         if line is not None:
             lines.append(line)
     print(lines)

@@ -8,6 +8,7 @@ import shlex
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 from typing import Any, Callable, Mapping, Sequence
@@ -51,6 +52,224 @@ def spawn_terminal_with_command(
     print(_result, file=sys.stderr)
     return _result
 
+def _open_terminal_stderr_sink() -> Any:
+    """Open an unlinked regular file to capture a foreground terminal's startup stderr.
+
+    Parameters: none.
+    Returns: a binary read/write temporary file, or None when unavailable.
+    """
+    print("parameters=none", file=sys.stderr)
+    try:
+        sink = tempfile.TemporaryFile(mode="w+b")
+    except OSError:
+        sink = None
+    print(sink, file=sys.stderr)
+    return sink
+
+
+def _close_terminal_stderr_sink(sink: Any) -> None:
+    """Close the parent's handle to a terminal stderr sink without affecting a live child.
+
+    Parameters: sink - temporary file returned by _open_terminal_stderr_sink, or None.
+    Returns: None.
+    """
+    print(f"sink={sink}", file=sys.stderr)
+    if sink is not None:
+        try:
+            sink.close()
+        except (OSError, ValueError):
+            pass
+    print(None, file=sys.stderr)
+
+
+def _read_terminal_stderr_sink(sink: Any, process: object) -> str:
+    """Read diagnostic stderr from a temporary file sink or a process stderr fallback.
+
+    Parameters: sink - temporary file sink passed to Popen, or None; process - exited process.
+    Returns: decoded stderr text, or an empty string when none was captured.
+    """
+    print(f"sink={sink} process={process}", file=sys.stderr)
+    text = ""
+    if sink is not None:
+        try:
+            sink.flush()
+            sink.seek(0)
+            payload = sink.read()
+        except (OSError, ValueError):
+            payload = b""
+        text = payload.decode("utf-8", "replace").strip() if isinstance(payload, bytes) else str(payload or "").strip()
+    if not text:
+        text = _terminal_stderr_text(process)
+    print(text, file=sys.stderr)
+    return text
+
+
+def _build_terminal_launchers(
+    script: str,
+    window_title: str,
+    kind: str,
+    *,
+    close_on_child_exit: bool,
+    hidden_startup_session_id: str,
+) -> list[list[str]]:
+    """Build candidate terminal emulator command lines in preference order.
+
+    Parameters: script - login shell snippet; window_title - sanitized window title;
+        kind - provider kind for Kitty class selection; close_on_child_exit - close Kitty
+        when the child exits; hidden_startup_session_id - hidden login session id, if any.
+    Returns: ordered list of candidate terminal argv lists.
+    """
+    print(
+        f"script={script} window_title={window_title} kind={kind} "
+        f"close_on_child_exit={close_on_child_exit} hidden_startup_session_id={hidden_startup_session_id}",
+        file=sys.stderr,
+    )
+    launchers: list[list[str]] = []
+    if shutil.which("kitty"):
+        wm_class = ensure_provider_window_icon(kind)
+        class_args = ["--class", wm_class] if wm_class else []
+        hidden_args = (
+            ["--start-as=minimized", "--name", f"acc-hidden-startup:{hidden_startup_session_id}"]
+            if hidden_startup_session_id
+            else []
+        )
+        close_args = ["--override", "close_on_child_death=yes"] if close_on_child_exit else []
+        launchers.append(
+            [
+                "kitty",
+                *class_args,
+                *hidden_args,
+                *close_args,
+                "bash",
+                "-lc",
+                # Initialize without --title, which freezes the OS title.
+                f"printf '\\033]2;%s\\007' {shlex.quote(window_title)}; {script}",
+            ]
+        )
+    if not hidden_startup_session_id:
+        if shutil.which("gnome-terminal"):
+            launchers.append(["gnome-terminal", f"--title={window_title}", "--", "bash", "-lc", script])
+        if shutil.which("konsole"):
+            launchers.append(["konsole", "-p", f"tabtitle={window_title}", "-e", "bash", "-lc", script])
+        if shutil.which("xterm"):
+            launchers.append(["xterm", "-title", window_title, "-e", "bash", "-lc", script])
+    print(f"launchers={len(launchers)}", file=sys.stderr)
+    return launchers
+
+
+def _launch_terminal_candidate(
+    command: list[str],
+    *,
+    workspace: int | None,
+    monitor: int | None,
+    tile: str | None,
+    startup_restore: bool,
+    hidden_startup_session_id: str,
+    saved_position: bool,
+) -> bool:
+    """Spawn one terminal candidate, verify it stays alive, and apply window placement.
+
+    Parameters: command - emulator argv; workspace - target 1-based workspace; monitor - target
+        1-based display; tile - optional half-tile mode; startup_restore - Notes login restore
+        mode; hidden_startup_session_id - hidden login session id; saved_position - whether
+        the AFK watcher restores the exact saved geometry.
+    Returns: True when this terminal stayed up and placement was handled, else False.
+    """
+    print(
+        f"command={command[0] if command else ''} workspace={workspace} monitor={monitor} "
+        f"tile={tile} startup_restore={startup_restore} "
+        f"hidden_startup_session_id={hidden_startup_session_id} saved_position={saved_position}",
+        file=sys.stderr,
+    )
+    name = Path(command[0]).name
+    capture_stderr = name in _FOREGROUND_TERMINAL_NAMES
+    stderr_sink = _open_terminal_stderr_sink() if capture_stderr else None
+    try:
+        process = subprocess.Popen(
+            command,
+            stdout=subprocess.DEVNULL,
+            stderr=stderr_sink if stderr_sink is not None else subprocess.DEVNULL,
+            start_new_session=True,
+            env={key: value for key, value in os.environ.items() if key != "KBW_STARTUP_RESTORE"},
+        )
+    except OSError as exc:
+        _close_terminal_stderr_sink(stderr_sink)
+        print("terminal launch failed cmd=%s error=%s" % (command[0], exc), file=sys.stderr)
+        print(False, file=sys.stderr)
+        return False
+
+    if capture_stderr and _foreground_terminal_exited(process, _TERMINAL_STARTUP_GRACE_SECONDS):
+        detail = _read_terminal_stderr_sink(stderr_sink, process)
+        _close_terminal_stderr_sink(stderr_sink)
+        print("terminal exited before mapping a window cmd=%s detail=%s" % (command[0], detail), file=sys.stderr)
+        print(False, file=sys.stderr)
+        return False
+
+    pid = int(getattr(process, "pid", 0) or 0)
+    if startup_restore:
+        ready_windows: list[str] = []
+        hidden_options = {"include_minimized": True} if hidden_startup_session_id else {}
+        place_terminal_process(
+            pid,
+            workspace=workspace,
+            monitor=monitor,
+            tile=tile if not hidden_startup_session_id and not saved_position else None,
+            ready_windows=ready_windows,
+            **hidden_options,
+        )
+        poll = getattr(process, "poll", None)
+        if capture_stderr and callable(poll) and poll() is not None:
+            detail = _read_terminal_stderr_sink(stderr_sink, process)
+            _close_terminal_stderr_sink(stderr_sink)
+            print("terminal exited during startup placement cmd=%s detail=%s" % (command[0], detail), file=sys.stderr)
+            print(False, file=sys.stderr)
+            return False
+        _close_terminal_stderr_sink(stderr_sink)
+        # The AFK watcher returns saved positions, so keep them out of the Notes grid.
+        print("ACC_STARTUP_READY_WINDOWS=" + ("" if saved_position else " ".join(ready_windows)))
+    else:
+        _close_terminal_stderr_sink(stderr_sink)
+        if pid:
+            schedule_terminal_placement(pid, workspace=workspace, monitor=monitor, tile=tile)
+    print(True, file=sys.stderr)
+    return True
+
+
+def _resolve_spawn_placement(
+    project_path: str,
+    launch_env: dict[str, str] | None,
+    saved_monitor: int | None,
+    startup_restore: bool,
+) -> tuple[int | None, int | None, str | None, bool]:
+    """Resolve target workspace, monitor, and tile for a spawned session terminal.
+
+    Parameters: project_path - project or worktree path; launch_env - persisted Notes/transfer
+        linkage; saved_monitor - remembered connected display; startup_restore - Notes login mode.
+    Returns: (workspace, monitor, tile, ok) where ok is False when startup restore has no valid monitor.
+    """
+    print(
+        f"project_path={project_path} launch_env={launch_env} "
+        f"saved_monitor={saved_monitor} startup_restore={startup_restore}",
+        file=sys.stderr,
+    )
+    placement = resolve_project_placement(project_path, launch_env=launch_env) if project_path else None
+    workspace = placement.workspace if placement else None
+    if workspace is None:
+        workspace = _transfer_source_workspace(launch_env)
+    monitor = saved_monitor if saved_monitor is not None else default_placement_monitor(placement.monitor if placement else None)
+    # A remembered display wins, even monitor 1. Only guessed displays avoid it.
+    if startup_restore and saved_monitor is None:
+        monitor = startup_restore_monitor(monitor)
+        if monitor is None:
+            print("startup restore skipped: no connected monitor other than monitor 1", file=sys.stderr)
+            result = (workspace, None, placement.tile if placement else None, False)
+            print(result, file=sys.stderr)
+            return result
+    result = (workspace, monitor, placement.tile if placement else None, True)
+    print(result, file=sys.stderr)
+    return result
+
+
 def _spawn_terminal_with_command_impl(
     shell_command: str,
     *,
@@ -65,26 +284,15 @@ def _spawn_terminal_with_command_impl(
 ) -> int:
     """Open a provider terminal on its assigned project workspace.
 
-    A Kitty process that exits before its window maps, including the GLX
-    failure that leaves only a detached tmux session, is not treated as
-    success. The next emulator is tried, and the source console stays open
-    unless some emulator stays up. Workspace, monitor and tile follow the
-    project assignment independently of the issuing desktop. An unassigned
-    monitor uses GNOME's primary display when available. A connected saved
-    session monitor takes precedence on reopen. Automatic Notes startup
-    avoids monitor 1 and reports the mapped, placed XIDs for a shared grid.
-    An unassigned transfer uses its source window's workspace when available.
+    Foreground terminals capture startup stderr in an unlinked temporary file
+    so closing the parent handle after the grace window never triggers
+    BrokenPipeError or SIGPIPE in a slow-starting terminal.
 
-    Parameters: shell_command - command executed by the terminal's login
-        shell; title - initial desktop window title; kind - agent kind used
-        to select the provider window class; project_path - project or
-        worktree used for workspace lookup; launch_env - persisted Phrase
-        Automation linkage; close_on_child_exit - close a temporary Kitty
-        window when its command returns; saved_monitor - remembered connected
-        display for a reopened session; hidden_startup_session_id - saved
-        hidden taskbar identity for a login launch;
-        saved_position - whether the AFK watcher restores its exact position.
-
+    Parameters: shell_command - login shell command; title - initial window title;
+        kind - provider kind for Kitty class; project_path - project or worktree path;
+        launch_env - persisted Notes linkage; close_on_child_exit - close temporary Kitty
+        on child exit; saved_monitor - remembered connected display; hidden_startup_session_id -
+        saved hidden taskbar identity; saved_position - whether AFK watcher restores geometry.
     Returns: 0 when a terminal process stayed up, otherwise 1.
     """
     print(
@@ -96,105 +304,36 @@ def _spawn_terminal_with_command_impl(
     ensure_gui_session_env()
     window_title = _sanitize_window_title(title, max_length=200) if title else "ACC Agent Session"
     script = f"export PATH=\"$HOME/.local/bin:/usr/bin:/bin\"; {shell_command}"
-    placement = (
-        resolve_project_placement(project_path, launch_env=launch_env)
-        if project_path
-        else None
-    )
-    workspace = placement.workspace if placement else None
-    if workspace is None:
-        workspace = _transfer_source_workspace(launch_env)
-    monitor = saved_monitor if saved_monitor is not None else default_placement_monitor(placement.monitor if placement else None)
     startup_restore = _notes_startup_restore_requested()
-    # A remembered display wins, even monitor 1. Only guessed displays avoid it.
-    if startup_restore and saved_monitor is None:
-        monitor = startup_restore_monitor(monitor)
-        if monitor is None:
-            print("startup restore skipped: no connected monitor other than monitor 1", file=sys.stderr)
-            print(1)
-            return 1
-    launchers: list[list[str]] = []
-    if shutil.which("kitty"):
-        wm_class = ensure_provider_window_icon(kind)
-        class_args = ["--class", wm_class] if wm_class else []
-        hidden_args = (
-            ["--start-as=minimized", "--name", f"acc-hidden-startup:{hidden_startup_session_id}"]
-            if hidden_startup_session_id
-            else []
-        )
-        close_args = (
-            ["--override", "close_on_child_death=yes"]
-            if close_on_child_exit
-            else []
-        )
-        launchers.append(
-            [
-                "kitty",
-                *class_args,
-                *hidden_args,
-                *close_args,
-                "bash",
-                "-lc",
-                # Initialize without --title, which freezes the OS title.
-                f"printf '\\033]2;%s\\007' {shlex.quote(window_title)}; {script}",
-            ]
-        )
+    workspace, monitor, tile, placement_ok = _resolve_spawn_placement(
+        project_path, launch_env, saved_monitor, startup_restore
+    )
+    if not placement_ok:
+        print(1)
+        return 1
+    launchers = _build_terminal_launchers(
+        script,
+        window_title,
+        kind,
+        close_on_child_exit=close_on_child_exit,
+        hidden_startup_session_id=hidden_startup_session_id,
+    )
     if hidden_startup_session_id and not launchers:
         print("startup restore skipped: Kitty is unavailable for a hidden session", file=sys.stderr)
         print(1)
         return 1
-    if not hidden_startup_session_id and shutil.which("gnome-terminal"):
-        launchers.append(["gnome-terminal", f"--title={window_title}", "--", "bash", "-lc", script])
-    if not hidden_startup_session_id and shutil.which("konsole"):
-        launchers.append(["konsole", "-p", f"tabtitle={window_title}", "-e", "bash", "-lc", script])
-    if not hidden_startup_session_id and shutil.which("xterm"):
-        launchers.append(["xterm", "-title", window_title, "-e", "bash", "-lc", script])
     for command in launchers:
-        try:
-            name = Path(command[0]).name
-            capture_stderr = name in _FOREGROUND_TERMINAL_NAMES
-            process = subprocess.Popen(
-                command,
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.PIPE if capture_stderr else subprocess.DEVNULL,
-                start_new_session=True,
-                env={key: value for key, value in os.environ.items() if key != "KBW_STARTUP_RESTORE"},
-            )
-            if capture_stderr and _foreground_terminal_exited(
-                process, _TERMINAL_STARTUP_GRACE_SECONDS
-            ):
-                detail = _terminal_stderr_text(process)
-                print("terminal exited before mapping a window cmd=%s detail=%s" % (command[0], detail,), file=sys.stderr)
-                continue
-            held_stderr = getattr(process, "stderr", None)
-            close_stderr = getattr(held_stderr, "close", None)
-            if callable(close_stderr):
-                try:
-                    close_stderr()
-                except OSError:
-                    pass
-            pid = int(getattr(process, "pid", 0) or 0)
-            if startup_restore:
-                ready_windows: list[str] = []
-                hidden_options = {"include_minimized": True} if hidden_startup_session_id else {}
-                place_terminal_process(
-                    pid, workspace=workspace, monitor=monitor,
-                    tile=placement.tile if placement and not hidden_startup_session_id and not saved_position else None,
-                    ready_windows=ready_windows, **hidden_options,
-                )
-                # The AFK watcher returns saved positions, so keep them out of the Notes grid.
-                print("ACC_STARTUP_READY_WINDOWS=" + ("" if saved_position else " ".join(ready_windows)))
-            elif pid:
-                schedule_terminal_placement(
-                    pid,
-                    workspace=workspace,
-                    monitor=monitor,
-                    tile=placement.tile if placement else None,
-                )
+        if _launch_terminal_candidate(
+            command,
+            workspace=workspace,
+            monitor=monitor,
+            tile=tile,
+            startup_restore=startup_restore,
+            hidden_startup_session_id=hidden_startup_session_id,
+            saved_position=saved_position,
+        ):
             print(0)
             return 0
-        except OSError as exc:
-            print("terminal launch failed cmd=%s error=%s" % (command[0], exc,), file=sys.stderr)
     if startup_restore:
         print("No terminal emulator could open the selected login session.", file=sys.stderr)
     else:

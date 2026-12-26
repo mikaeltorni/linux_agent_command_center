@@ -365,3 +365,231 @@ def test_terminal_broadcast_keeps_countdown(pane, limited):
     seconds = codex_resume_seconds(pane)
     assert (seconds is not None) is limited
     print(None)
+
+
+@pytest.mark.parametrize("kind", ["codex", "qwen", "api", "openrouter", "nvidia"])
+@pytest.mark.parametrize("scroll_pill", [
+    "↓ Back to bottom · esc",
+    "New activity · ↓ Back to bottom · esc",
+    "↓ Back to bottom",
+    "↓ Bottom · esc",
+    "↓ Bottom",
+    "New activity · ↓ Bottom",
+    "New · ↓ Bottom",
+    "↓",
+])
+def test_scrolled_codex_interface_keeps_resume_countdown(kind, retry_session, scroll_pill):
+    """Keep the resuming countdown across Codex scroll pills and deeper history scrolling.
+
+    Parameters: kind - Codex-family harness; retry_session - tracked turn fixture;
+        scroll_pill - Codex follow-control label shown when scrolled up.
+    Returns: None.
+    """
+    print(f"kind={kind} retry_session={retry_session} scroll_pill={scroll_pill!r}")
+    from acc_afk_indicator import dashboard_entries
+    from acc_model_status_bar import build_model_status_payload, format_agent_phase_label
+    from agent_activity_age import activity_ages_for_entries
+    from agent_phase_resolve import live_text_box_has_draft, live_text_box_present
+
+    start, state, registry, activity = retry_session
+    name = registry[0]["tmux_name"]
+    scrolled_with_countdown = (
+        "    ▸ 7 tool calls · Ran git status\n\n"
+        "  Personal usage limit reached (Auto-continue is enabled)\n"
+        "  Upgrade your subscription to continue sooner, or wait for your usage limit to reset.\n\n"
+        "› 1. Upgrade\n"
+        "  2. Keep waiting\n\n"
+        "  Press a number to choose · ↑ to move up · ↓ to move down · enter to select\n\n"
+        "◦ Resuming in 3h 30m 28s • esc to interrupt\n"
+        "  └ Tip: Use /export to save your conversation as Markdown.\n"
+        f"                                                           {scroll_pill} \n\n"
+        "›\n\n"
+        "  GPT-6.3-Astra low · Context 27% left · +19 -16 · 499K used · 28.9M in · 37.7K out · Main [default]\n"
+        "  enter/esc latest · ? shortcuts                                                             "
+        "Pursuing goal (50m)  ⚠ 6 warnings · f2 to view\n"
+    )
+    assert live_text_box_present(scrolled_with_countdown)
+    assert not live_text_box_has_draft(scrolled_with_countdown)
+
+    expected_reset = start + timedelta(hours=3, minutes=30, seconds=28)
+    entry = build_agent_status_entries(
+        state, registry, now=start, capture_pane=lambda _: scrolled_with_countdown,
+        tmux_has_session=lambda _: True, tmux_session_starts=lambda: {},
+        rate_limit_status={}, activity_state=activity,
+    )[0]
+    row = entry.as_dict(now=start)
+    assert (entry.phase, entry.phase_reason) == ("RATE", "auto-continue-reset")
+    assert entry.queued_reset_at == expected_reset
+    assert entry.live_reasoning_effort == "low"
+    assert row["run_active"] is False
+    assert dashboard_entries({"entries": [row]}, start) == [(row, 12628)]
+    assert activity_ages_for_entries([row])[name].text(start.timestamp()) == "-3:30:28"
+    payload = build_model_status_payload([row], registry, now=start)
+    assert format_agent_phase_label(payload["providers"][0]["agents"][0], now=start) == "-3:30:28"
+
+    # Scrolling further up into older output (including an older Worked-for line)
+    # must retain the countdown until work resumes or the deadline passes.
+    scrolled_deep = (
+        "• Earlier summary\n"
+        "Worked for 6m 17s · Yesterday at 10:39 AM\n"
+        f"                                                           {scroll_pill} \n\n"
+        "›\n\n"
+        "  GPT-6.3-Astra low · Context 27% left\n"
+        "  enter/esc latest · ? shortcuts\n"
+    )
+    later = start + timedelta(seconds=15)
+    deep_entry = build_agent_status_entries(
+        state, registry, now=later, capture_pane=lambda _: scrolled_deep,
+        tmux_has_session=lambda _: True, tmux_session_starts=lambda: {},
+        rate_limit_status={}, activity_state=activity,
+    )[0]
+    assert (deep_entry.phase, deep_entry.phase_reason) == ("RATE", "auto-continue-reset")
+    assert deep_entry.queued_reset_at == expected_reset
+
+    # Once Codex resumes real work at the live bottom, the wait clears immediately.
+    resumed = build_agent_status_entries(
+        state, registry, now=start + timedelta(seconds=30),
+        capture_pane=lambda _: "• Working (2m • esc to interrupt)\n\n›\n",
+        tmux_has_session=lambda _: True, tmux_session_starts=lambda: {},
+        rate_limit_status={}, activity_state=activity,
+    )[0]
+    assert resumed.phase == "RUNNING"
+    assert resumed.queued_reset_at is None
+    print(None)
+
+
+def test_scrolled_claude_interface_keeps_auto_continue_countdown(monkeypatch):
+    """Keep Claude's auto-continue timer and timezone across scroll pills and off-screen scroll.
+
+    Parameters: monkeypatch - environment and clock override fixture.
+    Returns: None.
+    """
+    print("monkeypatch=<fixture>")
+    from agent_phase_resolve import live_text_box_has_draft
+
+    # Force a non-Helsinki local timezone so scrolled-off timezone loss fails loudly.
+    monkeypatch.setenv("TZ", "UTC")
+    import time
+    if hasattr(time, "tzset"):
+        time.tzset()
+
+    now = datetime(2026, 12, 24, 22, 2, tzinfo=timezone.utc)
+    expected_reset = datetime(2026, 12, 25, 1, 20, tzinfo=timezone.utc)
+    rule = "─" * 80
+    at_bottom = (
+        "  ⎿ \xa0You've hit your 5-hour limit · resets 3:20am (Europe/Helsinki)\n\n"
+        f"{rule}\n"
+        "❯\xa0\n"
+        f"{rule}\n"
+        "  ⚠ Usage limit reached · limit resets 3:20am\n"
+        "    Continuing automatically at 3:20am · esc to cancel · /usage-credits to continue now\n"
+        "  Opus 5.6 · low | 110.8k/1.0M (28%) | +0/-0 | $35.34          ◎ /goal paused\n"
+        "  ⏵⏵ bypass permissions on (shift+tab to cycle)\n"
+    )
+    scrolled_with_footer = (
+        "✻ Baked for 1m 43s · done 11:50 PM\n"
+        "• Older tool output far above the rate-limit message\n"
+        "  Jump to bottom (click)\n"
+        f"{rule}\n"
+        "❯\xa0\n"
+        f"{rule}\n"
+        "  ⚠ Usage limit reached · limit resets 3:20am\n"
+        "    Continuing automatically at 3:20am · esc to cancel · /usage-credits to continue now\n"
+        "  Opus 5.6 · low | 110.8k/1.0M (28%) | +0/-0 | $35.34          ◎ /goal paused\n"
+        "  ⏵⏵ bypass permissions on (shift+tab to cycle)\n"
+    )
+    scrolled_off_footer = (
+        "• Reviewing the earliest turn in Claude transcript mode\n"
+        "✻ Baked for 1m 43s · done 11:50 PM\n"
+        "• More historical lines without the bottom composer\n"
+    )
+    cancelled_at_bottom = (
+        "Automatic continue was turned off\n"
+        f"{rule}\n"
+        "❯\xa0\n"
+        f"{rule}\n"
+        "  Opus 5.6 · low | 110.8k/1.0M (28%) | +0/-0 | $35.34\n"
+        "  ⏵⏵ bypass permissions on (shift+tab to cycle)\n"
+    )
+    assert not live_text_box_has_draft(scrolled_with_footer)
+
+    registry = [{"id": "claude-scroll", "kind": "claude", "tmux_name": "acc-claude-scroll", "launch_env": {}}]
+    activity: dict = {}
+    for offset, pane, expected_phase, expected_deadline in [
+        (0, at_bottom, "RATE", expected_reset),
+        (5, scrolled_with_footer, "RATE", expected_reset),
+        (10, scrolled_off_footer, "RATE", expected_reset),
+        (25, cancelled_at_bottom, "DONE", None),
+    ]:
+        entry = build_agent_status_entries(
+            {"agents": {}}, registry, now=now + timedelta(seconds=offset),
+            capture_pane=lambda _: pane, tmux_has_session=lambda _: True,
+            tmux_session_starts=lambda: {}, rate_limit_status={}, activity_state=activity,
+        )[0]
+        assert entry.phase == expected_phase, (offset, entry)
+        assert entry.queued_reset_at == expected_deadline, (offset, entry)
+    print(None)
+
+
+@pytest.mark.parametrize(("kind", "cli_key", "scroll_pill"), [
+    ("opencode", "opencode_go", "Scroll to bottom"),
+    ("antigravity", "antigravity", "↓ Back to bottom · esc"),
+    ("vibe", "vibe", "↓ Back to bottom · esc"),
+    ("grok", "grok", "↓ Back to bottom · esc"),
+    ("claude", "claude_code", "Jump to bottom (click)"),
+    ("codex", "codex", "↓ Back to bottom · esc"),
+])
+def test_scrolled_every_harness_keeps_poller_reset_countdown(kind, cli_key, scroll_pill):
+    """Keep the reset countdown while scrolled up across every quota-polled harness.
+
+    Parameters: kind - ACC harness kind; cli_key - poller CLI key; scroll_pill - scroll cue shown on screen.
+    Returns: None.
+    """
+    print(f"kind={kind} cli_key={cli_key} scroll_pill={scroll_pill!r}")
+    now = datetime(2026, 12, 26, 10, 0, tzinfo=timezone.utc)
+    reset = now + timedelta(minutes=35)
+    name = f"acc-{kind}-scroll-rate"
+    registry = [{
+        "id": name, "kind": kind, "tmux_name": name,
+        "launch_env": {"ACC_MODEL_NAME": "gemini-4-neon-high"} if kind == "antigravity" else {},
+    }]
+    windows = [{"label": "5h", "used_percent": 100.0, "resets_at": reset.timestamp()}]
+    if kind == "antigravity":
+        windows = [
+            {"label": "5h", "used_percent": 20.0, "resets_at": reset.timestamp()},
+            {"label": "Claude/GPT 5h", "used_percent": 100.0, "resets_at": reset.timestamp()},
+        ]
+    status = {"clis": {cli_key: {"enabled": True, "available": True, "windows": windows}}}
+
+    if kind == "antigravity":
+        at_bottom = (
+            "────────────────────────────────────────────────────────────────────────────────\n"
+            "> Accept-edits mode: file edits auto-approved (shift+tab to cycle)\n"
+            "────────────────────────────────────────────────────────────────────────────────\n"
+            "? for shortcuts                                accept-edits · Claude Opus 5.5 · high · 1 subagent(s)\n"
+        )
+    else:
+        at_bottom = "• Rate limit reached\n› \n"
+    scrolled_with_old_finish = (
+        "Worked for 5m 12s · Yesterday at 9:00 AM\n"
+        "✻ Baked for 1m 43s · done 9:00 AM\n"
+        f"  {scroll_pill}\n"
+        "› \n"
+    )
+    scrolled_off_composer = (
+        "• Historical output line 1\n"
+        "• Historical output line 2\n"
+    )
+
+    activity: dict = {}
+    for offset, pane in [(0, at_bottom), (5, scrolled_with_old_finish), (10, scrolled_off_composer)]:
+        entry = build_agent_status_entries(
+            {"agents": {}}, registry, now=now + timedelta(seconds=offset),
+            capture_pane=lambda _: pane, tmux_has_session=lambda _: True,
+            tmux_session_starts=lambda: {}, rate_limit_status=status,
+            activity_state=activity, inactive_done_seconds=0,
+        )[0]
+        assert entry.phase == "RATE", (kind, offset, entry)
+        assert entry.queued_reset_at == reset, (kind, offset, entry)
+    print(None)
+

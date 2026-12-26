@@ -33,7 +33,7 @@ def antigravity_footer_model(pane_text: str) -> str:
 
     footer = pane_text.rstrip().rpartition("\n")[2].strip()
     match = re.fullmatch(
-        r"(?:\? for shortcuts\s+[\w-]+|accept-edits)\s*·\s*([^·]+?)(?:\s*·\s*[\w-]+)?",
+        r"(?:\? for shortcuts\s+[\w-]+|accept-edits)\s*·\s*([^·]+?)(?:\s*·\s*[\w-]+)?(?:\s*·\s*\d+\s+subagent\(s\))?",
         footer,
     )
     label = match[1].casefold() if match else ""
