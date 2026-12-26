@@ -9,10 +9,10 @@ import pytest
 import agent_status_publisher as publisher
 from agent_phase_resolve import PHASE_ATTN, PHASE_DONE, PHASE_DRAFT, PHASE_INTERRUPTED, PHASE_RUNNING, PHASE_STOPPED, codex_footer_elapsed_seconds, live_text_box_draft_text, live_text_box_has_draft, live_text_box_present, pane_has_active_goal, pane_turn_completed, pane_turn_in_progress
 from agent_activity_age import GOAL_TIMER_RGB, RUN_TIMER_RGB, activity_ages_for_entries
-from agent_work_history import WORK_HISTORY_FILENAME, WorkHistory
 from agent_status_publisher import AgentStatusEntry, apply_outlines_from_entries, activity_content_lines, build_agent_status_entries, build_status_snapshot, is_agent_write_change, log_phase_transitions, pane_write_fingerprint, publish_agent_status_tick, publisher_runtime_metadata, read_status_snapshot, snapshot_path, update_pane_activity, write_status_snapshot
 from stale_pane_monitor import INTERRUPTED_RUN_PHASE, STOPPED_RUN_PHASE
 
+from test_agent_status_publisher_common import save_work, saved_work
 from test_agent_status_publisher_common import (
     ANTIGRAVITY_PICKER,
     VIBE_PICKER,
@@ -116,13 +116,13 @@ def test_rate_limit_stops_the_timer_before_the_hook_finalizes(tmp_path):
             "resets_at": now.timestamp() + 3600,
         }]},
     ]}}}
-    history = WorkHistory(path=tmp_path / WORK_HISTORY_FILENAME)
-    history.observe("acc-codex-run", working=True, turn_started_at=started, now=started)
+    history = tmp_path / "agent_work_history.json"
+    save_work(history, "acc-codex-run", started, started)
 
     row = build_agent_status_entries(
         {"agents": {"codex-run": agent}}, registry, now=now,
         capture_pane=lambda _: "• Working (5m · esc to interrupt)\n› \n",
-        tmux_has_session=lambda _: True, work_history=history,
+        tmux_has_session=lambda _: True, history_path=history,
         activity_state={}, tmux_session_starts=lambda: {},
         rate_limit_status=status,
     )[0]
@@ -131,7 +131,7 @@ def test_rate_limit_stops_the_timer_before_the_hook_finalizes(tmp_path):
     assert row.phase_reason == "rate-limit-poller"
     assert row.run_started_at is None
     assert build_status_snapshot([row], now=now)["entries"][0]["run_active"] is False
-    assert history.get("acc-codex-run").working_since is None
+    assert saved_work(history, "acc-codex-run")["working_since"] == ""
     print(None)
 
 

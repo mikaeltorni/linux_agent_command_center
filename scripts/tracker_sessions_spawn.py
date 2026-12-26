@@ -448,7 +448,7 @@ def _prepare_codex_startup_account(
     Returns: launch metadata ready for restore, or None when a switch is unsafe.
     """
     print(f"entry={object.__repr__(entry)} runtime_id={runtime_id} root={root}", file=sys.stderr)
-    from codex_account_instances import preferred_codex_instance, resolve_instance
+    from codex_accounts import preferred_codex_instance, resolve_instance
 
     preferred = preferred_codex_instance(root)
     if not preferred:

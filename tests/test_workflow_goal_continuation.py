@@ -7,7 +7,7 @@ import pytest
 
 import acc_model_status_bar as model
 import agent_workflow_status as workflow
-from test_kitty_outline import _host_with_mock_display
+from outline_panel import _host_with_mock_display
 from test_native_workflow_start import native_event, native_fixture
 from test_workflow_followup_reset import session, write_plan
 from test_workflow_stage_segments import expected_stage_section
@@ -22,7 +22,6 @@ def offline_summaries(monkeypatch):
     Returns: None.
     """
     print(f'monkeypatch={monkeypatch}')
-    monkeypatch.setattr('workflow_code_summaries.summarize_code_action', lambda *args, **kwargs: '')
     print(None)
 
 
@@ -89,7 +88,7 @@ def test_goal_continuations_preserve_plan_and_both_displays(session, tmp_path, s
             observer.poll()
         host._refresh_workflow()
         assert model.agent_workflow_payload(row)['label'] == expected
-        assert host.workflow.spec.text().splitlines() == [
+        assert host.workflow.spec.text(overdue=False).splitlines() == [
             expected, *expected_stage_section(read_workflow_progress(plan))]
         snapshot = model.build_model_status_payload(
             [{'kind': 'codex', 'phase': 'DONE', 'tmux_name': row['tmux_name'],
@@ -228,7 +227,7 @@ def test_native_steering_keeps_visible_workflow_progress(session, tmp_path, sour
     expected = 'Updating plan · 3.2 Write code · 1 out of 3'
     assert model.agent_workflow_payload(row)['label'] == expected
     host._refresh_workflow()
-    assert host.workflow.spec.text().splitlines() == [
+    assert host.workflow.spec.text(overdue=False).splitlines() == [
         expected, *expected_stage_section(read_workflow_progress(plan))]
     assert plan.read_text() == original + '\n\n> Follow-up received: it just freezes there not showing any folders anymore\n'
     assert second.read_bytes() == other

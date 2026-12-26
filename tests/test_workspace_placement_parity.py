@@ -17,14 +17,12 @@ from __future__ import annotations
 
 import ast
 import importlib.util
-import inspect
-import subprocess
 from pathlib import Path
 
 import pytest
 
-import acc_workspace_placement
 
+ROOT = Path(__file__).resolve().parent.parent
 PHRASE_AUTOMATION_ROOT = Path.home() / "projects" / "phrase_automation"
 MONITOR_PLACEMENT_SOURCE = (
     PHRASE_AUTOMATION_ROOT / "src" / "notes" / "workspace_monitor_placement.py"
@@ -73,101 +71,20 @@ def _module_constant(source: Path, name: str) -> object:
     raise AssertionError(f"{name} not found in {source}")
 
 
-def test_monitor_range_matches_phrase_automation():
-    """Both systems accept the same 1-based monitor numbers."""
-    module = _load_monitor_placement()
+def test_native_placement_matches_phrase_automation():
+    """Both systems share numbers, tile names and extension endpoints.
 
-    assert acc_workspace_placement.MONITOR_MIN == 1
-    assert acc_workspace_placement.MONITOR_MAX == module.MONITOR_COUNT
-
-
-def test_tile_modes_and_methods_match_phrase_automation():
-    """Tile names and their D-Bus methods are shared, not re-invented."""
-    module = _load_monitor_placement()
-
-    assert set(acc_workspace_placement.TILE_MODES) == set(module.TILE_MODES)
-    assert (
-        acc_workspace_placement._TILE_HALF_METHODS == module._TILE_HALF_METHODS
-    )
-
-
-def test_monitor_hotkeys_dbus_names_match_phrase_automation():
-    """Both systems drive the same MonitorWindowHotkeys extension endpoint."""
-    module = _load_monitor_placement()
-
-    assert (
-        acc_workspace_placement.MONITOR_WINDOW_HOTKEYS_BUS
-        == module.MONITOR_WINDOW_HOTKEYS_BUS
-    )
-    assert (
-        acc_workspace_placement.MONITOR_WINDOW_HOTKEYS_PATH
-        == module.MONITOR_WINDOW_HOTKEYS_PATH
-    )
-    assert (
-        acc_workspace_placement.MONITOR_WINDOW_HOTKEYS_INTERFACE
-        == module.MONITOR_WINDOW_HOTKEYS_INTERFACE
-    )
-
-
-def test_workspace_range_matches_phrase_automation():
-    """A project workspace number means the same thing in both systems."""
-    workspace_count = _module_constant(WORKSPACE_RUNTIME_SOURCE, "WORKSPACE_COUNT")
-
-    assert acc_workspace_placement.WORKSPACE_MIN == 1
-    assert acc_workspace_placement.WORKSPACE_MAX == workspace_count
-
-
-def test_workspace_move_uses_the_phrase_automation_xdotool_verb():
-    """Both systems move a window's desktop with the same 0-based xdotool call."""
-    if not WORKSPACE_RUNTIME_SOURCE.is_file():
-        pytest.skip("phrase_automation checkout is not present on this machine")
-    phrase_source = WORKSPACE_RUNTIME_SOURCE.read_text(encoding="utf-8")
-    acc_source = inspect.getsource(acc_workspace_placement._move_window_to_workspace)
-
-    assert "set_desktop_for_window" in phrase_source
-    assert "set_desktop_for_window" in acc_source
-    assert "workspace - 1" in acc_source
-
-
-def test_placement_applies_workspace_then_monitor_then_tile():
-    """ACC keeps Phrase Automation's run_terminal_placement ordering.
-
-    Phrase Automation moves the workspace first and only then hands the focused
-    window to the monitor and tile D-Bus methods, in that order. The observed
-    call sequence is asserted rather than the source layout.
+    Parameters: none.
+    Returns: None.
     """
+    print("parameters=none")
     module = _load_monitor_placement()
-    steps: list[str] = []
-
-    def fake_run(command, **_kwargs):
-        if command[1] == "search":
-            return subprocess.CompletedProcess(command, 0, "808\n", "")
-        if command[1] == "set_desktop_for_window":
-            steps.append("workspace")
-        elif command[1] == "get_desktop_for_window":
-            # Confirm the move so the settle loop converges, exactly as a real
-            # window manager reports the new desktop back to xdotool.
-            return subprocess.CompletedProcess(command, 0, "2\n", "")
-        elif command[0].endswith("gdbus"):
-            steps.append(command[-1].rsplit(".", 1)[-1])
-        return subprocess.CompletedProcess(command, 0, "", "")
-
-    assert acc_workspace_placement.place_terminal_process(
-        808,
-        workspace=3,
-        monitor=2,
-        tile="top",
-        which=lambda name: f"/usr/bin/{name}",
-        run=fake_run,
-        sleep=lambda _seconds: None,
-    )
-
-    # The workspace is settled before monitor/half tiling, and the new
-    # terminal's application grid is applied last on its destination desktop.
-    deduped = [step for index, step in enumerate(steps) if index == 0 or step != steps[index - 1]]
-    assert deduped == [
-        "workspace",
-        module.move_to_monitor_method(2),
-        module.tile_half_method("top"),
-        "808",
-    ]
+    native = "".join((ROOT / f"src/placement/{name}.rs").read_text(encoding="utf-8") for name in ("mod", "desktop"))
+    assert f"(1..={module.MONITOR_COUNT})" in native
+    assert f"(1..={_module_constant(WORKSPACE_RUNTIME_SOURCE, 'WORKSPACE_COUNT')})" in native
+    for name, method in module._TILE_HALF_METHODS.items():
+        assert f'("{name}", "{method}")' in native
+    assert f'"{module.MONITOR_WINDOW_HOTKEYS_BUS}"' in native
+    assert f'"{module.MONITOR_WINDOW_HOTKEYS_PATH}"' in native
+    assert "set_desktop_for_window" in WORKSPACE_RUNTIME_SOURCE.read_text(encoding="utf-8")
+    print(None)

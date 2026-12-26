@@ -3,25 +3,39 @@
 //! A request and its reply are JSON texts. Reply: `{"result": ..., "events": [[LEVEL, MESSAGE], ...]}`,
 //! or `{"error": TEXT}`. One resolver lives as long as the process.
 
+use crate::codex_accounts;
 use crate::goal_clock;
 use crate::lifecycle;
 use crate::opencode_session;
+use crate::opencode_theme;
 use crate::pane;
+use crate::afk::{dashboard, presence};
 use crate::sessions;
-use crate::skills::{self, Scope};
+use crate::cli_windows::{self, done, ids};
+use crate::logo;
+use crate::outline::sync::{self, Outlines};
+use crate::placement::{desktop, primary, resolve};
+use crate::tracker::nested::is_nested_hook;
 use crate::note_link;
 use crate::project;
 use crate::recovery;
+use crate::session_goal;
+use crate::skills::{self, session::Entry};
 use crate::prompt_history;
+use crate::run_record;
 use crate::runtime_history;
-use crate::task_time;
+use crate::window_select::index::state_dir as state_folder;
+use crate::{task_category, task_time};
 use crate::window_select::grid::{assign_monitors, numbers, Area, Tile};
 use crate::window_snapshot::{Reader, WindowState};
+use crate::workflow;
 use crate::worktree::{self, Resolver, Session};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Number, Value};
+use std::collections::BTreeMap;
 use std::ffi::{CStr, CString, c_char};
 use std::fmt::Display;
+use std::io;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::PathBuf;
 use std::sync::{LazyLock, Mutex, PoisonError};
@@ -29,6 +43,8 @@ use std::time::Duration;
 
 /// X11 connection kept between polls; opened by the first request.
 static WINDOWS: Mutex<Option<Reader>> = Mutex::new(None);
+/// Outlines of this process, started by the first request.
+static OUTLINES: LazyLock<Mutex<Outlines>> = LazyLock::new(Mutex::default);
 static RESOLVER: LazyLock<Mutex<Resolver>> = LazyLock::new(Mutex::default);
 
 /// One request from Python.
@@ -39,17 +55,20 @@ enum Request {
     LatestWorktree(Session),
     LinkedWorktrees(Session),
     SessionFiles(Session),
-    SkillReads(Scope),
+    SkillReads { root: PathBuf, sessions: Vec<Entry> },
     AntigravityEdits(Session),
     VibeRecords { files: Vec<PathBuf>, tail_only: bool },
     WorktreeRoot { path: String },
+    SessionGoal(session_goal::Query),
     GoalClock(goal_clock::Query),
     Sessions(sessions::Operation),
     Project(project::Query),
     Recovery(recovery::Query),
     NoteLink(note_link::Operation),
+    CodexAccounts(codex_accounts::Operation),
     CodexTurns { files: Vec<PathBuf>, metadata: bool, agent: bool },
     HarnessTurns { kind: String, files: Vec<PathBuf>, launch: String, agent: bool },
+    PromptRecords(prompt_history::records::Query),
     ClaudePrompt { record: Value },
     OpencodeTurns { path: PathBuf, session: String },
     OpencodeTurn { path: PathBuf, session: String, now_ms: i64 },
@@ -66,10 +85,38 @@ enum Request {
     Lifecycle { terminal: Value },
     ChangeTimes { paths: Vec<String> },
     NumberWindows { windows: Vec<(String, Option<i64>, [i64; 4])>, monitors: Vec<[i64; 4]> },
+    CliWindowAssign { windows: Vec<cli_windows::Row>, state_dir: Option<PathBuf> },
+    CliWindowPublish { windows: Vec<cli_windows::Row>, path: Option<PathBuf> },
+    CliWindowRemember { windows: Vec<cli_windows::Row>, state_dir: Option<PathBuf>, env_file: Option<PathBuf> },
+    CliWindowSelect { selector: String, state_dir: Option<PathBuf> },
+    CliWindowDone { env_file: Option<PathBuf> },
+    LogoSync(logo::Request),
+    OutlineSync(sync::Request),
+    OutlineTargets { sessions: BTreeMap<String, String> },
+    OutlineClose,
+    DashboardSources { state: PathBuf },
+    DashboardEntries { rows: Vec<Value>, now: i64 },
+    DashboardSections { rows: Vec<(Value, Option<i64>)> },
+    PresenceLine(Value),
+    CompactTokens { count: i64 },
+    PlacementNotes(resolve::Query),
+    PlacementResolve(resolve::Query),
+    PlacementRun(desktop::Job),
+    PlacementSchedule { program: String, job: desktop::Job },
+    PrimaryMonitor,
+    CurrentWindow,
+    CurrentWindowClass,
     RuntimeSpans { home: PathBuf, state: PathBuf },
     SourceSpans { kind: String, path: PathBuf },
+    TrackerState { path: PathBuf },
+    NestedHook { root: PathBuf, command: String, token: String },
+    OpencodeTheme(opencode_theme::Environment),
+    TaskCategory(task_category::Operation),
     // serde cannot read an f64 in a tagged request while numbers keep their exact text.
-    // The same applies to the numbers inside `work`.
+    // The same applies to the numbers inside `work` and `pass`.
+    RunRecords { pass: Value },
+    WorkflowPayload { source: Option<PathBuf>, now: i64 },
+    WorkflowRows { rows: Vec<workflow::row::Row>, observed: String, now: i64 },
     TaskTime { path: PathBuf, timeout: Number, work: Value },
     TurnSpans { turn: String, start: Number, end: Number, journals: Vec<PathBuf> },
 }
@@ -112,12 +159,70 @@ fn answer(request: Request) -> Value {
     match request {
         Request::WindowStates { windows } => finish(window_states(&windows), json!([])),
         Request::NumberWindows { windows, monitors } => json!({"result": number_windows(windows, monitors), "events": []}),
+        Request::CliWindowAssign { windows, state_dir } => {
+            let folder = state_dir.unwrap_or_else(state_folder);
+            finish(ids::assign(windows, &folder).map_err(|error| error.to_string()), json!([]))
+        }
+        Request::CliWindowPublish { windows, path } => {
+            let target = path.unwrap_or_else(|| ids::path(&state_folder()));
+            finish(ids::publish(&windows, &target).map_err(|error| error.to_string()), json!([]))
+        }
+        Request::CliWindowRemember { windows, state_dir, env_file } => {
+            let folder = state_dir.unwrap_or_else(state_folder);
+            let recorded = done::remember(&windows, &folder, done::env_path(env_file).as_deref());
+            finish(recorded.map_err(|error| error.to_string()), json!([]))
+        }
+        Request::CliWindowSelect { selector, state_dir } => {
+            let folder = state_dir.unwrap_or_else(state_folder);
+            json!({"result": cli_windows::select::answer(&selector, &folder), "events": []})
+        }
+        Request::CliWindowDone { env_file } => {
+            json!({"result": done::read(done::env_path(env_file).as_deref()), "events": []})
+        }
+        Request::OutlineSync(request) => {
+            let problems = OUTLINES.lock().unwrap_or_else(PoisonError::into_inner).sync(&request);
+            json!({"result": null, "events": problems.iter().map(|text| ("warning", text)).collect::<Vec<_>>()})
+        }
+        Request::OutlineTargets { sessions } => {
+            json!({"result": OUTLINES.lock().unwrap_or_else(PoisonError::into_inner).find(&sessions), "events": []})
+        }
+        Request::DashboardSources { state } => json!({"result": dashboard::sources(&state), "events": []}),
+        Request::DashboardEntries { rows, now } => json!({"result": dashboard::entries(&rows, now), "events": []}),
+        Request::DashboardSections { rows } => json!({"result": dashboard::sections(&rows), "events": []}),
+        Request::PresenceLine(fields) => {
+            // Decode fractional timestamps after serde has removed the operation tag.
+            let request = serde_json::from_value(fields);
+            finish(request.as_ref().map(presence::line), json!([]))
+        }
+        Request::CompactTokens { count } => json!({"result": presence::compact(count), "events": []}),
+        Request::OutlineClose => {
+            OUTLINES.lock().unwrap_or_else(PoisonError::into_inner).close();
+            json!({"result": null, "events": []})
+        }
+        Request::LogoSync(request) => json!({"result": logo::sync(&request), "events": []}),
+        Request::PlacementNotes(query) => json!({"result": resolve::notes_files(&query), "events": []}),
+        Request::PlacementResolve(query) => {
+            let mut events = Vec::new();
+            let found = resolve::placement(&query, &mut events);
+            finish(found, json!(events))
+        }
+        Request::PlacementRun(job) => json!({"result": desktop::place_now(&job), "events": []}),
+        Request::PlacementSchedule { program, job } => finish(desktop::schedule(&program, &job), json!([])),
+        Request::PrimaryMonitor => json!({"result": primary::monitor(), "events": []}),
+        Request::CurrentWindow => json!({"result": primary::window(), "events": []}),
+        Request::CurrentWindowClass => json!({"result": primary::window_class(), "events": []}),
         Request::ChangeTimes { paths } => json!({"result": worktree::change_times(&paths), "events": []}),
         Request::WorktreeRoot { path } => json!({"result": worktree::root(&path), "events": []}),
+        // A refusal is an ordinary answer, so that the caller can tell it from a broken library.
+        Request::CodexAccounts(operation) => {
+            let result = codex_accounts::run(operation).map_or_else(|reason| json!({"refused": reason}), |value| json!({"done": value}));
+            json!({"result": result, "events": []})
+        }
         Request::NoteLink(operation) => json!({"result": note_link::run(&operation), "events": []}),
         Request::Recovery(query) => json!({"result": recovery::answer(&query), "events": []}),
         Request::Project(query) => json!({"result": project::answer(&query), "events": []}),
         Request::Sessions(operation) => finish(sessions::run(operation), json!([])),
+        Request::SessionGoal(query) => json!({"result": session_goal::read(&query), "events": []}),
         Request::GoalClock(query) => json!({"result": goal_clock::read(&query), "events": []}),
         Request::CodexTurns { files, metadata, agent } => {
             let (turns, events) = prompt_history::codex::turns(&files, metadata, agent);
@@ -127,6 +232,10 @@ fn answer(request: Request) -> Value {
             let (mut turns, events) = prompt_history::turns(&kind, &files, &launch);
             turns.retain(|turn| agent || turn.is_user());
             json!({"result": turns, "events": events})
+        }
+        Request::PromptRecords(query) => {
+            let (records, events) = prompt_history::records::read(&query);
+            json!({"result": records, "events": events})
         }
         Request::ClaudePrompt { record } => json!({"result": prompt_history::claude::prompt(&record), "events": []}),
         Request::OpencodeTurns { path, session } => {
@@ -159,6 +268,20 @@ fn answer(request: Request) -> Value {
         Request::PaneFacts { text } => json!({"result": pane::facts(&text), "events": []}),
         Request::PanePlain { styled } => json!({"result": pane::without_suggestion(&styled), "events": []}),
         Request::Lifecycle { terminal } => finish(lifecycle::read(terminal), json!([])),
+        Request::WorkflowRows { rows, observed, now } => {
+            let rows: Vec<Value> = rows.iter().map(|row| workflow::row::present(row, &observed, now)).collect();
+            json!({"result": rows, "events": []})
+        }
+        Request::WorkflowPayload { source, now } => {
+            let progress = source.map(|path| workflow::progress::read_at(&path, now)).unwrap_or_default();
+            json!({"result": progress.payload(), "events": []})
+        }
+        Request::RunRecords { pass } => {
+            let mut events = Vec::new();
+            let result = serde_json::from_value(pass).map_err(|error| error.to_string())
+                .and_then(|query| run_record::read(&query, &mut events));
+            finish(result, json!(events))
+        }
         Request::RuntimeSpans { home, state } => {
             let mut problems = Vec::new();
             let spans = runtime_history::collect(&home, &state, &mut problems);
@@ -166,6 +289,16 @@ fn answer(request: Request) -> Value {
             finish(spans, json!(events))
         }
         Request::SourceSpans { kind, path } => finish(runtime_history::source_spans(&kind, &path, &[]), json!([])),
+        Request::TrackerState { path } => finish(crate::tracker::load_state(&path), json!([])),
+        Request::NestedHook { root, command, token } => {
+            let pid = std::process::id().cast_signed();
+            finish(is_nested_hook(&root, &command, &token, pid), json!([]))
+        }
+        Request::OpencodeTheme(environment) => finish(opencode_theme::overrides(&environment), json!([])),
+        Request::TaskCategory(operation) => {
+            let (result, events) = task_category::run(&operation);
+            json!({"result": result, "events": events})
+        }
         Request::TaskTime { path, timeout, work } => {
             let timeout = Duration::from_secs_f64(timeout.as_f64().unwrap_or_default().clamp(0.0, 60.0));
             let result = serde_json::from_value(work).map_err(|error| error.to_string())
@@ -176,14 +309,19 @@ fn answer(request: Request) -> Value {
             let [start, end] = [start, end].map(|at| at.as_f64().unwrap_or_default());
             finish(runtime_history::turn_spans(&turn, start, end, &journals), json!([]))
         }
-        Request::SkillReads(scope) => {
-            let session = Session::new(&scope.provider, &scope.runtime, &scope.home);
-            let mut resolver = RESOLVER.lock().unwrap_or_else(PoisonError::into_inner);
-            let files = resolver.files(&session);
-            let events = json!(std::mem::take(&mut resolver.events));
-            // Another process can hold the state lock, so let other lookups go on.
-            drop(resolver);
-            finish(skills::collect(&scope, &files), events)
+        Request::SkillReads { root, sessions } => {
+            let mut events = Vec::new();
+            let result: io::Result<Vec<Value>> = sessions.iter().map(|entry| {
+                let Some(scope) = entry.scope(&root) else { return Ok(json!([])) };
+                let session = Session::new(&scope.provider, &scope.runtime, &scope.home);
+                let mut resolver = RESOLVER.lock().unwrap_or_else(PoisonError::into_inner);
+                let files = resolver.files(&session);
+                events.append(&mut resolver.events);
+                // Another process can hold the state lock, so let other lookups go on.
+                drop(resolver);
+                skills::collect(&scope, &files)
+            }).collect();
+            finish(result, json!(events))
         }
         request => look_up(request),
     }

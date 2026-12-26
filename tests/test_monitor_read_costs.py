@@ -14,7 +14,6 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
 import acc_logging_utils
 import agent_task_estimation
-import session_prompt_cache
 import session_prompt_history as history
 import session_prompt_history_claude_timing as timing
 
@@ -97,22 +96,6 @@ def test_rewritten_transcript_is_read_again(transcript, text) -> None:
     assert prompts() == [text, "last"]
     print(None)
 
-
-def test_callers_cannot_change_remembered_prompts(transcript) -> None:
-    """The returned list belongs to its caller.
-
-    Parameters: transcript - empty transcript.
-    Returns: None.
-    """
-    print(f"transcript={transcript}")
-    transcript.write_text(prompt_line("one"))
-    calls = []
-    read = lambda files: calls.append(files) or ["y"]
-    session_prompt_cache.unchanged_items("test", [transcript], read).clear()
-    assert session_prompt_cache.unchanged_items("test", [transcript], read) == ["y"] and len(calls) == 1
-    transcript.write_text(prompt_line("one") * 2)
-    assert session_prompt_cache.unchanged_items("test", [transcript], read) == ["y"] and len(calls) == 2
-    print(None)
 
 
 def test_latest_model_follows_the_transcript(transcript) -> None:

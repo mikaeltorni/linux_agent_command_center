@@ -236,7 +236,7 @@ refresh. A focused follow-up with another full test/code/commit cycle for the
 same feature keeps its number and uses its latest code-row description.
 No workflow skill changes or additional launch commands are needed. The
 existing summary service and its OpenRouter credentials must be configured.
-Offline checks: `python3 -m pytest tests/test_workflow_code_summaries.py
+Offline checks: `python3 -m pytest tests/test_outline_native.py
 tests/test_workflow_restored_summaries.py tests/test_workflow_description_groups.py -q`.
 
 The top-right workflow panel sits below the first terminal text line so the
@@ -283,10 +283,10 @@ check that the affected agent's assigned plan exists and advances. Use
 `acc pp rebuild` for missing or stale native content, and start a fresh agent
 to load the refreshed instructions.
 
-Terminal rendering is owned by `scripts/kitty_outline_helper.py`, using the
-shared `OutlineFrameHost.set_workflow_project` source path. After changing
-that helper, deploy with `bash install.sh --instructions-only`; this installs
-the runtime and restarts `agent-command-center-tmux.service` in place.
+Terminal rendering is owned by `acc-outline-helper`, a native program
+built from `src/outline/`. `acc-outline-helper --panel PLAN` prints a plan's
+panel as JSON and needs no display. After changing the program, deploy with
+`bash install.sh --instructions-only`; this installs the runtime and restarts `agent-command-center-tmux.service` in place.
 Regression checks and exact runners are documented in
 [workflow launch indicator coverage](../tests/workflow_launch_indicator_coverage.md)
 and [native instruction coverage](../tests/workflow_instruction_delivery_coverage.md).

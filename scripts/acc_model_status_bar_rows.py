@@ -7,7 +7,7 @@ from datetime import datetime, timezone
 from typing import Any, Callable, Iterable
 from agent_model_catalog import display_model, split_model_effort
 from agent_activity_age import TASK_COLORS, format_run_timer, task_estimate_label
-from agent_run_start import parse_iso_instant
+from stale_pane_monitor import parse_iso_timestamp as parse_iso_instant
 from rate_limit_timer import window_phase
 from session_skills import session_skill_reads
 from session_worktree import latest_worktree_for_kind, linked_worktrees_for_kind, linked_worktree_root
@@ -19,27 +19,6 @@ def _agent_row(
     row: dict[str, Any],
     registry_entry: dict[str, Any],
     *,
-    observed_at: datetime,
-    worktree_for: Callable[[str], str] | None,
-    workspaces: dict[str, int] | None = None,
-    project_tags: dict[str, str] | None = None,
-) -> dict[str, Any]:
-    """Build a display row, suppressing completion from before a pending prompt.
-
-    Thin wrapper delegating to __agent_row_impl.
-    Parameters: row, registry_entry, observed_at, worktree_for, workspaces, project_tags.
-    Returns: the __agent_row_impl result.
-    """
-    print(f"row={row}, registry_entry={registry_entry}, observed_at={observed_at}, worktree_for={worktree_for}, workspaces={workspaces}, project_tags={project_tags}", file=sys.stderr)
-    _result = __agent_row_impl(row, registry_entry, observed_at=observed_at, worktree_for=worktree_for, workspaces=workspaces, project_tags=project_tags)
-    print(_result, file=sys.stderr)
-    return _result
-
-def __agent_row_impl(
-    row: dict[str, Any],
-    registry_entry: dict[str, Any],
-    *,
-    observed_at: datetime,
     worktree_for: Callable[[str], str] | None,
     workspaces: dict[str, int] | None = None,
     project_tags: dict[str, str] | None = None,
@@ -47,12 +26,11 @@ def __agent_row_impl(
     """Build a display row, suppressing completion from before a pending prompt.
 
     Parameters: row - lifecycle snapshot; registry_entry - owning session metadata;
-        observed_at - lifecycle snapshot time;
         worktree_for - optional pane cwd probe; workspaces - project workspace map;
         project_tags - project label map.
     Returns: published taskbar row, including a capacity wait's elapsed time when known.
     """
-    print(f"row={object.__repr__(row)} registry_entry={object.__repr__(registry_entry)} observed_at={observed_at} worktree_for={worktree_for} workspaces={workspaces} project_tags={project_tags}")
+    print(f"row={object.__repr__(row)} registry_entry={object.__repr__(registry_entry)} worktree_for={worktree_for} workspaces={workspaces} project_tags={project_tags}")
     kind = str(row.get("kind") or registry_entry.get("kind") or "").strip().lower()
     tmux_name = str(row.get("tmux_name") or "").strip()
     env = registry_entry.get("launch_env") if isinstance(registry_entry.get("launch_env"), dict) else {}
@@ -133,7 +111,8 @@ def __agent_row_impl(
         "run_started_at": run_started_at,
         "run_active": run_active,
         "workflow": None,
-        "loaded_skills": session_skill_reads(registry_entry),
+        "loaded_skills": (session_skill_reads([registry_entry])[0] if row.get("loaded_skills") is None
+                          else row["loaded_skills"]),
         "task_time_estimate": row.get("task_time_estimate"),
         "goal_active": bool(row.get("goal_active")),
         "has_draft": bool(row.get("has_draft") or phase == "DRAFT"),
@@ -157,9 +136,6 @@ def __agent_row_impl(
     category = str(row.get("category") or "")
     if category in TASK_COLORS:
         result.update(category=category, category_color=TASK_COLORS[category])
-    result.update(_workflow_presentation(result, registry_entry, observed_at))
-    if _session_context_visible(result, observed_at):
-        result.update(_session_context_presentation(registry_entry, bool(result["goal_active"])))
     print(object.__repr__(result))
     return result
 

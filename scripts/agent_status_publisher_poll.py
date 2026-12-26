@@ -8,7 +8,6 @@ from pathlib import Path
 from typing import Any, Callable
 
 from agent_phase_resolve import codex_footer_elapsed_seconds, resolve_last_activity_at
-from agent_work_history import WorkHistory
 from antigravity_status import ACTIVE as ANTIGRAVITY_WORKING, read_launch_status
 from opencode_status import native_turn
 from stale_pane_monitor import capture_pane_tail, parse_iso_timestamp
@@ -31,7 +30,7 @@ class _EntryPoll:
     session_starts: dict[str, datetime]
     idle_done_seconds: float
     inactive_done_seconds: float | None
-    work_history: WorkHistory | None
+    history_path: Path | None
     rate_limit_status: dict[str, Any] | None
     registered_codex: frozenset[str] | set[str]
     provider_limits: dict[tuple[str, str], bool]

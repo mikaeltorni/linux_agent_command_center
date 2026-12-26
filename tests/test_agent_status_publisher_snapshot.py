@@ -9,7 +9,6 @@ import pytest
 import agent_status_publisher as publisher
 from agent_phase_resolve import PHASE_ATTN, PHASE_DONE, PHASE_DRAFT, PHASE_INTERRUPTED, PHASE_RUNNING, PHASE_STOPPED, codex_footer_elapsed_seconds, live_text_box_draft_text, live_text_box_has_draft, live_text_box_present, pane_has_active_goal, pane_turn_completed, pane_turn_in_progress
 from agent_activity_age import GOAL_TIMER_RGB, RUN_TIMER_RGB, activity_ages_for_entries
-from agent_work_history import WORK_HISTORY_FILENAME, WorkHistory
 from agent_status_publisher import AgentStatusEntry, apply_outlines_from_entries, activity_content_lines, build_agent_status_entries, build_status_snapshot, is_agent_write_change, log_phase_transitions, pane_write_fingerprint, publish_agent_status_tick, publisher_runtime_metadata, read_status_snapshot, snapshot_path, update_pane_activity, write_status_snapshot
 from stale_pane_monitor import INTERRUPTED_RUN_PHASE, STOPPED_RUN_PHASE
 
@@ -210,7 +209,7 @@ def test_publish_tick_records_a_finished_instance_and_skips_a_running_one(
     Returns: None.
     """
     print(f"tmp_path={tmp_path} monkeypatch={monkeypatch}")
-    from acc_cli_windows import DONE_ENV_NAME, parse_done_instance_ids
+    from acc_cli_windows import DONE_ENV_NAME
 
     now = _now()
     env_file = tmp_path / "env"
@@ -278,10 +277,13 @@ def test_publish_tick_records_a_finished_instance_and_skips_a_running_one(
     )
     assert snap["by_note_id"]["n1"]["phase"] == PHASE_DONE
     assert snap["by_note_id"]["note-grok"]["phase"] == PHASE_RUNNING
+    inactive = snap["readiness"]["acc-codex-s1"]
+    assert inactive["display_run_started_at"] is None
+    assert inactive["run_clock"] == {}
+    assert snap["readiness"]["acc-grok-live"]["run_clock"]["offset"] == 0
     text = env_file.read_text(encoding="utf-8")
     assert "export ACC_KEEP='stay'" in text
-    done = parse_done_instance_ids(text)
-    assert done == ("n1",)
+    assert f"export {DONE_ENV_NAME}='n1'" in text.splitlines()
     print(None)
 
 

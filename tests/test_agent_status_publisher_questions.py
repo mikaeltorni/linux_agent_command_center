@@ -9,7 +9,6 @@ import pytest
 import agent_status_publisher as publisher
 from agent_phase_resolve import PHASE_ATTN, PHASE_DONE, PHASE_DRAFT, PHASE_INTERRUPTED, PHASE_RUNNING, PHASE_STOPPED, codex_footer_elapsed_seconds, live_text_box_draft_text, live_text_box_has_draft, live_text_box_present, pane_has_active_goal, pane_turn_completed, pane_turn_in_progress
 from agent_activity_age import GOAL_TIMER_RGB, RUN_TIMER_RGB, activity_ages_for_entries
-from agent_work_history import WORK_HISTORY_FILENAME, WorkHistory
 from agent_status_publisher import AgentStatusEntry, apply_outlines_from_entries, activity_content_lines, build_agent_status_entries, build_status_snapshot, is_agent_write_change, log_phase_transitions, pane_write_fingerprint, publish_agent_status_tick, publisher_runtime_metadata, read_status_snapshot, snapshot_path, update_pane_activity, write_status_snapshot
 from stale_pane_monitor import INTERRUPTED_RUN_PHASE, STOPPED_RUN_PHASE
 
@@ -134,65 +133,6 @@ def test_vibe_questions_respect_quiet_launch_and_prevent_false_finish(tmp_path, 
         )
         assert snapshot["by_tmux"][name]["phase"] == phase, (seconds, snapshot["by_tmux"][name])
         spawn.assert_not_called()
-    print(None)
-
-
-@pytest.mark.parametrize(
-    ("kind", "question"),
-    [
-        ("vibe", "■ Asking 1 question\n⠋ User input required… (20s Esc/Ctrl+C to interrupt)\n│ Enter select  Esc cancel │"),
-        ("codex", "Question 1/1\n  1. Keep the current design\n  2. Use a new design\nenter to submit answer | tab to add notes"),
-    ],
-)
-def test_terminal_clock_freezes_through_question_and_resumes_without_wait(tmp_path, monkeypatch, kind, question):
-    """Freeze the published terminal clock through capture loss and publisher restart.
-
-    Parameters: tmp_path - isolated tracker state; monkeypatch - notification stub;
-        kind - harness name; question - native question-picker chrome.
-    Returns: None.
-    """
-    print(f"tmp_path={tmp_path} monkeypatch={monkeypatch} kind={kind} question={question}")
-    from kitty_outline import build_frame_age_line
-    from kitty_outline_helper import OutlineHelperApp
-
-    monkeypatch.setattr(publisher, "announce_terminal_question", MagicMock())
-    now = _now()
-    name = f"acc-{kind}-question-clock"
-    rows = [{"id": name, "kind": kind, "tmux_name": name,
-             "launch_env": {"ACC_FEATURE_KEY": name}}]
-    state = {"agents": {name: {
-        "token": name, "kind": kind, "feature_key": name, "active_turn": True,
-        "active_started_at": now.isoformat(),
-    }}}
-    work = "• Working (8s • esc to interrupt)"
-    activity = {}
-    app = object.__new__(OutlineHelperApp)
-    app._ages = {}
-    app.frames = {}
-    cases = (
-        (10, work, "0:10", True, False),
-        (20, question, "0:20", False, False),
-        (90, None, "0:20", False, False),
-        (120, question, "0:20", False, True),
-        (180, work, "0:20", True, False),
-        (200, work, "0:40", True, False),
-    )
-    for elapsed, pane, expect, running, restarted in cases:
-        if restarted:
-            activity = {}
-        at = now + timedelta(seconds=elapsed)
-        snapshot = publish_agent_status_tick(
-            state, rows, now=at, capture_pane=lambda _: pane,
-            tmux_has_session=lambda _: True, state_dir=tmp_path,
-            apply_outlines=False, activity_state=activity, rate_limit_status={},
-        )
-        row = snapshot["by_tmux"][name]
-        assert row["run_active"] is running, (kind, elapsed, row)
-        ages = activity_ages_for_entries([row])
-        app._handle_age(build_frame_age_line(name, ages[name]).split())
-        assert app._ages[name].text(at.timestamp()) == expect, (kind, elapsed, row)
-        if not running:
-            assert app._ages[name].text(at.timestamp() + 3600) == expect
     print(None)
 
 

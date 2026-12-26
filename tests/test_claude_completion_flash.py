@@ -5,7 +5,6 @@ import pytest
 
 from agent_phase_resolve import pane_completed_footer, pane_turn_in_progress
 from agent_status_publisher import build_agent_status_entries
-from agent_work_history import WorkHistory
 
 NOW = datetime(2026, 12, 21, 23, 0, tzinfo=timezone.utc)
 RULE = "─" * 40
@@ -31,7 +30,7 @@ def sample(tmp_path):
     }}}
     registry = [{"id": "session", "kind": "claude", "tmux_name": "acc-claude-flash",
                  "launch_env": {"ACC_FEATURE_KEY": "flash"}}]
-    history = WorkHistory(path=tmp_path / "work_history.json")
+    history = tmp_path / "work_history.json"
     activity = {}
 
     def publish(seconds, pane):
@@ -44,7 +43,7 @@ def sample(tmp_path):
         entry = build_agent_status_entries(
             state, registry, now=NOW + timedelta(seconds=seconds),
             capture_pane=lambda _: pane, tmux_has_session=lambda _: True,
-            work_history=history, activity_state=activity,
+            history_path=history, activity_state=activity,
             tmux_session_starts=lambda: {},
         )[0]
         print(entry)

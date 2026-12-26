@@ -7,7 +7,6 @@ from unittest.mock import MagicMock
 import pytest
 import codex_failover
 import tracker_sessions as sessions
-from kitty_outline_helper import BannerSpec, TerminalBannerHost
 from rate_limit_timer import terminal_banners_for_entries
 
 from test_codex_failover_common import _codex_row, _running_inputs, _seed_target, state
@@ -21,7 +20,7 @@ def test_status_tick_fails_over_after_cx2_recovers_with_saved_cx1_self_target(st
     """
     print(f"state={state} monkeypatch={monkeypatch}")
     from agent_status_publisher import publish_agent_status_tick
-    from codex_account_instances import run_instance_command
+    from codex_account_tools import run_instance_command
 
     assert run_instance_command(["priority", "1"]) == 0
     row = _codex_row(state)
@@ -66,7 +65,7 @@ def test_status_tick_uses_the_bar_schedule_after_a_native_handoff(state, monkeyp
     """
     print(f"state={state} monkeypatch={monkeypatch} check={check}")
     from agent_status_publisher import publish_agent_status_tick
-    from codex_account_instances import run_instance_command
+    from codex_account_tools import run_instance_command
 
     assert run_instance_command(["priority", "1"]) == 0
     row = _codex_row(state, note_id="cx-handoff")
@@ -114,8 +113,7 @@ def test_status_tick_uses_the_bar_schedule_after_a_native_handoff(state, monkeyp
             now=datetime.fromtimestamp(1001, timezone.utc), **options,
         )
         banner = syncer.sync.call_args.kwargs["rate_limit_timers"]["cx-handoff"]
-        spec = BannerSpec(banner.prefix, banner.deadline, banner.rgb, fallback=banner.fallback)
-        assert spec.text(now=1001) == "CX2→3"
+        assert (banner.prefix, banner.fallback, banner.deadline) == ("CX2→3", "", 0)
         retarget.assert_not_called()
     else:
         # CX1 has recovered by the time CX2 hits its limit. CX3 is scheduled
@@ -139,8 +137,7 @@ def test_status_tick_uses_the_bar_schedule_after_a_native_handoff(state, monkeyp
             now=datetime.fromtimestamp(2202, timezone.utc), **options,
         )
         banner = syncer.sync.call_args.kwargs["rate_limit_timers"]["cx-handoff"]
-        spec = BannerSpec(banner.prefix, banner.deadline, banner.rgb, fallback=banner.fallback)
-        assert spec.text(now=2202) == "CX3→1"
+        assert (banner.prefix, banner.fallback, banner.deadline) == ("CX3→1", "", 0)
         retarget.assert_called_once_with(row["id"], 3)
     print(None)
 
@@ -189,7 +186,7 @@ def test_cx3_status_tick_requires_live_source_and_opt_in(state, monkeypatch, quo
     """
     print(f"state={state} monkeypatch={monkeypatch} quota_case={quota_case}")
     from agent_status_publisher import publish_agent_status_tick
-    from codex_account_instances import create_instance, run_instance_command, select_instance
+    from codex_account_tools import create_instance, run_instance_command, select_instance
 
     for _ in range(2):
         create_instance(open_login=False)
@@ -251,7 +248,7 @@ def test_cx3_status_tick_requires_live_source_and_opt_in(state, monkeypatch, quo
     assert sessions.list_sessions(root=state) == before
     if quota_case == "rate-limit":
         banner = syncer.sync.call_args.kwargs["rate_limit_timers"]["acc-off"]
-        assert BannerSpec(banner.prefix, banner.deadline, banner.rgb, fallback=banner.fallback).display_prefix == "CX3"
+        assert (banner.prefix, banner.fallback) == ("CX3", "")
     print(None)
 
 

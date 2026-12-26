@@ -265,29 +265,6 @@ def workflow_stage_segments(progress: WorkflowProgress) -> tuple[WorkflowStage, 
     return result_tuple
 
 
-def workflow_stage_payload(stage: WorkflowStage) -> dict:
-    """Serialize one consolidated stage for the task menu and AFK display.
-
-    Parameters: stage - consolidated stage dataclass.
-    Returns: phase, status, label, description and any feature and measured step statuses.
-    """
-    print(f'stage={stage}')
-    result = {
-        'phase': stage.phase,
-        'status': stage.status,
-        'label': stage.label,
-        'description': stage.description,
-    }
-    if stage.steps:
-        result['steps'] = dict(stage.steps)
-    if stage.feature:
-        result['feature'] = stage.feature
-    if stage.stage:
-        result['stage'] = stage.stage
-    print(result)
-    return result
-
-
 def workflow_payload_stages(segments) -> tuple[WorkflowStage, ...]:
     """Rebuild consolidated stage records from published workflow metadata.
 

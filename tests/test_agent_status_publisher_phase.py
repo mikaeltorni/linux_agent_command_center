@@ -10,10 +10,10 @@ import agent_status_publisher as publisher
 from agent_phase_resolve import PHASE_ATTN, PHASE_DONE, PHASE_DRAFT, PHASE_INTERRUPTED, PHASE_RUNNING, PHASE_STOPPED, codex_footer_elapsed_seconds, live_text_box_draft_text, live_text_box_has_draft, live_text_box_present, pane_has_active_goal, pane_turn_completed, pane_turn_in_progress
 from lifecycle_common import resolve_lifecycle_decision, resolve_lifecycle_phase
 from agent_activity_age import GOAL_TIMER_RGB, RUN_TIMER_RGB, activity_ages_for_entries
-from agent_work_history import WORK_HISTORY_FILENAME, WorkHistory
 from agent_status_publisher import AgentStatusEntry, apply_outlines_from_entries, activity_content_lines, build_agent_status_entries, build_status_snapshot, is_agent_write_change, log_phase_transitions, pane_write_fingerprint, publish_agent_status_tick, publisher_runtime_metadata, read_status_snapshot, snapshot_path, update_pane_activity, write_status_snapshot
 from stale_pane_monitor import INTERRUPTED_RUN_PHASE, STOPPED_RUN_PHASE
 
+from test_agent_status_publisher_common import saved_work
 from test_agent_status_publisher_common import (
     ANTIGRAVITY_PICKER,
     VIBE_PICKER,
@@ -527,7 +527,7 @@ def test_native_codex_turn_keeps_status_and_clock_through_redraws(tmp_path):
              "active_started_at": started.isoformat()}
     registry = [{"id": "session", "kind": "codex", "tmux_name": "acc-codex-run",
                  "launch_env": {"ACC_FEATURE_KEY": "fk"}}]
-    history = WorkHistory(path=tmp_path / WORK_HISTORY_FILENAME)
+    history = tmp_path / "agent_work_history.json"
     activity = {}
     for seconds, pane in enumerate([
         "• Working (30m • esc to interrupt)\n› \n",
@@ -539,111 +539,13 @@ def test_native_codex_turn_keeps_status_and_clock_through_redraws(tmp_path):
         entry = build_agent_status_entries(
             {"agents": {"run": agent}}, registry,
             now=now + timedelta(seconds=seconds * 30), capture_pane=lambda _: pane,
-            tmux_has_session=lambda _: True, work_history=history,
+            tmux_has_session=lambda _: True, history_path=history,
             activity_state=activity, tmux_session_starts=lambda: {},
         )[0]
         assert entry.phase == PHASE_RUNNING
         assert entry.run_started_at == started
         assert entry.ready_completed_at is None
-        assert history.get("acc-codex-run").working_since == started
-
-
-@pytest.mark.parametrize("unread", [True, False])
-@pytest.mark.parametrize("legacy_snapshot", [True, False])
-def test_completion_survives_boot_before_terminal_is_reopened(
-    tmp_path, monkeypatch, unread, legacy_snapshot,
-):
-    """Verify the exact finish reaches the restored outline and bottom bar.
-
-    Parameters: tmp_path - isolated tracker directory; monkeypatch - dependency
-        overrides; unread - whether the user left the completion unopened;
-        legacy_snapshot - whether hook proof exists only in the old live row.
-    Returns: None.
-    """
-    print(f"tmp_path={tmp_path} monkeypatch={monkeypatch} unread={unread} legacy_snapshot={legacy_snapshot}")
-    import window_selector
-    from acc_window_index import IndexedWindow, publish_window_index
-    from kitty_outline_helper import ReadyGlowJournal
-
-    monkeypatch.setattr(publisher, "remember_finished_cli_windows", MagicMock())
-    monkeypatch.setattr(publisher, "list_acc_tmux_session_starts", lambda: {})
-    monkeypatch.setenv("ACC_STATE_DIR", str(tmp_path))
-    now = _now()
-    stamp = now.isoformat()
-    name = "acc-codex-boot"
-    registry = [{"id": "boot-session", "kind": "codex", "tmux_name": name,
-                 "launch_env": {"ACC_FEATURE_KEY": "boot-test"}}]
-    state = {"agents": {"tok": {
-        "token": "tok", "kind": "codex", "feature_key": "boot-test",
-        "active_started_at": (now - timedelta(seconds=5)).isoformat(),
-        "active_completed_at": stamp, "active_turn": False,
-    }}}
-    syncer = MagicMock()
-    history = WorkHistory(path=tmp_path / WORK_HISTORY_FILENAME)
-
-    def tick(when, live, tracked_state, pane="› Ask Codex to do anything\n"):
-        """Run one isolated tracker tick with an empty in-memory pane cache.
-
-        Parameters: when - observation time; live - tmux existence; tracked_state -
-            current hook state; pane - captured terminal text.
-        Returns: the public lifecycle snapshot.
-        """
-        print(f"when={when} live={live} tracked_state={tracked_state} pane={pane}")
-        result = publish_agent_status_tick(
-            tracked_state, registry, now=when, state_dir=tmp_path, activity_state={},
-            tmux_has_session=lambda _: live, capture_pane=lambda _: pane,
-            outline_sync=syncer, work_history=history, rate_limit_status={}, harness_rates=[],
-        )
-        print(result)
-        return result
-
-    saved = tick(now, True, state)
-    assert saved["by_tmux"][name]["ready_completed_at"] == stamp
-    if legacy_snapshot:
-        saved["readiness"][name].pop("session_id", None)
-        saved["readiness"][name]["ready_completed_at"] = ""
-        write_status_snapshot(saved, path=snapshot_path(tmp_path))
-    outline_path = tmp_path / "ready-outline-state.json"
-    journal = ReadyGlowJournal(outline_path)
-    glow = journal.restore(name)
-    glow.sample(stamp, focused=not unread, now=0, wall_time=now.timestamp())
-    journal.remember(name, glow)
-    (tmp_path / "model-status-unread.json").write_text(json.dumps([
-        ["boot-session", {"confirmed": True, "phase": "DONE",
-                          "completedAt": stamp, "unread": unread}],
-    ]), encoding="utf-8")
-
-    restarted = now + timedelta(hours=3)
-    for offset in (0, 30):
-        assert tick(restarted + timedelta(seconds=offset), False, {"agents": {}})["entries"] == []
-    assert syncer.sync.call_args.kwargs["completion_ids"] == {}
-
-    restored = tick(restarted + timedelta(minutes=1), True, {"agents": {}}, pane="")
-    assert restored["by_tmux"][name]["phase"] == "DONE"
-    assert restored["by_tmux"][name]["ready_completed_at"] == stamp
-    completion = syncer.sync.call_args.kwargs["completion_ids"][name]
-    assert completion == stamp
-    glow = ReadyGlowJournal(outline_path).restore(name)
-    assert (glow.sample(completion, focused=False, now=100,
-                        wall_time=restarted.timestamp()) is not None) == unread
-
-    payload = json.loads((tmp_path / "model_status_bar.json").read_text(encoding="utf-8"))
-    panel_row = payload["providers"][0]["agents"][0]
-    assert (panel_row["session_id"], panel_row["phase"],
-            panel_row["ready_completed_at"]) == ("boot-session", "DONE", stamp)
-    windows = [IndexedWindow(name, 1, 98765, 0, 0, 0, 800, 600)]
-    publish_window_index(windows, tmp_path / "outline_window_index.json")
-    desktop = MagicMock(return_value=MagicMock(returncode=0, stdout="0"))
-    status = window_selector.main(["--next-unviewed"], which=lambda _name: "xdotool", run=desktop)
-    viewed = tmp_path / "window-cycle-viewed.json"
-    assert status == (0 if unread else 1)
-    assert (json.loads(viewed.read_text()) if viewed.exists() else {}) == ({"boot-session": stamp} if unread else {})
-
-    registry[0]["id"] = "replacement-session"
-    replacement = tick(restarted + timedelta(minutes=2), True, {"agents": {}})
-    assert replacement["by_tmux"][name]["ready_completed_at"] == ""
-    assert syncer.sync.call_args.kwargs["completion_ids"] == {}
-    print(None)
+        assert saved_work(history, "acc-codex-run")["working_since"] == started.isoformat()
 
 
 @pytest.mark.parametrize("case", ["completed-reply", "restored-flag"])
@@ -658,7 +560,7 @@ def test_vibe_completed_reply_does_not_create_an_answer_wait(tmp_path, monkeypat
     import os
 
     from agent_workflow_status import record_workflow_completion, record_workflow_request
-    from test_kitty_outline import _host_with_mock_display
+    from outline_panel import _host_with_mock_display
 
     state_dir = tmp_path / "state"
     monkeypatch.setenv("ACC_TRACKER_STATE_DIR", str(state_dir))

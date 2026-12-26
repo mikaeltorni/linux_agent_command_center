@@ -3,7 +3,7 @@
 Run from the ACC project root with:
 
 ```
-env -u ACC_CODEX_INSTANCE ISC_COMPONENT_LIB_DIR="$HOME/projects/linux_installation_scripts_functions" PROGRAMMING_PROMPTS_DIR="$PWD/tmp/pytest-uninstalled-prompts" /home/mk/projects/agent_command_center/.venv/bin/python -m pytest tests/test_adaptive_task_estimation.py tests/test_task_time_estimation.py tests/test_reasoning_effort_estimation.py tests/test_timer_estimates.py tests/test_workflow_progress.py tests/test_agent_status_publisher.py tests/test_acc_model_status_bar.py tests/test_kitty_outline.py tests/test_standalone_install.py tests/test_session_prompt_history.py tests/test_agent_work_history.py -q
+env -u ACC_CODEX_INSTANCE ISC_COMPONENT_LIB_DIR="$HOME/projects/linux_installation_scripts_functions" PROGRAMMING_PROMPTS_DIR="$PWD/tmp/pytest-uninstalled-prompts" /home/mk/projects/agent_command_center/.venv/bin/python -m pytest tests/test_adaptive_task_estimation.py tests/test_task_time_estimation.py tests/test_reasoning_effort_estimation.py tests/test_timer_estimates.py tests/test_workflow_progress.py tests/test_agent_status_publisher.py tests/test_acc_model_status_bar.py tests/test_kitty_outline.py tests/test_standalone_install.py tests/test_session_prompt_history.py -q
 ```
 
 Every case has fresh `tmp_path` state and deterministic clocks. No network, AI,

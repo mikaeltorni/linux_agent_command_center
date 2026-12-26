@@ -17,7 +17,6 @@ import pytest
 import agent_status_publisher as publisher
 from agent_phase_resolve import PHASE_ATTN, PHASE_DONE, PHASE_DRAFT, PHASE_INTERRUPTED, PHASE_RUNNING, PHASE_STOPPED, codex_footer_elapsed_seconds, live_text_box_draft_text, live_text_box_has_draft, live_text_box_present, pane_has_active_goal, pane_turn_completed, pane_turn_in_progress
 from agent_activity_age import GOAL_TIMER_RGB, RUN_TIMER_RGB, activity_ages_for_entries
-from agent_work_history import WORK_HISTORY_FILENAME, WorkHistory
 from agent_status_publisher import AgentStatusEntry, apply_outlines_from_entries, activity_content_lines, build_agent_status_entries, build_status_snapshot, is_agent_write_change, log_phase_transitions, pane_write_fingerprint, publish_agent_status_tick, publisher_runtime_metadata, read_status_snapshot, snapshot_path, update_pane_activity, write_status_snapshot
 from stale_pane_monitor import INTERRUPTED_RUN_PHASE, STOPPED_RUN_PHASE
 
@@ -82,7 +81,6 @@ from test_agent_status_publisher_phase import (
     test_working_codex_pane_with_placeholder_stays_running,
     test_finished_claude_pane_with_draft_still_reports_draft,
     test_native_codex_turn_keeps_status_and_clock_through_redraws,
-    test_completion_survives_boot_before_terminal_is_reopened,
     test_vibe_completed_reply_does_not_create_an_answer_wait,
     test_vibe_composer_drafts_reach_console_status,
     test_vibe_native_spinner_keeps_quiet_turn_on_afk_display,
@@ -213,7 +211,6 @@ from test_agent_status_publisher_background import (
 from test_agent_status_publisher_questions import (
     test_question_picker_publishes_attention_and_speaks_once,
     test_vibe_questions_respect_quiet_launch_and_prevent_false_finish,
-    test_terminal_clock_freezes_through_question_and_resumes_without_wait,
 )
 from test_agent_status_publisher_review import (
     test_terminal_ahead_count_unions_session_worktree_commits,

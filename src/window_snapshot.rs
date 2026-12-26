@@ -21,29 +21,29 @@ const MAX_ITEMS: u32 = 1024;
 const MAX_DEPTH: usize = 32;
 
 /// State of one window; absent parts could not be read.
-#[derive(Debug, Default, PartialEq, Serialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
 pub struct WindowState {
     /// Position on the root window and size.
-    client_box: Option<(i32, i32, i32, i32)>,
+    pub client_box: Option<(i32, i32, i32, i32)>,
     /// Position inside the parent and size.
-    geometry: Option<(i32, i32, i32, i32)>,
-    extents: Vec<u32>,
-    desktop: Vec<u32>,
-    hidden: bool,
+    pub geometry: Option<(i32, i32, i32, i32)>,
+    pub extents: Vec<u32>,
+    pub desktop: Vec<u32>,
+    pub hidden: bool,
     /// Outermost ancestor below the root.
-    toplevel: Option<u32>,
-    toplevel_geometry: Option<(i32, i32, i32, i32)>,
-    toplevel_children: Vec<u32>,
+    pub toplevel: Option<u32>,
+    pub toplevel_geometry: Option<(i32, i32, i32, i32)>,
+    pub toplevel_children: Vec<u32>,
 }
 
 /// Open connection and the property names it uses.
 pub struct Reader {
     connection: RustConnection,
     root: u32,
-    extents: Atom,
-    desktop: Atom,
+    pub extents: Atom,
+    pub desktop: Atom,
     state: Atom,
-    hidden: Atom,
+    pub hidden: Atom,
 }
 
 /// Turn a refused request into nothing, keeping lost connections as errors.

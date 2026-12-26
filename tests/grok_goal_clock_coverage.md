@@ -1,7 +1,7 @@
 # Grok goal elapsed-clock regression
 
 Runner from the task or live repository root:
-`/home/mk/projects/agent_command_center/.venv/bin/python -m pytest -q tests/test_grok_goal_clock.py tests/test_active_task_clock.py tests/test_agent_status_publisher.py tests/test_padded_pane_status.py tests/test_agent_run_start.py tests/test_acc_model_status_bar.py`
+`/home/mk/projects/agent_command_center/.venv/bin/python -m pytest -q tests/test_grok_goal_clock.py tests/test_active_task_clock.py tests/test_agent_status_publisher.py tests/test_padded_pane_status.py tests/test_acc_model_status_bar.py`
 
 | Behavior / validation path | Saved case and independent expected observation |
 | --- | --- |

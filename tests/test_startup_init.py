@@ -7,7 +7,6 @@ import pytest
 
 from acc_model_status_bar import build_model_status_payload, format_agent_phase_label
 from agent_status_publisher import publish_agent_status_tick
-from kitty_outline import resolve_outline_color
 
 
 @pytest.mark.parametrize("pane", [
@@ -80,17 +79,4 @@ def test_startup_waits_for_native_start(tmp_path, monkeypatch, pane):
     assert row["phase"] == "DONE"
     assert row["run_active"] is False
     assert row["ready_completed_at"] == ended.isoformat()
-    print(None)
-
-
-def test_init_color():
-    """Use the neutral initialization color while keeping focus and rate cues.
-
-    Parameters: none.
-    Returns: None.
-    """
-    print("parameters=none")
-    assert resolve_outline_color(None, "INIT").hex_rgb == "7f8ea3"
-    assert resolve_outline_color(None, "INIT", focused=True).hex_rgb == "00ffe6"
-    assert resolve_outline_color(None, "INIT", rate_limited=True).hex_rgb == "f472b6"
     print(None)

@@ -89,61 +89,24 @@ DEFAULT_ATTENTION_TTL_SECONDS = 120.0
 _RUNTIME_STARTED_AT = datetime.now(timezone.utc).isoformat()
 
 
-def _goal_clock(*, grok: bool, home: Path | str, thread: str, **times: datetime | None) -> tuple[bool, datetime | None]:
-    """Read a session's goal with the native library.
+def goal_session(registry_entry: dict[str, Any], grok: bool) -> dict[str, Any] | None:
+    """Select the account folder and thread that hold a session's goal.
 
-    Parameters: grok - whether Grok owns the session; home - its data folder; thread - its session ID;
-        times - known times: now, task_started and session_started.
-    Returns: whether a goal is active, and its start in UTC when known.
+    Parameters: registry_entry - session metadata; grok - Grok owns the session, not a Codex CLI.
+    Returns: the native goal request, or None for a CLI without goals.
     """
-    print(f"grok={grok} home={home} thread={thread} times={times}")
-    active, started = acc_native.call(
-        logger, "goal_clock", grok=grok, home=str(home), thread=thread,
-        **{name: value.isoformat() if value is not None else None for name, value in times.items()},
-    )
-    result = (active, parse_iso_timestamp(started))
-    print(result)
-    return result
-
-
-def grok_thread_goal_clock(registry_entry: dict[str, Any]) -> tuple[bool, datetime | None]:
-    """Read the selected Grok session's goal and when it was made.
-
-    Parameters: registry_entry - session metadata with runtime id and native home.
-    Returns: active-goal flag and UTC creation instant, or no goal if unavailable.
-    """
-    print(f"registry_entry={object.__repr__(registry_entry)}")
+    print(f"registry_entry={object.__repr__(registry_entry)} grok={grok}")
     env = registry_entry.get("launch_env")
     env = env if isinstance(env, dict) else {}
-    home = Path(str(env.get("GROK_HOME") or env.get("CODEX_HOME")
-                    or os.environ.get("GROK_HOME") or Path.home() / ".grok")).expanduser()
-    thread_id = str(registry_entry.get("runtime_session_id") or "").strip()
-    result = _goal_clock(grok=True, home=home, thread=thread_id)
-    print(result)
-    return result
-
-
-def codex_thread_goal_clock(
-    registry_entry: dict[str, Any], now: datetime | None = None,
-    task_started_at: datetime | None = None, session_started_at: datetime | None = None,
-) -> tuple[bool, datetime | None]:
-    """Read the selected account thread's active goal and accumulated runtime.
-
-    Parameters: registry_entry - session metadata; now - observation time;
-        task_started_at - current turn start; session_started_at - terminal start.
-    Returns: active-goal flag and synthetic start for accumulated active time, if available.
-    """
-    print(f"registry_entry={object.__repr__(registry_entry)} now={now} task_started_at={task_started_at} "
-          f"session_started_at={session_started_at}")
-    result: tuple[bool, datetime | None] = (False, None)
-    kind = str(registry_entry.get("kind") or "").strip().lower()
-    env = registry_entry.get("launch_env")
-    home = str(env.get("CODEX_HOME") or "").strip() if isinstance(env, dict) else ""
-    if kind in CODEX_TRANSCRIPT_KINDS | {"grok"} and home:
-        result = _goal_clock(
-            grok=False, home=home, thread=str(registry_entry.get("runtime_session_id") or "").strip(),
-            now=now, task_started=task_started_at, session_started=session_started_at,
-        )
+    if grok:
+        home = str(Path(
+            env.get("GROK_HOME") or env.get("CODEX_HOME") or os.environ.get("GROK_HOME") or Path.home() / ".grok"
+        ).expanduser())
+    else:
+        kind = str(registry_entry.get("kind") or "").strip().lower()
+        home = str(env.get("CODEX_HOME") or "").strip() if kind in CODEX_TRANSCRIPT_KINDS | {"grok"} else ""
+    thread = str(registry_entry.get("runtime_session_id") or "").strip()
+    result = {"grok": grok, "home": home, "thread": thread} if home and thread else None
     print(result)
     return result
 
@@ -155,7 +118,8 @@ def codex_thread_has_active_goal(registry_entry: dict[str, Any]) -> bool:
     Returns: True only when that thread's native goal is active.
     """
     print(f"registry_entry={object.__repr__(registry_entry)}")
-    result = codex_thread_goal_clock(registry_entry)[0]
+    session = goal_session(registry_entry, False)
+    result = bool(session) and bool(acc_native.call(logger, "goal_clock", **session)[0])
     print(result)
     return result
 

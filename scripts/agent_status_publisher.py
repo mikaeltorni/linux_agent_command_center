@@ -78,16 +78,7 @@ from agent_phase_resolve import (
     strip_live_text_box_draft,
 )
 from opencode_status import active_goal, native_turn, sync_terminal_clocks
-from agent_run_start import (
-    resolve_display_run_started_at, resolve_paused_run_clock, resolve_run_started_at,
-    run_phase_is_active,
-)
-from agent_work_history import (
-    WorkHistory,
-    load_work_history,
-    resolve_last_worked_at,
-    run_evidence_survives_startup,
-)
+from agent_phase_resolve import run_phase_is_active
 from kitty_outline import (
     KittyOutlineSync,
     OutlineNoteInput,
@@ -111,7 +102,7 @@ from stale_pane_monitor import (
     stale_pane_message,
     pane_model_at_capacity,
 )
-from codex_account_instances import preferred_codex_instance, selected_instance_id
+from codex_accounts import preferred_codex_instance, selected_instance_id
 import codex_failover
 from acc_daily_runtime import RuntimeLedger
 from worktree_behind import WorktreeBehindCache, compute_unpushed_commits
@@ -144,6 +135,6 @@ AWAITING_USER_ANSWER = "awaiting-user-answer"
 # name, module attribute and CLI entrypoint keeps working unchanged.
 from sibling_loader import load_siblings
 
-load_siblings(globals(), ['agent_status_publisher_goals', 'agent_status_publisher_runtime', 'agent_status_publisher_registry', 'agent_status_publisher_pane', 'agent_status_publisher_entry', 'agent_status_publisher_worktree', 'agent_status_publisher_poll', 'agent_status_publisher_terminal_phase', 'agent_status_publisher_quota', 'agent_status_publisher_run_record', 'agent_status_publisher_entries', 'agent_status_publisher_phases', 'agent_status_publisher_snapshot', 'agent_status_publisher_outline', 'agent_status_publisher_status_bar', 'agent_status_publisher_announce', 'agent_status_publisher_readiness', 'agent_status_publisher_rate_actions', 'agent_status_publisher_tick', 'agent_status_publisher_watch', 'agent_status_publisher_background'])
+load_siblings(globals(), ['agent_status_publisher_goals', 'agent_status_publisher_runtime', 'agent_status_publisher_registry', 'agent_status_publisher_pane', 'agent_status_publisher_entry', 'agent_status_publisher_worktree', 'agent_status_publisher_poll', 'agent_status_publisher_terminal_phase', 'agent_status_publisher_quota', 'agent_status_publisher_entries', 'agent_status_publisher_phases', 'agent_status_publisher_snapshot', 'agent_status_publisher_outline', 'agent_status_publisher_status_bar', 'agent_status_publisher_announce', 'agent_status_publisher_readiness', 'agent_status_publisher_rate_actions', 'agent_status_publisher_tick', 'agent_status_publisher_watch', 'agent_status_publisher_background'])
 
 

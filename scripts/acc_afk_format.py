@@ -2,24 +2,12 @@
 """
 import math
 from datetime import date, datetime, timedelta, timezone
-from agent_run_start import parse_iso_instant, run_phase_is_active
+import sys
+import acc_native
+from acc_logging_utils import get_logger
 from workflow_stage_segments import PHASE_HEX, workflow_bar_spans, workflow_payload_stages
 
-
-
-
-def queued_seconds(row, now):
-    """Read a future auto-continue deadline from a published session.
-
-    Parameters: row - session with an optional queued reset timestamp; now - frame time in UTC.
-    Returns: seconds until automatic resume, or None without a future deadline.
-    """
-    print(f"row={row} now={now}")
-    deadline = parse_iso_instant(row.get("queued_reset_at"))
-    remaining = math.ceil((deadline - now).total_seconds()) if deadline else 0
-    result = remaining if remaining > 0 else None
-    print(result)
-    return result
+dashboard_logger = get_logger("acc_afk_format")
 
 
 def session_progress(row):
@@ -134,73 +122,29 @@ def elapsed_run_time(started_at, now):
     return result
 
 
-def awaiting_answer(row):
-    """Recognize a session paused at a question for the user.
-
-    Parameters: row - published lifecycle row.
-    Returns: whether this row is waiting for an answer.
-    """
-    print(f"row={row}")
-    result = row.get("phase") == "ATTN" and row.get("phase_reason") == "awaiting-user-answer"
-    print(result)
-    return result
-
-
 def dashboard_entries(snapshot, now):
-    """Select running, scheduled, capacity-blocked and unanswered question sessions.
-
-    Parameters: snapshot - decoded tracker status document; now - current time in UTC.
-    Returns: list of session rows paired with remaining wait seconds or None.
+    """Select the original session objects and their remaining wait times.
+    Parameters: snapshot - published status; now - UTC frame time.
+    Returns: visible session and optional countdown pairs in publisher order.
     """
-    print(f"snapshot={type(snapshot).__name__} now={now}")
-    rows = snapshot.get("entries", [])
-    result = []
-    for row in rows if isinstance(rows, list) else ():
-        if isinstance(row, dict):
-            wait_seconds = queued_seconds(row, now)
-            if (
-                wait_seconds is not None
-                or row.get("model_at_capacity") is True
-                or awaiting_answer(row)
-                or run_phase_is_active(row.get("phase"))
-            ):
-                result.append((row, wait_seconds))
-    print(f"count={len(result)}")
+    print(f"snapshot=<redacted> now={now}", file=sys.stderr)
+    rows = snapshot.get("entries")
+    if not isinstance(rows, list):
+        rows = []
+    selected = acc_native.call(
+        dashboard_logger, "dashboard_entries", rows=rows, now=round(now.timestamp() * 1_000_000)
+    )
+    result = [(rows[index], wait) for index, wait in selected]
+    print(f"result=<redacted sessions> count={len(result)}", file=sys.stderr)
     return result
 
 
 def dashboard_sources(state):
-    """Join current taskbar starts before checking visibility or counting running agents.
-
+    """Load the tracker and taskbar publications for the current frame.
     Parameters: state - tracker state directory.
-    Returns: dashboard status and the matching taskbar document.
+    Returns: merged agent status and matching taskbar document.
     """
-    print(f"state={state}")
-    status = read_snapshot(state / "agent_status_snapshot.json")
-    bar = read_snapshot(state / "model_status_bar.json")
-    observed = parse_iso_instant(bar.get("lifecycle_observed_at") or bar.get("updated_at"))
-    published = parse_iso_instant(status.get("updated_at"))
-    entries = status.get("entries")
-    rows = [row for row in entries if isinstance(row, dict)] if isinstance(entries, list) else []
-    if observed and (not published or observed >= published):
-        # A prompt can update the taskbar before the next tracker tick.
-        # Never let an older frame resurrect a finished session.
-        positions = {row["tmux_name"]: i for i, row in enumerate(rows) if row.get("tmux_name")}
-        for provider in bar.get("providers") or []:
-            agents = provider.get("agents") if isinstance(provider, dict) else None
-            for agent in agents if isinstance(agents, list) else ():
-                name = agent.get("tmux_name") if isinstance(agent, dict) else None
-                if not name or not run_phase_is_active(agent.get("phase")):
-                    continue
-                if name not in positions:
-                    positions[name] = len(rows)
-                    rows.append(agent)
-                else:
-                    index = positions[name]
-                    old = rows[index]
-                    if observed != published or old.get("phase") == "DONE":
-                        rows[index] = {**old, **agent}
-    if rows:
-        status = {**status, "entries": rows}
-    print("result=<redacted dashboard sources>")
-    return status, bar
+    print(f"state={state}", file=sys.stderr)
+    result = tuple(acc_native.call(dashboard_logger, "dashboard_sources", state=str(state)))
+    print("result=<redacted publications>", file=sys.stderr)
+    return result

@@ -1,15 +1,14 @@
 """Documentation features keep the documentation phase and its colour."""
 
-import json
+import time
 
 import pytest
 
+import acc_native
 from acc_afk_format import workflow_segments
 from agent_workflow_status import archive_agent_plans, read_workflow_progress
-from kitty_outline_helper import workflow_description_lines
 from workflow_stage_segments import (
-    PHASE_HEX, workflow_payload_stages, workflow_progress_blocks, workflow_stage_payload,
-    workflow_stage_segments,
+    PHASE_HEX, workflow_payload_stages, workflow_progress_blocks, workflow_stage_segments,
 )
 
 
@@ -88,30 +87,12 @@ def test_delegated_documentation_is_drawn_in_the_documentation_colour(delegated)
     assert all(len(b.steps) == 4 for b in blocks)
     code = [b for b in workflow_progress_blocks(progress) if b.phase == 'Write code']
     assert [(b.status, b.steps) for b in code] == [('skipped', ())]
-    payload = json.loads(json.dumps([workflow_stage_payload(b) for b in workflow_progress_blocks(progress)]))
+    payload = acc_native.call(None, 'workflow_payload', source=str(delegated), now=time.time_ns())['segments']
     assert [b.steps for b in workflow_payload_stages(payload) if b.phase == 'Write documentation'] == [
         b.steps for b in blocks]
     colors = [color for *_, color in workflow_segments({'segments': payload}, 600)]
     assert colors.count(PHASE_HEX['Write documentation']) >= 5
     assert PHASE_HEX['Write code'] not in colors
-    print(None)
-
-
-def test_documentation_panel_lists_features_once(delegated):
-    """Describe each documentation feature by its writing action, not all four rows.
-
-    Parameters: delegated - parent plan with subagent plans.
-    Returns: None.
-    """
-    print(f'delegated={delegated}')
-    progress = read_workflow_progress(delegated)
-    lines = workflow_description_lines(progress, ())
-    text = '\n'.join(lines)
-    assert 'Rewrite c/readme' in text.partition('Completed')[0]
-    assert 'Rewrite a/readme' in text.partition('Completed')[2]
-    assert 'Inspect' not in text and 'Commit' not in text
-    segment = next(s for s in workflow_stage_segments(progress) if s.phase == 'Write documentation')
-    assert 'Writing' in segment.description and 'Tests' not in segment.description
     print(None)
 
 

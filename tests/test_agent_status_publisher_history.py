@@ -10,10 +10,10 @@ import agent_status_publisher as publisher
 from agent_phase_resolve import PHASE_ATTN, PHASE_DONE, PHASE_DRAFT, PHASE_INTERRUPTED, PHASE_RUNNING, PHASE_STOPPED, codex_footer_elapsed_seconds, live_text_box_draft_text, live_text_box_has_draft, live_text_box_present, pane_has_active_goal, pane_turn_completed, pane_turn_in_progress
 from lifecycle_common import resolve_lifecycle_decision
 from agent_activity_age import GOAL_TIMER_RGB, RUN_TIMER_RGB, activity_ages_for_entries
-from agent_work_history import WORK_HISTORY_FILENAME, WorkHistory
 from agent_status_publisher import AgentStatusEntry, apply_outlines_from_entries, activity_content_lines, build_agent_status_entries, build_status_snapshot, is_agent_write_change, log_phase_transitions, pane_write_fingerprint, publish_agent_status_tick, publisher_runtime_metadata, read_status_snapshot, snapshot_path, update_pane_activity, write_status_snapshot
 from stale_pane_monitor import INTERRUPTED_RUN_PHASE, STOPPED_RUN_PHASE
 
+from test_agent_status_publisher_common import save_work, saved_work
 from test_agent_status_publisher_common import (
     ANTIGRAVITY_PICKER,
     VIBE_PICKER,
@@ -59,7 +59,7 @@ def test_work_history_survives_a_reboot_and_is_published(
             }
         }
     }
-    history = WorkHistory.load(state_dir=tmp_path)
+    history = tmp_path / "agent_work_history.json"
     activity: dict[str, dict[str, object]] = {}
     busy_pane = "\u2022 Working (17s \u2022 esc to interrupt)\n\n\u203a \n"
     idle_pane = "\u203a \n"
@@ -74,7 +74,6 @@ def test_work_history_survives_a_reboot_and_is_published(
             state_dir=tmp_path,
             apply_outlines=False,
             activity_state=activity,
-            work_history=history,
         )
 
     _tick(working_state, worked, busy_pane)
@@ -86,7 +85,7 @@ def test_work_history_survives_a_reboot_and_is_published(
     ).isoformat()
     _tick(ended_state, worked + timedelta(seconds=60), idle_pane)
 
-    stored = json.loads((tmp_path / WORK_HISTORY_FILENAME).read_text())
+    stored = json.loads((tmp_path / "agent_work_history.json").read_text())
     assert stored["sessions"]["acc-codex-s1"]["working_since"] == ""
     assert stored["sessions"]["acc-codex-s1"]["last_worked_at"]
 
@@ -115,7 +114,7 @@ def test_work_history_survives_a_reboot_and_is_published(
 def test_an_idle_terminal_never_writes_the_work_history(tmp_path: Path, monkeypatch):
     """A fleet of idle terminals must cost no history writes at all."""
     monkeypatch.setenv("ACC_TRACKER_STATE_DIR", str(tmp_path))
-    history = WorkHistory.load(state_dir=tmp_path)
+    history = tmp_path / "agent_work_history.json"
     now = _now()
     state = {
         "agents": {
@@ -138,9 +137,8 @@ def test_an_idle_terminal_never_writes_the_work_history(tmp_path: Path, monkeypa
         state_dir=tmp_path,
         apply_outlines=False,
         activity_state={},
-        work_history=history,
     )
-    assert not (tmp_path / WORK_HISTORY_FILENAME).exists()
+    assert not (tmp_path / "agent_work_history.json").exists()
 
 
 def test_a_restored_window_publishes_its_own_session_start(
@@ -297,7 +295,6 @@ def test_a_restored_transcript_repaint_is_not_recorded_as_work(
             state_dir=tmp_path,
             apply_outlines=False,
             activity_state=activity,
-            work_history=history,
         )
         print(result)
         return result
@@ -358,7 +355,6 @@ def test_a_codex_restore_stays_idle_until_task_start(
         state_dir=tmp_path,
         apply_outlines=False,
         activity_state={},
-        work_history=history,
     )
 
     row = snap["by_note_id"]["n1"]
@@ -419,19 +415,19 @@ def test_completed_footer_freezes_work_history_despite_stale_active_hook(tmp_pat
     }}}
     registry = [{"id": "session", "kind": "codex", "tmux_name": "acc-finished",
                  "launch_env": {"ACC_FEATURE_KEY": "fk"}}]
-    history = WorkHistory(path=tmp_path / WORK_HISTORY_FILENAME)
-    history.observe("acc-finished", working=True, now=now - timedelta(seconds=1))
+    history = tmp_path / "agent_work_history.json"
+    save_work(history, "acc-finished", now - timedelta(seconds=1), now - timedelta(seconds=1))
     activity = {}
     stamps = []
     for at in (now, now + timedelta(seconds=1), now + timedelta(seconds=12)):
         entry = build_agent_status_entries(
             state, registry, now=at,
             capture_pane=lambda _: "Worked for 6m 17s · Sep 27 at 10:39 AM\n› Ask Codex to do anything\n",
-            tmux_has_session=lambda _: True, work_history=history,
+            tmux_has_session=lambda _: True, history_path=history,
             activity_state=activity, tmux_session_starts=lambda: {},
         )[0]
         assert entry.phase == "DONE"
-        assert history.get("acc-finished").working_since is None
+        assert saved_work(history, "acc-finished")["working_since"] == ""
         stamps.append(entry.last_worked_at)
     assert stamps == [now, now, now]
 
@@ -445,7 +441,7 @@ def test_ready_glow_ignores_startup_and_quiet_redraw_until_final_footer(tmp_path
     print(f"tmp_path={tmp_path}")
     now = _now()
     registry = [{"id": "session", "kind": "codex", "tmux_name": "acc-glow"}]
-    history = WorkHistory(path=tmp_path / WORK_HISTORY_FILENAME)
+    history = tmp_path / "agent_work_history.json"
     state = {"agents": {"run": {"token": "run", "kind": "codex", "feature_key": "clock",
         "active_turn": False, "active_started_at": ""}}}
     registry[0]["launch_env"] = {"ACC_FEATURE_KEY": "clock"}
@@ -466,7 +462,7 @@ def test_ready_glow_ignores_startup_and_quiet_redraw_until_final_footer(tmp_path
         entries = build_agent_status_entries(
             state, registry, now=now + timedelta(seconds=seconds),
             capture_pane=lambda _: pane, tmux_has_session=lambda _: True,
-            work_history=history, activity_state=activity, tmux_session_starts=lambda: {},
+            history_path=history, activity_state=activity, tmux_session_starts=lambda: {},
         )
         apply_outlines_from_entries(entries, outline_sync=syncer)
         output = syncer.sync.call_args.kwargs["completion_ids"]
@@ -502,7 +498,7 @@ def test_native_completion_hook_triggers_glow_without_a_final_footer(tmp_path):
                  "launch_env": {"ACC_FEATURE_KEY": "fk"}}]
     entry = build_agent_status_entries(
         state, registry, now=now, capture_pane=lambda _: "› Ask Codex to do anything\n",
-        tmux_has_session=lambda _: True, work_history=WorkHistory(path=tmp_path / WORK_HISTORY_FILENAME),
+        tmux_has_session=lambda _: True, history_path=tmp_path / "agent_work_history.json",
         activity_state={}, tmux_session_starts=lambda: {},
     )[0]
     assert entry.phase == "DONE"
@@ -577,7 +573,7 @@ def test_confirmed_completion_outlives_stale_active_hook_when_footer_hidden(tmp_
         state, registry, now=now + timedelta(seconds=40),
         capture_pane=lambda _: "› Ask Codex to do anything\n",
         tmux_has_session=lambda _: True, activity_state=activity,
-        work_history=WorkHistory(path=tmp_path / WORK_HISTORY_FILENAME),
+        history_path=tmp_path / "agent_work_history.json",
         tmux_session_starts=lambda: {},
     )[0]
     assert row.phase == "DONE"
@@ -619,7 +615,7 @@ def test_startup_paint_alone_is_not_published_as_running(
     registry = [{"id": "s1", "kind": "vibe", "tmux_name": "acc-vibe-s1",
                  "launch_env": {"ACC_FEATURE_KEY": "fk"}}]
     activity: dict[str, dict[str, object]] = {}
-    history = WorkHistory.load(state_dir=tmp_path)
+    history = tmp_path / "agent_work_history.json"
     for age in sorted({4, 10, *expected}):
         row = publish_agent_status_tick(
             {"agents": {"tok": agent}}, registry,
@@ -627,7 +623,7 @@ def test_startup_paint_alone_is_not_published_as_running(
             capture_pane=lambda _n: pane_at(age),
             tmux_has_session=lambda _n: True,
             state_dir=tmp_path, apply_outlines=False,
-            activity_state=activity, work_history=history,
+            activity_state=activity,
         )["by_tmux"]["acc-vibe-s1"]
         if age in expected:
             assert (row["phase"], row["run_active"]) == (

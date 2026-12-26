@@ -6,7 +6,6 @@ import pytest
 
 from agent_phase_resolve import pane_completed_footer, pane_turn_in_progress
 from agent_status_publisher import build_agent_status_entries
-from agent_work_history import WorkHistory
 
 NOW = datetime(2026, 12, 23, 1, 0, tzinfo=timezone.utc)
 RULE = "─" * 80
@@ -119,7 +118,7 @@ def test_stop_hook_does_not_finish_a_background_agent_wait(tmp_path, ended_ago, 
     }}}
     registry = [{"id": "session", "kind": "claude", "tmux_name": "acc-claude-wait",
                  "launch_env": {"ACC_FEATURE_KEY": "wait"}}]
-    history = WorkHistory(path=tmp_path / "work_history.json")
+    history = tmp_path / "work_history.json"
     activity = {}
 
     def publish(seconds, pane):
@@ -132,7 +131,7 @@ def test_stop_hook_does_not_finish_a_background_agent_wait(tmp_path, ended_ago, 
         entry = build_agent_status_entries(
             state, registry, now=NOW + timedelta(seconds=seconds),
             capture_pane=lambda _: pane, tmux_has_session=lambda _: True,
-            work_history=history, activity_state=activity, tmux_session_starts=lambda: {},
+            history_path=history, activity_state=activity, tmux_session_starts=lambda: {},
         )[0]
         print(entry)
         return entry
@@ -163,7 +162,7 @@ def test_visible_draft_does_not_end_a_background_agent_wait():
                  "launch_env": {"ACC_FEATURE_KEY": "wait"}}]
     entry = build_agent_status_entries(
         state, registry, now=NOW, capture_pane=lambda _: pane, tmux_has_session=lambda _: True,
-        work_history=WorkHistory(), activity_state={},
+        activity_state={},
         tmux_session_starts=lambda: {},
     )[0]
     assert (entry.phase, entry.phase_reason) == ("RUNNING", "in-flight-footer")

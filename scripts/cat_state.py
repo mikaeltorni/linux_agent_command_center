@@ -8,33 +8,22 @@ from contextlib import contextmanager, nullcontext, redirect_stdout
 
 
 
+class DamagedStateError(RuntimeError):
+    """The saved agent table could not be read and must not be replaced."""
+
+
 def load_state() -> dict:
-    """Load and normalize tracker state from disk."""
+    """Load this boot's agent table through the native tracker.
+
+    Parameters: none.
+    Returns: the normalized table, raising DamagedStateError for an unreadable file.
+    """
+    print("parameters=none", file=sys.stderr)
     try:
-        old_state = json.loads(STATE_FILE.read_text(encoding="utf-8"))
-    except Exception:
-        old_state = {}
-
-    current_boot = boot_id()
-    if old_state.get("boot_id") != current_boot:
-        # Boot changed; reset volatile runtime state.
-        state = default_state()
-    else:
-        state = old_state
-
-    state.setdefault("agents", {})
-    state.setdefault("retired_end_hook_agents", {})
-    state.setdefault("lmstudio", {})
-    state.setdefault("usage", {})
-    state.setdefault("qwen_queue", [])
-    state.setdefault("pending_qwen_interrupts", {})
-    settings = state.setdefault("settings", {})
-    settings.setdefault("qwen_parallelism", DEFAULT_QWEN_PARALLELISM)
-    state.setdefault("shutdown_requested", False)
-    state.setdefault("shutdown_requested_at", None)
-    state.setdefault("session_watch_initialized", False)
-    state.setdefault("session_offsets", {})
-    state.setdefault("session_context", {})
+        state = acc_native.call(None, "tracker_state", path=str(STATE_FILE))
+    except RuntimeError as exc:
+        raise DamagedStateError(str(exc)) from exc
+    print("state=<private agent table>", file=sys.stderr)
     return state
 
 

@@ -435,10 +435,9 @@ def cmd_w(args) -> int:
     Returns: 0 when those instances are done, otherwise 1.
     """
     print(f"args={args}")
-    from acc_cli_windows import parse_cli_window_selector, wait_for_selected_cli_windows
+    from acc_cli_windows import wait_for_selected_cli_windows
 
-    display_ids = parse_cli_window_selector(getattr(args, "selector", None))
-    code = wait_for_selected_cli_windows(display_ids)
+    code = wait_for_selected_cli_windows(getattr(args, "selector", None))
     print(code)
     return code
 

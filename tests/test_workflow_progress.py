@@ -2,8 +2,6 @@
 
 import pytest
 from agent_workflow_status import read_workflow_progress, read_workflow_tasks, read_workflow_stage
-from kitty_outline_helper import WorkflowProgressSpec
-from test_workflow_stage_segments import expected_stage_section
 
 PHASES = '''## Tasks
 | Order | Task | Status | Details |
@@ -30,25 +28,6 @@ def plan(tmp_path, content=PHASES + MICRO):
     p.parent.mkdir(parents=True, exist_ok=True)
     p.write_text(content)
     return p
-
-
-def test_current_phase_counts_and_caption(tmp_path):
-    """Preserve measured progress while displaying explicit skipped actions.
-
-    Parameters: tmp_path - isolated workflow project.
-    Returns: None.
-    """
-    print(f'tmp_path={tmp_path}')
-    progress = read_workflow_progress(plan(tmp_path))
-    assert progress.stage == 'Write code'
-    assert progress.phase_counts('Write code') == (2, 4)
-    assert progress.label == 'Write code 2 out of 4'
-    assert progress.microsteps[1].action == 'Test quoted | input'
-    spec = WorkflowProgressSpec(progress.tasks, progress.microsteps)
-    assert spec.text().splitlines() == [
-        'Write code 2 out of 4', 'Skipped: Unselected helper',
-        *expected_stage_section(progress)]
-    print(None)
 
 
 def test_legacy_plan_retains_phase_without_invented_counts(tmp_path):
@@ -116,90 +95,6 @@ def test_all_complete_and_all_skipped_phases(tmp_path):
 def test_invalid_step_conversion_is_ignored(tmp_path, token):
     content = PHASES + '## Microsteps\n| ' + token + ' | Write code | Bad step | complete | evidence |\n'
     assert read_workflow_progress(plan(tmp_path, content)).microsteps == ()
-
-
-def test_caption_is_painted_below_the_bar(monkeypatch):
-    from unittest.mock import MagicMock
-    import kitty_outline_helper as helper
-    display = MagicMock()
-    display.text_extents.return_value = (120, 14, 11)
-    display.xft_color.return_value = helper.XftColor()
-    banner = helper.TerminalBannerHost(display, 'n1', align='right', y_offset=42)
-    banner.spec = WorkflowProgressSpec((('Write code', 'in_progress'),))
-    banner.win, banner._draw = 10, object()
-    banner._ensure_window = lambda: True
-    xft = MagicMock()
-    monkeypatch.setattr(helper, '_XFT', xft)
-    monkeypatch.setattr(helper, '_X11', MagicMock())
-    banner.place(100, 200, 800, 4, None, None, now=1)
-    display.paint_progress.assert_called_once()
-    first = xft.XftDrawStringUtf8.call_args_list[0].args
-    assert first[4] == helper.BANNER_PAD_Y + 11 + helper.WORKFLOW_TEXT_OFFSET
-    assert first[5] == b'Write code'
-    assert len(xft.XftDrawStringUtf8.call_args_list) > 1
-    assert display.place.call_args.args[1] + display.place.call_args.args[3] == 896
-
-
-def test_code_microsteps_expand_between_phase_boundaries(tmp_path):
-    """Collapse measured code actions into one equal phase block.
-
-    Parameters: tmp_path - isolated workflow project.
-    Returns: None.
-    """
-    print(f'tmp_path={tmp_path}')
-    progress = read_workflow_progress(plan(tmp_path))
-    spec = WorkflowProgressSpec(progress.tasks, progress.microsteps)
-    rects = spec.rectangles(280)
-    assert len(rects) == 4  # plan, worktree, consolidated code phase, docs
-    assert [r[2] for r in rects] == [
-        (92, 168, 255), (174, 129, 255), (55, 211, 190), (96, 73, 46),
-    ]
-    gaps = [rects[i + 1][0] - rects[i][0] - rects[i][1] for i in range(3)]
-    assert gaps == [7, 7, 7]
-    assert rects[-1][0] + rects[-1][1] == 280
-    assert all(r[1] > 0 for r in rects)
-    assert spec.text().splitlines() == [
-        'Write code 2 out of 4', 'Skipped: Unselected helper',
-        *expected_stage_section(progress)]
-    print(None)
-
-
-def test_segments_resize_safely_with_many_actions(tmp_path):
-    rows = ''.join(f'| {i} | Write code | Edit target {i} | pending | later |\n' for i in range(1, 101))
-    p = plan(tmp_path, PHASES + '## Microsteps\n' + rows)
-    progress = read_workflow_progress(p)
-    spec = WorkflowProgressSpec(progress.tasks, progress.microsteps)
-    for width in (1, 20, 120, 280):
-        rects = spec.rectangles(width)
-        assert all(left >= 0 and size > 0 and left + size <= width for left, size, _ in rects)
-        assert all(rects[i][0] + rects[i][1] <= rects[i + 1][0] for i in range(len(rects) - 1))
-    assert len(spec.rectangles(280)) == 4
-
-
-def test_microstep_changes_refresh_bar_even_when_caption_is_unchanged(tmp_path, monkeypatch):
-    """Refresh changed segments while retaining the same measured caption.
-
-    Parameters: tmp_path - isolated project; monkeypatch - controlled clock.
-    Returns: None.
-    """
-    print(f"tmp_path={tmp_path} monkeypatch={monkeypatch}")
-    import kitty_outline_helper as helper
-    from test_kitty_outline import _host_with_mock_display
-    p = plan(tmp_path)
-    host, _ = _host_with_mock_display()
-    monkeypatch.setattr(helper.time, 'monotonic', lambda: 10)
-    host.set_workflow_project(str(p))
-    host._refresh_workflow()
-    before = host.workflow.spec.rectangles(280)
-    p.write_text((PHASES + MICRO).replace('| in_progress | editing |', '| pending | waiting |'))
-    monkeypatch.setattr(helper.time, 'monotonic', lambda: 11)
-    host._refresh_workflow()
-    changed = read_workflow_progress(p)
-    assert host.workflow.spec.text().splitlines() == [
-        'Write code 2 out of 4', 'Skipped: Unselected helper',
-        *expected_stage_section(changed)]
-    assert host.workflow.spec.rectangles(280) != before
-    print(None)
 
 
 STALE_TASKS = '''## Tasks

@@ -175,7 +175,7 @@ from tracker_sessions import (
     ACC_TRANSFER_SOURCE_TMUX_ENV,
 )
 from worktree_transfer import HARNESS_TO_KIND, prepare_transfer_plan
-from codex_account_instances import (
+from codex_accounts import (
     INSTANCE_ENV as ACC_CODEX_INSTANCE_ENV,
     CodexInstanceError,
     list_instances,

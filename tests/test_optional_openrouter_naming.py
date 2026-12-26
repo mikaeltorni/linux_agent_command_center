@@ -6,15 +6,11 @@ import json
 import os
 import subprocess
 from pathlib import Path
-from types import SimpleNamespace
 
 from test_agent_tracker_runtime import load_tracker_module
 import acc_help
-import acc_model_status_bar
-import agent_status_publisher
 import openrouter_key
 import tracker_sessions
-import workflow_code_summaries
 
 
 def _write_fake_helper(path: Path, payload: dict[str, str], log_file: Path) -> None:
@@ -33,99 +29,6 @@ def _write_fake_helper(path: Path, payload: dict[str, str], log_file: Path) -> N
     )
     path.write_text(body, encoding="utf-8")
     path.chmod(0o700)
-    print(None)
-
-
-def test_missing_openrouter_key_skips_api_uses_agent_kind_and_white_logo(
-    tmp_path, monkeypatch
-):
-    """Skip helper calls, name sessions with agent kind, and omit logo tint when key is absent.
-
-    Parameters: tmp_path - isolated workspace and state; monkeypatch - isolated environment.
-    Returns: None.
-    """
-    print(f"tmp_path={tmp_path} monkeypatch={monkeypatch}")
-    tracker = load_tracker_module()
-    env_file = tmp_path / ".env"
-    log_file = tmp_path / "helper.log"
-    helper = tmp_path / "kitty-terminal-description"
-    _write_fake_helper(
-        helper,
-        {"status": "ok", "label": "Should Not Run", "category": "feature"},
-        log_file,
-    )
-
-    monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
-    monkeypatch.setenv("OPENROUTER_ENV_FILE", str(env_file))
-    monkeypatch.setattr(tracker, "STATE_DIR", tmp_path)
-    monkeypatch.setattr(tracker, "kitty_description_executable", lambda: str(helper))
-    monkeypatch.setattr(tracker, "should_wrap_agent_launch", lambda *a, **k: False)
-    monkeypatch.setattr(tracker, "launch_feature_key", lambda: "sess-no-key")
-
-    titles: list[str] = []
-    workers: list[object] = []
-    monkeypatch.setattr(
-        tracker, "set_terminal_prompt_title", lambda title, **_kw: titles.append(title)
-    )
-    monkeypatch.setattr(
-        tracker,
-        "subprocess",
-        SimpleNamespace(
-            **{
-                **vars(tracker.subprocess),
-                "Popen": lambda *args, **kwargs: workers.append((args, kwargs)),
-            }
-        ),
-    )
-
-    tracker.set_launch_prompt_title("codex", "fix startup crash", str(tmp_path))
-    assert workers == []
-    assert titles and titles[0].startswith("(codex) - ")
-
-    title = tracker.summarized_prompt_title(
-        "fix startup crash", str(tmp_path), feature_key="sess-no-key", kind="claude"
-    )
-    assert title.startswith("(claude) - ")
-    assert not log_file.exists()
-
-    assert (
-        tracker_sessions.resolve_summary_label(
-            str(tmp_path),
-            "codex",
-            feature_key="sess-no-key",
-            raw_prompt="fix startup crash",
-            root=tmp_path,
-        )
-        == "(codex)"
-    )
-
-    row = {
-        "id": "acc-no-key",
-        "kind": "codex",
-        "project_path": str(tmp_path),
-        "tmux_name": "acc-no-key",
-        "launch_env": {"ACC_FEATURE_KEY": "sess-no-key"},
-        "summary": "(codex)",
-    }
-    entries = agent_status_publisher.build_agent_status_entries(
-        {},
-        [row],
-        state_dir=tmp_path,
-        capture_pane=lambda _: "",
-        tmux_has_session=lambda _: True,
-        tmux_session_starts=lambda: {},
-    )
-    panel = acc_model_status_bar.build_model_status_payload(entries, [row])
-    agent = panel["providers"][0]["agents"][0]
-    assert "category" not in agent
-    assert "category_color" not in agent
-
-    monkeypatch.setattr(workflow_code_summaries.shutil, "which", lambda _: str(helper))
-    assert (
-        workflow_code_summaries.summarize_code_action("add feature", str(tmp_path))
-        == ""
-    )
-    assert not log_file.exists()
     print(None)
 
 

@@ -127,11 +127,14 @@ acc_install_tracker_tools() {
   printf 'directory=%s\n' "$1" >&2
   acc_install_rust_tool acc-agent-run "$1/acc-agent-run" || return 1
   acc_install_rust_tool acc-antigravity-hook "$1/acc-antigravity-hook" || return 1
+  acc_install_rust_tool acc-codex-login "$1/acc-codex-login" || return 1
   acc_install_rust_tool acc-queue-worker "$1/acc-queue-worker" || return 1
   acc_install_rust_tool acc-rate-limit-worker "$1/acc-rate-limit-worker" || return 1
   acc_install_rust_tool acc-github-activity "$1/acc-github-activity" || return 1
   acc_install_rust_tool acc-opencode-free "$1/acc-opencode-free" || return 1
   acc_install_rust_tool acc-focus-window "$1/acc-focus-window" || return 1
+  acc_install_rust_tool acc-outline-helper "$1/acc-outline-helper" || return 1
+  acc_install_rust_tool acc-workspace-placement "$1/acc-workspace-placement" || return 1
   acc_install_rust_tool acc-harness-rates "$1/acc-harness-rates" || return 1
   acc_install_rust_tool acc-tracker "$1/acc-tracker" || return 1
   acc_install_rust_tool acc-limited-windows "$1/acc-limited-windows" || return 1

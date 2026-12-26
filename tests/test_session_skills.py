@@ -4,12 +4,10 @@ from datetime import datetime, timezone
 import importlib
 import json
 from pathlib import Path
-from unittest.mock import MagicMock
 
 import pytest
 
 from agent_workflow_status import read_workflow_progress
-from kitty_outline_helper import WorkflowProgressSpec
 from test_workflow_feature_cycle import cycle_plan
 from test_standalone_install_common import installed_tracker_modules
 
@@ -72,19 +70,19 @@ def test_session_accumulates_actual_reads_and_survives_restart(tmp_path):
     state = tmp_path / 'state'
     record_call(path, 'one', 'cat /skills/prompt_engineering/SKILL.md', nested=True)
     record_call(path, 'again', 'sed -n "1,200p" /skills/prompt_engineering/SKILL.md')
-    assert skills.session_skill_reads(entry, state_dir=state) == ['prompt_engineering']
+    assert skills.session_skill_reads([entry], state_dir=state)[0] == ['prompt_engineering']
     with path.open('a') as stream:
         stream.write(json.dumps({'type': 'event_msg', 'payload': {'type': 'user_message', 'message': 'next prompt'}}) + '\n')
     record_call(path, 'two', 'head -100 /skills/skill2/SKILL.md')
-    assert skills.session_skill_reads(entry, state_dir=state) == ['prompt_engineering', 'skill2']
+    assert skills.session_skill_reads([entry], state_dir=state)[0] == ['prompt_engineering', 'skill2']
     importlib.reload(skills)
-    assert skills.session_skill_reads(entry, state_dir=state) == ['prompt_engineering', 'skill2']
+    assert skills.session_skill_reads([entry], state_dir=state)[0] == ['prompt_engineering', 'skill2']
     path.unlink()
-    assert skills.session_skill_reads(entry, state_dir=state) == ['prompt_engineering', 'skill2']
+    assert skills.session_skill_reads([entry], state_dir=state)[0] == ['prompt_engineering', 'skill2']
     assert skills.workflow_skill_reads(entry['launch_env']['ACC_WORKFLOW_FILE'], state_dir=state) == ['prompt_engineering', 'skill2']
     other, other_path = session_fixture(tmp_path, 'other')
     record_call(other_path, 'third', 'cat /skills/skill3/SKILL.md')
-    assert skills.session_skill_reads(other, state_dir=state) == ['skill3']
+    assert skills.session_skill_reads([other], state_dir=state)[0] == ['skill3']
     assert skills.workflow_skill_reads(other['launch_env']['ACC_WORKFLOW_FILE'], state_dir=state) == ['skill3']
     assert skills.workflow_skill_reads(entry['launch_env']['ACC_WORKFLOW_FILE'], state_dir=state) == ['prompt_engineering', 'skill2']
     print(None)
@@ -112,7 +110,7 @@ def test_mentions_searches_and_failed_reads_do_not_load_skills(tmp_path, command
                 'type': kind, 'role': 'assistant', 'content': 'cat /skills/fake/SKILL.md',
                 'output': 'cat /skills/fake/SKILL.md'}}) + '\n')
         stream.write('{broken json}\n')
-    assert skills.session_skill_reads(entry) == ['retained']
+    assert skills.session_skill_reads([entry])[0] == ['retained']
     print(None)
 
 
@@ -126,54 +124,18 @@ def test_pending_completion_partial_line_and_transcript_replacement(tmp_path):
     import session_skills as skills
     entry, path = session_fixture(tmp_path)
     record_call(path, 'pending', 'cat "/skills/space name/SKILL.md"', nested=True, exit_code=None)
-    assert skills.session_skill_reads(entry) == []
+    assert skills.session_skill_reads([entry])[0] == []
     output = json.dumps({'type': 'response_item', 'payload': {'type': 'custom_tool_call_output',
         'call_id': 'pending', 'output': json.dumps({'exit_code': 0, 'output': ''})}}) + '\n'
     with path.open('a') as stream:
         stream.write(output[:25])
-    assert skills.session_skill_reads(entry) == []
+    assert skills.session_skill_reads([entry])[0] == []
     with path.open('a') as stream:
         stream.write(output[25:])
-    assert skills.session_skill_reads(entry) == ['space name']
+    assert skills.session_skill_reads([entry])[0] == ['space name']
     path.write_text('')
     record_call(path, 'replacement', 'cat /skills/replacement/skill.md')
-    assert skills.session_skill_reads(entry) == ['space name', 'replacement']
-    print(None)
-
-
-def test_snapshot_details_model_and_panel_share_saved_skills(tmp_path, monkeypatch):
-    """Publish durable names to the status snapshot, details and actual outline refresh.
-
-    Parameters: tmp_path - isolated native runtime and plan; monkeypatch - offline outline effects.
-    Returns: None.
-    """
-    print(f'tmp_path={tmp_path} monkeypatch={monkeypatch}')
-    import session_skills as skills
-    import acc_model_status_bar as model
-    import kitty_outline_helper as helper
-    from acc_cli_windows import format_selected_cli_window_details
-    entry, path = session_fixture(tmp_path)
-    record_call(path, 'read', 'cat /skills/prompt_engineering/SKILL.md /skills/skill2/SKILL.md')
-    snapshot = {'entries': [{'tmux_name': entry['tmux_name'], 'note_id': 'note-first', 'phase': 'RUNNING'}]}
-    skills.attach_session_skills(snapshot, [entry])
-    assert snapshot['entries'][0]['loaded_skills'] == ['prompt_engineering', 'skill2']
-    details = format_selected_cli_window_details([1], [{'display_id': 1, 'note_id': 'note-first', 'tmux_name': entry['tmux_name']}], snapshot)
-    assert 'skills=prompt_engineering,skill2' in details
-    row = model._agent_row(snapshot['entries'][0], entry, observed_at=datetime.now(timezone.utc), worktree_for=None)
-    assert row['loaded_skills'] == ['prompt_engineering', 'skill2']
-    monkeypatch.setattr(helper, 'read_workflow_code_summaries', lambda source: ())
-    host = helper.OutlineFrameHost.__new__(helper.OutlineFrameHost)
-    host.workflow = MagicMock(spec=None)
-    host.workflow.spec = None
-    host.workflow_project = entry['launch_env']['ACC_WORKFLOW_FILE']
-    host._workflow_checked_at = float('-inf')
-    host._refresh_workflow()
-    assert 'prompt_engineering, skill2' in host.workflow.update_spec.call_args.args[0].text()
-    other, unused = session_fixture(tmp_path, 'other')
-    host.workflow_project = other['launch_env']['ACC_WORKFLOW_FILE']
-    host._workflow_checked_at = float('-inf')
-    host._refresh_workflow()
-    assert 'prompt_engineering' not in host.workflow.update_spec.call_args.args[0].text()
+    assert skills.session_skill_reads([entry])[0] == ['space name', 'replacement']
     print(None)
 
 
@@ -205,7 +167,7 @@ def test_non_input_paths_are_not_loaded(tmp_path, command):
     entry, path = session_fixture(tmp_path)
     record_call(path, 'seed', 'cat /skills/retained/SKILL.md')
     record_call(path, 'example', command)
-    assert skills.session_skill_reads(entry) == ['retained']
+    assert skills.session_skill_reads([entry])[0] == ['retained']
     print(None)
 
 
@@ -224,14 +186,14 @@ def test_real_nested_envelope_account_isolation_and_legacy_output(tmp_path):
         stream.write(json.dumps({'type': 'response_item', 'payload': {'type': 'custom_tool_call_output',
             'call_id': 'actual', 'output': repr([{'type': 'input_text', 'text': 'Script completed\n'},
                 {'type': 'input_text', 'text': json.dumps({'exit_code': 0, 'output': 'redacted instructions'})}])}}) + '\n')
-    assert skills.session_skill_reads(entry) == ['native']
+    assert skills.session_skill_reads([entry])[0] == ['native']
     other, other_path = session_fixture(tmp_path, 'account2')
     other['runtime_session_id'] = entry['runtime_session_id']
     other_path.rename(other_path.with_name('rollout-other-first.jsonl'))
-    assert skills.session_skill_reads(other) == []
-    assert skills.session_skill_reads(entry) == ['native']
+    assert skills.session_skill_reads([other])[0] == []
+    assert skills.session_skill_reads([entry])[0] == ['native']
     entry['launch_env']['ACC_WORKFLOW_FILE'] = str(tmp_path / 'project' / 'tmp' / 'workflow.md')
-    assert skills.session_skill_reads(entry) == ['native']
+    assert skills.session_skill_reads([entry])[0] == ['native']
     assert skills.workflow_skill_reads(entry['launch_env']['ACC_WORKFLOW_FILE']) == []
     print(None)
 
@@ -243,7 +205,6 @@ def test_publisher_tick_saves_skills_in_snapshot(tmp_path, monkeypatch):
     Returns: None.
     """
     print(f'tmp_path={tmp_path} monkeypatch={monkeypatch}')
-    from datetime import datetime, timezone
     import agent_status_publisher as publisher
     entry, path = session_fixture(tmp_path)
     record_call(path, 'one', 'cat /skills/published/SKILL.md')
@@ -299,7 +260,7 @@ def test_opencode_v2_skill_tool_reads_from_session_part(tmp_path):
         'runtime_session_id': 'ses-v2',
         'launch_env': {'XDG_DATA_HOME': str(data_home)},
     }
-    assert skills.session_skill_reads(entry, state_dir=tmp_path / 'state') == ['commenting', 'workflow']
+    assert skills.session_skill_reads([entry], state_dir=tmp_path / 'state')[0] == ['commenting', 'workflow']
     print(None)
 
 
@@ -330,5 +291,5 @@ def test_opencode_v1_messages_keep_reading_order(tmp_path):
             database.execute("INSERT INTO part VALUES ('m1', ?, ?)", (time, json.dumps({"type": "tool", **part})))
     database.close()
     entry = {"kind": "opencode", "runtime_session_id": "old-session", "launch_env": {"XDG_DATA_HOME": str(home)}}
-    assert skills.session_skill_reads(entry, state_dir=tmp_path / "state") == ["first", "second"]
+    assert skills.session_skill_reads([entry], state_dir=tmp_path / "state")[0] == ["first", "second"]
     print(None)

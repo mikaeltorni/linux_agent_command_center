@@ -26,8 +26,6 @@ def test_pytest_session_does_not_target_the_launching_desktop(monkeypatch, tmp_p
     Returns: None.
     """
     print(f"monkeypatch={monkeypatch} tmp_path={tmp_path}")
-    from functools import partial
-    from subprocess import CompletedProcess
     from unittest.mock import Mock
 
     import tracker_sessions
@@ -47,14 +45,11 @@ def test_pytest_session_does_not_target_the_launching_desktop(monkeypatch, tmp_p
         monkeypatch.setenv(key, value)
     pytest_sessionstart(None)
     # A missing WINDOWID alone would let xdotool resolve the focused app.
-    lookup = partial(
-        tracker_sessions.current_window_id,
-        which=lambda _: "xdotool",
-        run=lambda argv, **_: CompletedProcess(argv, 0, "987654") if os.getenv("DISPLAY")
-        else CompletedProcess(argv, 1, ""),
-    )
+    xdotool = tmp_path / "xdotool"
+    xdotool.write_text('#!/bin/sh\n[ -z "$DISPLAY" ] || echo 987654\n', encoding="utf-8")
+    xdotool.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{tmp_path}:{os.environ['PATH']}")
     launch = Mock()
-    monkeypatch.setattr(tracker_sessions, "current_window_id", lookup)
     monkeypatch.setattr(tracker_sessions, "default_placement_monitor", lambda _: None)
     monkeypatch.setattr("subprocess.Popen", launch)
     tracker_sessions.place_current_window_for_project("/repo")

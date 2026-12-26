@@ -2,10 +2,19 @@
 
 ## Unreleased
 
+- Codex accounts (`acc ca instance`, `caN`, `catN`) are handled by native code, and the login
+  terminal is a native program, `acc-codex-login`. A failed account move puts
+  the Codex home back, and errors about unknown accounts list the known ones.
 - An update that cannot build the native library now stops with an error and leaves the installed version unchanged. Before, it kept an old library next to new scripts.
 - Session records, project titles, note links and the check for work cut off by a restart now
   use the native library. Reading one session no longer rewrites the session file, and a
   window title takes 0.1 ms instead of 3.7 ms. A bare Git repository is titled "no worktree".
+- Choosing the category of a renamed window is native. A failing description helper is
+  now logged when it exits with an error, not only when it cannot run.
+  A title such as "Show the latest sessions" no longer counts as naming the `test` category.
+- Recognizing hooks of nested agent CLIs and choosing the OpenCode background theme are
+  native. A hook that finds a damaged state file reports it and keeps the file. Damaged
+  OpenCode settings are noted in the event log.
 - The queue, `set-child-pid`, `cancel-shutdown`, `reset` and speech commands of
   `agent-command-center` run in a native program, `acc-tracker`. `cancel-shutdown` and
   `set-child-pid` no longer replace a damaged state file with an empty one; `reset` still does.

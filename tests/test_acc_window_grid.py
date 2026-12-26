@@ -5,8 +5,7 @@ import subprocess
 import pytest
 
 import window_selector
-from acc_window_index import IndexedWindow, publish_window_index
-from kitty_outline_window_reads import MonitorRect, number_windows
+from window_index_files import IndexedWindow, MonitorRect, number_windows, publish_window_index
 
 LAYOUT = (
     MonitorRect(3840, 1166, 2160, 3840),  # portrait
