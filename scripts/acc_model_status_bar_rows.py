@@ -158,7 +158,7 @@ def format_agent_phase_label(
     Parameters: agent - published model-status row; now - optional UTC clock.
     Returns: Active or paused task clock, unknown clock ``--:--``, or idle phase word.
     """
-    print(f"agent={agent} now={now}")
+    print(f"agent=<redacted> now={now}", file=sys.stderr)
     phase = str(agent.get("phase") or "").strip().upper() or "?"
     reset_at = parse_iso_instant(agent.get("queued_reset_at"))
     if reset_at is not None:
@@ -170,19 +170,19 @@ def format_agent_phase_label(
             timer = f"-{format_run_timer(remaining)}"
             label = task_estimate_label(agent)
             result = f"{timer} · {label}" if label else timer
-            print(result)
+            print("result=<redacted phase>", file=sys.stderr)
             return result
     paused = agent.get("paused_elapsed_seconds")
     if agent.get("model_at_capacity") is True and type(paused) is int and paused >= 0:
         result = f"{phase} · {format_run_timer(paused)}"
-        print(result)
+        print("result=<redacted phase>", file=sys.stderr)
         return result
     if phase not in RUNNING_PHASES:
-        print(phase)
+        print("result=<redacted phase>", file=sys.stderr)
         return phase
     started = parse_iso_instant(agent.get("run_started_at"))
     if started is None:
-        print("--:--")
+        print("result=<redacted phase>", file=sys.stderr)
         return "--:--"
     reference = now or datetime.now(timezone.utc)
     if reference.tzinfo is None:
@@ -191,5 +191,5 @@ def format_agent_phase_label(
     timer = format_run_timer(elapsed)
     label = task_estimate_label(agent)
     result = f"{timer} · {label}" if label else timer
-    print(result)
+    print("result=<redacted phase>", file=sys.stderr)
     return result

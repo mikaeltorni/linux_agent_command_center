@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import sys
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Iterable
@@ -20,20 +21,29 @@ from codex_accounts import REGISTRY_NAME
 
 
 def read_model_status_payload(path: Path | None = None) -> dict[str, Any]:
-    """Load the published payload, returning an empty document when missing."""
+    """Load the published payload, returning an empty document when missing.
+    Parameters: path - optional publication path.
+    Returns: the published document with default fields.
+    """
+    print(f"path={path}", file=sys.stderr)
     target = path or payload_path()
     try:
         raw = json.loads(target.read_text(encoding="utf-8"))
     except (OSError, ValueError) as exc:
         logger.debug("model status payload unreadable path=%s: %s", target, exc)
-        return empty_payload()
+        result = empty_payload()
+        print("result=<empty publication>", file=sys.stderr)
+        return result
     if not isinstance(raw, dict):
-        return empty_payload()
+        result = empty_payload()
+        print("result=<empty publication>", file=sys.stderr)
+        return result
     raw.setdefault("providers", [])
     raw.setdefault("harness_rates", [])
     raw.setdefault("codex_instance_count", 1)
     raw.setdefault("total_live", 0)
     raw.setdefault("total_running", 0)
+    print("result=<redacted publication>", file=sys.stderr)
     return raw
 
 
@@ -148,14 +158,10 @@ def render_plain(payload: dict[str, Any], *, now: datetime | None = None) -> str
     Live rows with a known run start show the compact ACC clock instead of the
     word ``RUNNING``. Footer counts still say ``N running / M live``.
 
-    Args:
-        payload: Document from :func:`build_model_status_payload`.
-        now: Clock used to format live-run timers; defaults to UTC now.
-
-    Returns:
-        Multi-line text: one provider header per provider plus indented agent
-        rows, or a single "no agents" line.
+    Parameters: payload - published document; now - optional UTC clock.
+    Returns: the multiline console view.
     """
+    print(f"payload=<redacted> now={now}", file=sys.stderr)
     providers = payload.get("providers") or []
     lines: list[str] = []
     rate_bits: list[str] = []
@@ -172,10 +178,7 @@ def render_plain(payload: dict[str, Any], *, now: datetime | None = None) -> str
     if rate_bits:
         lines.append("Rates: " + "  ".join(rate_bits))
     if not providers:
-        if not lines:
-            return "No agent terminals are running."
         lines.append("No agent terminals are running.")
-        return "\n".join(lines)
     for provider in providers:
         lines.append(
             f"{provider.get('label', '?')}: {provider.get('running', 0)} running "
@@ -191,4 +194,6 @@ def render_plain(payload: dict[str, Any], *, now: datetime | None = None) -> str
             lines.append(f"  {tag}{label:<12} {agent.get('title', '')}")
             if where:
                 lines.append(f"               {where}{suffix}")
-    return "\n".join(lines)
+    result = "\n".join(lines)
+    print("result=<redacted status>", file=sys.stderr)
+    return result
