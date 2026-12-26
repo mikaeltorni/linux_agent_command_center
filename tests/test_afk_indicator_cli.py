@@ -12,6 +12,7 @@ from test_afk_indicator_common import (
     _ManualCanvas,
     _ManualWindow,
     _bg_canvas_spy,
+    _install_fake_command,
     _load_afk_module,
     _load_indicator_with_stubbed_tk,
     _status_launcher,
@@ -185,18 +186,25 @@ def test_afk_time_does_not_print_unrelated_settings(tmp_path):
     print(None)
 
 
-def test_primary_monitor_geometry(monkeypatch):
+def test_primary_monitor_geometry(monkeypatch, tmp_path):
     """Place the indicator on the primary monitor rather than the origin screen.
 
-    Parameters: monkeypatch - isolated command response.
+    Parameters: monkeypatch - isolated PATH fixture; tmp_path - fake command directory.
     Returns: None.
     """
-    print(f"monkeypatch={monkeypatch}")
+    print(f"monkeypatch={monkeypatch} tmp_path={tmp_path}")
+    commands = tmp_path / "bin"
+    commands.mkdir()
+    body = r"""import os, sys
+assert sys.argv[1:] == ["--current"]
+os.write(1, b"DP-0 connected 3840x2160+0+0\nDP-4 connected primary 3840x2160+0+2160\n")
+"""
+    _install_fake_command(commands, "xrandr", body)
+    monkeypatch.setenv("PATH", f"{commands}:/usr/bin:/bin")
     import importlib.util
     spec = importlib.util.spec_from_file_location("afk_geometry", SCRIPT)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
-    monkeypatch.setattr(module.subprocess, "check_output", lambda *args, **kwargs: "DP-0 connected 3840x2160+0+0\nDP-4 connected primary 3840x2160+0+2160\n")
     assert module.primary_geometry() == "3840x2160+0+2160"
     print(None)
 

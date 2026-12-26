@@ -64,7 +64,7 @@ def call(logger: Any, op: str, **fields: Any) -> Any:
     """Send one request to the library and log what it reports.
 
     Parameters: logger - receives the library's messages; op - operation name; fields - its JSON arguments, with the runtime Unicode version added for afk_spotify.
-    Returns: the decoded result; raises RuntimeError when the request fails.
+    Returns: the decoded result; raises RuntimeError for native failures and replays command decoding errors.
     """
     if op == "afk_spotify":
         fields.setdefault("unicode_version", unicodedata.unidata_version)
@@ -77,6 +77,7 @@ def call(logger: Any, op: str, **fields: Any) -> Any:
     finally:
         library.acc_free(reply)
     if "error" in answer:
+        if isinstance(answer["error"], dict) and answer["error"].get("kind") == "decode": bytes(answer["error"]["bytes"]).decode(answer["error"]["encoding"])
         raise RuntimeError(f"native {op} failed: {answer['error']}")
     for level, message in answer["events"]:
         getattr(logger, level)("%s", message)

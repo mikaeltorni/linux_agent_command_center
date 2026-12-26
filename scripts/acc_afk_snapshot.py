@@ -77,20 +77,9 @@ def format_status(snapshot):
 
 
 def default_audio_sink_muted():
-    """Read whether the current default audio output is muted.
-
-    Parameters: none.
-    Returns: True for a muted output, or False if unmuted or unavailable.
-    """
+    """Read default-output mute state. Parameters: none. Returns: True when muted, otherwise False."""
     print("parameters=none")
-    try:
-        mute = subprocess.check_output(
-            ["env", "LC_ALL=C", "pactl", "get-sink-mute", "@DEFAULT_SINK@"],
-            text=True, stderr=subprocess.DEVNULL, timeout=1,
-        )
-        result = mute.strip() == "Mute: yes"
-    except (OSError, subprocess.SubprocessError):
-        result = False
+    result = acc_native.call(None, "afk_snapshot_readers", action="default_audio_sink_muted")
     print(result)
     return result
 
@@ -110,11 +99,7 @@ def idle_delay_or(value, fallback):
 
 
 def read_screensaver_delay():
-    """Read the automatic dashboard delay from the watcher's environment.
-
-    Parameters: none.
-    Returns: a positive delay in seconds, defaulting to 60.
-    """
+    """Read the dashboard delay. Parameters: none. Returns: a positive delay, defaulting to 60."""
     print("parameters=none")
     try:
         value = int(os.environ.get("ACC_AFK_SCREENSAVER_SECONDS", ""))
@@ -126,17 +111,10 @@ def read_screensaver_delay():
 
 
 def read_afk_timeout(path):
-    """Select the configured monitor standby delay for the current output mute state.
-
-    Parameters: path - tracker settings file.
-    Returns: a positive timeout in seconds, defaulting to 300. A missing muted
-        override or unavailable audio output uses the base delay.
-    """
+    """Select the standby delay. Parameters: path - tracker settings file. Returns: the base or muted positive timeout."""
     print(f"path={path}")
     settings = read_snapshot(path)
-    result, muted_delay = acc_native.call(
-        None, "afk_snapshot", action="timeout_delays", settings=settings
-    )
+    result, muted_delay = acc_native.call(None, "afk_snapshot", action="timeout_delays", settings=settings)
     if muted_delay != result and default_audio_sink_muted():
         result = muted_delay
     print(result)
@@ -144,37 +122,18 @@ def read_afk_timeout(path):
 
 
 def idle_milliseconds():
-    """Read GNOME's desktop-wide idle counter.
-
-    Parameters: none.
-    Returns: idle milliseconds, or None when the monitor is unavailable.
-    """
+    """Read GNOME's idle counter. Parameters: none. Returns: idle milliseconds or None."""
     print("parameters=none")
-    try:
-        output = subprocess.check_output(["gdbus", "call", "--session", "--dest", "org.gnome.Mutter.IdleMonitor", "--object-path", "/org/gnome/Mutter/IdleMonitor/Core", "--method", "org.gnome.Mutter.IdleMonitor.GetIdletime"], text=True, stderr=subprocess.DEVNULL, timeout=2)
-        match = re.fullmatch(r"\(uint64 (\d+),\)\s*", output)
-        result = int(match.group(1)) if match else None
-    except (OSError, subprocess.SubprocessError):
-        result = None
+    result = acc_native.call(None, "afk_snapshot_readers", action="idle_milliseconds")
+    result = None if result is None else int(result)
     print(result)
     return result
 
 
 def primary_geometry():
-    """Read the X11 primary monitor geometry or another active monitor.
-
-    Parameters: none.
-    Returns: Tk geometry string, or None when unavailable.
-    """
+    """Read X11 monitor geometry. Parameters: none. Returns: primary or fallback geometry, or None."""
     print("parameters=none")
-    try:
-        output = subprocess.check_output(["xrandr", "--current"], text=True, stderr=subprocess.DEVNULL, timeout=2)
-        match = re.search(r"^\S+ connected primary (\d+x\d+[+-]\d+[+-]\d+)", output, re.MULTILINE)
-        if match is None:
-            match = re.search(r"^\S+ connected (\d+x\d+[+-]\d+[+-]\d+)", output, re.MULTILINE)
-        result = match.group(1) if match else None
-    except (OSError, subprocess.SubprocessError):
-        result = None
+    result = acc_native.call(None, "afk_snapshot_readers", action="primary_geometry")
     print(result)
     return result
 

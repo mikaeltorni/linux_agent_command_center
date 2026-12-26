@@ -20,6 +20,7 @@ mod unicode_generate_provenance;
 mod unicode_generate_records;
 pub mod card_geometry;
 pub mod snapshot;
+pub mod snapshot_readers;
 pub mod presentation;
 pub mod workflow_format;
 pub mod card_helpers;
