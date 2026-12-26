@@ -2,6 +2,7 @@
 
 mod printable;
 
+use serde::Deserialize;
 use serde_json::{Number, Value};
 use std::io;
 
@@ -9,13 +10,16 @@ use std::io;
 pub const UNICODE_VERSION_ENV: &str = "ACC_PYTHON_UNICODE_VERSION";
 
 /// Python Unicode data versions with generated printability tables.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Deserialize)]
 pub enum UnicodeVersion {
     /// Python 3.12 / Unicode 15.0.0.
+    #[serde(rename = "15.0.0")]
     V15_0,
     /// Python 3.13 / Unicode 15.1.0.
+    #[serde(rename = "15.1.0")]
     V15_1,
     /// Python 3.14 / Unicode 16.0.0.
+    #[serde(rename = "16.0.0")]
     V16_0,
 }
 
