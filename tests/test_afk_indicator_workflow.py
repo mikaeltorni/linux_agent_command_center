@@ -67,6 +67,9 @@ def test_progress_rejects_unusable_published_estimates():
     for row in ({}, {"workflow": {"available": True, "label": "Plan", "completed": 5, "total": 0}, "task_time_estimate": {"status": "estimated", "remaining_seconds": -4}}, {"task_time_estimate": {"status": "estimating", "remaining_seconds": 90}}):
         label, fraction, estimate = module.session_progress(row)
         assert fraction is None and estimate == "Estimating time", row
+    for seconds, expected in ((60, "~1m left"), (60.25, "~2m left"), (3599.5, "~1h 0m left")):
+        row = {"task_time_estimate": {"status": "estimated", "remaining_seconds": seconds}}
+        assert module.session_progress(row)[2] == expected, row
     print(None)
 
 

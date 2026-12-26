@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import sys
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Iterable
@@ -20,21 +21,14 @@ from codex_accounts import REGISTRY_NAME
 
 
 def read_model_status_payload(path: Path | None = None) -> dict[str, Any]:
-    """Load the published payload, returning an empty document when missing."""
-    target = path or payload_path()
-    try:
-        raw = json.loads(target.read_text(encoding="utf-8"))
-    except (OSError, ValueError) as exc:
-        logger.debug("model status payload unreadable path=%s: %s", target, exc)
-        return empty_payload()
-    if not isinstance(raw, dict):
-        return empty_payload()
-    raw.setdefault("providers", [])
-    raw.setdefault("harness_rates", [])
-    raw.setdefault("codex_instance_count", 1)
-    raw.setdefault("total_live", 0)
-    raw.setdefault("total_running", 0)
-    return raw
+    """Load the published payload, returning an empty document when missing.
+    Parameters: path - optional publication path.
+    Returns: the published document with default fields.
+    """
+    print(f"path={path}", file=sys.stderr)
+    result = acc_native.call(logger, "model_read", path=str(path or payload_path()), now=_model_clock(None))
+    print("result=<redacted publication>", file=sys.stderr)
+    return result
 
 
 def registered_codex_instance_ids(state_dir: Path | None = None) -> frozenset[int]:
@@ -148,47 +142,10 @@ def render_plain(payload: dict[str, Any], *, now: datetime | None = None) -> str
     Live rows with a known run start show the compact ACC clock instead of the
     word ``RUNNING``. Footer counts still say ``N running / M live``.
 
-    Args:
-        payload: Document from :func:`build_model_status_payload`.
-        now: Clock used to format live-run timers; defaults to UTC now.
-
-    Returns:
-        Multi-line text: one provider header per provider plus indented agent
-        rows, or a single "no agents" line.
+    Parameters: payload - published document; now - optional UTC clock.
+    Returns: the multiline console view.
     """
-    providers = payload.get("providers") or []
-    lines: list[str] = []
-    rate_bits: list[str] = []
-    for row in active_harness_rates(payload.get("harness_rates") or []):
-        value = row.get("tokens_per_second")
-        label = str(row.get("label") or row.get("kind") or "?")
-        per_min = row.get("tokens_per_minute")
-        per_hour = row.get("tokens_per_hour")
-        minute = "n/a" if per_min is None else format_compact_tokens(per_min)
-        hour = "n/a" if per_hour is None else format_compact_tokens(per_hour)
-        rate_bits.append(
-            f"{label} {format_compact_tokens(value or 0)}/s {minute}/min {hour}/h"
-        )
-    if rate_bits:
-        lines.append("Rates: " + "  ".join(rate_bits))
-    if not providers:
-        if not lines:
-            return "No agent terminals are running."
-        lines.append("No agent terminals are running.")
-        return "\n".join(lines)
-    for provider in providers:
-        lines.append(
-            f"{provider.get('label', '?')}: {provider.get('running', 0)} running "
-            f"/ {provider.get('live', 0)} live"
-        )
-        for agent in provider.get("agents") or []:
-            branch = agent.get("branch") or ""
-            where = agent.get("worktree") or ""
-            suffix = f" [{branch}]" if branch else ""
-            project_tag = str(agent.get("project_tag") or "").strip()
-            tag = f"{project_tag} " if project_tag else ""
-            label = format_agent_phase_label(agent, now=now)
-            lines.append(f"  {tag}{label:<12} {agent.get('title', '')}")
-            if where:
-                lines.append(f"               {where}{suffix}")
-    return "\n".join(lines)
+    print(f"payload=<redacted> now={now}", file=sys.stderr)
+    result = acc_native.call(logger, "model_text", payload=payload, now=_model_clock(now))
+    print("result=<redacted status>", file=sys.stderr)
+    return result

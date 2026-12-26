@@ -18,16 +18,51 @@ ENGINE = '#!/bin/bash\nprintf "%s|" "$@" > "$HOME/engine"\necho answer\nexit 3\n
 def run(home: Path, *words: str, program: str = "native") -> subprocess.CompletedProcess:
     """Run one tracker command in an isolated home.
 
-    Parameters: home - isolated home; words - command line; program - native, or python for the Python entry point.
+    Parameters: home - isolated home; words - command line; program - native, standalone without fallback, or python.
     Returns: the completed process.
     """
-    print(f"home={home} words={words} program={program}")
+    print(f"home={home} words=<redacted> program={program}")
     native = str(tool_path("acc-tracker"))
-    command = [native] if program == "native" else [sys.executable, str(ROOT / "scripts/codex-agent-tracker")]
+    command = [native] if program != "python" else [sys.executable, str(ROOT / "scripts/codex-agent-tracker")]
     env = {"HOME": str(home), "PATH": os.environ["PATH"], "ACC_TRACKER_STATE_DIR": str(home), "ACC_LOG_DIR": str(home / "log"), "LANG": "C.UTF-8"}
+    if program == "standalone":
+        env["ACC_TRACKER_NATIVE_ONLY"] = "1"
     result = subprocess.run([*command, *words], env=env, capture_output=True, text=True, timeout=60)
-    print(result)
+    print(f"result=<redacted process> status={result.returncode}")
     return result
+
+
+@pytest.mark.parametrize("program", ["standalone", "python"])
+def test_model_status(tmp_path, program):
+    """Render the published model snapshot without requiring a Python fallback.
+
+    Parameters: tmp_path - isolated tracker root; program - public tracker entrypoint.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path} program={program}")
+    path = tmp_path / "model_status_bar.json"
+    path.write_text("{")
+    empty = run(tmp_path, "model-status", program=program)
+    assert empty.returncode == 0 and "No agent terminals are running." in empty.stdout
+    assert path.read_text() == "{"
+    agent = {"phase": "RATE", "model_at_capacity": True, "paused_elapsed_seconds": 65,
+             "title": "Résumé", "project_tag": "acc", "worktree": "/repo", "branch": "main"}
+    rates = [{"kind": "cx", "tokens_per_minute": 1500}, {"label": "idle", "tokens_per_minute": 0}]
+    document = {"providers": [{"label": "Codex", "running": 0, "live": 1, "agents": [agent]}],
+                "harness_rates": rates, "total_live": 1}
+    path.write_text(json.dumps(document))
+    plain = run(tmp_path, "model-status", program=program)
+    assert plain.returncode == 0
+    assert plain.stdout.endswith(
+        "Rates: cx 0/s 2k/min n/a/h\nCodex: 0 running / 1 live\n"
+        "  acc RATE · 1:05  Résumé\n               /repo [main]\n"
+    ), plain.stdout
+    raw = run(tmp_path, "model-status", "--json", program=program)
+    assert raw.returncode == 0
+    assert json.loads(raw.stdout) == dict(document, codex_instance_count=1, total_running=0)
+    assert run(tmp_path, "model-status", "--invalid", program=program).returncode != 0
+    assert json.loads(path.read_text()) == document
+    print(None)
 
 
 def save(home: Path, **fields: object) -> None:
