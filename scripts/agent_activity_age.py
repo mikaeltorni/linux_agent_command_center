@@ -39,19 +39,22 @@ This module owns that one rendering:
   - ``activity_ages_for_entries`` turns published status rows into that map,
     keyed by the same outline id the rate-limit banners use.
 
-Kept dependency-free (stdlib only, no phrase_automation imports, no logger):
-the outline helper runs under system Python and imports this module directly,
-and the callers that own real decisions log around it.
+The native outline library owns clock rendering and row selection. Python
+normalizes datetime inputs and restores the public banner records.
 """
 
 from __future__ import annotations
 
-import re
 import sys
 import time
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any, Mapping
+
+try:
+    from acc_native import call
+except ModuleNotFoundError:
+    from scripts.acc_native import call
 
 # Grey used by the notes app for its trailing "last edited N ago" token
 # (``AGE_TEXT_COLOR = "#7d828c"`` in ``src/overlay/notes_display.py``). Reusing
@@ -89,23 +92,7 @@ def format_duration_compact(seconds: int) -> str:
     Returns: formatted time text.
     """
     print(f"seconds={seconds}", file=sys.stderr)
-    elapsed = max(int(seconds), 0)
-    if elapsed < 60:
-        result = f"{elapsed}s"
-        print(result, file=sys.stderr)
-        return result
-    minutes = elapsed // 60
-    if minutes < 60:
-        result = f"{minutes}m"
-        print(result, file=sys.stderr)
-        return result
-    hours = minutes // 60
-    if hours < 24:
-        result = f"{hours}h"
-        print(result, file=sys.stderr)
-        return result
-    days = hours // 24
-    result = f"{days}d"
+    result = call(None, "activity_age", action="compact", seconds=int(seconds))
     print(result, file=sys.stderr)
     return result
 
@@ -121,18 +108,25 @@ def format_activity_ago(seconds: int) -> str:
     return result
 
 
+def _time_token(mode: str, since: int, now: float | None) -> str:
+    """Render a terminal time token with the native display clock.
+    Parameters: mode - display mode; since - instant or paused duration; now - optional epoch.
+    Returns: undecorated time text.
+    """
+    print(f"mode={mode} since={since} now={now}", file=sys.stderr)
+    result = call(None, "activity_age", action="time", mode=mode, since=int(since or 0),
+                  now=time.time() if now is None else float(now))
+    print(result, file=sys.stderr)
+    return result
+
+
 def activity_age_text(since: int, now: float | None = None) -> str:
     """Render the grey age token for an absolute activity instant.
     Parameters: since - start epoch; now - optional current epoch.
     Returns: formatted time text.
     """
     print(f"since={since} now={now}", file=sys.stderr)
-    if not since or int(since) <= 0:
-        result = ""
-        print(result, file=sys.stderr)
-        return result
-    moment = time.time() if now is None else float(now)
-    result = format_activity_ago(int(max(moment - int(since), 0)))
+    result = _time_token("ago", since, now)
     print(result, file=sys.stderr)
     return result
 
@@ -143,14 +137,7 @@ def format_run_timer(seconds: int) -> str:
     Returns: formatted time text.
     """
     print(f"seconds={seconds}", file=sys.stderr)
-    elapsed = max(int(seconds), 0)
-    minutes, secs = divmod(elapsed, 60)
-    hours, minutes = divmod(minutes, 60)
-    if hours:
-        result = f"{hours}:{minutes:02d}:{secs:02d}"
-        print(result, file=sys.stderr)
-        return result
-    result = f"{minutes}:{secs:02d}"
+    result = call(None, "activity_age", action="clock", seconds=int(seconds))
     print(result, file=sys.stderr)
     return result
 
@@ -161,12 +148,7 @@ def run_timer_text(since: int, now: float | None = None) -> str:
     Returns: formatted time text.
     """
     print(f"since={since} now={now}", file=sys.stderr)
-    if not since or int(since) <= 0:
-        result = ""
-        print(result, file=sys.stderr)
-        return result
-    moment = time.time() if now is None else float(now)
-    result = format_run_timer(int(max(moment - int(since), 0)))
+    result = _time_token("run", since, now)
     print(result, file=sys.stderr)
     return result
 
@@ -209,6 +191,19 @@ def parse_activity_epoch(value: Any) -> int:
     return result
 
 
+def _forecast(row: Mapping) -> dict:
+    """Forward only forecast fields used by the display.
+    Parameters: row - published agent status.
+    Returns: text fields from the optional forecast.
+    """
+    print("row=<status>", file=sys.stderr)
+    estimate = row.get("task_time_estimate")
+    result = {key: estimate[key] for key in ("status", "label")
+              if isinstance(estimate, Mapping) and isinstance(estimate.get(key), str)}
+    print("result=<forecast>", file=sys.stderr)
+    return result
+
+
 def task_estimate_label(row: Mapping) -> str:
     """Return only a numeric remaining forecast, omitting diagnostic display chatter.
 
@@ -216,14 +211,8 @@ def task_estimate_label(row: Mapping) -> str:
     Returns: a normalized minute/hour forecast, or empty text without a valid numeric estimate.
     """
     print(f"row={object.__repr__(row)}")
-    estimate = row.get("task_time_estimate")
-    result = ""
-    if isinstance(estimate, Mapping) and estimate.get("status") in ("estimated", "overrun"):
-        label = estimate.get("label")
-        normalized = " ".join(label.split()) if isinstance(label, str) else ""
-        match = re.fullmatch(r"(~(?:[0-9]+h(?: [0-9]+m)?|[0-9]+m) left)(?: · .*)?", normalized)
-        result = match.group(1) if match else ""
-    print(result)
+    result = call(None, "activity_age", action="forecast", estimate=_forecast(row))
+    print(result, file=sys.stderr)
     return result
 
 
@@ -234,13 +223,9 @@ def format_age_with_commit_counts(token: str, unpushed: int | None, behind: int 
     Returns: the clock with optional up and down counters.
     """
     print(f"token={token}, unpushed={unpushed}, behind={behind}")
-    badges = []
-    if unpushed and unpushed > 0:
-        badges.append(f"↑{unpushed}")
-    if behind and behind > 0:
-        badges.append(f"↓{behind}")
-    result = f"{' '.join(badges)} · {token}" if badges and token else token
-    print(result)
+    result = call(None, "activity_age", action="counts", token=token,
+                  unpushed=unpushed or 0, behind=behind or 0)
+    print(result, file=sys.stderr)
     return result
 
 
@@ -292,22 +277,26 @@ class ActivityAgeBanner:
         print(result, file=sys.stderr)
         return result
 
+    @property
+    def mode(self) -> str:
+        """Choose the time mode shared by the rendered text and cache identity.
+        Parameters: self - terminal banner.
+        Returns: the selected native display mode.
+        """
+        print("self=<banner>", file=sys.stderr)
+        result = "pause" if self.paused else "wait" if self.waiting_reset else "run" if self.running else "ago"
+        print(result, file=sys.stderr)
+        return result
+
     def text(self, now: float | None = None) -> str:
         """Render the activity clock and its Git badges.
 
         Parameters: self - activity banner; now - display time or the current clock when None.
         Returns: the clock token with optional commit badges or forecast.
         """
-        print(f"self={self}, now={now}")
-        if self.paused:
-            token = format_run_timer(self.since)
-        elif self.waiting_reset:
-            moment = time.time() if now is None else float(now)
-            token = f"-{format_run_timer(max(self.since - moment, 0))}"
-        elif self.running:
-            token = run_timer_text(self.since, now)
-        else:
-            token = activity_age_text(self.since, now)
+        print(f"self=<banner> now={now}", file=sys.stderr)
+        mode = self.mode
+        token = _time_token(mode, self.since, now)
         if token and self.estimate_label and (self.running or self.waiting_reset):
             token = f"{token} · {self.estimate_label}"
         result = format_age_with_commit_counts(token, self.unpushed, self.behind)
@@ -320,16 +309,37 @@ class ActivityAgeBanner:
         Parameters: self - activity banner.
         Returns: the clock, display mode, Git counts and forecast identity.
         """
-        print(f"self={self}")
+        print("self=<banner>", file=sys.stderr)
         r, g, b = self.rgb
-        mode = "pause" if self.paused else "wait" if self.waiting_reset else "run" if self.running else "ago"
+        mode = self.mode
         result = (
             f"{int(self.since)}|{r:02x}{g:02x}{b:02x}|{mode}|"
             f"{self.behind or 0}|{self.estimate_label}|{self.unpushed or 0}"
             f"|{self.antigravity_token}|{self.native_start}"
         )
-        print(result)
+        print("result=<fingerprint>", file=sys.stderr)
         return result
+
+
+def _clock_row(row: Mapping) -> dict:
+    """Normalize native timestamps and limit data to clock fields.
+    Parameters: row - published agent status.
+    Returns: one JSON-compatible clock input.
+    """
+    print("row=<status>", file=sys.stderr)
+    result = {key: str(row.get(key) or "") for key in
+              ("tmux_name", "note_id", "category", "kind", "phase", "run_token")}
+    result.update({key: parse_activity_epoch(row[key]) for key in (
+        "queued_reset_at", "last_activity_at", "run_started_at", "last_worked_at",
+        "last_change_at", "session_started_at", "task_started_at"
+    ) if key in row})
+    result.setdefault("task_started_at", 0)
+    result.update({key: row[key] for key in ("paused_elapsed_seconds", "worktree_behind", "worktree_unpushed")
+                   if type(row.get(key)) is int})
+    result.update(run_active=bool(row.get("run_active")), goal_active=bool(row.get("goal_active")),
+                  task_time_estimate=_forecast(row))
+    print("result=<clock>", file=sys.stderr)
+    return result
 
 
 def activity_ages_for_entries(entries: Any) -> dict[str, ActivityAgeBanner]:
@@ -343,93 +353,13 @@ def activity_ages_for_entries(entries: Any) -> dict[str, ActivityAgeBanner]:
     Returns: a mapping of outline IDs to banners with usable clock instants.
     """
     print(f"entries={object.__repr__(entries)}")
-    ages: dict[str, ActivityAgeBanner] = {}
-    ranks: dict[str, tuple[int, int, float]] = {}
-    for entry in entries or ():
-        if not isinstance(entry, Mapping):
-            continue
-        outline_id = str(entry.get("note_id") or entry.get("tmux_name") or "").strip()
-        if not outline_id:
-            continue
-        banner, since = _entry_banner(entry)
-        if banner is None:
-            continue
-        rank = (
-            1 if banner.running or banner.waiting_reset or banner.paused else 0,
-            1 if str(entry.get("tmux_name") or "").strip() else 0,
-            since,
-        )
-        if outline_id in ranks and ranks[outline_id] >= rank:
-            continue
-        counts = {
-            field: value
-            for field in ("behind", "unpushed")
-            if type(value := entry.get(f"worktree_{field}")) is int and value > 0
-        }
-        if (entry.get("kind") == "antigravity" and entry.get("phase") in {"RUNNING", "DONE", "DRAFT"}
-                and not (banner.paused or banner.waiting_reset)):
-            banner = replace(banner, antigravity_token=str(entry.get("run_token") or ""),
-                             native_start=parse_activity_epoch(entry.get("task_started_at")))
-        banner = replace(banner, **counts)
-        ages[outline_id] = banner
-        ranks[outline_id] = rank
-    print(ages)
-    return ages
-
-
-def _entry_banner(entry: Mapping) -> tuple[ActivityAgeBanner | None, float]:
-    """Resolve a lifecycle timer or a category-colored idle age.
-
-    Parameters: entry - published row with activity timestamps and elapsed time.
-    Returns: frame banner and ranking instant, or None and zero when unknown.
-    """
-    print(f"entry={object.__repr__(entry)}")
-    reset_at = parse_activity_epoch(entry.get("queued_reset_at"))
-    if reset_at > time.time():
-        result = (ActivityAgeBanner(
-            since=reset_at, rgb=QUEUED_RESET_RGB, waiting_reset=True,
-            estimate_label=task_estimate_label(entry)
-        ), reset_at)
-        print(result)
-        return result
-    paused = entry.get("paused_elapsed_seconds")
-    if type(paused) is int and paused >= 0:
-        color = GOAL_TIMER_RGB if entry.get("goal_active") else RUN_TIMER_RGB
-        result = (ActivityAgeBanner(since=paused, rgb=color, paused=True),
-                  parse_activity_epoch(entry.get("last_activity_at")))
-        print(result)
-        return result
-    if entry.get("run_active"):
-        run_since = parse_activity_epoch(entry.get("run_started_at"))
-        if run_since > 0:
-            banner = ActivityAgeBanner.for_run(
-                run_since, goal=bool(entry.get("goal_active"))
-            )
-            result = (replace(banner, estimate_label=task_estimate_label(entry)), run_since)
-            print(result)
-            return result
-    worked = parse_activity_epoch(entry.get("last_worked_at"))
-    since = max(worked, parse_activity_epoch(entry.get("last_change_at")))
-    if since <= 0:
-        since = parse_activity_epoch(entry.get("last_activity_at"))
-    if worked <= 0:
-        # No work was ever seen on this terminal, so a stale checkout must not
-        # age it past its own start. A restored window is usually idle, with no
-        # run start to clamp against, so its tmux session's creation instant is
-        # the floor that keeps a 3am checkout from aging a window opened four
-        # minutes ago. Once the agent *has* worked, that instant is the answer
-        # even when it predates this run: a session restored after a reboot
-        # last worked two days ago, not when it was restored.
-        since = max(
-            since,
-            parse_activity_epoch(entry.get("run_started_at")),
-            parse_activity_epoch(entry.get("session_started_at")),
-        )
-    if since <= 0:
-        print((None, 0.0))
-        return None, 0.0
-    color = TASK_COLORS.get(str(entry.get("category") or ""))
-    rgb = tuple(bytes.fromhex(color)) if color else ACTIVITY_AGE_RGB
-    result = (ActivityAgeBanner(since=since, rgb=rgb), since)
-    print(result)
+    rows = [_clock_row(row) for row in entries or () if isinstance(row, Mapping)]
+    colors = dict(idle=ACTIVITY_AGE_RGB, goal=GOAL_TIMER_RGB, run=RUN_TIMER_RGB, reset=QUEUED_RESET_RGB,
+                  categories={name: tuple(bytes.fromhex(code)) for name, code in TASK_COLORS.items()})
+    selected = call(None, "activity_age", action="banners", rows=rows, now=time.time(), colors=colors)
+    result = {}
+    for key, fields in selected.items():
+        fields["rgb"] = tuple(fields["rgb"])
+        result[key] = ActivityAgeBanner(**fields)
+    print(f"banners={len(result)}", file=sys.stderr)
     return result

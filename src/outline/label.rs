@@ -123,7 +123,8 @@ fn countdown(seconds: f64) -> String {
 }
 
 /// What the time at the right counts.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Mode {
     /// Time since the last activity.
     Ago,
@@ -156,33 +157,57 @@ impl Age {
     /// Returns: the text, empty without a start time.
     pub fn text(&self, now: f64) -> String {
         eprintln!("self=<age> now={now}");
-        let passed = (now - self.since as f64).max(0.0) as i64;
-        let mut text = match self.mode {
-            Mode::Pause => clock(self.since),
-            Mode::Wait => format!("-{}", clock((self.since as f64 - now).max(0.0) as i64)),
-            _ if self.since <= 0 => { eprintln!("result=empty"); return String::new() },
-            Mode::Run => clock(passed),
-            Mode::Ago => format!("{} ago", compact(passed)),
-        };
+        let mut text = time_token(self.mode, self.since, now);
+        if text.is_empty() {
+            eprintln!("result=empty");
+            return text;
+        }
         if matches!(self.mode, Mode::Run | Mode::Wait) {
             if let Some(estimate) = estimate(&self.estimate) {
                 text += &format!(" · {estimate}");
             }
         }
-        let counts = [("↑", self.unpushed), ("↓", self.behind)];
-        let badges: Vec<String> =
-            counts.iter().filter(|(_, count)| *count > 0).map(|(arrow, count)| format!("{arrow}{count}")).collect();
-        let result = if badges.is_empty() { text } else { format!("{} · {text}", badges.join(" ")) };
+        let result = with_counts(text, self.unpushed, self.behind);
         eprintln!("result={result}");
         result
     }
+}
+
+/// Render the undecorated time for a terminal mode.
+/// Parameters: mode - clock behavior; since - instant or paused duration; now - Unix time.
+/// Returns: clock or age text, empty for an unknown instant.
+pub(super) fn time_token(mode: Mode, since: i64, now: f64) -> String {
+    eprintln!("mode={mode:?} since={since} now={now}");
+    let passed = (now - since as f64).max(0.0) as i64;
+    let result = match mode {
+        Mode::Pause => clock(since),
+        Mode::Wait => format!("-{}", clock((since as f64 - now).max(0.0) as i64)),
+        _ if since <= 0 => String::new(),
+        Mode::Run => clock(passed),
+        Mode::Ago => format!("{} ago", compact(passed)),
+    };
+    eprintln!("result={result}");
+    result
+}
+
+/// Prefix a nonempty clock with positive local and upstream commit counts.
+/// Parameters: text - clock token; unpushed - local commits; behind - upstream commits.
+/// Returns: clock with applicable badges in display order.
+pub(super) fn with_counts(text: String, unpushed: i64, behind: i64) -> String {
+    eprintln!("text=<clock> unpushed={unpushed} behind={behind}");
+    let counts = [("↑", unpushed), ("↓", behind)];
+    let badges: Vec<String> =
+        counts.iter().filter(|(_, count)| *count > 0).map(|(arrow, count)| format!("{arrow}{count}")).collect();
+    let result = if badges.is_empty() || text.is_empty() { text } else { format!("{} · {text}", badges.join(" ")) };
+    eprintln!("result=<clock bytes={}>", result.len());
+    result
 }
 
 /// Write a running clock.
 ///
 /// Parameters: seconds - passed time.
 /// Returns: `M:SS`, or `H:MM:SS` from one hour.
-fn clock(seconds: i64) -> String {
+pub(crate) fn clock(seconds: i64) -> String {
     eprintln!("seconds={seconds}");
     let seconds = seconds.max(0);
     let (hours, minutes, seconds) = (seconds / 3600, seconds / 60 % 60, seconds % 60);
@@ -195,8 +220,9 @@ fn clock(seconds: i64) -> String {
 ///
 /// Parameters: seconds - duration.
 /// Returns: text such as `42s`, `5m`, `3h` or `2d`.
-fn compact(seconds: i64) -> String {
+pub(super) fn compact(seconds: i64) -> String {
     eprintln!("seconds={seconds}");
+    let seconds = seconds.max(0);
     let result = match seconds {
         ..60 => format!("{seconds}s"),
         60..3600 => format!("{}m", seconds / 60),

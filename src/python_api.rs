@@ -54,6 +54,7 @@ static RESOLVER: LazyLock<Mutex<Resolver>> = LazyLock::new(Mutex::default);
 enum Request {
     WindowStates { windows: Vec<u32> },
     WindowIcons(window_icons::api::Operation),
+    ActivityAge(crate::outline::activity::Operation),
     ModelCatalog(crate::model_catalog::Query),
     AfkReview(review::Operation),
     AfkActivitySocket(activity_socket::Operation),
@@ -199,6 +200,7 @@ fn answer(request: Request) -> Value {
     let reply = match request {
         Request::WindowStates { windows } => finish(window_states(&windows), json!([])),
         Request::WindowIcons(operation) => window_icons::api::answer(operation),
+        Request::ActivityAge(operation) => crate::outline::activity::answer(operation),
         Request::ModelCatalog(query) => crate::model_catalog::answer(query),
         Request::AfkReview(operation) => review::answer(operation),
         Request::AfkActivitySocket(operation) => activity_socket::answer(operation),

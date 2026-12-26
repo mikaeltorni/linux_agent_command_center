@@ -1,8 +1,8 @@
 //! Console view of the taskbar publication.
 use crate::{clock, pyjson};
-use regex::Regex;
+use crate::outline::{activity::forecast_label, label::clock as timer};
 use serde_json::{json, Value};
-use std::{path::Path, sync::LazyLock};
+use std::path::Path;
 
 /// Read the taskbar document and supply defaults for older publishers.
 /// Parameters: path - publication path; now - Unix time in microseconds.
@@ -28,38 +28,14 @@ pub fn read(path: &Path, now: i64) -> Value {
     Value::Object(fields)
 }
 
-/// Format a nonnegative timer in minutes or hours.
-/// Parameters: seconds - whole seconds.
-/// Returns: the display clock.
-fn timer(seconds: i64) -> String {
-    eprintln!("seconds={seconds}");
-    let minutes = seconds / 60;
-    let result = if minutes >= 60 {
-        format!("{}:{:02}:{:02}", minutes / 60, minutes % 60, seconds % 60)
-    } else {
-        format!("{minutes}:{:02}", seconds % 60)
-    };
-    eprintln!("result={result}");
-    result
-}
-
 /// Append an available numeric estimate, omitting diagnostic suffixes.
 /// Parameters: text - formatted timer; estimate - published task estimate.
 /// Returns: formatted countdown or elapsed time with optional forecast.
 fn forecast(text: String, estimate: &Value) -> String {
     eprintln!("text={text} estimate=<redacted>");
-    static LABEL: LazyLock<Regex> = LazyLock::new(|| {
-        Regex::new(r"^(~(?:[0-9]+h(?: [0-9]+m)?|[0-9]+m) left)(?: · .*)?$").unwrap()
-    });
-    let label = estimate["label"]
-        .as_str()
-        .unwrap_or_default()
-        .split_whitespace()
-        .collect::<Vec<_>>()
-        .join(" ");
-    let result = match (estimate["status"].as_str(), LABEL.captures(&label)) {
-        (Some("estimated" | "overrun"), Some(parts)) => format!("{text} · {}", &parts[1]),
-        _ => text,
+    let result = match forecast_label(estimate) {
+        Some(label) => format!("{text} · {label}"),
+        None => text,
     };
     eprintln!("result={result}");
     result
