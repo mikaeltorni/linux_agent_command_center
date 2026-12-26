@@ -55,6 +55,8 @@ enum Request {
     TrackerCommands,
     WindowStates { windows: Vec<u32> },
     WindowIcons(window_icons::api::Operation),
+    ActivityAge(crate::outline::activity::Operation),
+    ModelCatalog(crate::model_catalog::Query),
     AfkReview(review::Operation),
     AfkActivitySocket(activity_socket::Operation),
     AfkMedia(media::Operation),
@@ -195,10 +197,13 @@ fn number_windows(windows: Vec<(String, Option<i64>, [i64; 4])>, monitors: Vec<[
 /// Parameters: request - decoded request.
 /// Returns: the reply object.
 fn answer(request: Request) -> Value {
-    match request {
+    eprintln!("request=<redacted>");
+    let reply = match request {
         Request::TrackerCommands => crate::tracker_commands::registry(),
         Request::WindowStates { windows } => finish(window_states(&windows), json!([])),
         Request::WindowIcons(operation) => window_icons::api::answer(operation),
+        Request::ActivityAge(operation) => crate::outline::activity::answer(operation),
+        Request::ModelCatalog(query) => crate::model_catalog::answer(query),
         Request::AfkReview(operation) => review::answer(operation),
         Request::AfkActivitySocket(operation) => activity_socket::answer(operation),
         Request::AfkMedia(operation) => media::answer(operation),
@@ -415,7 +420,9 @@ fn answer(request: Request) -> Value {
             finish(result, json!(events))
         }
         request => look_up(request),
-    }
+    };
+    eprintln!("reply=<redacted>");
+    reply
 }
 
 /// Turn an outcome into a reply.

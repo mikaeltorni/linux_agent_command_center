@@ -1,5 +1,6 @@
 //! Draws borders, labels and the workflow panel around the agent terminals.
 
+pub mod activity;
 pub mod app;
 pub mod clock;
 pub mod commands;
