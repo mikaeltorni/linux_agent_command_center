@@ -3,18 +3,56 @@
 
 from __future__ import annotations
 
-import re
 import sys
 import os
 from dataclasses import dataclass
 from functools import cached_property
 
 try:
+    from acc_native import call
     from codex_model_definitions import CODEX_ACCOUNT_MODEL_COUNT, CODEX_MODELS, PERSISTENT_EFFORT, PERSISTENT_MODEL
 except ModuleNotFoundError:
+    from scripts.acc_native import call
     from scripts.codex_model_definitions import CODEX_ACCOUNT_MODEL_COUNT, CODEX_MODELS, PERSISTENT_EFFORT, PERSISTENT_MODEL
 
 OPENCODE_DEEPSEEK_FLASH_FREE_MODEL = "opencode/deepseek-v4.1-flash-free"
+
+
+def _launch_options(model, effort, continuing):
+    """Snapshot Vibe settings without forwarding unrelated environment values.
+    Parameters: model - explicit selection; effort - thinking level; continuing - resume mode.
+    Returns: native launch fields.
+    """
+    print(f"model={model} effort={effort} continuing={continuing}", file=sys.stderr)
+    result = dict(model=model, effort=effort, continuing=continuing,
+                  active=os.environ.get("VIBE_ACTIVE_MODEL"), default_effort=VIBE_DEFAULT_EFFORT)
+    print(result, file=sys.stderr)
+    return result
+
+
+def _catalog(action, kind="", value=None, **options):
+    """Send current launcher definitions to the native model resolver.
+    Parameters: action - catalog operation; kind - provider; value - input text; options - operation fields.
+    Returns: decoded resolver result.
+    """
+    print(f"action={action} kind={kind} value=<input> options={sorted(options)}", file=sys.stderr)
+    profile = HARNESS_SELECTORS.get(kind)
+    catalog = kind
+    if profile and action in ("supported", "resolve"):
+        catalog = profile.catalog
+        options.update(defaults=profile.efforts, aliases=profile.effort_aliases)
+    specs = model_specs(catalog) if catalog and action not in ("preset", "launch", "environment") else ()
+    models = [
+        dict(flag=row.flag, model=row.model, label=row.label, note=row.note,
+             spellings=row.spellings, resolved=row.resolved_id, efforts=row.efforts)
+        for row in specs
+    ]
+    tiers = [dict(name=t.name, suffix=t.suffix, flags=t.flags) for t in REASONING_EFFORTS]
+    result = call(None, "model_catalog", action=action, kind=kind or "", value=str(value or ""),
+                  provider_catalog=kind in MODEL_CATALOGS, models=models,
+                  tiers=tiers, presets=VIBE_MODELS if kind == "vibe" else (), **options)
+    print(f"result={type(result).__name__}", file=sys.stderr)
+    return result
 
 
 def strip_free_marker(text: str) -> str:
@@ -24,10 +62,7 @@ def strip_free_marker(text: str) -> str:
     Returns: the name without any standalone "free" token, with dangling separators trimmed.
     """
     print(f"text={text}", file=sys.stderr)
-    value = re.sub(r"\(\s*free\s*\)", " ", str(text or ""), flags=re.IGNORECASE)
-    tokens = re.findall(r"[A-Za-z0-9]+|[^A-Za-z0-9]+", value)
-    result = "".join(token for token in tokens if not (token[0].isalnum() and token.casefold() == "free"))
-    result = re.sub(r"^[^A-Za-z0-9]+|[^A-Za-z0-9]+$", "", result)
+    result = _catalog("clean", value=text)
     print(result, file=sys.stderr)
     return result
 
@@ -39,11 +74,7 @@ def is_public_repo_only_model(model_id: str | None) -> bool:
     Returns: True when the model must only launch in verified public repositories.
     """
     print(f"model_id={model_id}", file=sys.stderr)
-    base = (model_id or "").strip().split("#", 1)[0].strip().casefold()
-    result = (
-        base == OPENCODE_DEEPSEEK_FLASH_FREE_MODEL
-        or (base.startswith("opencode/") and base.endswith("-free"))
-    )
+    result = _catalog("public_only", value=model_id)
     print(result, file=sys.stderr)
     return result
 
@@ -112,20 +143,8 @@ def vibe_model_preset(model: str | None) -> tuple | None:
     Returns: the matching VIBE_MODELS row, or None when the value is unknown.
     """
     print(f"model={model}", file=sys.stderr)
-    value = str(model or "").strip()
-    folded = value.casefold()
-    result = None
-    for row in VIBE_MODELS:
-        flag, label, alias, provider_id, _levels, _vision = row
-        # The label slug covers undated ids such as mistral-5-flash.
-        spellings = {
-            item.casefold()
-            for item in (flag, flag.lstrip("-"), label, label.replace(" ", "-"), alias, provider_id)
-            if item
-        }
-        if folded in spellings or folded == label.replace("-", " ").casefold():
-            result = row
-            break
+    index = _catalog("preset", "vibe", model)
+    result = VIBE_MODELS[index] if index is not None else None
     print(result, file=sys.stderr)
     return result
 
@@ -140,28 +159,10 @@ def vibe_model_environment(model: str | None, effort: str | None) -> dict[str, s
     model's SUPPORTS_IMAGES flag so vision-capable models receive image input.
     """
     print(f"model={model} effort={effort}", file=sys.stderr)
-    result = {"VIBE_ACTIVE_MODEL": model} if model else {}
-    if effort:
-        selected = model or os.environ.get("VIBE_ACTIVE_MODEL") or VIBE_DEFAULT_MODEL[2]
-        preset = vibe_model_preset(selected)
-        if preset is None:
-            flags = ", ".join(row[0] for row in VIBE_MODELS)
-            raise ValueError(f"Vibe thinking flags require {flags} or the corresponding model alias")
-        flag, label, alias, provider_id, levels, supports_images = preset
-        if effort not in levels:
-            raise ValueError(f"{label} ({flag}) supports {', '.join(levels)} thinking")
-        # Vibe validates a model's identity fields before merging this overlay.
-        # SUPPORTS_IMAGES keeps the overlay a complete entry: without it the
-        # merged model reports supports_images=None and Vibe offers no images.
-        prefix = f"VIBE_MODELS__{alias}__"
-        result.update({
-            "VIBE_ACTIVE_MODEL": alias,
-            prefix + "ALIAS": alias,
-            prefix + "NAME": provider_id,
-            prefix + "PROVIDER": "mistral",
-            prefix + "THINKING": effort,
-            prefix + "SUPPORTS_IMAGES": "true" if supports_images else "false",
-        })
+    reply = _catalog("environment", "vibe", model, launch=_launch_options(model, effort, False))
+    if "Err" in reply:
+        raise ValueError(reply["Err"])
+    result = reply["Ok"]
     print(result, file=sys.stderr)
     return result
 
@@ -175,13 +176,7 @@ def vibe_launch_selection(model: str | None, effort: str | None, continuing: boo
         new session that selects neither a model nor VIBE_ACTIVE_MODEL.
     """
     print(f"model={model} effort={effort} continuing={continuing}", file=sys.stderr)
-    selected = model or os.environ.get("VIBE_ACTIVE_MODEL")
-    if not continuing and not effort:
-        if not selected:
-            model, effort = VIBE_DEFAULT_MODEL[2], VIBE_DEFAULT_EFFORT
-        elif vibe_model_preset(selected) == VIBE_DEFAULT_MODEL:
-            effort = VIBE_DEFAULT_EFFORT
-    result = (model, effort)
+    result = tuple(_catalog("launch", "vibe", model, launch=_launch_options(model, effort, continuing)))
     print(result, file=sys.stderr)
     return result
 
@@ -269,12 +264,7 @@ def normalize_reasoning_effort(value: str | None) -> str | None:
     Returns: canonical effort, unknown literal, or None for empty input.
     """
     print(f"value={value}", file=sys.stderr)
-    normalized = (value or "").strip()
-    for spec in effort_specs():
-        if normalized in {spec.name, spec.suffix, *spec.flags}:
-            print(spec.name, file=sys.stderr)
-            return spec.name
-    result = normalized or None
+    result = _catalog("normalize", value=value)
     print(result, file=sys.stderr)
     return result
 
@@ -292,15 +282,7 @@ def supported_efforts(kind: str, model: str) -> tuple[str, ...]:
     Returns: supported tiers weakest first, empty for nonreasoning runtimes/models.
     """
     print(f"kind={kind} model={model}", file=sys.stderr)
-    profile = HARNESS_SELECTORS.get(kind)
-    catalog = profile.catalog if profile else kind
-    resolved = resolve_model_flag(catalog, model) or model
-    specs = model_specs(catalog)
-    for spec in specs:
-        if spec.resolved_id == resolved and spec.efforts is not None:
-            print(spec.efforts, file=sys.stderr)
-            return spec.efforts
-    result = profile.efforts if profile else ()
+    result = tuple(_catalog("supported", kind, model))
     print(result, file=sys.stderr)
     return result
 
@@ -312,30 +294,9 @@ def resolve_effort(kind: str, model: str, effort: str) -> str:
     Returns: supported fixed tier or Persistent mode, or an empty string when reasoning is disabled.
     """
     print(f"kind={kind} model={model} effort={effort}", file=sys.stderr)
-    if kind == "codex" and model == PERSISTENT_MODEL and effort == PERSISTENT_EFFORT:
-        print(PERSISTENT_EFFORT, file=sys.stderr)
-        return PERSISTENT_EFFORT
-    allowed = supported_efforts(kind, model)
-    if not allowed or not effort:
-        print("", file=sys.stderr)
-        return ""
-    profile = HARNESS_SELECTORS.get(kind)
-    effort = dict(profile.effort_aliases).get(effort, effort) if profile else effort
-    if effort in allowed:
-        print(effort, file=sys.stderr)
-        return effort
-    ladder = tuple(spec.name for spec in effort_specs())
-    try:
-        wanted = ladder.index(effort)
-    except ValueError:
-        print(allowed[-1], file=sys.stderr)
-        return allowed[-1]
-    for candidate in reversed(allowed):
-        if ladder.index(candidate) <= wanted:
-            print(candidate, file=sys.stderr)
-            return candidate
-    print(allowed[0], file=sys.stderr)
-    return allowed[0]
+    result = _catalog("resolve", kind, model, effort=effort or "", persistent=(PERSISTENT_MODEL, PERSISTENT_EFFORT))
+    print(result, file=sys.stderr)
+    return result
 
 
 @dataclass(frozen=True)
@@ -528,15 +489,10 @@ def resolve_model_flag(kind: str, value: str) -> str | None:
     Parameters: kind - catalog key; value - model id, flag or alias.
     Returns: model id (empty for the native configured default), or None if unknown.
     """
-    print(f"kind={kind} value={value}", file=sys.stderr)
-    normalized = value.lstrip("-")
-    for spec in model_specs(kind):
-        if normalized in spec.spellings:
-            result = spec.resolved_id
-            print(result, file=sys.stderr)
-            return result
-    print(None, file=sys.stderr)
-    return None
+    print(f"kind={kind} value=<selector>", file=sys.stderr)
+    result = _catalog("flag", kind, value)
+    print(result, file=sys.stderr)
+    return result
 
 
 def resolve_model_effort_flag(kind: str, value: str) -> tuple[str, str] | None:
@@ -545,22 +501,11 @@ def resolve_model_effort_flag(kind: str, value: str) -> tuple[str, str] | None:
     Parameters: kind - model catalog key; value - bare or single-dash selector.
     Returns: exact model and effort, or None for a non-selector.
     """
-    print(f"kind={kind} value={value}", file=sys.stderr)
-    normalized = value.removeprefix("-")
-    # Exact model spellings win over a possible suffix interpretation.
-    if resolve_model_flag(kind, normalized) is not None:
-        print(None, file=sys.stderr)
-        return None
-    suffixes = sorted(((suffix, effort) for effort in effort_specs() for suffix in {effort.suffix, effort.name}), key=lambda item: len(item[0]), reverse=True)
-    for suffix, effort in suffixes:
-        if normalized.endswith(suffix):
-            model = resolve_model_flag(kind, normalized[:-len(suffix)])
-            if model is not None:
-                result = model, effort.name
-                print(result, file=sys.stderr)
-                return result
-    print(None, file=sys.stderr)
-    return None
+    print(f"kind={kind} value=<selector>", file=sys.stderr)
+    match = _catalog("combined", kind, value)
+    result = tuple(match) if match is not None else None
+    print(result, file=sys.stderr)
+    return result
 
 
 def split_model_effort(kind: str | None, model: str | None) -> tuple[str, str]:
@@ -573,63 +518,9 @@ def split_model_effort(kind: str | None, model: str | None) -> tuple[str, str]:
     Returns: (base model id, effort tier) with an empty tier when no known tier suffix is present.
     """
     print(f"kind={kind} model={model}", file=sys.stderr)
-    value = str(model or "").strip()
-    provider = str(kind or "").lower()
-    folded = value.casefold()
-    for spec in model_specs(provider):
-        stem = spec.model
-        # Drop the spec's own trailing tier (e.g. -medium) to reach the variant stem.
-        for tier in sorted(EFFORT_LADDER, key=len, reverse=True):
-            if stem.casefold().endswith(f"-{tier}"):
-                stem = stem[: -(len(tier) + 1)]
-                break
-        for tier in EFFORT_LADDER:
-            if folded == f"{stem}-{tier}":
-                result = (spec.model, tier)
-                print(result, file=sys.stderr)
-                return result
-    result = (value, "")
+    result = tuple(_catalog("split", str(kind or "").lower(), model))
     print(result, file=sys.stderr)
     return result
-
-
-_SPOKEN_ACRONYMS = {"gpt": "GPT", "api": "API", "xs": "XS"}
-
-
-def _space_model_label(label: str) -> str:
-    """Space the words in a model label while retaining version punctuation.
-
-    Parameters: label - model label.
-    Returns: space-separated model label.
-    """
-    print(f"label={label}", file=sys.stderr)
-    words = [part for part in re.split(r"[\s-]+", label.strip()) if part]
-    result = " ".join(words)
-    print(result, file=sys.stderr)
-    return result
-
-
-# Vendor words that add nothing when spoken aloud: the launcher already says
-# which agent is talking, so "Claude Opus 5, done" becomes just "Opus 5, done".
-_SPOKEN_VENDOR_PREFIXES = {"claude": "Claude"}
-
-
-def _drop_vendor_prefix(kind: str, spoken: str) -> str:
-    """Strip the redundant vendor word from a spoken model name.
-
-    Only affects speech; menu and status-bar labels keep the full name.
-
-    Parameters: kind - provider; spoken - speech label.
-    Returns: label without redundant vendor.
-    """
-    print(f"kind={kind} spoken={spoken}", file=sys.stderr)
-    prefix = _SPOKEN_VENDOR_PREFIXES.get(kind)
-    if not prefix:
-        print(spoken, file=sys.stderr)
-        return spoken
-    remainder = spoken.removeprefix(f"{prefix} ").strip()
-    print(remainder or spoken, file=sys.stderr)
-    return remainder or spoken
 
 
 def model_metadata_label(kind: str, model_id: str) -> str:
@@ -639,31 +530,7 @@ def model_metadata_label(kind: str, model_id: str) -> str:
     Returns: human-readable model name with dotted versions.
     """
     print(f"kind={kind} model_id={model_id}", file=sys.stderr)
-    normalized = (model_id or "").strip()
-    if not normalized:
-        print("", file=sys.stderr)
-        return ""
-    bare = normalized.removesuffix("[1m]")
-    base, _tier = split_model_effort(kind, normalized)
-    base_bare = base.removesuffix("[1m]")
-    for spec in MODEL_CATALOGS.get(kind, ()):
-        if {normalized, bare, base, base_bare} & {spec.model, spec.model.removesuffix("[1m]"), spec.flag, *spec.aliases}:
-            result = _drop_vendor_prefix(kind, _space_model_label(spec.label))
-            print(result, file=sys.stderr)
-            return result
-    if kind == "vibe":
-        vibe_label = vibe_model_label(normalized) or vibe_model_label(bare)
-        if vibe_label:
-            result = _drop_vendor_prefix(kind, _space_model_label(vibe_label))
-            print(result, file=sys.stderr)
-            return result
-    name = strip_free_marker(normalized.rsplit("/", 1)[-1])
-    words = [part for part in re.split(r"[-_]+", name) if part]
-    spoken = " ".join(
-        _SPOKEN_ACRONYMS.get(word.lower(), word[:1].upper() + word[1:] if word[:1].isalpha() else word)
-        for word in words
-    )
-    result = _drop_vendor_prefix(kind, _space_model_label(spoken or normalized))
+    result = _catalog("metadata", kind, model_id)
     print(result, file=sys.stderr)
     return result
 
@@ -674,9 +541,9 @@ def pronounce_decimal_points(text: str) -> str:
     Parameters: text - text to send to the speech engine.
     Returns: speech text with numeric periods pronounced as point.
     """
-    print(f"text={text}", file=sys.stderr)
-    result = re.sub(r"(?<=\d)\.(?=\d)", " point ", text)
-    print(result, file=sys.stderr)
+    print("text=<speech>", file=sys.stderr)
+    result = _catalog("pronounce", value=text)
+    print("result=<speech>", file=sys.stderr)
     return result
 
 
@@ -699,26 +566,7 @@ def display_model(kind: str | None, model: str | None) -> str:
     Returns: catalog display label or original model text with dotted versions restored.
     """
     print(f"kind={kind} model={model}", file=sys.stderr)
-    value = re.sub(r"(?<=\d)\s+point\s+(?=\d)", ".", str(model or "").strip(), flags=re.IGNORECASE)
-    result = value
-    provider = str(kind or "").lower()
-    if provider == "vibe":
-        vibe_label = vibe_model_label(value)
-        if vibe_label:
-            vibe_label = strip_free_marker(vibe_label)
-            print(vibe_label, file=sys.stderr)
-            return vibe_label
-    base, tier = split_model_effort(provider, value)
-    folded = base.casefold()
-    if tier:
-        result = base
-    for spec in MODEL_CATALOGS.get(provider, ()):
-        if folded in {item.casefold() for item in (spec.label, *spec.spellings)} or (
-            folded == _drop_vendor_prefix(provider, spec.label.replace("-", " ")).casefold()
-        ):
-            result = spec.label
-            break
-    result = strip_free_marker(result)
+    result = _catalog("display", str(kind or "").lower(), model)
     print(result, file=sys.stderr)
     return result
 
@@ -729,11 +577,6 @@ def format_model_list(kind: str, command: str) -> str:
     Returns: formatted model list.
     """
     print(f"kind={kind} command={command}", file=sys.stderr)
-    specs = model_specs(kind)
-    lines = [f"{command} models:"]
-    for spec in specs:
-        note = f" [{spec.note}]" if spec.note else ""
-        lines.append(f"  -{spec.flag:<30} {spec.model}{note}")
-    result = "\n".join(lines)
+    result = _catalog("list", kind, command)
     print(result, file=sys.stderr)
     return result

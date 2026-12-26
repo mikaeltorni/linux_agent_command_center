@@ -16,6 +16,7 @@ pub mod goal_clock;
 pub mod installer_config;
 pub mod lifecycle;
 pub mod limited_windows;
+mod model_catalog;
 pub mod note_link;
 pub mod logo;
 pub mod nvidia_proxy;
