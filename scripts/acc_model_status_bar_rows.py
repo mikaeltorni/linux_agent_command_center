@@ -133,7 +133,8 @@ def __agent_row_impl(
         "run_started_at": run_started_at,
         "run_active": run_active,
         "workflow": None,
-        "loaded_skills": session_skill_reads(registry_entry),
+        "loaded_skills": (session_skill_reads([registry_entry])[0] if row.get("loaded_skills") is None
+                          else row["loaded_skills"]),
         "task_time_estimate": row.get("task_time_estimate"),
         "goal_active": bool(row.get("goal_active")),
         "has_draft": bool(row.get("has_draft") or phase == "DRAFT"),

@@ -222,6 +222,10 @@ def _publish_agent_status_tick_impl(
         codex_weekly_restrictions(quota, now=reference.timestamp(), state_dir=base).items()
     }
     attach_session_skills(snapshot, registry_rows, state_dir=base)
+    # The taskbar shows the same names, so it does not read them again.
+    skills = {row.get("tmux_name"): row["loaded_skills"] for row in snapshot["entries"]}
+    for entry in entries:
+        entry.loaded_skills = skills.get(entry.tmux_name)
     try:
         attach_task_estimates(snapshot, registry_rows, state_dir=base, now=reference)
         for entry in entries:

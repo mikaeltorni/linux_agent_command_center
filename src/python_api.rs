@@ -8,7 +8,7 @@ use crate::lifecycle;
 use crate::opencode_session;
 use crate::pane;
 use crate::session_goal;
-use crate::skills::{self, Scope};
+use crate::skills::{self, session::Entry};
 use crate::prompt_history;
 use crate::run_record;
 use crate::runtime_history;
@@ -21,6 +21,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Number, Value};
 use std::ffi::{CStr, CString, c_char};
 use std::fmt::Display;
+use std::io;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::PathBuf;
 use std::sync::{LazyLock, Mutex, PoisonError};
@@ -38,7 +39,7 @@ enum Request {
     LatestWorktree(Session),
     LinkedWorktrees(Session),
     SessionFiles(Session),
-    SkillReads(Scope),
+    SkillReads { root: PathBuf, sessions: Vec<Entry> },
     AntigravityEdits(Session),
     VibeRecords { files: Vec<PathBuf>, tail_only: bool },
     WorktreeRoot { path: String },
@@ -186,14 +187,19 @@ fn answer(request: Request) -> Value {
             let [start, end] = [start, end].map(|at| at.as_f64().unwrap_or_default());
             finish(runtime_history::turn_spans(&turn, start, end, &journals), json!([]))
         }
-        Request::SkillReads(scope) => {
-            let session = Session::new(&scope.provider, &scope.runtime, &scope.home);
-            let mut resolver = RESOLVER.lock().unwrap_or_else(PoisonError::into_inner);
-            let files = resolver.files(&session);
-            let events = json!(std::mem::take(&mut resolver.events));
-            // Another process can hold the state lock, so let other lookups go on.
-            drop(resolver);
-            finish(skills::collect(&scope, &files), events)
+        Request::SkillReads { root, sessions } => {
+            let mut events = Vec::new();
+            let result: io::Result<Vec<Value>> = sessions.iter().map(|entry| {
+                let Some(scope) = entry.scope(&root) else { return Ok(json!([])) };
+                let session = Session::new(&scope.provider, &scope.runtime, &scope.home);
+                let mut resolver = RESOLVER.lock().unwrap_or_else(PoisonError::into_inner);
+                let files = resolver.files(&session);
+                events.append(&mut resolver.events);
+                // Another process can hold the state lock, so let other lookups go on.
+                drop(resolver);
+                skills::collect(&scope, &files)
+            }).collect();
+            finish(result, json!(events))
         }
         request => look_up(request),
     }

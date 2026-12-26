@@ -57,6 +57,7 @@ class AgentStatusEntry:
     # A confirmed end event, distinct from quiet-pane DONE estimates.
     ready_completed_at: datetime | None = None
     task_time_estimate: dict[str, Any] | None = None
+    loaded_skills: list[str] | None = None
     reasoning_effort: str = ""
     live_reasoning_effort: str = ""
     paused_elapsed_seconds: int | None = None
@@ -138,6 +139,8 @@ class AgentStatusEntry:
             payload["reasoning_effort"] = self.reasoning_effort
         if self.task_time_estimate is not None:
             payload["task_time_estimate"] = self.task_time_estimate
+        if self.loaded_skills is not None:
+            payload["loaded_skills"] = self.loaded_skills
         if self.codex_instance:
             payload["codex_instance"] = self.codex_instance
         if self.provider_exhausted is not None:

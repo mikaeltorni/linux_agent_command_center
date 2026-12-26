@@ -13,16 +13,11 @@ from pathlib import Path
 
 import acc_native
 from acc_logging_utils import get_logger
-from scan_pass import once_per_pass
 
 logger = get_logger(__name__)
 
-_NATIVE_READ_HOMES = {
-    'claude': ('CLAUDE_CONFIG_DIR', '.claude'),
-    'cline': ('CLINE_HOME', '.cline'),
-    'grok': ('GROK_HOME', '.grok'),
-    'opencode': ('XDG_DATA_HOME', '.local/share'),
-}
+# Launch variables that move an agent's data directory.
+_HOME_VARIABLES = ('CODEX_HOME', 'CLAUDE_CONFIG_DIR', 'CLINE_HOME', 'GROK_HOME', 'XDG_DATA_HOME')
 
 
 def _storage(state_dir: Path | None) -> Path:
@@ -66,64 +61,41 @@ def _load(path: Path) -> dict:
     return result
 
 
-def require_session_scope(entry: dict) -> tuple[str, str, str] | None:
-    """Accept an exact native runtime and its account or data home.
-
-    Parameters: entry - registry metadata for one session.
-    Returns: kind, home and runtime identity, or None when not observable.
-    """
-    print(f'entry={entry}')
-    kind = str(entry.get('kind') or '').strip()
-    runtime = str(entry.get('runtime_session_id') or '').strip()
-    env = entry.get('launch_env')
-    home = str(env.get('CODEX_HOME') or Path.home() / '.codex') if isinstance(env, dict) else str(Path.home() / '.codex')
-    if kind in _NATIVE_READ_HOMES:
-        variable, default = _NATIVE_READ_HOMES[kind]
-        native_env = env if isinstance(env, dict) else {}
-        home = str(native_env.get(variable) or (native_env.get('CODEX_HOME') if kind == 'grok' else '')
-                   or (os.environ.get(variable) if kind == 'claude' else '') or Path.home() / default)
-    result = ((kind, str(Path(home).expanduser()), runtime)
-              if (kind in _NATIVE_READ_HOMES or kind in {'codex', 'qwen', 'openrouter', 'nvidia', 'api'}) and runtime
-              and all(char.isalnum() or char in '-_' for char in runtime) else None)
-    print(result)
-    return result
-
-
-def _skill_read_key(entry: dict, *, state_dir: Path | None = None) -> tuple:
-    """Identify the session whose skill reads are requested.
-
-    Parameters: entry - exact registry row; state_dir - tracker root override.
-    Returns: hashable session, account and state identity.
-    """
-    print(f'entry={entry.get("id")} state_dir={state_dir}')
-    result = (require_session_scope(entry), entry.get('id'), entry.get('project_path'), state_dir)
-    print(result)
-    return result
-
-
-@once_per_pass(_skill_read_key)
-def session_skill_reads(entry: dict, *, state_dir: Path | None = None) -> list[str]:
-    """Accumulate successful explicit reads across one native session's entire lifetime.
+def _skill_request(entry: dict, state_dir: Path | None) -> dict:
+    """Select the registry facts that identify one session's saved skills.
 
     Parameters: entry - exact session registry row; state_dir - tracker root override.
-    Returns: unique skill directory names in first-observed order.
+    Returns: one session of the native request.
     """
     print(f'entry={object.__repr__(entry)} state_dir={state_dir}')
-    scope = require_session_scope(entry)
-    if scope is None:
-        print([])
-        return []
     from agent_workflow_status import assigned_workflow_path
 
+    env = entry.get('launch_env')
+    env = env if isinstance(env, dict) else {}
     # Only a session-private assigned file may associate a panel with
     # skills. A project-wide fallback would borrow another session's list.
     source = assigned_workflow_path(entry, state_dir)
-    provider, home, runtime = scope
+    result = {
+        'kind': str(entry.get('kind') or '').strip(),
+        'runtime': str(entry.get('runtime_session_id') or '').strip(),
+        'env': {name: str(env[name]) for name in _HOME_VARIABLES if env.get(name)},
+        'workflow': str(source) if source is not None else None,
+    }
+    print('result=<redacted session>')
+    return result
+
+
+def session_skill_reads(entries: list[dict], *, state_dir: Path | None = None) -> list[list[str]]:
+    """Accumulate successful explicit reads across the entire lifetime of each session.
+
+    Parameters: entries - exact session registry rows; state_dir - tracker root override.
+    Returns: for each row, unique skill directory names in first-observed order.
+    """
+    print(f'entries={len(entries)} state_dir={state_dir}')
     result = acc_native.call(
-        logger, "skill_reads", root=str(_storage(state_dir)), key=_key(json.dumps(scope)),
-        provider=provider, home=home, runtime=runtime,
-        workflow=f"workflow-{_key(str(source))}" if source is not None else None,
-    )
+        logger, "skill_reads", root=str(_storage(state_dir)),
+        sessions=[_skill_request(entry, state_dir) for entry in entries],
+    ) if entries else []
     print(result)
     return result
 
@@ -149,7 +121,10 @@ def attach_session_skills(snapshot: dict, registry_rows: list[dict], *, state_di
     """
     print(f'snapshot={object.__repr__(snapshot)} registry_rows={object.__repr__(registry_rows)} state_dir={state_dir}')
     owners = {str(row.get('tmux_name') or ''): row for row in registry_rows if row.get('tmux_name')}
-    for row in snapshot.get('entries', []):
-        owner = owners.get(str(row.get('tmux_name') or ''))
-        row['loaded_skills'] = session_skill_reads(owner, state_dir=state_dir) if owner else []
+    rows = snapshot.get('entries', [])
+    names = [str(row.get('tmux_name') or '') for row in rows]
+    known = list(dict.fromkeys(name for name in names if name in owners))
+    skills = dict(zip(known, session_skill_reads([owners[name] for name in known], state_dir=state_dir)))
+    for name, row in zip(names, rows):
+        row['loaded_skills'] = list(skills.get(name, []))
     print(None)
