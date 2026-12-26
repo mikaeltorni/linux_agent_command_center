@@ -14,6 +14,7 @@ use crate::runtime_history;
 use crate::task_time;
 use crate::window_select::grid::{assign_monitors, numbers, Area, Tile};
 use crate::window_snapshot::{Reader, WindowState};
+use crate::workflow;
 use crate::worktree::{self, Resolver, Session};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Number, Value};
@@ -64,6 +65,7 @@ enum Request {
     // serde cannot read an f64 in a tagged request while numbers keep their exact text.
     // The same applies to the numbers inside `work` and `pass`.
     RunRecords { pass: Value },
+    WorkflowPayload { source: Option<PathBuf>, now: i64 },
     TaskTime { path: PathBuf, timeout: Number, work: Value },
     TurnSpans { turn: String, start: Number, end: Number, journals: Vec<PathBuf> },
 }
@@ -149,6 +151,10 @@ fn answer(request: Request) -> Value {
         Request::PaneFacts { text } => json!({"result": pane::facts(&text), "events": []}),
         Request::PanePlain { styled } => json!({"result": pane::without_suggestion(&styled), "events": []}),
         Request::Lifecycle { terminal } => finish(lifecycle::read(terminal), json!([])),
+        Request::WorkflowPayload { source, now } => {
+            let progress = source.map(|path| workflow::progress::read_at(&path, now)).unwrap_or_default();
+            json!({"result": progress.payload(), "events": []})
+        }
         Request::RunRecords { pass } => {
             let mut events = Vec::new();
             let result = serde_json::from_value(pass).map_err(|error| error.to_string())

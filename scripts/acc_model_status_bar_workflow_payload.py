@@ -2,13 +2,14 @@
 """
 from __future__ import annotations
 
+import sys
+import time
 from datetime import datetime, timezone
 from typing import Any, Callable, Iterable
 from stale_pane_monitor import parse_iso_timestamp as parse_iso_instant
-from agent_workflow_status import (AWAITING_WORKFLOW_LABEL, INVESTIGATE_PHASE, WorkflowProgress,
-                                   read_workflow_progress, read_workflow_request, workflow_interaction)
+from agent_workflow_status import AWAITING_WORKFLOW_LABEL, read_workflow_request
 from agent_task_estimation import workflow_source
-from workflow_stage_segments import workflow_progress_blocks, workflow_stage_payload
+import acc_native
 
 
 
@@ -19,34 +20,11 @@ def agent_workflow_payload(registry_entry: dict[str, Any]) -> dict[str, Any]:
     Parameters: registry_entry - session metadata owning the launch plan path.
     Returns: task progress payload independent of task worktree availability.
     """
-    print(f"registry_entry={registry_entry}")
+    print(f"registry_entry={object.__repr__(registry_entry)}", file=sys.stderr)
     source = workflow_source(registry_entry)
-    progress = read_workflow_progress(source) if source is not None else WorkflowProgress()
-    completed, total = progress.counts
-    if not total and not progress.tasks:
-        result = {"label": progress.label if progress.awaiting_update or progress.interaction_mode else "Awaiting plan", "available": False,
-                  "completed": 0, "total": 0, "fraction": 0,
-                  "phase_completed": 0, "phase_total": 0,
-                  "segments": [{"phase": INVESTIGATE_PHASE,
-                                "status": "in_progress" if progress.awaiting_update else "pending"}]}
-        if progress.interaction_mode:
-            result['interaction'] = workflow_interaction(progress)
-            result['task_complete'] = False
-        print(result)
-        return result
-    segments = [workflow_stage_payload(stage) for stage in workflow_progress_blocks(progress)]
-    phase_completed, phase_total = progress.phase_counts(progress.stage)
-    if not phase_total:
-        phase_completed, phase_total = completed, total
-    result = {"label": progress.label, "available": True, "completed": completed, "total": total,
-            "fraction": completed / total if total else 0, "segments": segments,
-            "phase_completed": phase_completed, "phase_total": phase_total}
-    if progress.interaction_mode:
-        result['interaction'] = workflow_interaction(progress)
-        result['task_complete'] = all(status in {'complete', 'skipped'} for _, status in progress.tasks)
-    if progress.skipped_text:
-        result['skipped_text'] = progress.skipped_text
-    print(result)
+    result = acc_native.call(logger, "workflow_payload", source=str(source) if source is not None else None,
+                             now=time.time_ns())
+    print(result, file=sys.stderr)
     return result
 
 

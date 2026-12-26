@@ -4,6 +4,7 @@
 //! `<plan>.request.json` and turn ends in `<plan>.completion.json`, both under
 //! the lock `<plan>.request.lock`.
 pub mod checkpoint;
+mod display;
 pub mod plan;
 pub mod progress;
 
