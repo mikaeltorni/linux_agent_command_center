@@ -3,23 +3,20 @@
 from __future__ import annotations
 import sys
 
-import json
-import sqlite3
+import os
 import time
-from contextlib import closing, contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Iterable
+import acc_native
 from stale_pane_monitor import parse_iso_timestamp as parse_iso_instant
 from agent_workflow_status import (AWAITING_WORKFLOW_LABEL, INVESTIGATE_PHASE, WorkflowProgress,
                                    read_workflow_progress, read_workflow_request_time, workflow_interaction)
 from agent_task_estimation import workflow_source
 from session_worktree import latest_worktree_for_kind, linked_worktrees_for_kind, linked_worktree_root
 
-
-
-
-_CONTEXT_PROMPT_CACHE: dict[tuple[str, str, str, str], tuple[float, int, list[str]]] = {}
+# Read time, request time and shown prompts of each session.
+_CONTEXT_PROMPT_CACHE: dict[tuple[str, str, str, str], tuple[float, int, tuple[str, bool, str]]] = {}
 
 
 def _session_context_visible(
@@ -49,6 +46,29 @@ def _session_context_visible(
         else:
             result = False
     print(result)
+    return result
+
+
+def _latest_prompts(prompts: list[str]) -> tuple[str, bool, str]:
+    """Pick the prompts that a row can show.
+
+    Parameters: prompts - session prompts, oldest first.
+    Returns: preview of the newest prompt, whether it sets a goal, and preview of the newest goal.
+    """
+    print(f"prompts=<redacted count={len(prompts)}>", file=sys.stderr)
+    from session_prompt_history import compact_context_preview
+    latest = goal = ""
+    for item in reversed(prompts):
+        text = item.strip()
+        if not text or text.startswith(("<codex_internal_context", "<environment_context", "<INSTRUCTIONS>")):
+            continue
+        latest = latest or text
+        if text.startswith("/goal "):
+            goal = text[6:]
+            break
+    result = (compact_context_preview(latest) if latest else "", latest.startswith("/goal "),
+              compact_context_preview(goal) if goal else "")
+    print(f"found={bool(latest)} goal={bool(goal)}", file=sys.stderr)
     return result
 
 
@@ -85,35 +105,13 @@ def __session_context_presentation_impl(
     from opencode_status import goal_objective
     objective = goal_objective(registry_entry) if kind == "opencode" and goal_active else ""
     goal_known = False
-    if runtime_id and home and kind in {"codex", "qwen", "openrouter", "nvidia", "api", "grok"}:
-        database = Path(home).expanduser() / "goals_1.sqlite"
-        if database.is_file():
-            try:
-                with closing(sqlite3.connect(f"{database.as_uri()}?mode=ro", uri=True, timeout=0.1)) as connection:
-                    found = connection.execute(
-                        "SELECT status, objective FROM thread_goals WHERE thread_id = ?", (runtime_id,),
-                    ).fetchone()
-                goal_known = True
-                goal_active = bool(found and found[0] == "active")
-                if goal_active and isinstance(found[1], str):
-                    objective = found[1]
-            except (OSError, sqlite3.Error, ValueError):
-                pass
-    if not objective and kind == "grok" and runtime_id and Path(runtime_id).name == runtime_id:
-        grok_home = Path(str(env.get("GROK_HOME") or env.get("CODEX_HOME") or Path.home() / ".grok")).expanduser()
-        try:
-            for project in (grok_home / "sessions").glob("*"):
-                path = project / runtime_id / "goal" / "state.json"
-                if path.is_file():
-                    state = json.loads(path.read_text(encoding="utf-8"))
-                    if isinstance(state, dict) and state.get("status"):
-                        goal_known = True
-                        goal_active = state["status"] == "active"
-                        if goal_active:
-                            objective = str(state.get("objective") or state.get("goal") or "")
-                    break
-        except (OSError, ValueError, TypeError):
-            pass
+    if runtime_id and kind in {"codex", "qwen", "openrouter", "nvidia", "api", "grok"}:
+        grok_home = env.get("GROK_HOME") or env.get("CODEX_HOME") or Path.home() / ".grok" if kind == "grok" else ""
+        goal = acc_native.call(
+            logger, "session_goal", codex_home=os.path.expanduser(home), grok_home=os.path.expanduser(str(grok_home)),
+            thread=runtime_id, active=bool(goal_active),
+        )
+        goal_known, goal_active, objective = goal["known"], goal["active"], goal["objective"]
     if kind == "vibe":
         from session_prompt_history import compact_context_preview, vibe_prompt_context
 
@@ -135,18 +133,15 @@ def __session_context_presentation_impl(
         requested_at = read_workflow_request_time(source) if source is not None else 0
         now = time.monotonic()
         if refresh_prompt or cached is None or now - cached[0] >= 5 or cached[1] != requested_at:
-            prompts = prompts_for_session(registry_entry)
+            prompts = _latest_prompts(prompts_for_session(registry_entry))
             _CONTEXT_PROMPT_CACHE[cache_key] = (now, requested_at, prompts)
         else:
             prompts = cached[2]
-        visible = [item.strip() for item in prompts if isinstance(item, str) and item.strip() and not item.lstrip().startswith(("<codex_internal_context", "<environment_context", "<INSTRUCTIONS>"))]
-        if visible:
-            latest = visible[-1]
-            goal_prompt = next((item[6:] for item in reversed(visible) if item.startswith("/goal ")), "") if goal_active else ""
-            if goal_prompt:
-                context = {"kind": "goal", "text": compact_context_preview(goal_prompt)}
-            elif not (latest.startswith("/goal ") and goal_known):
-                context = {"kind": "prompt", "text": compact_context_preview(latest)}
+        latest, latest_is_goal, goal_prompt = prompts
+        if goal_active and goal_prompt:
+            context = {"kind": "goal", "text": goal_prompt}
+        elif latest and not (latest_is_goal and goal_known):
+            context = {"kind": "prompt", "text": latest}
     result = {"goal_active": goal_active, "session_context": context}
     preview_length = len(context["text"]) if context else 0
     print(f"goal_active={goal_active} context={'yes' if context else 'no'} preview=<redacted length={preview_length}>")

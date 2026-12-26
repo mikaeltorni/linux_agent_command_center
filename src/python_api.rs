@@ -7,6 +7,7 @@ use crate::goal_clock;
 use crate::lifecycle;
 use crate::opencode_session;
 use crate::pane;
+use crate::session_goal;
 use crate::skills::{self, Scope};
 use crate::prompt_history;
 use crate::run_record;
@@ -41,6 +42,7 @@ enum Request {
     AntigravityEdits(Session),
     VibeRecords { files: Vec<PathBuf>, tail_only: bool },
     WorktreeRoot { path: String },
+    SessionGoal(session_goal::Query),
     GoalClock(goal_clock::Query),
     CodexTurns { files: Vec<PathBuf>, metadata: bool, agent: bool },
     HarnessTurns { kind: String, files: Vec<PathBuf>, launch: String, agent: bool },
@@ -111,6 +113,7 @@ fn answer(request: Request) -> Value {
         Request::NumberWindows { windows, monitors } => json!({"result": number_windows(windows, monitors), "events": []}),
         Request::ChangeTimes { paths } => json!({"result": worktree::change_times(&paths), "events": []}),
         Request::WorktreeRoot { path } => json!({"result": worktree::root(&path), "events": []}),
+        Request::SessionGoal(query) => json!({"result": session_goal::read(&query), "events": []}),
         Request::GoalClock(query) => json!({"result": goal_clock::read(&query), "events": []}),
         Request::CodexTurns { files, metadata, agent } => {
             let (turns, events) = prompt_history::codex::turns(&files, metadata, agent);

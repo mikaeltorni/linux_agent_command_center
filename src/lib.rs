@@ -23,6 +23,7 @@ pub mod python_api;
 pub mod quota;
 pub mod run_record;
 pub mod runtime_history;
+pub mod session_goal;
 pub mod session_start;
 pub mod pytext;
 pub mod skills;

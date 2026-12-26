@@ -34,13 +34,13 @@ from __future__ import annotations
 import fcntl
 import json
 import os
-import sqlite3
 import time
 from contextlib import closing, contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Iterable
 
+import acc_native
 from acc_logging_utils import get_logger, log_call
 from acc_token_usage import (
     active_harness_rates,
