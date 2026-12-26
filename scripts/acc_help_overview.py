@@ -53,8 +53,12 @@ except ModuleNotFoundError:  # Imported as part of the ``scripts`` package.
 
 
 def _render_overview() -> list[str]:
-    """Render the header and shared launch semantics."""
-    return [
+    """Render the header and shared launch semantics.
+    Parameters: none
+    Returns: reference lines.
+    """
+    print("parameters=none", file=sys.stderr)
+    lines = [
         "Agent Command Center — complete parameter reference",
         "",
         "USAGE",
@@ -73,6 +77,8 @@ def _render_overview() -> list[str]:
         "  Cline uses its native skills tool; Cursor uses an always-apply rule.",
         "",
     ]
+    print(lines, file=sys.stderr)
+    return lines
 
 
 def _render_common_flags(subparsers: dict[str, argparse.ArgumentParser]) -> list[str]:
@@ -126,7 +132,7 @@ def _render_compact_reference(subparsers: dict, agent_types: dict) -> list[str]:
     Parameters: subparsers - live command parsers; agent_types - runtime definitions.
     Returns: compact reference lines.
     """
-    print(f"subparsers={subparsers} agent_types={agent_types}", file=sys.stderr)
+    print(f"subparsers={subparsers} agent_types=<redacted runtime definitions>", file=sys.stderr)
     available = available_harnesses()
     families = tuple(family for family in HARNESS_FAMILIES if available is not None and family.kind in available)
     commands = {command.name for family in families for command in family.commands}
@@ -150,7 +156,7 @@ def _render_compact_reference(subparsers: dict, agent_types: dict) -> list[str]:
     lines.extend(f"  {name} — {description}" for name, description in MANAGEMENT_COMMANDS.items()
                  if name not in qwen_commands or "qwen" in (available or set()))
     lines.extend(["", "ENVIRONMENT", "", "  Use acc help env for environment variables.", ""])
-    print(lines, file=sys.stderr)
+    print("result=<redacted runtime reference>", file=sys.stderr)
     return lines
 
 
