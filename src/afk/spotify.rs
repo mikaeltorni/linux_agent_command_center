@@ -1,5 +1,6 @@
 //! Parse Spotify MPRIS playback metadata for the AFK indicator.
 
+use crate::afk::unicode_names;
 use crate::pytext;
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -9,9 +10,16 @@ use serde_json::{json, Value};
 #[serde(tag = "action", rename_all = "snake_case")]
 pub enum Operation {
     /// Read ordered artist names from textual MPRIS metadata.
-    Artists { metadata: String },
+    Artists {
+        metadata: String,
+        unicode_version: Option<String>,
+    },
     /// Decide the display title from a completed gdbus reply.
-    Playback { returncode: i32, stdout: String },
+    Playback {
+        returncode: i32,
+        stdout: String,
+        unicode_version: Option<String>,
+    },
 }
 
 /// Answer one Spotify metadata request without logging song contents.
@@ -24,8 +32,15 @@ pub fn answer(operation: Operation) -> Value {
     };
     eprintln!("afk::spotify::answer action={action}");
     let result = match operation {
-        Operation::Artists { metadata } => json!(spotify_artists(&metadata)),
-        Operation::Playback { returncode, stdout } => json!(playback(returncode, &stdout)),
+        Operation::Artists {
+            metadata,
+            unicode_version,
+        } => json!(spotify_artists(&metadata, unicode_version.as_deref())),
+        Operation::Playback {
+            returncode,
+            stdout,
+            unicode_version,
+        } => json!(playback(returncode, &stdout, unicode_version.as_deref())),
     };
     let reply = json!({"result": result, "events": []});
     eprintln!("afk::spotify::answer replied=true");
@@ -33,11 +48,11 @@ pub fn answer(operation: Operation) -> Value {
 }
 
 /// Read nonempty artist names in their published order.
-/// Parameters: metadata - textual GVariant response.
+/// Parameters: metadata - textual GVariant response; unicode_version - runtime Unicode data version.
 /// Returns: stripped artist names, or an empty list for absent/malformed metadata.
-fn spotify_artists(metadata: &str) -> Vec<String> {
+fn spotify_artists(metadata: &str, unicode_version: Option<&str>) -> Vec<String> {
     eprintln!("afk::spotify::spotify_artists bytes={}", metadata.len());
-    let result: Vec<String> = field_list(metadata, "xesam:artist")
+    let result: Vec<String> = field_list(metadata, "xesam:artist", unicode_version)
         .unwrap_or_default()
         .iter()
         .map(|value| pytext::strip(value).to_owned())
@@ -48,24 +63,26 @@ fn spotify_artists(metadata: &str) -> Vec<String> {
 }
 
 /// Convert a completed player reply into its optional display title.
-/// Parameters: returncode - gdbus exit status; stdout - textual MPRIS reply.
+/// Parameters: returncode - gdbus exit status; stdout - textual MPRIS reply; unicode_version - runtime Unicode data version.
 /// Returns: artists and title, title alone, or None when not playing/untitled.
-fn playback(returncode: i32, stdout: &str) -> Option<String> {
+fn playback(returncode: i32, stdout: &str, unicode_version: Option<&str>) -> Option<String> {
     eprintln!(
         "afk::spotify::playback returncode={returncode} bytes={}",
         stdout.len()
     );
-    if returncode != 0 || field_string(stdout, "PlaybackStatus").as_deref() != Some("Playing") {
+    if returncode != 0
+        || field_string(stdout, "PlaybackStatus", unicode_version).as_deref() != Some("Playing")
+    {
         eprintln!("afk::spotify::playback result=None");
         return None;
     }
-    let title = field_string(stdout, "xesam:title")?;
+    let title = field_string(stdout, "xesam:title", unicode_version)?;
     let title = pytext::strip(&title);
     if title.is_empty() || title == "Spotify Premium" {
         eprintln!("afk::spotify::playback result=None");
         return None;
     }
-    let artists = spotify_artists(stdout);
+    let artists = spotify_artists(stdout, unicode_version);
     let result = if artists.is_empty() {
         title.to_owned()
     } else {
@@ -76,22 +93,22 @@ fn playback(returncode: i32, stdout: &str) -> Option<String> {
 }
 
 /// Find and decode one quoted MPRIS field.
-/// Parameters: text - GVariant output; key - field name without quotes.
+/// Parameters: text - GVariant output; key - field name without quotes; unicode_version - runtime Unicode data version.
 /// Returns: the decoded string and no position, or None when no valid field exists.
-fn field_string(text: &str, key: &str) -> Option<String> {
+fn field_string(text: &str, key: &str, unicode_version: Option<&str>) -> Option<String> {
     field_candidates(text, key).find_map(|cursor| {
-        let (value, end) = parse_quoted(text, cursor)?;
+        let (value, end) = parse_quoted(text, cursor, unicode_version)?;
         expect_byte(text, end, b'>')?;
         Some(value)
     })
 }
 
 /// Find and decode one MPRIS list containing only quoted strings.
-/// Parameters: text - GVariant output; key - field name without quotes.
+/// Parameters: text - GVariant output; key - field name without quotes; unicode_version - runtime Unicode data version.
 /// Returns: decoded list values, or None when absent/malformed.
-fn field_list(text: &str, key: &str) -> Option<Vec<String>> {
+fn field_list(text: &str, key: &str, unicode_version: Option<&str>) -> Option<Vec<String>> {
     field_candidates(text, key).find_map(|cursor| {
-        let (values, end) = parse_list(text, cursor)?;
+        let (values, end) = parse_list(text, cursor, unicode_version)?;
         expect_byte(text, end, b'>')?;
         Some(values)
     })
@@ -122,9 +139,13 @@ fn field_candidates<'a>(text: &'a str, key: &'a str) -> impl Iterator<Item = usi
 }
 
 /// Parse a single- or double-quoted Python-style string literal.
-/// Parameters: text - source; start - opening quote byte position.
+/// Parameters: text - source; start - opening quote byte position; unicode_version - runtime Unicode data version.
 /// Returns: decoded value and the byte after its closing quote.
-fn parse_quoted(text: &str, start: usize) -> Option<(String, usize)> {
+fn parse_quoted(
+    text: &str,
+    start: usize,
+    unicode_version: Option<&str>,
+) -> Option<(String, usize)> {
     let quote = *text.as_bytes().get(start)?;
     if !matches!(quote, b'\'' | b'"') {
         return None;
@@ -144,7 +165,7 @@ fn parse_quoted(text: &str, start: usize) -> Option<(String, usize)> {
             cursor += character.len_utf8();
             continue;
         }
-        let (escaped, end) = parse_escape(text, cursor)?;
+        let (escaped, end) = parse_escape(text, cursor, unicode_version)?;
         value.push_str(&escaped);
         cursor = end;
     }
@@ -152,9 +173,13 @@ fn parse_quoted(text: &str, start: usize) -> Option<(String, usize)> {
 }
 
 /// Decode one backslash escape in a quoted string.
-/// Parameters: text - source; start - backslash byte position.
+/// Parameters: text - source; start - backslash byte position; unicode_version - runtime Unicode data version.
 /// Returns: decoded fragment and the first unused byte position.
-fn parse_escape(text: &str, start: usize) -> Option<(String, usize)> {
+fn parse_escape(
+    text: &str,
+    start: usize,
+    unicode_version: Option<&str>,
+) -> Option<(String, usize)> {
     let escaped_at = start + 1;
     let escaped = text[escaped_at..].chars().next()?;
     let simple = match escaped {
@@ -200,15 +225,20 @@ fn parse_escape(text: &str, start: usize) -> Option<(String, usize)> {
         return Some((char::from_u32(code)?.to_string(), end));
     }
     if escaped == 'N' {
-        return None;
+        let (character, end) = unicode_names::parse_named_escape(unicode_version?, text, start)?;
+        return Some((character.to_string(), end));
     }
     Some((format!("\\{escaped}"), escaped_at + escaped.len_utf8()))
 }
 
 /// Parse a bracketed list of adjacent or comma-separated quoted strings.
-/// Parameters: text - source; start - opening bracket position.
+/// Parameters: text - source; start - opening bracket position; unicode_version - runtime Unicode data version.
 /// Returns: decoded strings and the byte after the closing bracket.
-fn parse_list(text: &str, start: usize) -> Option<(Vec<String>, usize)> {
+fn parse_list(
+    text: &str,
+    start: usize,
+    unicode_version: Option<&str>,
+) -> Option<(Vec<String>, usize)> {
     expect_byte(text, start, b'[')?;
     let mut values = Vec::new();
     let mut cursor = start + 1;
@@ -218,7 +248,7 @@ fn parse_list(text: &str, start: usize) -> Option<(Vec<String>, usize)> {
         if expect_byte(text, cursor, b']').is_some() {
             return Some((values, cursor + 1));
         }
-        let (value, end) = parse_quoted(text, cursor)?;
+        let (value, end) = parse_quoted(text, cursor, unicode_version)?;
         if separated || values.is_empty() {
             values.push(value);
         } else if let Some(previous) = values.last_mut() {
@@ -295,13 +325,20 @@ mod tests {
     fn parses_playback_and_escaped_artists() {
         eprintln!("parameters=none");
         let reply = r"({'PlaybackStatus': <'Playing'>, 'Metadata': <{'xesam:title': <'A\n\u00e9'>, 'xesam:artist': <[' Artist ', 'A\x2db']>}>},)";
-        assert_eq!(playback(0, reply).as_deref(), Some("Artist, A-b - A\né"));
-        assert_eq!(playback(0, &reply.replace("Playing", "Paused")), None);
-        assert_eq!(playback(1, reply), None);
         assert_eq!(
-            spotify_artists("{'xesam:artist': <[]>}"),
+            playback(0, reply, None).as_deref(),
+            Some("Artist, A-b - A\né")
+        );
+        assert_eq!(playback(0, &reply.replace("Playing", "Paused"), None), None);
+        assert_eq!(playback(1, reply, None), None);
+        assert_eq!(
+            spotify_artists("{'xesam:artist': <[]>}", None),
             Vec::<String>::new()
         );
+        let named = r"({'PlaybackStatus': <'Playing'>, 'Metadata': <{'xesam:title': <'\N{LATIN SMALL LETTER A}'>, 'xesam:artist': <['\N{LATIN SMALL LETTER A}']>}>},)";
+        assert_eq!(playback(0, named, Some("15.0.0")).as_deref(), Some("a - a"));
+        assert_eq!(playback(0, named, Some("15.1.0")).as_deref(), Some("a - a"));
+        assert_eq!(playback(0, named, None), None);
         eprintln!("None");
     }
 }
