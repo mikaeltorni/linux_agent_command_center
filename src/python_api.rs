@@ -99,6 +99,7 @@ enum Request {
     DashboardSections { rows: Vec<(Value, Option<i64>)> },
     PresenceLine(Value),
     IdleSample(Value),
+    WakeSample(Value),
     PositionsStart(Value),
     PositionsTick(Value),
     DashboardProgress { workflow: Value, estimated: bool, seconds: Value },
@@ -215,6 +216,9 @@ fn answer(request: Request) -> Value {
         }
         Request::PositionsTick(fields) => {
             finish(serde_json::from_value(fields).map(crate::afk::positions::tick),json!([]))
+        }
+        Request::WakeSample(fields) => {
+            finish(serde_json::from_value(fields).map(crate::afk::wake::advance),json!([]))
         }
         Request::IdleSample(fields) => {
             let sample = serde_json::from_value(fields);
