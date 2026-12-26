@@ -122,6 +122,34 @@ def _tracker_executable_path() -> str:
     return resolved or "codex-agent-tracker"
 
 
+def apply_opencode_theme(env: dict[str, str]) -> None:
+    """Select a transparent background for one standalone OpenCode child.
+
+    Parameters: env - mutable child environment after session restoration.
+    Returns: None. Unusable settings leave the launch unchanged.
+    """
+    print("env=<redacted environment>", file=sys.stderr)
+    from acc_native import call
+    from kitty_background_logo import background_logo_enabled
+
+    if background_logo_enabled(env):
+        try:
+            overrides = call(
+                None,
+                "opencode_theme",
+                home=env.get("HOME", ""),
+                config_home=env.get("XDG_CONFIG_HOME", ""),
+                config_dir=env.get("OPENCODE_CONFIG_DIR", ""),
+                overrides=env.get("OPENCODE_CLI_CONFIG_CONTENT", ""),
+            )
+            if overrides:
+                env["OPENCODE_CLI_CONFIG_CONTENT"] = overrides
+        except (OSError, RuntimeError) as exc:
+            # A read-only home or damaged OpenCode settings must never block a launch.
+            append_log(f"opencode theme skipped: {exc}")
+    print(None, file=sys.stderr)
+
+
 def terminal_history_command(
     kind: str, command: list[str], env: dict[str, str],
 ) -> list[str]:
@@ -149,14 +177,27 @@ def terminal_history_command(
         env.setdefault("CLAUDE_CODE_DISABLE_VIRTUAL_SCROLL", "1")
     elif kind == "opencode":
         if options[:1] == ["--standalone"]:
-            from cat_opencode_theme import apply_console_theme
-
-            apply_console_theme(env)
+            apply_opencode_theme(env)
         print(f"<redacted argv, {len(command)} items>", file=sys.stderr)
         return command
     result = [command[0], *defaults, *args]
     print(f"<redacted argv, {len(result)} items>", file=sys.stderr)
     return result
+
+
+def record_run(step, arguments) -> None:
+    """Record a run without letting a damaged agent table stop the agent.
+
+    Parameters: step - tracker command to call; arguments - its options.
+    Returns: None.
+    """
+    print(f"step={step.__name__} arguments=<private run>", file=sys.stderr)
+    try:
+        step(arguments)
+    except DamagedStateError as exc:
+        append_log(f"{step.__name__} skipped: {exc}")
+        print(f"acc: {exc}", file=sys.stderr)
+    print(None, file=sys.stderr)
 
 
 def _exec_agent_command_impl(
@@ -238,7 +279,7 @@ def _exec_agent_command_impl(
             terminal_device=merged_env.get("ACC_TERMINAL_DEVICE", ""),
             quiet=True,
         )
-        cmd_start(start_args)
+        record_run(cmd_start, start_args)
         status = 127
         try:
             if kind == "antigravity" and len(command) > 1 and command[1].startswith(INITIAL_IMAGES_OPTION):
@@ -254,7 +295,7 @@ def _exec_agent_command_impl(
                 from antigravity_status import launch_status_path
 
                 launch_status_path(STATE_DIR, token).unlink(missing_ok=True)
-            cmd_finish(argparse.Namespace(token=token, status=status, quiet=True))
+            record_run(cmd_finish, argparse.Namespace(token=token, status=status, quiet=True))
         raise SystemExit(status)
     os.execvpe(command[0], command, merged_env)
     print(None, file=sys.stderr)

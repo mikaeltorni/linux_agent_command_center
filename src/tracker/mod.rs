@@ -4,6 +4,7 @@ pub mod commands;
 pub mod finish;
 pub mod log;
 pub mod names;
+pub mod nested;
 pub mod queue;
 pub mod scan;
 mod settings;
@@ -37,12 +38,27 @@ impl Tracker {
 
     /// Change the agent table under its lock, then announce when the last agent finished.
     /// An unreadable table is an error and stays as it is.
-    /// Parameters: change - edit that returns whether it altered the table.
+    /// Parameters: self - tracker files; change - edit that returns whether it altered the table.
     /// Returns: nothing, or the first file error.
     pub fn update(&self, change: impl FnOnce(&mut Object) -> bool) -> io::Result<()> {
+        eprintln!("self={} change=<edit>", self.root.display());
+        let result = self.edit_table(false, change);
+        eprintln!("update={result:?}");
+        result
+    }
+
+    /// Hold the state lock through recovery, modification and publication.
+    /// Parameters: self - tracker files; reset - allow discarding invalid JSON only for an explicit reset;
+    /// change - edit reporting whether to save the resulting table.
+    /// Returns: completion status or a file error.
+    fn edit_table(&self, reset: bool, change: impl FnOnce(&mut Object) -> bool) -> io::Result<()> {
+        eprintln!("self={} reset={reset} change=<edit>", self.root.display());
         let path = self.root.join("state.json");
         let _lock = store::lock(&self.root.join("state.lock"))?;
-        let mut state = store::read(&path)?;
+        let mut state = match read_table(&path) {
+            Err(error) if reset && matches!(error.kind(), io::ErrorKind::InvalidData | io::ErrorKind::UnexpectedEof) => Object::new(),
+            result => result?,
+        };
         let prepared = prepare(&mut state, &boot_id());
         if change(&mut state) | prepared {
             let mut document = Value::Object(state);
@@ -51,8 +67,32 @@ impl Tracker {
             let Value::Object(sorted) = document else { unreachable!("built from an object") };
             state = sorted;
         }
-        finish::announce(self, &state)
+        let result = finish::announce(self, &state);
+        eprintln!("edit_table={result:?}");
+        result
     }
+}
+
+/// Read the live table without silently replacing unreadable data.
+/// Parameters: path - agent table file, which may be absent on first use.
+/// Returns: raw state or an error that identifies the file and recovery command.
+fn read_table(path: &Path) -> io::Result<Object> {
+    let result = store::read(path).map_err(|error| {
+        io::Error::new(error.kind(), format!(
+            "{} is damaged and was kept: {error}. To start with an empty agent table, run: codex-agent-tracker reset",
+            path.display()
+        ))
+    });
+    result
+}
+
+/// Supply the table to a caller already holding the tracker lock.
+/// Parameters: path - live agent table.
+/// Returns: the normalized table for this boot, or the file error.
+pub(crate) fn load_state(path: &Path) -> io::Result<Object> {
+    let mut state = read_table(path)?;
+    prepare(&mut state, &boot_id());
+    Ok(state)
 }
 
 /// Start a new table after a reboot and add the missing fields.

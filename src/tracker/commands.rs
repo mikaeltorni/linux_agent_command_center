@@ -2,7 +2,7 @@
 
 use super::settings::{self, Setting};
 use super::{now, queue, text, Object, Tracker};
-use crate::state::{home_dir, store};
+use crate::state::home_dir;
 use serde_json::{json, Value};
 use std::io;
 use std::path::PathBuf;
@@ -359,13 +359,9 @@ fn cancel_shutdown(tracker: &Tracker) -> io::Result<u8> {
 /// Parameters: tracker - files and log.
 /// Returns: status 0, or the file error.
 fn reset(tracker: &Tracker) -> io::Result<u8> {
-    let path = tracker.root.join("state.json");
-    if store::read(&path).is_err_and(|error| error.kind() == io::ErrorKind::InvalidData) {
-        let _lock = store::lock(&tracker.root.join("state.lock"))?;
-        store::replace(&path, &path.with_extension("tmp"), "{}\n")?;
-    }
+    eprintln!("tracker={}", tracker.root.display());
     let (mut agents, mut queued) = (0, 0);
-    tracker.update(|state| {
+    tracker.edit_table(true, |state| {
         agents = state.get("agents").and_then(Value::as_object).map_or(0, |agents| agents.len());
         queued = state.get("qwen_queue").and_then(Value::as_array).map_or(0, Vec::len);
         for (key, value) in [
@@ -380,6 +376,7 @@ fn reset(tracker: &Tracker) -> io::Result<u8> {
     })?;
     tracker.log.add(&format!("state reset agents={agents} queue={queued}"));
     println!("Tracker reset. Cleared {agents} tracked session(s) and {queued} queue item(s); shutdown is not armed.");
+    eprintln!("reset=Ok(0)");
     Ok(0)
 }
 
