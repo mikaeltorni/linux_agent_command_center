@@ -7,3 +7,4 @@ pub mod labels;
 pub mod daily;
 pub mod positions;
 pub mod wake;
+pub mod rate;

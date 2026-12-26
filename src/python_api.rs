@@ -100,6 +100,9 @@ enum Request {
     PresenceLine(Value),
     IdleSample(Value),
     WakeSample(Value),
+    QuotaDeadline(Value),
+    QuotaDetail(Value),
+    QuotaSummary(Value),
     PositionsStart(Value),
     PositionsTick(Value),
     DashboardProgress { workflow: Value, estimated: bool, seconds: Value },
@@ -216,6 +219,12 @@ fn answer(request: Request) -> Value {
         }
         Request::PositionsTick(fields) => {
             finish(serde_json::from_value(fields).map(crate::afk::positions::tick),json!([]))
+        }
+        Request::QuotaDeadline(fields) => finish(serde_json::from_value(fields).map(|r| crate::afk::rate::deadline(&r).0),json!([])),
+        Request::QuotaDetail(fields) => finish(serde_json::from_value(fields).map(|r| crate::afk::rate::detail(&r)),json!([])),
+        Request::QuotaSummary(fields) => {
+            let label = fields["label"].as_str().unwrap_or_default();
+            finish(serde_json::from_value(fields["reading"].clone()).map(|r| crate::afk::rate::summary(&r,label)),json!([]))
         }
         Request::WakeSample(fields) => {
             finish(serde_json::from_value(fields).map(crate::afk::wake::advance),json!([]))
