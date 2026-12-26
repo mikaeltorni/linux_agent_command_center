@@ -52,6 +52,7 @@ static RESOLVER: LazyLock<Mutex<Resolver>> = LazyLock::new(Mutex::default);
 #[derive(Deserialize)]
 #[serde(tag = "op", rename_all = "snake_case")]
 enum Request {
+    TrackerCommands,
     WindowStates { windows: Vec<u32> },
     WindowIcons(window_icons::api::Operation),
     AfkReview(review::Operation),
@@ -195,6 +196,7 @@ fn number_windows(windows: Vec<(String, Option<i64>, [i64; 4])>, monitors: Vec<[
 /// Returns: the reply object.
 fn answer(request: Request) -> Value {
     match request {
+        Request::TrackerCommands => crate::tracker_commands::registry(),
         Request::WindowStates { windows } => finish(window_states(&windows), json!([])),
         Request::WindowIcons(operation) => window_icons::api::answer(operation),
         Request::AfkReview(operation) => review::answer(operation),

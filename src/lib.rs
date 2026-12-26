@@ -44,6 +44,7 @@ pub mod task_category;
 pub mod task_time;
 pub mod token_usage;
 pub mod tracker;
+mod tracker_commands;
 pub mod vibe_admin;
 pub mod vibe_hook;
 pub mod window_icons;
