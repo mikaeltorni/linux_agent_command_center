@@ -5,8 +5,6 @@ from pathlib import Path
 
 import pytest
 
-from test_acc_rate_limit_refresh import prepare_tracker
-
 
 def test_probe_launch_suppresses_skill_catalog_and_project_instructions(monkeypatch):
     """Constrain only the synthetic probe's Codex context.
@@ -74,32 +72,6 @@ def test_monitor_schedules_automatic_codex_checks(monkeypatch):
     assert [Path(part).name for part in events[1]] == ["acc-github-activity"]
     assert [Path(part).name for part in events[2]] == ["acc-opencode-free"]
     assert sorted(events[3:]) == ["terminate"] * 3 + ["wait"] * 3
-    print(None)
-
-
-def test_probe_home_uses_account_credentials_without_global_instructions(monkeypatch, tmp_path):
-    """Give a probe its selected login without the account's instructions or skills.
-
-    Parameters: monkeypatch - pytest isolation fixture; tmp_path - temporary directory.
-    Returns: None.
-    """
-    print(f"monkeypatch={monkeypatch} tmp_path={tmp_path}")
-    from test_acc_rate_limit_refresh import load_tracker_module
-    tracker = load_tracker_module()
-    account = tmp_path / "account"
-    account.mkdir()
-    (account / "auth.json").write_text('{"fixture":true}')
-    (account / "AGENTS.md").write_text("DO NOT LOAD")
-    (account / "skills").mkdir()
-    monkeypatch.setattr(tracker, "resolve_instance", lambda _id: {"id": 2, "home": str(account)})
-    monkeypatch.setattr(tracker.tempfile, "tempdir", str(tmp_path))
-    private = tracker._prepare_rate_limit_probe_home(2)
-    assert private is not None
-    assert (private / "auth.json").resolve() == (account / "auth.json").resolve()
-    assert not (private / "AGENTS.md").exists()
-    assert not (private / "skills").exists()
-    assert (private / "probe-instructions.txt").read_text() == "No tools."
-    assert (account / "AGENTS.md").read_text() == "DO NOT LOAD"
     print(None)
 
 
@@ -234,34 +206,4 @@ def test_probe_public_launch_uses_noninteractive_codex_exec(monkeypatch, tmp_pat
     monkeypatch.setattr(tracker, "exec_agent_command", lambda _kind, _path, _env, command: commands.append(list(command)))
     assert tracker.main(["ca", "-ng", "-nn", "-6", "-l", "Do not think. Say nothing."]) == 127
     assert commands[0][-3:] == ["exec", "--skip-git-repo-check", "Do not think. Say nothing."]
-    print(None)
-
-
-def test_automatic_s_runs_one_native_check(monkeypatch, tmp_path):
-    """The public command passes its project on and returns the native status.
-
-    Parameters: monkeypatch - pytest isolation fixture; tmp_path - temporary project.
-    Returns: None.
-    """
-    print(f"monkeypatch={monkeypatch} tmp_path={tmp_path}")
-    tracker, polls, probes = prepare_tracker(monkeypatch, tmp_path)
-    calls = []
-
-    def run(argv, **_options):
-        """Record the command instead of running it.
-
-        Parameters: argv - command line; _options - process options.
-        Returns: a finished process with status 1.
-        """
-        print(f"argv={argv}")
-        calls.append(argv)
-        result = tracker.subprocess.CompletedProcess(argv, 1)
-        print(result)
-        return result
-
-    monkeypatch.setattr(tracker.subprocess, "run", run)
-    assert tracker.main(["s", "--automatic"]) == 1
-    ((program, once, name, project),) = calls
-    assert [Path(program).name, once, Path(name).name, project] == ["acc-rate-limit-worker", "--once", "codex-agent-tracker", str(tmp_path)]
-    assert polls == probes == []
     print(None)

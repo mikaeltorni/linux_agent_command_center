@@ -838,7 +838,7 @@ def _register_rate_limit_start_parser(sub, parser):
     )
     rate_limit_start.add_argument("--automatic", action="store_true", help="check for expired or idle Codex and Antigravity windows without active work")
     _add_note_flags(rate_limit_start)
-    rate_limit_start.set_defaults(func=cmd_rate_limit_start)
+    rate_limit_start.set_defaults(func=native_command("s", flags=("automatic",)))
     print(rate_limit_start, file=sys.stderr)
     return rate_limit_start
 

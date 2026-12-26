@@ -53,7 +53,7 @@ install_tracker_modules() {
     "$destination"/{worktree_activity,acc_window_select,acc_window_grid,acc_unviewed_tasks,pane_ghost_text}.py \
     "$destination"/{agent_phase_resolve_*,agent_workflow_status_timing,vibe_admin_usage}.py \
     "$destination"/{agent_run_start,agent_status_publisher_run_record,agent_work_history,session_prompt_cache}.py \
-    "$destination"/{cat_nested_run,cat_opencode_theme,task_category}.py \
+    "$destination"/{cat_nested_run,cat_opencode_theme,cat_probes,task_category}.py \
     "$destination"/acc_rate_limit_windows*.py "$destination"/codex_account_instances*.py
   run_as_target install -m 0644 -t "$destination" "${paths[@]}" || return 1
   printf '0\n' >&2
