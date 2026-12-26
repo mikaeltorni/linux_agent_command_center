@@ -98,6 +98,7 @@ enum Request {
     DashboardEntries { rows: Vec<Value>, now: i64 },
     DashboardSections { rows: Vec<(Value, Option<i64>)> },
     PresenceLine(Value),
+    IdleSample(Value),
     CompactTokens { count: i64 },
     PlacementNotes(resolve::Query),
     PlacementResolve(resolve::Query),
@@ -189,6 +190,10 @@ fn answer(request: Request) -> Value {
         Request::DashboardSources { state } => json!({"result": dashboard::sources(&state), "events": []}),
         Request::DashboardEntries { rows, now } => json!({"result": dashboard::entries(&rows, now), "events": []}),
         Request::DashboardSections { rows } => json!({"result": dashboard::sections(&rows), "events": []}),
+        Request::IdleSample(fields) => {
+            let sample = serde_json::from_value(fields);
+            finish(sample.map(crate::afk::idle::update), json!([]))
+        }
         Request::PresenceLine(fields) => {
             // Decode fractional timestamps after serde has removed the operation tag.
             let request = serde_json::from_value(fields);
