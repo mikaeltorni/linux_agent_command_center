@@ -5,6 +5,7 @@ import subprocess
 from types import SimpleNamespace
 
 import pytest
+from fake_phrase_automation import fake_pa
 
 from test_agent_tracker_runtime import load_tracker_module
 from tracker_phrase_automation import add_phrase_automation_in_progress_note
@@ -22,28 +23,25 @@ REPORTED_PROMPT = (
 
 
 @pytest.mark.parametrize("prefix, indent", [("", None), ("", 2), ("self=<NotesStore object>\nProjectDocument(projects=[])\nNone\n", None)])
-def test_note_bridge_keeps_linkage_after_diagnostics(prefix, indent):
+def test_note_bridge_keeps_linkage_after_diagnostics(fake_pa, prefix, indent):
     """Retain the final machine reply without creating a duplicate note.
 
-    Parameters: prefix - observed diagnostic output preceding the JSON reply; indent - optional multiline JSON formatting.
+    Parameters: fake_pa - recorded command; prefix - observed diagnostic output preceding the JSON reply; indent - optional multiline JSON formatting.
     Returns: None.
     """
     print(f"prefix={prefix} indent={indent}")
-    calls = []
     reply = {"note_id": "existing-note", "notes_file": "/tmp/notes.json", "similar_notes": []}
+    fake_pa.reply(prefix + json.dumps(reply, indent=indent) + "\n")
     result = add_phrase_automation_in_progress_note(
         REPORTED_PROMPT,
         project_path="/repo/linux_codex_claude_code_setup",
         harness="ca",
         model="gpt-6.1-sol",
         effort="high",
-        runner=lambda argv: calls.append(argv) or subprocess.CompletedProcess(
-            argv, 0, prefix + json.dumps(reply, indent=indent) + "\n", ""
-        ),
     )
     assert result == ("existing-note", "/tmp/notes.json")
-    assert len(calls) == 1
-    assert calls[0][calls[0].index("--text") + 1] == REPORTED_PROMPT
+    [call] = fake_pa.calls
+    assert call[call.index("--text") + 1] == REPORTED_PROMPT
     print(None)
 
 
@@ -55,42 +53,29 @@ def test_note_bridge_keeps_linkage_after_diagnostics(prefix, indent):
     ('{"note_id": "n", "notes_file": "/tmp/n"}\ntrailing garbage', 0),
     ('{"note_id": "n", "notes_file": "/tmp/n"}', 1),
 ])
-def test_note_bridge_rejects_failed_or_missing_final_reply(stdout, returncode):
+def test_note_bridge_rejects_failed_or_missing_final_reply(fake_pa, stdout, returncode):
     """Fail closed when the command or its final linkage reply is unusable.
 
-    Parameters: stdout - bridge output; returncode - bridge process result.
+    Parameters: fake_pa - recorded command; stdout - bridge output; returncode - bridge process result.
     Returns: None.
     """
     print(f"stdout={stdout} returncode={returncode}")
-    assert add_phrase_automation_in_progress_note(
-        "simple prompt",
-        runner=lambda argv: subprocess.CompletedProcess(argv, returncode, stdout, ""),
-    ) == ("", "")
+    fake_pa.reply(stdout, returncode)
+    assert add_phrase_automation_in_progress_note("simple prompt") == ("", "")
     print(None)
 
 
-def test_launch_attaches_diagnostic_bridge_reply_once(monkeypatch):
+def test_launch_attaches_diagnostic_bridge_reply_once(fake_pa, monkeypatch):
     """Forward recovered note ownership into the persistent session environment.
 
-    Parameters: monkeypatch - isolated bridge execution and session context.
+    Parameters: fake_pa - recorded command; monkeypatch - isolated session context.
     Returns: None.
     """
     print(f"monkeypatch={monkeypatch}")
     tracker = load_tracker_module()
-    calls = []
     env = {}
     monkeypatch.setattr(tracker, "inside_tracked_agent_session", lambda: False)
-    monkeypatch.setattr(
-        tracker, "add_phrase_automation_in_progress_note",
-        lambda text, **kwargs: add_phrase_automation_in_progress_note(
-            text, **kwargs,
-            runner=lambda argv: calls.append(argv) or subprocess.CompletedProcess(
-                argv, 0,
-                'self=<NotesStore>\nNone\n{"note_id": "restored", "notes_file": "/tmp/notes.json"}\n',
-                "",
-            ),
-        ),
-    )
+    fake_pa.reply('self=<NotesStore>\nNone\n{"note_id": "restored", "notes_file": "/tmp/notes.json"}\n')
     tracker.attach_phrase_automation_linkage(
         "codex", "/repo/linux_codex_claude_code_setup", env,
         note_text=REPORTED_PROMPT, model="gpt-6.1-sol", reasoning_effort="high", resume=False,
@@ -103,7 +88,7 @@ def test_launch_attaches_diagnostic_bridge_reply_once(monkeypatch):
         "codex", "/repo/linux_codex_claude_code_setup", env,
         note_text="follow up", model="gpt-6.1-sol", reasoning_effort="high", resume=True,
     )
-    assert len(calls) == 1
+    assert len(fake_pa.calls) == 1
     assert env["KBW_IN_PROGRESS_NOTE_ID"] == "restored"
     print(None)
 

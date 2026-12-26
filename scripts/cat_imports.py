@@ -73,7 +73,7 @@ from tracker_phrase_automation import (
     mark_phrase_automation_note_transferred,
     maybe_mark_phrase_automation_note_done,
     phrase_automation_linkage_from_env,
-    resolve_pa_command,
+    phrase_automation_available,
 )
 from session_prompt_history import (
     IMAGE_CONTEXT_HEADER,

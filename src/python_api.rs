@@ -8,6 +8,7 @@ use crate::sessions;
 use crate::opencode_session;
 use crate::pane;
 use crate::skills::{self, Scope};
+use crate::note_link;
 use crate::project;
 use crate::prompt_history;
 use crate::runtime_history;
@@ -43,6 +44,7 @@ enum Request {
     GoalClock(goal_clock::Query),
     Sessions(sessions::Operation),
     Project(project::Query),
+    NoteLink(note_link::Operation),
     CodexTurns { files: Vec<PathBuf>, metadata: bool, agent: bool },
     HarnessTurns { kind: String, files: Vec<PathBuf>, launch: String, agent: bool },
     ClaudePrompt { record: Value },
@@ -108,6 +110,7 @@ fn answer(request: Request) -> Value {
         Request::NumberWindows { windows, monitors } => json!({"result": number_windows(windows, monitors), "events": []}),
         Request::ChangeTimes { paths } => json!({"result": worktree::change_times(&paths), "events": []}),
         Request::WorktreeRoot { path } => json!({"result": worktree::root(&path), "events": []}),
+        Request::NoteLink(operation) => json!({"result": note_link::run(&operation), "events": []}),
         Request::Project(query) => json!({"result": project::answer(&query), "events": []}),
         Request::Sessions(operation) => finish(sessions::run(operation), json!([])),
         Request::GoalClock(query) => json!({"result": goal_clock::read(&query), "events": []}),
