@@ -7,6 +7,7 @@ use crate::goal_clock;
 use crate::lifecycle;
 use crate::opencode_session;
 use crate::pane;
+use crate::afk::presence;
 use crate::sessions;
 use crate::cli_windows::{self, done, ids};
 use crate::logo;
@@ -83,6 +84,8 @@ enum Request {
     OutlineSync(sync::Request),
     OutlineTargets { sessions: BTreeMap<String, String> },
     OutlineClose,
+    PresenceLine(Value),
+    CompactTokens { count: i64 },
     PlacementNotes(resolve::Query),
     PlacementResolve(resolve::Query),
     PlacementRun(desktop::Job),
@@ -163,6 +166,12 @@ fn answer(request: Request) -> Value {
         Request::OutlineTargets { sessions } => {
             json!({"result": OUTLINES.lock().unwrap_or_else(PoisonError::into_inner).find(&sessions), "events": []})
         }
+        Request::PresenceLine(fields) => {
+            // Decode fractional timestamps after serde has removed the operation tag.
+            let request = serde_json::from_value(fields);
+            finish(request.as_ref().map(presence::line), json!([]))
+        }
+        Request::CompactTokens { count } => json!({"result": presence::compact(count), "events": []}),
         Request::OutlineClose => {
             OUTLINES.lock().unwrap_or_else(PoisonError::into_inner).close();
             json!({"result": null, "events": []})
