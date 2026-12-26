@@ -44,7 +44,7 @@ pub fn line(request: &Request) -> Option<String> {
     let running = running(status, bar);
     let tokens = tokens(state, activity, *now);
     let runtime = runtime(state, activity, *now);
-    let favorite = favorite(bar, *now);
+    let favorite = favorite(state, bar, activity, *now);
     let recorded = activity
         .as_object()
         .is_some_and(|fields| !fields.is_empty());
@@ -282,14 +282,13 @@ fn running(status: &Value, bar: &Value) -> Option<i64> {
     result
 }
 
-/// Read the model of an agent.
+/// Validate a candidate display model name against its harness kind.
 ///
-/// Parameters: agent - row of the model status.
-/// Returns: its name, or None when it is missing or not fit to show.
-fn model(agent: &Value) -> Option<&str> {
-    eprintln!("agent=<redacted>");
-    let name = strip(agent["model"].as_str().unwrap_or_default());
-    let kind = agent["kind"].as_str().unwrap_or_default();
+/// Parameters: raw - candidate model string; kind - harness kind name.
+/// Returns: the trimmed model name, or None when it is missing or not fit to show.
+fn valid_model_name<'a>(raw: &'a str, kind: &str) -> Option<&'a str> {
+    eprintln!("raw=<redacted> kind={kind:?}");
+    let name = strip(raw);
     let plain = name
         .chars()
         .all(|letter| letter.is_alphanumeric() || " ._+-".contains(letter));
@@ -302,49 +301,272 @@ fn model(agent: &Value) -> Option<&str> {
     result
 }
 
-/// Find the model most agents used in the last 24 hours.
+/// Read the model of an agent.
 ///
-/// Parameters: bar - model status; now - Unix time.
-/// Returns: its name and most used effort; equal counts go to the last name in order.
-fn favorite(bar: &Value, now: f64) -> Option<(String, Option<String>)> {
-    eprintln!("bar=<redacted> now={now:?}");
-    let now = now.floor() as i64;
-    let mut models: BTreeMap<&str, (usize, BTreeMap<&str, usize>)> = BTreeMap::new();
-    let providers = bar["providers"].as_array().into_iter().flatten();
-    for agent in providers
-        .filter_map(|provider| provider["agents"].as_array())
-        .flatten()
-    {
-        let Some(name) = model(agent) else { continue };
-        let times = ["last_activity_at", "last_worked_at", "run_started_at"].iter();
-        let last = times
-            .filter_map(|key| parse_iso(agent[*key].as_str()?))
-            .max()
-            .map(|micros| micros.div_euclid(1_000_000));
-        if !last.is_some_and(|last| (now - DAY..=now).contains(&last)) {
-            continue;
-        }
-        let entry = models.entry(name).or_default();
-        entry.0 += 1;
-        if let Some(effort) = agent["reasoning_effort"]
-            .as_str()
-            .map(strip)
-            .filter(|effort| EFFORTS.contains(effort))
-        {
-            *entry.1.entry(effort).or_default() += 1;
+/// Parameters: agent - row of the model status.
+/// Returns: its name, or None when it is missing or not fit to show.
+fn model(agent: &Value) -> Option<&str> {
+    eprintln!("agent=<redacted>");
+    let result = valid_model_name(
+        agent["model"].as_str().unwrap_or_default(),
+        agent["kind"].as_str().unwrap_or_default(),
+    );
+    eprintln!("result=<redacted>");
+    result
+}
+
+/// Read the work timestamp of an agent, preferring last_worked_at and run_started_at over last_activity_at.
+///
+/// Parameters: agent - row of the model status.
+/// Returns: Unix seconds of the agent's latest work, or None when no timestamp is present.
+fn work_timestamp(agent: &Value) -> Option<i64> {
+    eprintln!("agent=<redacted>");
+    let primary = ["last_worked_at", "run_started_at"]
+        .iter()
+        .filter_map(|key| parse_iso(agent[*key].as_str()?))
+        .max();
+    let micros = primary.or_else(|| parse_iso(agent["last_activity_at"].as_str()?));
+    let result = micros.map(|value| value.div_euclid(1_000_000));
+    eprintln!("result={result:?}");
+    result
+}
+
+/// Read the normalized reasoning effort of an agent.
+///
+/// Parameters: agent - row of the model status.
+/// Returns: a known effort tier, or None when absent or unrecognized.
+fn agent_effort(agent: &Value) -> Option<&str> {
+    eprintln!("agent=<redacted>");
+    let result = agent["reasoning_effort"]
+        .as_str()
+        .map(strip)
+        .filter(|effort| EFFORTS.contains(effort));
+    eprintln!("result={result:?}");
+    result
+}
+
+/// Distribute a harness's usage weight proportionally across its representative agents.
+///
+/// Parameters: agents - (model, effort, in_24h) rows for one harness; weight - positive usage score;
+///     scores - accumulated per-model scores; efforts - accumulated per-model effort scores.
+/// Returns: None.
+fn distribute_harness_weight(
+    agents: &[(&str, Option<&str>, bool)],
+    weight: f64,
+    scores: &mut BTreeMap<String, f64>,
+    efforts: &mut BTreeMap<String, BTreeMap<String, f64>>,
+) {
+    eprintln!("agents_len={} weight={weight:?}", agents.len());
+    let recent_count = agents.iter().filter(|(_, _, in_24h)| *in_24h).count();
+    let count = if recent_count > 0 {
+        recent_count
+    } else {
+        agents.len()
+    };
+    if count > 0 && weight > 0.0 {
+        let share_each = weight / count as f64;
+        for (model_name, effort, in_24h) in agents {
+            if recent_count > 0 && !*in_24h {
+                continue;
+            }
+            *scores.entry((*model_name).to_owned()).or_default() += share_each;
+            if let Some(eff) = effort {
+                *efforts
+                    .entry((*model_name).to_owned())
+                    .or_default()
+                    .entry((*eff).to_owned())
+                    .or_default() += share_each;
+            }
         }
     }
-    let Some((name, (_, efforts))) = models
+    eprintln!("None");
+}
+
+/// Collect per-harness recent token totals from a harness-to-days JSON map.
+///
+/// Parameters: by_harness - JSON object mapping harness kind to date-to-token maps; now - Unix time.
+/// Returns: positive token totals keyed by lowercased harness kind.
+fn recent_harness_tokens(by_harness: &Value, now: f64) -> BTreeMap<String, i64> {
+    eprintln!("by_harness=<redacted> now={now:?}");
+    let mut totals = BTreeMap::new();
+    for (kind, daily) in by_harness.as_object().into_iter().flatten() {
+        let count = recent(daily, now);
+        if count > 0 {
+            *totals.entry(kind.to_lowercase()).or_default() += count;
+        }
+    }
+    eprintln!("result_len={}", totals.len());
+    totals
+}
+
+/// Find the model with the highest 24-hour usage (runtime, tokens, then session count fallback).
+///
+/// Parameters: state - state folder; bar - model status; activity - daily activity; now - Unix time.
+/// Returns: its name and highest-usage effort; ties break deterministically by name.
+fn favorite(
+    state: &Path,
+    bar: &Value,
+    activity: &Value,
+    now: f64,
+) -> Option<(String, Option<String>)> {
+    eprintln!("state={state:?} bar=<redacted> activity=<redacted> now={now:?}");
+    let now_secs = now.floor() as i64;
+    let mut scores: BTreeMap<String, f64> = BTreeMap::new();
+    let mut efforts: BTreeMap<String, BTreeMap<String, f64>> = BTreeMap::new();
+    let mut recorded_by_kind: BTreeMap<String, f64> = BTreeMap::new();
+    let sampled = read(&state.join("daily_agent_runtime.json"));
+
+    // Step A: exact per-model 24h runtime from daily_agent_runtime.json -> daily_models.
+    for (day, models_val) in sampled["daily_models"].as_object().into_iter().flatten() {
+        let weight = share(day, now);
+        if weight <= 0.0 {
+            continue;
+        }
+        for (raw_name, entry) in models_val.as_object().into_iter().flatten() {
+            let kind = strip(entry["kind"].as_str().unwrap_or_default()).to_lowercase();
+            let Some(name) = valid_model_name(raw_name, &kind) else {
+                continue;
+            };
+            let Some(secs) = seconds(&entry["seconds"]).filter(|value| *value > 0.0) else {
+                continue;
+            };
+            let weighted = secs * weight;
+            *scores.entry(name.to_owned()).or_default() += weighted;
+            if !kind.is_empty() {
+                *recorded_by_kind.entry(kind).or_default() += weighted;
+            }
+            for (raw_eff, eff_val) in entry["efforts"].as_object().into_iter().flatten() {
+                let eff = strip(raw_eff);
+                if EFFORTS.contains(&eff) {
+                    if let Some(eff_secs) = seconds(eff_val).filter(|value| *value > 0.0) {
+                        *efforts
+                            .entry(name.to_owned())
+                            .or_default()
+                            .entry(eff.to_owned())
+                            .or_default() += eff_secs * weight;
+                    }
+                }
+            }
+        }
+    }
+
+    // Group bar agents by harness kind with their valid model, effort, and 24h work status.
+    let mut agents_by_kind: BTreeMap<String, Vec<(&str, Option<&str>, bool)>> = BTreeMap::new();
+    for provider in bar["providers"].as_array().into_iter().flatten() {
+        let provider_kind = strip(provider["kind"].as_str().unwrap_or_default()).to_lowercase();
+        for agent in provider["agents"].as_array().into_iter().flatten() {
+            let Some(name) = model(agent) else { continue };
+            let kind = {
+                let agent_kind = strip(agent["kind"].as_str().unwrap_or_default()).to_lowercase();
+                if agent_kind.is_empty() {
+                    provider_kind.clone()
+                } else {
+                    agent_kind
+                }
+            };
+            let in_24h = work_timestamp(agent)
+                .is_some_and(|last| (now_secs - DAY..=now_secs).contains(&last));
+            agents_by_kind
+                .entry(kind)
+                .or_default()
+                .push((name, agent_effort(agent), in_24h));
+        }
+    }
+
+    // Step B: remaining per-harness 24h runtime from activity or sampled daily ledger.
+    let mut harness_runtime: BTreeMap<String, f64> = BTreeMap::new();
+    let mut covered_day_kind: std::collections::BTreeSet<(String, String)> =
+        std::collections::BTreeSet::new();
+    for (day, kinds) in activity["daily"]["runtime_by_harness"]
+        .as_object()
         .into_iter()
-        .max_by_key(|(name, (count, _))| (*count, *name))
-    else {
+        .flatten()
+    {
+        let weight = share(day, now);
+        if weight <= 0.0 {
+            continue;
+        }
+        for (kind, cell) in kinds.as_object().into_iter().flatten() {
+            let kind_lc = kind.to_lowercase();
+            if let Some(secs) = seconds(&cell["seconds"]).filter(|value| *value > 0.0) {
+                *harness_runtime.entry(kind_lc.clone()).or_default() += secs * weight;
+                covered_day_kind.insert((day.clone(), kind_lc));
+            }
+        }
+    }
+    for (day, kinds) in sampled["daily"].as_object().into_iter().flatten() {
+        let weight = share(day, now);
+        if weight <= 0.0 {
+            continue;
+        }
+        for (kind, val) in kinds.as_object().into_iter().flatten() {
+            let kind_lc = kind.to_lowercase();
+            if covered_day_kind.contains(&(day.clone(), kind_lc.clone())) {
+                continue;
+            }
+            if let Some(secs) = seconds(val).filter(|value| *value > 0.0) {
+                *harness_runtime.entry(kind_lc).or_default() += secs * weight;
+            }
+        }
+    }
+    for (kind, harness_seconds) in harness_runtime {
+        let recorded = recorded_by_kind.get(&kind).copied().unwrap_or(0.0);
+        let extra = (harness_seconds - recorded).max(0.0);
+        if extra > 0.0 {
+            if let Some(kind_agents) = agents_by_kind.get(&kind) {
+                distribute_harness_weight(kind_agents, extra, &mut scores, &mut efforts);
+            }
+        }
+    }
+
+    // Step C: per-harness 24h tokens fallback when no runtime was attributed to any model.
+    if scores.is_empty() {
+        let token_doc = read(&state.join("daily_token_usage.json"));
+        let mut harness_tokens = recent_harness_tokens(&token_doc["daily_by_harness"], now);
+        if harness_tokens.is_empty() {
+            harness_tokens =
+                recent_harness_tokens(&activity["daily"]["tokens_by_harness"], now);
+        }
+        for (kind, count) in harness_tokens {
+            if count > 0 {
+                if let Some(kind_agents) = agents_by_kind.get(&kind) {
+                    distribute_harness_weight(kind_agents, count as f64, &mut scores, &mut efforts);
+                }
+            }
+        }
+    }
+
+    // Step D: session-count fallback for minimal fixtures with only model_status_bar.json.
+    if scores.is_empty() {
+        for (name, effort, in_24h) in agents_by_kind.values().flatten() {
+            if !*in_24h {
+                continue;
+            }
+            *scores.entry((*name).to_owned()).or_default() += 1.0;
+            if let Some(eff) = effort {
+                *efforts
+                    .entry((*name).to_owned())
+                    .or_default()
+                    .entry((*eff).to_owned())
+                    .or_default() += 1.0;
+            }
+        }
+    }
+
+    let Some((name, _)) = scores.into_iter().max_by(|(a_name, a_score), (b_name, b_score)| {
+        a_score.total_cmp(b_score).then_with(|| a_name.cmp(b_name))
+    }) else {
         eprintln!("result=None");
         return None;
     };
-    let effort = efforts
-        .into_iter()
-        .max_by_key(|(effort, count)| (*count, *effort));
-    let result = Some((name.to_owned(), effort.map(|(effort, _)| effort.to_owned())));
+    let effort = efforts.remove(&name).and_then(|map| {
+        map.into_iter()
+            .max_by(|(a_eff, a_score), (b_eff, b_score)| {
+                a_score.total_cmp(b_score).then_with(|| a_eff.cmp(b_eff))
+            })
+            .map(|(eff, _)| eff)
+    });
+    let result = Some((name, effort));
     eprintln!("result=<redacted>");
     result
 }
@@ -415,6 +637,270 @@ mod tests {
         assert_eq!(running(&status, &json!({ "total_running": 9 })), Some(3));
         assert_eq!(running(&status, &json!({})), None);
         assert_eq!(running(&json!({}), &json!({ "total_running": 9 })), Some(9));
+        eprintln!("None");
+    }
+
+    /// Build a temporary state directory for presence tests.
+    ///
+    /// Parameters: label - unique suffix for the directory name.
+    /// Returns: path to the created temporary directory.
+    fn temp_state(label: &str) -> PathBuf {
+        eprintln!("label={label:?}");
+        let dir = std::env::temp_dir().join(format!(
+            "acc-presence-{label}-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        eprintln!("result={dir:?}");
+        dir
+    }
+
+    /// Higher 24h harness runtime beats a larger count of open sessions.
+    ///
+    /// Parameters: none.
+    /// Returns: None.
+    #[test]
+    fn favorite_ranks_by_harness_runtime_over_session_count() {
+        eprintln!("parameters=none");
+        let dir = temp_state("harness-runtime");
+        let now = from_local((days("2026-12-26").unwrap() * DAY + 12 * 3600) as f64);
+        let stamp = "2026-12-26T10:00:00Z";
+        let bar = json!({
+            "providers": [
+                {
+                    "kind": "antigravity",
+                    "agents": [
+                        { "model": "Gemini 4 Neon", "kind": "antigravity", "reasoning_effort": "high", "last_worked_at": stamp },
+                        { "model": "Gemini 4 Neon", "kind": "antigravity", "reasoning_effort": "high", "last_worked_at": stamp },
+                        { "model": "Gemini 4 Neon", "kind": "antigravity", "reasoning_effort": "high", "last_worked_at": stamp },
+                        { "model": "Gemini 4 Neon", "kind": "antigravity", "reasoning_effort": "high", "last_worked_at": stamp },
+                        { "model": "Gemini 4 Neon", "kind": "antigravity", "reasoning_effort": "high", "last_worked_at": stamp }
+                    ]
+                },
+                {
+                    "kind": "vibe",
+                    "agents": [
+                        { "model": "Mistral 5 Flash", "kind": "vibe", "last_worked_at": stamp }
+                    ]
+                }
+            ]
+        });
+        let activity = json!({
+            "daily": {
+                "runtime_by_harness": {
+                    "2026-12-26": {
+                        "antigravity": { "seconds": 4300 },
+                        "vibe": { "seconds": 15800 }
+                    }
+                }
+            }
+        });
+        let req: Request = serde_json::from_value(json!({
+            "state": dir,
+            "status": {},
+            "bar": bar,
+            "activity": activity,
+            "now": now
+        }))
+        .unwrap();
+        let text = line(&req).unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(text.ends_with("| Mistral 5 Flash as favourite model"), "{text}");
+        eprintln!("None");
+    }
+
+    /// Exact daily_models runtime beats another model in the same harness and picks the top effort.
+    ///
+    /// Parameters: none.
+    /// Returns: None.
+    #[test]
+    fn favorite_uses_daily_models_and_effort_runtime() {
+        eprintln!("parameters=none");
+        let dir = temp_state("daily-models");
+        let now = from_local((days("2026-12-26").unwrap() * DAY + 12 * 3600) as f64);
+        let stamp = "2026-12-26T10:00:00Z";
+        std::fs::write(
+            dir.join("daily_agent_runtime.json"),
+            serde_json::to_string(&json!({
+                "daily": { "2026-12-26": { "codex": 10000.0 } },
+                "daily_models": {
+                    "2026-12-26": {
+                        "GPT-6.3 Astra": {
+                            "seconds": 8000.0,
+                            "kind": "codex",
+                            "efforts": { "low": 1000.0, "high": 7000.0 }
+                        },
+                        "GPT-6.1 Sol": {
+                            "seconds": 2000.0,
+                            "kind": "codex",
+                            "efforts": { "max": 2000.0 }
+                        }
+                    }
+                }
+            }))
+            .unwrap(),
+        )
+        .unwrap();
+        let bar = json!({
+            "providers": [{
+                "kind": "codex",
+                "agents": [
+                    { "model": "GPT-6.1 Sol", "kind": "codex", "reasoning_effort": "max", "last_worked_at": stamp },
+                    { "model": "GPT-6.1 Sol", "kind": "codex", "reasoning_effort": "max", "last_worked_at": stamp },
+                    { "model": "GPT-6.1 Sol", "kind": "codex", "reasoning_effort": "max", "last_worked_at": stamp },
+                    { "model": "GPT-6.3 Astra", "kind": "codex", "reasoning_effort": "low", "last_worked_at": stamp }
+                ]
+            }]
+        });
+        let req: Request = serde_json::from_value(json!({
+            "state": dir,
+            "status": {},
+            "bar": bar,
+            "activity": {},
+            "now": now
+        }))
+        .unwrap();
+        let text = line(&req).unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(
+            text.ends_with("| GPT-6.3 Astra (high) as favourite model"),
+            "{text}"
+        );
+        eprintln!("None");
+    }
+
+    /// A refreshed last_activity_at does not revive a session whose last_worked_at is over 24h old.
+    ///
+    /// Parameters: none.
+    /// Returns: None.
+    #[test]
+    fn favorite_ignores_stale_last_activity_at_when_last_worked_at_is_old() {
+        eprintln!("parameters=none");
+        let dir = temp_state("stale-activity");
+        let now = from_local((days("2026-12-26").unwrap() * DAY + 12 * 3600) as f64);
+        let recent_stamp = "2026-12-26T10:00:00Z";
+        let old_stamp = "2026-12-10T10:00:00Z";
+        let bar = json!({
+            "providers": [{
+                "kind": "antigravity",
+                "agents": [
+                    { "model": "Gemini 4 Neon", "kind": "antigravity", "last_worked_at": old_stamp, "last_activity_at": recent_stamp },
+                    { "model": "Gemini 4 Neon", "kind": "antigravity", "last_worked_at": old_stamp, "last_activity_at": recent_stamp },
+                    { "model": "Gemini 4 Neon", "kind": "antigravity", "last_worked_at": old_stamp, "last_activity_at": recent_stamp }
+                ]
+            }, {
+                "kind": "vibe",
+                "agents": [
+                    { "model": "Mistral 5 Flash", "kind": "vibe", "last_worked_at": recent_stamp, "last_activity_at": recent_stamp }
+                ]
+            }]
+        });
+        let req: Request = serde_json::from_value(json!({
+            "state": dir,
+            "status": {},
+            "bar": bar,
+            "activity": {},
+            "now": now
+        }))
+        .unwrap();
+        let text = line(&req).unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(text.ends_with("| Mistral 5 Flash as favourite model"), "{text}");
+        eprintln!("None");
+    }
+
+    /// Per-harness 24h tokens break ties and rank models when runtime data is absent.
+    ///
+    /// Parameters: none.
+    /// Returns: None.
+    #[test]
+    fn favorite_falls_back_to_harness_tokens_when_runtime_absent() {
+        eprintln!("parameters=none");
+        let dir = temp_state("tokens-fallback");
+        let now = from_local((days("2026-12-26").unwrap() * DAY + 12 * 3600) as f64);
+        let stamp = "2026-12-26T10:00:00Z";
+        std::fs::write(
+            dir.join("daily_token_usage.json"),
+            serde_json::to_string(&json!({
+                "daily": { "2026-12-26": 1_700_000_000 },
+                "daily_by_harness": {
+                    "antigravity": { "2026-12-26": 40_000_000 },
+                    "vibe": { "2026-12-26": 1_660_000_000 }
+                }
+            }))
+            .unwrap(),
+        )
+        .unwrap();
+        let bar = json!({
+            "providers": [
+                {
+                    "kind": "antigravity",
+                    "agents": [
+                        { "model": "Gemini 4 Neon", "kind": "antigravity", "last_worked_at": stamp },
+                        { "model": "Gemini 4 Neon", "kind": "antigravity", "last_worked_at": stamp },
+                        { "model": "Gemini 4 Neon", "kind": "antigravity", "last_worked_at": stamp }
+                    ]
+                },
+                {
+                    "kind": "vibe",
+                    "agents": [
+                        { "model": "Mistral 5 Flash", "kind": "vibe", "last_worked_at": stamp }
+                    ]
+                }
+            ]
+        });
+        let req: Request = serde_json::from_value(json!({
+            "state": dir,
+            "status": {},
+            "bar": bar,
+            "activity": {},
+            "now": now
+        }))
+        .unwrap();
+        let text = line(&req).unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(text.ends_with("| Mistral 5 Flash as favourite model"), "{text}");
+        eprintln!("None");
+    }
+
+    /// Minimal model_status_bar-only fixtures still fall back to 24h session counts.
+    ///
+    /// Parameters: none.
+    /// Returns: None.
+    #[test]
+    fn favorite_falls_back_to_session_count_without_usage_files() {
+        eprintln!("parameters=none");
+        let dir = temp_state("session-fallback");
+        let now = from_local((days("2026-12-26").unwrap() * DAY + 12 * 3600) as f64);
+        let stamp = "2026-12-26T10:00:00Z";
+        let bar = json!({
+            "providers": [{
+                "kind": "codex",
+                "agents": [
+                    { "model": "GPT-6.2 Sol", "kind": "codex", "reasoning_effort": "high", "last_activity_at": stamp },
+                    { "model": "GPT-6.2 Sol", "kind": "codex", "reasoning_effort": "high", "last_activity_at": stamp },
+                    { "model": "Other Model", "kind": "codex", "reasoning_effort": "low", "last_activity_at": stamp }
+                ]
+            }]
+        });
+        let req: Request = serde_json::from_value(json!({
+            "state": dir,
+            "status": {},
+            "bar": bar,
+            "activity": {},
+            "now": now
+        }))
+        .unwrap();
+        let text = line(&req).unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(
+            text.ends_with("| GPT-6.2 Sol (high) as favourite model"),
+            "{text}"
+        );
         eprintln!("None");
     }
 }

@@ -62,6 +62,33 @@ PUBLISH_INTERVAL_SECONDS = 0.2
 MAX_PUBLISH_REST_SECONDS = 1.0
 
 
+def active_models_from_bar(payload: Mapping[str, Any] | None) -> dict[tuple[str, str, str], int]:
+    """Count actively running agents by (model, kind, effort) from a published bar payload.
+
+    Parameters: payload - published model_status_bar document or None.
+    Returns: mapping of (model_name, kind, effort) tuples to running agent counts.
+    """
+    print(f"payload={object.__repr__(payload)}")
+    result: dict[tuple[str, str, str], int] = {}
+    if isinstance(payload, Mapping):
+        for provider in payload.get("providers") or ():
+            if not isinstance(provider, Mapping):
+                continue
+            provider_kind = str(provider.get("kind") or "").strip().lower()
+            for agent in provider.get("agents") or ():
+                if not isinstance(agent, Mapping) or not agent.get("run_active"):
+                    continue
+                model_name = str(agent.get("model") or "").strip()
+                kind = str(agent.get("kind") or provider_kind).strip().lower()
+                if not model_name or model_name.lower() == kind:
+                    continue
+                effort = str(agent.get("reasoning_effort") or "").strip().lower()
+                key = (model_name, kind, effort)
+                result[key] = result.get(key, 0) + 1
+    print(result)
+    return result
+
+
 def publish_rest_seconds(elapsed: float) -> float:
     """Return how long to rest after a status pass.
 
@@ -216,6 +243,8 @@ def _background_status_publisher_impl(
         while not stop.is_set():
             started = time.monotonic()
             try:
+                global _last_model_status_payload
+                _last_model_status_payload = None
                 reference = datetime.now(timezone.utc)
                 snapshot = publish_agent_status_tick(
                     read_state(), read_registry(), now=reference,
@@ -227,7 +256,8 @@ def _background_status_publisher_impl(
                     if entry["run_active"]:
                         kind = entry["kind"]
                         active_counts[kind] = active_counts.get(kind, 0) + 1
-                ledger.observe(reference.timestamp(), active_counts)
+                active_models = active_models_from_bar(_last_model_status_payload)
+                ledger.observe(reference.timestamp(), active_counts, active_models)
             except Exception as exc:  # best-effort display boundary
                 logger.warning("background status publish failed: %s", exc)
             first_tick.set()

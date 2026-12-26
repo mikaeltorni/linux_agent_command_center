@@ -519,3 +519,32 @@ def test_harness_runtime_cells_split_measured_and_estimated_per_kind(tmp_path):
     assert aggregate[day]["seconds"] == 410
     assert aggregate[day]["estimated"] is True
     print(None)
+
+
+def test_runtime_ledger_persists_and_reloads_daily_models(tmp_path):
+    """Persist per-model and per-effort active runtime across local midnight and reload it cleanly.
+
+    Parameters: tmp_path - isolated tracker state directory.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path}")
+    from acc_daily_runtime import RuntimeLedger
+
+    ledger = RuntimeLedger(tmp_path)
+    midnight = datetime(2026, 9, 24)
+    start = midnight - timedelta(seconds=2)
+    ledger.observe(
+        start.timestamp(),
+        {"codex": 2, "vibe": 1},
+        {("GPT-6.3 Astra", "codex", "high"): 2, ("Mistral 5 Flash", "vibe", ""): 1},
+    )
+    ledger.observe((midnight + timedelta(seconds=3)).timestamp(), {}, {})
+    reloaded = RuntimeLedger(tmp_path)
+    assert reloaded.daily_models["2026-09-23"]["GPT-6.3 Astra"]["seconds"] == 4.0
+    assert reloaded.daily_models["2026-09-23"]["GPT-6.3 Astra"]["kind"] == "codex"
+    assert reloaded.daily_models["2026-09-23"]["GPT-6.3 Astra"]["efforts"] == {"high": 4.0}
+    assert reloaded.daily_models["2026-09-23"]["Mistral 5 Flash"]["seconds"] == 2.0
+    assert reloaded.daily_models["2026-09-23"]["Mistral 5 Flash"]["efforts"] == {}
+    assert reloaded.daily_models["2026-09-24"]["GPT-6.3 Astra"]["seconds"] == 6.0
+    assert reloaded.daily_models["2026-09-24"]["Mistral 5 Flash"]["seconds"] == 3.0
+    print(None)

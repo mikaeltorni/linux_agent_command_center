@@ -134,7 +134,7 @@ def _watch_impl(manual=False):
         print(None)
 
     def on_card_click(event):
-        """Focus the agent whose card was clicked, like a taskbar tile click.
+        """Focus a clicked agent card, or open the breakdown popup for a clicked day cell.
 
         Parameters: event - Tk button event carrying x and y.
         Returns: None.
@@ -146,6 +146,10 @@ def _watch_impl(manual=False):
         if argv is not None:
             subprocess.Popen(argv, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             close_window()
+        else:
+            cell = day_cell_at(getattr(canvas, "_afk_day_cells", None), event.x, event.y)
+            if cell is not None:
+                show_day_popup(window, canvas, getattr(canvas, "_afk_activity", None) or {}, cell)
         print(None)
 
     canvas.bind("<Button-1>", on_card_click)
@@ -170,6 +174,7 @@ def _watch_impl(manual=False):
         nonlocal geometry
         if monitor is None and isinstance(canvas, TkCanvas):
             monitor = f"{window.winfo_screenwidth()}x{window.winfo_screenheight()}+0+0"
+        canvas._afk_monitor_geometry = monitor
         desired_geometry, viewport = inset_geometry(monitor)
         if desired_geometry and desired_geometry != geometry:
             window.geometry(desired_geometry)
