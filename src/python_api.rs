@@ -9,7 +9,7 @@ use crate::lifecycle;
 use crate::opencode_session;
 use crate::opencode_theme;
 use crate::pane;
-use crate::afk::{daily, dashboard, presence, review};
+use crate::afk::{activity_socket, daily, dashboard, presence, review};
 use crate::sessions;
 use crate::cli_windows::{self, done, ids};
 use crate::logo;
@@ -55,6 +55,7 @@ enum Request {
     WindowStates { windows: Vec<u32> },
     WindowIcons(window_icons::api::Operation),
     AfkReview(review::Operation),
+    AfkActivitySocket(activity_socket::Operation),
     LatestWorktree(Session),
     LinkedWorktrees(Session),
     SessionFiles(Session),
@@ -184,6 +185,7 @@ fn answer(request: Request) -> Value {
         Request::WindowStates { windows } => finish(window_states(&windows), json!([])),
         Request::WindowIcons(operation) => window_icons::api::answer(operation),
         Request::AfkReview(operation) => review::answer(operation),
+        Request::AfkActivitySocket(operation) => activity_socket::answer(operation),
         Request::NumberWindows { windows, monitors } => json!({"result": number_windows(windows, monitors), "events": []}),
         Request::CliWindowAssign { windows, state_dir } => {
             let folder = state_dir.unwrap_or_else(state_folder);

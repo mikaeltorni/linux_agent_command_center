@@ -10,3 +10,4 @@ pub mod wake;
 pub mod rate;
 pub mod allowance;
 pub mod review;
+pub mod activity_socket;
