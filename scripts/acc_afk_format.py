@@ -63,10 +63,13 @@ def workflow_dim_hex(base: str, alpha: float = 0.35, background: str = "#142235"
     Returns: the dimmed hex color for pending or skipped segments.
     """
     print(f"base={base} alpha={alpha} background={background}")
-    bg = _hex_rgb(background)
-    fg = _hex_rgb(base)
-    result = _rgb_hex(tuple(round(channel + (fg_channel - channel) * alpha)
-                            for channel, fg_channel in zip(bg, fg)))
+    try:
+        result = acc_native.call(
+            dashboard_logger, "afk_workflow_format", action="dim_hex",
+            base=base, alpha=alpha, background=background,
+        )
+    except RuntimeError as error:
+        raise ValueError(str(error)) from None
     print(result)
     return result
 
@@ -82,12 +85,18 @@ def workflow_segments(workflow, width):
     data = workflow if isinstance(workflow, dict) else {}
     segments = workflow_payload_stages(data.get("segments"))
     question = isinstance(data.get("interaction"), dict) and data["interaction"].get("mode") == "question"
-    result = []
-    for start, end, phase, status in workflow_bar_spans(segments, float(width)):
-        base = PHASE_HEX.get(phase, "#303440")
-        color = "#5ca8ff" if question and status == "in_progress" else (
-            base if status in ("complete", "in_progress") else workflow_dim_hex(base))
-        result.append((start, end, color))
+    spans = [
+        {"start": start, "end": end, "phase": phase, "status": status}
+        for start, end, phase, status in workflow_bar_spans(segments, float(width))
+    ]
+    try:
+        native = acc_native.call(
+            dashboard_logger, "afk_workflow_format", action="segments",
+            spans=spans, phase_hex=PHASE_HEX, question=question,
+        )
+    except RuntimeError as error:
+        raise ValueError(str(error)) from None
+    result = [tuple(segment) for segment in native]
     print(result)
     return result
 
