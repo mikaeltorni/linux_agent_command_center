@@ -395,7 +395,7 @@ def reanchor_day_popup(window, canvas):
     """Move an open day popup to its cell's current position after a redraw.
 
     Parameters: window - parent dashboard Tk; canvas - dashboard canvas.
-    Returns: None when no popup is open.
+    Returns: the popup when reanchored, or None when no popup or matching cell exists; raises IndexError for a reached short cell.
     """
     print("window=<redacted> canvas=<redacted>")
     popup = getattr(canvas, "_afk_day_popup", None)
@@ -409,6 +409,8 @@ def reanchor_day_popup(window, canvas):
             )
         except TypeError:
             index = next((index for index, box in enumerate(cells) if box[4] == day), None)
+        except RuntimeError as error:
+            raise IndexError(str(error)) from None
         cell = None if index is None else cells[index]
         if cell is None:
             hide_day_popup(canvas)

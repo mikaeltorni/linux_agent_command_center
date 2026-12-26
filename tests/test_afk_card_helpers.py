@@ -18,6 +18,9 @@ def test_focus_agent_argv_normalizes_note_id_and_uses_executable_fallback(monkey
     assert cards.focus_agent_argv({"note_id": "  note-1  "}) == [
         "/home/afk-test/.local/bin/acc-window-select", "--note-id", "note-1"
     ]
+    assert cards.focus_agent_argv({"note_id": "\x1cnote\x1c"}) == [
+        "/home/afk-test/.local/bin/acc-window-select", "--note-id", "note"
+    ]
     lookup = Mock(side_effect=AssertionError("unexpected executable lookup"))
     monkeypatch.setattr(cards.shutil, "which", lookup)
     monkeypatch.setattr(cards.Path, "home", lookup)

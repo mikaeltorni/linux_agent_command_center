@@ -1,5 +1,6 @@
 //! Independent focus and provider-line decisions for AFK cards.
 
+use crate::pytext;
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
@@ -38,10 +39,10 @@ pub fn answer(operation: Operation) -> Value {
 
 /// Normalize a published note identity without performing executable lookup.
 /// Parameters: note_id - published identity.
-/// Returns: trimmed identity, or None when blank.
+/// Returns: Python-stripped identity, or None when blank.
 fn focus_note_id(note_id: &str) -> Option<String> {
     eprintln!("afk::card_helpers::focus_note_id note_id=<redacted>");
-    let note_id = note_id.trim();
+    let note_id = pytext::strip(note_id);
     let result = (!note_id.is_empty()).then(|| note_id.to_owned());
     eprintln!("afk::card_helpers::focus_note_id result={result:?}");
     result
@@ -84,6 +85,7 @@ mod tests {
     fn preserves_card_helper_decisions() {
         eprintln!("parameters=none");
         assert_eq!(focus_note_id("  note-1  "), Some("note-1".into()));
+        assert_eq!(focus_note_id("\u{1c}note\u{1c}"), Some("note".into()));
         assert_eq!(focus_note_id("  "), None);
         assert_eq!(
             focus_argv("note-1", "/usr/bin/acc-window-select"),

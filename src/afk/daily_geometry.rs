@@ -23,7 +23,7 @@ pub enum Operation {
 
 /// Answer one daily-geometry request.
 /// Parameters: operation - decoded action and arguments.
-/// Returns: Tk geometry text or the original cell index.
+/// Returns: Tk geometry text or the original cell index, or an indexing error.
 pub fn answer(operation: Operation) -> Value {
     let action = match &operation {
         Operation::PopupGeometry { .. } => "popup_geometry",
@@ -39,7 +39,7 @@ pub fn answer(operation: Operation) -> Value {
             screen_height,
             root_x,
             root_y,
-        } => json!(popup_geometry(
+        } => Ok(json!(popup_geometry(
             &cell,
             width.as_f64().unwrap_or_default(),
             height.as_f64().unwrap_or_default(),
@@ -47,10 +47,15 @@ pub fn answer(operation: Operation) -> Value {
             screen_height.as_f64().unwrap_or_default(),
             root_x.as_f64().unwrap_or_default(),
             root_y.as_f64().unwrap_or_default(),
-        )),
-        Operation::DayCellIndex { cells, day } => json!(day_cell_index(&cells, &day)),
+        ))),
+        Operation::DayCellIndex { cells, day } => {
+            day_cell_index(&cells, &day).map(|index| json!(index))
+        }
     };
-    let reply = json!({"result": result, "events": []});
+    let reply = match result {
+        Ok(result) => json!({"result": result, "events": []}),
+        Err(error) => json!({"error": error}),
+    };
     eprintln!("afk::daily_geometry::answer replied=true");
     reply
 }
@@ -89,12 +94,21 @@ fn popup_geometry(
 
 /// Find the first cell whose fifth field equals the open popup day.
 /// Parameters: cells - published cell boxes; day - selected day value.
-/// Returns: the original cell index or None.
-fn day_cell_index(cells: &[Value], day: &Value) -> Option<usize> {
+/// Returns: the original cell index, None, or an error when a reached cell has no fifth field.
+fn day_cell_index(cells: &[Value], day: &Value) -> Result<Option<usize>, String> {
     eprintln!("afk::daily_geometry::day_cell_index cells={}", cells.len());
-    let result = cells.iter().position(|cell| cell.get(4) == Some(day));
+    let mut result = None;
+    for (index, cell) in cells.iter().enumerate() {
+        let field = cell
+            .get(4)
+            .ok_or_else(|| "list index out of range".to_owned())?;
+        if field == day {
+            result = Some(index);
+            break;
+        }
+    }
     eprintln!("afk::daily_geometry::day_cell_index result={result:?}");
-    result
+    Ok(result)
 }
 
 #[cfg(test)]
@@ -121,8 +135,18 @@ mod tests {
             json!([0, 0, 20, 20, "2026-01-01"]),
             json!([20, 20, 40, 40, "2026-01-02"]),
         ];
-        assert_eq!(day_cell_index(&cells, &json!("2026-01-02")), Some(1));
-        assert_eq!(day_cell_index(&cells, &json!("2026-01-03")), None);
+        assert_eq!(
+            day_cell_index(&cells, &json!("2026-01-02")).unwrap(),
+            Some(1)
+        );
+        assert_eq!(day_cell_index(&cells, &json!("2026-01-03")).unwrap(), None);
+        let short = vec![json!([0, 0, 1, 1])];
+        assert!(day_cell_index(&short, &json!("day")).is_err());
+        let matching_then_short = vec![json!([0, 0, 1, 1, "day"]), json!([0, 0, 1, 1])];
+        assert_eq!(
+            day_cell_index(&matching_then_short, &json!("day")).unwrap(),
+            Some(0)
+        );
         eprintln!("None");
     }
 }

@@ -1,6 +1,8 @@
 """Direct public checks for independent AFK daily popup helpers."""
 
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, Mock
+
+import pytest
 
 import acc_afk_daily as daily
 
@@ -77,4 +79,23 @@ def test_reanchor_day_popup_preserves_original_popup_and_cell(monkeypatch):
     assert result is popup
     assert calls == [(popup, canvas, second)]
     assert calls[0][2] is second
+    print(None)
+
+
+def test_reanchor_day_popup_rejects_short_cell_like_python_indexing(monkeypatch):
+    """Raise IndexError for a four-field cell instead of hiding the popup.
+
+    Parameters: monkeypatch - isolated popup hide adapter.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch}")
+    popup, canvas = _popup_canvas()
+    canvas._afk_day_popup = popup
+    canvas._afk_popup_day = "day"
+    canvas._afk_day_cells = [(0, 0, 1, 1)]
+    hide = Mock()
+    monkeypatch.setattr(daily, "hide_day_popup", hide)
+    with pytest.raises(IndexError):
+        daily.reanchor_day_popup(MagicMock(), canvas)
+    hide.assert_not_called()
     print(None)
