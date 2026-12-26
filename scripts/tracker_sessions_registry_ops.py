@@ -11,11 +11,13 @@ import subprocess
 import sys
 import time
 import uuid
+import unicodedata
 from contextlib import closing, contextmanager
 from pathlib import Path
 from typing import Any, Callable, Mapping, Sequence
 
 import acc_native
+from acc_native import call as _title_call
 from acc_logging_utils import get_logger, log_call
 from tracker_project_context import (
     build_window_title,
@@ -254,32 +256,25 @@ def resolve_transfer_session_by_window_title(
     Returns: resolved transfer metadata, or None for ambiguous live titles or
         titles that cannot be found.
     """
-    print(f"title={title} root={root}", file=sys.stderr)
+    print(f"title=<redacted> root={root}", file=sys.stderr)
     wanted = str(title or "").strip()
     if not wanted:
         print(None, file=sys.stderr)
         return None
-    wanted_identity = re.sub(r" ·[0-9]+$", "", wanted)
-    candidates = []
-    for entry in list_sessions(root=root):
-        summary = " ".join(str(entry.get("summary") or "(no summary)").split())
-        description = _sanitize_window_title(window_title_description(summary), max_length=255)
-        # Keep matching windows from the legacy 120-character publisher until
-        # rescan reasserts their full title. Full title validation still follows.
-        prefixes = {description, _sanitize_window_title(description, max_length=120)}
-        if any(
-            wanted_identity == prefix or wanted_identity.startswith(prefix + " - ")
-            for prefix in prefixes
-        ):
-            candidates.append(entry)
-
-    matches = []
+    rows = list_sessions(root=root)
+    indices = _title_call(
+        None, "session_title", action="candidates", title=wanted,
+        summaries=[str(entry.get("summary") or "(no summary)") for entry in rows],
+        version=unicodedata.unidata_version,
+    )
+    candidates = [rows[index] for index in indices]
+    names = []
     for entry in candidates:
         tmux_name = str(entry.get("tmux_name") or "").strip()
-        # The exact session target also rules out tmux's prefix matching.
-        live_title = current_tmux_window_name(f"={tmux_name}:") if tmux_name else ""
-        if re.sub(r" ·[0-9]+$", "", live_title) == wanted_identity:
-            matches.append(entry)
+        # Exact targets also rule out tmux prefix matching.
+        names.append(current_tmux_window_name(f"={tmux_name}:") if tmux_name else "")
+    live = _title_call(None, "session_title", action="live", title=wanted, names=names)
+    matches = [candidates[index] for index in live]
     if len(matches) > 1:
         logger.warning("focused transfer title matched multiple live sessions")
         print(None, file=sys.stderr)
@@ -288,13 +283,10 @@ def resolve_transfer_session_by_window_title(
     if not matches:
         for entry in candidates:
             composed = session_window_title(entry).strip()
-            published_titles = {
-                composed,
-                _sanitize_window_title(composed),
-                _sanitize_window_title(composed, max_length=200),
-                _sanitize_window_title(composed, max_length=120),
-            }
-            if wanted_identity in {re.sub(r" ·[0-9]+$", "", value) for value in published_titles}:
+            if _title_call(
+                None, "session_title", action="published", title=wanted,
+                composed=composed, version=unicodedata.unidata_version,
+            ):
                 matches.append(entry)
                 break
 
@@ -310,7 +302,7 @@ def resolve_transfer_session_by_window_title(
         resolved.get("id"),
         resolved.get("tmux_name"),
     )
-    print(resolved, file=sys.stderr)
+    print("resolved=<redacted session>", file=sys.stderr)
     return resolved
 
 
@@ -347,38 +339,23 @@ def resolve_session_by_window_title(
     :func:`session_window_title`, which scans every session transcript and
     froze the §tw overlay on ``Linked worktrees…``.
 
-    Args:
-        title: Focused Kitty window title.
-        root: Optional registry root used by tests.
-
-    Returns:
-        The matching registry row, or ``None``.
+    Parameters: title - focused Kitty window title; root - optional registry root.
+    Returns: the matching registry row or None.
     """
+    print(f"title=<redacted> root={root}", file=sys.stderr)
     wanted = str(title or "").strip()
     if not wanted:
+        print(None, file=sys.stderr)
         return None
-    matches: list[dict[str, Any]] = []
-    for entry in list_sessions(root=root):
-        summary = " ".join(str(entry.get("summary") or "").split())
-        if summary and (wanted == summary or wanted.startswith(summary)):
-            matches.append(entry)
-    if not matches:
-        return None
-    if len(matches) == 1:
-        return matches[0]
-
-    def _score(entry: dict[str, Any]) -> int:
-        """Rank a session by project and tmux-title matches."""
-        score = 0
-        project = Path(str(entry.get("project_path") or "")).name
-        if project and project in wanted:
-            score += 2
-        tmux_name = str(entry.get("tmux_name") or "").strip()
-        if tmux_name and tmux_name in wanted:
-            score += 1
-        return score
-
-    return max(matches, key=_score)
+    rows = list_sessions(root=root)
+    index = _title_call(
+        None, "session_title", action="ranked", title=wanted,
+        rows=[(str(entry.get("summary") or ""), str(entry.get("project_path") or ""),
+               str(entry.get("tmux_name") or "")) for entry in rows],
+    )
+    result = rows[index] if index is not None else None
+    print("result=<redacted session>" if result is not None else None, file=sys.stderr)
+    return result
 
 
 def focused_kitty_window_title() -> str:

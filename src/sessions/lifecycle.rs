@@ -1,0 +1,190 @@
+//! Plan terminal startup and decide which saved sessions can be restored.
+use crate::pytext::strip;
+use crate::state::registry::{self, Row};
+use serde::Deserialize;
+use serde_json::{json, Value};
+use std::collections::BTreeSet;
+
+#[derive(Deserialize)]
+#[serde(tag = "action", rename_all = "snake_case")]
+pub enum Operation {
+    Aliases {
+        keys: Vec<(String, bool, bool)>,
+    },
+    Boot {
+        selection: String,
+        kinds: BTreeSet<String>,
+        truthy: BTreeSet<String>,
+    },
+    Accept {
+        row: Row,
+        candidate: String,
+    },
+    Restore {
+        rows: Vec<(Option<String>, String)>,
+        kinds: Option<BTreeSet<String>>,
+    },
+    Terminals(Terminals),
+    Identity(super::recovery::Identity),
+    Retry(super::recovery::Retry),
+}
+
+#[derive(Deserialize)]
+pub struct Terminals {
+    script: String,
+    title: String,
+    quoted_title: String,
+    wm_class: String,
+    hidden: String,
+    close: bool,
+    kitty: bool,
+    gnome: bool,
+    konsole: bool,
+    xterm: bool,
+}
+
+/// Parse the comma-separated login selection with Python whitespace rules.
+/// Parameters: selection - saved setting; truthy - toggles selecting every provider.
+/// Returns: None for every kind, otherwise the selected names.
+fn parse_selection(selection: &str, truthy: BTreeSet<String>) -> Option<BTreeSet<String>> {
+    eprintln!("selection=<redacted> truthy={truthy:?}");
+    let raw = strip(selection).to_lowercase();
+    let result =
+        (!truthy.contains(&raw)).then(|| raw.split(',').map(|s| strip(s).to_owned()).collect());
+    eprintln!("result=<redacted selection>");
+    result
+}
+
+/// Reject a login selection containing any unsupported provider.
+/// Parameters: selected - parsed provider set or all; kinds - registered providers.
+/// Returns: allowed providers or the empty set on rejection.
+fn eligible(selected: Option<BTreeSet<String>>, kinds: BTreeSet<String>) -> BTreeSet<String> {
+    eprintln!("selected=<redacted> kinds={kinds:?}");
+    let result = match selected {
+        None => kinds,
+        Some(names) if names.is_subset(&kinds) => names,
+        _ => BTreeSet::new(),
+    };
+    eprintln!("{result:?}");
+    result
+}
+
+/// Select nonempty bookmarks before checking their live tmux state.
+/// Parameters: rows - provider and bookmark ID; kinds - selected providers or all.
+/// Returns: eligible indices in registry order.
+fn restore(rows: Vec<(Option<String>, String)>, kinds: Option<BTreeSet<String>>) -> Vec<usize> {
+    eprintln!("rows=<redacted> kinds={kinds:?}");
+    let result = rows
+        .into_iter()
+        .enumerate()
+        .filter_map(|(i, (kind, id))| {
+            let selected = kinds
+                .as_ref()
+                .is_none_or(|names| kind.is_some_and(|k| names.contains(&k)));
+            (selected && !id.is_empty()).then_some(i)
+        })
+        .collect();
+    eprintln!("{result:?}");
+    result
+}
+
+/// Build terminal command vectors in preferred launch order.
+/// Parameters: options - shell script, display metadata and available emulators.
+/// Returns: launch candidates, restricted to Kitty for hidden startup.
+fn terminals(options: Terminals) -> Vec<Vec<String>> {
+    eprintln!("options=<redacted launch>");
+    let Terminals {
+        script,
+        title,
+        quoted_title,
+        wm_class: class,
+        hidden,
+        close,
+        kitty,
+        gnome,
+        konsole,
+        xterm,
+    } = options;
+    let mut result = Vec::new();
+    if kitty {
+        let mut args = vec!["kitty".to_owned()];
+        if !class.is_empty() {
+            args.extend(["--class".into(), class]);
+        }
+        if !hidden.is_empty() {
+            args.extend([
+                "--start-as=minimized".into(),
+                "--name".into(),
+                format!("acc-hidden-startup:{hidden}"),
+            ]);
+        }
+        if close {
+            args.extend(["--override".into(), "close_on_child_death=yes".into()]);
+        }
+        // An OSC title allows later renames, unlike Kitty's fixed --title option.
+        args.extend([
+            "bash".into(),
+            "-lc".into(),
+            format!(r"printf '\033]2;%s\007' {quoted_title}; {script}"),
+        ]);
+        result.push(args);
+    }
+    if hidden.is_empty() {
+        if gnome {
+            result.push(vec![
+                "gnome-terminal".into(),
+                format!("--title={title}"),
+                "--".into(),
+                "bash".into(),
+                "-lc".into(),
+                script.clone(),
+            ]);
+        }
+        if konsole {
+            result.push(vec![
+                "konsole".into(),
+                "-p".into(),
+                format!("tabtitle={title}"),
+                "-e".into(),
+                "bash".into(),
+                "-lc".into(),
+                script.clone(),
+            ]);
+        }
+        if xterm {
+            result.push(vec![
+                "xterm".into(),
+                "-title".into(),
+                title,
+                "-e".into(),
+                "bash".into(),
+                "-lc".into(),
+                script,
+            ]);
+        }
+    }
+    eprintln!("result=<redacted commands>");
+    result
+}
+
+/// Dispatch a typed session lifecycle request.
+/// Parameters: operation - decoded session operation.
+/// Returns: native JSON reply with no events.
+pub fn answer(operation: Operation) -> Value {
+    eprintln!("operation=<redacted>");
+    let result = match operation {
+        Operation::Aliases { keys } => json!(super::rows::aliases(keys)),
+        Operation::Boot {
+            selection,
+            kinds,
+            truthy,
+        } => json!(eligible(parse_selection(&selection, truthy), kinds)),
+        Operation::Accept { row, candidate } => json!(registry::accepts(&row, strip(&candidate))),
+        Operation::Restore { rows, kinds } => json!(restore(rows, kinds)),
+        Operation::Terminals(options) => json!(terminals(options)),
+        Operation::Identity(request) => super::recovery::identity(request),
+        Operation::Retry(request) => super::recovery::retry(request),
+    };
+    eprintln!("result=<redacted session response>");
+    json!({"result":result,"events":[]})
+}

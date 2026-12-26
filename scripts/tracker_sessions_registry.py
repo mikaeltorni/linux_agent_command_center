@@ -16,6 +16,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Mapping, Sequence
 
+from acc_native import call as _lifecycle_call
 from acc_logging_utils import get_logger, log_call, report_failure
 from openrouter_key import fallback_session_label
 
@@ -159,25 +160,17 @@ def normalize_legacy_launch_env(env: dict[str, Any] | None) -> dict[str, Any]:
     Parameters: env - persisted launch_env or live process environment mapping.
     Returns: shallow copy with missing ``ACC_*`` keys populated from legacy names.
     """
-    print(f"env_keys={len(env) if isinstance(env, dict) else 0}", file=sys.stderr)
+    print("env=<redacted>", file=sys.stderr)
     if not isinstance(env, dict):
         result: dict[str, Any] = {}
         print("normalized_keys=0", file=sys.stderr)
         return result
     result = dict(env)
-    for key, value in env.items():
-        if not isinstance(key, str) or value in (None, ""):
-            continue
-        if key == "CODEX_AGENT_PROJECT_NAME":
-            target = "ACC_AGENT_PROJECT_NAME"
-        elif key.startswith("CODEX_AGENT_"):
-            target = "ACC_" + key[len("CODEX_AGENT_"):]
-        elif key.startswith("AGENT_COMMAND_CENTER_"):
-            target = "ACC_" + key[len("AGENT_COMMAND_CENTER_"):]
-        else:
-            continue
-        if not result.get(target):
-            result[target] = value
+    # Send only key metadata. Keep credentials and object identities in this process.
+    keys = [(key, value not in (None, ""), bool(value))
+            for key, value in env.items() if isinstance(key, str)]
+    for target, source in _lifecycle_call(None, "session_lifecycle", action="aliases", keys=keys):
+        result[target] = env[source]
     print(f"normalized_keys={len(result)}", file=sys.stderr)
     return result
 

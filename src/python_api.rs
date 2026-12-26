@@ -84,6 +84,8 @@ enum Request {
     Sessions(sessions::Operation),
     SessionRestore(sessions::restore::Operation),
     SessionLaunch(sessions::launch::Operation),
+    SessionLifecycle(sessions::lifecycle::Operation),
+    SessionTitle(sessions::titles::Operation),
     Project(project::Query),
     ProjectRegistry(registry::Operation),
     Recovery(recovery::Query),
@@ -322,6 +324,8 @@ fn answer(request: Request) -> Value {
         Request::Sessions(operation) => finish(sessions::run(operation), json!([])),
         Request::SessionRestore(operation) => sessions::restore::answer(operation),
         Request::SessionLaunch(operation) => sessions::launch::answer(operation),
+        Request::SessionLifecycle(operation) => sessions::lifecycle::answer(operation),
+        Request::SessionTitle(operation) => sessions::titles::answer(operation),
         Request::SessionGoal(query) => json!({"result": session_goal::read(&query), "events": []}),
         Request::GoalClock(query) => json!({"result": goal_clock::read(&query), "events": []}),
         Request::CodexTurns { files, metadata, agent } => {

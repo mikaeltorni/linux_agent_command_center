@@ -224,3 +224,21 @@ def test_binding_respects_requested_opencode_conversations(tmp_path, command, ow
     saved = sessions.update_runtime_session_id("own", " ses_1 ", root=tmp_path, require_unclaimed=True)
     assert (saved is None) is owned
     print(None)
+
+
+def test_legacy_environment_precedence():
+    """Backfill renamed fields without replacing supplied values or copying private objects.
+    Parameters: none.
+    Returns: None.
+    """
+    print("parameters=none")
+    original = object()
+    env = {"CODEX_AGENT_PROJECT_NAME": "project", "ACC_DISPLAY": "current",
+           "AGENT_COMMAND_CENTER_DISPLAY": "old", "CODEX_AGENT_MODEL": "",
+           "AGENT_COMMAND_CENTER_MODEL": original, "ACC_MODEL": None,
+           "CODEX_AGENT_NOTE": 0, "AGENT_COMMAND_CENTER_NOTE": "later"}
+    result = sessions.normalize_legacy_launch_env(env)
+    assert result == {**env, "ACC_AGENT_PROJECT_NAME": "project", "ACC_MODEL": original, "ACC_NOTE": "later"}
+    assert "ACC_NOTE" not in env and env["ACC_MODEL"] is None
+    assert sessions.normalize_legacy_launch_env(None) == {}
+    print(None)

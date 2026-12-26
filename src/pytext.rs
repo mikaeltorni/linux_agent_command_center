@@ -1,6 +1,6 @@
 //! Text rules of Python's `str`, for files the remaining Python code also reads.
 
-mod printable;
+pub(crate) mod printable;
 
 use serde::Deserialize;
 use serde_json::{Number, Value};
@@ -10,7 +10,7 @@ use std::io;
 pub const UNICODE_VERSION_ENV: &str = "ACC_PYTHON_UNICODE_VERSION";
 
 /// Python Unicode data versions with generated printability tables.
-#[derive(Clone, Copy, Deserialize)]
+#[derive(Clone, Copy, Debug, Deserialize)]
 pub enum UnicodeVersion {
     /// Python 3.12 / Unicode 15.0.0.
     #[serde(rename = "15.0.0")]

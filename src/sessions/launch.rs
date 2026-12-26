@@ -101,7 +101,7 @@ fn prepare(command: &[String], kind: &str) -> Value {
 /// Resolve the stored identity with the OpenCode hook fallback.
 /// Parameters: command - saved launch arguments, kind - provider name, hook - saved hook identifier.
 /// Returns: native identifier or an empty string.
-fn assigned<'a>(command: &'a [String], kind: &str, hook: &'a str) -> &'a str {
+pub(super) fn assigned<'a>(command: &'a [String], kind: &str, hook: &'a str) -> &'a str {
     eprintln!("command=<redacted> kind={kind} hook=<redacted>");
     let id = explicit(command, kind)
         .filter(|id| !id.is_empty())

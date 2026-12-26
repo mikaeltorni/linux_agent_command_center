@@ -63,3 +63,23 @@ def test_focused_title_lookup_accepts_changed_count_but_checks_worktree(monkeypa
     monkeypatch.setattr(tracker_sessions, "_session_worktree_path", lambda entry: "/wt")
     assert tracker_sessions.resolve_transfer_session_by_window_title("Task - wt ·2")["id"] == "chosen"
     assert tracker_sessions.resolve_transfer_session_by_window_title("Task - other ·3") is None
+
+
+def test_focused_registry_ranking(monkeypatch):
+    """Prefer the project, then tmux, preserving registry order on ties.
+    Parameters: monkeypatch - replace registry reads with local rows.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch}", file=sys.stderr)
+    rows = [
+        dict(summary="Fix  this", tmux_name="window"),
+        dict(summary="Fix this", project_path="/repo/project/"),
+        dict(summary="Fix this", project_path="/repo/project", tmux_name="other"),
+        dict(summary=""),
+    ]
+    monkeypatch.setattr(tracker_sessions, "list_sessions", lambda root=None: rows)
+    for title, index in [("Fix this", 0), ("Fix this window project", 1),
+                         (" Fix this project other ", 2), ("other", None), (" ", None)]:
+        result = tracker_sessions.resolve_session_by_window_title(title)
+        assert result is (rows[index] if index is not None else None), title
+    print(None, file=sys.stderr)

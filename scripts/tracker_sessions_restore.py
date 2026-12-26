@@ -39,28 +39,6 @@ def restore_session(
 ) -> bool:
     """Resume a conversation or confirm a manual retry of an unbound Vibe transfer.
 
-    Thin wrapper delegating to _restore_session_impl.
-    Parameters: session_id, root, runtime_session_id, runtime_id_resolver, runtime_id_validator, replace_live, boot_restore, retry_queued_turn.
-    Returns: the _restore_session_impl result.
-    """
-    print(f"session_id={session_id}, root={root}, runtime_session_id={runtime_session_id}, runtime_id_resolver={runtime_id_resolver}, runtime_id_validator={runtime_id_validator}, replace_live={replace_live}, boot_restore={boot_restore}, retry_queued_turn={retry_queued_turn}", file=sys.stderr)
-    _result = _restore_session_impl(session_id, root, runtime_session_id=runtime_session_id, runtime_id_resolver=runtime_id_resolver, runtime_id_validator=runtime_id_validator, replace_live=replace_live, boot_restore=boot_restore, retry_queued_turn=retry_queued_turn)
-    print(_result, file=sys.stderr)
-    return _result
-
-def _restore_session_impl(
-    session_id: str,
-    root: Path | None = None,
-    *,
-    runtime_session_id: str = "",
-    runtime_id_resolver: Callable[[dict[str, Any]], str] | None = None,
-    runtime_id_validator: Callable[[dict[str, Any], str], bool] | None = None,
-    replace_live: bool = False,
-    boot_restore: bool = False,
-    retry_queued_turn: bool = False,
-) -> bool:
-    """Resume a conversation or confirm a manual retry of an unbound Vibe transfer.
-
     Parameters: session_id - ACC registry id; root - optional state directory;
         runtime_session_id - explicit native id; runtime_id_resolver - fallback
         lookup; runtime_id_validator - exact native session check;
@@ -91,7 +69,10 @@ def _restore_session_impl(
     login_recovery = automatic_restore and kind != "codex"
     stored_id = str(entry.get("runtime_session_id") or "").strip()
     override_id = str(runtime_session_id or "").strip()
-    if retry_queued_turn and not _can_retry_queued_turn(live, replace_live, kind, override_id, stored_id):
+    if retry_queued_turn and not _lifecycle_call(
+        None, "session_lifecycle", action="retry", live=live, replace=replace_live,
+        kind=kind, chosen=override_id, stored=stored_id,
+    ):
         print(False, file=sys.stderr)
         return False
     request = _RestoreRequest(
@@ -101,24 +82,39 @@ def _restore_session_impl(
     )
     identity = _restore_identity(request, entry, override_id)
     if identity is None:
+        print(False, file=sys.stderr)
         return False
+    result = _restore_pane(request, identity, retry_queued_turn)
+    print(result, file=sys.stderr)
+    return result
+
+
+def _restore_pane(request: _RestoreRequest, identity: _RestoreIdentity, retry_queued_turn: bool) -> bool:
+    """Open the confirmed conversation and deliver any login continuation.
+    Parameters: request - pane settings; identity - selected launch; retry_queued_turn - resend the waiting turn.
+    Returns: whether a pane was available or opened successfully.
+    """
+    print(f"request=<redacted> identity=<redacted> retry_queued_turn={retry_queued_turn}", file=sys.stderr)
+    kind, session_id = request.kind, request.session_id
     entry, runtime_id = identity.entry, identity.runtime_id
-    if automatic_restore and kind == "codex":
-        entry = _prepare_codex_startup_account(entry, runtime_id, root)
+    if request.automatic and kind == "codex":
+        entry = _prepare_codex_startup_account(entry, runtime_id, request.root)
         if entry is None:
             print(False, file=sys.stderr)
             return False
     restore_path, restore_env = session_restore_context(entry, runtime_id)
     _apply_native_restore_env(request, runtime_id, restore_path, restore_env)
     continuation: _BootContinuation | None = _BootContinuation()
-    if login_recovery:
+    if request.login_recovery:
         continuation = _login_continuation(request, identity, restore_env)
         if continuation is None:
+            print(False, file=sys.stderr)
             return False
     retry_command: list[str] = []
-    if kind == "vibe" and not runtime_id and not login_recovery and not replace_live:
+    if kind == "vibe" and not runtime_id and not request.login_recovery and not request.replace_live:
         retry_command, finished = _confirmed_vibe_retry(request, entry)
         if finished is not None:
+            print(finished, file=sys.stderr)
             return finished
     if kind == "vibe":
         if runtime_id or retry_command:
@@ -154,12 +150,13 @@ def _restore_session_impl(
     reopened_at_ns = time.time_ns() if continuation.vibe_turn else 0
     rc, finished = _open_restored_pane(request, restore_path, inner)
     if finished is not None:
+        print(finished, file=sys.stderr)
         return finished
     if rc == 0:
         logger.info(
             "session restored id=%s tmux=%s runtime=%s",
             session_id,
-            tmux_name,
+            request.tmux_name,
             runtime_id or "(latest)",
         )
         _deliver_continuation(request, identity, continuation, restore_env, reopened_at_ns)
@@ -211,11 +208,15 @@ def restore_all_sessions(
     print(f"root={root} runtime_id_resolver={runtime_id_resolver} "
           f"runtime_id_validator={runtime_id_validator} kinds={kinds}", file=sys.stderr)
     restored = 0
-    for entry in list_sessions(root=root):
-        if kinds is not None and entry.get("kind") not in kinds:
-            continue
-        session_id = str(entry.get("id") or "")
-        if not session_id or session_status(entry) == "live":
+    rows = list_sessions(root=root)
+    bookmarks = [(entry.get("kind"), str(entry.get("id") or "")) for entry in rows]
+    indices = _lifecycle_call(
+        None, "session_lifecycle", action="restore", rows=bookmarks,
+        kinds=sorted(kinds) if kinds is not None else None,
+    )
+    for index in indices:
+        session_id = bookmarks[index][1]
+        if session_status(rows[index]) == "live":
             continue
         if restore_session(
             session_id,
@@ -254,24 +255,11 @@ def claimed_runtime_session_ids(
     """
     print(f"project_path={project_path} kind={kind} exclude_session_id={exclude_session_id} root={root}",
           file=sys.stderr)
-    wanted = _normalize_project_path(project_path)
-    claimed: set[str] = set()
-    for row in list_sessions(root=root):
-        if str(row.get("kind") or "") != kind:
-            continue
-        if str(row.get("id") or "") == str(exclude_session_id or "").strip():
-            continue
-        if _normalize_project_path(str(row.get("project_path") or "")) != wanted:
-            continue
-        if kind == "opencode":
-            from opencode_status import session_id
-
-            runtime_id = session_id(row)
-        else:
-            runtime_id = str(row.get("runtime_session_id") or "").strip()
-        if runtime_id:
-            claimed.add(runtime_id)
-    print(claimed, file=sys.stderr)
+    claimed = set(acc_native.call(
+        logger, "sessions", action="claims", root=str(root or state_dir()),
+        project=project_path, kind=kind, id=exclude_session_id or "",
+    ))
+    print("claimed=<redacted conversations>", file=sys.stderr)
     return claimed
 
 
@@ -305,24 +293,12 @@ def _explicit_resume_owns_login_restore(entry: dict[str, Any], runtime_id: str, 
     Returns: whether this bookmark owns the missing pane.
     """
     print(f"entry={object.__repr__(entry)} runtime_id={runtime_id} root={root}", file=sys.stderr)
-    project = _normalize_project_path(str(entry.get("project_path") or ""))
-    explicit = []
-    competing = False
-    for row in list_sessions(root=root):
-        if row.get("kind") != entry.get("kind") or _normalize_project_path(str(row.get("project_path") or "")) != project:
-            continue
-        selected = _explicit_resume_id(str(row["kind"]), list(row.get("launch_command") or []))
-        if runtime_id != (selected or row.get("runtime_session_id")):
-            continue
-        if row.get("id") != entry.get("id"):
-            if tmux_has_session(str(row.get("tmux_name") or "")):
-                print(False, file=sys.stderr)
-                return False
-            competing = True
-        if selected:
-            explicit.append(row)
-    owner = max(explicit, key=lambda row: (row.get("created_at") or "", row.get("id") or ""), default=None)
-    result = owner.get("id") == entry.get("id") if owner else not competing
+    eligible, competitors = acc_native.call(
+        logger, "sessions", action="ownership", runtime=runtime_id,
+        scope=dict(root=str(root or state_dir()), project=str(entry.get("project_path") or ""),
+                   kind=str(entry.get("kind") or ""), id=str(entry.get("id") or "")),
+    )
+    result = eligible and not any(tmux_has_session(name) for name in competitors)
     print(result, file=sys.stderr)
     return result
 
@@ -333,15 +309,17 @@ def should_accept_runtime_session_id(
     *,
     root: Path | None = None,
 ) -> bool:
-    """Return whether ``candidate_id`` is a new upstream session, not a pre-launch snapshot."""
+    """Check that the proposed conversation is available to this bookmark.
+    Parameters: entry - saved launch; candidate_id - proposed conversation; root - optional state directory.
+    Returns: whether the conversation is eligible and unclaimed.
+    """
+    print(f"entry=<redacted> candidate_id=<redacted> root={root}", file=sys.stderr)
     runtime_id = str(candidate_id or "").strip()
-    if not runtime_id:
-        return False
-    pre_launch = str(entry.get("pre_launch_runtime_session_id") or "").strip()
-    if runtime_id == pre_launch:
-        return False
-    existing = str(entry.get("runtime_session_id") or "").strip()
-    if existing and existing != runtime_id:
+    if not _lifecycle_call(
+        None, "session_lifecycle", action="accept", candidate=runtime_id,
+        row={key: str(entry.get(key) or "") for key in ("pre_launch_runtime_session_id", "runtime_session_id")},
+    ):
+        print(False, file=sys.stderr)
         return False
     kind = str(entry.get("kind") or "")
     project_path = str(entry.get("project_path") or "")
@@ -351,7 +329,9 @@ def should_accept_runtime_session_id(
         exclude_session_id=str(entry.get("id") or ""),
         root=root,
     ):
+        print(False, file=sys.stderr)
         return False
+    print(True, file=sys.stderr)
     return True
 
 
@@ -430,13 +410,11 @@ def boot_restore_selection() -> frozenset[str]:
         valid list, or an empty set for disabled and unsupported settings.
     """
     print("parameters=none", file=sys.stderr)
-    raw = os.environ.get("ACC_SESSIONS_RESTORE_ON_BOOT", "0").strip().lower()
-    if raw in TRUTHY:
-        result = SESSION_KINDS
-    else:
-        kinds = frozenset(part.strip() for part in raw.split(","))
-        # Reject the entire list, including legacy window pins, before reading history.
-        result = kinds if kinds <= SESSION_KINDS else frozenset()
+    result = frozenset(_lifecycle_call(
+        None, "session_lifecycle", action="boot",
+        selection=os.environ.get("ACC_SESSIONS_RESTORE_ON_BOOT", "0"),
+        kinds=sorted(SESSION_KINDS), truthy=sorted(TRUTHY),
+    ))
     print(result, file=sys.stderr)
     return result
 

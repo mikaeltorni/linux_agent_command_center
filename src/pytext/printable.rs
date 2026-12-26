@@ -12,7 +12,7 @@ use super::UnicodeVersion;
 /// Tell whether the selected Python runtime leaves a character literal.
 /// Parameters: character - Unicode scalar to classify; version - explicitly selected runtime data.
 /// Returns: true exactly when that runtime considers the character printable.
-pub(super) fn is_printable(character: char, version: UnicodeVersion) -> bool {
+pub(crate) fn is_printable(character: char, version: UnicodeVersion) -> bool {
     let ranges = match version {
         UnicodeVersion::V15_0 => v15_0::NON_PRINTABLE,
         UnicodeVersion::V15_1 => v15_1::NON_PRINTABLE,
