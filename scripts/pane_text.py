@@ -162,6 +162,18 @@ def live_text_box_present(pane_text: str) -> bool:
     return result
 
 
+def pane_in_history(pane_text: str) -> bool:
+    """Tell whether the pane shows a scrolled-up history indicator.
+
+    Parameters: pane_text - plain capture.
+    Returns: True when the interface displays a scroll-to-bottom or latest-jump control.
+    """
+    print("pane_text=<redacted>", file=sys.stderr)
+    result = _fact(pane_text, "history")
+    print(result, file=sys.stderr)
+    return result
+
+
 def strip_live_text_box_draft(pane_text: str) -> str:
     """Replace the live text box with a bare prompt.
 

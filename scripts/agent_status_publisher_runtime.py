@@ -55,7 +55,10 @@ _STATUS_LINE_RE = re.compile(
     r"^\s*◎\s*/goal\s+active\s+\(|"
     r"^\s*•\s+You have \d+ usage limit reset available\.|"
     r"^\s*•\s+(?:Working|Waiting)\s+\(|"
-    r"^\s*\?\s+for shortcuts(?:\s+⚠\s+\d+\s+warnings?\s+·\s+f2 to view)?\s*$"
+    r"^\s*(?:(?:New(?: activity)?\s*·\s*)?↓\s+(?:Back to bottom|Bottom)(?:\s*·\s*esc)?|(?:↓\s*)?Jump to bottom(?:\s*\(click\))?(?:\s*·\s*esc)?|(?:↓\s*)?Scroll to bottom(?:\s*·\s*esc)?|↓)\s*$|"
+    r"^\s*(?:Earlier messages available\.\s+)?(?:enter/)?esc latest\s*·\s*\?\s*(?:for\s+)?shortcuts\b|"
+    r"^\s*Selecting text\s*·\s*esc cancel\s*$|"
+    r"^\s*\?\s+for shortcuts(?:\s+(?:Pursuing goal\b.*|⚠\s+\d+\s+warnings?\s+·\s+f2 to view))?\s*$"
     r")",
     re.MULTILINE | re.IGNORECASE,
 )
