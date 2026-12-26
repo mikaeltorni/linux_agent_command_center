@@ -1,26 +1,19 @@
-"""acc_afk_indicator.py — continuous quota rate and projected-limit text for running sessions.
-"""
+"""Adapt published quota readings to the native dashboard."""
+import acc_native
 
 
-MAX_PROJECTED_LIMIT_SECONDS = 365 * 86400
-
-
-def is_over_horizon_rate(window, now):
-    """Check whether a window's depletion projection exceeds the one-year display horizon.
-
-    Parameters: window - published rate-limit window; now - finite epoch seconds or None.
-    Returns: True when the published deadline or measured rate implies depletion beyond one year.
+def _quota_reading(window, now, stale=False, active=False):
+    """Normalize optional numeric fields before JSON transport.
+    Parameters: window - quota publication, now - epoch, stale - outdated flag, active - session activity.
+    Returns: numeric sample and display flags.
     """
-    print(f"window={window} now={now}")
-    exhaustion = finite_number(window.get("exhaustion_at"))
-    over_deadline = exhaustion is not None and now is not None and exhaustion - now > MAX_PROJECTED_LIMIT_SECONDS
-    rate = finite_number(window.get("usage_rate"))
-    used = finite_number(window.get("used_percent"))
-    over_rate = (
-        rate is not None and rate > 0 and used is not None and used < 100
-        and (100 - used) / rate > MAX_PROJECTED_LIMIT_SECONDS
-    )
-    result = over_deadline or over_rate
+    print(f"window=<quota> now={now} stale={stale} active={active}")
+    result = {
+        "now": finite_number(now), "used": finite_number(window.get("used_percent")),
+        "reset": finite_number(window.get("resets_at")), "rate": finite_number(window.get("usage_rate")),
+        "published": finite_number(window.get("exhaustion_at")),
+        "flat": window.get("exhaustion_state") == "flat", "stale": bool(stale), "active": bool(active),
+    }
     print(result)
     return result
 
@@ -31,39 +24,8 @@ def retained_deadline(window, now):
     Parameters: window - published rate-limit window; now - finite epoch seconds.
     Returns: exhaustion epoch later than now within one year, or None when no meaningful rising rate was measured.
     """
-    print(f"window={window} now={now}")
-    result = finite_number(window.get("exhaustion_at"))
-    if result is None or result <= now:
-        # The poller is late or between readings; carry its last measured pace forward.
-        rate = finite_number(window.get("usage_rate"))
-        used = finite_number(window.get("used_percent"))
-        measured = rate is not None and rate > 0 and used is not None and used < 100
-        result = now + (100 - used) / rate if measured else None
-    if result is not None and result - now > MAX_PROJECTED_LIMIT_SECONDS:
-        result = None
-    print(result)
-    return result
-
-
-def projected_limit_text(deadline, reset, now):
-    """Format a projected exhaustion time beside its distance from the quota reset.
-
-    Parameters: deadline - projected exhaustion epoch; reset - finite reset epoch or None; now - current epoch seconds.
-    Returns: detail text and display color, with None text when the deadline is not a displayable time.
-    """
-    print(f"deadline={deadline} reset={reset} now={now}")
-    when = local_timestamp(deadline)
-    color = "#b6c8d8"
-    text = None
-    if when is not None:
-        difference = ""
-        if reset is not None:
-            delta = deadline - reset
-            direction = "before" if delta < 0 else "after" if delta > 0 else "at"
-            difference = f" · {format_usage_duration(abs(delta))} {direction} reset"
-            color = "#ff7185" if delta < 0 else "#42e68b"
-        text = f"Projected limit {when}  ·  {format_usage_duration(deadline - now)}{difference}"
-    result = (text, color)
+    print(f"window=<quota> now={now}")
+    result = acc_native.call(None, "quota_deadline", **_quota_reading(window, now))
     print(result)
     return result
 
@@ -74,22 +36,7 @@ def quota_rate_text(window, now, stale, active):
     Parameters: window - published rate-limit window; now - current epoch seconds; stale - stale account flag; active - whether a session is running on this account.
     Returns: rate detail and display color; the detail is None without a running session, and a measured rate stays visible through late polls.
     """
-    print(f"window={window} now={now} stale={stale} active={active}")
-    result = (None, "#b6c8d8")
-    if active:
-        reference = finite_number(now)
-        deadline = retained_deadline(window, reference) if reference is not None else None
-        if deadline is not None:
-            result = projected_limit_text(deadline, finite_number(window.get("resets_at")), reference)
-        if result[0] is None:
-            if (
-                window.get("exhaustion_state") == "flat"
-                or finite_number(window.get("usage_rate")) == 0
-                or is_over_horizon_rate(window, reference)
-            ):
-                rate = "0%/h · no depletion"
-            else:
-                rate = "unavailable" if stale else "estimating"
-            result = (f"Observed rate · {rate}", "#b6c8d8")
+    print(f"window=<quota> now={now} stale={stale} active={active}")
+    result = tuple(acc_native.call(None, "quota_detail", **_quota_reading(window, now, stale, active)))
     print(result)
     return result

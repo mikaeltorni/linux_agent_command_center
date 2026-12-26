@@ -265,88 +265,6 @@ def finite_number(value):
     return result
 
 
-def local_timestamp(value):
-    """Format a numeric epoch in local weekday and clock time.
-
-    Parameters: value - epoch seconds from the rate-limit snapshot.
-    Returns: local weekday and time, or None when unavailable.
-    """
-    print(f"value={value}")
-    epoch = finite_number(value)
-    result = None
-    if epoch is not None:
-        try:
-            result = datetime.fromtimestamp(epoch).astimezone().strftime("%a %H:%M")
-        except (OverflowError, OSError, ValueError):
-            pass
-    print(result)
-    return result
-
-
-def reset_timestamp(value, now):
-    """Format a reset instant at the precision its remaining distance warrants.
-
-    Parameters: value - epoch seconds from the rate-limit snapshot; now - current epoch seconds.
-    Returns: clock time when under a day away, weekday and clock time within a week, weekday with date and clock time beyond a week, or None when unavailable.
-    """
-    print(f"value={value} now={now}")
-    epoch = finite_number(value)
-    reference = finite_number(now)
-    result = None
-    if epoch is not None and reference is not None:
-        try:
-            moment = datetime.fromtimestamp(epoch).astimezone()
-            remaining = epoch - reference
-            if remaining < 86400:
-                result = moment.strftime("%H:%M")
-            elif remaining <= 7 * 86400:
-                result = moment.strftime("%a %H:%M")
-            else:
-                result = moment.strftime("%a %d %b %H:%M")
-        except (OverflowError, OSError, ValueError):
-            pass
-    print(result)
-    return result
-
-
-def format_usage_duration(duration):
-    """Format a usage panel duration at the precision appropriate to its length.
-
-    Parameters: duration - finite nonnegative duration in seconds.
-    Returns: days and hours from 36 hours, hours and minutes from one hour, or MM:SS below one hour.
-    """
-    print(f"duration={duration}")
-    hours, remainder = divmod(int(duration), 3600)
-    if hours >= 36:
-        days, remaining_hours = divmod(hours, 24)
-        result = f"{days}d{remaining_hours}h"
-    elif hours >= 1:
-        result = f"{hours}h{remainder // 60}m"
-    else:
-        minutes, seconds = divmod(min(math.ceil(duration), 3599), 60)
-        result = f"{minutes:02d}:{seconds:02d}"
-    print(result)
-    return result
-
-
-def reset_countdown(value, now):
-    """Format the live time remaining before a published usage reset.
-
-    Parameters: value - reset epoch from the usage poller; now - current epoch seconds.
-    Returns: countdown, reset-due label, or None when no valid reset exists.
-    """
-    print(f"value={value} now={now}")
-    epoch = finite_number(value)
-    reference = finite_number(now)
-    result = None
-    if epoch is not None and reference is not None and local_timestamp(epoch) is not None:
-        remaining = epoch - reference
-        if remaining <= 0:
-            result = "reset due"
-        else:
-            result = format_usage_duration(remaining)
-    print(result)
-    return result
 
 
 def codex_instance_tag(instance, count):
@@ -412,19 +330,8 @@ def quota_window_summary(window, label, now):
     Parameters: window - published usage window; label - display label; now - current epoch seconds.
     Returns: the summary and remaining percentage, with None for unavailable values.
     """
-    print(f"window={window} label={label} now={now}")
-    used = finite_number(window.get("used_percent"))
-    reset_epoch = window.get("resets_at")
-    reset = reset_timestamp(reset_epoch, now)
-    remaining_percent = max(0, min(100, round(100 - used))) if used is not None else None
-    summary = None
-    if used is not None or reset is not None:
-        remaining = f"{remaining_percent}% left" if remaining_percent is not None else "usage unavailable"
-        countdown = reset_countdown(reset_epoch, now)
-        countdown_label = f"  ·  {countdown}" if countdown else ""
-        reset_label = f"reset {reset}" if reset else "reset unavailable"
-        summary = f"{label} {remaining}{countdown_label}  ·  {reset_label}"
-    result = (summary, remaining_percent)
+    print(f"window=<quota> label={label} now={now}")
+    result = tuple(acc_native.call(None, "quota_summary", label=label, reading=_quota_reading(window, now)))
     print(result)
     return result
 
