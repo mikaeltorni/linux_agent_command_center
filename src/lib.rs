@@ -16,6 +16,7 @@ pub mod logo;
 pub mod nvidia_proxy;
 pub mod opencode_free;
 pub mod opencode_session;
+pub mod outline;
 pub mod pane;
 pub mod placement;
 pub mod process;
