@@ -25,6 +25,8 @@ pub enum Operation {
         kinds: Option<BTreeSet<String>>,
     },
     Terminals(Terminals),
+    Identity(super::recovery::Identity),
+    Retry(super::recovery::Retry),
 }
 
 #[derive(Deserialize)]
@@ -180,6 +182,8 @@ pub fn answer(operation: Operation) -> Value {
         Operation::Accept { row, candidate } => json!(registry::accepts(&row, strip(&candidate))),
         Operation::Restore { rows, kinds } => json!(restore(rows, kinds)),
         Operation::Terminals(options) => json!(terminals(options)),
+        Operation::Identity(request) => super::recovery::identity(request),
+        Operation::Retry(request) => super::recovery::retry(request),
     };
     eprintln!("result=<redacted session response>");
     json!({"result":result,"events":[]})

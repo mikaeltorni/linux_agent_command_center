@@ -103,7 +103,7 @@ fn claimed(rows: &Row, id: &str, own: &Row, wanted: &str) -> bool {
 ///
 /// Parameters: row - session row.
 /// Returns: the conversation ID, empty when unknown.
-fn conversation(row: &Row) -> String {
+pub(super) fn conversation(row: &Row) -> String {
     eprintln!("row=<redacted>");
     let saved = text(row, "runtime_session_id");
     if !saved.is_empty() || text(row, "kind") != "opencode" {

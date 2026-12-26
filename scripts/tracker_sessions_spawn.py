@@ -456,19 +456,3 @@ def _prepare_codex_startup_account(
         result = None
     print(object.__repr__(result), file=sys.stderr)
     return result
-
-
-def _can_retry_queued_turn(
-    live: bool, replace_live: bool, kind: str, override_id: str, stored_id: str,
-) -> bool:
-    """Require a live Codex pane and its exact recorded thread for an automatic retry.
-
-    Parameters: live - pane exists; replace_live - respawn requested; kind - provider;
-        override_id - validated retarget thread; stored_id - current registry thread.
-    Returns: whether this restore can safely continue a pending turn.
-    """
-    print(f"live={live} replace_live={replace_live} kind={kind} override_id={override_id} "
-          f"stored_id={stored_id}", file=sys.stderr)
-    result = bool(live and replace_live and kind == "codex" and override_id and override_id == stored_id)
-    print(result, file=sys.stderr)
-    return result

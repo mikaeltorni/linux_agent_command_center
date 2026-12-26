@@ -33,133 +33,50 @@ class _RestoreIdentity:
     validated: bool = False
 
 
-def _explicit_identity(request: _RestoreRequest, entry: dict[str, Any]) -> _RestoreIdentity | None:
-    """Use the conversation named by the saved launch command.
-
-    Parameters: request - restore request; entry - saved registry row.
-    Returns: the identity, with an empty ID when none is named, or None when it is rejected.
-    """
-    print("request=<redacted> entry=<redacted>", file=sys.stderr)
-    runtime_id = ""
-    validated_stored_id = False
-    explicit_id = _explicit_resume_id(request.kind, list(entry.get("launch_command") or []))
-    if explicit_id:
-        validated_stored_id = request.validator is not None and request.validator(entry, explicit_id)
-        if not validated_stored_id and (request.login_recovery or request.validator is not None):
-            logger.warning("session restore could not validate explicit session id=%s kind=%s", request.session_id, request.kind)
-            print(False, file=sys.stderr)
-            print(None, file=sys.stderr)
-            return None
-        runtime_id = explicit_id
-        if runtime_id != request.stored_id:
-            entry = update_runtime_session_id(
-                request.session_id, runtime_id, root=request.root, require_unclaimed=request.kind in {"antigravity", "opencode"},
-                preserve_existing=request.kind == "opencode",
-            )
-            if entry is None:
-                print(False, file=sys.stderr)
-                print(None, file=sys.stderr)
-                return None
-    print("result=<redacted identity>", file=sys.stderr)
-    return _RestoreIdentity(entry, runtime_id, validated_stored_id)
-
-
-def _stored_identity(request: _RestoreRequest, entry: dict[str, Any]) -> _RestoreIdentity:
-    """Use the captured conversation when it is assigned or still valid.
-
-    Parameters: request - restore request; entry - saved registry row.
-    Returns: the identity, with an empty ID when the captured one is stale.
-    """
-    print("request=<redacted> entry=<redacted>", file=sys.stderr)
-    runtime_id = ""
-    assigned_id = assigned_runtime_session_id(entry)
-    validated_stored_id = request.validator is not None and request.validator(entry, request.stored_id)
-    if assigned_id == request.stored_id:
-        runtime_id = request.stored_id
-        if request.validator is not None and not validated_stored_id:
-            logger.info(
-                "session restore retaining assigned runtime id=%s acc=%s",
-                request.stored_id,
-                request.session_id,
-            )
-    elif validated_stored_id or (request.validator is None and not request.login_recovery):
-        runtime_id = request.stored_id
-    else:
-        logger.info(
-            "session restore ignoring stale runtime id=%s acc=%s",
-            request.stored_id,
-            request.session_id,
-        )
-    print("result=<redacted identity>", file=sys.stderr)
-    return _RestoreIdentity(entry, runtime_id, validated_stored_id)
-
-
-def _resolved_identity(request: _RestoreRequest, entry: dict[str, Any]) -> _RestoreIdentity:
-    """Look up an uncaptured conversation through the dispatcher.
-
-    Parameters: request - restore request; entry - saved registry row.
-    Returns: the identity, with an empty ID when no candidate can be claimed.
-    """
-    print("request=<redacted> entry=<redacted>", file=sys.stderr)
-    runtime_id = ""
-    # Login can recover an uncaptured provider rollout when the dispatcher can
-    # match its original prompt. Project-wide "latest" is only for manual use.
-    original_prompt = str(entry.get("copy_prompt") or "")
-    launch_command = entry.get("launch_command") or []
-    matchable_provider_launch = (
-        request.kind in LAUNCHER_MODEL_KINDS and bool(original_prompt) and bool(launch_command)
-        and str(launch_command[-1]).startswith(original_prompt)
-    )
-    if request.resolver and (not request.login_recovery or matchable_provider_launch):
-        candidate = str(request.resolver(entry) or "").strip()
-        if candidate:
-            if (request.validator is None and not request.login_recovery
-                    or request.validator is not None and request.validator(entry, candidate)):
-                updated_entry = update_runtime_session_id(
-                    request.session_id, candidate, root=request.root, require_unclaimed=request.automatic,
-                )
-                if updated_entry is not None or not request.automatic:
-                    runtime_id = candidate
-                if request.automatic and updated_entry is not None:
-                    entry = updated_entry
-            else:
-                logger.info(
-                    "session restore ignoring resolver runtime id=%s acc=%s",
-                    candidate,
-                    request.session_id,
-                )
-    print("result=<redacted identity>", file=sys.stderr)
-    return _RestoreIdentity(entry, runtime_id)
-
-
 def _restore_identity(
     request: _RestoreRequest, entry: dict[str, Any], override_id: str,
 ) -> _RestoreIdentity | None:
-    """Choose the conversation: override, launch command, captured ID, then lookup.
-
-    Parameters: request - restore request; entry - saved registry row; override_id - ID the caller chose.
-    Returns: the chosen identity, or None when the restore must stop.
+    """Supply provider callbacks requested by the native recovery decision.
+    Parameters: request - restore facts and callbacks; entry - saved launch; override_id - chosen conversation.
+    Returns: the selected identity or None if recovery was refused.
     """
     print("request=<redacted> entry=<redacted> override_id=<redacted>", file=sys.stderr)
-    kind = request.kind
-    stored_id = request.stored_id
-    identity: _RestoreIdentity | None = _RestoreIdentity(entry, override_id)
-    if not override_id and (kind in {"cline", "claude"} or kind in {"antigravity", "opencode"} and not stored_id):
-        identity = _explicit_identity(request, entry)
-        if identity is None:
-            print(None, file=sys.stderr)
-            return None
-    if not identity.runtime_id and stored_id:
-        identity = _stored_identity(request, identity.entry)
-    if identity.runtime_id:
-        print("result=<redacted identity>", file=sys.stderr)
-        return identity
-    entry = identity.entry
-    if kind == "opencode" and (stored_id or entry.get("opencode_hook_session_id")):
-        logger.warning("session restore could not validate the native OpenCode session id=%s", request.session_id)
-        print(False)
-        print(None, file=sys.stderr)
-        return None
-    resolved = _resolved_identity(request, entry)
-    print("result=<redacted identity>", file=sys.stderr)
-    return _RestoreIdentity(resolved.entry, resolved.runtime_id, identity.validated)
+    command = list(entry.get("launch_command") or [])
+    facts = dict(
+        kind=request.kind, chosen=override_id, stored=request.stored_id,
+        command=command, prompt=str(entry.get("copy_prompt") or ""),
+        hook=str(entry.get("opencode_hook_session_id") or ""),
+        automatic=request.automatic, login=request.login_recovery,
+        provider=request.kind in LAUNCHER_MODEL_KINDS,
+        validator=request.validator is not None, resolver=bool(request.resolver),
+    )
+    while True:
+        action, *args = _lifecycle_call(None, "session_lifecycle", action="identity", **facts)
+        if action == "explicit":
+            facts["explicit"] = _explicit_resume_id(request.kind, command)
+        elif action in ("checked", "verified"):
+            facts[action] = bool(request.validator(entry, args[0]))
+        elif action == "resolve":
+            facts["candidate"] = str(request.resolver(entry) or "").strip()
+        elif action == "reject":
+            logger.warning("%s id=%s kind=%s", args[0], request.session_id, request.kind)
+            result = None
+            break
+        elif action == "bind":
+            runtime_id, validated, exclusive, preserve, refresh = args
+            updated = update_runtime_session_id(
+                request.session_id, runtime_id, root=request.root,
+                require_unclaimed=exclusive, preserve_existing=preserve,
+            )
+            if refresh and updated is None:
+                result = None if "candidate" not in facts else _RestoreIdentity(entry, "")
+            else:
+                result = _RestoreIdentity(updated if refresh else entry, runtime_id, validated)
+            break
+        elif action == "use":
+            result = _RestoreIdentity(entry, *args)
+            break
+        else:
+            raise RuntimeError("Unknown session recovery action")
+    print("result=<redacted identity>" if result is not None else None, file=sys.stderr)
+    return result

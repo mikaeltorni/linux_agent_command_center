@@ -6,6 +6,7 @@
 pub mod edit;
 pub mod launch;
 pub mod lifecycle;
+pub mod recovery;
 pub mod restore;
 pub mod rows;
 pub mod titles;
@@ -26,6 +27,8 @@ type Row = Map<String, Value>;
 pub enum Operation {
     Get { root: PathBuf, id: String },
     List { root: PathBuf },
+    Claims(recovery::Scope),
+    Ownership { scope: recovery::Scope, runtime: String },
     Record { root: PathBuf, entry: Row },
     Touch { root: PathBuf, id: String },
     MarkSource { root: PathBuf, tmux: String },
@@ -44,6 +47,8 @@ pub fn run(operation: Operation) -> io::Result<Value> {
     let result = match operation {
         Operation::Get { root, id } => get(&root, &id)?.map_or(Value::Null, Value::Object),
         Operation::List { root } => list(&root)?.into(),
+        Operation::Claims(scope) => recovery::claims(scope)?,
+        Operation::Ownership { scope, runtime } => recovery::ownership(scope, runtime)?,
         Operation::Record { root, entry } => {
             let (entry, displaced) = record(&root, entry)?;
             json!({"entry": entry, "displaced": displaced})

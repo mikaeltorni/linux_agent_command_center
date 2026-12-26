@@ -79,7 +79,7 @@ fn repair(mut command: Args) -> Args {
 /// Normalize Cline storage options and detach its session selector.
 /// Parameters: command - Cline executable and arguments.
 /// Returns: normalized command and selected storage values.
-fn cline(command: Args) -> Value {
+pub(super) fn cline(command: Args) -> Value {
     eprintln!("command=<redacted>");
     let mut args = command.into_iter().peekable();
     let mut prefix: Args = args.next().into_iter().collect();
@@ -126,7 +126,7 @@ fn uuid(id: &str) -> bool {
 /// Extract the first exact Claude selector unless forking.
 /// Parameters: command - saved Claude launch.
 /// Returns: remaining arguments and detached identifier.
-fn claude(mut command: Args) -> Value {
+pub(super) fn claude(mut command: Args) -> Value {
     eprintln!("command=<redacted>");
     let mut id = String::new();
     let end = command
