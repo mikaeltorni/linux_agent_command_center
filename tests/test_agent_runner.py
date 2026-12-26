@@ -35,7 +35,9 @@ def installed(tmp_path):
     print(f"tmp_path={tmp_path}")
     binaries, out = tmp_path / "bin", tmp_path / "out"
     shutil.copytree(SCRIPTS, binaries, ignore=shutil.ignore_patterns("__pycache__"))
-    shutil.copy2(tool_path("acc-agent-run"), binaries / "acc-agent-run")
+    program = tool_path("acc-agent-run")
+    for tool in (program, program.with_name("libacc_tools.so")):
+        shutil.copy2(tool, binaries / tool.name)
     out.mkdir()
     errors, started = out / "errors", []
     agent = tmp_path / "agent"
