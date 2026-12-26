@@ -593,3 +593,102 @@ def test_afk_presence_ranks_favorite_model_by_24h_usage_over_session_count(tmp_p
     line = module.activity_presence_line(tmp_path, {}, bar, activity, now)
     assert line.endswith("| Mistral 5 Flash as favourite model"), line
     print(None)
+
+
+def test_show_day_popup_withdraws_before_positioning(monkeypatch):
+    """Withdraw the popup Toplevel before update_idletasks so Tk never maps it on monitor 1.
+
+    Parameters: monkeypatch - isolated Tk doubles.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch}")
+    from datetime import date
+    from unittest.mock import MagicMock
+    module = _load_indicator_with_stubbed_tk("afk_day_popup_order")
+    canvas = MagicMock()
+    window = MagicMock()
+    order = []
+    popup = MagicMock()
+    popup.winfo_reqwidth.return_value = 260
+    popup.winfo_reqheight.return_value = 120
+    popup.withdraw.side_effect = lambda: order.append("withdraw")
+    popup.update_idletasks.side_effect = lambda: order.append("update_idletasks")
+    popup.geometry.side_effect = lambda value: order.append(("geometry", value))
+    popup.deiconify.side_effect = lambda: order.append("deiconify")
+    popup.lift.side_effect = lambda: order.append("lift")
+    tk_mock = MagicMock()
+    tk_mock.Toplevel.return_value = popup
+    monkeypatch.setattr(module, "tk", tk_mock)
+    monkeypatch.setattr(module, "measure_card_text", lambda _canvas, text, size, _bold: len(str(text)) * size)
+    canvas.winfo_screenwidth.return_value = 6000
+    canvas.winfo_screenheight.return_value = 5384
+    canvas.winfo_rootx.return_value = 192
+    canvas.winfo_rooty.return_value = 2268
+    canvas._afk_monitor_geometry = "3840x2160+0+2160"
+    day = date.today().isoformat()
+    cell = (100.0, 1500.0, 180.0, 1530.0, day)
+    module.show_day_popup(window, canvas, {"daily": {"commits": {day: 2}}}, cell)
+    assert order.index("withdraw") < order.index("update_idletasks")
+    geometry_index = next(index for index, item in enumerate(order) if isinstance(item, tuple) and item[0] == "geometry")
+    assert order.index("update_idletasks") < geometry_index < order.index("deiconify") < order.index("lift")
+    assert order[geometry_index] == ("geometry", "260x120+202+3640")
+    print(None)
+
+
+def test_day_cell_click_shows_popup_without_closing_dashboard(monkeypatch, tmp_path):
+    """Clicking a day cell opens its breakdown popup on the dashboard monitor without dismissing.
+
+    Parameters: monkeypatch - isolated desktop doubles; tmp_path - isolated tracker state.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch} tmp_path={tmp_path}")
+    from datetime import date
+    from types import SimpleNamespace
+    from test_afk_indicator_common import _ManualCanvas, _ManualWindow, _load_afk_module
+    module = _load_afk_module("acc_afk_day_click")
+    window = _ManualWindow()
+    canvas = _ManualCanvas()
+    day = date.today().isoformat()
+    cell = (100.0, 1500.0, 180.0, 1530.0, day)
+    shown = []
+
+    def fake_draw(target_canvas, _snapshot, _viewport):
+        """Populate day cells and empty card regions on the test canvas.
+
+        Parameters: target_canvas - manual canvas; _snapshot - dashboard data; _viewport - dimensions.
+        Returns: empty list.
+        """
+        print(f"target_canvas={target_canvas} _snapshot=<redacted> _viewport={_viewport}")
+        target_canvas._afk_card_regions = []
+        target_canvas._afk_day_cells = [cell]
+        result = []
+        print(result)
+        return result
+
+    def fake_show(win, target_canvas, activity, target_cell):
+        """Record a day popup invocation from a day-cell click.
+
+        Parameters: win - dashboard window; target_canvas - canvas; activity - daily activity; target_cell - clicked cell.
+        Returns: marker object.
+        """
+        print(f"win={win} target_canvas={target_canvas} activity=<redacted> target_cell={target_cell}")
+        shown.append((win, target_canvas, target_cell, getattr(target_canvas, "_afk_monitor_geometry", None)))
+        result = object()
+        print(result)
+        return result
+
+    monkeypatch.setattr(module, "tk", SimpleNamespace(Tk=lambda: window, Canvas=lambda *a, **k: canvas))
+    monkeypatch.setattr(module, "primary_geometry", lambda: "3840x2160+0+2160")
+    monkeypatch.setattr(module, "idle_milliseconds", lambda: 0)
+    monkeypatch.setattr(module, "activity_socket", lambda: None)
+    monkeypatch.setattr(module, "start_desktop_media_monitor", lambda: None)
+    monkeypatch.setattr(module, "spotify_playback_title", lambda *args, **kwargs: None)
+    monkeypatch.setattr(module, "draw_dashboard", fake_draw)
+    monkeypatch.setattr(module, "show_day_popup", fake_show)
+    monkeypatch.setenv("ACC_TRACKER_STATE_DIR", str(tmp_path))
+    (tmp_path / "agent_status_snapshot.json").write_text('{"entries": []}')
+    module.watch(manual=True)
+    canvas.handlers["<Button-1>"](SimpleNamespace(x=120.0, y=1510.0))
+    assert not window.destroyed
+    assert shown == [(window, canvas, cell, "3840x2160+0+2160")]
+    print(None)
