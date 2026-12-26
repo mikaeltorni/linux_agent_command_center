@@ -99,7 +99,7 @@ enum Request {
     DashboardSections { rows: Vec<(Value, Option<i64>)> },
     PresenceLine(Value),
     IdleSample(Value),
-    DashboardProgress { workflow: Value, estimated: bool, seconds: Option<f64> },
+    DashboardProgress { workflow: Value, estimated: bool, seconds: Value },
     DashboardElapsed { seconds: i64 },
     DailyHarnesses { activity: Value, day: String },
     DailyStars { activity: Value, day: String },
@@ -196,7 +196,7 @@ fn answer(request: Request) -> Value {
         Request::DashboardEntries { rows, now } => json!({"result": dashboard::entries(&rows, now), "events": []}),
         Request::DashboardSections { rows } => json!({"result": dashboard::sections(&rows), "events": []}),
         Request::DashboardProgress { workflow, estimated, seconds } => {
-            json!({"result": crate::afk::labels::progress(&workflow, estimated, seconds), "events": []})
+            json!({"result": crate::afk::labels::progress(&workflow, estimated, seconds.as_f64()), "events": []})
         }
         Request::DashboardElapsed { seconds } => json!({"result": crate::afk::labels::elapsed(seconds), "events": []}),
         Request::DailyHarnesses { activity, day } => json!({"result": daily::harnesses(&activity, &day), "events": []}),
