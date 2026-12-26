@@ -8,6 +8,17 @@ use std::path::PathBuf;
 pub struct Log(PathBuf);
 
 impl Log {
+    /// Route test events into an isolated fixture.
+    /// Parameters: path - temporary event file.
+    /// Returns: log scoped to this file.
+    #[cfg(test)]
+    pub fn at(path: PathBuf) -> Log {
+        eprintln!("path={path:?}");
+        let result = Log(path);
+        eprintln!("result={result:?}");
+        result
+    }
+
     /// Locate the log.
     /// Parameters: none; reads the environment.
     /// Returns: the log in ACC_LOG_DIR, or in the project folder.

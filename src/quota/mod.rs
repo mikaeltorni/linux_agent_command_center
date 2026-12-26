@@ -5,10 +5,12 @@ pub mod antigravity;
 pub mod ledger;
 pub mod occupancy;
 pub mod probe;
+pub mod refresh;
 pub mod rollout;
 pub mod windows;
 
 pub use accounts::weekly_floor;
+use crate::clock;
 use crate::state::home_dir;
 use crate::tracker::scan::own_commands;
 use crate::tracker::{read_or_empty, Object, Tracker};
@@ -72,6 +74,18 @@ impl Worker {
         }
         Ok(())
     }
+}
+
+/// Check the Codex and Antigravity windows one time.
+/// Parameters: tracker - files and log; program - tracker program; directory - directory for the probes.
+/// Returns: nothing, or the first failure after both checks ran.
+pub fn check_once(tracker: &Tracker, program: String, directory: PathBuf) -> io::Result<()> {
+    eprintln!("tracker={:?} program={program} directory={directory:?}", tracker.root);
+    let now = clock::now_micros() as f64 / 1e6;
+    let codex = Worker::new(tracker.clone(), program, directory).check_codex(now);
+    let result = codex.and(antigravity::check(tracker, now));
+    eprintln!("result={result:?}");
+    result
 }
 
 /// Read the published quota status of every agent.

@@ -24,6 +24,15 @@ pub fn home_dir() -> PathBuf {
     std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default()
 }
 
+/// Find a program that can be run.
+/// Parameters: name - program name; reads PATH.
+/// Returns: its path, or None when it is not installed.
+pub fn find_program(name: &str) -> Option<PathBuf> {
+    use std::os::unix::fs::PermissionsExt;
+    let runs = |path: &PathBuf| path.metadata().is_ok_and(|data| data.is_file() && data.permissions().mode() & 0o111 != 0);
+    std::env::split_paths(&std::env::var_os("PATH")?).map(|folder| folder.join(name)).find(runs)
+}
+
 /// Replace a leading `~`.
 /// Parameters: path - configured path; home - home directory.
 /// Returns: the expanded path.

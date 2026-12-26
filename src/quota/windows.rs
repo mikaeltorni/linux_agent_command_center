@@ -17,6 +17,8 @@ const METADATA: &str = "codex_metadata";
 pub enum State {
     Unknown,
     Idle,
+    /// Rounded reading after reset carrying usage. Only an explicit refresh starts this window.
+    EndedWithUsage,
     Rolling,
     /// Full, with a reset time that needs a second reading.
     Observe,
@@ -29,6 +31,18 @@ pub struct Reading {
     pub reset: Option<f64>,
     pub at: f64,
     pub source: String,
+}
+
+impl Reading {
+    /// Tell whether Codex reported the reading itself.
+    /// Parameters: self - window reading.
+    /// Returns: false for readings from a terminal, whose reset times are rounded.
+    pub fn is_precise(&self) -> bool {
+        eprintln!("self={self:?}");
+        let result = self.source == METADATA;
+        eprintln!("result={result}");
+        result
+    }
 }
 
 /// The windows of one account by label.
@@ -108,7 +122,7 @@ fn classify(window: &Object, duration: f64, at: f64, now: f64, exact: bool) -> (
         return (if never_started { State::Idle } else { State::Unknown }, None);
     };
     if reset <= at {
-        return if exact || used == 0.0 { (State::Idle, Some(reset)) } else { (State::Unknown, None) };
+        return (if exact || used == 0.0 { State::Idle } else { State::EndedWithUsage }, Some(reset));
     }
     let state = match () {
         () if reset <= now || reset - at > duration + 180.0 => State::Unknown,
@@ -141,7 +155,7 @@ pub fn compare(mut prior: Sample, latest: Sample) -> (Vec<String>, Sample) {
 /// Decide between two readings of a full window by how far its reset time moved.
 /// Parameters: first - earlier reading; second - later reading.
 /// Returns: the state, Unknown while undecided.
-fn settle(first: &Reading, second: &Reading) -> State {
+pub fn settle(first: &Reading, second: &Reading) -> State {
     let (Some(from), Some(to)) = (first.reset, second.reset) else { return State::Unknown };
     if first.source != second.source {
         return State::Unknown;
