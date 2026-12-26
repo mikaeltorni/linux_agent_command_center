@@ -31,7 +31,7 @@ def _attach_argument(target, definition):
     Returns: None.
     """
     print(f"target={target} definition=<command metadata>", file=sys.stderr)
-    options = definition.copy()
+    options = {key: value.copy() if isinstance(value, list) else value for key, value in definition.items()}
     names = options.pop("names")
     if "type" in options:
         options["type"] = {"int": int, "float": float}[options["type"]]
@@ -47,6 +47,58 @@ def _attach_argument(target, definition):
     print(None, file=sys.stderr)
 
 
+def _add_prompt_harness_flags(parser):
+    """Bind the harnesses available to this tracker process.
+    Parameters: parser - programming prompt action parser.
+    Returns: None.
+    """
+    print(f"parser={parser}", file=sys.stderr)
+    for name in HARNESS_NAMES:
+        parser.add_argument(
+            f"-{name}", f"--{name}", dest="harnesses", action="append_const",
+            const=name, help=f"limit the operation to {HARNESS_BY_NAME[name].title}",
+        )
+    print(None, file=sys.stderr)
+
+
+def _attach_options(command, arguments):
+    """Bind native argument descriptions to live argparse groups and converters.
+    Parameters: command - current parser; arguments - ordered argument descriptions.
+    Returns: None.
+    """
+    print(f"command={command} arguments=<command metadata>", file=sys.stderr)
+    for argument in arguments:
+        if "flags" in argument:
+            fields = argument.copy()
+            flags = fields.pop("flags")
+            if fields.get("default") == "@codex_effort":
+                fields["default"] = DEFAULT_EFFORTS.get("codex", "medium")
+            globals()[f"_add_{flags}_flags"](command, **fields)
+        elif "group" in argument:
+            group = command.add_mutually_exclusive_group(**argument["group"])
+            for member in argument["members"]:
+                _attach_argument(group, member)
+        else:
+            _attach_argument(command, argument)
+    print(None, file=sys.stderr)
+
+
+def _bind_handler(command, words, handler, defaults):
+    """Resolve the current callback without caching any dispatcher objects.
+    Parameters: command - configured parser; words - command path; handler - target description; defaults - namespace defaults.
+    Returns: None.
+    """
+    print(f"command={command} words={words} handler=<command metadata> defaults=<command metadata>", file=sys.stderr)
+    if "native" in handler:
+        callback = native_command(*words, **{k: tuple(v) for k, v in handler["native"].items()})
+    elif "callback" in handler:
+        callback = globals()[handler["callback"]]
+    else:
+        callback = globals()["cmd_" + "_".join(words).replace("-", "_")]
+    command.set_defaults(func=callback, **defaults)
+    print(None, file=sys.stderr)
+
+
 def _register_tracker_command(name, sub, parser):
     """Attach the native command definition to the current dispatcher.
     Parameters: name - command key; sub - subparsers action; parser - root parser.
@@ -55,23 +107,16 @@ def _register_tracker_command(name, sub, parser):
     print(f"name={name} sub={sub} parser={parser}", file=sys.stderr)
     spec = _tracker_commands()[name]
     command = sub.add_parser(name, **spec["parser"])
-    for argument in spec["arguments"]:
-        if "flags" in argument:
-            fields = argument.copy()
-            flags = fields.pop("flags")
-            globals()[f"_add_{flags}_flags"](command, **fields)
-        elif "group" in argument:
-            group = command.add_mutually_exclusive_group(**argument["group"])
-            for member in argument["members"]:
-                _attach_argument(group, member)
-        else:
-            _attach_argument(command, argument)
-    handler = spec["handler"]
-    if "native" in handler:
-        callback = native_command(name, **{k: tuple(v) for k, v in handler["native"].items()})
-    else:
-        callback = globals()[handler["callback"]]
-    command.set_defaults(func=callback, **spec.get("defaults", {}))
+    _attach_options(command, spec.get("arguments", ()))
+    if "children" in spec:
+        children = command.add_subparsers(**spec["selector"])
+        for child in spec["children"]:
+            options = {key: child[key] for key in ("help", "aliases") if key in child}
+            nested = children.add_parser(child["name"], **options)
+            _attach_options(nested, child.get("arguments", ()))
+            _bind_handler(nested, (name, child["name"]), child, child.get("defaults", {}))
+    if "handler" in spec:
+        _bind_handler(command, (name,), spec["handler"], spec.get("defaults", {}))
     print(command, file=sys.stderr)
     return command
 
@@ -128,86 +173,7 @@ def _register_title_parser(sub, parser):
     return title
 
 
-def _register_programming_prompts_parser(sub, parser):
-    """Register the 'programming_prompts' subparser, nested subparsers, options and defaults.
-
-    Parameters: sub - subparsers action of the root dispatcher parser; parser - the root parser.
-    Returns: the new programming_prompts subparser.
-    """
-    print(f"sub={sub} parser={parser}", file=sys.stderr)
-
-    programming_prompts = sub.add_parser(
-        "pp",
-        help="enable, disable, or report native programming prompts",
-    )
-    programming_prompt_actions = programming_prompts.add_subparsers(
-        dest="pp_action", required=False
-    )
-    for pp_action in ("enable", "disable", "status", "rebuild"):
-        pp_parser = programming_prompt_actions.add_parser(
-            pp_action,
-            help=f"{pp_action} programming prompts for selected harnesses",
-        )
-        family_group = pp_parser.add_mutually_exclusive_group()
-        family_group.add_argument(
-            "-v2",
-            "--v2",
-            dest="version2",
-            action="store_true",
-            help="target all currently discovered V2 skills",
-        )
-        family_group.add_argument(
-            "-linux",
-            "--linux",
-            dest="linux",
-            action="store_true",
-            help="target the Linux desktop configuration skill family",
-        )
-        family_group.add_argument(
-            "-both",
-            "--both",
-            dest="both",
-            action="store_true",
-            help="target ORIGINAL and all currently discovered V2 skills together",
-        )
-        pp_parser.add_argument(
-            "--skill",
-            "--skills",
-            dest="skill_selectors",
-            action="append",
-            default=[],
-            metavar="NAME[,NAME...]",
-            help="target individual discovered skills (repeatable; use family:name when ambiguous)",
-        )
-        pp_parser.add_argument(
-            "--check",
-            dest="check",
-            action="store_true",
-            help=(
-                "report whether each --skill is currently applied; prints one "
-                "machine-readable line per skill and exits 0 in use, 1 idle"
-            ),
-        )
-        for harness_name in HARNESS_NAMES:
-            pp_parser.add_argument(
-                f"-{harness_name}",
-                f"--{harness_name}",
-                dest="harnesses",
-                action="append_const",
-                const=harness_name,
-                help=f"limit the operation to {HARNESS_BY_NAME[harness_name].title}",
-            )
-        pp_parser.set_defaults(func=cmd_programming_prompts, action=pp_action)
-    programming_prompts.set_defaults(func=cmd_programming_prompts, action="status")
-
-    configure_prompts = programming_prompt_actions.add_parser(
-        "configure",
-        aliases=["config"],
-        help="open the arrow-key menu for both prompt versions",
-    )
-    configure_prompts.set_defaults(func=cmd_programming_prompts_configure, action="configure")
-    print(programming_prompts, file=sys.stderr)
-    return programming_prompts
+_register_programming_prompts_parser = _bind_partial(_register_tracker_command, 'pp')
 
 
 _register_session_exec_parser = _bind_partial(_register_tracker_command, 'session-exec')
@@ -228,90 +194,7 @@ def _register_sessions_parser(sub, parser):
     print(_result, file=sys.stderr)
     return _result
 
-def __register_sessions_parser_impl(sub, parser):
-    """Register the 'sessions' subparser, nested subparsers, options and defaults.
-
-    Parameters: sub - subparsers action of the root dispatcher parser; parser - the root parser.
-    Returns: the new sessions subparser.
-    """
-    print(f"sub={sub} parser={parser}", file=sys.stderr)
-
-    sessions = sub.add_parser("sessions", help="list and attach wrapped agent tmux sessions")
-    sessions_sub = sessions.add_subparsers(dest="sessions_command", required=True)
-    sessions_rename = sessions_sub.add_parser("rename", help="replace a session's AI summary")
-    sessions_rename.add_argument("session_id", help="stable ACC session id")
-    sessions_rename.add_argument("summary", help="replacement summary; quote multiword text")
-    sessions_rename.add_argument(
-        "--category", default="",
-        help="explicit task category (feature, bugfix, docs, query, config, refactor, test, prompt, other, performance); "
-             "the F2 rename editors map the first nine to Alt+1..Alt+9; "
-             "without it the AI picks one from the new title and the session's prompt history",
-    )
-    sessions_rename.set_defaults(func=cmd_sessions_rename)
-    sessions_list = sessions_sub.add_parser("list", help="list recorded sessions")
-    sessions_list.add_argument("--plain", action="store_true", help="machine-readable TSV rows")
-    sessions_list.set_defaults(func=cmd_sessions_list)
-    sessions_worktrees = sessions_sub.add_parser(
-        "worktrees",
-        help="list linked Git worktrees established by a session",
-    )
-    sessions_worktrees.add_argument("--kind", default="codex", help="ACC agent kind")
-    sessions_worktrees.add_argument("--runtime-id", help="native runtime session id")
-    sessions_worktrees.add_argument("--project", help="launch repository path")
-    sessions_worktrees.add_argument("--codex-home", default="", help="Codex home for the session")
-    sessions_worktrees.add_argument(
-        "--title",
-        default="",
-        help="focused Kitty window title; lists only that session's worktrees",
-    )
-    sessions_worktrees.add_argument(
-        "--all",
-        action="store_true",
-        help="list linked worktrees for every recorded session",
-    )
-    sessions_worktrees.add_argument(
-        "--gui",
-        action="store_true",
-        help="show the list in a zenity overlay",
-    )
-    sessions_worktrees.set_defaults(func=cmd_sessions_worktrees)
-    sessions_sub.add_parser("browse", help="arrow-key browser; Enter attaches").set_defaults(
-        func=cmd_sessions_browse
-    )
-    sessions_attach = sessions_sub.add_parser("attach", help="attach to one session by id")
-    sessions_attach.add_argument("session_id")
-    sessions_attach.set_defaults(func=cmd_sessions_attach)
-    sessions_reload = sessions_sub.add_parser(
-        "reload",
-        help="reload one session in its default project checkout",
-    )
-    sessions_reload.add_argument("session_id")
-    sessions_reload.set_defaults(func=cmd_sessions_reload)
-    sessions_record_model = sessions_sub.add_parser(
-        "record-model",
-        help="persist a Claude/Codex model observed in a live tmux pane",
-    )
-    sessions_record_model.add_argument("tmux_name")
-    sessions_record_model.add_argument("--model", required=True)
-    sessions_record_model.set_defaults(func=cmd_sessions_record_model)
-    sessions_sub.add_parser(
-        "restore",
-        help="restore selected detached tmux panes without opening windows",
-    ).set_defaults(func=cmd_sessions_restore)
-    sessions_sub.add_parser(
-        "prune-greeting",
-        help="kill and unregister installation_scripts greeting harness rows",
-    ).set_defaults(func=cmd_sessions_prune_greeting)
-    sessions_sub.add_parser(
-        "prune",
-        help="kill and unregister every wrapped session except the current tmux session",
-    ).set_defaults(func=cmd_sessions_prune)
-    sessions_sub.add_parser(
-        "close-transfer-source",
-        help="close the old tmux session authorized for this transfer receiver",
-    ).set_defaults(func=cmd_sessions_close_transfer_source)
-    print(sessions, file=sys.stderr)
-    return sessions
+__register_sessions_parser_impl = _bind_partial(_register_tracker_command, 'sessions')
 
 
 def _register_transfer_parser(sub, parser):
@@ -333,32 +216,7 @@ _register_copy_window_parser = _bind_partial(_register_tracker_command, 'copy-wi
 _register_prompt_history_parser = _bind_partial(_register_tracker_command, 'prompt-history')
 
 
-def _register_parser_ca_parser(sub, parser):
-    """Register the 'parser_ca' subparser, nested subparsers, options and defaults.
-
-    Parameters: sub - subparsers action of the root dispatcher parser; parser - the root parser.
-    Returns: the new parser_ca subparser.
-    """
-    print(f"sub={sub} parser={parser}", file=sys.stderr)
-
-    parser_ca = sub.add_parser("ca", aliases=["cx"], add_help=False)
-    parser_ca.add_argument("--help", action="help")
-    _add_image_flags(parser_ca)
-    _add_goal_flags(parser_ca)
-    _add_note_flags(parser_ca)
-    parser_ca.add_argument("-sg", "--supergoal", dest="supergoal_repo", default="")
-    parser_ca.add_argument("--model", default="")
-    _add_reasoning_effort_flags(
-        parser_ca,
-        default=DEFAULT_EFFORTS.get("codex", "medium"),
-        include_max=True,
-        include_ultra=True,
-        include_persistent=True,
-    )
-    parser_ca.add_argument("prompt", nargs=argparse.REMAINDER)
-    parser_ca.set_defaults(func=cmd_launch_codex)
-    print(parser_ca, file=sys.stderr)
-    return parser_ca
+_register_parser_ca_parser = _bind_partial(_register_tracker_command, 'ca')
 
 
 def _register_parser_aa_parser(sub, parser):
@@ -457,28 +315,4 @@ def _register_rate_limit_start_parser(sub, parser):
     return rate_limit_start
 
 
-def _register_parser_oa_parser(sub, parser):
-    """Register the 'parser_oa' subparser, nested subparsers, options and defaults.
-
-    Parameters: sub - subparsers action of the root dispatcher parser; parser - the root parser.
-    Returns: the new parser_oa subparser.
-    """
-    print(f"sub={sub} parser={parser}", file=sys.stderr)
-
-    # ``oa`` — OpenRouter Codex, standardized on ``ca``: same goal flags, model
-    # override, and ``-l/-m/-h/-xh`` reasoning selection. It reuses
-    # ``cmd_launch_codex`` with ``kind="openrouter"`` so multi-word prompts,
-    # default ``/goal`` and reasoning effort behave exactly like ``ca`` instead of
-    # a duplicated launcher. Reasoning defaults to the OpenRouter config effort.
-    parser_oa = sub.add_parser("oa", add_help=False)
-    parser_oa.add_argument("--help", action="help")
-    _add_image_flags(parser_oa)
-    _add_goal_flags(parser_oa)
-    _add_note_flags(parser_oa)
-    parser_oa.add_argument("-sg", "--supergoal", dest="supergoal_repo", default="")
-    parser_oa.add_argument("--model", default="")
-    _add_reasoning_effort_flags(parser_oa, default="high")
-    parser_oa.add_argument("prompt", nargs=argparse.REMAINDER)
-    parser_oa.set_defaults(func=cmd_launch_codex, kind="openrouter")
-    print(parser_oa, file=sys.stderr)
-    return parser_oa
+_register_parser_oa_parser = _bind_partial(_register_tracker_command, 'oa')

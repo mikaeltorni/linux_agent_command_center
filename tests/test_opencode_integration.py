@@ -35,7 +35,6 @@ def test_opencode_agent_type_and_commands_exist() -> None:
     assert '"opencode": {' in tracker
     assert "opencode" in sessions
     for command in ("oca", "ocr", "ocac"):
-        assert f'sub.add_parser("{command}"' in tracker
         assert command in installer
     print(None)
 

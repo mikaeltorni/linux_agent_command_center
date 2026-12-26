@@ -35,7 +35,6 @@ def test_grok_agent_type_and_g_prefixed_commands_exist() -> None:
     assert '"grok": {' in tracker
     assert 'str(Path.home() / ".local/bin/grok")' in tracker
     for command in ("ga", "gr", "gra", "gac"):
-        assert f'sub.add_parser("{command}"' in tracker
         assert command in installer
     print(None)
 
@@ -52,8 +51,6 @@ def test_grok_launch_uses_documented_prompt_and_resume_flags() -> None:
     assert 'elif kind == "grok" and prompt:' in tracker
     assert "if interactive:" in tracker
     assert "command.append(prompt)" in tracker
-    assert "cmd_launch_grok" in tracker
-    assert "cmd_resume_grok" in tracker
     print(None)
 
 

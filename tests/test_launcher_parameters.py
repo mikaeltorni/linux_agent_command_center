@@ -306,3 +306,25 @@ def test_parameter_spec_catalog_owns_descriptions_and_feeds_tooltips_automatical
     assert "-dz TAG" in guide
     assert "dynamic catalog trailing tag" in guide
     print(None)
+
+
+@pytest.mark.parametrize(("command", "handler", "commit"), [
+    ("ga", "cmd_launch_grok", False),
+    ("gr", "cmd_resume_grok", False),
+    ("gra", "cmd_resume_grok", False),
+    ("gac", "cmd_launch_grok", True),
+    ("oca", "cmd_launch_opencode", False),
+    ("ocr", "cmd_resume_opencode", False),
+    ("ocac", "cmd_launch_opencode", True),
+])
+def test_provider_dispatch(command: str, handler: str, commit: bool) -> None:
+    """Verify live launcher callbacks and commit mode without starting a provider.
+    Parameters: command - CLI name; handler - expected tracker callback; commit - expected commit mode.
+    Returns: None.
+    """
+    print(f"command={command} handler={handler} commit={commit}")
+    args = tracker.parse_args([command, "inspect", "changes"])
+    assert args.func is getattr(tracker, handler)
+    assert getattr(args, "commit_mode", False) is commit
+    assert args.prompt == ["inspect", "changes"]
+    print(None)
