@@ -211,11 +211,15 @@ def restore_all_sessions(
     print(f"root={root} runtime_id_resolver={runtime_id_resolver} "
           f"runtime_id_validator={runtime_id_validator} kinds={kinds}", file=sys.stderr)
     restored = 0
-    for entry in list_sessions(root=root):
-        if kinds is not None and entry.get("kind") not in kinds:
-            continue
-        session_id = str(entry.get("id") or "")
-        if not session_id or session_status(entry) == "live":
+    rows = list_sessions(root=root)
+    bookmarks = [(entry.get("kind"), str(entry.get("id") or "")) for entry in rows]
+    indices = _lifecycle_call(
+        None, "session_lifecycle", action="restore", rows=bookmarks,
+        kinds=sorted(kinds) if kinds is not None else None,
+    )
+    for index in indices:
+        session_id = bookmarks[index][1]
+        if session_status(rows[index]) == "live":
             continue
         if restore_session(
             session_id,
@@ -339,15 +343,10 @@ def should_accept_runtime_session_id(
     """
     print(f"entry=<redacted> candidate_id=<redacted> root={root}", file=sys.stderr)
     runtime_id = str(candidate_id or "").strip()
-    if not runtime_id:
-        print(False, file=sys.stderr)
-        return False
-    pre_launch = str(entry.get("pre_launch_runtime_session_id") or "").strip()
-    if runtime_id == pre_launch:
-        print(False, file=sys.stderr)
-        return False
-    existing = str(entry.get("runtime_session_id") or "").strip()
-    if existing and existing != runtime_id:
+    if not _lifecycle_call(
+        None, "session_lifecycle", action="accept", candidate=runtime_id,
+        row={key: str(entry.get(key) or "") for key in ("pre_launch_runtime_session_id", "runtime_session_id")},
+    ):
         print(False, file=sys.stderr)
         return False
     kind = str(entry.get("kind") or "")
@@ -439,13 +438,11 @@ def boot_restore_selection() -> frozenset[str]:
         valid list, or an empty set for disabled and unsupported settings.
     """
     print("parameters=none", file=sys.stderr)
-    raw = os.environ.get("ACC_SESSIONS_RESTORE_ON_BOOT", "0").strip().lower()
-    if raw in TRUTHY:
-        result = SESSION_KINDS
-    else:
-        kinds = frozenset(part.strip() for part in raw.split(","))
-        # Reject the entire list, including legacy window pins, before reading history.
-        result = kinds if kinds <= SESSION_KINDS else frozenset()
+    result = frozenset(_lifecycle_call(
+        None, "session_lifecycle", action="boot",
+        selection=os.environ.get("ACC_SESSIONS_RESTORE_ON_BOOT", "0"),
+        kinds=sorted(SESSION_KINDS), truthy=sorted(TRUTHY),
+    ))
     print(result, file=sys.stderr)
     return result
 

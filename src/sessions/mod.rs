@@ -5,6 +5,7 @@
 
 pub mod edit;
 pub mod launch;
+pub mod lifecycle;
 pub mod restore;
 pub mod rows;
 pub mod titles;

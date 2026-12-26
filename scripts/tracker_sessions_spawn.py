@@ -128,35 +128,15 @@ def _build_terminal_launchers(
         f"close_on_child_exit={close_on_child_exit} hidden_startup_session_id={hidden_startup_session_id}",
         file=sys.stderr,
     )
-    launchers: list[list[str]] = []
-    if shutil.which("kitty"):
-        wm_class = ensure_provider_window_icon(kind)
-        class_args = ["--class", wm_class] if wm_class else []
-        hidden_args = (
-            ["--start-as=minimized", "--name", f"acc-hidden-startup:{hidden_startup_session_id}"]
-            if hidden_startup_session_id
-            else []
-        )
-        close_args = ["--override", "close_on_child_death=yes"] if close_on_child_exit else []
-        launchers.append(
-            [
-                "kitty",
-                *class_args,
-                *hidden_args,
-                *close_args,
-                "bash",
-                "-lc",
-                # Initialize without --title, which freezes the OS title.
-                f"printf '\\033]2;%s\\007' {shlex.quote(window_title)}; {script}",
-            ]
-        )
-    if not hidden_startup_session_id:
-        if shutil.which("gnome-terminal"):
-            launchers.append(["gnome-terminal", f"--title={window_title}", "--", "bash", "-lc", script])
-        if shutil.which("konsole"):
-            launchers.append(["konsole", "-p", f"tabtitle={window_title}", "-e", "bash", "-lc", script])
-        if shutil.which("xterm"):
-            launchers.append(["xterm", "-title", window_title, "-e", "bash", "-lc", script])
+    kitty = bool(shutil.which("kitty"))
+    wm_class = ensure_provider_window_icon(kind) if kitty else ""
+    launchers = _lifecycle_call(
+        None, "session_lifecycle", action="terminals", script=script,
+        title=window_title, quoted_title=shlex.quote(window_title), wm_class=wm_class or "",
+        close=close_on_child_exit, hidden=hidden_startup_session_id, kitty=kitty,
+        gnome=bool(shutil.which("gnome-terminal")), konsole=bool(shutil.which("konsole")),
+        xterm=bool(shutil.which("xterm")),
+    )
     print(f"launchers={len(launchers)}", file=sys.stderr)
     return launchers
 

@@ -92,7 +92,7 @@ pub fn claim_runtime(root: &Path, id: &str, runtime_id: &str) -> io::Result<bool
 /// Tell whether a row may take a conversation.
 /// Parameters: row - session row; runtime_id - proposed conversation.
 /// Returns: false for an empty ID, the one seen before launch, or a different existing one.
-fn accepts(row: &Row, runtime_id: &str) -> bool {
+pub(crate) fn accepts(row: &Row, runtime_id: &str) -> bool {
     eprintln!("row=<redacted> runtime_id=<redacted>");
     let existing = text(row, "runtime_session_id");
     let accepted = !runtime_id.is_empty()
