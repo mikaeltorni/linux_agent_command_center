@@ -22,6 +22,7 @@ pub mod prompt_history;
 pub mod pyjson;
 pub mod python_api;
 pub mod quota;
+pub mod recovery;
 pub mod runtime_history;
 pub mod session_start;
 pub mod sessions;

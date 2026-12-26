@@ -23,7 +23,7 @@ const SNAPSHOT_FIELDS: [&str; 15] = [
 ///
 /// Parameters: value - stored value, or None when the key is missing.
 /// Returns: true for missing, null, zero, false and empty values.
-fn is_empty(value: Option<&Value>) -> bool {
+pub(crate) fn is_empty(value: Option<&Value>) -> bool {
     match value {
         None | Some(Value::Null) => true,
         Some(Value::Bool(flag)) => !flag,

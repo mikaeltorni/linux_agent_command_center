@@ -2,12 +2,12 @@
 """
 from __future__ import annotations
 
-
 import json
 import re
 import sys
-from datetime import datetime
 from pathlib import Path
+
+import acc_native
 
 
 def latest_codex_effort_checkpoint(session_id: str, codex_home: str) -> tuple[float, str] | None:
@@ -17,39 +17,13 @@ def latest_codex_effort_checkpoint(session_id: str, codex_home: str) -> tuple[fl
     Returns: checkpoint epoch and observed effort label, or None without a match.
     """
     print(f"session_id={session_id} codex_home={codex_home}", file=sys.stderr)
-    from agent_model_catalog import CODEX_STATUS_EFFORTS
-
-    result = None
-    if not re.fullmatch(r"[a-fA-F0-9]{8}(?:-[a-fA-F0-9]{4}){3}-[a-fA-F0-9]{12}", session_id):
-        print(result, file=sys.stderr)
-        return result
     paths = _session_files(session_id, codex_home)
-    if len(paths) != 1:
-        print(result, file=sys.stderr)
-        return result
-    try:
-        with paths[0].open("rb") as stream:
-            meta = json.loads(stream.readline())
-            if meta.get("type") == "session_meta" and meta.get("payload", {}).get("id") == session_id:
-                for line in stream:
-                    if b'"thread_settings_applied"' not in line:
-                        continue
-                    try:
-                        item = json.loads(line)
-                        payload = item.get("payload") or {}
-                        if (item.get("type") != "event_msg" or payload.get("type") != "thread_settings_applied"
-                                or payload.get("thread_id") != session_id):
-                            continue
-                        effort = payload["thread_settings"]["reasoning_effort"]
-                        if effort is None or effort == "none":
-                            effort = "default"
-                        timestamp = datetime.fromisoformat(item["timestamp"])
-                        if effort in CODEX_STATUS_EFFORTS and timestamp.tzinfo is not None:
-                            result = (timestamp.timestamp(), effort)
-                    except (AttributeError, KeyError, TypeError, ValueError):
-                        continue
-    except (AttributeError, OSError, TypeError, ValueError):
-        pass
+    result = None
+    if len(paths) == 1:
+        found = acc_native.call(
+            logger, "recovery", agent="codex_effort", path=str(paths[0]), session=session_id
+        )
+        result = tuple(found) if found else None
     print(result, file=sys.stderr)
     return result
 

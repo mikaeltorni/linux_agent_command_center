@@ -2,44 +2,42 @@
 """
 from __future__ import annotations
 
-
-import json
-import re
 import sys
 from pathlib import Path
 
+import acc_native
 
-_VIBE_NO_REPLAY_WORK = "Interrupted: nothing was left to resume after the restart"
-_VIBE_RESTART_INTERRUPTION = "Interrupted after the app server restarted"
-_VIBE_INTENTIONAL_STOPS = frozenset({"client interrupt", "approval cancel_turn", "token_limit", "price_limit"})
+
+def _vibe_location(session_id: str, vibe_home: str, transcript_path: str, storage_root: str) -> dict[str, str]:
+    """Describe where a Vibe conversation is saved.
+
+    Parameters: session_id - conversation; vibe_home - its Vibe home; transcript_path - path
+        that Vibe reported; storage_root - save folder. Empty paths use the next one.
+    Returns: the native library's fields.
+    """
+    print(f"session_id={session_id} vibe_home={vibe_home} transcript_path={transcript_path} "
+          f"storage_root={storage_root}", file=sys.stderr)
+    result = {
+        "session": str(session_id or ""), "home": str(vibe_home or ""),
+        "transcript": str(transcript_path or ""), "storage": str(storage_root or ""),
+    }
+    print(result, file=sys.stderr)
+    return result
 
 
 def vibe_projection_checkpoint(
     session_id: str, vibe_home: str, *, transcript_path: str = "", storage_root: str = "",
 ) -> tuple[Path, Path] | None:
-    """Locate a saved Vibe generation after checking its native conversation identity.
+    """Find the saved state of a Vibe conversation.
 
-    Parameters: session_id - exact native conversation; vibe_home - Vibe home for the default store;
-        transcript_path - path reported by the native session; storage_root - explicit Vibe save directory.
-    Returns: native transcript directory and projection file, or None without an exact saved generation.
+    Parameters: session_id - conversation; vibe_home, transcript_path, storage_root - where it
+        is saved, as in `_vibe_location`.
+    Returns: its folder and state file, or None unless both name this conversation.
     """
-    print(f"session_id={session_id} vibe_home={vibe_home} transcript_path={transcript_path} "
-          f"storage_root={storage_root}", file=sys.stderr)
-    result = None
-    if re.fullmatch(r"[a-fA-F0-9-]{36}", session_id):
-        home = Path(vibe_home or Path.home() / ".vibe").expanduser()
-        base = Path(storage_root).expanduser() if storage_root else home / "logs" / "session"
-        root = Path(transcript_path) if transcript_path else base.absolute() / "unified" / session_id
-        if root.is_absolute() and root.name == session_id:
-            try:
-                pointer = json.loads((root / "CURRENT").read_text(encoding="utf-8"))
-                generation = pointer["generation"]
-                if pointer["session_id"] == session_id and re.fullmatch(r"[0-9]+", generation):
-                    projection = root / "generations" / generation / "projection-state.json"
-                    if projection.is_file():
-                        result = root, projection
-            except (OSError, UnicodeError, ValueError, TypeError, KeyError):
-                pass
+    print(f"session_id={session_id}", file=sys.stderr)
+    location = _vibe_location(session_id, vibe_home, transcript_path, storage_root)
+    found = acc_native.call(logger, "recovery", agent="vibe_checkpoint", **location)
+    result = (Path(found[0]), Path(found[1])) if found else None
     print(result, file=sys.stderr)
     return result
 
@@ -49,103 +47,27 @@ def vibe_turn_recovery_state(
     shutdown_interrupted: bool = False, transcript_path: str = "", reopened_at_ns: int = 0,
     storage_root: str = "",
 ) -> tuple[str, int]:
-    """Determine how to continue the exact turn in Vibe's saved projection.
+    """Tell how the recorded Vibe turn ended.
 
-    Thin wrapper delegating to _vibe_turn_recovery_state_impl.
-    Parameters: session_id, turn_id, vibe_home, boot_ns, shutdown_interrupted, transcript_path, reopened_at_ns, storage_root.
-    Returns: the _vibe_turn_recovery_state_impl result.
+    Parameters: session_id - conversation; turn_id - recorded turn; vibe_home, transcript_path,
+        storage_root - where it is saved; boot_ns - when the computer started;
+        shutdown_interrupted - a shutdown is already known to have cut it off;
+        reopened_at_ns - when the conversation was opened again, or zero.
+    Returns: "open", "complete" or "prompt" (continue it), or an empty state; and the end time
+        in nanoseconds, or zero.
     """
-    print(f"session_id={session_id}, turn_id={turn_id}, vibe_home={vibe_home}, boot_ns={boot_ns}, shutdown_interrupted={shutdown_interrupted}, transcript_path={transcript_path}, reopened_at_ns={reopened_at_ns}, storage_root={storage_root}", file=sys.stderr)
-    _result = _vibe_turn_recovery_state_impl(session_id, turn_id, vibe_home, boot_ns=boot_ns, shutdown_interrupted=shutdown_interrupted, transcript_path=transcript_path, reopened_at_ns=reopened_at_ns, storage_root=storage_root)
-    print(_result, file=sys.stderr)
-    return _result
-
-def _vibe_turn_recovery_state_impl(
-    session_id: str, turn_id: str, vibe_home: str, *, boot_ns: int,
-    shutdown_interrupted: bool = False, transcript_path: str = "", reopened_at_ns: int = 0,
-    storage_root: str = "",
-) -> tuple[str, int]:
-    """Determine how to continue the exact turn in Vibe's saved projection.
-
-    Parameters: session_id - exact native conversation; turn_id - last ACC turn;
-        vibe_home - Vibe home used when no native directory was saved; boot_ns - current boot epoch
-        in nanoseconds; shutdown_interrupted - ACC confirmed shutdown at the turn's end;
-        transcript_path - exact native transcript directory reported by Vibe, if saved;
-        reopened_at_ns - launch time when checking the outcome of Vibe's own recovery;
-        storage_root - explicit Vibe save directory when no native path was reported.
-    Returns: recovery state and native completion epoch in nanoseconds (zero if unavailable).
-    """
-    print(f"session_id={session_id} turn_id={turn_id} vibe_home={vibe_home} boot_ns={boot_ns} "
-          f"shutdown_interrupted={shutdown_interrupted} transcript_path={transcript_path} "
-          f"reopened_at_ns={reopened_at_ns} storage_root={storage_root}", file=sys.stderr)
+    print(f"session_id={session_id} turn_id={turn_id} boot_ns={boot_ns} "
+          f"shutdown_interrupted={shutdown_interrupted} reopened_at_ns={reopened_at_ns}", file=sys.stderr)
     from agent_workflow_status import previous_shutdown_interrupted
 
-    saved = vibe_projection_checkpoint(
-        session_id, vibe_home, transcript_path=transcript_path, storage_root=storage_root,
-    ) if turn_id else None
-    if saved is None:
-        print(("", 0), file=sys.stderr)
-        return "", 0
-    root, projection_path = saved
-    try:
-        checkpoint = json.loads(projection_path.read_text(encoding="utf-8"))
-        projection = checkpoint["snapshot"]
-        for record in _vibe_json_records(sorted((root / "journal").glob("*.jsonl")), tail_only=False):
-            if record["sequence"] > checkpoint["snapshot_sequence"] and record["type"] == "projection_delta":
-                for delta in record["payload"]["delta"]:
-                    if isinstance(delta.get("state"), dict):
-                        projection = delta["state"]
-        turn = projection.get("latestTurn") or {}
-        if (turn.get("id") != turn_id or turn.get("sessionId") != session_id
-                or projection.get("activeCallbacks") or (projection.get("turnQueue") or {}).get("items")):
-            print(("", 0), file=sys.stderr)
-            return "", 0
-        reason = turn.get("reason")
-        status = turn.get("status")
-        started_ms = turn.get("startedAt")
-        started_before_boot = type(started_ms) is int and 0 < started_ms * 1_000_000 < boot_ns
-        ended_ms = turn.get("completedAt")
-        ended_ns = ended_ms * 1_000_000 if type(ended_ms) is int else 0
-        interrupted = status == "interrupted"
-        if reopened_at_ns:
-            interrupted_on_reopen = (
-                started_before_boot and ended_ns >= reopened_at_ns and interrupted
-                and reason in {_VIBE_NO_REPLAY_WORK, _VIBE_RESTART_INTERRUPTION}
-            )
-            result = ("prompt", 0) if interrupted_on_reopen else ("", 0)
-            print(result, file=sys.stderr)
-            return result
-        if status == "completed" and ended_ns > 0:
-            result = ("complete", ended_ns)
-            print(result, file=sys.stderr)
-            return result
-        if status == "in_progress" and started_before_boot and not ended_ns:
-            print(("open", 0), file=sys.stderr)
-            return "open", 0
-        error = turn.get("error") or {}
-        code = error.get("code")
-        http_status = (error.get("details") or {}).get("httpStatus")
-        if ended_ns >= boot_ns:
-            print(("", 0), file=sys.stderr)
-            return "", 0
-        # The saved projection has the Harness error code before the app server
-        # translates it for clients. A transport failure may have no HTTP response.
-        shutdown_stream_failure = status == "failed" and (
-            code in {"model_stream_incomplete", "incomplete_stream"}
-            or (code == "model_stream_failed" and http_status is None)
-        )
-        interrupted_without_replay = interrupted and reason == _VIBE_NO_REPLAY_WORK
-        shutdown_candidate = shutdown_stream_failure or (
-            interrupted and reason not in _VIBE_INTENTIONAL_STOPS
-        )
-        if shutdown_candidate and not shutdown_interrupted and ended_ns > 0 and not interrupted_without_replay:
-            shutdown_interrupted = previous_shutdown_interrupted(ended_ns, boot_ns)
-        recoverable_end = interrupted_without_replay or (shutdown_candidate and shutdown_interrupted) or (
-            status == "failed" and code == "model_stream_failed"
-            and type(http_status) is int and (http_status == 408 or 500 <= http_status <= 599)
-        )
-        result = ("prompt", 0) if recoverable_end else ("", 0)
-    except (OSError, UnicodeError, ValueError, TypeError, KeyError, AttributeError):
-        result = ("", 0)
-    print(result, file=sys.stderr)
-    return result
+    state, ended_ns = acc_native.call(
+        logger, "recovery", agent="vibe",
+        location=_vibe_location(session_id, vibe_home, transcript_path, storage_root),
+        turn=str(turn_id or ""), boot_ns=int(boot_ns), shutdown=bool(shutdown_interrupted),
+        reopened_ns=int(reopened_at_ns or 0),
+    )
+    if state == "check_shutdown":
+        # Only the system journal knows whether the last shutdown cut the turn off.
+        state, ended_ns = ("prompt" if previous_shutdown_interrupted(ended_ns, boot_ns) else ""), 0
+    print((state, ended_ns), file=sys.stderr)
+    return state, ended_ns
