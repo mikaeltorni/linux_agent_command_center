@@ -3,10 +3,12 @@
 //! Diagnostics go to stderr. They report sizes and outcomes, never prompts,
 //! credentials or other request content.
 
+pub mod afk;
 pub mod codex_accounts;
 pub mod afk_hotkey;
 pub mod antigravity_hook;
 pub mod atomic_file;
+pub mod cli_windows;
 pub mod clock;
 pub mod commit_message;
 pub mod github_activity;
@@ -15,11 +17,14 @@ pub mod installer_config;
 pub mod lifecycle;
 pub mod limited_windows;
 pub mod note_link;
+pub mod logo;
 pub mod nvidia_proxy;
 pub mod opencode_free;
 pub mod opencode_session;
+pub mod outline;
 pub mod opencode_theme;
 pub mod pane;
+pub mod placement;
 pub mod process;
 pub mod project;
 pub mod prompt_history;

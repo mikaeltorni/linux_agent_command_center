@@ -32,7 +32,11 @@ pub fn candidate(text: &str) -> Option<&str> {
     let mut below_prompt = true;
     for line in split_lines(text).into_iter().rev() {
         let row = strip(line);
-        if row.is_empty() || p::BANNER_CHROME.is_match(row) || chrome::is_dotted_status(row) {
+        if row.is_empty()
+            || p::BANNER_CHROME.is_match(row)
+            || chrome::is_dotted_status(row)
+            || chrome::is_scroll_chrome(row)
+        {
             continue;
         }
         if p::BANNER_PROMPT.is_match(row) {

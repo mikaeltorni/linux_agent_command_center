@@ -1,0 +1,7 @@
+//! Prepares the texts of the AFK dashboard.
+
+pub mod presence;
+pub mod dashboard;
+pub mod idle;
+pub mod labels;
+pub mod daily;

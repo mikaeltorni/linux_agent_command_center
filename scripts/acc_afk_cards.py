@@ -16,19 +16,6 @@ from session_prompt_history import compact_context_preview, vibe_session_effort,
 
 
 
-def workspace_number(row):
-    """Read a valid workspace number or the sentinel for an unassigned card.
-
-    Parameters: row - published agent session.
-    Returns: positive workspace number or zero.
-    """
-    print(f"row={row}")
-    workspace = row.get("workspace")
-    result = workspace if isinstance(workspace, int) and not isinstance(workspace, bool) and workspace > 0 else 0
-    print(result)
-    return result
-
-
 def task_category_badge(row):
     """Resolve the top-right card badge from the published task category.
 
@@ -97,24 +84,13 @@ def dashboard_sections(rows):
     Parameters: rows - visible session rows with optional countdowns.
     Returns: ordered nonempty sections with their headings.
     """
-    print(f"rows=<redacted> count={len(rows)}")
-    cards = sorted(
-        ((workspace_number(row), row, wait) for row, wait in rows),
-        key=lambda card: (card[0] == 0, card[0]),
-    )
-    questions, running, waiting = [], [], []
-    for card in cards:
-        workspace, row, wait_seconds = card
-        if awaiting_answer(row):
-            questions.append(card)
-        elif wait_seconds is not None or row.get("model_at_capacity") is True:
-            waiting.append(card)
-        else:
-            running.append(card)
-    sections = [(label, group) for label, group in (
-        (QUESTION_HEADING, questions), ("RUNNING AGENTS" if questions else "", running), ("", waiting)
-    ) if group]
-    print([(label, len(group)) for label, group in sections])
+    print(f"rows=<redacted> count={len(rows)}", file=sys.stderr)
+    groups = acc_native.call(dashboard_logger, "dashboard_sections", rows=rows)
+    sections = [
+        (label, [(workspace, *rows[index]) for workspace, index in cards])
+        for label, cards in groups
+    ]
+    print(f"result=<redacted sections> count={len(sections)}", file=sys.stderr)
     return sections
 
 
@@ -173,6 +149,30 @@ def draw_dashboard(canvas, snapshot, viewport=None):
     print(f"regions=<redacted> count={len(_result)}", file=sys.stderr)
     return _result
 
+def antigravity_active_pools(rows):
+    """Identify which Antigravity quota pools have a currently running session.
+
+    Parameters: rows - dashboard entries with their ages.
+    Returns: set of active Antigravity quota pool names ("gemini", "claude_gpt").
+    """
+    print(f"rows=<redacted> count={len(rows)}")
+    pools = set()
+    for row, _ in rows:
+        if str(row.get("kind") or "").lower() != "antigravity" or not run_phase_is_active(row.get("phase")):
+            continue
+        estimate = row.get("task_time_estimate")
+        raw_model = row.get("model") or (estimate.get("model") if isinstance(estimate, dict) else None)
+        model = str(raw_model or "").strip().lower()
+        if not model:
+            pools.update(("gemini", "claude_gpt"))
+        elif model.startswith(("claude", "gpt")):
+            pools.add("claude_gpt")
+        else:
+            pools.add("gemini")
+    print(pools)
+    return pools
+
+
 def dashboard_provider_lines(status, rows, now):
     """Match running session kinds to the poller's quota rows in display order.
 
@@ -181,9 +181,11 @@ def dashboard_provider_lines(status, rows, now):
     """
     print(f"status=<quota snapshot> rows=<redacted> now={now}")
     active = {str(row.get("kind") or "").lower() for row, _ in rows if run_phase_is_active(row.get("phase"))}
+    antigravity_pools = antigravity_active_pools(rows)
     lines = []
     for provider, kind in (("claude_code", "claude"), ("vibe", "vibe"), ("antigravity", "antigravity")):
-        line = provider_limit_line(status, provider, now, kind in active)
+        provider_active = antigravity_pools if provider == "antigravity" else (kind in active)
+        line = provider_limit_line(status, provider, now, provider_active)
         if line is not None:
             lines.append(line)
     print(lines)

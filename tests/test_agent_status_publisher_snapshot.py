@@ -209,7 +209,7 @@ def test_publish_tick_records_a_finished_instance_and_skips_a_running_one(
     Returns: None.
     """
     print(f"tmp_path={tmp_path} monkeypatch={monkeypatch}")
-    from acc_cli_windows import DONE_ENV_NAME, parse_done_instance_ids
+    from acc_cli_windows import DONE_ENV_NAME
 
     now = _now()
     env_file = tmp_path / "env"
@@ -283,8 +283,7 @@ def test_publish_tick_records_a_finished_instance_and_skips_a_running_one(
     assert snap["readiness"]["acc-grok-live"]["run_clock"]["offset"] == 0
     text = env_file.read_text(encoding="utf-8")
     assert "export ACC_KEEP='stay'" in text
-    done = parse_done_instance_ids(text)
-    assert done == ("n1",)
+    assert f"export {DONE_ENV_NAME}='n1'" in text.splitlines()
     print(None)
 
 

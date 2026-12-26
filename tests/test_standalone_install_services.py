@@ -129,13 +129,12 @@ refresh_harnesses_from_source
     print(None)
 
 
-def test_installer_refreshes_only_existing_afk_indicators(tmp_path):
-    """Keep installed AFK code current on reinstall and before graphical startup.
-
-    Parameters: tmp_path - isolated homes and service command records.
-    Returns: None.
+def _isolated_afk_refresh():
+    """Prepare the installer entrypoints with simulated desktop services.
+    Parameters: none.
+    Returns: shell source for one isolated refresh.
     """
-    print(f"tmp_path={tmp_path}")
+    print("parameters=none")
     installer = (ROOT_DIR / "scripts/install_standalone.sh").read_text()
     definitions = "\n".join(
         _extract_bash_function(installer, name)
@@ -171,11 +170,26 @@ done
 shopt -s expand_aliases
 ISC_COMPONENTS=('agent_tracker|Tracker|on|skip')
 '''
+    result = shell + definitions
+    print("result=<isolated installer source>")
+    return result
+
+
+def test_installer_refreshes_only_existing_afk_indicators(tmp_path):
+    """Keep installed AFK code current on reinstall and before graphical startup.
+
+    Parameters: tmp_path - isolated homes and service command records.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path}")
+    shell = _isolated_afk_refresh()
     renderer = (ROOT_DIR / "scripts/acc_afk_indicator.py").read_bytes()
-    helper = ROOT_DIR / "scripts/afk_windows.py"
+    helper = ROOT_DIR / "target/release/acc-afk-windows"
     cases = (
         ("main", "stale", True, True),
         ("main", "missing_helper", True, True),
+        ("main", "legacy_helper", True, True),
+        ("main", "outdated_binary", True, True),
         ("main", None, True, True),
         ("main", "current", True, False),
         ("main", None, False, False),
@@ -193,11 +207,14 @@ ISC_COMPONENTS=('agent_tracker|Tracker|on|skip')
         if initial:
             program.parent.mkdir(parents=True)
             program.write_bytes(renderer if initial != "stale" else b"old renderer")
-            if initial == "current":
-                (program.parent / helper.name).write_bytes(helper.read_bytes())
+            if initial == "legacy_helper":
+                (program.parent / "afk_windows.py").write_text("# previous version")
+            if initial in {"current", "outdated_binary"}:
+                (program.parent / helper.name).write_bytes(helper.read_bytes() if initial == "current" else b"old helper")
+                (program.parent / helper.name).chmod(0o755)
             program.chmod(0o755)
         before = program.stat().st_mtime_ns if program.exists() else None
-        command = shell + definitions + f"\n{entry}\n"
+        command = shell + f"\n{entry}\n"
         result = subprocess.run(
             ["bash", "-c", command, "afk-refresh", str(target), str(ROOT_DIR)],
             capture_output=True, text=True, check=False,
@@ -208,7 +225,8 @@ ISC_COMPONENTS=('agent_tracker|Tracker|on|skip')
         assert unit.exists() == installed, case
         if installed:
             assert program.read_bytes() == renderer, case
-            assert (program.parent / helper.name).is_file(), case
+            assert os.access(program.parent / helper.name, os.X_OK), case
+            assert not (program.parent / "afk_windows.py").exists(), case
             assert (program.parent / helper.name).read_bytes() == helper.read_bytes(), case
             assert os.access(program, os.X_OK), case
             assert unit.read_text() == "custom service configuration\n", case

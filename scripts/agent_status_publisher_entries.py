@@ -115,11 +115,19 @@ def _settle_terminal(poll: _EntryPoll, reg: dict[str, Any], tmux_name: str) -> _
     if kind in CODEX_TRANSCRIPT_KINDS:
         reset_at = queued_reset_at(pane.text, now=poll.reference)
     elif kind == "claude":
-        reset_at = claude_queued_reset_at(pane.text, now=poll.reference)
+        reset_at = claude_queued_reset_at(
+            pane.text,
+            now=poll.reference,
+            fallback_zone=str(pane.previous.get("claude_reset_zone") or ""),
+            pane_state=poll.pane_store.setdefault(pane.tmux_name, {}),
+        )
     else:
         reset_at = None
     turn = _terminal_turn(poll, reg, agent, pane)
-    evidence = _terminal_phase(poll, pane, turn, note_id, reset_at)
+    phase_reset = reset_at or retained_scrolled_reset(
+        pane.text, previous_pane=pane.previous, now=poll.reference,
+    )
+    evidence = _terminal_phase(poll, pane, turn, note_id, phase_reset)
     codex_instance = _codex_instance_from_registry(reg) or _codex_instance_from_agent(turn.agent)
     model = _terminal_model(poll, reg, pane)
     wait = _quota_wait(poll, reg, pane, turn, evidence, model, codex_instance, reset_at)

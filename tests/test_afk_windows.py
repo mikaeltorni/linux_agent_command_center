@@ -1,65 +1,106 @@
-"""Replay a multi-monitor standby collapse through the X11 window helper."""
-import io
+"""Drive the native window helper against a simulated Wnck desktop."""
 import json
+import os
 from pathlib import Path
-import runpy
-import sys
-from types import SimpleNamespace
-from unittest.mock import Mock
+import subprocess
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+HELPER = ROOT / "target/release/acc-afk-windows"
 
 
-def test_displaced_windows(monkeypatch, capsys):
-    """Recover individual terminals and apps while ignoring unrelated windows.
-    Parameters: monkeypatch - simulated desktop modules and input; capsys - helper pipe.
+@pytest.fixture(scope="module")
+def desktop(tmp_path_factory):
+    """Provide an isolated desktop shared library and a bounded helper invocation.
+    Parameters: tmp_path_factory - private directory factory.
+    Returns: callable that runs the real helper and returns its reply and desktop actions.
+    """
+    print(f"tmp_path_factory={tmp_path_factory}")
+    folder = tmp_path_factory.mktemp("desktop")
+    subprocess.run(["cc", "-shared", "-fPIC", str(ROOT / "tests/fixtures/afk_desktop.c"),
+                    "-o", str(folder / "libwnck-3.so.0")], check=True, timeout=30)
+    tmux = folder / "tmux"
+    tmux.write_text("#!/bin/sh\nprintf 'acc-one\\t%s\\n' \"$CLIENT_PID\"\n")
+    tmux.chmod(0o755)
+
+    def invoke(phase, mode="", payload="", client=0, reject=False):
+        """Exercise a single snapshot, description or restore request.
+        Parameters: phase - desktop state; mode - helper selector; payload - input; client - tmux client PID; reject - expect invalid input.
+        Returns: decoded reply and logged window actions.
+        """
+        print(f"phase={phase} mode={mode} payload=<redacted> client={client} reject={reject}")
+        env = dict(os.environ, LD_LIBRARY_PATH=str(folder), PATH=str(folder), DISPLAY="",
+                   TEST_PHASE=phase, CLIENT_PID=str(client))
+        result = subprocess.run([str(HELPER), *([mode] if mode else [])], env=env, input=payload,
+                                text=True, capture_output=True, timeout=5)
+        assert "secret title" not in result.stdout + result.stderr
+        assert (result.returncode != 0) == reject, result.stderr
+        actions = [line for line in result.stderr.splitlines() if line.startswith("action ")]
+        reply = None if reject else json.loads(result.stdout)
+        print(f"reply=<redacted> actions={actions}")
+        return reply, actions
+
+    print(invoke)
+    return invoke
+
+
+def test_displaced_windows(desktop):
+    """Restore moved apps and maximization, skipping closed, reused, unchanged and panel windows.
+    Parameters: desktop - isolated helper invocation.
     Returns: None.
     """
-    print(f"monkeypatch={monkeypatch} capsys={capsys}")
-    monkeypatch.setenv("GDK_SCALE", "1")
-    monkeypatch.setenv("GDK_BACKEND", "x11")
-    helper = Path(__file__).resolve().parents[1] / "scripts/afk_windows.py"
-    desktop = Mock()
-    desktop.Wnck.WindowMoveResizeMask = SimpleNamespace(X=1, Y=2, WIDTH=4, HEIGHT=8)
-    screen = desktop.Wnck.Screen.get_default.return_value
-    display = desktop.Gdk.Display.get_default.return_value
-    display.get_n_monitors.return_value = 2
-    display.get_monitor.side_effect = lambda i: SimpleNamespace(
-        get_geometry=lambda: SimpleNamespace(x=i * 1920, y=0, width=1920, height=1080))
-    monkeypatch.setitem(sys.modules, "gi", SimpleNamespace(require_version=lambda *a: None, repository=desktop))
-    monkeypatch.setitem(sys.modules, "gi.repository", desktop)
-    windows = []
-    for xid, app in enumerate(["kitty", "kitty", "editor", "browser", "closed", "reused", "panel", "primary",
-                               "maximized", "untouched"], 1):
-        win = Mock()
-        win.get_xid.return_value = xid
-        win.get_pid.return_value = 300 + xid
-        win.get_class_group_name.return_value = app
-        win.is_skip_tasklist.return_value = app == "panel"
-        win.is_maximized.return_value = app == "maximized"
-        win.is_fullscreen.return_value = False
-        win.get_geometry.return_value = (100 if app == "primary" else 2000, xid * 50, 800, 600)
-        windows.append(win)
-    screen.get_windows.return_value = windows
-    monkeypatch.setattr(sys, "stdin", io.StringIO(""))
-    capsys.readouterr()
-    runpy.run_path(str(helper), run_name="__main__")
-    snapshot = capsys.readouterr().out
-    assert json.loads(snapshot)
-    for win in windows:
-        win.set_geometry.assert_not_called()
-    for win in windows[:3] + windows[5:9]:
-        win.get_geometry.return_value = (50, 70, 800, 600)
-    windows[5].get_pid.return_value = 999
-    windows[8].is_maximized.return_value = False
-    screen.get_windows.return_value = windows[:4] + windows[5:]
-    monkeypatch.setattr(sys, "stdin", io.StringIO(snapshot))
-    runpy.run_path(str(helper), run_name="__main__")
-    for xid, win in enumerate(windows[:3], 1):
-        assert win.set_geometry.call_args.args[-4:] == (2000, xid * 50, 800, 600)
-    assert windows[7].set_geometry.call_args.args[-4:] == (100, 400, 800, 600), "same monitor, wrong place"
-    assert windows[8].set_geometry.call_args.args[-4:] == (2000, 450, 800, 600)
-    windows[8].maximize.assert_called_once_with()
-    for win in windows[3:7] + windows[9:]:
-        win.set_geometry.assert_not_called()
-    for win in windows[:8] + windows[9:]:
-        win.maximize.assert_not_called()
+    print(f"desktop={desktop}")
+    snapshot, actions = desktop("before")
+    assert not actions
+    assert set(snapshot) == set("12345689") | {"10"}
+    assert snapshot["8"] == [308, "app", [0, 0, 1920, 1080], [100, 400, 800, 600], False, False]
+    result, actions = desktop("after", payload=json.dumps(snapshot))
+    assert result == {}
+    assert actions == [
+        "action unmaximize 1", "action frame 1 2000 50 800 600", "action frame 2 2000 100 800 600",
+        "action fullscreen 3 0", "action frame 3 2000 150 800 600", "action fullscreen 3 1",
+        "action frame 8 100 400 800 600",
+        "action frame 9 2000 450 800 600", "action maximize 9",
+    ]
+    print(None)
+
+
+def test_helper_describes_and_places(desktop):
+    """Identify normal apps and tmux clients, restoring only a present target monitor.
+    Parameters: desktop - isolated helper invocation.
+    Returns: None.
+    """
+    print(f"desktop={desktop}")
+    with subprocess.Popen(["/bin/cat"], stdin=subprocess.PIPE, env={"WINDOWID": "2"}) as client:
+        try:
+            description, actions = desktop("login", "describe", client=client.pid)
+        finally:
+            client.terminate()
+    assert not actions
+    records = description["windows"]
+    assert set(records) == {"1", "2"}
+    assert records["2"]["key"] == "tmux:acc-one"
+    assert records["1"]["key"] == "app:app/app/"
+    assert records["1"]["placement"] == [[100, 100, 800, 600], False, False]
+    assert records["1"]["title"] == "6711c18682c05f5c"
+    record = {**records["1"], "workspace": 4, "monitor": [1920, 0, 1920, 1080],
+              "placement": [[2000, 50, 700, 500], False, False]}
+    gone = {**record, "monitor": [9, 9, 9, 9]}
+    result, actions = desktop("login", "place", json.dumps({"1": record, "2": gone, "3": record}))
+    assert result == ["1"]
+    assert actions == ["action workspace 1 4", "action frame 1 2000 50 700 500"]
+    # A bad later record must prevent even the first workspace move.
+    assert desktop("login", "place", json.dumps({"1": record, "2": {"placement": []}}), reject=True) == (None, [])
+    print(None)
+
+
+@pytest.mark.parametrize("mode,payload", [("", "{"), ("place", ""), ("place", '{"1":{"placement":[]}}')])
+def test_bad_request_leaves_windows_alone(desktop, mode, payload):
+    """Reject malformed restore requests without side effects.
+    Parameters: desktop - helper runner; mode - operation; payload - invalid request.
+    Returns: None.
+    """
+    print(f"desktop={desktop} mode={mode} payload={payload}")
+    assert desktop("login", mode, payload, reject=True) == (None, [])
     print(None)

@@ -30,11 +30,12 @@ from agent_phase_resolve import (
     live_text_box_has_draft,
     pane_has_active_goal,
     pane_completed_footer,
+    pane_turn_in_progress,
     resolve_last_activity_at,
     require_task_start,
     strip_live_text_box_draft,
 )
-from pane_text import pane_provider_error, pane_questions, pane_restart
+from pane_text import pane_in_history, pane_provider_error, pane_questions, pane_restart
 from rate_limit_timer import (
     codex_weekly_restrictions,
     is_rate_limit_error,
@@ -123,20 +124,27 @@ def codex_thread_has_active_goal(registry_entry: dict[str, Any]) -> bool:
     return result
 
 
-def claude_queued_reset_at(pane_text: str, *, now: datetime) -> datetime | None:
+def claude_queued_reset_at(
+    pane_text: str, *, now: datetime, fallback_zone: str = "", pane_state: dict[str, Any] | None = None,
+) -> datetime | None:
     """Parse Claude Code's visible auto-continue reset time into a UTC deadline.
 
-    Parameters: pane_text - terminal capture; now - observation time in UTC.
+    Parameters: pane_text - terminal capture; now - observation time in UTC;
+        fallback_zone - remembered IANA zone when scrolling hides the transcript reset notice;
+        pane_state - optional mutable pane store updated with the observed zone.
     Returns: future UTC reset instant, or None without a visible Claude auto-continue footer.
     """
-    print(f"pane_text=<redacted> now={now}")
+    print(f"pane_text=<redacted> now={now} fallback_zone={fallback_zone!r} pane_state={object.__repr__(pane_state)}")
     result: datetime | None = None
     restart = pane_restart(pane_text)
     if restart is not None:
+        zone_name = restart["zone"] or fallback_zone
+        if pane_state is not None and zone_name:
+            pane_state["claude_reset_zone"] = zone_name
         tzinfo = None
-        if restart["zone"]:
+        if zone_name:
             try:
-                tzinfo = ZoneInfo(restart["zone"])
+                tzinfo = ZoneInfo(zone_name)
             except (ZoneInfoNotFoundError, ValueError):
                 # Terminal text can name a zone that does not exist or is not a valid name.
                 tzinfo = None
@@ -151,6 +159,31 @@ def claude_queued_reset_at(pane_text: str, *, now: datetime) -> datetime | None:
             else:
                 candidate = (local_candidate + timedelta(days=1)).astimezone(timezone.utc)
         result = candidate
+    print(result)
+    return result
+
+
+def retained_scrolled_reset(
+    pane_text: str, *, previous_pane: Mapping[str, Any], now: datetime,
+) -> datetime | None:
+    """Keep a pane-sourced auto-continue deadline while scrolling or capture hides the footer.
+
+    Parameters: pane_text - current terminal capture; previous_pane - preceding poll's pane facts;
+        now - reference UTC instant.
+    Returns: retained future UTC deadline, or None when the live screen owns the current state.
+    """
+    print(f"pane_text=<redacted> previous_pane={object.__repr__(previous_pane)} now={now}")
+    prior_reset = parse_iso_timestamp(previous_pane.get("queued_reset_at"))
+    result: datetime | None = None
+    if prior_reset is not None and prior_reset > now:
+        if not pane_text.strip():
+            result = prior_reset
+        elif (
+            previous_pane.get("pane_reset_active")
+            and (pane_in_history(pane_text) or not live_text_box_present(pane_text))
+            and not pane_turn_in_progress(pane_text)
+        ):
+            result = prior_reset
     print(result)
     return result
 
@@ -200,7 +233,12 @@ def resolve_provider_wait(
     Parameters: decision, pane_text, reset_at, previous_pane, pane_state, limit_timer, now, native_turn_active.
     Returns: the _resolve_provider_wait_impl result.
     """
-    print(f"decision={decision}, pane_text={pane_text}, reset_at={reset_at}, previous_pane={previous_pane}, pane_state={pane_state}, limit_timer={limit_timer}, now={now}, native_turn_active={native_turn_active}", file=sys.stderr)
+    print(
+        f"decision={decision}, pane_text=<redacted>, reset_at={reset_at}, "
+        f"previous_pane={object.__repr__(previous_pane)}, pane_state={object.__repr__(pane_state)}, "
+        f"limit_timer={limit_timer}, now={now}, native_turn_active={native_turn_active}",
+        file=sys.stderr,
+    )
     _result = _resolve_provider_wait_impl(decision, pane_text=pane_text, reset_at=reset_at, previous_pane=previous_pane, pane_state=pane_state, limit_timer=limit_timer, now=now, native_turn_active=native_turn_active)
     print(_result, file=sys.stderr)
     return _result
@@ -225,8 +263,19 @@ def _resolve_provider_wait_impl(
     provider_error = provider_error_message(pane_text)
     prior_limit = parse_iso_timestamp(previous_pane.get("rate_limit_deadline"))
     prior_reset = parse_iso_timestamp(previous_pane.get("queued_reset_at"))
-    if not pane_text.strip() and reset_at is None and prior_reset is not None and prior_reset > now:
-        reset_at = prior_reset
+    pane_reset = reset_at is not None
+    if (
+        reset_at is None
+        and decision.phase not in {PHASE_DRAFT, PHASE_INTERRUPTED}
+        and decision.reason not in {"in-flight-footer", "completed-hook"}
+    ):
+        retained = retained_scrolled_reset(pane_text, previous_pane=previous_pane, now=now)
+        if retained is not None:
+            reset_at = retained
+            pane_reset = bool(previous_pane.get("pane_reset_active"))
+            prior_zone = str(previous_pane.get("claude_reset_zone") or "")
+            if prior_zone and not pane_state.get("claude_reset_zone"):
+                pane_state["claude_reset_zone"] = prior_zone
     if limit_timer is not None and limit_timer.deadline > now.timestamp():
         pane_state["rate_limit_deadline"] = datetime.fromtimestamp(
             limit_timer.deadline, timezone.utc
@@ -249,8 +298,12 @@ def _resolve_provider_wait_impl(
         expired = expired or reset_at <= now
         if reset_at <= now:
             reset_at = None
+            pane_reset = False
+            pane_state.pop("claude_reset_zone", None)
     else:
+        pane_reset = False
         pane_state.pop("queued_reset_at", None)
+        pane_state.pop("claude_reset_zone", None)
     finished_work = decision.phase == PHASE_DONE and (
         decision.reason in {"completed-footer", "completed-hook"}
         or bool(pane_completed_footer(pane_text))
@@ -286,7 +339,10 @@ def _resolve_provider_wait_impl(
     if decision.phase == PHASE_INTERRUPTED:
         # A retry clock describes quota availability, not resumed work.
         reset_at = None
+        pane_reset = False
+        pane_state.pop("claude_reset_zone", None)
     pane_state["rate_wait_active"] = decision.phase == "RATE"
+    pane_state["pane_reset_active"] = bool(pane_reset and decision.phase == "RATE")
     result = decision, reset_at
     print(result)
     return result

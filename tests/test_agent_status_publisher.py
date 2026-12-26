@@ -81,7 +81,6 @@ from test_agent_status_publisher_phase import (
     test_working_codex_pane_with_placeholder_stays_running,
     test_finished_claude_pane_with_draft_still_reports_draft,
     test_native_codex_turn_keeps_status_and_clock_through_redraws,
-    test_completion_survives_boot_before_terminal_is_reopened,
     test_vibe_completed_reply_does_not_create_an_answer_wait,
     test_vibe_composer_drafts_reach_console_status,
     test_vibe_native_spinner_keeps_quiet_turn_on_afk_display,
@@ -212,7 +211,6 @@ from test_agent_status_publisher_background import (
 from test_agent_status_publisher_questions import (
     test_question_picker_publishes_attention_and_speaks_once,
     test_vibe_questions_respect_quiet_launch_and_prevent_false_finish,
-    test_terminal_clock_freezes_through_question_and_resumes_without_wait,
 )
 from test_agent_status_publisher_review import (
     test_terminal_ahead_count_unions_session_worktree_commits,

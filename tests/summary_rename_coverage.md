@@ -11,7 +11,7 @@ No raw command grammar or numeric operands; missing/extra operands inapplicable 
 | Rejection body | Public seed | Immediate public observation |
 | --- | --- | --- |
 | test_rejections_preserve_summary/assertRaises | record_session Original | get_session summary Original after each input |
-Owner inventory: registry mutation uses locked_registry; title composition uses session_window_title; application uses apply_session_window_title; X11 key decoding stays in summary_inline_x11; editor operation stays in SummaryEditor.
+Owner inventory: registry mutation uses locked_registry; title composition uses session_window_title; application uses apply_session_window_title; X11 key decoding stays in src/outline/display.rs; editor operation stays in src/outline/editor.rs.
 
 Window-scoped passive F2 grabs and keyboard-release cleanup: test_x11_grabs_are_window_scoped_and_editor_releases uses mocked X11; no GUI during tests.
 

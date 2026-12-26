@@ -14,10 +14,12 @@ ACC_AFK_STATUS_KEY_PATH="$(acc_hotkey_key_path acc-afk-status)"
 install_afk_indicator_program() {
   printf 'parameters=none\n' >&2
   local status=0
-  run_as_target install -D -m 0644 "$SCRIPT_DIR/scripts/afk_windows.py" \
-    "$TARGET_HOME/.local/bin/afk_windows.py" || status=$?
-  run_as_target install -D -m 0755 "$SCRIPT_DIR/scripts/acc_afk_indicator.py" \
-    "$TARGET_HOME/.local/bin/acc-afk-indicator" || status=$?
+  local bin="$TARGET_HOME/.local/bin"
+  acc_install_rust_tool acc-afk-windows "$bin/acc-afk-windows" || status=$?
+  if [[ "$status" == 0 ]]; then
+    run_as_target install -D -m 0755 "$SCRIPT_DIR/scripts/acc_afk_indicator.py" "$bin/acc-afk-indicator" &&
+      run_as_target rm -f "$bin/afk_windows.py" || status=$?
+  fi
   printf '%s\n' "$status" >&2
   return "$status"
 }
@@ -168,12 +170,12 @@ configure_afk_indicator() {
       msg 'AFK media-key detection and display standby on X11 require xinput, xmodmap, and xset'
     fi
   fi
-  if ! /usr/bin/python3 -c 'import gi; gi.require_version("Wnck", "3.0")' >/dev/null 2>&1; then
+  if ! "$python_path" -c 'import ctypes; ctypes.CDLL("libwnck-3.so.0")' >/dev/null 2>&1; then
     if [ "$(id -u)" -eq 0 ]; then
-      apt-get install -y python3-gi gir1.2-wnck-3.0 || { printf '1\n' >&2; return 1; }
+      apt-get install -y libwnck-3-0 || { printf '1\n' >&2; return 1; }
     else
-      note_sudo_required 'apt install python3-gi gir1.2-wnck-3.0'
-      msg 'AFK window recovery requires the Wnck bindings for system Python'
+      note_sudo_required 'apt install libwnck-3-0'
+      msg 'AFK window recovery requires the Wnck 3 runtime library'
     fi
   fi
   if ! command -v pactl >/dev/null 2>&1; then
@@ -226,9 +228,12 @@ detect_afk_indicator() {
 refresh_installed_afk_indicator() {
   printf 'parameters=none\n' >&2
   local program="$TARGET_HOME/.local/bin/acc-afk-indicator"
+  local helper="$TARGET_HOME/.local/bin/acc-afk-windows"
   if ! detect_afk_indicator ||
-      { [[ -x "$program" ]] && cmp -s "$SCRIPT_DIR/scripts/acc_afk_indicator.py" "$program" &&
-        cmp -s "$SCRIPT_DIR/scripts/afk_windows.py" "$TARGET_HOME/.local/bin/afk_windows.py"; }; then
+      { [[ -x "$program" && -x "$helper" && ! -e "$TARGET_HOME/.local/bin/afk_windows.py" ]] &&
+        cmp -s "$SCRIPT_DIR/scripts/acc_afk_indicator.py" "$program" &&
+        acc_build_rust_tool acc-afk-windows &&
+        cmp -s "$ACC_RUST_TOOLS_DIR/target/release/acc-afk-windows" "$helper"; }; then
     printf '0\n' >&2
     return 0
   fi
@@ -252,6 +257,7 @@ uninstall_afk_indicator() {
   run_as_target systemctl --user disable --now acc-afk-indicator.service >/dev/null 2>&1 || true
   run_as_target rm -f "$TARGET_HOME/.config/systemd/user/acc-afk-indicator.service" \
     "$TARGET_HOME/.local/bin/acc-afk-indicator" \
+    "$TARGET_HOME/.local/bin/acc-afk-windows" \
     "$TARGET_HOME/.local/bin/afk_windows.py" \
     "$TARGET_HOME/.local/state/codex-agent-tracker/afk-window-positions.json" \
     "$TARGET_HOME/.local/bin/acc-afk-status" \

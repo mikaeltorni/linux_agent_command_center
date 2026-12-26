@@ -7,14 +7,8 @@ use std::io::ErrorKind;
 use std::process::Command;
 use std::time::Duration;
 
-/// Every category in hotkey order. The colors are in `agent_activity_age.py`.
-const CATEGORIES: [&str; 10] = [
-    "feature", "bugfix", "docs", "query", "config", "refactor", "test", "prompt", "other",
-    "performance",
-];
-/// Alt+1 to Alt+9 pick the first categories; later ones have no key.
-const HOTKEYS: usize = 9;
-const HINT: &str = "No Alt+number: AI picks the category from the new title and this session's context";
+use crate::outline::editor::{category_choices, notice, CATEGORIES, HOTKEYS};
+
 const HELPER: &str = "kitty-terminal-description";
 const HELPER_TIMEOUT: Duration = Duration::from_secs(20);
 const PROMPTS: usize = 6;
@@ -62,6 +56,7 @@ pub enum Operation {
 /// Parameters: operation - decoded request.
 /// Returns: the answer and the messages for the caller's log.
 pub fn run(operation: &Operation) -> (Value, Vec<(&'static str, String)>) {
+    eprintln!("operation=<redacted category request>");
     let mut events = Vec::new();
     let result = match operation {
         Operation::Title { name } => json!(first_category(name, |c| c.is_ascii_alphanumeric())),
@@ -73,12 +68,13 @@ pub fn run(operation: &Operation) -> (Value, Vec<(&'static str, String)>) {
             if answer.is_empty() { json!([guess(name), "fallback"]) } else { json!([answer, "ai"]) }
         }
         Operation::Hotkey { digit } => json!(match digit {
-            1..=HOTKEYS => CATEGORIES[digit - 1],
+            1..=HOTKEYS => CATEGORIES[digit - 1].0,
             _ => "",
         }),
-        Operation::Editor { selected } => json!(editor(selected)),
-        Operation::Notice { category, source, picked } => json!(notice(category, source, picked)),
+        Operation::Editor { selected } => json!(category_choices(selected)),
+        Operation::Notice { category, source, picked } => json!(notice(category, source, picked).0),
     };
+    eprintln!("result=<redacted category and events>");
     (result, events)
 }
 
@@ -97,12 +93,15 @@ fn find_word(text: &str, word: &str, glued: fn(char) -> bool) -> Option<usize> {
 /// Parameters: text - any text; glued - characters that extend a word.
 /// Returns: the category, or an empty text.
 fn first_category(text: &str, glued: fn(char) -> bool) -> &'static str {
+    eprintln!("text=<redacted> glued=<predicate>");
     let text = text.to_lowercase();
-    CATEGORIES
+    let result = CATEGORIES
         .iter()
-        .filter_map(|name| find_word(&text, name, glued).map(|start| (start, *name)))
+        .filter_map(|(name, _)| find_word(&text, name, glued).map(|start| (start, *name)))
         .min()
-        .map_or("", |(_, name)| name)
+        .map_or("", |(_, name)| name);
+    eprintln!("result=<redacted>");
+    result
 }
 
 /// Tell whether a character belongs to a word, as `\w` does.
@@ -136,13 +135,16 @@ fn guess(name: &str) -> &'static str {
 /// Parameters: reply - a category, `category|reason`, or text that names one.
 /// Returns: the category, or an empty text.
 fn parse_reply(reply: &str) -> &'static str {
+    eprintln!("reply=<redacted>");
     let first = pytext::split_lines(pytext::strip(reply)).first().copied().unwrap_or("");
     let head = first.split('|').next().unwrap_or("").to_lowercase();
     let head = pytext::strip(&head).trim_matches(['`', '"', '\'']);
-    match CATEGORIES.iter().find(|name| **name == head) {
-        Some(name) => name,
+    let result = match CATEGORIES.iter().find(|(name, _)| *name == head) {
+        Some((name, _)) => name,
         None => first_category(reply, is_word),
-    }
+    };
+    eprintln!("result=<redacted>");
+    result
 }
 
 /// Write the helper request.
@@ -150,6 +152,7 @@ fn parse_reply(reply: &str) -> &'static str {
 /// Parameters: name - window title; prompts - the session's prompts, oldest first.
 /// Returns: the request object.
 fn request(name: &str, prompts: &[String]) -> Value {
+    eprintln!("name=<redacted> prompts=<redacted>");
     let system = format!(
         "You classify software tasks for a desktop taskbar. The <new_title> is the \
          most important signal; the session context only disambiguates when the title \
@@ -158,7 +161,7 @@ fn request(name: &str, prompts: &[String]) -> Value {
          Use query only for pure informational questions; a question mark alone does \
          not make a task query, and diagnosing broken or unexpected behavior is bugfix. \
          Do not answer or perform the task; only classify it.",
-        CATEGORIES.join(", ")
+        CATEGORIES.map(|(name, _)| name).join(", ")
     );
     let recent = &prompts[prompts.len().saturating_sub(PROMPTS)..];
     let blocks: Vec<String> = recent
@@ -176,7 +179,9 @@ fn request(name: &str, prompts: &[String]) -> Value {
         "Classify the new window title below using the session's earlier prompts as context.\n\
          <new_title>\n{name}\n</new_title>\n<session_context>\n{context}\n</session_context>"
     );
-    json!({"system_prompt": system, "user_prompt": user, "max_tokens": 24, "temperature": 0.0})
+    let result = json!({"system_prompt": system, "user_prompt": user, "max_tokens": 24, "temperature": 0.0});
+    eprintln!("result=<redacted>");
+    result
 }
 
 /// Ask the description helper for a category.
@@ -197,40 +202,4 @@ fn ask_helper(name: &str, prompts: &[String]) -> std::io::Result<&'static str> {
     let reply: Value = serde_json::from_slice(&output).unwrap_or_default();
     let text = reply["text"].as_str().filter(|_| reply["status"] == "ok");
     Ok(parse_reply(text.unwrap_or("")))
-}
-
-/// Name the key that picks a category.
-///
-/// Parameters: category - category name.
-/// Returns: text such as `Alt+2`, or an empty text without a key.
-fn hotkey(category: &str) -> String {
-    let index = CATEGORIES[..HOTKEYS].iter().position(|name| *name == category);
-    index.map_or(String::new(), |index| format!("Alt+{}", index + 1))
-}
-
-/// Write the category row and the hint below the title.
-///
-/// Parameters: selected - picked category, or empty.
-/// Returns: two lines, with the picked category in brackets.
-fn editor(selected: &str) -> String {
-    let labels = CATEGORIES.map(|name| {
-        let label = format!("{} {name}", hotkey(name));
-        let label = label.trim_start();
-        if name == selected { format!("[{label}]") } else { label.to_string() }
-    });
-    format!("{}\n{HINT}", labels.join("  "))
-}
-
-/// Tell which category a rename chose, and how.
-///
-/// Parameters: category - chosen category; source - manual, title, ai or fallback;
-/// picked - category picked with a key.
-/// Returns: one line.
-fn notice(category: &str, source: &str, picked: &str) -> String {
-    match source {
-        _ if category.is_empty() => "Category: none".into(),
-        "manual" if !picked.is_empty() => format!("Category: {category} ({})", hotkey(picked)),
-        "title" => format!("Category: {category} (named in the new title)"),
-        _ => format!("Category: {category} (AI picked from the new title and session context)"),
-    }
 }

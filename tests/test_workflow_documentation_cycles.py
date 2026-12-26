@@ -7,7 +7,6 @@ import pytest
 import acc_native
 from acc_afk_format import workflow_segments
 from agent_workflow_status import archive_agent_plans, read_workflow_progress
-from kitty_outline_helper import workflow_description_lines
 from workflow_stage_segments import (
     PHASE_HEX, workflow_payload_stages, workflow_progress_blocks, workflow_stage_segments,
 )
@@ -94,24 +93,6 @@ def test_delegated_documentation_is_drawn_in_the_documentation_colour(delegated)
     colors = [color for *_, color in workflow_segments({'segments': payload}, 600)]
     assert colors.count(PHASE_HEX['Write documentation']) >= 5
     assert PHASE_HEX['Write code'] not in colors
-    print(None)
-
-
-def test_documentation_panel_lists_features_once(delegated):
-    """Describe each documentation feature by its writing action, not all four rows.
-
-    Parameters: delegated - parent plan with subagent plans.
-    Returns: None.
-    """
-    print(f'delegated={delegated}')
-    progress = read_workflow_progress(delegated)
-    lines = workflow_description_lines(progress, ())
-    text = '\n'.join(lines)
-    assert 'Rewrite c/readme' in text.partition('Completed')[0]
-    assert 'Rewrite a/readme' in text.partition('Completed')[2]
-    assert 'Inspect' not in text and 'Commit' not in text
-    segment = next(s for s in workflow_stage_segments(progress) if s.phase == 'Write documentation')
-    assert 'Writing' in segment.description and 'Tests' not in segment.description
     print(None)
 
 

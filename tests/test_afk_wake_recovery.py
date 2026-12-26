@@ -82,7 +82,7 @@ def test_wake_keeps_full_desktop_positions(monkeypatch, tmp_path, scenario, runs
         """
         print(f"argv={argv} kwargs={kwargs}")
         output = ""
-        if str(argv[-1]).endswith("afk_windows.py"):
+        if str(argv[-1]).endswith("acc-afk-windows"):
             desktop = "full" if world["full"] else "collapsed"
             output = json.dumps({"42": desktop})
             if kwargs["input"]:
@@ -192,7 +192,7 @@ class ThreeMonitorDesktop:
                 self.serial += self.serial_step
             else:
                 self.drop_link()
-        elif str(argv[-1]).endswith("afk_windows.py") and self.windows:
+        elif str(argv[-1]).endswith("acc-afk-windows") and self.windows:
             output = json.dumps({"42": "full"})
             if kwargs["input"]:
                 self.restored.append(self.layout)

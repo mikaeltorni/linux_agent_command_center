@@ -9,7 +9,12 @@ use crate::lifecycle;
 use crate::opencode_session;
 use crate::opencode_theme;
 use crate::pane;
+use crate::afk::{daily, dashboard, presence};
 use crate::sessions;
+use crate::cli_windows::{self, done, ids};
+use crate::logo;
+use crate::outline::sync::{self, Outlines};
+use crate::placement::{desktop, primary, resolve};
 use crate::tracker::nested::is_nested_hook;
 use crate::note_link;
 use crate::project;
@@ -19,6 +24,7 @@ use crate::skills::{self, session::Entry};
 use crate::prompt_history;
 use crate::run_record;
 use crate::runtime_history;
+use crate::window_select::index::state_dir as state_folder;
 use crate::{task_category, task_time};
 use crate::window_select::grid::{assign_monitors, numbers, Area, Tile};
 use crate::window_snapshot::{Reader, WindowState};
@@ -26,6 +32,7 @@ use crate::workflow;
 use crate::worktree::{self, Resolver, Session};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Number, Value};
+use std::collections::BTreeMap;
 use std::ffi::{CStr, CString, c_char};
 use std::fmt::Display;
 use std::io;
@@ -36,6 +43,8 @@ use std::time::Duration;
 
 /// X11 connection kept between polls; opened by the first request.
 static WINDOWS: Mutex<Option<Reader>> = Mutex::new(None);
+/// Outlines of this process, started by the first request.
+static OUTLINES: LazyLock<Mutex<Outlines>> = LazyLock::new(Mutex::default);
 static RESOLVER: LazyLock<Mutex<Resolver>> = LazyLock::new(Mutex::default);
 
 /// One request from Python.
@@ -76,6 +85,33 @@ enum Request {
     Lifecycle { terminal: Value },
     ChangeTimes { paths: Vec<String> },
     NumberWindows { windows: Vec<(String, Option<i64>, [i64; 4])>, monitors: Vec<[i64; 4]> },
+    CliWindowAssign { windows: Vec<cli_windows::Row>, state_dir: Option<PathBuf> },
+    CliWindowPublish { windows: Vec<cli_windows::Row>, path: Option<PathBuf> },
+    CliWindowRemember { windows: Vec<cli_windows::Row>, state_dir: Option<PathBuf>, env_file: Option<PathBuf> },
+    CliWindowSelect { selector: String, state_dir: Option<PathBuf> },
+    CliWindowDone { env_file: Option<PathBuf> },
+    LogoSync(logo::Request),
+    OutlineSync(sync::Request),
+    OutlineTargets { sessions: BTreeMap<String, String> },
+    OutlineClose,
+    DashboardSources { state: PathBuf },
+    DashboardEntries { rows: Vec<Value>, now: i64 },
+    DashboardSections { rows: Vec<(Value, Option<i64>)> },
+    PresenceLine(Value),
+    IdleSample(Value),
+    DashboardProgress { workflow: Value, estimated: bool, seconds: Value },
+    DashboardElapsed { seconds: i64 },
+    DailyHarnesses { activity: Value, day: String },
+    DailyStars { activity: Value, day: String },
+    DailyLines { activity: Value, day: String, header: String },
+    CompactTokens { count: i64 },
+    PlacementNotes(resolve::Query),
+    PlacementResolve(resolve::Query),
+    PlacementRun(desktop::Job),
+    PlacementSchedule { program: String, job: desktop::Job },
+    PrimaryMonitor,
+    CurrentWindow,
+    CurrentWindowClass,
     RuntimeSpans { home: PathBuf, state: PathBuf },
     SourceSpans { kind: String, path: PathBuf },
     TrackerState { path: PathBuf },
@@ -134,6 +170,69 @@ fn answer(request: Request) -> Value {
     match request {
         Request::WindowStates { windows } => finish(window_states(&windows), json!([])),
         Request::NumberWindows { windows, monitors } => json!({"result": number_windows(windows, monitors), "events": []}),
+        Request::CliWindowAssign { windows, state_dir } => {
+            let folder = state_dir.unwrap_or_else(state_folder);
+            finish(ids::assign(windows, &folder).map_err(|error| error.to_string()), json!([]))
+        }
+        Request::CliWindowPublish { windows, path } => {
+            let target = path.unwrap_or_else(|| ids::path(&state_folder()));
+            finish(ids::publish(&windows, &target).map_err(|error| error.to_string()), json!([]))
+        }
+        Request::CliWindowRemember { windows, state_dir, env_file } => {
+            let folder = state_dir.unwrap_or_else(state_folder);
+            let recorded = done::remember(&windows, &folder, done::env_path(env_file).as_deref());
+            finish(recorded.map_err(|error| error.to_string()), json!([]))
+        }
+        Request::CliWindowSelect { selector, state_dir } => {
+            let folder = state_dir.unwrap_or_else(state_folder);
+            json!({"result": cli_windows::select::answer(&selector, &folder), "events": []})
+        }
+        Request::CliWindowDone { env_file } => {
+            json!({"result": done::read(done::env_path(env_file).as_deref()), "events": []})
+        }
+        Request::OutlineSync(request) => {
+            let problems = OUTLINES.lock().unwrap_or_else(PoisonError::into_inner).sync(&request);
+            json!({"result": null, "events": problems.iter().map(|text| ("warning", text)).collect::<Vec<_>>()})
+        }
+        Request::OutlineTargets { sessions } => {
+            json!({"result": OUTLINES.lock().unwrap_or_else(PoisonError::into_inner).find(&sessions), "events": []})
+        }
+        Request::DashboardSources { state } => json!({"result": dashboard::sources(&state), "events": []}),
+        Request::DashboardEntries { rows, now } => json!({"result": dashboard::entries(&rows, now), "events": []}),
+        Request::DashboardSections { rows } => json!({"result": dashboard::sections(&rows), "events": []}),
+        Request::DashboardProgress { workflow, estimated, seconds } => {
+            json!({"result": crate::afk::labels::progress(&workflow, estimated, seconds.as_f64()), "events": []})
+        }
+        Request::DashboardElapsed { seconds } => json!({"result": crate::afk::labels::elapsed(seconds), "events": []}),
+        Request::DailyHarnesses { activity, day } => json!({"result": daily::harnesses(&activity, &day), "events": []}),
+        Request::DailyStars { activity, day } => json!({"result": daily::stars(&activity, &day), "events": []}),
+        Request::DailyLines { activity, day, header } => json!({"result": daily::lines(&activity, &day, header), "events": []}),
+        Request::IdleSample(fields) => {
+            let sample = serde_json::from_value(fields);
+            finish(sample.map(crate::afk::idle::update), json!([]))
+        }
+        Request::PresenceLine(fields) => {
+            // Decode fractional timestamps after serde has removed the operation tag.
+            let request = serde_json::from_value(fields);
+            finish(request.as_ref().map(presence::line), json!([]))
+        }
+        Request::CompactTokens { count } => json!({"result": presence::compact(count), "events": []}),
+        Request::OutlineClose => {
+            OUTLINES.lock().unwrap_or_else(PoisonError::into_inner).close();
+            json!({"result": null, "events": []})
+        }
+        Request::LogoSync(request) => json!({"result": logo::sync(&request), "events": []}),
+        Request::PlacementNotes(query) => json!({"result": resolve::notes_files(&query), "events": []}),
+        Request::PlacementResolve(query) => {
+            let mut events = Vec::new();
+            let found = resolve::placement(&query, &mut events);
+            finish(found, json!(events))
+        }
+        Request::PlacementRun(job) => json!({"result": desktop::place_now(&job), "events": []}),
+        Request::PlacementSchedule { program, job } => finish(desktop::schedule(&program, &job), json!([])),
+        Request::PrimaryMonitor => json!({"result": primary::monitor(), "events": []}),
+        Request::CurrentWindow => json!({"result": primary::window(), "events": []}),
+        Request::CurrentWindowClass => json!({"result": primary::window_class(), "events": []}),
         Request::ChangeTimes { paths } => json!({"result": worktree::change_times(&paths), "events": []}),
         Request::WorktreeRoot { path } => json!({"result": worktree::root(&path), "events": []}),
         // A refusal is an ordinary answer, so that the caller can tell it from a broken library.

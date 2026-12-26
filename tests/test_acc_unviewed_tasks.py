@@ -8,7 +8,7 @@ from dataclasses import replace
 import pytest
 
 import window_selector
-from acc_window_index import IndexedWindow, publish_window_index
+from window_index_files import IndexedWindow, publish_window_index
 
 
 def seed(tmp_path, monkeypatch, phases=('DONE', 'DONE'), unread=(True, True)):

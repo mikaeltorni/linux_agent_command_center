@@ -186,8 +186,8 @@ def test_configure_does_not_install_bundled_skills():
 
 
 def test_workflow_overlay_reader_is_installed_with_the_outline_helper():
-    """The installed X11 helper must retain its project-local plan reader."""
-    assert {"agent_workflow_status.py", "kitty_outline_helper.py"} <= installed_tracker_modules()
+    """The installed outline module comes with the plan reader."""
+    assert {"agent_workflow_status.py", "kitty_outline.py"} <= installed_tracker_modules()
 
 
 def test_all_isolated_harnesses_leave_prompt_lifecycle_to_acc_pp():

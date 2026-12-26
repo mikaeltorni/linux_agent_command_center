@@ -49,14 +49,31 @@ pub fn is_dotted_status(row: &str) -> bool {
     row.matches('·').count() >= 2 && p::DOTTED_STATUS.is_match(row)
 }
 
+/// Tell whether a row is an explicit scroll-to-bottom indicator pill.
+///
+/// Parameters: row - stripped row.
+/// Returns: true for a harness history scroll pill.
+pub fn is_scroll_indicator(row: &str) -> bool {
+    p::SCROLL_PILL.is_match(row)
+}
+
+/// Tell whether a row is scroll-control furniture around the text box.
+///
+/// Parameters: row - stripped row.
+/// Returns: true for scroll pills, narrow down-arrow pills and scrolled shortcut footers.
+pub fn is_scroll_chrome(row: &str) -> bool {
+    is_scroll_indicator(row) || row == "↓" || p::SCROLLED_FOOTER.is_match(row)
+}
+
 /// Tell whether a row below the text box is status furniture.
 ///
 /// Parameters: line - one row.
-/// Returns: true for blank rows, borders, rules and status rows.
+/// Returns: true for blank rows, borders, rules, scroll indicators and status rows.
 pub fn is_chrome(line: &str) -> bool {
     let row = strip(line);
     row.is_empty()
         || p::CHROME.is_match(row)
+        || is_scroll_chrome(row)
         || codex_effort(row).is_some()
         || is_rule_or_border(row)
         || is_dotted_status(row)
@@ -76,8 +93,8 @@ pub fn is_output(line: &str) -> bool {
 /// Tell whether a row belongs to Codex's compact footer below its composer.
 ///
 /// Parameters: line - one row.
-/// Returns: true for the model row or its warning row.
+/// Returns: true for the model row, its warning row or scrolled shortcut footer.
 pub fn is_codex_footer(line: &str) -> bool {
     let row = strip(line);
-    codex_effort(row).is_some() || row.starts_with('⚠')
+    codex_effort(row).is_some() || row.starts_with('⚠') || p::SCROLLED_FOOTER.is_match(row)
 }

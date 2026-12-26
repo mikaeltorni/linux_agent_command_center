@@ -412,7 +412,7 @@ def test_outline_positions_persist_same_display_as_monitor_group(tmp_path, monke
     Returns: None.
     """
     print(f'tmp_path={tmp_path} monkeypatch={monkeypatch} desktop={desktop}')
-    from acc_window_index import IndexedWindow, publish_window_index
+    from window_index_files import IndexedWindow, publish_window_index
     seed_session(tmp_path)
     monkeypatch.setenv('ACC_TRACKER_STATE_DIR', str(tmp_path))
     monkeypatch.setattr(sessions, '_environ_from_pid', lambda pid: {})
@@ -467,7 +467,7 @@ def test_previous_boot_index_cannot_replace_saved_display(tmp_path, monkeypatch,
     """
     print(f'tmp_path={tmp_path} monkeypatch={monkeypatch} desktop={desktop}')
     import os
-    from acc_window_index import IndexedWindow, publish_window_index
+    from window_index_files import IndexedWindow, publish_window_index
     seed_session(tmp_path)
     poll(tmp_path)
     expected = sessions.get_session('one', root=tmp_path)['terminal_monitor']

@@ -12,7 +12,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import acc_afk_render_text
-from kitty_background_logo import decode_png_rgba
+from PIL import Image
 
 ICONS = Path(__file__).resolve().parent.parent / "assets" / "afk-icons"
 README = Path(__file__).resolve().parent.parent / "README.md"
@@ -42,14 +42,13 @@ def _opaque_colors(kind):
     Returns: set of (r, g, b) tuples used where alpha is 255.
     """
     print(f"kind={kind}")
-    payload = (ICONS / f"{kind}.png").read_bytes()
-    width, height, pixels = decode_png_rgba(payload)
+    pixels = Image.open(ICONS / f"{kind}.png").convert("RGBA").tobytes()
     colors = {
         (pixels[offset], pixels[offset + 1], pixels[offset + 2])
         for offset in range(0, len(pixels), 4)
         if pixels[offset + 3] == 255
     }
-    print(f"width={width} height={height} color_count={len(colors)}")
+    print(f"color_count={len(colors)}")
     return colors
 
 

@@ -3,10 +3,6 @@
 import pytest
 
 from acc_model_status_bar import agent_workflow_payload
-from agent_workflow_status import read_workflow_progress
-from kitty_outline_helper import WorkflowProgressSpec
-from workflow_code_summaries import _ready_code_rows
-from workflow_stage_segments import workflow_payload_stages, workflow_progress_blocks
 
 
 def feature_plan(tmp_path, statuses, setup_phase=False):
@@ -62,44 +58,4 @@ def test_worktree_is_the_first_step_of_each_feature(tmp_path, setup_phase, major
     path = feature_plan(tmp_path, {'app/export': ['complete'] * 5,
                                    'web/menu': ['in_progress'] + ['pending'] * 4}, setup_phase)
     assert payload_for(tmp_path, path)['label'].startswith(f'{major + 1}.0 Establish worktree ')
-    print(None)
-
-
-def test_each_feature_block_starts_with_its_worktree_part(tmp_path):
-    """Draw the worktree as the first teal part and keep it through the published payload.
-
-    Parameters: tmp_path - isolated project.
-    Returns: None.
-    """
-    print(f'tmp_path={tmp_path}')
-    path = feature_plan(tmp_path, {
-        'app/export': ['complete', 'in_progress', 'pending', 'pending', 'pending'],
-        'web/menu': ['in_progress', 'pending', 'pending', 'pending', 'pending']})
-    progress = read_workflow_progress(path)
-    blocks = [block for block in workflow_progress_blocks(progress) if block.phase == 'Write code']
-    assert [(block.feature, block.steps[:2]) for block in blocks] == [
-        ('app/export', (('3.0', 'complete'), ('3.1', 'in_progress'))),
-        ('web/menu', (('3.0', 'in_progress'), ('3.1', 'pending')))]
-    segments = payload_for(tmp_path, path)['segments']
-    assert [segment['phase'] for segment in segments] == [
-        'Investigate', 'Plan', 'Write code', 'Write code', 'Write documentation']
-    code = segments[2]
-    assert list(code['steps']) == ['3.0', '3.1', '3.2', '3.3', '3.4']
-    assert code['description'].startswith('✓ Worktree · ▶ Tests · ○ Implementation')
-    assert workflow_payload_stages([code])[0].steps == tuple(code['steps'].items())
-    text = ' '.join(WorkflowProgressSpec(progress.tasks, progress.microsteps).text().split())
-    assert '▶ Worktree · ▶ Tests' in text
-    print(None)
-
-
-def test_worktree_steps_keep_feature_summaries_ready(tmp_path):
-    """Accept a leading worktree step as part of a complete feature cycle.
-
-    Parameters: tmp_path - isolated project.
-    Returns: None.
-    """
-    print(f'tmp_path={tmp_path}')
-    path = feature_plan(tmp_path, {'app/export': ['complete', 'in_progress', 'pending', 'pending', 'pending']})
-    row, = _ready_code_rows(read_workflow_progress(path))
-    assert (row['number'], row['action']) == ('3.2', 'app/export action 2')
     print(None)

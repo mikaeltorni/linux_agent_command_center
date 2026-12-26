@@ -133,6 +133,8 @@ acc_install_tracker_tools() {
   acc_install_rust_tool acc-github-activity "$1/acc-github-activity" || return 1
   acc_install_rust_tool acc-opencode-free "$1/acc-opencode-free" || return 1
   acc_install_rust_tool acc-focus-window "$1/acc-focus-window" || return 1
+  acc_install_rust_tool acc-outline-helper "$1/acc-outline-helper" || return 1
+  acc_install_rust_tool acc-workspace-placement "$1/acc-workspace-placement" || return 1
   acc_install_rust_tool acc-harness-rates "$1/acc-harness-rates" || return 1
   acc_install_rust_tool acc-tracker "$1/acc-tracker" || return 1
   acc_install_rust_tool acc-limited-windows "$1/acc-limited-windows" || return 1
