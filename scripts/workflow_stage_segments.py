@@ -5,7 +5,6 @@ from __future__ import annotations
 import textwrap
 from dataclasses import dataclass, replace
 from functools import lru_cache
-from functools import lru_cache
 
 from agent_workflow_status import (
     CYCLE_PHASES, WorkflowMicrostep, WorkflowProgress, is_code_stage, workflow_code_cycles,
@@ -202,7 +201,6 @@ def _phase_steps(phase: str, phase_status: str, steps: tuple[WorkflowMicrostep, 
     return result
 
 
-@lru_cache(maxsize=256)
 @lru_cache(maxsize=256)
 def workflow_progress_blocks(progress: WorkflowProgress) -> tuple[WorkflowStage, ...]:
     """Split the code and documentation phases into one bar block per requested feature.
