@@ -289,3 +289,35 @@ echo '[{"identifier":"m","queued":3,"status":"loaded"},{"modelKey":"a","promptTo
     assert run(tmp_path, "lmstudio-status", "extra", program=program).returncode != 0
     assert load(tmp_path)["lmstudio"] == before
     print(None)
+
+
+@pytest.mark.parametrize("program", ["standalone", "python"])
+def test_latest_session_id(tmp_path, program):
+    """Select the newest matching rollout across provider homes.
+    Parameters: tmp_path - isolated tracker root; program - public tracker entrypoint.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path} program={program}")
+    root = tmp_path / ".codex-qwen" / "sessions" / "2026"
+    root.mkdir(parents=True)
+    for index, project in enumerate(("wanted", "other", "malformed"), 1):
+        path = root / f"{index}.jsonl"
+        payload = {"id": f"session-{index}", "cwd": str(tmp_path / project)}
+        path.write_text("{" if index == 3 else json.dumps({"type": "session_meta", "payload": payload}))
+        os.utime(path, (index, index))
+    cases = [
+        ([], 0, "session-2"),
+        (["--cwd", str(tmp_path / "wanted")], 0, "session-1"),
+        (["--kind=api"], 1, ""),
+        (["--kind", "codex", "--codex-home=~/.codex-qwen"], 0, "session-2"),
+        (["--kind", "bad"], 2, ""),
+        (["--cwd"], 2, ""),
+    ]
+    for options, status, expected in cases:
+        result = run(tmp_path, "latest-session-id", *options, program=program)
+        assert result.returncode == status, (options, result.stderr)
+        if expected:
+            assert result.stdout.rstrip().endswith(expected), (options, result.stdout)
+        else:
+            assert "session-" not in result.stdout, options
+    print(None)

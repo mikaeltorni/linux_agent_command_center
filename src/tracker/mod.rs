@@ -3,6 +3,7 @@
 pub mod commands;
 pub mod console;
 pub mod finish;
+pub mod latest;
 pub mod log;
 pub mod lmstudio;
 pub mod model_status;

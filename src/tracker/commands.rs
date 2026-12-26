@@ -27,6 +27,7 @@ pub enum Command {
     /// Store the statistics of an LM Studio log line from standard input.
     LmstudioLog,
     LmstudioStatus,
+    LatestSession { kind: String, cwd: String, home: String },
     Setting(Setting),
     ModelStatus { raw: bool },
     /// Start idle quota windows: every one now, or only those of accounts nobody uses.
@@ -52,6 +53,14 @@ impl Command {
                 ("cancel-shutdown", []) => Command::CancelShutdown,
                 ("reset", []) => Command::Reset,
                 ("lmstudio-log", []) => Command::LmstudioLog,
+                ("latest-session-id", _) => {
+                    let [kind, cwd, home] = options(rest, ["--kind", "--cwd", "--codex-home"])?;
+                    let kind = kind.unwrap_or_else(|| "qwen".into());
+                    if !matches!(kind.as_str(), "codex" | "qwen" | "api" | "openrouter" | "nvidia") {
+                        return None;
+                    }
+                    Command::LatestSession { kind, cwd: cwd.unwrap_or_default(), home: home.unwrap_or_default() }
+                }
                 ("lmstudio-status", []) => Command::LmstudioStatus,
                 ("model-status", flags) if flags.iter().all(|word| *word == "--json") => {
                     Command::ModelStatus { raw: !flags.is_empty() }
@@ -184,6 +193,7 @@ pub fn run(tracker: &Tracker, command: Command) -> u8 {
         Command::CancelShutdown => cancel_shutdown(tracker),
         Command::Reset => reset(tracker),
         Command::LmstudioLog => lmstudio_log(tracker),
+        Command::LatestSession { kind, cwd, home } => Ok(super::latest::show(&kind, &cwd, &home)),
         Command::LmstudioStatus => super::lmstudio::show(tracker),
         Command::Setting(setting) => settings::run(tracker, setting),
         Command::RateLimitStart { automatic } => start_windows(tracker, automatic),

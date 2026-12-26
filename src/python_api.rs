@@ -120,6 +120,7 @@ enum Request {
     TaskCategory(task_category::Operation),
     LmRefresh { models: Value },
     LmSummary { stats: Value },
+    LatestSessionId { folder: PathBuf, cwd: String },
     MonitorMetric(crate::tracker::console::Metric),
     MonitorLines { agents: Vec<Value>, usage: Value, models: Value, displays: Value },
     ModelRead { path: PathBuf, now: i64 },
@@ -324,6 +325,8 @@ fn answer(request: Request) -> Value {
             json!({"result": result, "events": events})
         }
         Request::LmRefresh { models } => json!({"result": crate::tracker::lmstudio::refresh(models), "events":[]}),
+        Request::LatestSessionId { folder, cwd } =>
+            json!({"result": crate::tracker::latest::lookup(&folder, &cwd), "events":[]}),
         Request::MonitorMetric(metric) => json!({"result": crate::tracker::console::metric(metric), "events":[]}),
         Request::MonitorLines { agents, usage, models, displays } =>
             json!({"result": crate::tracker::console::lines(&agents, &usage, &models, &displays), "events":[]}),

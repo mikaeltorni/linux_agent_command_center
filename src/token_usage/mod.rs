@@ -16,7 +16,7 @@ mod tail;
 pub mod vibe;
 
 pub use scanner::Scanner;
-pub(crate) use sources::kind;
+pub(crate) use sources::{kind, walk};
 
 use crate::clock;
 use serde_json::Value;
