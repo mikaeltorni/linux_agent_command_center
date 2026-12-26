@@ -115,7 +115,7 @@ def _register_model_status_parser(sub, parser):
 
     model_status = sub.add_parser("model-status")
     model_status.add_argument("--json", action="store_true")
-    model_status.set_defaults(func=cmd_model_status)
+    model_status.set_defaults(func=native_command("model-status", flags=("json",)))
     print(model_status, file=sys.stderr)
     return model_status
 

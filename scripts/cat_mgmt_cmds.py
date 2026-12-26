@@ -154,29 +154,6 @@ def cmd_status(_args) -> int:
     return 0
 
 
-def cmd_model_status(args) -> int:
-    """Print the provider-grouped model status bar payload.
-
-    Reads the document published by the monitor tick (the same file the
-    optional dock indicator extension renders), so the CLI and the desktop
-    indicator can never disagree.
-
-    Args:
-        args: Parsed CLI namespace; ``--json`` selects raw JSON output.
-
-    Returns:
-        Process exit code (always 0).
-    """
-    from acc_model_status_bar import read_model_status_payload, render_plain
-
-    payload = read_model_status_payload()
-    if getattr(args, "json", False):
-        print(json.dumps(payload, indent=2, sort_keys=True))
-    else:
-        print(render_plain(payload))
-    return 0
-
-
 def close_discord() -> bool:
     """Ask the current user's Discord processes to terminate.
 

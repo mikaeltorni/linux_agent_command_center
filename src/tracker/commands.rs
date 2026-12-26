@@ -27,6 +27,7 @@ pub enum Command {
     /// Store the statistics of an LM Studio log line from standard input.
     LmstudioLog,
     Setting(Setting),
+    ModelStatus { raw: bool },
     /// Start idle quota windows: every one now, or only those of accounts nobody uses.
     RateLimitStart { automatic: bool },
     /// Arguments for `agent-tts`. A setting shows the answer and returns the status of the engine.
@@ -48,6 +49,9 @@ impl Command {
             ("cancel-shutdown", []) => Command::CancelShutdown,
             ("reset", []) => Command::Reset,
             ("lmstudio-log", []) => Command::LmstudioLog,
+            ("model-status", flags) if flags.iter().all(|word| *word == "--json") => {
+                Command::ModelStatus { raw: !flags.is_empty() }
+            }
             ("s", rest) if rest.iter().all(|word| matches!(*word, "-nn" | "--automatic")) => {
                 Command::RateLimitStart { automatic: rest.contains(&"--automatic") }
             }
@@ -173,6 +177,7 @@ pub fn run(tracker: &Tracker, command: Command) -> u8 {
         Command::LmstudioLog => lmstudio_log(tracker),
         Command::Setting(setting) => settings::run(tracker, setting),
         Command::RateLimitStart { automatic } => start_windows(tracker, automatic),
+        Command::ModelStatus { raw } => Ok(super::model_status::show(&tracker.root, raw)),
     };
     done.unwrap_or_else(|error| {
         eprintln!("Cannot run the command: {error}");
