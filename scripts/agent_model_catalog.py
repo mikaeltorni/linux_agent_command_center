@@ -619,18 +619,16 @@ def _drop_vendor_prefix(kind: str, spoken: str) -> str:
 
     Only affects speech; menu and status-bar labels keep the full name.
 
-    Args:
-        kind: Launcher kind the model belongs to (e.g. "claude").
-        spoken: TTS-ready model name, possibly vendor-prefixed.
-
-    Returns:
-        The spoken name without its leading vendor word, unless that word
-        is the entire name.
+    Parameters: kind - provider; spoken - speech label.
+    Returns: label without redundant vendor.
     """
+    print(f"kind={kind} spoken={spoken}", file=sys.stderr)
     prefix = _SPOKEN_VENDOR_PREFIXES.get(kind)
     if not prefix:
+        print(spoken, file=sys.stderr)
         return spoken
     remainder = spoken.removeprefix(f"{prefix} ").strip()
+    print(remainder or spoken, file=sys.stderr)
     return remainder or spoken
 
 
@@ -726,10 +724,16 @@ def display_model(kind: str | None, model: str | None) -> str:
 
 
 def format_model_list(kind: str, command: str) -> str:
-    """Render the supported model flags for a launcher command."""
+    """Render the supported model flags for a launcher command.
+    Parameters: kind - provider; command - launcher name.
+    Returns: formatted model list.
+    """
+    print(f"kind={kind} command={command}", file=sys.stderr)
     specs = model_specs(kind)
     lines = [f"{command} models:"]
     for spec in specs:
         note = f" [{spec.note}]" if spec.note else ""
         lines.append(f"  -{spec.flag:<30} {spec.model}{note}")
-    return "\n".join(lines)
+    result = "\n".join(lines)
+    print(result, file=sys.stderr)
+    return result

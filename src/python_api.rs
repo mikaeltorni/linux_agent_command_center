@@ -194,7 +194,8 @@ fn number_windows(windows: Vec<(String, Option<i64>, [i64; 4])>, monitors: Vec<[
 /// Parameters: request - decoded request.
 /// Returns: the reply object.
 fn answer(request: Request) -> Value {
-    match request {
+    eprintln!("request=<redacted>");
+    let reply = match request {
         Request::WindowStates { windows } => finish(window_states(&windows), json!([])),
         Request::WindowIcons(operation) => window_icons::api::answer(operation),
         Request::AfkReview(operation) => review::answer(operation),
@@ -413,7 +414,9 @@ fn answer(request: Request) -> Value {
             finish(result, json!(events))
         }
         request => look_up(request),
-    }
+    };
+    eprintln!("reply=<redacted>");
+    reply
 }
 
 /// Turn an outcome into a reply.
