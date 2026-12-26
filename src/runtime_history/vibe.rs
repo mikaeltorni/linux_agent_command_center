@@ -8,6 +8,20 @@ use std::collections::HashMap;
 use std::io;
 use std::path::{Path, PathBuf};
 
+/// Tell whether a saved projection belongs to a subagent session.
+///
+/// Parameters: data - decoded projection-state document.
+/// Returns: true only for an object session with a truthy parent ID.
+pub fn projection_is_subagent(data: &Value) -> bool {
+    eprintln!("vibe::projection_is_subagent data_type={}", if data.is_object() { "object" } else { "other" });
+    let session = data.as_object().and_then(|root| root.get("snapshot"))
+        .and_then(Value::as_object).and_then(|snapshot| snapshot.get("session"))
+        .and_then(Value::as_object);
+    let result = session.is_some_and(|row| row.get("parentSessionId").is_some_and(truthy));
+    eprintln!("result={result}");
+    result
+}
+
 /// Read the finished turns of a session.
 ///
 /// Parameters: path - saved session; journals - its journals in order.
