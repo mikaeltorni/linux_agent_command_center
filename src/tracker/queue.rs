@@ -13,10 +13,10 @@ const REGISTER_MICROS: i64 = 10_000_000;
 pub fn settle(tracker: &Tracker, state: &mut Object) -> bool {
     eprintln!("tracker=<redacted> state=<redacted>");
     let steps = [
-        remove_ended_agents(tracker, state),
-        scan::discover(tracker, state),
+        !remove_ended_agents(tracker, state).is_empty(),
+        !scan::discover(tracker, state).is_empty(),
         deliver_interrupts(tracker, state),
-        cancel_orphans(tracker, state),
+        !cancel_orphans(tracker, state).is_empty(),
         finish_ended_items(tracker, state),
         mark_all_done(state),
     ];
@@ -44,8 +44,8 @@ fn edit_items(state: &mut Object, edit: impl FnMut(&mut Object) -> bool) -> usiz
 
 /// Remove agents whose process is gone.
 /// Parameters: tracker - files and log; state - agent table.
-/// Returns: whether an agent was removed.
-fn remove_ended_agents(tracker: &Tracker, state: &mut Object) -> bool {
+/// Returns: labels or tokens of the removed agents.
+pub(crate) fn remove_ended_agents(tracker: &Tracker, state: &mut Object) -> Vec<String> {
     eprintln!("tracker=<redacted> state=<redacted>");
     let mut removed = Vec::new();
     if let Some(agents) = state.get_mut("agents").and_then(Value::as_object_mut) {
@@ -61,15 +61,14 @@ fn remove_ended_agents(tracker: &Tracker, state: &mut Object) -> bool {
     if !removed.is_empty() {
         tracker.log.add(&format!("stale removed: {}", removed.join(", ")));
     }
-    let changed = !removed.is_empty();
-    eprintln!("result={changed}");
-    changed
+    eprintln!("result={}", !removed.is_empty());
+    removed
 }
 
 /// Clear any legacy pending Local interrupt entries without interrupting live sessions.
 /// Parameters: _tracker - files and log; state - agent table.
 /// Returns: whether any stale entries were cleared.
-fn deliver_interrupts(_tracker: &Tracker, state: &mut Object) -> bool {
+pub(crate) fn deliver_interrupts(_tracker: &Tracker, state: &mut Object) -> bool {
     eprintln!("_tracker=<redacted> state=<redacted>");
     let Some(pending) = state.get_mut("pending_qwen_interrupts").and_then(Value::as_object_mut) else {
         eprintln!("false");
@@ -83,8 +82,8 @@ fn deliver_interrupts(_tracker: &Tracker, state: &mut Object) -> bool {
 
 /// Close queue items whose waiting command is gone.
 /// Parameters: tracker - files and log; state - agent table.
-/// Returns: whether an item changed.
-pub(super) fn cancel_orphans(tracker: &Tracker, state: &mut Object) -> bool {
+/// Returns: identifiers of the items whose status changed.
+pub(crate) fn cancel_orphans(tracker: &Tracker, state: &mut Object) -> Vec<String> {
     eprintln!("tracker=<redacted> state=<redacted>");
     let mut removed = Vec::new();
     edit_items(state, |item| {
@@ -106,9 +105,8 @@ pub(super) fn cancel_orphans(tracker: &Tracker, state: &mut Object) -> bool {
     if !removed.is_empty() {
         tracker.log.add(&format!("stale queue removed: {}", removed.join(", ")));
     }
-    let changed = !removed.is_empty();
-    eprintln!("result={changed}");
-    changed
+    eprintln!("result={}", !removed.is_empty());
+    removed
 }
 
 /// Close running items whose agent ended.

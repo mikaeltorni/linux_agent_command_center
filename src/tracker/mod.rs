@@ -13,6 +13,7 @@ pub mod queue;
 pub mod scan;
 mod settings;
 pub mod speech;
+pub mod status;
 
 use crate::nvidia_proxy::translate::truthy;
 use crate::state::store;

@@ -321,3 +321,52 @@ def test_latest_session_id(tmp_path, program):
         else:
             assert "session-" not in result.stdout, options
     print(None)
+
+
+@pytest.mark.parametrize("program", ["standalone", "python"])
+def test_status_refresh(tmp_path, program):
+    """Report active sessions and retire stale rows without triggering shutdown.
+    Parameters: tmp_path - isolated tracker root; program - public tracker entrypoint.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path} program={program}")
+    active = {"pid": os.getpid(), "kind": "vibe", "active_turn": True, "project_name": "Visible"}
+    stale = {"pid": 2147483647, "label": "Gone"}
+    queued = {"status": "queued", "owner_pid": 2147483647, "id": "stale-item"}
+    save(tmp_path, agents={"live": active, "gone": stale}, qwen_queue=[queued],
+         shutdown_requested=True, pending_qwen_interrupts={"old": {}})
+    result = run(tmp_path, "status", program=program)
+    assert result.returncode == 0, result.stderr
+    assert "Removed stale sessions: Gone" in result.stdout
+    assert "Removed stale queue item(s): stale-item" in result.stdout
+    assert "1 tracked session(s) running:" in result.stdout
+    assert "Visible (Mistral Vibe, pid " in result.stdout
+    assert "Shutdown is armed" in result.stdout
+    state = load(tmp_path)
+    assert state["agents"]["live"] == active and "gone" not in state["agents"]
+    assert state["qwen_queue"][0]["status"] == "cancelled"
+    assert state["pending_qwen_interrupts"] == {} and state["shutdown_requested"]
+    save(tmp_path)
+    empty = run(tmp_path, "status", program=program)
+    assert empty.returncode == 0 and "No tracked sessions running." in empty.stdout
+    print(None)
+
+
+@pytest.mark.parametrize("program", ["standalone", "python"])
+def test_pending_interrupt_cleanup(tmp_path, program):
+    """Reject malformed delays and clear legacy requests without touching live agents.
+    Parameters: tmp_path - isolated tracker root; program - public tracker entrypoint.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path} program={program}")
+    command = "process-pending-qwen-interrupts"
+    agents = {"live": {"pid": os.getpid(), "active_turn": True}}
+    save(tmp_path, agents=agents, pending_qwen_interrupts={"old": {}})
+    initial = load(tmp_path)
+    assert run(tmp_path, command, "--delay=bad", program=program).returncode == 2
+    assert load(tmp_path) == initial
+    assert run(tmp_path, command, "--delay", "0.001", program=program).returncode == 0
+    state = load(tmp_path)
+    assert state["pending_qwen_interrupts"] == {} and state["agents"] == agents
+    assert run(tmp_path, command, program=program).returncode == 0
+    print(None)

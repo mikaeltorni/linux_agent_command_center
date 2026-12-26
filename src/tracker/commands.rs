@@ -24,6 +24,8 @@ pub enum Command {
     SetChildPid { token: String, pid: i64 },
     CancelShutdown,
     Reset,
+    Status,
+    ProcessPendingInterrupts { delay: f64 },
     /// Store the statistics of an LM Studio log line from standard input.
     LmstudioLog,
     LmstudioStatus,
@@ -52,6 +54,8 @@ impl Command {
                 ("queue", ["retry", id]) if positional(id) => Command::QueueRetry(id.to_string()),
                 ("cancel-shutdown", []) => Command::CancelShutdown,
                 ("reset", []) => Command::Reset,
+                ("status", []) => Command::Status,
+                ("process-pending-qwen-interrupts", _) => Command::ProcessPendingInterrupts { delay: delay(rest)? },
                 ("lmstudio-log", []) => Command::LmstudioLog,
                 ("latest-session-id", _) => {
                     let [kind, cwd, home] = options(rest, ["--kind", "--cwd", "--codex-home"])?;
@@ -133,6 +137,26 @@ fn options<const N: usize>(words: &[&str], names: [&str; N]) -> Option<[Option<S
     Some(values)
 }
 
+/// Read the optional cleanup delay.
+///
+/// Parameters: words - arguments after the command name.
+/// Returns: the last delay in seconds, or None for malformed arguments.
+fn delay(words: &[&str]) -> Option<f64> {
+    eprintln!("words=<redacted delay arguments>");
+    let mut words = words.iter();
+    let mut result = 0.0;
+    while let Some(word) = words.next() {
+        let value = match word.split_once('=') {
+            Some(("--delay", value)) => value,
+            None if *word == "--delay" => *words.next()?,
+            _ => return None,
+        };
+        result = value.parse().ok()?;
+    }
+    eprintln!("result={result}");
+    Some(result)
+}
+
 /// Read a speech setting.
 ///
 /// Parameters: name - setting; words - optional new value.
@@ -192,6 +216,8 @@ pub fn run(tracker: &Tracker, command: Command) -> u8 {
         Command::SetChildPid { token, pid } => set_child_pid(tracker, &token, pid),
         Command::CancelShutdown => cancel_shutdown(tracker),
         Command::Reset => reset(tracker),
+        Command::Status => super::status::show(tracker),
+        Command::ProcessPendingInterrupts { delay } => super::status::process_pending(tracker, delay),
         Command::LmstudioLog => lmstudio_log(tracker),
         Command::LatestSession { kind, cwd, home } => Ok(super::latest::show(&kind, &cwd, &home)),
         Command::LmstudioStatus => super::lmstudio::show(tracker),
@@ -215,7 +241,7 @@ fn list(tracker: &Tracker) -> io::Result<u8> {
     eprintln!("tracker=<redacted>");
     let mut lines = String::new();
     tracker.update(|state| {
-        let changed = queue::cancel_orphans(tracker, state);
+        let changed = !queue::cancel_orphans(tracker, state).is_empty();
         for item in items(state) {
             let prompt = text(item, "prompt");
             let short: String = prompt.chars().take(PROMPT_WIDTH - 3).collect();
@@ -498,10 +524,14 @@ mod tests {
     /// Returns: None.
     #[test]
     fn leaves_other_lines_to_python() {
-        for line in ["", "status", "queue", "queue cancel", "queue cancel -h", "queue list x", "reset --help",
+        for line in ["", "queue", "queue cancel", "queue cancel -h", "queue list x", "reset --help", "status extra",
+                     "process-pending-qwen-interrupts --delay=bad", "process-pending-qwen-interrupts --delay",
                      "set-child-pid --token a", "set-child-pid --token a --pid x", "speed 1 2", "silent maybe", "voice --text a"] {
             assert_eq!(Command::parse(&line.split_whitespace().collect::<Vec<_>>()), None, "{line}");
         }
+        assert_eq!(Command::parse(&["status"]), Some(Command::Status));
+        assert_eq!(Command::parse(&["process-pending-qwen-interrupts", "--delay", "0.001"]),
+                   Some(Command::ProcessPendingInterrupts { delay: 0.001 }));
         let child = Command::SetChildPid { token: "a".into(), pid: 7 };
         assert_eq!(Command::parse(&["set-child-pid", "--pid=7", "--token", "a"]), Some(child));
     }
