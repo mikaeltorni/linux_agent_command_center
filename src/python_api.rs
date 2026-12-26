@@ -120,6 +120,8 @@ enum Request {
     NestedHook { root: PathBuf, command: String, token: String },
     OpencodeTheme(opencode_theme::Environment),
     TaskCategory(task_category::Operation),
+    LmRefresh { models: Value },
+    LmSummary { stats: Value },
     ModelRead { path: PathBuf, now: i64 },
     ModelText { payload: Value, now: i64 },
     ModelPhase { agent: Value, now: i64 },
@@ -328,6 +330,8 @@ fn answer(request: Request) -> Value {
             let (result, events) = task_category::run(&operation);
             json!({"result": result, "events": events})
         }
+        Request::LmRefresh { models } => json!({"result": crate::tracker::lmstudio::refresh(models), "events":[]}),
+        Request::LmSummary { stats } => json!({"result": crate::tracker::lmstudio::summary(&stats), "events":[]}),
         Request::ModelRead { path, now } => json!({"result": crate::tracker::model_status::read(&path,now), "events":[]}),
         Request::ModelText { payload, now } => json!({"result": crate::tracker::model_status::render(&payload,now), "events":[]}),
         Request::ModelPhase { agent, now } => json!({"result": crate::tracker::model_status::phase(&agent,now), "events":[]}),

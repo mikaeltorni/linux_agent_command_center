@@ -13,6 +13,8 @@ Components:
   - format_duration: compact elapsed time from an ISO start timestamp.
 """
 
+import sys
+import acc_native
 from datetime import datetime, timezone
 
 
@@ -75,23 +77,14 @@ def format_usage_summary(usage: dict) -> str:
 
 
 def format_lmstudio_summary(stats: dict) -> str:
-    """Format LM Studio throughput for the monitor."""
-    if not stats:
-        return "LM TPS n/a"
-    parts = [fmt_tps(stats.get("tokensPerSecond"))]
-    predicted = stats.get("predictedTokensCount")
-    prompt = stats.get("promptTokensCount")
-    queued = stats.get("queued")
-    status = stats.get("status")
-    if predicted is not None:
-        parts.append(f"out {fmt_number(predicted)}")
-    if prompt is not None:
-        parts.append(f"in {fmt_number(prompt)}")
-    if status:
-        parts.append(str(status))
-    if queued not in (None, 0):
-        parts.append(f"q {queued}")
-    return ", ".join(parts)
+    """Format LM Studio throughput for the monitor.
+    Parameters: stats - model process and prediction counters.
+    Returns: a compact status line.
+    """
+    print("stats=<redacted model data>", file=sys.stderr)
+    result = acc_native.call(None, "lm_summary", stats=stats)
+    print("result=<redacted model status>", file=sys.stderr)
+    return result
 
 
 def format_duration(started_at: str | None) -> str:
