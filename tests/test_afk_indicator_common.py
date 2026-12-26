@@ -333,6 +333,41 @@ def _load_indicator_with_stubbed_tk(name):
     return module
 
 
+def _install_fake_command(directory, name, body):
+    """Install an isolated Python command for public native-boundary tests.
+
+    Parameters: directory - temporary command directory; name - executable name; body - Python source without a shebang.
+    Returns: the executable path.
+    """
+    print(f"directory={directory} name={name} body_chars={len(body)}")
+    path = directory / name
+    path.write_text(f"#!{sys.executable}\n{body}", encoding="utf-8")
+    path.chmod(0o755)
+    print(path)
+    return path
+
+
+def _install_fake_mute_command(directory, state):
+    """Install a pactl fake whose mute state changes through an isolated file.
+
+    Parameters: directory - temporary command directory; state - mute-state file read by the fake.
+    Returns: the fake pactl path.
+    """
+    print(f"directory={directory} state={state}")
+    body = rf"""import os, sys
+assert sys.argv[1:] == ["get-sink-mute", "@DEFAULT_SINK@"]
+assert os.environ.get("LC_ALL") == "C"
+with open({str(state)!r}, encoding="utf-8") as stream:
+    muted = stream.read()
+if muted == "missing":
+    sys.exit(1)
+os.write(1, b"Mute: yes\n" if muted == "yes" else b"Mute: no\n")
+"""
+    result = _install_fake_command(directory, "pactl", body)
+    print(result)
+    return result
+
+
 def _status_launcher():
     """Extract the exact launcher body written by the installer.
 

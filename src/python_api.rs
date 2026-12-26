@@ -9,7 +9,7 @@ use crate::lifecycle;
 use crate::opencode_session;
 use crate::opencode_theme;
 use crate::pane;
-use crate::afk::{activity_socket, card_geometry, card_helpers, daily, daily_geometry, dashboard, media, presence, presentation, review, snapshot, spotify, workflow_format};
+use crate::afk::{activity_socket, card_geometry, card_helpers, daily, daily_geometry, dashboard, media, presence, presentation, review, snapshot, snapshot_readers, spotify, workflow_format};
 use crate::sessions;
 use crate::cli_windows::{self, done, ids};
 use crate::logo;
@@ -60,6 +60,7 @@ enum Request {
     AfkSpotify(spotify::Operation),
     AfkCardGeometry(card_geometry::Operation),
     AfkSnapshot(snapshot::Operation),
+    AfkSnapshotReaders(snapshot_readers::Operation),
     AfkPresentation(presentation::Operation),
     AfkWorkflowFormat(workflow_format::Operation),
     AfkCardHelpers(card_helpers::Operation),
@@ -202,6 +203,7 @@ fn answer(request: Request) -> Value {
         Request::AfkSpotify(operation) => spotify::answer(operation),
         Request::AfkCardGeometry(operation) => card_geometry::answer(operation),
         Request::AfkSnapshot(operation) => snapshot::answer(operation),
+        Request::AfkSnapshotReaders(operation) => snapshot_readers::answer(operation),
         Request::AfkPresentation(operation) => presentation::answer(operation),
         Request::AfkWorkflowFormat(operation) => workflow_format::answer(operation),
         Request::AfkCardHelpers(operation) => card_helpers::answer(operation),

@@ -12,6 +12,7 @@ from test_afk_indicator_common import (
     _ManualCanvas,
     _ManualWindow,
     _bg_canvas_spy,
+    _install_fake_mute_command,
     _load_afk_module,
     _load_indicator_with_stubbed_tk,
     _status_launcher,
@@ -484,19 +485,12 @@ def test_afk_watch_uses_current_output_mute_delay(monkeypatch, tmp_path):
         "afk_muted_timeout_seconds": 300,
     }))
 
-    def probe_mute(argv, **kwargs):
-        """Simulate a pulse-compatible sink, including an unavailable query.
-
-        Parameters: argv - external command and arguments; kwargs - subprocess options.
-        Returns: the pactl mute status line.
-        """
-        print(f"argv={argv} kwargs={kwargs}")
-        assert argv == ["env", "LC_ALL=C", "pactl", "get-sink-mute", "@DEFAULT_SINK@"], argv
-        if muted is None:
-            raise OSError("no default audio sink")
-        result = "Mute: yes\n" if muted else "Mute: no\n"
-        print(result)
-        return result
+    commands = tmp_path / "bin"
+    commands.mkdir()
+    state = tmp_path / "mute-state"
+    _install_fake_mute_command(commands, state)
+    monkeypatch.setenv("PATH", f"{commands}:/usr/bin:/bin")
+    real_run = subprocess.run
 
     def execute(argv, **kwargs):
         """Record X11 power requests without changing the live desktop.
@@ -507,6 +501,10 @@ def test_afk_watch_uses_current_output_mute_delay(monkeypatch, tmp_path):
         print(f"argv={argv} kwargs={kwargs}")
         if argv[-1] == "describe":
             result = subprocess.CompletedProcess(argv, 0, "")
+            print(result)
+            return result
+        if argv[:2] == ["env", "LC_ALL=C"]:
+            result = real_run(argv, **kwargs)
             print(result)
             return result
         assert argv[:3] == ["xset", "dpms", "force"], argv
@@ -527,10 +525,10 @@ def test_afk_watch_uses_current_output_mute_delay(monkeypatch, tmp_path):
             (300000, None), (10799999, False), (10800000, False), (200, False),
             (299999, True), (300000, True), (210, True),
         ):
+            state.write_text("missing" if muted is None else "yes" if muted else "no", encoding="utf-8")
             ticks.pop(0)()
         print(None)
 
-    monkeypatch.setattr(module.subprocess, "check_output", probe_mute)
     monkeypatch.setattr(module.subprocess, "run", execute)
     monkeypatch.setattr(window, "mainloop", run_ticks)
     module.main()
