@@ -134,7 +134,7 @@ SNAPSHOT_FILENAME = "agent_status_snapshot.json"
 READINESS_FIELDS = (
     "ready_completed_at", "ready_run_seen", "ready_footer_last",
     "display_run_started_at", "awaiting_user_answer", "native_review", "run_clock",
-    "rate_wait_active", "queued_reset_at", "model_at_capacity",
+    "rate_wait_active", "pane_reset_active", "queued_reset_at", "claude_reset_zone", "model_at_capacity",
 )
 AWAITING_USER_ANSWER = "awaiting-user-answer"
 
