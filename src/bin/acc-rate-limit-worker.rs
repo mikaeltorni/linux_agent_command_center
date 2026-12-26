@@ -1,6 +1,6 @@
 //! Background program that starts idle Codex and Antigravity quota windows.
 
-use acc_tools::quota::{antigravity, Worker};
+use acc_tools::quota::{antigravity, check_once, Worker};
 use acc_tools::state::store;
 use acc_tools::{clock, tracker::Tracker};
 use std::fs::DirBuilder;
@@ -19,7 +19,7 @@ fn main() -> ExitCode {
     let arguments: Vec<String> = std::env::args().skip(1).collect();
     let words: Vec<&str> = arguments.iter().map(String::as_str).collect();
     let result = match words[..] {
-        ["--once", program, project] => check_once(program, project),
+        ["--once", program, project] => check_once(&Tracker::from_env(), program.into(), project.into()),
         [program] if program != "--once" => run(program),
         _ => {
             eprintln!("usage: acc-rate-limit-worker [--once] TRACKER [PROJECT]");
@@ -33,16 +33,6 @@ fn main() -> ExitCode {
             ExitCode::FAILURE
         }
     }
-}
-
-/// Check the windows one time.
-/// Parameters: program - tracker program; project - directory for the probes.
-/// Returns: nothing, or the first failure after both checks ran.
-fn check_once(program: &str, project: &str) -> io::Result<()> {
-    let tracker = Tracker::from_env();
-    let now = clock::now_micros() as f64 / 1e6;
-    let codex = Worker::new(tracker.clone(), program.into(), project.into()).check_codex(now);
-    codex.and(antigravity::check(&tracker, now))
 }
 
 /// Check the windows every two seconds. Only one worker runs at a time.

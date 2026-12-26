@@ -2,7 +2,8 @@
 
 use super::settings::{self, Setting};
 use super::{now, queue, text, Object, Tracker};
-use crate::state::home_dir;
+use crate::quota::{self, refresh};
+use crate::state::{find_program, home_dir};
 use serde_json::{json, Value};
 use std::io;
 use std::path::PathBuf;
@@ -26,6 +27,8 @@ pub enum Command {
     /// Store the statistics of an LM Studio log line from standard input.
     LmstudioLog,
     Setting(Setting),
+    /// Start idle quota windows: every one now, or only those of accounts nobody uses.
+    RateLimitStart { automatic: bool },
     /// Arguments for `agent-tts`. A setting shows the answer and returns the status of the engine.
     Speech { arguments: Vec<String>, setting: bool },
 }
@@ -45,6 +48,9 @@ impl Command {
             ("cancel-shutdown", []) => Command::CancelShutdown,
             ("reset", []) => Command::Reset,
             ("lmstudio-log", []) => Command::LmstudioLog,
+            ("s", rest) if rest.iter().all(|word| matches!(*word, "-nn" | "--automatic")) => {
+                Command::RateLimitStart { automatic: rest.contains(&"--automatic") }
+            }
             ("set-child-pid", _) => {
                 let [token, pid] = options(rest, ["--token", "--pid"])?;
                 Command::SetChildPid { token: token?, pid: pid?.parse().ok()? }
@@ -166,6 +172,7 @@ pub fn run(tracker: &Tracker, command: Command) -> u8 {
         Command::Reset => reset(tracker),
         Command::LmstudioLog => lmstudio_log(tracker),
         Command::Setting(setting) => settings::run(tracker, setting),
+        Command::RateLimitStart { automatic } => start_windows(tracker, automatic),
     };
     done.unwrap_or_else(|error| {
         eprintln!("Cannot run the command: {error}");
@@ -411,19 +418,45 @@ fn speak(tracker: &Tracker, arguments: &[String], setting: bool) -> u8 {
     }
 }
 
+/// Start idle quota windows from the current project.
+///
+/// Parameters: tracker - files and log; automatic - leave accounts in use alone.
+/// Returns: the exit status, or why the automatic check failed.
+fn start_windows(tracker: &Tracker, automatic: bool) -> io::Result<u8> {
+    eprintln!("tracker={:?} automatic={automatic}",tracker.root);
+    let program = python_program().to_string_lossy().into_owned();
+    if !automatic {
+        let result = refresh::start(tracker, program);
+        eprintln!("result=Ok({result})");
+        return Ok(result);
+    }
+    let folder = std::env::current_dir()?;
+    quota::check_once(tracker, program, refresh::git_root(&folder).unwrap_or(folder))?;
+    eprintln!("result=Ok(0)");
+    Ok(0)
+}
+
+/// Locate the Python tracker.
+///
+/// Parameters: none.
+/// Returns: the program installed beside this one, or the one of the checkout.
+pub fn python_program() -> PathBuf {
+    let name = "codex-agent-tracker";
+    let folder = std::env::current_exe().ok().and_then(|path| Some(path.parent()?.to_path_buf())).unwrap_or_default();
+    let installed = folder.join(name);
+    if installed.is_file() { installed } else { folder.join("../../scripts").join(name) }
+}
+
 /// Locate the speech engine.
 ///
 /// Parameters: none; reads HOME and PATH.
 /// Returns: the installed program, or None.
 fn engine() -> Option<PathBuf> {
-    use std::os::unix::fs::PermissionsExt;
     let local = home_dir().join(".local/bin/agent-tts");
     if local.is_file() {
         return Some(local);
     }
-    let folders = std::env::var_os("PATH")?;
-    std::env::split_paths(&folders).map(|folder| folder.join("agent-tts"))
-        .find(|path| path.metadata().is_ok_and(|data| data.is_file() && data.permissions().mode() & 0o111 != 0))
+    find_program("agent-tts")
 }
 
 #[cfg(test)]

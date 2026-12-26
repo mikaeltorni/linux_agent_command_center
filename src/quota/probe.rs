@@ -15,17 +15,21 @@ const HISTORY: &str = "2147483647";
 
 /// Start a probe and log the outcome.
 /// Parameters: worker - program, directory and log; account - account to use.
-/// Returns: None.
-pub fn start(worker: &Worker, account: &Account) {
+/// Returns: whether the probe started.
+pub fn start(worker: &Worker, account: &Account) -> bool {
+    eprintln!("worker={:?} account={}", worker.directory, account.id);
     let result = private_home(account).and_then(|home| {
         launch(worker, account, &home).inspect_err(|_| {
             let _ = fs::remove_dir_all(&home);
         })
     });
+    let started = result.is_ok();
     worker.tracker.log.add(&match result {
         Ok(session) => format!("rate-limit probe spawned instance={} tmux={session} cleanup_seconds={SECONDS}", account.id),
         Err(error) => format!("rate-limit probe failed instance={} error={error}", account.id),
     });
+    eprintln!("result={started}");
+    started
 }
 
 /// Create a Codex home that holds the login of an account and none of its settings.

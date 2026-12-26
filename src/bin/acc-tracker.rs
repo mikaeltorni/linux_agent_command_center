@@ -1,10 +1,9 @@
 //! Runs the ported `codex-agent-tracker` commands. The Python program runs every other command line.
 
-use acc_tools::tracker::{commands::{self, Command}, Tracker};
+use acc_tools::tracker::{commands::{self, python_program, Command}, Tracker};
 use std::env;
 use std::ffi::OsString;
 use std::os::unix::process::CommandExt;
-use std::path::PathBuf;
 use std::process::{self, ExitCode};
 
 /// Set by the Python program, so that an unknown command line cannot go back and forth.
@@ -28,15 +27,4 @@ fn main() -> ExitCode {
     let error = process::Command::new(&program).args(&words).exec();
     eprintln!("Cannot run {}: {error}", program.display());
     ExitCode::from(127)
-}
-
-/// Locate the Python tracker.
-///
-/// Parameters: none.
-/// Returns: the program installed beside this one, or the one of the checkout.
-fn python_program() -> PathBuf {
-    let name = "codex-agent-tracker";
-    let folder = env::current_exe().ok().and_then(|path| Some(path.parent()?.to_path_buf())).unwrap_or_default();
-    let installed = folder.join(name);
-    if installed.is_file() { installed } else { folder.join("../../scripts").join(name) }
 }

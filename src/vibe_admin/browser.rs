@@ -1,7 +1,7 @@
 //! Runs the dedicated Chrome profile that is signed in to Mistral.
 use super::api::{quote, range, tokens, usage_url, ORIGIN};
 use super::Failure;
-use crate::state::home_dir;
+use crate::state::{find_program, home_dir};
 use crate::token_usage::Days;
 use std::fs::{self, DirBuilder, File, Permissions, TryLockError};
 use std::io::{self, Read};
@@ -29,7 +29,7 @@ impl Session {
     /// Returns: the session. `NotFound` asks for a login, `WouldBlock` means that the profile is in use.
     fn open(login: bool) -> io::Result<Self> {
         let profile = home_dir().join(PROFILE);
-        let program = find_program().ok_or_else(|| io::Error::other("Install Google Chrome or Chromium to read Vibe usage"))?;
+        let program = PROGRAMS.iter().find_map(|name| find_program(name)).ok_or_else(|| io::Error::other("Install Google Chrome or Chromium to read Vibe usage"))?;
         if login {
             DirBuilder::new().recursive(true).mode(0o700).create(&profile)?;
             fs::set_permissions(&profile, Permissions::from_mode(0o700))?;
@@ -97,15 +97,6 @@ impl Session {
         }
         receiver.recv_timeout(TIMEOUT.saturating_sub(started.elapsed()).max(PAUSE)).map_err(|_| late())?
     }
-}
-
-/// Find Chrome or Chromium.
-/// Parameters: none; reads PATH.
-/// Returns: the first program that can be run.
-fn find_program() -> Option<PathBuf> {
-    let folders: Vec<PathBuf> = std::env::split_paths(&std::env::var_os("PATH")?).collect();
-    let runs = |path: &PathBuf| fs::metadata(path).is_ok_and(|data| data.is_file() && data.permissions().mode() & 0o111 != 0);
-    PROGRAMS.iter().find_map(|name| folders.iter().map(|folder| folder.join(name)).find(runs))
 }
 
 /// Open the usage page and wait until the user closes the window.
