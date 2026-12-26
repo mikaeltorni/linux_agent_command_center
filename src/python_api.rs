@@ -82,6 +82,9 @@ enum Request {
     NestedHook { root: PathBuf, command: String, token: String },
     OpencodeTheme(opencode_theme::Environment),
     TaskCategory(task_category::Operation),
+    ModelRead { path: PathBuf, now: i64 },
+    ModelText { payload: Value, now: i64 },
+    ModelPhase { agent: Value, now: i64 },
     // serde cannot read an f64 in a tagged request while numbers keep their exact text.
     // The same applies to the numbers inside `work` and `pass`.
     RunRecords { pass: Value },
@@ -217,6 +220,9 @@ fn answer(request: Request) -> Value {
             let (result, events) = task_category::run(&operation);
             json!({"result": result, "events": events})
         }
+        Request::ModelRead { path, now } => json!({"result": crate::tracker::model_status::read(&path,now), "events":[]}),
+        Request::ModelText { payload, now } => json!({"result": crate::tracker::model_status::render(&payload,now), "events":[]}),
+        Request::ModelPhase { agent, now } => json!({"result": crate::tracker::model_status::phase(&agent,now), "events":[]}),
         Request::TaskTime { path, timeout, work } => {
             let timeout = Duration::from_secs_f64(timeout.as_f64().unwrap_or_default().clamp(0.0, 60.0));
             let result = serde_json::from_value(work).map_err(|error| error.to_string())

@@ -148,6 +148,20 @@ def _published_timestamp(value: Any) -> str:
     return str(value or "").strip()
 
 
+def _model_clock(now: datetime | None) -> int:
+    """Convert the model display clock to native time.
+    Parameters: now - optional UTC clock reading.
+    Returns: microseconds since the Unix epoch.
+    """
+    print(f"now={now}", file=sys.stderr)
+    moment = now or datetime.now(timezone.utc)
+    if moment.tzinfo is None:
+        moment = moment.replace(tzinfo=timezone.utc)
+    result = round(moment.timestamp() * 1_000_000)
+    print(result, file=sys.stderr)
+    return result
+
+
 def format_agent_phase_label(
     agent: dict[str, Any],
     *,
@@ -159,37 +173,6 @@ def format_agent_phase_label(
     Returns: Active or paused task clock, unknown clock ``--:--``, or idle phase word.
     """
     print(f"agent=<redacted> now={now}", file=sys.stderr)
-    phase = str(agent.get("phase") or "").strip().upper() or "?"
-    reset_at = parse_iso_instant(agent.get("queued_reset_at"))
-    if reset_at is not None:
-        reference = now or datetime.now(timezone.utc)
-        if reference.tzinfo is None:
-            reference = reference.replace(tzinfo=timezone.utc)
-        remaining = int((reset_at - reference).total_seconds())
-        if remaining > 0:
-            timer = f"-{format_run_timer(remaining)}"
-            label = task_estimate_label(agent)
-            result = f"{timer} · {label}" if label else timer
-            print("result=<redacted phase>", file=sys.stderr)
-            return result
-    paused = agent.get("paused_elapsed_seconds")
-    if agent.get("model_at_capacity") is True and type(paused) is int and paused >= 0:
-        result = f"{phase} · {format_run_timer(paused)}"
-        print("result=<redacted phase>", file=sys.stderr)
-        return result
-    if phase not in RUNNING_PHASES:
-        print("result=<redacted phase>", file=sys.stderr)
-        return phase
-    started = parse_iso_instant(agent.get("run_started_at"))
-    if started is None:
-        print("result=<redacted phase>", file=sys.stderr)
-        return "--:--"
-    reference = now or datetime.now(timezone.utc)
-    if reference.tzinfo is None:
-        reference = reference.replace(tzinfo=timezone.utc)
-    elapsed = int(max((reference - started).total_seconds(), 0))
-    timer = format_run_timer(elapsed)
-    label = task_estimate_label(agent)
-    result = f"{timer} · {label}" if label else timer
+    result = acc_native.call(logger, "model_phase", agent=agent, now=_model_clock(now))
     print("result=<redacted phase>", file=sys.stderr)
     return result
