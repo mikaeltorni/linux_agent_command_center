@@ -3,19 +3,7 @@
 use crate::pyjson;
 use serde_json::{json, Map, Value};
 
-/// Tell whether Python would treat a JSON value as true.
-/// Parameters: value - JSON value.
-/// Returns: false for null, false, zero and empty text or containers.
-pub fn truthy(value: &Value) -> bool {
-    match value {
-        Value::Null => false,
-        Value::Bool(flag) => *flag,
-        Value::Number(number) => number.as_f64() != Some(0.0),
-        Value::String(text) => !text.is_empty(),
-        Value::Array(items) => !items.is_empty(),
-        Value::Object(map) => !map.is_empty(),
-    }
-}
+pub use crate::pytext::truthy;
 
 /// Join the text parts of a message; images and other parts are ignored.
 /// Parameters: content - a string or a list of typed parts.

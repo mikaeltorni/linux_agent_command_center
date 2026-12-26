@@ -3,7 +3,7 @@ use serde::Deserialize;
 use std::ffi::CStr;
 
 const YEAR: f64 = 365. * 86400.;
-const NEUTRAL: &str = "#b6c8d8";
+pub(super) const NEUTRAL: &str = "#b6c8d8";
 
 #[derive(Deserialize)]
 pub struct Reading {
@@ -15,6 +15,32 @@ pub struct Reading {
     flat: bool,
     stale: bool,
     active: bool,
+}
+
+impl Reading {
+    /// Decode published numeric fields without treating booleans as counts.
+    /// Parameters: window - quota publication, now - epoch, stale - outdated flag, active - session activity.
+    /// Returns: normalized quota reading.
+    pub(super) fn from_window(
+        window: &serde_json::Value,
+        now: Option<f64>,
+        stale: bool,
+        active: bool,
+    ) -> Self {
+        eprintln!("window=<quota> now={now:?} stale={stale} active={active}");
+        let result = Self {
+            now,
+            stale,
+            active,
+            used: window["used_percent"].as_f64(),
+            reset: window["resets_at"].as_f64(),
+            published: window["exhaustion_at"].as_f64(),
+            rate: window["usage_rate"].as_f64(),
+            flat: window["exhaustion_state"] == "flat",
+        };
+        eprintln!("result=<normalized quota>");
+        result
+    }
 }
 
 /// Render a local reset or projected deadline at dashboard precision.

@@ -102,7 +102,9 @@ enum Request {
     WakeSample(Value),
     QuotaDeadline(Value),
     QuotaDetail(Value),
-    QuotaSummary(Value),
+    AccountBadge { instance: Value, count: i64 },
+    CodexRows(Value),
+    ProviderRow(Value),
     PositionsStart(Value),
     PositionsTick(Value),
     DashboardProgress { workflow: Value, estimated: bool, seconds: Value },
@@ -224,10 +226,9 @@ fn answer(request: Request) -> Value {
         }
         Request::QuotaDeadline(fields) => finish(serde_json::from_value(fields).map(|r| crate::afk::rate::deadline(&r).0),json!([])),
         Request::QuotaDetail(fields) => finish(serde_json::from_value(fields).map(|r| crate::afk::rate::detail(&r)),json!([])),
-        Request::QuotaSummary(fields) => {
-            let label = fields["label"].as_str().unwrap_or_default();
-            finish(serde_json::from_value(fields["reading"].clone()).map(|r| crate::afk::rate::summary(&r,label)),json!([]))
-        }
+        Request::AccountBadge { instance, count } => json!({"result": crate::afk::allowance::badge(&instance, count), "events":[]}),
+        Request::CodexRows(fields) => json!({"result": crate::afk::allowance::codex(&fields), "events":[]}),
+        Request::ProviderRow(fields) => json!({"result": crate::afk::allowance::provider(&fields), "events":[]}),
         Request::WakeSample(fields) => {
             finish(serde_json::from_value(fields).map(crate::afk::wake::advance),json!([]))
         }

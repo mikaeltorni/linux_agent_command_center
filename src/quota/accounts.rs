@@ -74,12 +74,22 @@ pub fn weekly_floor(root: &Path) -> f64 {
     percent.filter(|percent| (0.0..=100.0).contains(percent)).unwrap_or(0.0)
 }
 
+/// Recognize a weekly usage window for forecasts and account reserves.
+/// Parameters: label - published window name.
+/// Returns: whether the period is a week.
+pub fn weekly_label(label: &str) -> bool {
+    eprintln!("label={label}");
+    let result = matches!(pytext::strip(label).to_lowercase().as_str(), "week" | "weekly" | "7d" | "7-day");
+    eprintln!("result={result}");
+    result
+}
+
 /// Compare the weekly window of an account with the reserve.
 /// Parameters: row - published account; floor - percentage to keep; now - epoch seconds.
 /// Returns: true while no more than the reserve is left.
 fn is_reserved(row: &Object, floor: f64, now: f64) -> bool {
     let windows = row.get("windows").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_object);
-    let weekly = windows.filter(|window| matches!(pytext::strip(text(window, "label")).to_lowercase().as_str(), "week" | "weekly" | "7d" | "7-day"));
+    let weekly = windows.filter(|window| weekly_label(text(window, "label")));
     let mut readings = weekly.filter_map(|window| Some((window.get("used_percent")?.as_f64().filter(|used| (0.0..=100.0).contains(used))?, window)));
     readings.next().is_some_and(|(used, window)| 100.0 - used <= floor && window.get("resets_at").and_then(Value::as_f64).is_none_or(|reset| reset > now))
 }
