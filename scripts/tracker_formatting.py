@@ -19,46 +19,90 @@ from datetime import datetime, timezone
 
 
 def fmt_number(value) -> str:
-    """Format a numeric metric for monitor display."""
+    """Format a numeric metric for monitor display.
+    Parameters: value - numeric metric.
+    Returns: formatted monitor text.
+    """
+    print(f"value={value}", file=sys.stderr)
     try:
-        return f"{int(value):,}"
+        result = f"{int(value):,}"
+        print(result, file=sys.stderr)
+        return result
     except Exception:
-        return "?"
+        result = "?"
+        print(result, file=sys.stderr)
+        return result
 
 
 def fmt_percent(value) -> str:
-    """Format a ratio as a percentage."""
+    """Format a ratio as a percentage.
+    Parameters: value - numeric metric.
+    Returns: formatted monitor text.
+    """
+    print(f"value={value}", file=sys.stderr)
     try:
-        return f"{float(value):.0f}%"
+        result = f"{float(value):.0f}%"
+        print(result, file=sys.stderr)
+        return result
     except Exception:
-        return "?"
+        result = "?"
+        print(result, file=sys.stderr)
+        return result
 
 
 def fmt_tps(value) -> str:
-    """Format tokens per second for monitor display."""
+    """Format tokens per second for monitor display.
+    Parameters: value - numeric metric.
+    Returns: formatted monitor text.
+    """
+    print(f"value={value}", file=sys.stderr)
     try:
-        return f"{float(value):.1f} tok/s"
+        result = f"{float(value):.1f} tok/s"
+        print(result, file=sys.stderr)
+        return result
     except Exception:
-        return "n/a"
+        result = "n/a"
+        print(result, file=sys.stderr)
+        return result
 
 
 def usage_for_kind(state: dict, kind: str) -> dict:
-    """Return aggregate usage counters for an agent kind."""
-    return state.get("usage", {}).get(kind, {})
+    """Return aggregate usage counters for an agent kind.
+    Parameters: state - tracker snapshot; kind - agent type.
+    Returns: counter mapping.
+    """
+    print(f"state=<redacted> kind={kind}", file=sys.stderr)
+    result = state.get("usage", {}).get(kind, {})
+    print("result=<redacted counters>", file=sys.stderr)
+    return result
 
 
 def lmstudio_stats_for_agent(state: dict, agent: dict) -> dict:
-    """Return LM Studio metrics associated with an agent."""
+    """Return LM Studio metrics associated with an agent.
+    Parameters: state - tracker snapshot; agent - session row.
+    Returns: counter mapping.
+    """
+    print(f"state=<redacted> agent=<redacted>", file=sys.stderr)
     model = agent.get("lmstudio_model") or ""
     if not model:
-        return {}
-    return state.get("lmstudio", {}).get(model, {})
+        result = {}
+        print("result=<redacted counters>", file=sys.stderr)
+        return result
+    result = state.get("lmstudio", {}).get(model, {})
+    print("result=<redacted counters>", file=sys.stderr)
+    return result
 
 
 def format_usage_summary(usage: dict) -> str:
-    """Format token usage for the monitor."""
+    """Format token usage for the monitor.
+    Parameters: usage - token counters.
+    Returns: formatted monitor text.
+    """
+    print(f"usage=<redacted>", file=sys.stderr)
     if not usage:
-        return "usage n/a"
+        result = "usage n/a"
+        print(result, file=sys.stderr)
+        return result
     total = usage.get("total_token_usage", {}).get("total_tokens")
     last = usage.get("last_token_usage", {}).get("total_tokens")
     context = usage.get("model_context_window")
@@ -73,7 +117,9 @@ def format_usage_summary(usage: dict) -> str:
         limit = usage.get("rate_limits", {}).get(key)
         if isinstance(limit, dict) and limit.get("used_percent") is not None:
             bits.append(f"{key[:1]} {fmt_percent(limit.get('used_percent'))}")
-    return ", ".join(bits) if bits else "usage n/a"
+    result = ", ".join(bits) if bits else "usage n/a"
+    print(result, file=sys.stderr)
+    return result
 
 
 def format_lmstudio_summary(stats: dict) -> str:
@@ -88,18 +134,32 @@ def format_lmstudio_summary(stats: dict) -> str:
 
 
 def format_duration(started_at: str | None) -> str:
-    """Format elapsed seconds as a compact duration."""
+    """Format elapsed seconds as a compact duration.
+    Parameters: started_at - ISO start timestamp.
+    Returns: formatted monitor text.
+    """
+    print(f"started_at={started_at}", file=sys.stderr)
     if not started_at:
-        return "unknown"
+        result = "unknown"
+        print(result, file=sys.stderr)
+        return result
     try:
         started = datetime.fromisoformat(started_at)
         seconds = max(0, int((datetime.now(timezone.utc) - started).total_seconds()))
     except Exception:
-        return "unknown"
+        result = "unknown"
+        print(result, file=sys.stderr)
+        return result
     minutes, seconds = divmod(seconds, 60)
     hours, minutes = divmod(minutes, 60)
     if hours:
-        return f"{hours}h {minutes}m"
+        result = f"{hours}h {minutes}m"
+        print(result, file=sys.stderr)
+        return result
     if minutes:
-        return f"{minutes}m {seconds}s"
-    return f"{seconds}s"
+        result = f"{minutes}m {seconds}s"
+        print(result, file=sys.stderr)
+        return result
+    result = f"{seconds}s"
+    print(result, file=sys.stderr)
+    return result
