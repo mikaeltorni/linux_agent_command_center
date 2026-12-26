@@ -202,3 +202,25 @@ def test_lmstudio_log_stores_model_statistics(tmp_path):
     runner = installer.split('tee "$lmstudio_log_runner"', 1)[1].split("\nEOF\n", 1)[0]
     assert 'tracker="${bin_dir}/acc-tracker"' in runner
     print(None)
+
+
+@pytest.mark.parametrize("program", ["native", "python"])
+@pytest.mark.parametrize("words", [["voice", "--text", "x"], ["clarify"], ["silent", "status"]])
+def test_speech_engine_receives_the_state_folders(tmp_path, program, words):
+    """Give the engine the default ACC folder and keep an explicit engine folder.
+
+    Parameters: tmp_path - isolated home; program - entry point; words - speech command.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path} program={program} words={words}")
+    engine = tmp_path / ".local/bin/agent-tts"
+    engine.parent.mkdir(parents=True)
+    engine.write_text('#!/bin/bash\nprintf "%s|%s" "$ACC_TRACKER_STATE_DIR" "$ATTS_STATE_DIR" > "$HOME/folders"\n')
+    engine.chmod(0o755)
+    command = [str(tool_path("acc-tracker"))] if program == "native" else [sys.executable, str(ROOT / "scripts/codex-agent-tracker")]
+    options = ["--voice", "v", "--codex-home", "/c"]
+    env = {"HOME": str(tmp_path), "PATH": os.environ["PATH"], "ATTS_STATE_DIR": "/custom"}
+    done = subprocess.run([*command, *words, *options], env=env, capture_output=True, text=True, timeout=60)
+    assert done.returncode == 0, done.stderr
+    assert (tmp_path / "folders").read_text() == f"{tmp_path}/.local/state/codex-agent-tracker|/custom"
+    print(None)
