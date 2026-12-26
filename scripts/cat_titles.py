@@ -188,63 +188,10 @@ def update_lmstudio_process_state(state: dict) -> None:
     Returns: None.
     """
     print("state=<redacted tracker>", file=sys.stderr)
-    lms = shutil.which("lms")
-    if not lms:
-        local_lms = Path.home() / ".lmstudio/bin/lms"
-        if local_lms.is_file():
-            lms = str(local_lms)
-    if not lms:
-        print(None, file=sys.stderr)
-        return
-    try:
-        result = subprocess.run(
-            [lms, "ps", "--json"],
-            stdout=subprocess.PIPE,
-            stderr=subprocess.DEVNULL,
-            text=True,
-            timeout=2,
-            check=False,
-        )
-    except Exception:
-        print(None, file=sys.stderr)
-        return
-    if result.returncode != 0 or not result.stdout.strip():
-        print(None, file=sys.stderr)
-        return
-    try:
-        models = json.loads(result.stdout)
-    except Exception:
-        print(None, file=sys.stderr)
-        return
-    lmstudio = state.setdefault("lmstudio", {})
-    for model in models if isinstance(models, list) else []:
-        model_id = model.get("identifier") or model.get("modelKey") or model.get("path")
-        if not model_id:
-            continue
-        entry = lmstudio.setdefault(model_id, {})
-        entry.update({
-            "updated_at": now(),
-            "status": model.get("status"),
-            "queued": model.get("queued"),
-            "parallel": model.get("parallel"),
-            "contextLength": model.get("contextLength"),
-            "maxContextLength": model.get("maxContextLength"),
-            "displayName": model.get("displayName"),
-        })
+    models = acc_native.call(None, "lm_refresh", models=state.get("lmstudio"))
+    if models is not None:
+        state["lmstudio"] = models
     print(None, file=sys.stderr)
-
-
-def cmd_lmstudio_status(_args) -> int:
-    """Handle the lmstudio status command."""
-    with locked_state() as state:
-        update_lmstudio_process_state(state)
-        lmstudio = dict(state.get("lmstudio", {}))
-    if not lmstudio:
-        print("No LM Studio stats observed yet.")
-        return 0
-    for model_id, stats in sorted(lmstudio.items()):
-        print(f"{model_id}: {format_lmstudio_summary(stats)}")
-    return 0
 
 
 def inside_tracked_agent_session() -> bool:

@@ -24,7 +24,7 @@ def run(home: Path, *words: str, program: str = "native") -> subprocess.Complete
     print(f"home={home} words=<redacted> program={program}")
     native = str(tool_path("acc-tracker"))
     command = [native] if program != "python" else [sys.executable, str(ROOT / "scripts/codex-agent-tracker")]
-    env = {"HOME": str(home), "PATH": os.environ["PATH"], "ACC_TRACKER_STATE_DIR": str(home), "ACC_LOG_DIR": str(home / "log"), "LANG": "C.UTF-8"}
+    env = {"HOME": str(home), "PATH": os.defpath, "ACC_TRACKER_STATE_DIR": str(home), "ACC_LOG_DIR": str(home / "log"), "LANG": "C.UTF-8"}
     if program == "standalone":
         env["ACC_TRACKER_NATIVE_ONLY"] = "1"
     result = subprocess.run([*command, *words], env=env, capture_output=True, text=True, timeout=60)
@@ -258,4 +258,34 @@ def test_speech_engine_receives_the_state_folders(tmp_path, program, words):
     done = subprocess.run([*command, *words, *options], env=env, capture_output=True, text=True, timeout=60)
     assert done.returncode == 0, done.stderr
     assert (tmp_path / "folders").read_text() == f"{tmp_path}/.local/state/codex-agent-tracker|/custom"
+    print(None)
+
+
+@pytest.mark.parametrize("program", ["standalone", "python"])
+def test_lmstudio_status(tmp_path, program):
+    """Refresh model counters and retain the last good sample on a failed scan.
+    Parameters: tmp_path - isolated tracker root; program - public entrypoint.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path} program={program}")
+    lms = tmp_path / ".lmstudio/bin/lms"
+    lms.parent.mkdir(parents=True)
+    lms.write_text("#!/bin/sh\nexit 1\n")
+    lms.chmod(0o755)
+    empty = run(tmp_path, "lmstudio-status", program=program)
+    assert empty.returncode == 0 and "No LM Studio stats observed yet." in empty.stdout
+    save(tmp_path, lmstudio={"m": {"tokensPerSecond": 2.5, "predictedTokensCount": 1234}})
+    lms.write_text("""#!/bin/sh
+[ "$*" = "ps --json" ] || exit 1
+echo '[{"identifier":"m","queued":3,"status":"loaded"},{"modelKey":"a","promptTokensCount":9}]'
+""")
+    shown = run(tmp_path, "lmstudio-status", program=program)
+    expected = "a: n/a\nm: 2.5 tok/s, out 1,234, loaded, q 3\n"
+    assert shown.returncode == 0 and shown.stdout.endswith(expected), shown
+    before = load(tmp_path)["lmstudio"]
+    assert before["m"]["updated_at"] and before["m"]["queued"] == 3
+    lms.write_text("#!/bin/sh\necho '{'\n")
+    assert run(tmp_path, "lmstudio-status", program=program).stdout.endswith(expected)
+    assert run(tmp_path, "lmstudio-status", "extra", program=program).returncode != 0
+    assert load(tmp_path)["lmstudio"] == before
     print(None)

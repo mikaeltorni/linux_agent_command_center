@@ -3,6 +3,7 @@
 pub mod commands;
 pub mod finish;
 pub mod log;
+pub mod lmstudio;
 pub mod model_status;
 pub mod names;
 pub mod nested;

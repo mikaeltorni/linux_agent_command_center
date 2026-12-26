@@ -14,6 +14,7 @@ Components:
 """
 
 import sys
+import acc_native
 from datetime import datetime, timezone
 
 
@@ -81,23 +82,7 @@ def format_lmstudio_summary(stats: dict) -> str:
     Returns: a compact status line.
     """
     print("stats=<redacted model data>", file=sys.stderr)
-    if not stats:
-        print("LM TPS n/a", file=sys.stderr)
-        return "LM TPS n/a"
-    parts = [fmt_tps(stats.get("tokensPerSecond"))]
-    predicted = stats.get("predictedTokensCount")
-    prompt = stats.get("promptTokensCount")
-    queued = stats.get("queued")
-    status = stats.get("status")
-    if predicted is not None:
-        parts.append(f"out {fmt_number(predicted)}")
-    if prompt is not None:
-        parts.append(f"in {fmt_number(prompt)}")
-    if status:
-        parts.append(str(status))
-    if queued not in (None, 0):
-        parts.append(f"q {queued}")
-    result = ", ".join(parts)
+    result = acc_native.call(None, "lm_summary", stats=stats)
     print("result=<redacted model status>", file=sys.stderr)
     return result
 
