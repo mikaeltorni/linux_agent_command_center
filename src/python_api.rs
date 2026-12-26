@@ -99,6 +99,8 @@ enum Request {
     DashboardSections { rows: Vec<(Value, Option<i64>)> },
     PresenceLine(Value),
     IdleSample(Value),
+    DashboardProgress { workflow: Value, estimated: bool, seconds: Option<f64> },
+    DashboardElapsed { seconds: i64 },
     CompactTokens { count: i64 },
     PlacementNotes(resolve::Query),
     PlacementResolve(resolve::Query),
@@ -190,6 +192,10 @@ fn answer(request: Request) -> Value {
         Request::DashboardSources { state } => json!({"result": dashboard::sources(&state), "events": []}),
         Request::DashboardEntries { rows, now } => json!({"result": dashboard::entries(&rows, now), "events": []}),
         Request::DashboardSections { rows } => json!({"result": dashboard::sections(&rows), "events": []}),
+        Request::DashboardProgress { workflow, estimated, seconds } => {
+            json!({"result": crate::afk::labels::progress(&workflow, estimated, seconds), "events": []})
+        }
+        Request::DashboardElapsed { seconds } => json!({"result": crate::afk::labels::elapsed(seconds), "events": []}),
         Request::IdleSample(fields) => {
             let sample = serde_json::from_value(fields);
             finish(sample.map(crate::afk::idle::update), json!([]))

@@ -16,25 +16,18 @@ def session_progress(row):
     Parameters: row - published session metadata with workflow and timing.
     Returns: progress label, completion fraction or None, and estimate label.
     """
-    print(f"row={row}")
+    print("row=<redacted>", file=sys.stderr)
     workflow = row.get("workflow")
-    workflow = workflow if isinstance(workflow, dict) else {}
-    label = str(workflow.get("label") or "Awaiting plan")
-    completed, total = workflow.get("completed"), workflow.get("total")
-    fraction = None
-    if workflow.get("available") and isinstance(completed, int) and not isinstance(completed, bool) and isinstance(total, int) and not isinstance(total, bool) and total > 0 and 0 <= completed <= total:
-        fraction = completed / total
-        label = f"{label}  ·  {completed} / {total}"
     estimate = row.get("task_time_estimate")
     estimate = estimate if isinstance(estimate, dict) else {}
     seconds = estimate.get("remaining_seconds")
-    if estimate.get("status") == "estimated" and isinstance(seconds, (int, float)) and not isinstance(seconds, bool) and math.isfinite(seconds) and seconds >= 0:
-        minutes = max(1, math.ceil(seconds / 60))
-        eta = f"~{minutes // 60}h {minutes % 60}m left" if minutes >= 60 else f"~{minutes}m left"
-    else:
-        eta = "Estimating time"
-    result = (label, fraction, eta)
-    print(result)
+    result = tuple(acc_native.call(
+        dashboard_logger, "dashboard_progress",
+        workflow=workflow if isinstance(workflow, dict) else {},
+        estimated=estimate.get("status") == "estimated",
+        seconds=seconds if type(seconds) in (float, int) and math.isfinite(seconds) else None,
+    ))
+    print("result=<redacted progress>", file=sys.stderr)
     return result
 
 
@@ -111,11 +104,9 @@ def elapsed_run_time(started_at, now):
         try:
             start = datetime.fromisoformat(started_at.replace("Z", "+00:00"))
             if start.tzinfo is not None:
-                elapsed = int((now - start).total_seconds())
-                if elapsed >= 0:
-                    hours, remainder = divmod(elapsed, 3600)
-                    minutes, seconds = divmod(remainder, 60)
-                    result = f"{hours}h {minutes:02d}m" if hours else f"{minutes}m {seconds:02d}s" if minutes else f"{seconds}s"
+                result = acc_native.call(
+                    dashboard_logger, "dashboard_elapsed", seconds=int((now - start).total_seconds())
+                )
         except (ValueError, OverflowError, TypeError):
             pass
     print(result)
