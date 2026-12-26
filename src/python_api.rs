@@ -99,6 +99,8 @@ enum Request {
     DashboardSections { rows: Vec<(Value, Option<i64>)> },
     PresenceLine(Value),
     IdleSample(Value),
+    PositionsStart(Value),
+    PositionsTick(Value),
     DashboardProgress { workflow: Value, estimated: bool, seconds: Value },
     DashboardElapsed { seconds: i64 },
     DailyHarnesses { activity: Value, day: String },
@@ -205,6 +207,13 @@ fn answer(request: Request) -> Value {
         Request::DailyHarnesses { activity, day } => json!({"result": daily::harnesses(&activity, &day), "events": []}),
         Request::DailyStars { activity, day } => json!({"result": daily::stars(&activity, &day), "events": []}),
         Request::DailyLines { activity, day, header } => json!({"result": daily::lines(&activity, &day, header), "events": []}),
+        Request::PositionsStart(fields) => {
+            let args = serde_json::from_value::<(String,String,f64)>(fields["args"].clone());
+            finish(args.map(|(text,boot,now)|crate::afk::positions::start(&text,boot,now)),json!([]))
+        }
+        Request::PositionsTick(fields) => {
+            finish(serde_json::from_value(fields).map(crate::afk::positions::tick),json!([]))
+        }
         Request::IdleSample(fields) => {
             let sample = serde_json::from_value(fields);
             finish(sample.map(crate::afk::idle::update), json!([]))

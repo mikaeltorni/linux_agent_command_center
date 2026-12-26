@@ -5,3 +5,4 @@ pub mod dashboard;
 pub mod idle;
 pub mod labels;
 pub mod daily;
+pub mod positions;
