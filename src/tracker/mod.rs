@@ -12,6 +12,7 @@ pub mod names;
 pub mod nested;
 pub mod queue;
 pub mod scan;
+mod sessions;
 mod settings;
 pub mod speech;
 pub mod start;
