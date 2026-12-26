@@ -9,7 +9,7 @@ use crate::lifecycle;
 use crate::opencode_session;
 use crate::opencode_theme;
 use crate::pane;
-use crate::afk::{dashboard, presence};
+use crate::afk::{daily, dashboard, presence};
 use crate::sessions;
 use crate::cli_windows::{self, done, ids};
 use crate::logo;
@@ -101,6 +101,9 @@ enum Request {
     IdleSample(Value),
     DashboardProgress { workflow: Value, estimated: bool, seconds: Option<f64> },
     DashboardElapsed { seconds: i64 },
+    DailyHarnesses { activity: Value, day: String },
+    DailyStars { activity: Value, day: String },
+    DailyLines { activity: Value, day: String, header: String },
     CompactTokens { count: i64 },
     PlacementNotes(resolve::Query),
     PlacementResolve(resolve::Query),
@@ -196,6 +199,9 @@ fn answer(request: Request) -> Value {
             json!({"result": crate::afk::labels::progress(&workflow, estimated, seconds), "events": []})
         }
         Request::DashboardElapsed { seconds } => json!({"result": crate::afk::labels::elapsed(seconds), "events": []}),
+        Request::DailyHarnesses { activity, day } => json!({"result": daily::harnesses(&activity, &day), "events": []}),
+        Request::DailyStars { activity, day } => json!({"result": daily::stars(&activity, &day), "events": []}),
+        Request::DailyLines { activity, day, header } => json!({"result": daily::lines(&activity, &day, header), "events": []}),
         Request::IdleSample(fields) => {
             let sample = serde_json::from_value(fields);
             finish(sample.map(crate::afk::idle::update), json!([]))

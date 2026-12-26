@@ -5,7 +5,7 @@ import math
 import re
 import tkinter as tk
 from tkinter import Canvas as TkCanvas, TclError
-from pathlib import Path
+import acc_native
 from datetime import date, datetime, timedelta, timezone
 
 from acc_daily_runtime import runtime_cell
@@ -246,63 +246,10 @@ def harness_day_breakdown(activity, day):
     Parameters: activity - published daily activity document; day - ISO date key.
     Returns: list of {"kind", "seconds", "label", "color", "estimated", "tokens", "commits", "commits_estimated"} dicts, heaviest runtime first.
     """
-    print(f"activity={activity} day={day}")
-    daily = activity.get("daily", {}) if isinstance(activity, dict) else {}
-    daily = daily if isinstance(daily, dict) else {}
-    runtime_by_harness = daily.get("runtime_by_harness")
-    runtime_by_harness = runtime_by_harness if isinstance(runtime_by_harness, dict) else {}
-    tokens_by_harness = daily.get("tokens_by_harness")
-    tokens_by_harness = tokens_by_harness if isinstance(tokens_by_harness, dict) else {}
-    day_runtime = runtime_by_harness.get(day)
-    day_runtime = day_runtime if isinstance(day_runtime, dict) else {}
-    commits = daily.get("commits")
-    commits = commits if isinstance(commits, dict) else {}
-    total_commits = commits.get(day, 0)
-    total_commits = max(0, int(total_commits)) if type(total_commits) in (int, float) and math.isfinite(total_commits) else 0
-    kinds = sorted(set(day_runtime) | {
-        str(kind) for kind, counts in tokens_by_harness.items()
-        if isinstance(counts, dict) and type(counts.get(day)) in (int, float) and counts.get(day)
-    })
-    weights = {}
-    for kind in kinds:
-        cell = day_runtime.get(kind)
-        seconds = cell.get("seconds") if isinstance(cell, dict) else None
-        weights[kind] = float(seconds) if type(seconds) in (int, float) and math.isfinite(seconds) and seconds > 0 else 0.0
-    if not any(weights.values()):
-        for kind in kinds:
-            counts = tokens_by_harness.get(kind)
-            token = counts.get(day) if isinstance(counts, dict) else None
-            weights[kind] = float(token) if type(token) in (int, float) and math.isfinite(token) and token > 0 else 0.0
-    weight_total = sum(weights.values())
-    shares = {}
-    if weight_total > 0 and total_commits > 0:
-        raw = {kind: total_commits * weights[kind] / weight_total for kind in kinds}
-        shares = {kind: int(raw[kind]) for kind in kinds}
-        remainder = total_commits - sum(shares.values())
-        for kind in sorted(kinds, key=lambda item: raw[item] - shares[item], reverse=True)[:remainder]:
-            shares[kind] += 1
-    rows = []
-    for kind in kinds:
-        cell = day_runtime.get(kind)
-        cell = cell if isinstance(cell, dict) else {}
-        counts = tokens_by_harness.get(kind)
-        token = counts.get(day) if isinstance(counts, dict) else 0
-        token = max(0, int(token)) if type(token) in (int, float) and math.isfinite(token) else 0
-        seconds = cell.get("seconds", 0)
-        seconds = float(seconds) if type(seconds) in (int, float) and math.isfinite(seconds) else 0.0
-        rows.append({
-            "kind": str(kind),
-            "seconds": seconds,
-            "label": str(cell.get("label") or ""),
-            "color": str(cell.get("color") or "#8ca3bb"),
-            "estimated": cell.get("estimated") is True,
-            "tokens": token,
-            "commits": shares.get(kind, 0) if weight_total > 0 else None,
-            "commits_estimated": weight_total > 0 and total_commits > 0,
-        })
-    rows.sort(key=lambda row: (row["seconds"], row["tokens"]), reverse=True)
-    print(rows)
-    return rows
+    print(f"activity=<redacted> day={day}", file=sys.stderr)
+    result = acc_native.call(None, "daily_harnesses", activity=activity, day=day)
+    print(f"result=<redacted> count={len(result)}", file=sys.stderr)
+    return result
 
 
 def star_day_details(activity, day):
@@ -311,27 +258,9 @@ def star_day_details(activity, day):
     Parameters: activity - published daily activity document; day - ISO date key.
     Returns: list of {"repo", "added", "removed"} dicts for repositories with star activity that day, sorted by repo name.
     """
-    print(f"activity={activity} day={day}")
-    projects = activity.get("projects") if isinstance(activity, dict) else None
-    projects = projects if isinstance(projects, dict) else {}
-    result = []
-    for path, project in sorted(projects.items()):
-        if not isinstance(project, dict):
-            continue
-        actors = project.get("star_actors")
-        actors = actors if isinstance(actors, dict) else {}
-        entry = actors.get(day)
-        if not isinstance(entry, dict):
-            continue
-        added_raw = entry.get("added")
-        removed_raw = entry.get("removed")
-        added = sorted(str(name) for name in added_raw if isinstance(name, str) and name) if isinstance(added_raw, list) else []
-        removed = sorted(str(name) for name in removed_raw if isinstance(name, str) and name) if isinstance(removed_raw, list) else []
-        if not added and not removed:
-            continue
-        slug = str(project.get("slug") or "").strip()
-        result.append({"repo": slug or Path(str(path)).name or str(path), "added": added, "removed": removed})
-    print(result)
+    print(f"activity=<redacted> day={day}", file=sys.stderr)
+    result = acc_native.call(None, "daily_stars", activity=activity, day=day)
+    print(f"result=<redacted> count={len(result)}", file=sys.stderr)
     return result
 
 
@@ -341,47 +270,15 @@ def day_detail_lines(activity, day):
     Parameters: activity - published daily activity document; day - ISO date key.
     Returns: list of (text, color, bold) tuples: header, totals, per-repo star actors, per-harness breakdown rows.
     """
-    print(f"activity={activity} day={day}")
-    daily = activity.get("daily", {}) if isinstance(activity, dict) else {}
-    daily = daily if isinstance(daily, dict) else {}
+    print(f"activity=<redacted> day={day}", file=sys.stderr)
     try:
         header = date.fromisoformat(day).strftime("%a %Y-%m-%d")
     except (TypeError, ValueError):
         header = str(day)
-    lines = [(header, "#f2f7ff", True)]
-    commits = daily.get("commits")
-    commits = commits if isinstance(commits, dict) else {}
-    commit_count = commits.get(day, 0)
-    commit_count = max(0, int(commit_count)) if type(commit_count) in (int, float) and math.isfinite(commit_count) else 0
-    tokens = daily.get("tokens")
-    tokens = tokens if isinstance(tokens, dict) else {}
-    token_count = tokens.get(day, 0)
-    token_count = max(0, int(token_count)) if type(token_count) in (int, float) and math.isfinite(token_count) else 0
-    runtime = daily.get("runtime")
-    runtime = runtime if isinstance(runtime, dict) else {}
-    cell = runtime.get(day)
-    time_label = str(cell.get("label") or "") if isinstance(cell, dict) else ""
-    totals = f"commits {commit_count}  ·  tokens {format_activity_tokens(token_count)}"
-    if time_label:
-        totals += f"  ·  time {time_label}"
-    if commit_count > 0 or token_count > 0 or time_label:
-        lines.append((totals, "#c0e1d6", False))
-    else:
-        lines.append(("no activity recorded", "#7d9aab", False))
-    for star in star_day_details(activity, day):
-        if star["added"]:
-            lines.append((f"★ {star['repo']}  +" + ", +".join(star["added"]), "#f6cf53", False))
-        if star["removed"]:
-            lines.append((f"✖ {star['repo']}  -" + ", -".join(star["removed"]), "#ff6b6b", False))
-    rows = harness_day_breakdown(activity, day)
-    if rows:
-        lines.append(("HARNESS   TIME      TOKENS   COMMITS", "#7d9aab", True))
-        for row in rows:
-            commits = f"~{row['commits']}" if row["commits"] is not None else "—"
-            label = row["label"] or "0s"
-            lines.append((f"{row['kind'].upper():<8} {label:>8}  {format_activity_tokens(row['tokens']):>7}  {commits:>7}", row["color"], False))
-    print(lines)
-    return lines
+    lines = acc_native.call(None, "daily_lines", activity=activity, day=day, header=header)
+    result = [tuple(line) for line in lines]
+    print(f"result=<redacted> count={len(result)}", file=sys.stderr)
+    return result
 
 
 DAY_POPUP_ALPHA = 0.5
