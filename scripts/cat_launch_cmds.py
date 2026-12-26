@@ -344,8 +344,14 @@ def cmd_launch_cline(args) -> int:
 
 
 def default_opencode_variant() -> str:
-    """Return the configured default OpenCode reasoning variant."""
-    return os.environ.get("OPENCODE_VARIANT", "high")
+    """Read the default OpenCode reasoning variant.
+    Parameters: none.
+    Returns: the configured variant or high.
+    """
+    print("parameters=none", file=sys.stderr)
+    result = os.environ.get("OPENCODE_VARIANT", "high")
+    print(result, file=sys.stderr)
+    return result
 
 
 def build_opencode_config_content(
@@ -397,7 +403,7 @@ def build_opencode_config_content(
                 disabled.append("opencode-go")
             data["disabled_providers"] = disabled
     result = json.dumps(data, separators=(",", ":"))
-    print(result, file=sys.stderr)
+    print("result=<private configuration>", file=sys.stderr)
     return result
 
 
@@ -488,7 +494,7 @@ def build_opencode_launch_command(
     Parameters: prompt - task prompt; resume - whether to continue a session; variant_override - ignored on argv (applied via OPENCODE_CONFIG_CONTENT); model - ignored on argv (applied via OPENCODE_CONFIG_CONTENT); image_paths - validated attached images.
     Returns: the complete OpenCode v2 argument vector.
     """
-    print(f"prompt={prompt} resume={resume} variant_override={variant_override} model={model} image_paths={image_paths}", file=sys.stderr)
+    print(f"prompt=<private> resume={resume} variant_override={variant_override} model={model} image_paths=<private>", file=sys.stderr)
     executable = AGENT_TYPES["opencode"]["command"]
     _unused_command, prompt = apply_image_inputs(
         "opencode", [], prompt, image_paths or []
@@ -499,7 +505,7 @@ def build_opencode_launch_command(
     if prompt.strip():
         command.extend(["--prompt", prompt])
     _selector_result = command
-    print(_selector_result, file=sys.stderr)
+    print("result=<private command>", file=sys.stderr)
     return _selector_result
 
 
@@ -509,7 +515,7 @@ def parse_github_owner_repo(remote_url: str) -> str | None:
     Parameters: remote_url - Git remote URL string.
     Returns: owner/repo slug when the URL targets github.com, or None otherwise.
     """
-    print(f"remote_url={remote_url}", file=sys.stderr)
+    print("remote_url=<private remote>", file=sys.stderr)
     raw = (remote_url or "").strip()
     patterns = (
         r"^https?://(?:[^@/\s]+@)?github\.com/([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+?)(?:\.git)?/?$",
@@ -614,7 +620,7 @@ def _extract_model_from_command(command: list[str]) -> str:
     Parameters: command - runtime argument vector.
     Returns: model string if present, otherwise an empty string.
     """
-    print(f"command={command}", file=sys.stderr)
+    print("command=<private command>", file=sys.stderr)
     result = ""
     for index, token in enumerate(command):
         if token in {"--model", "-m"} and index + 1 < len(command):
