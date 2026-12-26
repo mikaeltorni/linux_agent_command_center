@@ -218,17 +218,24 @@ def _grok_session_is_subagent(project_dir: Path, session_id: str) -> bool:
     Goal plan-writers and other workers are short-lived children. Preferring
     them as ACC ``runtime_session_id`` leaves titles and restore pointed at a
     transcript that never holds implementer worktree tool activity.
+    Parameters: project_dir - stored project directory; session_id - candidate identifier.
+    Returns: whether a sibling owns the candidate.
     """
+    print(f"project_dir={project_dir} session_id={session_id}", file=sys.stderr)
     if not session_id:
+        print(False, file=sys.stderr)
         return False
     try:
         for sibling in project_dir.iterdir():
             if not sibling.is_dir() or sibling.name == session_id:
                 continue
             if (sibling / "subagents" / session_id).is_dir():
+                print(True, file=sys.stderr)
                 return True
     except OSError:
+        print(False, file=sys.stderr)
         return False
+    print(False, file=sys.stderr)
     return False
 
 
@@ -244,7 +251,11 @@ def latest_grok_session_id(
     Prefers root/implementer sessions over subagents (plan-writer, etc.) so
     ACC binds the transcript that receives linked-worktree tool activity.
     Falls back to a subagent only when no non-subagent candidate qualifies.
+    Parameters: project_path - working directory; codex_home - Grok home override;
+        since_epoch - earliest launch time; exclude_ids - already claimed identifiers.
+    Returns: selected conversation identifier or an empty string.
     """
+    print(f"project_path={project_path} codex_home={codex_home} since_epoch={since_epoch} exclude_ids={exclude_ids}", file=sys.stderr)
     from urllib.parse import quote
 
     root = Path(codex_home or AGENT_TYPES["grok"]["codex_home"]) / "sessions"
@@ -254,6 +265,7 @@ def latest_grok_session_id(
         encoded = quote(project_path, safe="")
     project_dir = root / encoded
     if not project_dir.is_dir():
+        print("", file=sys.stderr)
         return ""
     blocked = {str(item or "").strip() for item in (exclude_ids or set()) if str(item or "").strip()}
     try:
@@ -264,6 +276,7 @@ def latest_grok_session_id(
         )
     except OSError as exc:
         append_log(f"grok session lookup failed project={project_path} error={exc}")
+        print("", file=sys.stderr)
         return ""
     primary: list[Path] = []
     fallback: list[Path] = []
@@ -282,7 +295,9 @@ def latest_grok_session_id(
         else:
             primary.append(path)
     for path in primary + fallback:
+        print(path.name, file=sys.stderr)
         return path.name
+    print("", file=sys.stderr)
     return ""
 
 
@@ -504,11 +519,10 @@ def _codex_rollout_matches_launch(path: Path, entry: dict) -> bool:
 def runtime_session_id_exists(entry: dict, session_id: str) -> bool:
     """Validate an upstream session identifier for an ACC registry row.
 
-    Thin wrapper delegating to _runtime_session_id_exists_impl.
-    Parameters: entry, session_id.
-    Returns: the _runtime_session_id_exists_impl result.
+    Parameters: entry - saved launch; session_id - candidate identifier.
+    Returns: whether this conversation can be restored.
     """
-    print(f"entry={entry}, session_id={session_id}", file=sys.stderr)
+    print(f"entry=<redacted launch>, session_id={session_id}", file=sys.stderr)
     _result = _runtime_session_id_exists_impl(entry, session_id)
     print(_result, file=sys.stderr)
     return _result

@@ -41,7 +41,7 @@ pub enum RecoveryOperation {
 /// Parameters: operation - decoded helper and operands.
 /// Returns: the helper result or the public path error.
 pub fn recovery(operation: &RecoveryOperation) -> Result<Value, String> {
-    eprintln!("runtime_history::recovery");
+    eprintln!("operation=<redacted recovery request>");
     let result = match operation {
         RecoveryOperation::ClaudeTurnCanContinue { session_id, requested_ns, boot_ns, files } => {
             json!(claude::turn_can_continue(session_id, *requested_ns, *boot_ns, files))
@@ -57,7 +57,7 @@ pub fn recovery(operation: &RecoveryOperation) -> Result<Value, String> {
             json!(databases::opencode_recovery_turn_state(path, session_id, turn_id, *boot_ns))
         }
     };
-    eprintln!("result=ok");
+    eprintln!("result=<redacted recovery result>");
     Ok(result)
 }
 
