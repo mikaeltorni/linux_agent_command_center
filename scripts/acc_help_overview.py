@@ -58,25 +58,7 @@ def _render_overview() -> list[str]:
     Returns: reference lines.
     """
     print("parameters=none", file=sys.stderr)
-    lines = [
-        "Agent Command Center — complete parameter reference",
-        "",
-        "USAGE",
-        "",
-        "  acc help [TOPIC]        this reference; TOPIC = overview, a command (cca), or runtime (grok)",
-        "  <command> [FLAGS] PROMPT...",
-        "  <command>               with no arguments on a TTY, prompts for the text",
-        "",
-        "  Every front-end is a thin wrapper that execs `agent-command-center <command>`.",
-        "  The dispatcher joins multi-word prompts, applies the default /goal prefix,",
-        "  adds a read-and-apply instruction followed by selected native skill markers,",
-        "  resolves model flags to --model, and forwards the reasoning effort to the",
-        "  runtime's own flag",
-        "  (--effort, --thinking, or model_reasoning_effort).",
-        "  Codex-family uses $skill-name; Claude/Grok/OpenCode use /skill-name;",
-        "  Cline uses its native skills tool; Cursor uses an always-apply rule.",
-        "",
-    ]
+    lines = list(_reference["overview"])
     print(lines, file=sys.stderr)
     return lines
 
@@ -94,21 +76,11 @@ def _render_common_flags(subparsers: dict[str, argparse.ArgumentParser]) -> list
     Returns: rendered reference lines.
     """
     print(f"subparsers={subparsers}", file=sys.stderr)
-    commands = [name for name in harness_command_names() if name in subparsers]
-    total = len(commands)
-    seen: dict[str, tuple[str, int]] = {}
-    for name in commands:
-        options, _ = _flag_rows(subparsers[name], command_name=name)
-        for label, doc in options:
-            previous = seen.get(label)
-            seen[label] = (doc or (previous[0] if previous else ""), (previous[1] if previous else 0) + 1)
-
-    rows: list[tuple[str, str]] = []
-    for label, (doc, count) in seen.items():
-        scope = "" if count == total else f" [{count}/{total} commands]"
-        rows.append((label, f"{doc}{scope}" if doc else scope.strip()))
-    logger.debug("common launch flags rendered count=%d", len(rows))
-
+    groups = [
+        _flag_rows(subparsers[name], command_name=name)[0]
+        for name in harness_command_names() if name in subparsers
+    ]
+    rows = _help_call(None, "tracker_help", action="flags", groups=groups)
     lines = ["COMMON LAUNCH FLAGS", ""]
     lines.append(
         "  Accepted by the harness commands below; the per-command blocks repeat"

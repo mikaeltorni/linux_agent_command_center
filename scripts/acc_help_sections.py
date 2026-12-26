@@ -205,16 +205,14 @@ def _render_environment_section(subparsers: dict[str, argparse.ArgumentParser]) 
     Returns: environment reference lines.
     """
     print(f"subparsers={subparsers}", file=sys.stderr)
-    lines = ["ENVIRONMENT", ""]
-    for name, description in GLOBAL_ENVIRONMENT.items():
-        lines.append(f"  {name}")
-        lines.append(f"      {description}")
-    lines.extend(["", "ENVIRONMENT COMMANDS", ""])
-    for name, parser in subparsers.items():
-        description = getattr(parser, "acc_environment_description", None)
-        if description:
-            lines.append(f"  {name} — {description}")
-    lines.append("")
+    commands = [
+        (name, description) for name, parser in subparsers.items()
+        if (description := getattr(parser, "acc_environment_description", None))
+    ]
+    lines = _help_call(
+        None, "tracker_help", action="environment",
+        variables=list(GLOBAL_ENVIRONMENT.items()), commands=commands,
+    )
     print(lines, file=sys.stderr)
     return lines
 
@@ -225,9 +223,8 @@ def _render_wrapper_section() -> list[str]:
     Returns: reference lines.
     """
     print("parameters=none", file=sys.stderr)
-    lines = ["INSTALLED WRAPPERS WITHOUT A SUBCOMMAND", ""]
-    for name, reason in INACTIVE_WRAPPERS.items():
-        lines.append(f"  {name} — {reason}")
-    lines.append("")
+    lines = _help_call(
+        None, "tracker_help", action="wrappers", entries=list(INACTIVE_WRAPPERS.items())
+    )
     print(lines, file=sys.stderr)
     return lines
