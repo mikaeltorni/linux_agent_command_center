@@ -52,9 +52,12 @@ export ACC_AFK_STATUS_HOTKEY="<Super>b"
 configure_afk_indicator
 test -x "$TARGET_HOME/.local/bin/acc-afk-hotkey"
 test -f "$TARGET_HOME/.local/bin/acc-afk-indicator"
-cmp "$SCRIPT_DIR/scripts/afk_windows.py" "$TARGET_HOME/.local/bin/afk_windows.py"
+test -x "$TARGET_HOME/.local/bin/acc-afk-windows"
+cmp "$SCRIPT_DIR/target/release/acc-afk-windows" "$TARGET_HOME/.local/bin/acc-afk-windows"
+test ! -e "$TARGET_HOME/.local/bin/afk_windows.py"
 cp "$TARGET_HOME/.local/bin/acc-afk-status" "$TARGET_HOME/launcher-copy"
 uninstall_afk_indicator
+test ! -e "$TARGET_HOME/.local/bin/acc-afk-windows"
 test ! -e "$TARGET_HOME/.local/bin/afk_windows.py"
 '''
     result = subprocess.run(

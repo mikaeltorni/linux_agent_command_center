@@ -878,7 +878,7 @@ def test_afk_wake_restores_reconnected_primary(monkeypatch, tmp_path, outcome):
         Returns: successful simulated subprocess result.
         """
         print(f"argv={argv} kwargs={kwargs}")
-        if str(argv[-1]).endswith("afk_windows.py"):
+        if str(argv[-1]).endswith("acc-afk-windows"):
             window_calls.append((elapsed, kwargs["input"]))
             return_value = subprocess.CompletedProcess(argv, 0, snapshot, "")
             print(return_value)
