@@ -6,6 +6,7 @@ import json
 import os
 import subprocess
 import sys
+import unicodedata
 from pathlib import Path
 
 import pytest
@@ -15,16 +16,25 @@ ROOT = Path(__file__).resolve().parents[1]
 ENGINE = '#!/bin/bash\nprintf "%s|" "$@" > "$HOME/engine"\necho answer\nexit 3\n'
 
 
-def run(home: Path, *words: str, program: str = "native") -> subprocess.CompletedProcess:
+def run(home: Path, *words: str, program: str = "native", env_overrides: dict[str, str] | None = None) -> subprocess.CompletedProcess:
     """Run one tracker command in an isolated home.
 
-    Parameters: home - isolated home; words - command line; program - native, standalone without fallback, or python.
+    Parameters: home - isolated home; words - command line; program - native, standalone without fallback, or python; env_overrides - optional safe test values.
     Returns: the completed process.
     """
-    print(f"home={home} words=<redacted> program={program}")
+    print(f"home={home} words=<redacted> program={program} env_overrides=<redacted>")
     native = str(tool_path("acc-tracker"))
     command = [native] if program != "python" else [sys.executable, str(ROOT / "scripts/codex-agent-tracker")]
-    env = {"HOME": str(home), "PATH": os.defpath, "ACC_TRACKER_STATE_DIR": str(home), "ACC_LOG_DIR": str(home / "log"), "LANG": "C.UTF-8"}
+    env = {
+        "HOME": str(home),
+        "PATH": os.defpath,
+        "ACC_TRACKER_STATE_DIR": str(home),
+        "ACC_LOG_DIR": str(home / "log"),
+        "ACC_PYTHON_UNICODE_VERSION": unicodedata.unidata_version,
+        "LANG": "C.UTF-8",
+    }
+    if env_overrides:
+        env.update(env_overrides)
     if program == "standalone":
         env["ACC_TRACKER_NATIVE_ONLY"] = "1"
     result = subprocess.run([*command, *words], env=env, capture_output=True, text=True, timeout=60)
@@ -398,4 +408,57 @@ def test_codex_select(tmp_path, program):
             assert "unknown Codex instance 9" in rejected.stderr
     assert run(tmp_path, "codex-select", "1", program=program).returncode == 0
     assert json.loads(registry.read_text())["selected"] == 1
+    print(None)
+
+
+@pytest.mark.parametrize("program", ["standalone", "python"])
+def test_window_wait(tmp_path, program):
+    """Describe selected windows and poll until every identity is recorded done.
+    Parameters: tmp_path - isolated tracker root; program - public tracker entrypoint.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path} program={program}")
+    windows = [
+        {"instance_id": "id-2", "display_id": 2, "desktop": 0, "x": 1, "y": 2},
+        {"instance_id": "id-4", "display_id": 4, "desktop": 7},
+    ]
+    (tmp_path / "cli_window_ids.json").write_text(json.dumps({"windows": windows}))
+    env_file = tmp_path / ".config/codex-agent-tracker/env"
+    env_file.parent.mkdir(parents=True)
+    env_file.write_text("export ACC_CLI_WINDOW_DONE=''\n")
+    refused = run(tmp_path, "w", "9", program=program)
+    assert refused.returncode == 1
+    assert "no instances detected that are in progress" in refused.stdout
+    assert run(tmp_path, "w", "2", "extra", program=program).returncode == 2
+    native = str(tool_path("acc-tracker"))
+    command = [native] if program != "python" else [sys.executable, str(ROOT / "scripts/codex-agent-tracker")]
+    env = {"HOME": str(tmp_path), "PATH": os.defpath, "ACC_TRACKER_STATE_DIR": str(tmp_path),
+           "ACC_LOG_DIR": str(tmp_path / "log"), "LANG": "C.UTF-8", "PYTHONUNBUFFERED": "1"}
+    if program == "standalone":
+        env["ACC_TRACKER_NATIVE_ONLY"] = "1"
+    waiting = subprocess.Popen([*command, "w", "2,4"], env=env, stdout=subprocess.PIPE,
+                               stderr=subprocess.DEVNULL, text=True)
+    try:
+        lines = []
+        for _ in range(4):
+            line = waiting.stdout.readline()
+            if not line:
+                break
+            if "instance=id-" in line:
+                lines.append(line)
+            if len(lines) == 2:
+                break
+        assert len(lines) == 2, lines
+        first, second = lines
+        assert "id=2 instance=id-2" in first, first
+        assert "id=4 instance=id-4" in second, second
+        assert waiting.poll() is None
+        env_file.write_text("export ACC_CLI_WINDOW_DONE='id-2,id-4'\n")
+        remainder, _ = waiting.communicate(timeout=10)
+    finally:
+        if waiting.poll() is None:
+            waiting.kill()
+            waiting.communicate()
+    assert waiting.returncode == 0
+    assert "id=2 instance=id-2" in first + remainder
     print(None)

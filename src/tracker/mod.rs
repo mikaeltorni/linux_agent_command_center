@@ -12,9 +12,14 @@ pub mod names;
 pub mod nested;
 pub mod queue;
 pub mod scan;
+mod sessions;
 mod settings;
 pub mod speech;
+pub mod start;
 pub mod status;
+mod vibe;
+pub mod windows;
+pub mod worker;
 
 use crate::nvidia_proxy::translate::truthy;
 use crate::state::store;

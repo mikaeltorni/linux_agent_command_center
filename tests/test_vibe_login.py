@@ -6,21 +6,26 @@ from pathlib import Path
 import subprocess
 import sys
 
+import pytest
+
 from rust_tools import tool_path
 
 TRACKER = Path(__file__).resolve().parents[1] / "scripts/codex-agent-tracker"
 
 
-def test_vibe_login(tmp_path):
+@pytest.mark.parametrize("program", ["standalone", "python"])
+def test_vibe_login(tmp_path, program):
     """Check setup, persistence, refresh and failed authentication through ACC.
-    Parameters: tmp_path - isolated home and executable directory.
+    Parameters: tmp_path - isolated home and executable directory; program - public tracker entrypoint.
     Returns: None.
     """
-    print(f"tmp_path={tmp_path}")
+    print(f"tmp_path={tmp_path} program={program}")
     env = dict(os.environ, HOME=str(tmp_path), PATH=str(tmp_path) + ":" + os.environ["PATH"],
                ACC_TRACKER_STATE_DIR=str(tmp_path), ACC_VIBE_ADMIN_WORKSPACE_ID="ws-test",
                ACC_VIBE_ADMIN_USAGE="1")
     env.pop("PYTEST_CURRENT_TEST", None)
+    if program == "standalone":
+        env["ACC_TRACKER_NATIVE_ONLY"] = "1"
     chrome = tmp_path / "google-chrome"
     chrome.write_text("""#!/bin/bash
 echo "$@" >> "$HOME/calls"
@@ -38,7 +43,7 @@ else
 fi
 """)
     chrome.chmod(0o700)
-    cli = [sys.executable, str(TRACKER)]
+    cli = [str(tool_path("acc-tracker"))] if program == "standalone" else [sys.executable, str(TRACKER)]
     assert subprocess.run(cli + ["vibe-login", "extra"], env=env).returncode == 2
     assert subprocess.run(cli + ["vibe-login"], env={**env, "ACC_VIBE_ADMIN_USAGE": "0"}).returncode == 1
     assert not (tmp_path / "calls").exists()
