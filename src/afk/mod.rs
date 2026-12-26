@@ -8,3 +8,4 @@ pub mod daily;
 pub mod positions;
 pub mod wake;
 pub mod rate;
+pub mod allowance;
