@@ -155,11 +155,12 @@ impl Age {
     /// Parameters: self - age; now - Unix time.
     /// Returns: the text, empty without a start time.
     pub fn text(&self, now: f64) -> String {
+        eprintln!("self=<age> now={now}");
         let passed = (now - self.since as f64).max(0.0) as i64;
         let mut text = match self.mode {
             Mode::Pause => clock(self.since),
             Mode::Wait => format!("-{}", clock((self.since as f64 - now).max(0.0) as i64)),
-            _ if self.since <= 0 => return String::new(),
+            _ if self.since <= 0 => { eprintln!("result=empty"); return String::new() },
             Mode::Run => clock(passed),
             Mode::Ago => format!("{} ago", compact(passed)),
         };
@@ -171,7 +172,9 @@ impl Age {
         let counts = [("↑", self.unpushed), ("↓", self.behind)];
         let badges: Vec<String> =
             counts.iter().filter(|(_, count)| *count > 0).map(|(arrow, count)| format!("{arrow}{count}")).collect();
-        if badges.is_empty() { text } else { format!("{} · {text}", badges.join(" ")) }
+        let result = if badges.is_empty() { text } else { format!("{} · {text}", badges.join(" ")) };
+        eprintln!("result={result}");
+        result
     }
 }
 
@@ -180,9 +183,12 @@ impl Age {
 /// Parameters: seconds - passed time.
 /// Returns: `M:SS`, or `H:MM:SS` from one hour.
 fn clock(seconds: i64) -> String {
+    eprintln!("seconds={seconds}");
     let seconds = seconds.max(0);
     let (hours, minutes, seconds) = (seconds / 3600, seconds / 60 % 60, seconds % 60);
-    if hours > 0 { format!("{hours}:{minutes:02}:{seconds:02}") } else { format!("{minutes}:{seconds:02}") }
+    let result = if hours > 0 { format!("{hours}:{minutes:02}:{seconds:02}") } else { format!("{minutes}:{seconds:02}") };
+    eprintln!("result={result}");
+    result
 }
 
 /// Write a duration in its largest unit.
@@ -190,12 +196,15 @@ fn clock(seconds: i64) -> String {
 /// Parameters: seconds - duration.
 /// Returns: text such as `42s`, `5m`, `3h` or `2d`.
 fn compact(seconds: i64) -> String {
-    match seconds {
+    eprintln!("seconds={seconds}");
+    let result = match seconds {
         ..60 => format!("{seconds}s"),
         60..3600 => format!("{}m", seconds / 60),
         3600..86_400 => format!("{}h", seconds / 3600),
         _ => format!("{}d", seconds / 86_400),
-    }
+    };
+    eprintln!("result={result}");
+    result
 }
 
 /// Accept a forecast that says how much time is left.

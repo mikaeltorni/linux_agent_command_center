@@ -47,6 +47,7 @@ and the callers that own real decisions log around it.
 from __future__ import annotations
 
 import re
+import sys
 import time
 from dataclasses import dataclass, replace
 from datetime import datetime, timezone
@@ -84,103 +85,90 @@ QUEUED_RESET_RGB = (0xB5, 0xD7, 0x47)
 
 def format_duration_compact(seconds: int) -> str:
     """Return a compact duration token such as ``5s``, ``1m``, ``3h``, or ``4d``.
-
-    Mirrors ``phrase_automation``'s ``agent_monitor.last_activity`` ladder so
-    both surfaces round identically.
-
-    Args:
-        seconds: Non-negative elapsed seconds.
-
-    Returns:
-        The smallest human unit at or above one minute/hour/day thresholds.
+    Parameters: seconds - elapsed seconds.
+    Returns: formatted time text.
     """
+    print(f"seconds={seconds}", file=sys.stderr)
     elapsed = max(int(seconds), 0)
     if elapsed < 60:
-        return f"{elapsed}s"
+        result = f"{elapsed}s"
+        print(result, file=sys.stderr)
+        return result
     minutes = elapsed // 60
     if minutes < 60:
-        return f"{minutes}m"
+        result = f"{minutes}m"
+        print(result, file=sys.stderr)
+        return result
     hours = minutes // 60
     if hours < 24:
-        return f"{hours}h"
+        result = f"{hours}h"
+        print(result, file=sys.stderr)
+        return result
     days = hours // 24
-    return f"{days}d"
+    result = f"{days}d"
+    print(result, file=sys.stderr)
+    return result
 
 
 def format_activity_ago(seconds: int) -> str:
     """Return the ``5m ago`` token for an elapsed duration.
-
-    Args:
-        seconds: Non-negative seconds since the last known activity.
-
-    Returns:
-        Compact elapsed text such as ``5s ago`` or ``3h ago``.
+    Parameters: seconds - elapsed seconds.
+    Returns: formatted time text.
     """
-    return f"{format_duration_compact(seconds)} ago"
+    print(f"seconds={seconds}", file=sys.stderr)
+    result = f"{format_duration_compact(seconds)} ago"
+    print(result, file=sys.stderr)
+    return result
 
 
 def activity_age_text(since: int, now: float | None = None) -> str:
     """Render the grey age token for an absolute activity instant.
-
-    This is the helper-side renderer: the X11 process holds only ``since`` and
-    recomputes the token as its poll advances, so the label ticks without any
-    traffic from the tracker.
-
-    Args:
-        since: Last-activity moment in epoch seconds; ``0``/negative means the
-            instant is unknown.
-        now: Optional epoch-seconds override (tests / helper clock).
-
-    Returns:
-        ``"5m ago"``, or ``""`` when no usable instant is known so callers can
-        omit the label entirely.
+    Parameters: since - start epoch; now - optional current epoch.
+    Returns: formatted time text.
     """
+    print(f"since={since} now={now}", file=sys.stderr)
     if not since or int(since) <= 0:
-        return ""
+        result = ""
+        print(result, file=sys.stderr)
+        return result
     moment = time.time() if now is None else float(now)
-    return format_activity_ago(int(max(moment - int(since), 0)))
+    result = format_activity_ago(int(max(moment - int(since), 0)))
+    print(result, file=sys.stderr)
+    return result
 
 
 def format_run_timer(seconds: int) -> str:
     """Return a clock-style run timer such as ``0:07``, ``12:34``, or ``2:05:09``.
-
-    Mirrors ``phrase_automation``'s ``agent_monitor.last_activity.format_run_timer``
-    so a terminal and its note never show different elapsed text for one run. A
-    clock also reads as live — it visibly ticks every second — which keeps it
-    distinct from the compact ``5m ago`` token shown for finished runs.
-
-    Args:
-        seconds: Non-negative elapsed seconds since the run started.
-
-    Returns:
-        ``M:SS`` below one hour, otherwise ``H:MM:SS``.
+    Parameters: seconds - elapsed seconds.
+    Returns: formatted time text.
     """
+    print(f"seconds={seconds}", file=sys.stderr)
     elapsed = max(int(seconds), 0)
     minutes, secs = divmod(elapsed, 60)
     hours, minutes = divmod(minutes, 60)
     if hours:
-        return f"{hours}:{minutes:02d}:{secs:02d}"
-    return f"{minutes}:{secs:02d}"
+        result = f"{hours}:{minutes:02d}:{secs:02d}"
+        print(result, file=sys.stderr)
+        return result
+    result = f"{minutes}:{secs:02d}"
+    print(result, file=sys.stderr)
+    return result
 
 
 def run_timer_text(since: int, now: float | None = None) -> str:
     """Render the ticking run timer for an absolute run-start instant.
-
-    The helper-side counterpart of :func:`activity_age_text`: the X11 process
-    holds only ``since`` and recomputes the clock on its own poll.
-
-    Args:
-        since: Run start in epoch seconds; ``0``/negative means unknown.
-        now: Optional epoch-seconds override (tests / helper clock).
-
-    Returns:
-        ``"12:34"``, or ``""`` when no usable start is known so callers can
-        omit the label entirely.
+    Parameters: since - start epoch; now - optional current epoch.
+    Returns: formatted time text.
     """
+    print(f"since={since} now={now}", file=sys.stderr)
     if not since or int(since) <= 0:
-        return ""
+        result = ""
+        print(result, file=sys.stderr)
+        return result
     moment = time.time() if now is None else float(now)
-    return format_run_timer(int(max(moment - int(since), 0)))
+    result = format_run_timer(int(max(moment - int(since), 0)))
+    print(result, file=sys.stderr)
+    return result
 
 
 def parse_activity_epoch(value: Any) -> int:
@@ -292,21 +280,17 @@ class ActivityAgeBanner:
     @classmethod
     def for_run(cls, since: int, *, goal: bool = False) -> "ActivityAgeBanner":
         """Return the ticking run-timer label for a live run start.
-
-        Args:
-            since: Run start in epoch seconds.
-            goal: True when the run is pursuing an active ``/goal``, which
-                paints the timer purple instead of yellow.
-
-        Returns:
-            A banner that renders ``12:34`` in the notes app's RUNNING yellow,
-            or its goal purple for a goal-driven run.
+        Parameters: cls - banner type; since - start epoch; goal - whether a goal is active.
+        Returns: a live timer banner.
         """
-        return cls(
+        print(f"cls={cls} since={since} goal={goal}", file=sys.stderr)
+        result = cls(
             since=since,
             rgb=GOAL_TIMER_RGB if goal else RUN_TIMER_RGB,
             running=True,
         )
+        print(result, file=sys.stderr)
+        return result
 
     def text(self, now: float | None = None) -> str:
         """Render the activity clock and its Git badges.
