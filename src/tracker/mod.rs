@@ -14,6 +14,7 @@ pub mod queue;
 pub mod scan;
 mod settings;
 pub mod speech;
+pub mod start;
 pub mod status;
 pub mod windows;
 pub mod worker;

@@ -24,6 +24,7 @@ pub enum Command {
     SetChildPid { token: String, pid: i64 },
     CancelShutdown,
     Reset,
+    Start(super::start::Start),
     Status,
     CodexSelect { id: i64 },
     WindowWait(String),
@@ -57,6 +58,7 @@ impl Command {
                 ("queue", ["retry", id]) if positional(id) => Command::QueueRetry(id.to_string()),
                 ("cancel-shutdown", []) => Command::CancelShutdown,
                 ("reset", []) => Command::Reset,
+                ("start", _) => Command::Start(super::start::parse(rest)?),
                 ("status", []) => Command::Status,
                 ("codex-select", [id]) => Command::CodexSelect { id: id.parse().ok()? },
                 ("w", [selector]) if positional(selector) => Command::WindowWait((*selector).to_string()),
@@ -130,7 +132,7 @@ fn positional(word: &str) -> bool {
 ///
 /// Parameters: words - arguments; names - accepted options.
 /// Returns: the last value of each option, or None for any other word.
-fn options<const N: usize>(words: &[&str], names: [&str; N]) -> Option<[Option<String>; N]> {
+pub(crate) fn options<const N: usize>(words: &[&str], names: [&str; N]) -> Option<[Option<String>; N]> {
     let mut values = [const { None }; N];
     let mut words = words.iter();
     while let Some(word) = words.next() {
@@ -222,6 +224,7 @@ pub fn run(tracker: &Tracker, command: Command) -> u8 {
         Command::SetChildPid { token, pid } => set_child_pid(tracker, &token, pid),
         Command::CancelShutdown => cancel_shutdown(tracker),
         Command::Reset => reset(tracker),
+        Command::Start(start) => super::start::run(tracker, &start),
         Command::Status => super::status::show(tracker),
         Command::CodexSelect { id } => Ok(super::accounts::select(tracker, id)),
         Command::WindowWait(selector) => Ok(super::windows::wait(tracker, &selector)),
@@ -534,12 +537,15 @@ mod tests {
     #[test]
     fn leaves_other_lines_to_python() {
         for line in ["", "queue", "queue cancel", "queue cancel -h", "queue list x", "reset --help", "status extra",
+                     "start", "start --token t", "start --token t --label x --kind codex --pid bad",
                      "codex-select", "codex-select bad", "codex-select 2 extra", "w", "w 2 extra", "queue-worker extra",
                      "process-pending-qwen-interrupts --delay=bad", "process-pending-qwen-interrupts --delay",
                      "set-child-pid --token a", "set-child-pid --token a --pid x", "speed 1 2", "silent maybe", "voice --text a"] {
             assert_eq!(Command::parse(&line.split_whitespace().collect::<Vec<_>>()), None, "{line}");
         }
         assert_eq!(Command::parse(&["status"]), Some(Command::Status));
+        assert!(matches!(Command::parse(&["start", "--token", "t", "--label", "x", "--kind", "codex", "--pid", "7"]),
+                         Some(Command::Start(_))));
         assert_eq!(Command::parse(&["codex-select", "2"]), Some(Command::CodexSelect { id: 2 }));
         assert_eq!(Command::parse(&["w", "2,4"]), Some(Command::WindowWait("2,4".into())));
         assert_eq!(Command::parse(&["queue-worker"]), Some(Command::QueueWorker));

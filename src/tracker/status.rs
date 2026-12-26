@@ -30,28 +30,6 @@ fn active_agents(state: &Object) -> Vec<Value> {
     result
 }
 
-/// Supply the configured provider names to the shared console renderer.
-/// Parameters: none.
-/// Returns: display names by agent kind.
-fn displays() -> Value {
-    eprintln!("parameters=none");
-    let result = json!({
-        "antigravity": "Google Antigravity",
-        "vibe": "Mistral Vibe",
-        "codex": "Codex Agent",
-        "qwen": "Local",
-        "api": "API",
-        "claude": "Claude Agent",
-        "cline": "Cline Agent",
-        "grok": "Grok Agent",
-        "openrouter": "OpenRouter",
-        "nvidia": "NVIDIA",
-        "opencode": "OpenCode"
-    });
-    eprintln!("result=<provider displays>");
-    result
-}
-
 /// Refresh and print the live tracker status.
 /// Parameters: tracker - files and log.
 /// Returns: zero, or the first state or file error.
@@ -80,7 +58,7 @@ pub fn show(tracker: &Tracker) -> io::Result<u8> {
         count = agents.len();
         let usage = state.get("usage").cloned().unwrap_or_else(|| json!({}));
         let models = state.get("lmstudio").cloned().unwrap_or_else(|| json!({}));
-        body = console::lines(&agents, &usage, &models, &displays());
+        body = console::lines(&agents, &usage, &models, &console::displays());
         shutdown = flag(state, "shutdown_requested");
         !removed.is_empty() || !discovered.is_empty() || pending || !stale_queue.is_empty() || models_changed
     })?;

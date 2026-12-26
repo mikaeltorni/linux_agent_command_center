@@ -5,6 +5,28 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use std::fmt::Write;
 
+/// Supply the configured provider names to console and registration callers.
+/// Parameters: none.
+/// Returns: display names by agent kind.
+pub fn displays() -> Value {
+    eprintln!("parameters=none");
+    let result = json!({
+        "antigravity": "Google Antigravity",
+        "vibe": "Mistral Vibe",
+        "codex": "Codex Agent",
+        "qwen": "Local",
+        "api": "API",
+        "claude": "Claude Agent",
+        "cline": "Cline Agent",
+        "grok": "Grok Agent",
+        "openrouter": "OpenRouter",
+        "nvidia": "NVIDIA",
+        "opencode": "OpenCode"
+    });
+    eprintln!("result=<provider displays>");
+    result
+}
+
 /// One metric requested by a compatibility caller.
 #[derive(Deserialize)]
 #[serde(tag = "metric", rename_all = "snake_case")]

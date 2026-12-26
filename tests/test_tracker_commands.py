@@ -15,16 +15,18 @@ ROOT = Path(__file__).resolve().parents[1]
 ENGINE = '#!/bin/bash\nprintf "%s|" "$@" > "$HOME/engine"\necho answer\nexit 3\n'
 
 
-def run(home: Path, *words: str, program: str = "native") -> subprocess.CompletedProcess:
+def run(home: Path, *words: str, program: str = "native", env_overrides: dict[str, str] | None = None) -> subprocess.CompletedProcess:
     """Run one tracker command in an isolated home.
 
-    Parameters: home - isolated home; words - command line; program - native, standalone without fallback, or python.
+    Parameters: home - isolated home; words - command line; program - native, standalone without fallback, or python; env_overrides - optional safe test values.
     Returns: the completed process.
     """
-    print(f"home={home} words=<redacted> program={program}")
+    print(f"home={home} words=<redacted> program={program} env_overrides=<redacted>")
     native = str(tool_path("acc-tracker"))
     command = [native] if program != "python" else [sys.executable, str(ROOT / "scripts/codex-agent-tracker")]
     env = {"HOME": str(home), "PATH": os.defpath, "ACC_TRACKER_STATE_DIR": str(home), "ACC_LOG_DIR": str(home / "log"), "LANG": "C.UTF-8"}
+    if env_overrides:
+        env.update(env_overrides)
     if program == "standalone":
         env["ACC_TRACKER_NATIVE_ONLY"] = "1"
     result = subprocess.run([*command, *words], env=env, capture_output=True, text=True, timeout=60)
