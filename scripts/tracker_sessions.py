@@ -124,29 +124,6 @@ KBW_NOTES_FILE_ENV = "KBW_NOTES_FILE"
 
 class PruneNoCurrentSession(RuntimeError):
     """Raised when prune cannot identify which wrapped session to keep."""
-_LAUNCH_ARG_SKIP = frozenset(
-    {
-        "resume",
-        "continue",
-        "--continue",
-        "--resume",
-        "--single",
-        "-i",
-        "--id",
-        "--all",
-        "--yolo",
-        "--permission-mode",
-        "bypassPermissions",
-        "--auto",
-        "--prompt",
-        "--session-id",
-        "--variant",
-        "--session",
-    }
-)
-_CLAUDE_RESUME_FLAGS = frozenset(
-    {"--continue", "-c", "--resume", "-r", "--fork-session"}
-)
 
 # --- Focused sibling modules -------------------------------------------
 # The monolithic body of this script lives in the sibling modules below.

@@ -4,6 +4,7 @@
 //! the Python code shares, and an unchanged registry is not rewritten.
 
 pub mod edit;
+pub mod launch;
 pub mod restore;
 pub mod rows;
 
