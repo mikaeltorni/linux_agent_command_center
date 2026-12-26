@@ -68,20 +68,7 @@ fn duration(value: &Value) -> Option<f64> {
     value.as_f64().filter(|ms| *ms > 0.0 && *ms < LONGEST_MS).map(|ms| ms / 1000.0)
 }
 
-/// Tell whether a field holds something, as Python's truth test does.
-///
-/// Parameters: value - JSON value.
-/// Returns: false for null, false, zero and empty values.
-fn truthy(value: &Value) -> bool {
-    match value {
-        Value::Null => false,
-        Value::Bool(flag) => *flag,
-        Value::Number(number) => number.as_f64() != Some(0.0),
-        Value::String(text) => !text.is_empty(),
-        Value::Array(items) => !items.is_empty(),
-        Value::Object(fields) => !fields.is_empty(),
-    }
-}
+use crate::pytext::truthy;
 
 /// Write a field as plain text.
 ///

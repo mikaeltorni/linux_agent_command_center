@@ -242,6 +242,24 @@ pub fn split_lines(text: &str) -> Vec<&str> {
     lines
 }
 
+/// Tell whether Python would treat a JSON value as true.
+/// Parameters: value - JSON value.
+/// Returns: false for null, false, zero and empty text or containers.
+pub fn truthy(value: &serde_json::Value) -> bool {
+    eprintln!("value=<private JSON>");
+    use serde_json::Value;
+    let result = match value {
+        Value::Null => false,
+        Value::Bool(flag) => *flag,
+        Value::Number(number) => number.as_f64() != Some(0.0),
+        Value::String(text) => !text.is_empty(),
+        Value::Array(items) => !items.is_empty(),
+        Value::Object(map) => !map.is_empty(),
+    };
+    eprintln!("result={result}");
+    result
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

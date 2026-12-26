@@ -496,9 +496,9 @@ ISC_COMPONENT_LIB_DIR={str(framework)!r}
 PROGRAMMING_PROMPTS_DIR="$TARGET_HOME/unused-prompts"
 # Omit the independent token installer. Parameters: none. Returns: zero.
 install_codex_token_counter_dependency() {{ printf 'parameters=none\\n0\\n'; }}
-# Leave out the native tools, which have their own tests. Parameters: $1 - directory. Returns: zero.
-acc_install_tracker_library() {{ printf 'directory=%s\\n0\\n' "$1" >&2; }}
-acc_install_tracker_tools() {{ printf 'directory=%s\\n0\\n' "$1" >&2; }}
+# Copy the tested native library and icon tool; omit unrelated tools. Parameters: $1 - directory. Returns: zero.
+acc_install_tracker_library() {{ printf 'directory=%s\\n' "$1" >&2; install -D -m 0755 "$SCRIPT_DIR/target/release/libacc_tools.so" "$1/libacc_tools.so" && printf '0\\n' >&2; }}
+acc_install_tracker_tools() {{ printf 'directory=%s\\n' "$1" >&2; install -D -m 0755 "$SCRIPT_DIR/target/release/acc-window-icons" "$1/acc-window-icons" && printf '0\\n' >&2; }}
 # Import the image module as soon as the tracker is published.
 # Parameters: command and its arguments. Returns: command or import status.
 run_as_target() {{

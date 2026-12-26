@@ -96,6 +96,10 @@ path = "src/bin/acc-limited-windows.rs"
 name = "acc-tracker"
 path = "src/bin/acc-tracker.rs"
 
+[[bin]]
+name = "acc-window-icons"
+path = "src/bin/acc-window-icons.rs"
+
 [dependencies]
 base64 = "0.22"
 libc = "0.2"

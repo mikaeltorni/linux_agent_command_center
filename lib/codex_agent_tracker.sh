@@ -247,7 +247,7 @@ configure_codex_agent_tracker() {
   local bg_logo_icon_dir="$TARGET_HOME/.local/share/acc-afk-icons"
   run_as_target mkdir -p "$bg_logo_icon_dir" || return 1
   run_as_target cp "$scripts_source"/../assets/afk-icons/*.{png,svg} "$bg_logo_icon_dir/" || return 1
-  run_as_target env HOME="$TARGET_HOME" python3 "$bin_dir/acc_window_icons.py" --install-all
+  run_as_target env HOME="$TARGET_HOME" "$bin_dir/acc-window-icons" --install-all
   # Drop the obsolete Local/Qwen goal-mode helper from earlier installs.
   run_as_target rm -f "$bin_dir/goal_completion.py"
   # Kitty prompt-title summarization is now its own selectable component

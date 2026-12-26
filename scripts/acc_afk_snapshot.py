@@ -1,6 +1,7 @@
 """acc_afk_indicator.py — snapshot reading, screensaver/idle detection and quota/limit status lines.
 """
 import time
+import acc_native
 import json
 import math
 import os
@@ -265,88 +266,6 @@ def finite_number(value):
     return result
 
 
-def local_timestamp(value):
-    """Format a numeric epoch in local weekday and clock time.
-
-    Parameters: value - epoch seconds from the rate-limit snapshot.
-    Returns: local weekday and time, or None when unavailable.
-    """
-    print(f"value={value}")
-    epoch = finite_number(value)
-    result = None
-    if epoch is not None:
-        try:
-            result = datetime.fromtimestamp(epoch).astimezone().strftime("%a %H:%M")
-        except (OverflowError, OSError, ValueError):
-            pass
-    print(result)
-    return result
-
-
-def reset_timestamp(value, now):
-    """Format a reset instant at the precision its remaining distance warrants.
-
-    Parameters: value - epoch seconds from the rate-limit snapshot; now - current epoch seconds.
-    Returns: clock time when under a day away, weekday and clock time within a week, weekday with date and clock time beyond a week, or None when unavailable.
-    """
-    print(f"value={value} now={now}")
-    epoch = finite_number(value)
-    reference = finite_number(now)
-    result = None
-    if epoch is not None and reference is not None:
-        try:
-            moment = datetime.fromtimestamp(epoch).astimezone()
-            remaining = epoch - reference
-            if remaining < 86400:
-                result = moment.strftime("%H:%M")
-            elif remaining <= 7 * 86400:
-                result = moment.strftime("%a %H:%M")
-            else:
-                result = moment.strftime("%a %d %b %H:%M")
-        except (OverflowError, OSError, ValueError):
-            pass
-    print(result)
-    return result
-
-
-def format_usage_duration(duration):
-    """Format a usage panel duration at the precision appropriate to its length.
-
-    Parameters: duration - finite nonnegative duration in seconds.
-    Returns: days and hours from 36 hours, hours and minutes from one hour, or MM:SS below one hour.
-    """
-    print(f"duration={duration}")
-    hours, remainder = divmod(int(duration), 3600)
-    if hours >= 36:
-        days, remaining_hours = divmod(hours, 24)
-        result = f"{days}d{remaining_hours}h"
-    elif hours >= 1:
-        result = f"{hours}h{remainder // 60}m"
-    else:
-        minutes, seconds = divmod(min(math.ceil(duration), 3599), 60)
-        result = f"{minutes:02d}:{seconds:02d}"
-    print(result)
-    return result
-
-
-def reset_countdown(value, now):
-    """Format the live time remaining before a published usage reset.
-
-    Parameters: value - reset epoch from the usage poller; now - current epoch seconds.
-    Returns: countdown, reset-due label, or None when no valid reset exists.
-    """
-    print(f"value={value} now={now}")
-    epoch = finite_number(value)
-    reference = finite_number(now)
-    result = None
-    if epoch is not None and reference is not None and local_timestamp(epoch) is not None:
-        remaining = epoch - reference
-        if remaining <= 0:
-            result = "reset due"
-        else:
-            result = format_usage_duration(remaining)
-    print(result)
-    return result
 
 
 def codex_instance_tag(instance, count):
@@ -356,17 +275,13 @@ def codex_instance_tag(instance, count):
     Returns: label and color pair for multiple accounts, or None when unavailable.
     """
     print(f"instance={instance} count={count}")
-    result = None
     try:
-        if not isinstance(instance, bool) and not isinstance(count, bool):
-            index, total = int(instance), int(count)
-            if index >= 1 and total > 1:
-                ratio = min(1.0, (index - 1) / (total - 1))
-                first, last = (0x7e, 0xc8, 0xff), (0xa8, 0x56, 0xe8)
-                color = "#" + "".join(f"{math.floor(start + (end - start) * ratio + 0.5):02x}" for start, end in zip(first, last))
-                result = (f"CX{index}", color)
+        index = None if isinstance(instance, bool) else int(instance)
+        total = 0 if isinstance(count, bool) else int(count)
     except (TypeError, ValueError, OverflowError):
-        pass
+        index, total = None, 0
+    tag = acc_native.call(None, "account_badge", instance=index, count=total)
+    result = tuple(tag) if tag else None
     print(result)
     return result
 
@@ -393,38 +308,13 @@ def session_identity_tag(row, instance_count, restricted_codex_tags):
     return result
 
 
-def show_weekly_forecast(account):
-    """Identify plans with a documented weekly allowance and no five-hour limit.
-
-    Parameters: account - individual Codex usage snapshot with its plan.
-    Returns: True only for a known eligible plan.
+def _quota_row(row):
+    """Preserve tuple fields for card drawing.
+    Parameters: row - decoded provider quota.
+    Returns: name, color and window tuples.
     """
-    print(f"account={account}")
-    plan = account.get("plan") if isinstance(account, dict) else None
-    result = isinstance(plan, str) and plan.strip().casefold() == "pro"
-    print(result)
-    return result
-
-
-def quota_window_summary(window, label, now):
-    """Format the allowance and reset fields shared by provider quota rows.
-
-    Parameters: window - published usage window; label - display label; now - current epoch seconds.
-    Returns: the summary and remaining percentage, with None for unavailable values.
-    """
-    print(f"window={window} label={label} now={now}")
-    used = finite_number(window.get("used_percent"))
-    reset_epoch = window.get("resets_at")
-    reset = reset_timestamp(reset_epoch, now)
-    remaining_percent = max(0, min(100, round(100 - used))) if used is not None else None
-    summary = None
-    if used is not None or reset is not None:
-        remaining = f"{remaining_percent}% left" if remaining_percent is not None else "usage unavailable"
-        countdown = reset_countdown(reset_epoch, now)
-        countdown_label = f"  ·  {countdown}" if countdown else ""
-        reset_label = f"reset {reset}" if reset else "reset unavailable"
-        summary = f"{label} {remaining}{countdown_label}  ·  {reset_label}"
-    result = (summary, remaining_percent)
+    print("row=<quota>")
+    result = (row[0], row[1], [tuple(piece) for piece in row[2]])
     print(result)
     return result
 
@@ -435,42 +325,13 @@ def codex_limit_lines(status, instance_count, active_instances):
     Parameters: status - taskbar poller's status document; instance_count - registered Codex account count; active_instances - IDs of accounts with an active session.
     Returns: labeled account rows with colors and window details.
     """
-    print(f"status={status} instance_count={instance_count} active_instances={active_instances}")
-    clis = status.get("clis")
-    codex = clis.get("codex") if isinstance(clis, dict) else {}
-    codex = codex if isinstance(codex, dict) else {}
-    accounts = codex.get("instances") or [codex]
-    count = max(instance_count if isinstance(instance_count, int) and not isinstance(instance_count, bool) else 1, len(accounts))
-    result = []
+    print(f"status=<quota> instance_count={instance_count} active_instances={active_instances}")
     now = time.time()
-    restricted = codex_weekly_restrictions(status, now=now)
-    for account in accounts:
-        if not isinstance(account, dict):
-            continue
-        instance = account.get("id", codex.get("selected", 1) if account is codex else None)
-        if instance in restricted:
-            continue
-        active = str(instance) in active_instances
-        pieces = []
-        windows = account.get("windows") or []
-        for window in windows:
-            if not isinstance(window, dict):
-                continue
-            label = str(window.get("label") or "limit")
-            summary, remaining_percent = quota_window_summary(window, label, now)
-            if summary is not None:
-                is_weekly = label.strip().casefold() in {"week", "weekly", "7d", "7-day"}
-                if remaining_percent == 0 or (is_weekly and not show_weekly_forecast(account)):
-                    rate_detail, color = None, "#b6c8d8"
-                else:
-                    rate_detail, color = quota_rate_text(window, now, bool(account.get("stale")), active)
-                pieces.append((summary, rate_detail, color))
-        if pieces:
-            tag = codex_instance_tag(account.get("id"), count)
-            label, label_color = tag if tag else (f"Codex {account.get('id', '')}".strip(), "#c0e1d6")
-            result.append((label, label_color, pieces))
-    if not result:
-        result = [("Codex limits unavailable", "#c0e1d6", [])]
+    rows = acc_native.call(
+        None, "codex_rows", account=quota_provider_status(status, "codex"), count=instance_count,
+        now=now, active=list(active_instances), restricted=list(codex_weekly_restrictions(status, now=now)),
+    )
+    result = [_quota_row(row) for row in rows]
     print(result)
     return result
 
@@ -489,22 +350,6 @@ def quota_provider_status(status, provider):
     return result
 
 
-def current_quota_windows(account):
-    """Read usable windows from a provider with a current account reading.
-
-    Parameters: account - decoded status for one quota provider.
-    Returns: a list of published window objects from a current reading.
-    """
-    print(f"account={account}")
-    result = []
-    if account.get("enabled") is not False and account.get("available") is True and not account.get("stale") and not account.get("error"):
-        windows = account.get("windows")
-        if isinstance(windows, list):
-            result = [window for window in windows if isinstance(window, dict)]
-    print(result)
-    return result
-
-
 def vibe_limit_line(status, now, active=False):
     """Summarize the Vibe monthly window like a Codex account row, with rate detail.
 
@@ -513,24 +358,6 @@ def vibe_limit_line(status, now, active=False):
     """
     print(f"status=<quota snapshot> now={now} active={active}")
     result = provider_limit_line(status, "vibe", now, active)
-    print(result)
-    return result
-
-
-def window_is_active(provider, label, active):
-    """Check whether a provider's active state applies to a specific quota window.
-
-    Parameters: provider - poller key; label - raw window label; active - bool or active pool names.
-    Returns: True when a running session applies to this window.
-    """
-    print(f"provider={provider} label={label} active={active}")
-    if isinstance(active, bool):
-        result = active
-    elif provider == "antigravity":
-        pool = "claude_gpt" if label.startswith("Claude/GPT ") else "gemini"
-        result = pool in active if active else False
-    else:
-        result = bool(active)
     print(result)
     return result
 
@@ -553,31 +380,12 @@ def provider_limit_line(status, provider, now, active):
     Parameters: status - taskbar snapshot; provider - poller key; now - epoch seconds; active - whether the provider is running (bool or active pool names).
     Returns: a label, color and window list, or None when hidden.
     """
-    print(f"status=<quota snapshot> provider={provider} now={now} active={active}")
-    name, color_code = {
-        "claude_code": ("CC", "#e89b79"),
-        "vibe": ("Mistral Vibe", "#ffb46d"),
-        "antigravity": ("Antigravity", "#8ab4f8"),
-    }[provider]
-    labels = {"5h": "Gemini 5h", "week": "Gemini week"} if provider == "antigravity" else {}
-    default_label = "month" if provider == "vibe" else "limit"
-    account = quota_provider_status(status, provider)
-    pieces = []
-    for window in current_quota_windows(account):
-        label = str(window.get("label") or default_label)
-        summary, remaining_percent = quota_window_summary(window, labels.get(label, label), now)
-        if summary is not None:
-            if remaining_percent == 0:
-                rate_detail, color = None, "#b6c8d8"
-            else:
-                rate_detail, color = quota_rate_text(window, now, False, window_is_active(provider, label, active))
-            pieces.append((summary, rate_detail, color))
-            if provider == "vibe":
-                break
-    if not pieces and provider != "vibe" and account.get("enabled") is True:
-        message = "Quota unavailable · retrying" if account.get("error") else "Waiting for quota refresh"
-        pieces.append((message, None, "#b6c8d8"))
-    result = (name, color_code, pieces) if pieces else None
+    print(f"status=<quota> provider={provider} now={now} active={active}")
+    row = acc_native.call(
+        None, "provider_row", provider=provider, account=quota_provider_status(status, provider),
+        now=now, active=list(active) if isinstance(active, (set, frozenset)) else active,
+    )
+    result = _quota_row(row) if row else None
     print(result)
     return result
 

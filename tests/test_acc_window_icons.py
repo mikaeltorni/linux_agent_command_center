@@ -8,6 +8,28 @@ import acc_window_icons as icons
 import tracker_sessions
 
 
+def test_native_icon_installer(tmp_path):
+    """Verify native installation, rejected arguments and unchanged files.
+    Parameters: tmp_path - isolated freedesktop root.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path}")
+    import os
+    import subprocess
+    tool = Path(__file__).resolve().parents[1] / "target/release/acc-window-icons"
+    env = dict(os.environ, XDG_DATA_HOME=str(tmp_path))
+    for args in ([], ["--unknown"], ["--install-all", "extra"]):
+        assert subprocess.run([tool, *args], env=env, timeout=10).returncode == 2, args
+        assert not list(tmp_path.iterdir()), args
+    entry = tmp_path / "applications/agent-command-center-codex.desktop"
+    subprocess.run([tool, "--install-all"], env=env, timeout=10, check=True)
+    assert "StartupWMClass=kitty-acc-agent-codex" in entry.read_text()
+    before = entry.stat().st_mtime_ns
+    subprocess.run([tool, "--install-all"], env=env, timeout=10, check=True)
+    assert entry.stat().st_mtime_ns == before
+    print(None)
+
+
 def test_every_session_provider_has_a_distinct_window_class():
     """All wrapped runtime kinds should receive their own stable Kitty class.
 

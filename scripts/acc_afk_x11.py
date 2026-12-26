@@ -87,40 +87,6 @@ def read_x11_display_layout():
     return result
 
 
-def same_display_set(saved, current):
-    """Limit wake recovery to reconfigurations of the original set of displays.
-    Parameters: saved - standby layout; current - latest Mutter layout or None.
-    Returns: whether a display change occurred with the same hardware and layout mode.
-    """
-    print(f"saved={saved} current={current}")
-    result = (current is not None and saved.serial != current.serial
-              and saved.connected == current.connected and saved.layout_mode == current.layout_mode)
-    print(result)
-    return result
-
-
-def complete_desktop(saved, current):
-    """Compare the physical displays and coordinate system with the saved desktop.
-    Parameters: saved - standby layout; current - latest Mutter layout.
-    Returns: whether every saved display is back in its original place.
-    """
-    print(f"saved={saved} current={current}")
-    result = (saved.connected == current.connected and saved.layout_mode == current.layout_mode
-              and bool(current.arguments) and saved.primary == current.primary
-              and saved.positions == current.positions)
-    print(result)
-    return result
-
-
-def matching_desktop(saved, current):
-    """Require a display change that ended on the original desktop before moving windows.
-    Parameters: saved - standby layout; current - latest Mutter layout or None.
-    Returns: whether the original desktop is available again.
-    """
-    print(f"saved={saved} current={current}")
-    result = same_display_set(saved, current) and complete_desktop(saved, current)
-    print(result)
-    return result
 
 
 def run_window_helper(mode, payload=""):
@@ -154,24 +120,6 @@ def exchange_window_positions(snapshot):
     return result
 
 
-def layout_needs_restore(saved, current):
-    """Detect a reconnected desktop that left a saved display off or mirroring another one.
-
-    Parameters: saved - layout captured before standby; current - latest layout reported after wake.
-    Returns: whether the old layout can be reapplied without disabling a newly active display.
-    """
-    print(f"saved={saved} current={current}")
-    # Displays that shared a position before standby were mirrored on purpose.
-    mirrored = (len({place[:2] for place in current.positions.values()})
-                < len({saved.positions[name][:2] for name in current.positions if name in saved.positions}))
-    result = (
-        saved.connected == current.connected
-        and saved.layout_mode == current.layout_mode
-        and current.active <= saved.active
-        and (current.active != saved.active or mirrored)
-    )
-    print(result)
-    return result
 
 
 def restore_x11_display_layout(saved, current):

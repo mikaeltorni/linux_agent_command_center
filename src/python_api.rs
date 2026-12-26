@@ -9,7 +9,7 @@ use crate::lifecycle;
 use crate::opencode_session;
 use crate::opencode_theme;
 use crate::pane;
-use crate::afk::{daily, dashboard, presence};
+use crate::afk::{activity_socket, daily, dashboard, presence, review};
 use crate::sessions;
 use crate::cli_windows::{self, done, ids};
 use crate::logo;
@@ -25,6 +25,7 @@ use crate::prompt_history;
 use crate::run_record;
 use crate::runtime_history;
 use crate::window_select::index::state_dir as state_folder;
+use crate::window_icons;
 use crate::{task_category, task_time};
 use crate::window_select::grid::{assign_monitors, numbers, Area, Tile};
 use crate::window_snapshot::{Reader, WindowState};
@@ -52,6 +53,9 @@ static RESOLVER: LazyLock<Mutex<Resolver>> = LazyLock::new(Mutex::default);
 #[serde(tag = "op", rename_all = "snake_case")]
 enum Request {
     WindowStates { windows: Vec<u32> },
+    WindowIcons(window_icons::api::Operation),
+    AfkReview(review::Operation),
+    AfkActivitySocket(activity_socket::Operation),
     LatestWorktree(Session),
     LinkedWorktrees(Session),
     SessionFiles(Session),
@@ -99,6 +103,14 @@ enum Request {
     DashboardSections { rows: Vec<(Value, Option<i64>)> },
     PresenceLine(Value),
     IdleSample(Value),
+    WakeSample(Value),
+    QuotaDeadline(Value),
+    QuotaDetail(Value),
+    AccountBadge { instance: Value, count: i64 },
+    CodexRows(Value),
+    ProviderRow(Value),
+    PositionsStart(Value),
+    PositionsTick(Value),
     DashboardProgress { workflow: Value, estimated: bool, seconds: Value },
     DashboardElapsed { seconds: i64 },
     DailyHarnesses { activity: Value, day: String },
@@ -172,6 +184,9 @@ fn number_windows(windows: Vec<(String, Option<i64>, [i64; 4])>, monitors: Vec<[
 fn answer(request: Request) -> Value {
     match request {
         Request::WindowStates { windows } => finish(window_states(&windows), json!([])),
+        Request::WindowIcons(operation) => window_icons::api::answer(operation),
+        Request::AfkReview(operation) => review::answer(operation),
+        Request::AfkActivitySocket(operation) => activity_socket::answer(operation),
         Request::NumberWindows { windows, monitors } => json!({"result": number_windows(windows, monitors), "events": []}),
         Request::CliWindowAssign { windows, state_dir } => {
             let folder = state_dir.unwrap_or_else(state_folder);
@@ -210,6 +225,21 @@ fn answer(request: Request) -> Value {
         Request::DailyHarnesses { activity, day } => json!({"result": daily::harnesses(&activity, &day), "events": []}),
         Request::DailyStars { activity, day } => json!({"result": daily::stars(&activity, &day), "events": []}),
         Request::DailyLines { activity, day, header } => json!({"result": daily::lines(&activity, &day, header), "events": []}),
+        Request::PositionsStart(fields) => {
+            let args = serde_json::from_value::<(String,String,f64)>(fields["args"].clone());
+            finish(args.map(|(text,boot,now)|crate::afk::positions::start(&text,boot,now)),json!([]))
+        }
+        Request::PositionsTick(fields) => {
+            finish(serde_json::from_value(fields).map(crate::afk::positions::tick),json!([]))
+        }
+        Request::QuotaDeadline(fields) => finish(serde_json::from_value(fields).map(|r| crate::afk::rate::deadline(&r).0),json!([])),
+        Request::QuotaDetail(fields) => finish(serde_json::from_value(fields).map(|r| crate::afk::rate::detail(&r)),json!([])),
+        Request::AccountBadge { instance, count } => json!({"result": crate::afk::allowance::badge(&instance, count), "events":[]}),
+        Request::CodexRows(fields) => json!({"result": crate::afk::allowance::codex(&fields), "events":[]}),
+        Request::ProviderRow(fields) => json!({"result": crate::afk::allowance::provider(&fields), "events":[]}),
+        Request::WakeSample(fields) => {
+            finish(serde_json::from_value(fields).map(crate::afk::wake::advance),json!([]))
+        }
         Request::IdleSample(fields) => {
             let sample = serde_json::from_value(fields);
             finish(sample.map(crate::afk::idle::update), json!([]))
