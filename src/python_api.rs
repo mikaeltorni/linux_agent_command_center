@@ -44,6 +44,7 @@ enum Request {
     GoalClock(goal_clock::Query),
     CodexTurns { files: Vec<PathBuf>, metadata: bool, agent: bool },
     HarnessTurns { kind: String, files: Vec<PathBuf>, launch: String, agent: bool },
+    PromptRecords(prompt_history::records::Query),
     ClaudePrompt { record: Value },
     OpencodeTurns { path: PathBuf, session: String },
     OpencodeTurn { path: PathBuf, session: String, now_ms: i64 },
@@ -119,6 +120,10 @@ fn answer(request: Request) -> Value {
             let (mut turns, events) = prompt_history::turns(&kind, &files, &launch);
             turns.retain(|turn| agent || turn.is_user());
             json!({"result": turns, "events": events})
+        }
+        Request::PromptRecords(query) => {
+            let (records, events) = prompt_history::records::read(&query);
+            json!({"result": records, "events": events})
         }
         Request::ClaudePrompt { record } => json!({"result": prompt_history::claude::prompt(&record), "events": []}),
         Request::OpencodeTurns { path, session } => {

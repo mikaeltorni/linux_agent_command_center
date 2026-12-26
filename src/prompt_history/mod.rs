@@ -9,6 +9,7 @@ pub mod codex;
 pub mod content;
 pub mod grok;
 pub mod opencode;
+pub mod records;
 pub mod vibe;
 
 use crate::worktree::extract;
