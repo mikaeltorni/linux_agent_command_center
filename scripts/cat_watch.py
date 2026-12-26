@@ -14,9 +14,14 @@ from pathlib import Path
 
 
 def latest_session_id(kind: str, cwd: str | None = None, codex_home: str | None = None) -> str:
-    """Return the newest session identifier for a runtime."""
+    """Return the newest session identifier for a runtime.
+    Parameters: kind - provider; cwd - optional project filter; codex_home - optional provider home.
+    Returns: the newest matching session ID or an empty string.
+    """
+    print(f"kind={kind} cwd={cwd} codex_home={codex_home}", file=sys.stderr)
     root = session_root_for_kind(kind, codex_home)
     if not root.is_dir():
+        print("", file=sys.stderr)
         return ""
     try:
         files = sorted(
@@ -25,6 +30,7 @@ def latest_session_id(kind: str, cwd: str | None = None, codex_home: str | None 
             reverse=True,
         )
     except Exception:
+        print("", file=sys.stderr)
         return ""
     wanted_cwd = str(Path(cwd).resolve()) if cwd else ""
     for path in files:
@@ -43,9 +49,11 @@ def latest_session_id(kind: str, cwd: str | None = None, codex_home: str | None 
                         except Exception:
                             if session_cwd != cwd:
                                 break
+                    print("result=<redacted session ID>", file=sys.stderr)
                     return payload.get("id") or ""
         except Exception:
             continue
+    print("", file=sys.stderr)
     return ""
 
 

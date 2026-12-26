@@ -41,47 +41,53 @@ impl Command {
     /// Parameters: words - arguments after the program name.
     /// Returns: the command, or None when the Python program must read the line.
     pub fn parse(words: &[&str]) -> Option<Command> {
-        let (name, rest) = words.split_first()?;
-        Some(match (*name, rest) {
-            ("queue", ["list"]) => Command::QueueList,
-            ("queue", ["clear-done"]) => Command::QueueClearDone,
-            ("queue", ["cancel", id]) if positional(id) => Command::QueueCancel(id.to_string()),
-            ("queue", ["retry", id]) if positional(id) => Command::QueueRetry(id.to_string()),
-            ("cancel-shutdown", []) => Command::CancelShutdown,
-            ("reset", []) => Command::Reset,
-            ("lmstudio-log", []) => Command::LmstudioLog,
-            ("lmstudio-status", []) => Command::LmstudioStatus,
-            ("model-status", flags) if flags.iter().all(|word| *word == "--json") => {
-                Command::ModelStatus { raw: !flags.is_empty() }
-            }
-            ("s", rest) if rest.iter().all(|word| matches!(*word, "-nn" | "--automatic")) => {
-                Command::RateLimitStart { automatic: rest.contains(&"--automatic") }
-            }
-            ("set-child-pid", _) => {
-                let [token, pid] = options(rest, ["--token", "--pid"])?;
-                Command::SetChildPid { token: token?, pid: pid?.parse().ok()? }
-            }
-            ("speed" | "sp", _) => setting("speed", rest)?,
-            ("volume" | "vol", _) => setting("volume", rest)?,
-            ("silent" | "sil", _) => silent(rest)?,
-            ("voice", _) => {
-                let muted = rest.contains(&"--no-play");
-                let rest: Vec<&str> = rest.iter().copied().filter(|word| *word != "--no-play").collect();
-                let [text, voice, home] = options(&rest, ["--text", "--voice", "--codex-home"])?;
-                let text = spoken_numbers(&text?);
-                let mut arguments = strings(&["voice", "--text", &text, "--voice", &voice?, "--codex-home", &home?]);
-                arguments.extend(muted.then(|| "--no-play".into()));
-                Command::Speech { arguments, setting: false }
-            }
-            ("clarify", _) => {
-                let names = ["--voice", "--codex-home", "--project-name", "--project-path", "--task-description", "--question"];
-                let [voice, home, name, path, _, _] = options(rest, names)?;
-                let (name, path) = (name.unwrap_or_default(), path.unwrap_or_default());
-                let arguments = ["clarify", "--voice", &voice?, "--codex-home", &home?, "--project-name", &name, "--project-path", &path];
-                Command::Speech { arguments: strings(&arguments), setting: false }
-            }
-            _ => Command::Setting(Setting::parse(words)?),
-        })
+        eprintln!("words=<redacted command>");
+        let result = (|| {
+            let (name, rest) = words.split_first()?;
+            let parsed = match (*name, rest) {
+                ("queue", ["list"]) => Command::QueueList,
+                ("queue", ["clear-done"]) => Command::QueueClearDone,
+                ("queue", ["cancel", id]) if positional(id) => Command::QueueCancel(id.to_string()),
+                ("queue", ["retry", id]) if positional(id) => Command::QueueRetry(id.to_string()),
+                ("cancel-shutdown", []) => Command::CancelShutdown,
+                ("reset", []) => Command::Reset,
+                ("lmstudio-log", []) => Command::LmstudioLog,
+                ("lmstudio-status", []) => Command::LmstudioStatus,
+                ("model-status", flags) if flags.iter().all(|word| *word == "--json") => {
+                    Command::ModelStatus { raw: !flags.is_empty() }
+                }
+                ("s", rest) if rest.iter().all(|word| matches!(*word, "-nn" | "--automatic")) => {
+                    Command::RateLimitStart { automatic: rest.contains(&"--automatic") }
+                }
+                ("set-child-pid", _) => {
+                    let [token, pid] = options(rest, ["--token", "--pid"])?;
+                    Command::SetChildPid { token: token?, pid: pid?.parse().ok()? }
+                }
+                ("speed" | "sp", _) => setting("speed", rest)?,
+                ("volume" | "vol", _) => setting("volume", rest)?,
+                ("silent" | "sil", _) => silent(rest)?,
+                ("voice", _) => {
+                    let muted = rest.contains(&"--no-play");
+                    let rest: Vec<&str> = rest.iter().copied().filter(|word| *word != "--no-play").collect();
+                    let [text, voice, home] = options(&rest, ["--text", "--voice", "--codex-home"])?;
+                    let text = spoken_numbers(&text?);
+                    let mut arguments = strings(&["voice", "--text", &text, "--voice", &voice?, "--codex-home", &home?]);
+                    arguments.extend(muted.then(|| "--no-play".into()));
+                    Command::Speech { arguments, setting: false }
+                }
+                ("clarify", _) => {
+                    let names = ["--voice", "--codex-home", "--project-name", "--project-path", "--task-description", "--question"];
+                    let [voice, home, name, path, _, _] = options(rest, names)?;
+                    let (name, path) = (name.unwrap_or_default(), path.unwrap_or_default());
+                    let arguments = ["clarify", "--voice", &voice?, "--codex-home", &home?, "--project-name", &name, "--project-path", &path];
+                    Command::Speech { arguments: strings(&arguments), setting: false }
+                }
+                _ => Command::Setting(Setting::parse(words)?),
+            };
+            Some(parsed)
+        })();
+        eprintln!("result=<redacted command> supported={}", result.is_some());
+        result
     }
 }
 
@@ -167,8 +173,9 @@ fn spoken_numbers(text: &str) -> String {
 /// Parameters: tracker - files and log; command - what to do.
 /// Returns: the exit status.
 pub fn run(tracker: &Tracker, command: Command) -> u8 {
+    eprintln!("tracker=<redacted> command=<redacted>");
     let done = match command {
-        Command::Speech { arguments, setting } => return speak(tracker, &arguments, setting),
+        Command::Speech { arguments, setting } => Ok(speak(tracker, &arguments, setting)),
         Command::QueueList => list(tracker),
         Command::QueueCancel(id) => cancel(tracker, &id),
         Command::QueueRetry(id) => retry(tracker, &id),
@@ -182,10 +189,12 @@ pub fn run(tracker: &Tracker, command: Command) -> u8 {
         Command::RateLimitStart { automatic } => start_windows(tracker, automatic),
         Command::ModelStatus { raw } => Ok(super::model_status::show(&tracker.root, raw)),
     };
-    done.unwrap_or_else(|error| {
+    let status = done.unwrap_or_else(|error| {
         eprintln!("Cannot run the command: {error}");
         1
-    })
+    });
+    eprintln!("result={status}");
+    status
 }
 
 /// Show the local queue without items whose program ended.

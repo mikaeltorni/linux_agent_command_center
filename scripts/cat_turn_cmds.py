@@ -428,9 +428,15 @@ def cmd_process_pending_qwen_interrupts(args) -> int:
 
 
 def cmd_latest_session_id(args) -> int:
-    """Handle the latest session id command."""
+    """Handle the latest session id command.
+    Parameters: args - provider, project and home options.
+    Returns: zero for a matching session, otherwise one.
+    """
+    print("args=<redacted session options>", file=sys.stderr)
     session_id = latest_session_id(args.kind, args.cwd, args.codex_home)
     if not session_id:
+        print(1, file=sys.stderr)
         return 1
     print(session_id)
+    print(0, file=sys.stderr)
     return 0
