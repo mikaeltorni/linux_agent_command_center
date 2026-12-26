@@ -15,7 +15,7 @@ pub const CATEGORIES: [(&str, Rgb); 10] = [
     ("other", [0xcb, 0xd5, 0xe1]),
     ("performance", [0x38, 0xbd, 0xf8]),
 ];
-const HOTKEYS: usize = 9;
+pub(crate) const HOTKEYS: usize = 9;
 const LENGTH: usize = 180;
 const HINT: &str = "No Alt+number: AI picks the category from the new title and this session's context";
 
@@ -164,6 +164,7 @@ impl Editor {
     /// Parameters: self - editor.
     /// Returns: the title with cursor and selection, and the keys.
     pub fn render(&self) -> String {
+        eprintln!("self=<redacted editor>");
         let part = |from: usize, to: usize| self.text[from..to].iter().collect::<String>();
         let end = self.text.len();
         let title = match self.selection() {
@@ -171,12 +172,24 @@ impl Editor {
             Some((low, high)) if self.cursor == low => format!("{}▏▌{}▐{}", part(0, low), part(low, high), part(high, end)),
             Some((low, high)) => format!("{}▌{}▐▏{}", part(0, low), part(low, high), part(high, end)),
         };
-        let names = (1..).zip(CATEGORIES).map(|(slot, (name, _))| {
-            let label = if slot <= HOTKEYS { format!("Alt+{slot} {name}") } else { name.to_string() };
-            if name == self.category { format!("[{label}]") } else { label }
-        });
-        format!("Rename: {title} · Enter saves · Esc cancels\n{}\n{HINT}", names.collect::<Vec<_>>().join("  "))
+        let result = format!("Rename: {title} · Enter saves · Esc cancels\n{}", category_choices(self.category));
+        eprintln!("result=<redacted editor>");
+        result
     }
+}
+
+/// Render the category picker shared by the outline and task-category requests.
+/// Parameters: selected - category currently highlighted.
+/// Returns: hotkey labels and the fallback explanation.
+pub fn category_choices(selected: &str) -> String {
+    eprintln!("selected=<redacted category>");
+    let names = (1..).zip(CATEGORIES).map(|(slot, (name, _))| {
+        let label = if slot <= HOTKEYS { format!("Alt+{slot} {name}") } else { name.to_string() };
+        if name == selected { format!("[{label}]") } else { label }
+    });
+    let result = format!("{}\n{HINT}", names.collect::<Vec<_>>().join("  "));
+    eprintln!("result={result}");
+    result
 }
 
 /// Tell the user which category a saved title received.

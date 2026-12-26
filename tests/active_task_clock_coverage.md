@@ -1,6 +1,6 @@
 # Active task clock coverage
 
-Run from the ACC task checkout with `PYTHONPATH=scripts /home/mk/projects/agent_command_center/.venv/bin/python -m pytest tests/test_active_task_clock.py tests/test_agent_status_publisher.py tests/test_agent_activity_age.py tests/test_acc_model_status_bar.py tests/test_agent_run_start.py`.
+Run from the ACC task checkout with `PYTHONPATH=scripts /home/mk/projects/agent_command_center/.venv/bin/python -m pytest tests/test_active_task_clock.py tests/test_agent_status_publisher.py tests/test_agent_activity_age.py tests/test_acc_model_status_bar.py`.
 
 | Public interface | Input / rule | Saved assertion |
 | --- | --- | --- |

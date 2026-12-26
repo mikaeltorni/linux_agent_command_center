@@ -183,31 +183,37 @@ def _monitor_loop(runtime_guard: RuntimeSourceGuard, *, output=None) -> int:
         if reexec_monitor_if_runtime_changed(runtime_guard, output=output, before_exec=stop_native_workers):
             print(0)
             return 0
-        with locked_state() as state:
-            clean_stale_agents(state)
-            scan_live_agents(state)
-            clean_stale_queue_items(state)
-            mark_running_queue_done(state)
-            update_all_finished_announcement(state)
-            update_lmstudio_process_state(state)
-            prompt_starts = watch_session_logs_once(state)
-            stop_rate_limited_turns(state)
-            announce_rate_limits_once(state, list_sessions())
-            process_pending_qwen_interrupts(state)
-            stopped_announced = update_stopped_agents_from_panes(
-                state,
-                list_sessions(),
-                run_agent_tts=run_agent_tts,
-                agent_tts_available=agent_tts_available,
-                append_log=append_log,
-            )
-            titles_fixed = _maybe_rescan_live_titles(state)
-            agents = active_agents(state)
-            counts = queue_counts(state)
-            shutdown_requested = bool(state.get("shutdown_requested"))
-            should_poweroff = shutdown_requested and not agents
+        try:
+            with locked_state() as state:
+                clean_stale_agents(state)
+                scan_live_agents(state)
+                clean_stale_queue_items(state)
+                mark_running_queue_done(state)
+                update_all_finished_announcement(state)
+                update_lmstudio_process_state(state)
+                prompt_starts = watch_session_logs_once(state)
+                stop_rate_limited_turns(state)
+                announce_rate_limits_once(state, list_sessions())
+                process_pending_qwen_interrupts(state)
+                stopped_announced = update_stopped_agents_from_panes(
+                    state,
+                    list_sessions(),
+                    run_agent_tts=run_agent_tts,
+                    agent_tts_available=agent_tts_available,
+                    append_log=append_log,
+                )
+                titles_fixed = _maybe_rescan_live_titles(state)
+                agents = active_agents(state)
+                counts = queue_counts(state)
+                shutdown_requested = bool(state.get("shutdown_requested"))
+                should_poweroff = shutdown_requested and not agents
 
-        deliver_overdue_native_completions()
+            deliver_overdue_native_completions()
+        except DamagedStateError as exc:
+            # Keep running, so the dashboard recovers once the table is reset.
+            print(f"\033[2J\033[H{exc}", file=output, flush=True)
+            time.sleep(1)
+            continue
         print("\033[2J\033[H", end="", file=output)
         print(f"Agent Command Center - {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}", file=output)
         print(f"State: {STATE_FILE}", file=output)

@@ -13,7 +13,6 @@ from agent_phase_resolve import (
 )
 from lifecycle_common import resolve_lifecycle_decision
 from agent_status_publisher import build_agent_status_entries, build_status_snapshot
-from agent_work_history import WorkHistory
 
 
 NOW = datetime(2026, 10, 7, 13, 45, tzinfo=timezone.utc)
@@ -139,7 +138,7 @@ def test_waiting_grok_publishes_running_count_and_clock(tmp_path, monkeypatch):
         "token": "padded-grok", "kind": "grok", "feature_key": "padded-feature",
         "active_turn": False, "started_at": (NOW - timedelta(minutes=5)).isoformat(),
     }}}
-    history = WorkHistory.load(state_dir=tmp_path)
+    history = tmp_path / "agent_work_history.json"
     activity = {}
     for seconds, pane, expected_phase, expected_count in [
         (0, WAITING + "\n" * 80, "RUNNING", 1),
@@ -151,7 +150,7 @@ def test_waiting_grok_publishes_running_count_and_clock(tmp_path, monkeypatch):
         entries = build_agent_status_entries(
             state, registry, now=current, capture_pane=lambda _name: pane,
             tmux_has_session=lambda _name: True, tmux_session_starts=lambda: {},
-            activity_state=activity, work_history=history,
+            activity_state=activity, history_path=history,
         )
         assert entries[0].phase == expected_phase
         snapshot = build_status_snapshot(entries, now=current)

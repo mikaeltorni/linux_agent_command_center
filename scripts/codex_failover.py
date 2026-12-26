@@ -19,7 +19,7 @@ from pathlib import Path
 from subprocess import DEVNULL, TimeoutExpired, run as run_transfer_command
 from typing import Any, Callable, Mapping
 
-from codex_account_instances import preferred_codex_instance, selected_instance_id
+from codex_accounts import preferred_codex_instance, selected_instance_id
 from rate_limit_timer import (
     KIND_IDENTITY_TAGS, KIND_TO_CLI, available_cli_instances, instance_entry,
     codex_quota_account_id, codex_weekly_quota, codex_weekly_restrictions, credit_blocked, cx_priority_fallback, read_status, select_window,
@@ -110,7 +110,7 @@ def current_instance_of_row(row: Mapping[str, Any]) -> int:
     home = str(launch_env.get("CODEX_HOME") or "").strip()
     result = 0
     if home:
-        from codex_account_instances import load_registry
+        from codex_accounts import load_registry
 
         result = next(
             (int(account["id"]) for account in load_registry()["instances"] if account.get("home") == home),
@@ -542,7 +542,7 @@ def _default_retarget(session_id: str, target: int, *, queued: bool = False) -> 
     Returns: the retarget command's exit status.
     """
     print(f"session_id={session_id} target={target} queued={queued}")
-    from codex_account_instances import run_instance_command
+    from codex_accounts import run_instance_command
 
     result = run_instance_command(
         ["retarget", str(target), "--session", session_id],

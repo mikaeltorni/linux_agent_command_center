@@ -73,7 +73,7 @@ bash -n scripts/install_standalone.sh lib/codex_agent_tracker.sh scripts/agent-c
 ```
 
 The Grok goal-clock regression and retained timer checks can be run with
-`.venv/bin/python -m pytest -q tests/test_grok_goal_clock.py tests/test_active_task_clock.py tests/test_agent_status_publisher.py tests/test_padded_pane_status.py tests/test_agent_run_start.py tests/test_acc_model_status_bar.py`.
+`.venv/bin/python -m pytest -q tests/test_grok_goal_clock.py tests/test_active_task_clock.py tests/test_agent_status_publisher.py tests/test_padded_pane_status.py tests/test_acc_model_status_bar.py`.
 The cases and expected observations are recorded in
 [Grok goal-clock coverage](../tests/grok_goal_clock_coverage.md).
 

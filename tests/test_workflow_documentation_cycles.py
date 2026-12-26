@@ -1,12 +1,15 @@
 """Documentation features keep the documentation phase and its colour."""
 
-import json
+import time
 
 import pytest
 
+import acc_native
 from acc_afk_format import workflow_segments
 from agent_workflow_status import archive_agent_plans, read_workflow_progress
-from workflow_stage_segments import PHASE_HEX, workflow_payload_stages, workflow_progress_blocks, workflow_stage_payload
+from workflow_stage_segments import (
+    PHASE_HEX, workflow_payload_stages, workflow_progress_blocks, workflow_stage_segments,
+)
 
 
 def _plan(rows, code='skipped', docs='in_progress'):
@@ -84,7 +87,7 @@ def test_delegated_documentation_is_drawn_in_the_documentation_colour(delegated)
     assert all(len(b.steps) == 4 for b in blocks)
     code = [b for b in workflow_progress_blocks(progress) if b.phase == 'Write code']
     assert [(b.status, b.steps) for b in code] == [('skipped', ())]
-    payload = json.loads(json.dumps([workflow_stage_payload(b) for b in workflow_progress_blocks(progress)]))
+    payload = acc_native.call(None, 'workflow_payload', source=str(delegated), now=time.time_ns())['segments']
     assert [b.steps for b in workflow_payload_stages(payload) if b.phase == 'Write documentation'] == [
         b.steps for b in blocks]
     colors = [color for *_, color in workflow_segments({'segments': payload}, 600)]

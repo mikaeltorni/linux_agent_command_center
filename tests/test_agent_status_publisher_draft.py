@@ -10,10 +10,10 @@ import agent_status_publisher as publisher
 from agent_phase_resolve import PHASE_ATTN, PHASE_DONE, PHASE_DRAFT, PHASE_INTERRUPTED, PHASE_RUNNING, PHASE_STOPPED, codex_footer_elapsed_seconds, live_text_box_draft_text, live_text_box_has_draft, live_text_box_present, pane_has_active_goal, pane_turn_completed, pane_turn_in_progress
 from lifecycle_common import resolve_lifecycle_decision, resolve_lifecycle_phase
 from agent_activity_age import GOAL_TIMER_RGB, RUN_TIMER_RGB, activity_ages_for_entries
-from agent_work_history import WORK_HISTORY_FILENAME, WorkHistory
 from agent_status_publisher import AgentStatusEntry, apply_outlines_from_entries, activity_content_lines, build_agent_status_entries, build_status_snapshot, is_agent_write_change, log_phase_transitions, pane_write_fingerprint, publish_agent_status_tick, publisher_runtime_metadata, read_status_snapshot, snapshot_path, update_pane_activity, write_status_snapshot
 from stale_pane_monitor import INTERRUPTED_RUN_PHASE, STOPPED_RUN_PHASE
 
+from test_agent_status_publisher_common import saved_work
 from test_agent_status_publisher_common import (
     ANTIGRAVITY_PICKER,
     VIBE_PICKER,
@@ -388,11 +388,11 @@ def test_active_task_draft_never_replaces_running(kind, attention, tmp_path):
     assert decision.phase == PHASE_RUNNING
     registry = [{"id": "session", "kind": kind, "tmux_name": f"acc-{kind}-run",
                  "launch_env": {"ACC_FEATURE_KEY": "fk"}}]
-    history = WorkHistory(path=tmp_path / WORK_HISTORY_FILENAME)
+    history = tmp_path / "agent_work_history.json"
     row = build_agent_status_entries(
         {"agents": {"run": agent}}, registry, now=now, capture_pane=lambda _: pane,
         tmux_has_session=lambda _: True, tmux_session_starts=lambda: {},
-        activity_state={}, work_history=history,
+        activity_state={}, history_path=history,
     )[0]
     assert row.phase == PHASE_RUNNING
     assert row.run_started_at == start
@@ -408,14 +408,14 @@ def test_completion_exposes_queued_draft_and_stops_clock(kind, tmp_path):
              "active_started_at": started.isoformat()}
     registry = [{"id": "session", "kind": kind, "tmux_name": f"acc-{kind}-run",
                  "launch_env": {"ACC_FEATURE_KEY": "fk"}}]
-    history = WorkHistory(path=tmp_path / WORK_HISTORY_FILENAME)
+    history = tmp_path / "agent_work_history.json"
     activity = {}
     pane = "• Working (12s • esc to interrupt)\n❯ queued follow-up\n"
     def sample(at):
         return build_agent_status_entries(
             {"agents": {"run": agent}}, registry, now=at, capture_pane=lambda _: pane,
             tmux_has_session=lambda _: True, tmux_session_starts=lambda: {},
-            activity_state=activity, work_history=history,
+            activity_state=activity, history_path=history,
         )[0]
     working = sample(now)
     assert working.phase == PHASE_RUNNING
@@ -427,7 +427,7 @@ def test_completion_exposes_queued_draft_and_stops_clock(kind, tmp_path):
         assert finished.phase == PHASE_DRAFT
         assert finished.run_started_at is None
         assert finished.as_dict(now=at)["run_active"] is False
-        assert history.get(f"acc-{kind}-run").working_since is None
+        assert saved_work(history, f"acc-{kind}-run")["working_since"] == ""
 
 
 def test_advancing_footer_without_task_start_preserves_draft(tmp_path):
@@ -443,14 +443,14 @@ def test_advancing_footer_without_task_start_preserves_draft(tmp_path):
              "active_completed_at": (now - timedelta(minutes=1)).isoformat()}
     registry = [{"id": "session", "kind": "codex", "tmux_name": "acc-codex-run",
                  "launch_env": {"ACC_FEATURE_KEY": "fk"}}]
-    history = WorkHistory(path=tmp_path / WORK_HISTORY_FILENAME)
+    history = tmp_path / "agent_work_history.json"
     activity = {}
     for at, seconds in ((now, 12), (now + timedelta(seconds=2), 14), (now + timedelta(seconds=2.5), 14)):
         row = build_agent_status_entries(
             {"agents": {"run": agent}}, registry, now=at,
             capture_pane=lambda _: f"• Working ({seconds}s • esc to interrupt)\n› queued follow-up\n",
             tmux_has_session=lambda _: True, tmux_session_starts=lambda: {},
-            activity_state=activity, work_history=history,
+            activity_state=activity, history_path=history,
         )[0]
         if at > now:
             assert row.phase == PHASE_DRAFT

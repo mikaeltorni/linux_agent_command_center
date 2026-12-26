@@ -120,7 +120,7 @@ def test_priority_routes_at_nearby_quota_resets(state, preferred, offset, target
     Returns: None.
     """
     print(f"state={state} preferred={preferred} offset={offset} target={target} expected={expected}")
-    from codex_account_instances import create_instance, run_instance_command
+    from codex_account_tools import create_instance, run_instance_command
 
     create_instance(open_login=False)
     assert run_instance_command(["priority", str(preferred)]) == 0
@@ -165,7 +165,7 @@ def test_weekly_floor_routes_to_cx1_or_cx3(
     """
     print(f"state={state} monkeypatch={monkeypatch} source_account={source_account} "
           f"weekly_used={weekly_used} short_used={short_used} expected={expected}")
-    from codex_account_instances import create_instance, select_instance, selected_instance_id
+    from codex_account_tools import create_instance, select_instance, selected_instance_id
 
     now = time.time()
     for _ in range(3):
@@ -341,7 +341,7 @@ def test_tick_moves_only_pending_turn_to_earlier_reset(state, monkeypatch, case,
     """
     print(f"state={state} monkeypatch={monkeypatch} case={case} receiver={receiver}")
     from agent_status_publisher import publish_agent_status_tick
-    from codex_account_instances import create_instance, run_instance_command
+    from codex_account_tools import create_instance, run_instance_command
 
     create_instance(open_login=False)
     create_instance(open_login=False)

@@ -25,6 +25,13 @@ pub struct Progress {
 /// Parameters: source - project directory or plan; relative paths give no progress.
 /// Returns: the measured progress.
 pub fn read(source: &Path) -> Progress {
+    read_at(source, now_ns())
+}
+
+/// Read a plan and its checkpoints as seen at one moment.
+/// Parameters: source - project directory or plan; now - nanoseconds since the epoch.
+/// Returns: the measured progress; relative paths give none.
+pub fn read_at(source: &Path, now: i64) -> Progress {
     let plan = plan_path(source);
     if !plan.is_absolute() {
         return Progress::default();
@@ -42,7 +49,7 @@ pub fn read(source: &Path) -> Progress {
     } else if mode == "question" {
         Progress { mode, state, ..progress }
     } else if open {
-        let checkpoint_due = !ended && is_checkpoint_due(&plan, request.requested_at, now_ns());
+        let checkpoint_due = !ended && is_checkpoint_due(&plan, request.requested_at, now);
         Progress { mode, state, task_pending: ended, checkpoint_due, ..progress }
     } else {
         let result = completion.map_or(progress.clone(), |end| close(progress, end));

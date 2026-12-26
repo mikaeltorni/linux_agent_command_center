@@ -5,6 +5,8 @@ from datetime import datetime, timedelta, timezone
 import pytest
 
 from acc_model_status_bar import format_agent_phase_label
+from agent_activity_age import GOAL_TIMER_RGB, RUN_TIMER_RGB, activity_ages_for_entries
+from agent_phase_resolve import run_phase_is_active
 from agent_status_publisher import build_agent_status_entries, build_status_snapshot, publish_agent_status_tick
 
 
@@ -193,4 +195,17 @@ def test_goal_runtime_excludes_shutdown_gap(tmp_path):
     state["agents"]["clock"]["active_started_at"] = (now - timedelta(hours=5)).isoformat()
     row = build_agent_status_entries(state, registry, now=now, capture_pane=lambda name: "• Working (30s • esc to interrupt)\n› ", tmux_has_session=lambda name: True, tmux_session_starts=lambda: {"acc-clock": now - timedelta(seconds=30)}, activity_state={})[0]
     assert row.run_started_at == now - timedelta(seconds=3630)
+    print(None)
+
+
+@pytest.mark.parametrize("phase", ["ATTN", "DRAFT", "DONE", "STOPPED", "INTERRUPTED", "RATE", "", None])
+def test_only_running_keeps_the_run_clock_moving(phase):
+    """Waiting and finished phases accrue no run time.
+
+    Parameters: phase - published phase that is not RUNNING.
+    Returns: None.
+    """
+    print(f"phase={phase}")
+    assert run_phase_is_active("RUNNING") is True
+    assert run_phase_is_active(phase) is False
     print(None)
