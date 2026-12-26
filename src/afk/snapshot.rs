@@ -1,5 +1,6 @@
 //! Parsing and formatting primitives for published AFK snapshots.
 
+use super::allowance;
 use crate::pytext;
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -21,6 +22,18 @@ pub enum Operation {
     FiniteNumber { value: Value },
     /// Normalize and clip one card field by Unicode codepoints.
     ClipCardText { value: String, limit: i64 },
+    /// Format published agent identity and phase rows.
+    FormatStatus { snapshot: Value },
+    /// Extract one provider account object.
+    QuotaProvider { status: Value, provider: String },
+    /// Resolve a restricted multi-account Codex identity badge.
+    SessionIdentity {
+        kind: String,
+        instance: Value,
+        instance_key: String,
+        count: Value,
+        restricted: Vec<String>,
+    },
 }
 
 /// Answer one snapshot-primitive request.
@@ -34,6 +47,9 @@ pub fn answer(operation: Operation) -> Value {
         Operation::InsetGeometry { .. } => "inset_geometry",
         Operation::FiniteNumber { .. } => "finite_number",
         Operation::ClipCardText { .. } => "clip_card_text",
+        Operation::FormatStatus { .. } => "format_status",
+        Operation::QuotaProvider { .. } => "quota_provider",
+        Operation::SessionIdentity { .. } => "session_identity",
     };
     eprintln!("afk::snapshot::answer action={action}");
     let result = match operation {
@@ -43,6 +59,21 @@ pub fn answer(operation: Operation) -> Value {
         Operation::InsetGeometry { geometry } => inset_geometry(&geometry),
         Operation::FiniteNumber { value } => finite_number(&value),
         Operation::ClipCardText { value, limit } => json!(clip_card_text(&value, limit)),
+        Operation::FormatStatus { snapshot } => json!(format_status(&snapshot)),
+        Operation::QuotaProvider { status, provider } => quota_provider(&status, &provider),
+        Operation::SessionIdentity {
+            kind,
+            instance,
+            instance_key,
+            count,
+            restricted,
+        } => json!(session_identity(
+            &kind,
+            &instance,
+            &instance_key,
+            &count,
+            &restricted,
+        )),
     };
     let reply = json!({"result": result, "events": []});
     eprintln!("afk::snapshot::answer replied=true");
@@ -188,6 +219,131 @@ fn clip_card_text(value: &str, limit: i64) -> String {
     result
 }
 
+/// Convert a published scalar using Python's display spelling.
+/// Parameters: value - decoded publication field.
+/// Returns: display text for strings, numbers, booleans, and null.
+fn display_text(value: &Value) -> String {
+    match value {
+        Value::String(text) => text.clone(),
+        Value::Bool(true) => "True".into(),
+        Value::Bool(false) => "False".into(),
+        Value::Null => "None".into(),
+        other => other.to_string(),
+    }
+}
+
+/// Read a truthy publication field as display text.
+/// Parameters: row - published object; key - requested field.
+/// Returns: the field's display text or an empty string.
+fn display_field(row: &Value, key: &str) -> String {
+    row.get(key)
+        .filter(|value| pytext::truthy(value))
+        .map(display_text)
+        .unwrap_or_default()
+}
+
+/// Format published agent identities and phases.
+/// Parameters: snapshot - decoded publisher document.
+/// Returns: readable lines or the empty-state label.
+fn format_status(snapshot: &Value) -> String {
+    eprintln!("afk::snapshot::format_status snapshot=<redacted>");
+    let rows = snapshot
+        .get("entries")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter(|row| row.is_object());
+    let lines = rows
+        .map(|row| {
+            let name = ["tmux_name", "key"]
+                .into_iter()
+                .filter_map(|key| row.get(key))
+                .find(|value| pytext::truthy(value))
+                .map(display_text)
+                .unwrap_or_else(|| "Agent".into());
+            let phase = row
+                .get("phase")
+                .filter(|value| pytext::truthy(value))
+                .map(display_text)
+                .unwrap_or_else(|| "UNKNOWN".into());
+            let fields = ["kind", "project_path", "last_activity_ago"]
+                .into_iter()
+                .map(|key| display_field(row, key))
+                .filter(|field| !field.is_empty())
+                .collect::<Vec<_>>();
+            std::iter::once(format!("{name}: {phase}"))
+                .chain(fields)
+                .collect::<Vec<_>>()
+                .join(" · ")
+        })
+        .collect::<Vec<_>>();
+    let result = if lines.is_empty() {
+        "No agents".into()
+    } else {
+        lines.join("\n")
+    };
+    eprintln!("afk::snapshot::format_status result=<redacted>");
+    result
+}
+
+/// Extract one provider's account object from a poller publication.
+/// Parameters: status - taskbar status document; provider - provider key.
+/// Returns: the account object or an empty object.
+fn quota_provider(status: &Value, provider: &str) -> Value {
+    eprintln!("afk::snapshot::quota_provider provider={provider:?}");
+    let result = status
+        .as_object()
+        .and_then(|root| root.get("clis"))
+        .and_then(Value::as_object)
+        .and_then(|clis| clis.get(provider))
+        .filter(|account| account.is_object())
+        .cloned()
+        .unwrap_or_else(|| json!({}));
+    eprintln!("afk::snapshot::quota_provider result=<redacted>");
+    result
+}
+
+/// Convert a JSON value using the adapter's Python int contract.
+/// Parameters: value - account identifier or count.
+/// Returns: a truncated integer, rejecting booleans and invalid values.
+fn python_int(value: &Value) -> Option<i64> {
+    match value {
+        Value::Bool(_) | Value::Null | Value::Array(_) | Value::Object(_) => None,
+        Value::Number(number) => number.as_i64().or_else(|| {
+            number
+                .as_f64()
+                .filter(|number| number.is_finite())
+                .map(|number| number as i64)
+        }),
+        Value::String(text) => text.trim().parse::<i64>().ok(),
+    }
+}
+
+/// Resolve a Codex identity badge after account and restriction checks.
+/// Parameters: kind - normalized provider; instance, instance_key, count - account fields; restricted - restricted ID spellings.
+/// Returns: bare account number and color, or None.
+fn session_identity(
+    kind: &str,
+    instance: &Value,
+    instance_key: &str,
+    count: &Value,
+    restricted: &[String],
+) -> Option<(String, String)> {
+    eprintln!("afk::snapshot::session_identity kind={kind:?} instance_key={instance_key:?}");
+    if pytext::strip(kind).to_lowercase() != "codex" {
+        eprintln!("afk::snapshot::session_identity result=None");
+        return None;
+    }
+    let index = python_int(instance);
+    let total = python_int(count).unwrap_or(0);
+    let result = index
+        .and_then(|index| allowance::badge(&json!(index), total))
+        .filter(|_| !restricted.iter().any(|key| key == instance_key))
+        .map(|(label, color)| (label.trim_start_matches("CX").to_owned(), color));
+    eprintln!("afk::snapshot::session_identity result={result:?}");
+    result
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -207,6 +363,36 @@ mod tests {
         assert_eq!(inset_geometry("5x5+0+0"), json!(["4x4+0+0", [4, 4]]));
         assert_eq!(clip_card_text("abcdef🙂", 4), "abc…");
         assert_eq!(clip_card_text("abc", 0), "ab…");
+        eprintln!("None");
+    }
+
+    /// Verify status formatting, provider extraction, and identity restrictions.
+    /// Parameters: none.
+    /// Returns: None.
+    #[test]
+    fn preserves_snapshot_helper_decisions() {
+        eprintln!("parameters=none");
+        let document = json!({"entries": [
+            {"tmux_name": "acc-one", "phase": "RUNNING", "kind": "codex"},
+            {"key": "fallback"},
+            "invalid"
+        ]});
+        assert_eq!(
+            format_status(&document),
+            "acc-one: RUNNING · codex\nfallback: UNKNOWN"
+        );
+        assert_eq!(format_status(&json!({})), "No agents");
+        let status = json!({"clis": {"codex": {"enabled": true}, "vibe": []}});
+        assert_eq!(quota_provider(&status, "codex"), json!({"enabled": true}));
+        assert_eq!(quota_provider(&status, "vibe"), json!({}));
+        assert_eq!(
+            session_identity(" Codex ", &json!(2), "2", &json!(2), &[]),
+            Some(("2".into(), "#a856e8".into()))
+        );
+        assert_eq!(
+            session_identity("codex", &json!(2), "2", &json!(2), &["2".into()]),
+            None
+        );
         eprintln!("None");
     }
 }

@@ -40,6 +40,23 @@ def read_snapshot(path):
     return result
 
 
+def _display_value(value):
+    """Normalize non-JSON Python containers for native status formatting.
+
+    Parameters: value - published field that may contain Python containers.
+    Returns: the original JSON scalar, empty text for falsy containers, or Python repr for truthy containers.
+    """
+    print(f"value={type(value).__name__}")
+    if value is None or isinstance(value, (str, int, float, bool)):
+        result = value
+    elif not value:
+        result = ""
+    else:
+        result = repr(value)
+    print(f"result={type(result).__name__}")
+    return result
+
+
 def format_status(snapshot):
     """Format the published agent identities and phases.
 
@@ -48,11 +65,14 @@ def format_status(snapshot):
     """
     print(f"snapshot={type(snapshot).__name__}")
     rows = snapshot.get("entries", [])
-    if not isinstance(rows, list):
-        rows = []
-    lines = [" · ".join(filter(None, [f"{row.get('tmux_name') or row.get('key') or 'Agent'}: {row.get('phase') or 'UNKNOWN'}", str(row.get("kind") or ""), str(row.get("project_path") or ""), str(row.get("last_activity_ago") or "")])) for row in rows if isinstance(row, dict)]
-    result = "\n".join(lines) if lines else "No agents"
-    print(result)
+    normalized = snapshot
+    if isinstance(rows, list):
+        normalized = {**snapshot, "entries": [
+            {key: _display_value(value) for key, value in row.items()} if isinstance(row, dict) else row
+            for row in rows
+        ]}
+    result = acc_native.call(None, "afk_snapshot", action="format_status", snapshot=normalized)
+    print(f"result=<redacted status> characters={len(result)}")
     return result
 
 
@@ -289,13 +309,15 @@ def session_identity_tag(row, instance_count, restricted_codex_tags):
     Parameters: row - published agent session row; instance_count - registered Codex account count; restricted_codex_tags - weekly-restricted Codex account ids as strings.
     Returns: (badge text, #rrggbb color) pair, or None when the card shows only the logo.
     """
-    print(f"row={row} instance_count={instance_count} restricted_codex_tags={restricted_codex_tags}")
-    result = None
-    kind = str(row.get("kind") or "").strip().lower() if isinstance(row, dict) else ""
-    if kind == "codex":
-        tag = codex_instance_tag(row.get("codex_instance"), instance_count)
-        if tag is not None and str(row.get("codex_instance")) not in restricted_codex_tags:
-            result = (tag[0][2:], tag[1])
+    print(f"row=<redacted> instance_count={instance_count} restricted_codex_tags={restricted_codex_tags}")
+    data = row if isinstance(row, dict) else {}
+    native = acc_native.call(
+        None, "afk_snapshot", action="session_identity",
+        kind=str(data.get("kind") or ""), instance=data.get("codex_instance"),
+        instance_key=str(data.get("codex_instance")), count=instance_count,
+        restricted=list(restricted_codex_tags),
+    )
+    result = tuple(native) if native else None
     print(result)
     return result
 
@@ -334,11 +356,11 @@ def quota_provider_status(status, provider):
     Parameters: status - taskbar status document; provider - provider key in the published snapshot.
     Returns: the provider's account object or an empty dict.
     """
-    print(f"status={status} provider={provider}")
-    clis = status.get("clis") if isinstance(status, dict) else None
-    account = clis.get(provider) if isinstance(clis, dict) else None
-    result = account if isinstance(account, dict) else {}
-    print(result)
+    print(f"status=<redacted> provider={provider}")
+    result = acc_native.call(
+        None, "afk_snapshot", action="quota_provider", status=status, provider=provider
+    )
+    print(f"result=<redacted account> fields={len(result)}")
     return result
 
 
