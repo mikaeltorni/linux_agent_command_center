@@ -9,7 +9,6 @@ import pytest
 import agent_status_publisher as publisher
 from agent_phase_resolve import PHASE_ATTN, PHASE_DONE, PHASE_DRAFT, PHASE_INTERRUPTED, PHASE_RUNNING, PHASE_STOPPED, codex_footer_elapsed_seconds, live_text_box_draft_text, live_text_box_has_draft, live_text_box_present, pane_has_active_goal, pane_turn_completed, pane_turn_in_progress
 from agent_activity_age import GOAL_TIMER_RGB, RUN_TIMER_RGB, activity_ages_for_entries
-from agent_work_history import WORK_HISTORY_FILENAME, WorkHistory
 from agent_status_publisher import AgentStatusEntry, apply_outlines_from_entries, activity_content_lines, build_agent_status_entries, build_status_snapshot, is_agent_write_change, log_phase_transitions, pane_write_fingerprint, publish_agent_status_tick, publisher_runtime_metadata, read_status_snapshot, snapshot_path, update_pane_activity, write_status_snapshot
 from stale_pane_monitor import INTERRUPTED_RUN_PHASE, STOPPED_RUN_PHASE
 
@@ -129,13 +128,13 @@ def test_antigravity_rate_limited_reaches_banner_and_tile_payload(tmp_path, monk
         "launch_env": {"ACC_MODEL_NAME": "Claude Opus 5.5"},
     }]
     syncer = MagicMock()
-    history = WorkHistory(path=tmp_path / WORK_HISTORY_FILENAME)
+    history = tmp_path / "agent_work_history.json"
     quota = _antigravity_pools_quota(wall)
     quota["clis"]["antigravity"]["windows"][2]["resets_at"] = pool_reset
     snapshot = publish_agent_status_tick(
         {"agents": {}}, registry, now=now, state_dir=tmp_path, activity_state={},
         tmux_has_session=lambda _: True, capture_pane=lambda _: "",
-        outline_sync=syncer, work_history=history,
+        outline_sync=syncer,
         rate_limit_status=quota, harness_rates=[],
     )
     assert snapshot["by_tmux"][name]["phase"] == "RATE"

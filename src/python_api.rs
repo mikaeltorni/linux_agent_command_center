@@ -11,20 +11,24 @@ use crate::opencode_theme;
 use crate::pane;
 use crate::sessions;
 use crate::tracker::nested::is_nested_hook;
-use crate::skills::{self, Scope};
 use crate::note_link;
 use crate::project;
 use crate::recovery;
+use crate::session_goal;
+use crate::skills::{self, session::Entry};
 use crate::prompt_history;
+use crate::run_record;
 use crate::runtime_history;
 use crate::{task_category, task_time};
 use crate::window_select::grid::{assign_monitors, numbers, Area, Tile};
 use crate::window_snapshot::{Reader, WindowState};
+use crate::workflow;
 use crate::worktree::{self, Resolver, Session};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Number, Value};
 use std::ffi::{CStr, CString, c_char};
 use std::fmt::Display;
+use std::io;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::PathBuf;
 use std::sync::{LazyLock, Mutex, PoisonError};
@@ -42,10 +46,11 @@ enum Request {
     LatestWorktree(Session),
     LinkedWorktrees(Session),
     SessionFiles(Session),
-    SkillReads(Scope),
+    SkillReads { root: PathBuf, sessions: Vec<Entry> },
     AntigravityEdits(Session),
     VibeRecords { files: Vec<PathBuf>, tail_only: bool },
     WorktreeRoot { path: String },
+    SessionGoal(session_goal::Query),
     GoalClock(goal_clock::Query),
     Sessions(sessions::Operation),
     Project(project::Query),
@@ -54,6 +59,7 @@ enum Request {
     CodexAccounts(codex_accounts::Operation),
     CodexTurns { files: Vec<PathBuf>, metadata: bool, agent: bool },
     HarnessTurns { kind: String, files: Vec<PathBuf>, launch: String, agent: bool },
+    PromptRecords(prompt_history::records::Query),
     ClaudePrompt { record: Value },
     OpencodeTurns { path: PathBuf, session: String },
     OpencodeTurn { path: PathBuf, session: String, now_ms: i64 },
@@ -77,7 +83,10 @@ enum Request {
     OpencodeTheme(opencode_theme::Environment),
     TaskCategory(task_category::Operation),
     // serde cannot read an f64 in a tagged request while numbers keep their exact text.
-    // The same applies to the numbers inside `work`.
+    // The same applies to the numbers inside `work` and `pass`.
+    RunRecords { pass: Value },
+    WorkflowPayload { source: Option<PathBuf>, now: i64 },
+    WorkflowRows { rows: Vec<workflow::row::Row>, observed: String, now: i64 },
     TaskTime { path: PathBuf, timeout: Number, work: Value },
     TurnSpans { turn: String, start: Number, end: Number, journals: Vec<PathBuf> },
 }
@@ -131,6 +140,7 @@ fn answer(request: Request) -> Value {
         Request::Recovery(query) => json!({"result": recovery::answer(&query), "events": []}),
         Request::Project(query) => json!({"result": project::answer(&query), "events": []}),
         Request::Sessions(operation) => finish(sessions::run(operation), json!([])),
+        Request::SessionGoal(query) => json!({"result": session_goal::read(&query), "events": []}),
         Request::GoalClock(query) => json!({"result": goal_clock::read(&query), "events": []}),
         Request::CodexTurns { files, metadata, agent } => {
             let (turns, events) = prompt_history::codex::turns(&files, metadata, agent);
@@ -140,6 +150,10 @@ fn answer(request: Request) -> Value {
             let (mut turns, events) = prompt_history::turns(&kind, &files, &launch);
             turns.retain(|turn| agent || turn.is_user());
             json!({"result": turns, "events": events})
+        }
+        Request::PromptRecords(query) => {
+            let (records, events) = prompt_history::records::read(&query);
+            json!({"result": records, "events": events})
         }
         Request::ClaudePrompt { record } => json!({"result": prompt_history::claude::prompt(&record), "events": []}),
         Request::OpencodeTurns { path, session } => {
@@ -172,6 +186,20 @@ fn answer(request: Request) -> Value {
         Request::PaneFacts { text } => json!({"result": pane::facts(&text), "events": []}),
         Request::PanePlain { styled } => json!({"result": pane::without_suggestion(&styled), "events": []}),
         Request::Lifecycle { terminal } => finish(lifecycle::read(terminal), json!([])),
+        Request::WorkflowRows { rows, observed, now } => {
+            let rows: Vec<Value> = rows.iter().map(|row| workflow::row::present(row, &observed, now)).collect();
+            json!({"result": rows, "events": []})
+        }
+        Request::WorkflowPayload { source, now } => {
+            let progress = source.map(|path| workflow::progress::read_at(&path, now)).unwrap_or_default();
+            json!({"result": progress.payload(), "events": []})
+        }
+        Request::RunRecords { pass } => {
+            let mut events = Vec::new();
+            let result = serde_json::from_value(pass).map_err(|error| error.to_string())
+                .and_then(|query| run_record::read(&query, &mut events));
+            finish(result, json!(events))
+        }
         Request::RuntimeSpans { home, state } => {
             let mut problems = Vec::new();
             let spans = runtime_history::collect(&home, &state, &mut problems);
@@ -199,14 +227,19 @@ fn answer(request: Request) -> Value {
             let [start, end] = [start, end].map(|at| at.as_f64().unwrap_or_default());
             finish(runtime_history::turn_spans(&turn, start, end, &journals), json!([]))
         }
-        Request::SkillReads(scope) => {
-            let session = Session::new(&scope.provider, &scope.runtime, &scope.home);
-            let mut resolver = RESOLVER.lock().unwrap_or_else(PoisonError::into_inner);
-            let files = resolver.files(&session);
-            let events = json!(std::mem::take(&mut resolver.events));
-            // Another process can hold the state lock, so let other lookups go on.
-            drop(resolver);
-            finish(skills::collect(&scope, &files), events)
+        Request::SkillReads { root, sessions } => {
+            let mut events = Vec::new();
+            let result: io::Result<Vec<Value>> = sessions.iter().map(|entry| {
+                let Some(scope) = entry.scope(&root) else { return Ok(json!([])) };
+                let session = Session::new(&scope.provider, &scope.runtime, &scope.home);
+                let mut resolver = RESOLVER.lock().unwrap_or_else(PoisonError::into_inner);
+                let files = resolver.files(&session);
+                events.append(&mut resolver.events);
+                // Another process can hold the state lock, so let other lookups go on.
+                drop(resolver);
+                skills::collect(&scope, &files)
+            }).collect();
+            finish(result, json!(events))
         }
         request => look_up(request),
     }

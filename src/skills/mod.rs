@@ -4,12 +4,12 @@
 //! session, so they survive a deleted transcript.
 mod command;
 mod literal;
+pub mod session;
 mod snapshot;
 mod transcript;
 
 use crate::pyjson;
 use crate::state::store;
-use serde::Deserialize;
 use serde_json::{json, Map, Value};
 use std::fs::{self, OpenOptions};
 use std::io::{self, Write};
@@ -17,7 +17,6 @@ use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 
 /// One session and the place where its names are kept.
-#[derive(Deserialize)]
 pub struct Scope {
     /// Directory of the saved names.
     root: PathBuf,

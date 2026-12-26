@@ -5,7 +5,8 @@ from __future__ import annotations
 import sys
 from datetime import datetime, timezone
 from typing import Any, Callable, Iterable
-from session_prompt_cache import unchanged_items
+import acc_native
+from session_prompt_opencode import opencode_database_path
 from session_worktree import (
     _claude_session_files,
     _grok_session_files,
@@ -13,7 +14,8 @@ from session_worktree import (
     _vibe_session_files,
 )
 
-
+# Kinds whose launch pictures stand in for a missing transcript.
+_LAUNCH_IMAGE_KINDS = {"antigravity", "claude", "cline", "grok", "vibe"}
 
 
 def _codex_work_intervals(entry: dict[str, Any]) -> list[tuple[datetime, datetime]]:
@@ -85,33 +87,14 @@ def _recorded_prompts(entry: dict[str, Any]) -> list[tuple[str, list[str]]]:
     valid_runtime_id = bool(runtime_id) and all(
         char.isalnum() or char in "-_" for char in runtime_id
     )
-    if valid_runtime_id and kind == "opencode":
-        prompts = _opencode_prompts(runtime_id, env)
-    elif kind in CODEX_TRANSCRIPT_KINDS:
-        prompts = unchanged_items("codex", _transcript_files(entry), lambda files: [
-            (turn["text"], turn.get("_images") or [])
-            for turn in _codex_history_turns(files, include_metadata=False, include_agent=False)
-        ])
-    elif kind in {"antigravity", "claude", "cline", "grok", "vibe"}:
-        prompts = [
-            (turn["text"], turn.get("_images") or [])
-            for turn in _harness_turns(kind, entry, include_agent=False)
-        ]
-        if not prompts:
-            launch_images = antigravity_launch_images(entry)
-            if launch_images:
-                prompts = [(str(entry.get("copy_prompt") or ""), launch_images)]
-    else:
-        prompts = []
-    prompts = [
-        record for prompt, images in prompts
-        if (record := _visible_prompt(prompt, kind, images))[0]
-    ]
-    initial, launch_images = _launch_prompt(entry)
-    if initial and (not prompts or history_prompt_identity(prompts[0][0]) != history_prompt_identity(initial)):
-        prompts.insert(0, (initial, launch_images))
-    elif initial and launch_images and not prompts[0][1]:
-        prompts[0] = (prompts[0][0], launch_images)
+    files = [opencode_database_path(env)] if valid_runtime_id and kind == "opencode" else _transcript_files(entry)
+    found = acc_native.call(
+        logger, "prompt_records", kind="codex" if kind in CODEX_TRANSCRIPT_KINDS else kind,
+        files=[str(path) for path in files], session=runtime_id, launch=str(entry.get("copy_prompt") or ""),
+        launch_images=launch_image_sources(entry) if entry.get("copy_prompt") else [],
+        initial_images=antigravity_launch_images(entry) if kind in _LAUNCH_IMAGE_KINDS else [],
+    )
+    prompts = [(text, images) for text, images in found]
     logger.info(
         "prompt history read session=%s kind=%s prompts=%s",
         entry.get("id") or "(unknown)", kind, len(prompts),

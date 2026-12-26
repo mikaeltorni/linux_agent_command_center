@@ -2,7 +2,8 @@
 """
 import math
 from datetime import date, datetime, timedelta, timezone
-from agent_run_start import parse_iso_instant, run_phase_is_active
+from agent_phase_resolve import run_phase_is_active
+from stale_pane_monitor import parse_iso_timestamp as parse_iso_instant
 from workflow_stage_segments import PHASE_HEX, workflow_bar_spans, workflow_payload_stages
 
 

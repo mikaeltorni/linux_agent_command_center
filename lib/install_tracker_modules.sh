@@ -17,12 +17,12 @@ install_tracker_modules() {
     acc_window_icons acc_window_index
     acc_workspace_placement active_harnesses agent_activity_age
     agent_model_catalog agent_note_tags agent_parameter_catalog agent_phase_resolve
-    agent_run_start agent_status_publisher agent_task_estimation agent_work_history
+    agent_status_publisher agent_task_estimation
     agent_workflow_status codex_accounts codex_failover codex_model_definitions
     kitty_background_logo kitty_outline kitty_outline_helper kitty_session_title
     opencode_status openrouter_key
     pane_text programming_prompts rate_limit_timer session_prompt_antigravity
-    session_prompt_cache session_prompt_history session_prompt_image_files session_prompt_images
+    session_prompt_history session_prompt_image_files session_prompt_images
     session_prompt_opencode session_prompt_text session_skills
     session_worktree sibling_loader scan_pass stale_pane_monitor summary_inline_x11 summary_rename
     tracker_formatting tracker_phrase_automation tracker_project_context
@@ -52,6 +52,7 @@ install_tracker_modules() {
     "$destination"/session_worktree_{antigravity,decode,evidence,kinds,latest,tools}.py \
     "$destination"/{worktree_activity,acc_window_select,acc_window_grid,acc_unviewed_tasks,pane_ghost_text}.py \
     "$destination"/{agent_phase_resolve_*,agent_workflow_status_timing,vibe_admin_usage}.py \
+    "$destination"/{agent_run_start,agent_status_publisher_run_record,agent_work_history,session_prompt_cache}.py \
     "$destination"/{cat_nested_run,cat_opencode_theme,task_category}.py \
     "$destination"/acc_rate_limit_windows*.py "$destination"/codex_account_instances*.py
   run_as_target install -m 0644 -t "$destination" "${paths[@]}" || return 1

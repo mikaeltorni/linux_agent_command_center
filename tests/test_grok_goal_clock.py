@@ -1,6 +1,7 @@
 """Public snapshot regressions for Grok's native goal elapsed clock."""
 
 import json
+from test_agent_status_publisher_common import save_work
 from datetime import datetime, timedelta, timezone
 
 import pytest
@@ -8,7 +9,6 @@ import pytest
 import agent_status_publisher
 from acc_model_status_bar import format_agent_phase_label
 from agent_status_publisher import publish_agent_status_tick
-from agent_work_history import WorkHistory
 
 NOW = datetime(2026, 10, 8, 8, 56, 40, tzinfo=timezone.utc)
 GOAL_START = NOW - timedelta(minutes=28)
@@ -43,10 +43,9 @@ def test_grok_native_goal_clock_repairs_late_observation(home_source, tmp_path, 
     registry = [{"id": "grok", "kind": "grok", "tmux_name": "acc-grok-test",
                  "runtime_session_id": "thread", "launch_env": env}]
     pane = "⠴ Verifying… 3m42s                        28m0s ⇣196k\n❯\nGrok 4.7 (medium) · always-approve · 196K / 256K (77%) · ctrl+o transcript\n"
-    history = WorkHistory.load(state_dir=tmp_path / "tracker")
+    history = tmp_path / "tracker" / "agent_work_history.json"
     task_start = NOW - timedelta(minutes=6)
-    history.observe("acc-grok-test", working=True, turn_started_at=task_start, now=task_start)
-    history.flush(now=task_start, force=True)
+    save_work(history, "acc-grok-test", task_start, task_start)
     activity = {"acc-grok-test": {"display_run_started_at": (NOW - timedelta(minutes=6)).isoformat()}}
     kwargs = dict(capture_pane=lambda name: pane, tmux_has_session=lambda name: True,
                   state_dir=tmp_path / "tracker",

@@ -373,7 +373,9 @@ def test_native_tracker_upgrade_retires_only_old_modules(tmp_path):
     """
     print(f"tmp_path={tmp_path}")
     retired = {"cat_nested_run.py", "cat_opencode_theme.py", "task_category.py",
-               "codex_account_instances.py", "codex_account_instances_login.py"}
+               "codex_account_instances.py", "codex_account_instances_login.py",
+               "agent_run_start.py", "agent_status_publisher_run_record.py",
+               "agent_work_history.py", "session_prompt_cache.py"}
     for name in retired | {"local-helper.py"}:
         (tmp_path / name).touch()
     installed = installed_tracker_modules(tmp_path)
