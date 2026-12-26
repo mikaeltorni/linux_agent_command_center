@@ -74,7 +74,7 @@ def session_window_title(entry: dict[str, Any], *, max_length: int = 255) -> str
             roots.add(active_root)
         title = with_worktree_count_mark(title, len(roots))
     result = _sanitize_window_title(title, max_length=max_length)
-    print(result, file=sys.stderr)
+    print("result=<redacted title>", file=sys.stderr)
     return result
 
 
@@ -154,12 +154,12 @@ def _sanitize_window_title(title: str, *, max_length: int = 255) -> str:
     Parameters: title - composed window title; max_length - full title size limit.
     Returns: printable single-line title within the requested limit.
     """
-    print(f"title={title} max_length={max_length}", file=sys.stderr)
+    print(f"title=<redacted> max_length={max_length}", file=sys.stderr)
     clean = " ".join((title or "").split())
     clean = "".join(char for char in clean if char.isprintable() and char not in "\r\n")
     if len(clean) > max_length:
         clean = f"{clean[: max_length - 3].rstrip()}..."
-    print(clean, file=sys.stderr)
+    print("clean=<redacted>", file=sys.stderr)
     return clean
 
 

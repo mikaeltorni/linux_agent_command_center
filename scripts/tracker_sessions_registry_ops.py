@@ -254,7 +254,7 @@ def resolve_transfer_session_by_window_title(
     Returns: resolved transfer metadata, or None for ambiguous live titles or
         titles that cannot be found.
     """
-    print(f"title={title} root={root}", file=sys.stderr)
+    print(f"title=<redacted> root={root}", file=sys.stderr)
     wanted = str(title or "").strip()
     if not wanted:
         print(None, file=sys.stderr)
@@ -310,7 +310,7 @@ def resolve_transfer_session_by_window_title(
         resolved.get("id"),
         resolved.get("tmux_name"),
     )
-    print(resolved, file=sys.stderr)
+    print("resolved=<redacted session>", file=sys.stderr)
     return resolved
 
 
@@ -347,15 +347,13 @@ def resolve_session_by_window_title(
     :func:`session_window_title`, which scans every session transcript and
     froze the §tw overlay on ``Linked worktrees…``.
 
-    Args:
-        title: Focused Kitty window title.
-        root: Optional registry root used by tests.
-
-    Returns:
-        The matching registry row, or ``None``.
+    Parameters: title - focused Kitty window title; root - optional registry root.
+    Returns: the matching registry row or None.
     """
+    print(f"title=<redacted> root={root}", file=sys.stderr)
     wanted = str(title or "").strip()
     if not wanted:
+        print(None, file=sys.stderr)
         return None
     matches: list[dict[str, Any]] = []
     for entry in list_sessions(root=root):
@@ -363,12 +361,18 @@ def resolve_session_by_window_title(
         if summary and (wanted == summary or wanted.startswith(summary)):
             matches.append(entry)
     if not matches:
+        print(None, file=sys.stderr)
         return None
     if len(matches) == 1:
+        print("result=<redacted session>", file=sys.stderr)
         return matches[0]
 
     def _score(entry: dict[str, Any]) -> int:
-        """Rank a session by project and tmux-title matches."""
+        """Rank a session by project and tmux-title matches.
+        Parameters: entry - candidate registry row.
+        Returns: the weighted title score.
+        """
+        print("entry=<redacted session>", file=sys.stderr)
         score = 0
         project = Path(str(entry.get("project_path") or "")).name
         if project and project in wanted:
@@ -376,9 +380,12 @@ def resolve_session_by_window_title(
         tmux_name = str(entry.get("tmux_name") or "").strip()
         if tmux_name and tmux_name in wanted:
             score += 1
+        print(score, file=sys.stderr)
         return score
 
-    return max(matches, key=_score)
+    result = max(matches, key=_score)
+    print("result=<redacted session>", file=sys.stderr)
+    return result
 
 
 def focused_kitty_window_title() -> str:
