@@ -1,6 +1,8 @@
 """acc_afk_indicator.py — X11 display layout read/restore, display power and dashboard focus checks.
 """
 import json
+import sys
+from acc_native import native_path
 import subprocess
 from tkinter import Canvas as TkCanvas, TclError
 from pathlib import Path
@@ -122,21 +124,21 @@ def matching_desktop(saved, current):
 
 
 def run_window_helper(mode, payload=""):
-    """Use system GI independently of the Tk interpreter, without blocking on failure.
+    """Run the native X11 helper separately from the dashboard with a bounded wait.
 
     Parameters: mode - describe or place, or empty for standby snapshots; payload - JSON input.
     Returns: helper output, or an empty string on failure.
     """
-    print(f"mode={mode} payload={payload}")
+    print(f"mode={mode} payload=<redacted>", file=sys.stderr)
     try:
         reply = subprocess.run(
-            ["/usr/bin/python3", "-I", str(Path(__file__).with_name("afk_windows.py")), *([mode] if mode else [])],
+            [str(native_path("acc-afk-windows")), *([mode] if mode else [])],
             input=payload, text=True, capture_output=True, timeout=2, check=True)
         result = reply.stdout
     except (OSError, subprocess.SubprocessError) as error:
-        print(f"AFK window recovery unavailable: {error}")
+        print(f"AFK window recovery unavailable: {error}", file=sys.stderr)
         result = ""
-    print(result)
+    print(f"result={len(result)} characters", file=sys.stderr)
     return result
 
 
