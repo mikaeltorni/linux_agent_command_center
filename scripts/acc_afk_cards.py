@@ -1,5 +1,6 @@
 """acc_afk_indicator.py — dashboard section/grid layout and per-card drawing.
 """
+import acc_native
 import sys
 import shutil
 import time
@@ -27,14 +28,12 @@ def task_category_badge(row):
     Parameters: row - published agent session row.
     Returns: (badge text, #rrggbb color) pair; empty text when uncategorized.
     """
-    print(f"row={row}")
-    category = str(row.get("category") or "").strip().lower()
-    color = str(row.get("category_color") or "").strip()
-    if category not in TASK_COLORS:
-        result = ("", "")
-    else:
-        resolved = color if re.fullmatch(r"[0-9a-fA-F]{6}", color) else TASK_COLORS[category]
-        result = (category.upper(), f"#{resolved}")
+    print(f"row=<redacted> category={row.get('category')}")
+    result = tuple(acc_native.call(
+        None, "afk_presentation", action="category_badge",
+        category=str(row.get("category") or ""), color=str(row.get("category_color") or ""),
+        palette=TASK_COLORS,
+    ))
     print(result)
     return result
 
@@ -151,19 +150,15 @@ def antigravity_active_pools(rows):
     Returns: set of active Antigravity quota pool names ("gemini", "claude_gpt").
     """
     print(f"rows=<redacted> count={len(rows)}")
-    pools = set()
+    native_rows = []
     for row, _ in rows:
-        if str(row.get("kind") or "").lower() != "antigravity" or not run_phase_is_active(row.get("phase")):
-            continue
         estimate = row.get("task_time_estimate")
         raw_model = row.get("model") or (estimate.get("model") if isinstance(estimate, dict) else None)
-        model = str(raw_model or "").strip().lower()
-        if not model:
-            pools.update(("gemini", "claude_gpt"))
-        elif model.startswith(("claude", "gpt")):
-            pools.add("claude_gpt")
-        else:
-            pools.add("gemini")
+        native_rows.append({
+            "kind": str(row.get("kind") or ""), "model": str(raw_model or ""),
+            "active": run_phase_is_active(row.get("phase")),
+        })
+    pools = set(acc_native.call(None, "afk_presentation", action="active_pools", rows=native_rows))
     print(pools)
     return pools
 

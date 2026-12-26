@@ -17,8 +17,6 @@ from acc_daily_runtime import runtime_cell
 # amber until 2026-12-25, when the user asked for the time-meter look.
 TIME_METER_TINT = (110, 89, 158)
 TOKEN_METER_TINT = (80, 100, 190)
-METER_CELL_SHARE = .68
-METER_TINT_SHARE = .32
 
 
 def blend_meter_tint(cell_rgb, tint):
@@ -28,10 +26,10 @@ def blend_meter_tint(cell_rgb, tint):
     Returns: the (r, g, b) tuple with the cell at 68% and the tint at 32%.
     """
     print(f"cell_rgb={cell_rgb} tint={tint}")
-    result = tuple(
-        round(base * METER_CELL_SHARE + channel * METER_TINT_SHARE)
-        for base, channel in zip(cell_rgb, tint)
-    )
+    result = tuple(acc_native.call(
+        None, "afk_presentation", action="blend_meter_tint",
+        cell_rgb=cell_rgb, tint=tint,
+    ))
     print(result)
     return result
 
@@ -225,13 +223,13 @@ def day_cell_at(cells, x, y):
     Parameters: cells - list of (x0, y0, x1, y1, day) cell boxes; x - canvas x; y - canvas y.
     Returns: the matching (x0, y0, x1, y1, day) box, or None.
     """
-    print(f"cells={cells} x={x} y={y}")
-    result = None
-    for box in cells if isinstance(cells, (list, tuple)) else []:
-        if isinstance(box, (list, tuple)) and len(box) == 5 and box[0] <= x <= box[2] and box[1] <= y <= box[3]:
-            result = box
-            break
-    print(result)
+    print(f"cells=<redacted> count={len(cells) if isinstance(cells, (list, tuple)) else 0} x={x} y={y}")
+    candidates = cells if isinstance(cells, (list, tuple)) else []
+    index = acc_native.call(
+        None, "afk_presentation", action="day_cell_at", cells=candidates, x=x, y=y
+    )
+    result = None if index is None else candidates[index]
+    print("result=<redacted cell>" if result is not None else None)
     return result
 
 
