@@ -183,13 +183,18 @@ def cmd_title(args) -> int:
 
 
 def update_lmstudio_process_state(state: dict) -> None:
-    """Update lmstudio process state."""
+    """Merge live model counters into the tracker.
+    Parameters: state - locked tracker table.
+    Returns: None.
+    """
+    print("state=<redacted tracker>", file=sys.stderr)
     lms = shutil.which("lms")
     if not lms:
         local_lms = Path.home() / ".lmstudio/bin/lms"
         if local_lms.is_file():
             lms = str(local_lms)
     if not lms:
+        print(None, file=sys.stderr)
         return
     try:
         result = subprocess.run(
@@ -201,12 +206,15 @@ def update_lmstudio_process_state(state: dict) -> None:
             check=False,
         )
     except Exception:
+        print(None, file=sys.stderr)
         return
     if result.returncode != 0 or not result.stdout.strip():
+        print(None, file=sys.stderr)
         return
     try:
         models = json.loads(result.stdout)
     except Exception:
+        print(None, file=sys.stderr)
         return
     lmstudio = state.setdefault("lmstudio", {})
     for model in models if isinstance(models, list) else []:
@@ -223,6 +231,7 @@ def update_lmstudio_process_state(state: dict) -> None:
             "maxContextLength": model.get("maxContextLength"),
             "displayName": model.get("displayName"),
         })
+    print(None, file=sys.stderr)
 
 
 def cmd_lmstudio_status(_args) -> int:

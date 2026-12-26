@@ -13,6 +13,7 @@ Components:
   - format_duration: compact elapsed time from an ISO start timestamp.
 """
 
+import sys
 from datetime import datetime, timezone
 
 
@@ -75,8 +76,13 @@ def format_usage_summary(usage: dict) -> str:
 
 
 def format_lmstudio_summary(stats: dict) -> str:
-    """Format LM Studio throughput for the monitor."""
+    """Format LM Studio throughput for the monitor.
+    Parameters: stats - model process and prediction counters.
+    Returns: a compact status line.
+    """
+    print("stats=<redacted model data>", file=sys.stderr)
     if not stats:
+        print("LM TPS n/a", file=sys.stderr)
         return "LM TPS n/a"
     parts = [fmt_tps(stats.get("tokensPerSecond"))]
     predicted = stats.get("predictedTokensCount")
@@ -91,7 +97,9 @@ def format_lmstudio_summary(stats: dict) -> str:
         parts.append(str(status))
     if queued not in (None, 0):
         parts.append(f"q {queued}")
-    return ", ".join(parts)
+    result = ", ".join(parts)
+    print("result=<redacted model status>", file=sys.stderr)
+    return result
 
 
 def format_duration(started_at: str | None) -> str:
