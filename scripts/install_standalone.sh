@@ -177,6 +177,7 @@ preinstall_agent_command_center_runtime() {
   install_codex_token_counter_dependency || return 1
   local bin_dir="$TARGET_HOME/.local/bin"
   run_as_target mkdir -p "$bin_dir"
+  acc_install_tracker_library "$bin_dir" || return 1
   source "$SCRIPT_DIR/lib/install_portable_sessions.sh"
   install_portable_sessions "$SCRIPT_DIR/scripts" || return 1
   source "$SCRIPT_DIR/lib/install_tracker_modules.sh"

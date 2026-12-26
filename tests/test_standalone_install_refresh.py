@@ -497,6 +497,7 @@ PROGRAMMING_PROMPTS_DIR="$TARGET_HOME/unused-prompts"
 # Omit the independent token installer. Parameters: none. Returns: zero.
 install_codex_token_counter_dependency() {{ printf 'parameters=none\\n0\\n'; }}
 # Leave out the native tools, which have their own tests. Parameters: $1 - directory. Returns: zero.
+acc_install_tracker_library() {{ printf 'directory=%s\\n0\\n' "$1" >&2; }}
 acc_install_tracker_tools() {{ printf 'directory=%s\\n0\\n' "$1" >&2; }}
 # Import the image module as soon as the tracker is published.
 # Parameters: command and its arguments. Returns: command or import status.

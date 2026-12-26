@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- An update that cannot build the native library now stops with an error and leaves the installed version unchanged. Before, it kept an old library next to new scripts.
 - Session records, project titles, note links and the check for work cut off by a restart now
   use the native library. Reading one session no longer rewrites the session file, and a
   window title takes 0.1 ms instead of 3.7 ms. A bare Git repository is titled "no worktree".

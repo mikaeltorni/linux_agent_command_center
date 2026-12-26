@@ -72,3 +72,48 @@ def test_tampered_toolchain_installer_never_runs(tmp_path):
     assert "SHA-256" in done.stdout
     assert not (tmp_path / "ran").exists()
     assert not list(tmp_path.glob("tmp.*"))
+
+
+@pytest.mark.parametrize("path, name", [
+    ("scripts/install_standalone.sh", "preinstall_agent_command_center_runtime"),
+    ("lib/codex_agent_tracker.sh", "configure_codex_agent_tracker"),
+])
+@pytest.mark.parametrize("installed", [None, "old"])
+def test_failed_library_build_keeps_the_installed_scripts(tmp_path, path, name, installed):
+    """A failed library build stops the install before any script is replaced.
+
+    Parameters: tmp_path - test directory; path - installer file; name - its install function;
+        installed - content of the present installation, or None for a new one.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path} path={path} name={name} installed={installed}")
+    root = LIB.parent.parent
+    function = root / path
+    if path.startswith("scripts/"):
+        # This file installs when it is sourced, so take only the function from it.
+        source = function.read_text()
+        start = source.index(f"{name}() {{")
+        function = tmp_path / "function.sh"
+        function.write_text(source[start:source.index("\n}\n", start) + 3])
+    target = tmp_path / "home/.local/bin"
+    names = ("codex-agent-tracker", "tracker_sessions.py", "libacc_tools.so")
+    if installed is not None:
+        target.mkdir(parents=True)
+        for item in names:
+            (target / item).write_text(installed)
+    result = run_lib(
+        tmp_path,
+        f"SCRIPT_DIR={root}; ACC_TRACKER_LIB_DIR={root}/lib; ACC_TRACKER_COMMAND=codex-agent-tracker; "
+        f"ACC_COMMAND=acc; source {function}; "
+        "acc_env_notices() { printf 'parameters=none\\n0\\n' >&2; }; "
+        "apt_install() { printf 'packages=%s\\n0\\n' \"$*\" >&2; }; "
+        "ACC_TRACKER_SERVICE_NAME=test.service; ACC_STATE_DIR=$TARGET_HOME/state; "
+        "install_codex_token_counter_dependency() { printf 'parameters=none\\n0\\n' >&2; }; "
+        f"{name}",
+        {"cargo": "exit 1"},
+    )
+    assert result.returncode == 1, result.stderr
+    assert "Could not build libacc_tools.so" in result.stdout
+    found = {item.name: item.read_text() for item in target.iterdir()} if target.exists() else {}
+    assert found == ({} if installed is None else dict.fromkeys(names, installed))
+    print(None)
