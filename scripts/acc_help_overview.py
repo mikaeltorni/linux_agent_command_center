@@ -53,26 +53,14 @@ except ModuleNotFoundError:  # Imported as part of the ``scripts`` package.
 
 
 def _render_overview() -> list[str]:
-    """Render the header and shared launch semantics."""
-    return [
-        "Agent Command Center — complete parameter reference",
-        "",
-        "USAGE",
-        "",
-        "  acc help [TOPIC]        this reference; TOPIC = overview, a command (cca), or runtime (grok)",
-        "  <command> [FLAGS] PROMPT...",
-        "  <command>               with no arguments on a TTY, prompts for the text",
-        "",
-        "  Every front-end is a thin wrapper that execs `agent-command-center <command>`.",
-        "  The dispatcher joins multi-word prompts, applies the default /goal prefix,",
-        "  adds a read-and-apply instruction followed by selected native skill markers,",
-        "  resolves model flags to --model, and forwards the reasoning effort to the",
-        "  runtime's own flag",
-        "  (--effort, --thinking, or model_reasoning_effort).",
-        "  Codex-family uses $skill-name; Claude/Grok/OpenCode use /skill-name;",
-        "  Cline uses its native skills tool; Cursor uses an always-apply rule.",
-        "",
-    ]
+    """Render the header and shared launch semantics.
+    Parameters: none
+    Returns: reference lines.
+    """
+    print("parameters=none", file=sys.stderr)
+    lines = list(_reference["overview"])
+    print(lines, file=sys.stderr)
+    return lines
 
 
 def _render_common_flags(subparsers: dict[str, argparse.ArgumentParser]) -> list[str]:
@@ -88,21 +76,11 @@ def _render_common_flags(subparsers: dict[str, argparse.ArgumentParser]) -> list
     Returns: rendered reference lines.
     """
     print(f"subparsers={subparsers}", file=sys.stderr)
-    commands = [name for name in harness_command_names() if name in subparsers]
-    total = len(commands)
-    seen: dict[str, tuple[str, int]] = {}
-    for name in commands:
-        options, _ = _flag_rows(subparsers[name], command_name=name)
-        for label, doc in options:
-            previous = seen.get(label)
-            seen[label] = (doc or (previous[0] if previous else ""), (previous[1] if previous else 0) + 1)
-
-    rows: list[tuple[str, str]] = []
-    for label, (doc, count) in seen.items():
-        scope = "" if count == total else f" [{count}/{total} commands]"
-        rows.append((label, f"{doc}{scope}" if doc else scope.strip()))
-    logger.debug("common launch flags rendered count=%d", len(rows))
-
+    groups = [
+        _flag_rows(subparsers[name], command_name=name)[0]
+        for name in harness_command_names() if name in subparsers
+    ]
+    rows = _help_call(None, "tracker_help", action="flags", groups=groups)
     lines = ["COMMON LAUNCH FLAGS", ""]
     lines.append(
         "  Accepted by the harness commands below; the per-command blocks repeat"
@@ -126,7 +104,7 @@ def _render_compact_reference(subparsers: dict, agent_types: dict) -> list[str]:
     Parameters: subparsers - live command parsers; agent_types - runtime definitions.
     Returns: compact reference lines.
     """
-    print(f"subparsers={subparsers} agent_types={agent_types}", file=sys.stderr)
+    print(f"subparsers={subparsers} agent_types=<redacted runtime definitions>", file=sys.stderr)
     available = available_harnesses()
     families = tuple(family for family in HARNESS_FAMILIES if available is not None and family.kind in available)
     commands = {command.name for family in families for command in family.commands}
@@ -150,7 +128,7 @@ def _render_compact_reference(subparsers: dict, agent_types: dict) -> list[str]:
     lines.extend(f"  {name} — {description}" for name, description in MANAGEMENT_COMMANDS.items()
                  if name not in qwen_commands or "qwen" in (available or set()))
     lines.extend(["", "ENVIRONMENT", "", "  Use acc help env for environment variables.", ""])
-    print(lines, file=sys.stderr)
+    print("result=<redacted runtime reference>", file=sys.stderr)
     return lines
 
 

@@ -53,6 +53,7 @@ static RESOLVER: LazyLock<Mutex<Resolver>> = LazyLock::new(Mutex::default);
 #[serde(tag = "op", rename_all = "snake_case")]
 enum Request {
     TrackerCommands,
+    TrackerHelp(crate::tracker_help::Operation),
     OpencodeLaunch(crate::opencode_launch::Operation),
     WindowStates { windows: Vec<u32> },
     WindowIcons(window_icons::api::Operation),
@@ -203,6 +204,7 @@ fn answer(request: Request) -> Value {
     eprintln!("request=<redacted>");
     let reply = match request {
         Request::TrackerCommands => crate::tracker_commands::registry(),
+        Request::TrackerHelp(operation) => crate::tracker_help::answer(operation),
         Request::OpencodeLaunch(operation) => crate::opencode_launch::answer(operation),
         Request::WindowStates { windows } => finish(window_states(&windows), json!([])),
         Request::WindowIcons(operation) => window_icons::api::answer(operation),

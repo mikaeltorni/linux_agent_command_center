@@ -57,7 +57,11 @@ def _render_harness_section(
     families: tuple[HarnessFamily, ...],
     agent_types: dict,
 ) -> list[str]:
-    """Render the per-runtime harness command section."""
+    """Render the per-runtime harness command section.
+    Parameters: subparsers - command parsers; families - harness groups; agent_types - runtime definitions
+    Returns: reference lines.
+    """
+    print(f"subparsers={subparsers} families={families} agent_types=<redacted runtime definitions>", file=sys.stderr)
     lines = ["HARNESS COMMANDS", ""]
     for family in families:
         config = agent_types.get(family.kind, {})
@@ -78,6 +82,7 @@ def _render_harness_section(
                 logger.warning("documented command %s has no subparser", command.name)
                 continue
             lines.extend(_render_command(command.name, command.role, subparser))
+    print("result=<redacted runtime reference>", file=sys.stderr)
     return lines
 
 
@@ -113,7 +118,11 @@ def _render_models_section(catalogs: tuple[str, ...], allowed_commands: set[str]
 
 
 def _render_runtime_section(agent_types: dict) -> list[str]:
-    """Render the runtime binary, args, home dir, and env var of each kind."""
+    """Render the runtime binary, args, home dir, and env var of each kind.
+    Parameters: agent_types - runtime definitions
+    Returns: reference lines.
+    """
+    print("agent_types=<redacted runtime definitions>", file=sys.stderr)
     lines = ["RUNTIMES", ""]
     for kind, config in agent_types.items():
         lines.append(f"  {kind} — {config.get('display', kind)}")
@@ -127,6 +136,7 @@ def _render_runtime_section(agent_types: dict) -> list[str]:
         if config.get("api_key_env"):
             lines.append(f"      api key:  ${config['api_key_env']}")
         lines.append("")
+    print("result=<redacted runtime reference>", file=sys.stderr)
     return lines
 
 
@@ -195,24 +205,26 @@ def _render_environment_section(subparsers: dict[str, argparse.ArgumentParser]) 
     Returns: environment reference lines.
     """
     print(f"subparsers={subparsers}", file=sys.stderr)
-    lines = ["ENVIRONMENT", ""]
-    for name, description in GLOBAL_ENVIRONMENT.items():
-        lines.append(f"  {name}")
-        lines.append(f"      {description}")
-    lines.extend(["", "ENVIRONMENT COMMANDS", ""])
-    for name, parser in subparsers.items():
-        description = getattr(parser, "acc_environment_description", None)
-        if description:
-            lines.append(f"  {name} — {description}")
-    lines.append("")
+    commands = [
+        (name, description) for name, parser in subparsers.items()
+        if (description := getattr(parser, "acc_environment_description", None))
+    ]
+    lines = _help_call(
+        None, "tracker_help", action="environment",
+        variables=list(GLOBAL_ENVIRONMENT.items()), commands=commands,
+    )
     print(lines, file=sys.stderr)
     return lines
 
 
 def _render_wrapper_section() -> list[str]:
-    """Render installed wrappers that have no dispatcher subcommand."""
-    lines = ["INSTALLED WRAPPERS WITHOUT A SUBCOMMAND", ""]
-    for name, reason in INACTIVE_WRAPPERS.items():
-        lines.append(f"  {name} — {reason}")
-    lines.append("")
+    """Render installed wrappers that have no dispatcher subcommand.
+    Parameters: none
+    Returns: reference lines.
+    """
+    print("parameters=none", file=sys.stderr)
+    lines = _help_call(
+        None, "tracker_help", action="wrappers", entries=list(INACTIVE_WRAPPERS.items())
+    )
+    print(lines, file=sys.stderr)
     return lines
