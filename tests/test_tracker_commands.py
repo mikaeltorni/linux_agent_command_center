@@ -146,3 +146,59 @@ def test_other_lines_reach_python(tmp_path):
     wrong = run(tmp_path, "speed", "1", "2")
     assert wrong.returncode == 2 and "unrecognized arguments" in wrong.stderr
     print(None)
+
+
+@pytest.mark.parametrize("program", ["native", "python"])
+def test_settings_commands(tmp_path, program):
+    """Read, change and clear settings, and keep the other settings and a damaged file.
+
+    Parameters: tmp_path - isolated home; program - entry point.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path} program={program}")
+    path = tmp_path / "settings.json"
+    path.write_text('{"other": 1}')
+    for words, status, answer in (
+        (["afk-time"], 0, "AFK timeout: 300 seconds"),
+        (["at", "45"], 0, "AFK timeout: 45 seconds"),
+        (["afk-time", "--muted"], 0, "AFK timeout while muted: 45 seconds"),
+        (["afk-time", "--muted", "90"], 0, "AFK timeout while muted: 90 seconds"),
+        (["afk-time", "-5"], 2, ""),
+        (["afk-time", "--clear"], 0, "AFK timeout: 300 seconds"),
+        (["cx-weekly-floor", "12.5"], 0, "Codex weekly floor: 12.5% remaining"),
+        (["cx-weekly-floor", "101"], 2, ""),
+        (["goal-default"], 0, "goal default: on"),
+        (["gd", "toggle"], 0, "goal default: off"),
+        (["goal-default", "status"], 0, "goal default: off"),
+    ):
+        done = run(tmp_path, *words, program=program)
+        assert (done.returncode, done.stdout.strip()) == (status, answer), words
+    assert json.loads(path.read_text()) == {
+        "other": 1, "afk_muted_timeout_seconds": 90, "codex_weekly_floor_percent": 12.5, "goal_default": False,
+    }
+    path.write_text("{damaged")
+    assert run(tmp_path, "goal-default", "off", program=program).returncode == 1
+    assert path.read_text() == "{damaged"
+    print(None)
+
+
+def test_lmstudio_log_stores_model_statistics(tmp_path):
+    """Merge the statistics of a prediction and ignore other log lines.
+
+    Parameters: tmp_path - isolated home.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path}")
+    save(tmp_path, lmstudio={"m": {"old": 1}})
+    data = {"type": "llm.prediction.output", "modelIdentifier": "m", "stats": {"tokensPerSecond": 2.5}}
+    env = {"HOME": str(tmp_path), "PATH": os.environ["PATH"], "ACC_TRACKER_STATE_DIR": str(tmp_path)}
+    for line, status in ((json.dumps({"data": data}), 0), ('{"data": {"type": "other"}}', 0), ("", 0), ("{", 1)):
+        done = subprocess.run([str(tool_path("acc-tracker")), "lmstudio-log"], input=line, env=env, text=True, timeout=60)
+        assert done.returncode == status, line
+    model = load(tmp_path)["lmstudio"]["m"]
+    assert model.pop("updated_at")
+    assert model == {"old": 1, "tokensPerSecond": 2.5, "modelIdentifier": "m"}
+    installer = (ROOT / "lib/codex_agent_tracker.sh").read_text()
+    runner = installer.split('tee "$lmstudio_log_runner"', 1)[1].split("\nEOF\n", 1)[0]
+    assert 'tracker="${bin_dir}/acc-tracker"' in runner
+    print(None)

@@ -1,5 +1,6 @@
 //! Commands that change the agent table, the local queue or the speech settings.
 
+use super::settings::{self, Setting};
 use super::{now, queue, text, Object, Tracker};
 use crate::state::{home_dir, store};
 use serde_json::{json, Value};
@@ -22,6 +23,9 @@ pub enum Command {
     SetChildPid { token: String, pid: i64 },
     CancelShutdown,
     Reset,
+    /// Store the statistics of an LM Studio log line from standard input.
+    LmstudioLog,
+    Setting(Setting),
     /// Arguments for `agent-tts`. A setting shows the answer and returns the status of the engine.
     Speech { arguments: Vec<String>, setting: bool },
 }
@@ -40,6 +44,7 @@ impl Command {
             ("queue", ["retry", id]) if positional(id) => Command::QueueRetry(id.to_string()),
             ("cancel-shutdown", []) => Command::CancelShutdown,
             ("reset", []) => Command::Reset,
+            ("lmstudio-log", []) => Command::LmstudioLog,
             ("set-child-pid", _) => {
                 let [token, pid] = options(rest, ["--token", "--pid"])?;
                 Command::SetChildPid { token: token?, pid: pid?.parse().ok()? }
@@ -63,7 +68,7 @@ impl Command {
                 let arguments = ["clarify", "--voice", &voice?, "--codex-home", &home?, "--project-name", &name, "--project-path", &path];
                 Command::Speech { arguments: strings(&arguments), setting: false }
             }
-            _ => return None,
+            _ => Command::Setting(Setting::parse(words)?),
         })
     }
 }
@@ -159,9 +164,11 @@ pub fn run(tracker: &Tracker, command: Command) -> u8 {
         Command::SetChildPid { token, pid } => set_child_pid(tracker, &token, pid),
         Command::CancelShutdown => cancel_shutdown(tracker),
         Command::Reset => reset(tracker),
+        Command::LmstudioLog => lmstudio_log(tracker),
+        Command::Setting(setting) => settings::run(tracker, setting),
     };
     done.unwrap_or_else(|error| {
-        eprintln!("Cannot change the agent table: {error}");
+        eprintln!("Cannot run the command: {error}");
         1
     })
 }
@@ -178,7 +185,7 @@ fn list(tracker: &Tracker) -> io::Result<u8> {
             let prompt = text(item, "prompt");
             let short: String = prompt.chars().take(PROMPT_WIDTH - 3).collect();
             let prompt = if prompt.chars().count() > PROMPT_WIDTH { short + "..." } else { prompt.into() };
-            let [id, status, project, created] = ["id", "status", "project_name", "created_at"].map(|key| shown(item, key));
+            let [id, status, project, created] = ["id", "status", "project_name", "created_at"].map(|key| shown(item.get(key).unwrap_or(&Value::Null)));
             lines += &format!("- {id} [{status}] {project} {created}\n  {prompt}\n");
         }
         changed
@@ -195,16 +202,45 @@ fn items(state: &Object) -> impl Iterator<Item = &Object> {
     state.get("qwen_queue").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_object)
 }
 
-/// Write a field for people.
+/// Write a field for people, as the Python program does.
 ///
-/// Parameters: item - queue item; key - field name.
-/// Returns: its text; a missing or empty field is "None", as in the Python program.
-fn shown(item: &Object, key: &str) -> String {
-    match item.get(key) {
-        Some(Value::String(text)) => text.clone(),
-        None | Some(Value::Null) => "None".into(),
-        Some(other) => other.to_string(),
+/// Parameters: value - JSON value.
+/// Returns: its text, `None` for null.
+pub(super) fn shown(value: &Value) -> String {
+    match value {
+        Value::String(text) => text.clone(),
+        Value::Null => "None".into(),
+        other => other.to_string(),
     }
+}
+
+/// Store the model statistics of one LM Studio log line. Other lines are ignored.
+///
+/// Parameters: tracker - tracker files and log.
+/// Returns: status 0, or the first read or file error.
+fn lmstudio_log(tracker: &Tracker) -> io::Result<u8> {
+    let line = io::read_to_string(io::stdin())?;
+    if line.is_empty() {
+        return Ok(0);
+    }
+    let data: Value = serde_json::from_str(&line)?;
+    let payload = &data["data"];
+    let (Some("llm.prediction.output"), Some(model), Some(stats)) =
+        (payload["type"].as_str(), payload["modelIdentifier"].as_str().filter(|id| !id.is_empty()), payload["stats"].as_object())
+    else {
+        return Ok(0);
+    };
+    tracker.update(|state| {
+        let models = state.entry("lmstudio").or_insert_with(|| json!({}));
+        let Some(models) = models.as_object_mut() else { return false };
+        let entry = models.entry(model).or_insert_with(|| json!({}));
+        let Some(entry) = entry.as_object_mut() else { return false };
+        entry.extend(stats.clone());
+        entry.insert("updated_at".into(), now().into());
+        entry.insert("modelIdentifier".into(), model.into());
+        true
+    })?;
+    Ok(0)
 }
 
 /// Change the first item that has an identifier and one of the statuses.
@@ -294,7 +330,7 @@ fn set_child_pid(tracker: &Tracker, token: &str, pid: i64) -> io::Result<u8> {
             return false;
         };
         agent.insert("child_pid".into(), json!(pid));
-        let [kind, label, wrapper] = ["kind", "label", "pid"].map(|key| shown(agent, key));
+        let [kind, label, wrapper] = ["kind", "label", "pid"].map(|key| shown(agent.get(key).unwrap_or(&Value::Null)));
         entry = Some(format!("child pid {kind} {label} wrapper={wrapper} child={pid}"));
         true
     })?;

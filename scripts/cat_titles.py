@@ -225,24 +225,6 @@ def update_lmstudio_process_state(state: dict) -> None:
         })
 
 
-def cmd_lmstudio_log(args) -> int:
-    """Handle the lmstudio log command."""
-    data = json.loads(sys.stdin.read() or "{}")
-    payload = data.get("data") if isinstance(data, dict) else {}
-    if not isinstance(payload, dict) or payload.get("type") != "llm.prediction.output":
-        return 0
-    model_id = payload.get("modelIdentifier")
-    stats = payload.get("stats")
-    if not model_id or not isinstance(stats, dict):
-        return 0
-    with locked_state() as state:
-        entry = state.setdefault("lmstudio", {}).setdefault(model_id, {})
-        entry.update(stats)
-        entry["updated_at"] = now()
-        entry["modelIdentifier"] = model_id
-    return 0
-
-
 def cmd_lmstudio_status(_args) -> int:
     """Handle the lmstudio status command."""
     with locked_state() as state:

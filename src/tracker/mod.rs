@@ -6,6 +6,7 @@ pub mod log;
 pub mod names;
 pub mod queue;
 pub mod scan;
+mod settings;
 pub mod speech;
 
 use crate::nvidia_proxy::translate::truthy;

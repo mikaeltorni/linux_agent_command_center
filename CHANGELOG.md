@@ -5,6 +5,8 @@
 - The queue, `set-child-pid`, `cancel-shutdown`, `reset` and speech commands of
   `agent-command-center` run in a native program, `acc-tracker`. `cancel-shutdown` and
   `set-child-pid` no longer replace a damaged state file with an empty one; `reset` still does.
+- `goal-default`, `afk-time`, `cx-weekly-floor` and `lmstudio-log` are native too, so an LM
+  Studio log line no longer starts Python. A damaged settings file is reported and kept.
 - Hiding and restoring rate-limited terminals is native. The watcher now also
   starts when its old process number belongs to another program after a restart.
 - The Vibe console reader is a native program, `acc-vibe-usage`. It replaces

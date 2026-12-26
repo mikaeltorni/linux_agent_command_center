@@ -273,7 +273,7 @@ configure_codex_agent_tracker() {
 #!/usr/bin/env bash
 set -euo pipefail
 
-tracker="${tracker_script}"
+tracker="${bin_dir}/acc-tracker"
 export PATH="${lmstudio_bin_dir}:$TARGET_HOME/.local/bin:\$PATH"
 export ACC_TRACKER_STATE_DIR="${ACC_STATE_DIR}"
 log_dir="\$ACC_TRACKER_STATE_DIR/.log"
