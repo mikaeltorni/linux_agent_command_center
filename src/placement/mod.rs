@@ -5,7 +5,7 @@
 
 pub mod desktop;
 pub mod primary;
-mod registry;
+pub(crate) mod registry;
 pub mod resolve;
 
 use serde::Serialize;

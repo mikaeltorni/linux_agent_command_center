@@ -84,7 +84,7 @@ fn canonical(path: &str) -> String {
 ///
 /// Parameters: path - directory.
 /// Returns: the main checkout, or nothing outside a repository.
-fn repository_root(path: &Path) -> Option<PathBuf> {
+pub fn repository_root(path: &Path) -> Option<PathBuf> {
     let git = |folder: &Path, words: &[&str]| -> Option<String> {
         let output = output_within(Command::new("git").arg("-C").arg(folder).args(words), GIT_WAIT).ok()?;
         String::from_utf8(output).ok()
@@ -187,7 +187,7 @@ pub fn placement(query: &Query, events: &mut Vec<Value>) -> Result<Placement, St
     }
     for document in documents.iter().filter(|document| document.is_object()) {
         let legacy = document.get("projects").and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default();
-        if let Some(found) = from_document(document, &registry::project_rows(legacy)?, &path) {
+        if let Some(found) = from_document(document, &registry::project_rows(legacy, None)?, &path) {
             return Ok(found);
         }
     }
