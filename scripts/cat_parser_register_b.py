@@ -586,7 +586,7 @@ def _register_child_pid_parser(sub, parser):
     child_pid = sub.add_parser("set-child-pid")
     child_pid.add_argument("--token", required=True)
     child_pid.add_argument("--pid", type=int, required=True)
-    child_pid.set_defaults(func=cmd_set_child_pid)
+    child_pid.set_defaults(func=native_command("set-child-pid", options=("token", "pid")))
     print(child_pid, file=sys.stderr)
     return child_pid
 
@@ -620,14 +620,14 @@ def _register_queue_parser(sub, parser):
 
     queue = sub.add_parser("queue")
     queue_sub = queue.add_subparsers(dest="queue_command", required=True)
-    queue_sub.add_parser("list").set_defaults(func=cmd_queue_list)
+    queue_sub.add_parser("list").set_defaults(func=native_command("queue", "list"))
     queue_cancel = queue_sub.add_parser("cancel")
     queue_cancel.add_argument("id")
-    queue_cancel.set_defaults(func=cmd_queue_cancel)
+    queue_cancel.set_defaults(func=native_command("queue", "cancel", values=("id",)))
     queue_retry = queue_sub.add_parser("retry")
     queue_retry.add_argument("id")
-    queue_retry.set_defaults(func=cmd_queue_retry)
-    queue_sub.add_parser("clear-done").set_defaults(func=cmd_queue_clear_done)
+    queue_retry.set_defaults(func=native_command("queue", "retry", values=("id",)))
+    queue_sub.add_parser("clear-done").set_defaults(func=native_command("queue", "clear-done"))
     _complete_harness_selector_parsers(sub)
     print(queue, file=sys.stderr)
     return queue

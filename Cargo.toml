@@ -68,6 +68,22 @@ path = "src/bin/acc-focus-window.rs"
 name = "acc-afk-hotkey"
 path = "src/bin/acc-afk-hotkey.rs"
 
+[[bin]]
+name = "acc-estimate-accuracy"
+path = "src/bin/acc-estimate-accuracy.rs"
+
+[[bin]]
+name = "acc-vibe-usage"
+path = "src/bin/acc-vibe-usage.rs"
+
+[[bin]]
+name = "acc-limited-windows"
+path = "src/bin/acc-limited-windows.rs"
+
+[[bin]]
+name = "acc-tracker"
+path = "src/bin/acc-tracker.rs"
+
 [dependencies]
 libc = "0.2"
 memchr = "2"

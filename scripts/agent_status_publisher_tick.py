@@ -30,7 +30,6 @@ from agent_phase_resolve import (
     pane_has_active_goal,
     require_task_start,
     resolve_last_activity_at,
-    resolve_lifecycle_decision,
     strip_live_text_box_draft,
 )
 from opencode_status import active_goal, native_turn, sync_terminal_clocks

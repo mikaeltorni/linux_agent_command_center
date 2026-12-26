@@ -5,6 +5,7 @@ import argparse
 import json
 import os
 import re
+import subprocess
 import sys
 from pathlib import Path
 
@@ -231,9 +232,10 @@ def cmd_vibe_login(args) -> int:
     Returns: login and refresh status.
     """
     print(f"args={args}", file=sys.stderr)
-    from vibe_admin_usage import login_and_refresh
+    from acc_native import native_path
 
-    result = login_and_refresh(STATE_DIR)
+    command = [str(native_path("acc-vibe-usage")), "--login", "--state-dir", str(STATE_DIR)]
+    result = subprocess.run(command).returncode
     print(result, file=sys.stderr)
     return result
 

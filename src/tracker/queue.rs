@@ -78,7 +78,7 @@ fn deliver_interrupts(_tracker: &Tracker, state: &mut Object) -> bool {
 /// Close queue items whose waiting command is gone.
 /// Parameters: tracker - files and log; state - agent table.
 /// Returns: whether an item changed.
-fn cancel_orphans(tracker: &Tracker, state: &mut Object) -> bool {
+pub(super) fn cancel_orphans(tracker: &Tracker, state: &mut Object) -> bool {
     let mut removed = Vec::new();
     edit_items(state, |item| {
         let status = match text(item, "status") {

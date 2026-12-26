@@ -13,7 +13,7 @@ mod retained;
 mod scanner;
 mod sources;
 mod tail;
-mod vibe;
+pub mod vibe;
 
 pub use scanner::Scanner;
 pub(crate) use sources::kind;
@@ -109,7 +109,7 @@ fn first<'a>(value: &'a Value, names: &[&str]) -> &'a Value {
 ///
 /// Parameters: value - JSON value.
 /// Returns: false for null, false, zero and anything empty.
-fn filled(value: &Value) -> bool {
+pub(crate) fn filled(value: &Value) -> bool {
     match value {
         Value::Null => false,
         Value::Bool(flag) => *flag,

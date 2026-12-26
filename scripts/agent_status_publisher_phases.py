@@ -23,7 +23,6 @@ from agent_phase_resolve import (
     pane_has_active_goal,
     pane_completed_footer,
     resolve_last_activity_at,
-    resolve_lifecycle_decision,
     require_task_start,
     strip_live_text_box_draft,
 )

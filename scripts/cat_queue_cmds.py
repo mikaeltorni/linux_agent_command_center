@@ -268,59 +268,6 @@ def _cmd_resume_qwen_impl(args) -> int:
     return _selector_result
 
 
-def cmd_queue_list(_args) -> int:
-    """Handle the queue list command."""
-    with locked_state() as state:
-        clean_stale_queue_items(state)
-        print_queue(state)
-    return 0
-
-
-def cmd_queue_cancel(args) -> int:
-    """Handle the queue cancel command."""
-    with locked_state() as state:
-        for item in state.get("qwen_queue", []):
-            if item.get("id") == args.id and item.get("status") == "queued":
-                item["status"] = "cancelled"
-                item["finished_at"] = now()
-                append_log(f"queue cancel {args.id}")
-                print(f"Cancelled {args.id}.")
-                return 0
-    print(f"No queued item found for {args.id}.", file=sys.stderr)
-    return 1
-
-
-def cmd_queue_retry(args) -> int:
-    """Handle the queue retry command."""
-    with locked_state() as state:
-        for item in state.get("qwen_queue", []):
-            if item.get("id") == args.id and item.get("status") in {"failed", "cancelled", "done"}:
-                previous_status = item.get("status")
-                item["status"] = "queued"
-                item["started_at"] = None
-                item["finished_at"] = None
-                item["token"] = None
-                append_log(f"queue retry {args.id} previous_status={previous_status}")
-                print(f"Requeued {args.id}.")
-                return 0
-    print(f"No retryable item found for {args.id}.", file=sys.stderr)
-    return 1
-
-
-def cmd_queue_clear_done(_args) -> int:
-    """Handle the queue clear done command."""
-    with locked_state() as state:
-        before = len(state.get("qwen_queue", []))
-        state["qwen_queue"] = [
-            item for item in state.get("qwen_queue", [])
-            if item.get("status") not in {"done", "failed", "cancelled"}
-        ]
-        removed = before - len(state["qwen_queue"])
-        append_log(f"queue clear done removed={removed}")
-    print(f"Removed {removed} completed queue item(s).")
-    return 0
-
-
 def running_qwen_count(state: dict) -> int:
     """Count queued and directly tracked Qwen turns."""
     queue_running = sum(1 for item in state.get("qwen_queue", []) if item.get("status") == "running")

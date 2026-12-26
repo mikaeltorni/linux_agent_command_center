@@ -134,7 +134,7 @@ def _register_voice_parser(sub, parser):
     voice.add_argument("--voice", required=True)
     voice.add_argument("--codex-home", required=True)
     voice.add_argument("--no-play", action="store_true")
-    voice.set_defaults(func=cmd_voice)
+    voice.set_defaults(func=native_command("voice", options=("text", "voice", "codex_home"), flags=("no_play",)))
     print(voice, file=sys.stderr)
     return voice
 
@@ -182,7 +182,7 @@ def _register_clarify_parser(sub, parser):
     # Accepted for notify-hook compatibility; the spoken question is project-based
     # and never echoes raw attention text, so this value is intentionally ignored.
     clarify.add_argument("--question", default="")
-    clarify.set_defaults(func=cmd_clarify)
+    clarify.set_defaults(func=native_command("clarify", options=("voice", "codex_home", "project_name", "project_path")))
     print(clarify, file=sys.stderr)
     return clarify
 
@@ -208,7 +208,7 @@ def _register_title_parser(sub, parser):
     title.add_argument("--kind", default="")
     title.set_defaults(func=cmd_title)
 
-    silent = EnvironmentCommands(sub).add("silent", "mute or unmute ACC announcements", cmd_silent, aliases=("sil",))
+    silent = EnvironmentCommands(sub).add("silent", "mute or unmute ACC announcements", native_command("silent", values=("action",), options=("voice", "codex_home")), aliases=("sil",))
     silent.add_argument(
         "action",
         nargs="?",
@@ -220,15 +220,12 @@ def _register_title_parser(sub, parser):
         "--codex-home",
         default=os.environ.get("CODEX_HOME", str(Path.home() / ".codex")),
     )
-    silent.set_defaults(func=cmd_silent)
 
-    speed = EnvironmentCommands(sub).add("speed", "read or set announcement speed multiplier", cmd_speed, aliases=("sp",))
+    speed = EnvironmentCommands(sub).add("speed", "read or set announcement speed multiplier", native_command("speed", values=("value",)), aliases=("sp",))
     speed.add_argument("value", nargs="?", default=None, help="positive speed multiplier, or status")
-    speed.set_defaults(func=cmd_speed)
 
-    volume = EnvironmentCommands(sub).add("volume", "read or set announcement volume percentage", cmd_volume, aliases=("vol",))
+    volume = EnvironmentCommands(sub).add("volume", "read or set announcement volume percentage", native_command("volume", values=("value",)), aliases=("vol",))
     volume.add_argument("value", nargs="?", default=None, help="positive volume percentage, or status")
-    volume.set_defaults(func=cmd_volume)
     print(title, file=sys.stderr)
     return title
 

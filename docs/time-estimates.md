@@ -200,13 +200,13 @@ reduced median relative error from 62% to 40% and moved median
 predicted/actual from 1.53 to 0.91. Forecasts recorded before the repair stay
 in the database; the audit script reports them alongside the replay.
 
-`scripts/evaluate_task_estimation.py` re-scores recorded forecasts read-only
+`acc-estimate-accuracy` re-scores recorded forecasts read-only
 and prints the cohort metrics and the stage replay, as text or JSON:
 
 ```bash
-python3 scripts/evaluate_task_estimation.py \
+cargo run --release --bin acc-estimate-accuracy -- \
   --state-dir ~/.local/state/codex-agent-tracker
-python3 scripts/evaluate_task_estimation.py --json \
+cargo run --release --bin acc-estimate-accuracy -- --json \
   --state-dir ~/.local/state/codex-agent-tracker
 ```
 

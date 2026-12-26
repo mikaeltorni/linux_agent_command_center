@@ -2,6 +2,7 @@
 //!
 //! Only completed plans with trustworthy timing train the estimates.
 
+pub mod accuracy;
 mod cohort;
 mod forecast;
 mod observe;

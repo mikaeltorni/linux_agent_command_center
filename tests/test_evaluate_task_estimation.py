@@ -6,11 +6,39 @@ import gc
 import hashlib
 import json
 import sqlite3
+import subprocess
 from contextlib import closing
 
 import pytest
 
 from agent_task_estimation import TaskTimeHistory
+from rust_tools import tool_path
+
+
+def evaluate(state_dir, *arguments):
+    """Run the evaluator on one state directory.
+
+    Parameters: state_dir - directory with the history; arguments - further options.
+    Returns: the completed process, which must have succeeded.
+    """
+    print(f"state_dir={state_dir} arguments={arguments}")
+    command = [tool_path("acc-estimate-accuracy"), "--state-dir", str(state_dir), *arguments]
+    result = subprocess.run(command, capture_output=True, text=True, timeout=30)
+    assert result.returncode == 0, result.stderr
+    print(result)
+    return result
+
+
+def report(state_dir):
+    """Read the JSON evaluation of one state directory.
+
+    Parameters: state_dir - directory with the history.
+    Returns: the decoded report.
+    """
+    print(f"state_dir={state_dir}")
+    result = json.loads(evaluate(state_dir, "--json").stdout)
+    print(result)
+    return result
 
 
 def seed_forecasts(tmp_path, rows):
@@ -78,7 +106,6 @@ def test_summary_reports_prediction_error_bias_and_first_forecast(tmp_path):
     Returns: None.
     """
     print(f"tmp_path={tmp_path}")
-    import evaluate_task_estimation as evaluator
     path = seed_forecasts(tmp_path, [
         forecast("task-a", 0, 100, 50),
         forecast("task-a", 1, 40, 20),
@@ -86,9 +113,7 @@ def test_summary_reports_prediction_error_bias_and_first_forecast(tmp_path):
         forecast("task-b", 1, 10, 0),
         forecast("task-c", 0, 0, 60),
     ])
-    rows = evaluator.load_forecast_outcomes(path)
-    assert len(rows) == 5
-    summary = evaluator.summarize_outcomes(rows)
+    summary = report(tmp_path)["forecasts"]
     assert summary["rows"] == 5
     assert summary["usable_rows"] == 3
     assert summary["zero_actual_rows"] == 1
@@ -120,14 +145,13 @@ def test_summary_groups_outcomes_by_history_kind_and_bucket(tmp_path):
     Returns: None.
     """
     print(f"tmp_path={tmp_path}")
-    import evaluate_task_estimation as evaluator
     path = seed_forecasts(tmp_path, [
         forecast("stage-a", 0, 120, 60, bucket="first third", history_kind="workflow stages"),
         forecast("stage-b", 0, 120, 60, bucket="first third", history_kind="workflow stages"),
         forecast("micro-a", 0, 90, 30, bucket="last", history_kind="microsteps"),
         forecast("legacy-a", 0, 90, 30, bucket="", history_kind=""),
     ])
-    summary = evaluator.summarize_outcomes(evaluator.load_forecast_outcomes(path))
+    summary = report(tmp_path)["forecasts"]
     stages = summary["by_history_kind"]["workflow stages"]
     assert stages["points"] == 2
     assert stages["median_predicted_actual_ratio"] == pytest.approx(2.0)
@@ -147,14 +171,13 @@ def test_stage_replay_compares_upper_quartile_and_typical_targets(tmp_path):
     Returns: None.
     """
     print(f"tmp_path={tmp_path}")
-    import evaluate_task_estimation as evaluator
     path = seed_stages(tmp_path, [
         ("t1", 0, "Write code/3.1", 10), ("t1", 1, "Write code/3.2", 100),
         ("t2", 0, "Write code/3.1", 20), ("t2", 1, "Write code/3.2", 200),
         ("t3", 0, "Write code/3.1", 30), ("t3", 1, "Write code/3.2", 300),
         ("t4", 0, "Write code/3.1", 40), ("t4", 1, "Write code/3.2", 400),
     ])
-    replay = evaluator.replay_stage_targets(path)
+    replay = report(tmp_path)["stage_replay"]
     assert replay["tasks"] == 4
     assert replay["progress_points"] == 8
     typical = replay["typical_median"]
@@ -176,12 +199,11 @@ def test_replay_falls_back_to_typical_stage_cost_for_sparse_owners(tmp_path):
     Returns: None.
     """
     print(f"tmp_path={tmp_path}")
-    import evaluate_task_estimation as evaluator
     path = seed_stages(tmp_path, [
         ("t1", 0, "Write code/3.1", 10), ("t2", 0, "Write code/3.1", 20),
         ("t1", 1, "Write documentation", 100),
     ])
-    replay = evaluator.replay_stage_targets(path)
+    replay = report(tmp_path)["stage_replay"]
     # Owner before last task: 3.1 has two tasks so fallback median(10,20,100)=20;
     # documentation has one task so its own leave-one-out fallback stays 20 too.
     assert replay["tasks"] == 2
@@ -190,46 +212,70 @@ def test_replay_falls_back_to_typical_stage_cost_for_sparse_owners(tmp_path):
     print(None)
 
 
-def test_cli_writes_json_only_to_stdout_and_never_touches_history(tmp_path, capsys):
+def test_cli_writes_json_only_to_stdout_and_never_touches_history(tmp_path):
     """Keep the machine-readable report clean and open the history read-only.
 
-    Parameters: tmp_path - isolated state directory; capsys - captured output.
+    Parameters: tmp_path - isolated state directory.
     Returns: None.
     """
-    print(f"tmp_path={tmp_path} capsys={capsys}")
-    import evaluate_task_estimation as evaluator
+    print(f"tmp_path={tmp_path}")
     path = seed_forecasts(tmp_path, [forecast("task-a", 0, 100, 50)])
     before = hashlib.sha256(path.read_bytes()).hexdigest()
-    capsys.readouterr()
-    status = evaluator.main(["--state-dir", str(tmp_path), "--json"])
-    captured = capsys.readouterr()
-    assert status == 0
-    payload = json.loads(captured.out)
+    captured = evaluate(tmp_path, "--json")
+    payload = json.loads(captured.stdout)
     assert payload["state_dir"] == str(tmp_path)
     assert payload["forecasts"]["usable_rows"] == 1
     assert payload["forecasts"]["overall"]["median_relative_error"] == pytest.approx(1.0)
     assert payload["stage_replay"]["tasks"] == 0
-    assert "tests" not in captured.out and "parameters=" not in captured.out
+    assert "tests" not in captured.stdout and "parameters=" not in captured.stdout
     assert hashlib.sha256(path.read_bytes()).hexdigest() == before
     print(None)
 
 
-def test_empty_or_missing_state_reports_no_observations(tmp_path, capsys):
+def test_empty_or_missing_state_reports_no_observations(tmp_path):
     """Report an empty evaluation without creating a database at a missing path.
 
-    Parameters: tmp_path - isolated directory without history; capsys - captured output.
+    Parameters: tmp_path - isolated directory without history.
     Returns: None.
     """
-    print(f"tmp_path={tmp_path} capsys={capsys}")
-    import evaluate_task_estimation as evaluator
+    print(f"tmp_path={tmp_path}")
     absent = tmp_path / "absent"
-    capsys.readouterr()
-    status = evaluator.main(["--state-dir", str(absent), "--json"])
-    captured = capsys.readouterr()
-    assert status == 0
-    payload = json.loads(captured.out)
+    captured = evaluate(absent, "--json")
+    payload = json.loads(captured.stdout)
     assert payload["forecasts"]["rows"] == 0
     assert payload["forecasts"]["tasks"] == 0
     assert payload["stage_replay"]["tasks"] == 0
     assert not absent.exists()
+    print(None)
+
+
+def test_text_report_lists_each_group(tmp_path):
+    """Print the readable report, with groups in name order.
+
+    Parameters: tmp_path - isolated state directory.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path}")
+    seed_forecasts(tmp_path, [forecast("a", 0, 90, 60, bucket="last"), forecast("b", 0, 60, 60, bucket="first")])
+    lines = evaluate(tmp_path).stdout.splitlines()
+    assert lines[0] == f"Task estimate accuracy for {tmp_path}"
+    assert lines[1] == "forecast rows=2 usable=2 tasks=2 zero actual=0 zero prediction=0"
+    assert lines[2] == ("all forecasts: n=2 median predicted/actual=1.25 median relative error=25% "
+                        "median abs error=0.2m overestimated=50% within 2m=100% within 5m=100%")
+    assert [line.split(":")[0] for line in lines[4:7]] == ["model workflow stages", "bucket first", "bucket last"]
+    assert lines[-2] == "typical median targets: no completed forecasts"
+    print(None)
+
+
+@pytest.mark.parametrize("arguments", [["--unknown"], ["--state-dir"], ["extra"]])
+def test_wrong_arguments_exit_2(arguments):
+    """Reject arguments the program does not know.
+
+    Parameters: arguments - invalid command line.
+    Returns: None.
+    """
+    print(f"arguments={arguments}")
+    result = subprocess.run([tool_path("acc-estimate-accuracy"), *arguments], capture_output=True, text=True, timeout=30)
+    assert (result.returncode, result.stdout) == (2, "")
+    assert "usage: acc-estimate-accuracy" in result.stderr
     print(None)

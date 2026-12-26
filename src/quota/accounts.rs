@@ -61,7 +61,7 @@ pub fn below_weekly_floor(root: &Path, status: &Object, now: f64) -> HashSet<i64
 /// Read the weekly reserve.
 /// Parameters: root - tracker state directory.
 /// Returns: the percentage to keep, 0 when unset or invalid.
-fn weekly_floor(root: &Path) -> f64 {
+pub fn weekly_floor(root: &Path) -> f64 {
     let saved = || match read_or_empty(&root.join("settings.json")).get("codex_weekly_floor_percent") {
         Some(Value::String(text)) => pytext::strip(text).parse().ok(),
         Some(value) => value.as_f64(),
