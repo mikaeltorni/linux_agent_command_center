@@ -25,7 +25,11 @@ def load_tracker():
 
 
 def test_grok_agent_type_and_g_prefixed_commands_exist() -> None:
-    """Grok uses its own g prefix for launch, resume, all, and commit."""
+    """Grok uses its own g prefix for launch, resume, all, and commit.
+    Parameters: none.
+    Returns: None.
+    """
+    print("parameters=none")
     tracker = (ROOT / "scripts/codex-agent-tracker").read_text(encoding="utf-8")
     installer = (ROOT / "lib/codex_agent_tracker.sh").read_text(encoding="utf-8")
     assert '"grok": {' in tracker
@@ -33,10 +37,15 @@ def test_grok_agent_type_and_g_prefixed_commands_exist() -> None:
     for command in ("ga", "gr", "gra", "gac"):
         assert f'sub.add_parser("{command}"' in tracker
         assert command in installer
+    print(None)
 
 
 def test_grok_launch_uses_documented_prompt_and_resume_flags() -> None:
-    """ACC maps prompts and sessions to Grok's official CLI contract."""
+    """ACC maps prompts and sessions to Grok's official CLI contract.
+    Parameters: none.
+    Returns: None.
+    """
+    print("parameters=none")
     tracker = (ROOT / "scripts/codex-agent-tracker").read_text(encoding="utf-8")
     assert 'kind == "grok"' in tracker
     assert 'command.extend(["--continue"])' in tracker
@@ -45,6 +54,7 @@ def test_grok_launch_uses_documented_prompt_and_resume_flags() -> None:
     assert "command.append(prompt)" in tracker
     assert "cmd_launch_grok" in tracker
     assert "cmd_resume_grok" in tracker
+    print(None)
 
 
 def test_bare_grok_resume_opens_interactive_session_picker(monkeypatch) -> None:
