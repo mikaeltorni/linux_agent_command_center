@@ -37,7 +37,7 @@ def print_agents(agents: list[dict], state: dict, *, output=None) -> None:
     Parameters: agents - tracked agent rows; state - usage snapshot; output - console stream, defaulting to stdout.
     Returns: None.
     """
-    print(f"agents={agents} state={state} output={output}")
+    print(f"agents=<redacted> state=<redacted> output={type(output).__name__}", file=sys.stderr)
     for agent in agents:
         usage = format_usage_summary(usage_for_kind(state, agent.get("kind", "codex")))
         lmstudio = format_lmstudio_summary(lmstudio_stats_for_agent(state, agent))
@@ -53,7 +53,7 @@ def print_agents(agents: list[dict], state: dict, *, output=None) -> None:
             f"  label {agent.get('label', 'Agent')}; command cwd {agent.get('cwd', '')}\n"
             f"  {usage}; {lmstudio}", file=output
         )
-    print(None)
+    print(None, file=sys.stderr)
 
 
 def queue_counts(state: dict) -> dict[str, int]:
