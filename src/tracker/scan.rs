@@ -81,8 +81,10 @@ fn ancestors<'a>(id: i32, commands: &'a HashMap<i32, Vec<String>>) -> impl Itera
 /// Parameters: id - process identifier; words - its command line.
 /// Returns: the row for the agent table, or None for other programs.
 fn classify(id: i32, words: &[String]) -> Option<Object> {
+    eprintln!("id={id} words=<redacted command>");
     let joined = words.join(" ");
     if IGNORED.iter().any(|fragment| joined.contains(fragment)) {
+        eprintln!("result=None");
         return None;
     }
     let (program, home) = (words[0].as_str(), home_dir());
@@ -101,6 +103,7 @@ fn classify(id: i32, words: &[String]) -> Option<Object> {
     let forks = [".local/share/linux_codex_claude_code_setup/npm/bin/codex", ".local/codex-openrouter/bin/codex", ".local/codex-nvidia/bin/codex"];
     let (api, qwen) = (runs("codex-api"), runs("codex-qwen") || program == inside(".local/codex-qwen/bin/codex"));
     if !(wrapper.is_some() || api || qwen || runs("node") || forks.iter().any(|path| program == inside(path))) {
+        eprintln!("result=None");
         return None;
     }
     let env = environment(id);
@@ -147,6 +150,7 @@ fn classify(id: i32, words: &[String]) -> Option<Object> {
         "feature_key": value("ACC_FEATURE_KEY"),
         "discovered": true,
     });
+    eprintln!("result=<redacted agent>");
     agent.as_object().cloned()
 }
 
@@ -154,17 +158,22 @@ fn classify(id: i32, words: &[String]) -> Option<Object> {
 /// Parameters: name - wrapper file name.
 /// Returns: a label such as `Local 2`.
 fn wrapper_label(name: &str) -> String {
+    eprintln!("name={name}");
     for (prefix, label) in [("codex", "Codex"), ("qwen", "Local"), ("api", "API")] {
         if let Some(number) = name.strip_prefix(prefix).filter(|rest| !rest.is_empty() && rest.bytes().all(|byte| byte.is_ascii_digit())) {
-            return format!("{label} {number}");
+            let result = format!("{label} {number}");
+            eprintln!("result={result}");
+            return result;
         }
     }
-    match name {
+    let result = match name {
         "qwen" => "Local",
         "api" => "API",
         _ => "Codex",
     }
-    .into()
+    .into();
+    eprintln!("result={result}");
+    result
 }
 
 /// Read the environment of a process, adding the current names of renamed ACC variables.

@@ -49,17 +49,20 @@ def has_ancestor(pid: int, ancestor_pids: set[int], parent_by_pid: dict[int, int
 def classify_process(proc: dict) -> dict | None:
     """Classify a process as a supported agent runtime.
 
-    Thin wrapper delegating to _classify_process_impl.
-    Parameters: proc.
-    Returns: the _classify_process_impl result.
+    Parameters: proc - process record populated with the matched environment.
+    Returns: agent metadata or None for unrelated commands.
     """
-    print(f"proc={proc}", file=sys.stderr)
+    print("proc=<redacted process>", file=sys.stderr)
     _result = _classify_process_impl(proc)
-    print(_result, file=sys.stderr)
+    print("result=<redacted agent>" if _result else "result=None", file=sys.stderr)
     return _result
 
 def _classify_process_impl(proc: dict) -> dict | None:
-    """Classify a process as a supported agent runtime."""
+    """Classify a process as a supported agent runtime.
+    Parameters: proc - process record populated with the matched environment.
+    Returns: agent metadata or None for unrelated commands.
+    """
+    print("proc=<redacted process>", file=sys.stderr)
     cmdline = proc["cmdline"]
     joined = " ".join(cmdline)
     exe = cmdline[0]
@@ -73,6 +76,7 @@ def _classify_process_impl(proc: dict) -> dict | None:
         "/.cursor/extensions/",
     )
     if any(fragment in joined for fragment in ignored_fragments):
+        print(None, file=sys.stderr)
         return None
 
     wrapper_path = None
@@ -116,6 +120,7 @@ def _classify_process_impl(proc: dict) -> dict | None:
         or is_api_vendor
         or fork_kind
     ):
+        print(None, file=sys.stderr)
         return None
 
     from tracker_sessions import normalize_legacy_launch_env
@@ -165,7 +170,7 @@ def _classify_process_impl(proc: dict) -> dict | None:
     except Exception:
         cwd = env.get("PWD", "")
 
-    return {
+    result = {
         "kind": kind,
         "label": label,
         "cwd": cwd,
@@ -181,6 +186,8 @@ def _classify_process_impl(proc: dict) -> dict | None:
         "agent_display": env.get("ACC_DISPLAY", AGENT_TYPES.get(kind, AGENT_TYPES["codex"])["display"]),
         "feature_key": env.get("ACC_FEATURE_KEY", ""),
     }
+    print("result=<redacted agent>", file=sys.stderr)
+    return result
 
 
 def scan_live_agents(state: dict) -> list[str]:
