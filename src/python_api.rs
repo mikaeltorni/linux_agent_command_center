@@ -14,7 +14,7 @@ use crate::sessions;
 use crate::cli_windows::{self, done, ids};
 use crate::logo;
 use crate::outline::sync::{self, Outlines};
-use crate::placement::{desktop, primary, resolve};
+use crate::placement::{desktop, primary, registry, resolve};
 use crate::tracker::nested::is_nested_hook;
 use crate::note_link;
 use crate::project;
@@ -75,6 +75,7 @@ enum Request {
     GoalClock(goal_clock::Query),
     Sessions(sessions::Operation),
     Project(project::Query),
+    ProjectRegistry(registry::Operation),
     Recovery(recovery::Query),
     NoteLink(note_link::Operation),
     CodexAccounts(codex_accounts::Operation),
@@ -293,6 +294,7 @@ fn answer(request: Request) -> Value {
         Request::NoteLink(operation) => json!({"result": note_link::run(&operation), "events": []}),
         Request::Recovery(query) => json!({"result": recovery::answer(&query), "events": []}),
         Request::Project(query) => json!({"result": project::answer(&query), "events": []}),
+        Request::ProjectRegistry(operation) => finish(registry::answer(&operation), json!([])),
         Request::Sessions(operation) => finish(sessions::run(operation), json!([])),
         Request::SessionGoal(query) => json!({"result": session_goal::read(&query), "events": []}),
         Request::GoalClock(query) => json!({"result": goal_clock::read(&query), "events": []}),
