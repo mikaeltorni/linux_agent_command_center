@@ -73,7 +73,7 @@ def _build_model_status_payload_impl(
     registry_list = list(registry_rows or [])
     registry = _registry_by_tmux(registry_list)
     workspaces, project_tags = project_maps_for_registry(registry_list)
-    grouped: dict[str, list[dict[str, Any]]] = {}
+    pairs: list[tuple[dict[str, Any], dict[str, Any]]] = []
     for entry in entries or []:
         row = _row_as_dict(entry)
         if not row:
@@ -83,13 +83,15 @@ def _build_model_status_payload_impl(
         agent = _agent_row(
             row,
             registry_entry,
-            observed_at=reference,
             worktree_for=worktree_for,
             workspaces=workspaces,
             project_tags=project_tags,
         )
-        if not agent["kind"]:
-            continue
+        if agent["kind"]:
+            pairs.append((agent, registry_entry))
+    _present_rows(pairs, reference)
+    grouped: dict[str, list[dict[str, Any]]] = {}
+    for agent, _ in pairs:
         grouped.setdefault(agent["kind"], []).append(agent)
 
     providers: list[dict[str, Any]] = []

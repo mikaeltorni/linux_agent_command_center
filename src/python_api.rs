@@ -70,6 +70,7 @@ enum Request {
     // The same applies to the numbers inside `work` and `pass`.
     RunRecords { pass: Value },
     WorkflowPayload { source: Option<PathBuf>, now: i64 },
+    WorkflowRows { rows: Vec<workflow::row::Row>, observed: String, now: i64 },
     TaskTime { path: PathBuf, timeout: Number, work: Value },
     TurnSpans { turn: String, start: Number, end: Number, journals: Vec<PathBuf> },
 }
@@ -160,6 +161,10 @@ fn answer(request: Request) -> Value {
         Request::PaneFacts { text } => json!({"result": pane::facts(&text), "events": []}),
         Request::PanePlain { styled } => json!({"result": pane::without_suggestion(&styled), "events": []}),
         Request::Lifecycle { terminal } => finish(lifecycle::read(terminal), json!([])),
+        Request::WorkflowRows { rows, observed, now } => {
+            let rows: Vec<Value> = rows.iter().map(|row| workflow::row::present(row, &observed, now)).collect();
+            json!({"result": rows, "events": []})
+        }
         Request::WorkflowPayload { source, now } => {
             let progress = source.map(|path| workflow::progress::read_at(&path, now)).unwrap_or_default();
             json!({"result": progress.payload(), "events": []})

@@ -5,6 +5,8 @@ use serde_json::{json, Map, Value};
 use std::collections::{HashMap, HashSet};
 
 const INVESTIGATE: &str = "Investigate";
+/// Label of a session whose plan does not exist yet.
+pub const AWAITING: &str = "Investigate · Awaiting plan";
 const WRITE_CODE: &str = "Write code";
 const DOCUMENTATION: &str = "Write documentation";
 /// Phase order of plans saved before the Investigate phase existed.
@@ -293,7 +295,7 @@ impl Progress {
             return self.ended.clone();
         }
         if self.awaiting_update && !has_tasks {
-            return format!("{INVESTIGATE} · Awaiting plan");
+            return AWAITING.into();
         }
         self.action_label()
     }

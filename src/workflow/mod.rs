@@ -7,6 +7,7 @@ pub mod checkpoint;
 mod display;
 pub mod plan;
 pub mod progress;
+pub mod row;
 
 use std::fs::{self, Metadata};
 use std::os::unix::fs::MetadataExt;
