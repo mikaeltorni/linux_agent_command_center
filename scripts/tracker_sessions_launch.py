@@ -11,6 +11,7 @@ import uuid
 from pathlib import Path
 from typing import Any, Callable, Mapping, Sequence
 
+from acc_native import call as _launch_call
 from acc_logging_utils import get_logger, log_call
 from agent_model_catalog import CODEX_STATUS_EFFORTS, model_specs
 
@@ -130,51 +131,26 @@ def _prompt_index_in_launch_command(command: list[str]) -> int:
     Parameters: command - executable, options and original positional prompt.
     Returns: prompt or prompt-separator index, or -1 without a prompt.
     """
-    print(f"command={command}")
-    if "--" in command[1:]:
-        result = command.index("--", 1)
-        print(result)
-        return result
-    for index in range(len(command) - 1, -1, -1):
-        part = command[index]
-        if not part or part.startswith("-") or part in _LAUNCH_ARG_SKIP:
-            continue
-        if index > 0 and command[index - 1] == "--prompt":
-            print(index - 1)
-            return index - 1
-        if index > 0 and command[index - 1] in {
-            "--model",
-            "-m",
-            "--effort",
-            "--thinking",
-            "-c",
-            "--config",
-            "--id",
-            "--permission-mode",
-            "--session-id",
-            "--variant",
-            "--session",
-        }:
-            continue
-        # Index 0 is always the executable, never the user prompt. Returning it
-        # would let callers insert flags before argv[0] or strip the executable
-        # off a bare launch (['/path/codex']) when treating the prefix as the
-        # command minus its prompt.
-        if index == 0:
-            continue
-        print(index)
-        return index
-    print(-1)
-    return -1
+    print("command=<redacted>", file=sys.stderr)
+    result = _launch_call(None, "session_launch", action="prompt", command=command)
+    print(result, file=sys.stderr)
+    return result
 
 
 def launch_command_prefix(launch_command: list[str]) -> list[str]:
-    """Return executable and static flags from a fresh launch argv (no prompt)."""
+    """Return executable and static flags from a fresh launch argv (no prompt).
+    Parameters: launch_command - fresh launch arguments.
+    Returns: executable and static options before the prompt.
+    """
+    print("launch_command=<redacted>", file=sys.stderr)
     if not launch_command:
+        print("result=<redacted argv>", file=sys.stderr)
         return []
     prompt_index = _prompt_index_in_launch_command(launch_command)
     if prompt_index >= 0:
+        print("result=<redacted argv>", file=sys.stderr)
         return list(launch_command[:prompt_index])
+    print("result=<redacted argv>", file=sys.stderr)
     return list(launch_command)
 
 
@@ -190,27 +166,19 @@ def prepare_wrapped_launch_command(
     Resume/continue commands retain their provider-selected identity and use the
     legacy post-launch capture path.
 
-    Args:
-        kind: Agent runtime kind for the wrapped launch.
-        launch_command: Native provider argv, including any initial prompt.
-
-    Returns:
-        A pair of ``(argv, runtime_session_id)``. The id is non-empty for fresh
-        Claude launches and commands that already supplied ``--session-id``.
+    Parameters: kind - provider, launch_command - native arguments including any prompt.
+    Returns: prepared arguments and explicit or assigned Claude session ID.
     """
+    print(f"kind={kind} launch_command=<redacted>", file=sys.stderr)
     command = list(launch_command)
-    if kind != "claude":
-        return command, ""
-    for index, value in enumerate(command):
-        if value == "--session-id" and index + 1 < len(command):
-            return command, str(command[index + 1]).strip()
-    if any(value in _CLAUDE_RESUME_FLAGS for value in command):
-        return command, ""
-    runtime_id = str(uuid.uuid4())
-    prompt_index = _prompt_index_in_launch_command(command)
-    insertion = prompt_index if prompt_index >= 0 else len(command)
-    command[insertion:insertion] = ["--session-id", runtime_id]
-    logger.info("assigned deterministic Claude runtime session id=%s", runtime_id)
+    runtime_id, insertion = _launch_call(
+        None, "session_launch", action="prepare", kind=kind, command=command,
+    )
+    if insertion is not None:
+        runtime_id = str(uuid.uuid4())
+        command[insertion:insertion] = ["--session-id", runtime_id]
+        logger.info("assigned deterministic Claude runtime session id=%s", runtime_id)
+    print("result=<redacted argv and identity>", file=sys.stderr)
     return command, runtime_id
 
 
@@ -218,48 +186,31 @@ def assigned_runtime_session_id(entry: dict[str, Any]) -> str:
     """Return the provider session id explicitly assigned by a stored launch.
 
     Parameters: entry - persisted ACC session metadata containing kind and launch_command.
-    Returns: the value following --session-id for Claude or --session for OpenCode, otherwise empty.
+    Returns: explicit Claude or OpenCode ID, falling back to the OpenCode hook ID or empty.
     """
     print(f"entry={object.__repr__(entry)}", file=sys.stderr)
-    kind = str(entry.get("kind") or "")
-    result = ""
-    flag = {"claude": "--session-id", "opencode": "--session"}.get(kind)
-    if flag:
-        command = list(entry.get("launch_command") or [])
-        for index, value in enumerate(command[:-1]):
-            if value == flag:
-                result = str(command[index + 1]).strip()
-                break
-    if not result and kind == "opencode":
-        result = str(entry.get("opencode_hook_session_id") or "").strip()
-    print(result, file=sys.stderr)
+    result = _launch_call(
+        None, "session_launch", action="assigned", kind=str(entry.get("kind") or ""),
+        command=list(entry.get("launch_command") or []),
+        hook=str(entry.get("opencode_hook_session_id") or ""),
+    )
+    print("result=<redacted identity>", file=sys.stderr)
     return result
 
 
 def _command_with_model(
     kind: str, launch_command: list[str], model: str
 ) -> list[str]:
-    """Return a fresh launch argv with the observed model explicitly selected."""
-    if kind not in SESSION_KINDS or not model:
-        return list(launch_command)
-    # Launcher-managed kinds inject their own ``-m`` in the wrapper; adding it to
-    # the stored argv would duplicate the flag on resume (see LAUNCHER_MODEL_KINDS).
-    if kind in LAUNCHER_MODEL_KINDS:
-        return list(launch_command)
-    # Normal full-screen OpenCode v2 rejects --model on argv and selects its
-    # model through OPENCODE_CONFIG_CONTENT in launch_env instead.
-    if kind == "opencode" and launch_command[1:2] not in (["mini"], ["run"]):
-        return list(launch_command)
-    flags = {"--model", "-m"}
-    model_flag = "--model" if kind in {"claude", "cline", "opencode"} else "-m"
-    updated = list(launch_command)
-    for index, value in enumerate(updated[:-1]):
-        if value in flags:
-            updated[index + 1] = model
-            return updated
-    prompt_index = _prompt_index_in_launch_command(updated)
-    insertion = prompt_index if prompt_index >= 0 else len(updated)
-    updated[insertion:insertion] = [model_flag, model]
+    """Return a fresh launch argv with the observed model explicitly selected.
+    Parameters: kind - provider, launch_command - saved arguments, model - observed model ID.
+    Returns: arguments updated when the launcher accepts an explicit model.
+    """
+    print(f"kind={kind} launch_command=<redacted> model={model}", file=sys.stderr)
+    updated = _launch_call(
+        None, "session_launch", action="model", kind=kind, command=launch_command,
+        model=model, managed=kind not in SESSION_KINDS or kind in LAUNCHER_MODEL_KINDS,
+    )
+    print("result=<redacted argv>", file=sys.stderr)
     return updated
 
 
