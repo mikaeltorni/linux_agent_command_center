@@ -374,3 +374,61 @@ def test_published_rows_carry_the_live_run_start(monkeypatch, tmp_path):
     row = build_status_snapshot(entries, now=now)["entries"][0]
     assert row["run_started_at"] == (now - timedelta(minutes=12)).isoformat()
     assert row["run_active"] is True
+
+
+def test_default_outline_consumer_constructs_native_syncer(monkeypatch):
+    """Construct the default native outline syncer without an injected logger.
+
+    Parameters: monkeypatch - pytest fixture isolating external outline helpers.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch}")
+    calls = []
+
+    def fake_sync(self, **kwargs):
+        """Capture native syncer inputs without performing display I/O.
+
+        Parameters: self - native syncer instance; kwargs - outline sync fields.
+        Returns: the submitted phase fingerprint.
+        """
+        print(f"self={object.__repr__(self)} fields={sorted(kwargs)}")
+        calls.append(kwargs)
+        result = dict(kwargs["phases"])
+        print(result)
+        return result
+
+    entry = AgentStatusEntry(
+        key="repair",
+        note_id="note-repair",
+        tmux_name="acc-repair",
+        phase=PHASE_RUNNING,
+        last_activity_at=_now(),
+    )
+    background = MagicMock()
+    monkeypatch.setattr(publisher, "_outline_sync", None)
+    monkeypatch.setattr(publisher.KittyOutlineSync, "sync", fake_sync)
+    monkeypatch.setattr(
+        publisher,
+        "worktree_annotated_rows",
+        lambda entries, now=None: [
+            {"note_id": item.note_id, "tmux_name": item.tmux_name}
+            for item in entries
+        ],
+    )
+    monkeypatch.setattr(publisher, "resolve_kitty_targets_for_tmux", lambda note_tmux: [])
+    monkeypatch.setattr(publisher, "get_default_background_logo_sync", lambda: background)
+    monkeypatch.setattr(publisher.codex_failover, "failover_targets_by_outline_id", lambda *args, **kwargs: {})
+    monkeypatch.setattr(publisher, "terminal_banners_for_entries", lambda *args, **kwargs: {})
+    monkeypatch.setattr(publisher, "activity_ages_for_entries", lambda rows: {})
+    monkeypatch.setattr(publisher, "note_tags_for_entries", lambda rows, registry_rows=None: {})
+    monkeypatch.setattr(publisher, "preferred_codex_instance", lambda: None)
+
+    result = publisher.apply_outlines_from_entries([entry])
+
+    assert result == {"note-repair": "RUNNING"}
+    assert len(calls) == 1
+    assert calls[0]["note_tmux"] == {"note-repair": "acc-repair"}
+    default_sync = publisher._get_outline_sync()
+    assert default_sync is publisher._outline_sync
+    assert isinstance(default_sync, publisher.KittyOutlineSync)
+    print(None)

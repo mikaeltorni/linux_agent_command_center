@@ -111,7 +111,7 @@ def _get_outline_sync() -> KittyOutlineSync:
     print("parameters=none")
     global _outline_sync
     if _outline_sync is None:
-        _outline_sync = KittyOutlineSync(logger=_OutlineLoggerAdapter())
+        _outline_sync = KittyOutlineSync()
     result = _outline_sync
     print(object.__repr__(result))
     return result
