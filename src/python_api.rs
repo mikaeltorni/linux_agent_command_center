@@ -135,6 +135,7 @@ enum Request {
     CurrentWindow,
     CurrentWindowClass,
     RuntimeSpans { home: PathBuf, state: PathBuf },
+    RuntimeRecovery(runtime_history::RecoveryOperation),
     SourceSpans { kind: String, path: PathBuf },
     TrackerState { path: PathBuf },
     NestedHook { root: PathBuf, command: String, token: String },
@@ -363,6 +364,7 @@ fn answer(request: Request) -> Value {
             let events: Vec<_> = problems.into_iter().map(|problem| ("warning", problem)).collect();
             finish(spans, json!(events))
         }
+        Request::RuntimeRecovery(operation) => finish(runtime_history::recovery(&operation), json!([])),
         Request::SourceSpans { kind, path } => finish(runtime_history::source_spans(&kind, &path, &[]), json!([])),
         Request::TrackerState { path } => finish(crate::tracker::load_state(&path), json!([])),
         Request::NestedHook { root, command, token } => {

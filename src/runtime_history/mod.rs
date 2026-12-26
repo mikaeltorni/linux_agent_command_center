@@ -14,7 +14,8 @@ pub use cache::collect;
 pub use vibe::turn_spans;
 
 use regex_lite::Regex;
-use serde_json::Value;
+use serde::Deserialize;
+use serde_json::{json, Value};
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
@@ -23,6 +24,42 @@ use std::sync::LazyLock;
 pub type Span = (String, f64, f64);
 /// Start and end of a time without work.
 type Wait = (f64, f64);
+
+/// One recovery-helper request from the Python compatibility facade.
+#[derive(Deserialize)]
+#[serde(tag = "action", rename_all = "snake_case")]
+pub enum RecoveryOperation {
+    ClaudeTurnCanContinue { session_id: String, requested_ns: i64, boot_ns: i64, files: Vec<PathBuf> },
+    ClineLocalSessionExists { session_id: String, database: PathBuf, sessions: PathBuf },
+    VibeProjectionIsSubagent { data: Value },
+    OpencodeSessionDatabase { data_home: String },
+    OpencodeRecoveryTurnState { path: PathBuf, session_id: String, turn_id: String, boot_ns: i64 },
+}
+
+/// Answer one grouped recovery-helper request.
+///
+/// Parameters: operation - decoded helper and operands.
+/// Returns: the helper result or the public path error.
+pub fn recovery(operation: &RecoveryOperation) -> Result<Value, String> {
+    eprintln!("runtime_history::recovery");
+    let result = match operation {
+        RecoveryOperation::ClaudeTurnCanContinue { session_id, requested_ns, boot_ns, files } => {
+            json!(claude::turn_can_continue(session_id, *requested_ns, *boot_ns, files))
+        }
+        RecoveryOperation::ClineLocalSessionExists { session_id, database, sessions } => {
+            json!(databases::cline_local_session_exists(session_id, database, sessions))
+        }
+        RecoveryOperation::VibeProjectionIsSubagent { data } => json!(vibe::projection_is_subagent(data)),
+        RecoveryOperation::OpencodeSessionDatabase { data_home } => {
+            json!(databases::opencode_session_database(data_home)?)
+        }
+        RecoveryOperation::OpencodeRecoveryTurnState { path, session_id, turn_id, boot_ns } => {
+            json!(databases::opencode_recovery_turn_state(path, session_id, turn_id, *boot_ns))
+        }
+    };
+    eprintln!("result=ok");
+    Ok(result)
+}
 
 /// The first moment that no CLI can have recorded.
 const LATEST: f64 = 32_503_680_000.0;
