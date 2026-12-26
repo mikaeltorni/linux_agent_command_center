@@ -26,6 +26,7 @@ pub enum Command {
     Reset,
     /// Store the statistics of an LM Studio log line from standard input.
     LmstudioLog,
+    LmstudioStatus,
     Setting(Setting),
     ModelStatus { raw: bool },
     /// Start idle quota windows: every one now, or only those of accounts nobody uses.
@@ -49,6 +50,7 @@ impl Command {
             ("cancel-shutdown", []) => Command::CancelShutdown,
             ("reset", []) => Command::Reset,
             ("lmstudio-log", []) => Command::LmstudioLog,
+            ("lmstudio-status", []) => Command::LmstudioStatus,
             ("model-status", flags) if flags.iter().all(|word| *word == "--json") => {
                 Command::ModelStatus { raw: !flags.is_empty() }
             }
@@ -175,6 +177,7 @@ pub fn run(tracker: &Tracker, command: Command) -> u8 {
         Command::CancelShutdown => cancel_shutdown(tracker),
         Command::Reset => reset(tracker),
         Command::LmstudioLog => lmstudio_log(tracker),
+        Command::LmstudioStatus => super::lmstudio::show(tracker),
         Command::Setting(setting) => settings::run(tracker, setting),
         Command::RateLimitStart { automatic } => start_windows(tracker, automatic),
         Command::ModelStatus { raw } => Ok(super::model_status::show(&tracker.root, raw)),

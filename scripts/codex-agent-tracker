@@ -446,7 +446,7 @@ def __build_parser_impl():
     title = _register_title_parser(sub, parser)
 
     sub.add_parser("lmstudio-log").set_defaults(func=native_command("lmstudio-log"))
-    sub.add_parser("lmstudio-status").set_defaults(func=cmd_lmstudio_status)
+    sub.add_parser("lmstudio-status").set_defaults(func=native_command("lmstudio-status"))
 
     afk_time = EnvironmentCommands(sub).add("afk-time", "read or set the AFK display standby delay in seconds, with an optional muted override", native_command("afk-time", values=("seconds",), flags=("clear", "muted")), aliases=("at",))
     afk_time.add_argument("--muted", action="store_true", help="select the override for muted system audio (inherits the base delay if unset)")
