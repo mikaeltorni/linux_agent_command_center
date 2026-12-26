@@ -21,7 +21,7 @@ def test_status_tick_fails_over_after_cx2_recovers_with_saved_cx1_self_target(st
     """
     print(f"state={state} monkeypatch={monkeypatch}")
     from agent_status_publisher import publish_agent_status_tick
-    from codex_account_instances import run_instance_command
+    from codex_account_tools import run_instance_command
 
     assert run_instance_command(["priority", "1"]) == 0
     row = _codex_row(state)
@@ -66,7 +66,7 @@ def test_status_tick_uses_the_bar_schedule_after_a_native_handoff(state, monkeyp
     """
     print(f"state={state} monkeypatch={monkeypatch} check={check}")
     from agent_status_publisher import publish_agent_status_tick
-    from codex_account_instances import run_instance_command
+    from codex_account_tools import run_instance_command
 
     assert run_instance_command(["priority", "1"]) == 0
     row = _codex_row(state, note_id="cx-handoff")
@@ -189,7 +189,7 @@ def test_cx3_status_tick_requires_live_source_and_opt_in(state, monkeypatch, quo
     """
     print(f"state={state} monkeypatch={monkeypatch} quota_case={quota_case}")
     from agent_status_publisher import publish_agent_status_tick
-    from codex_account_instances import create_instance, run_instance_command, select_instance
+    from codex_account_tools import create_instance, run_instance_command, select_instance
 
     for _ in range(2):
         create_instance(open_login=False)

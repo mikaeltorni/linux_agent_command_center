@@ -53,7 +53,7 @@ from rate_limit_timer import (
     timer_for_kind,
     window_phase,
 )
-from codex_account_instances import preferred_codex_instance, selected_instance_id
+from codex_accounts import preferred_codex_instance, selected_instance_id
 import codex_failover
 
 

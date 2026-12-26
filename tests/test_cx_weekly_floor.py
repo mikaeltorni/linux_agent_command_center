@@ -74,7 +74,7 @@ def test_weekly_floor_switching_and_visibility(
     import time
     from unittest.mock import Mock
 
-    import codex_account_instances as accounts
+    import codex_account_tools as accounts
     from acc_afk_indicator import codex_limit_lines
     from codex_failover import failover_targets_by_outline_id
     from rate_limit_timer import available_cli_instances, status_file_path

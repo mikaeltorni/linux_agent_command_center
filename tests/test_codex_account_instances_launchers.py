@@ -13,17 +13,15 @@ from contextlib import closing, contextmanager
 from importlib.machinery import SourceFileLoader
 from pathlib import Path
 import pytest
-from codex_account_instances import INSTANCE_ENV, CodexInstanceError, configure_codex_priority, create_instance, format_instance_list, list_instances, move_instance, preferred_codex_instance, remove_instance, resolve_instance, resolve_selected_instance, run_instance_command, run_login_console, select_instance, selected_codex_home, selected_instance_id
+from codex_account_tools import INSTANCE_ENV, create_instance, resolve_selected_instance, select_instance, selected_instance_id
 from tracker_sessions import get_session, get_session_by_tmux_name, record_session
 
 from test_codex_account_instances_common import (
     ROOT,
     SCRIPTS,
-    _ConsoleScript,
     _fake_jwt,
     _fake_spawn_recorder,
     _install_codex_account_launchers,
-    _run_console_script,
     _seed_state_agents,
     isolated_home,
     load_tracker,

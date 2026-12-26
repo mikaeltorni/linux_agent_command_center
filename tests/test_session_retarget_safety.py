@@ -11,7 +11,7 @@ import uuid
 import pytest
 
 import tracker_sessions as sessions
-from codex_account_instances import create_instance, run_instance_command
+from codex_account_tools import create_instance, run_instance_command
 
 
 def test_reload_replaces_existing_pane_without_killing_session(tmp_path, monkeypatch):

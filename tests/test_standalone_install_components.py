@@ -363,3 +363,21 @@ def test_pxpipe_runtime_is_installed_and_enabled_for_manual_package_activation()
     assert "pxpipe-proxy.service" in pxpipe_lib
     assert 'systemctl --user enable --now "$PXPIPE_SERVICE_NAME"' in pxpipe_lib
     assert 'systemctl --user disable --now "$PXPIPE_SERVICE_NAME"' in pxpipe_lib
+
+
+def test_native_tracker_upgrade_retires_only_old_modules(tmp_path):
+    """Retire Python implementations superseded by the new installed library.
+
+    Parameters: tmp_path - isolated installation directory.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path}")
+    retired = {"cat_nested_run.py", "cat_opencode_theme.py", "task_category.py",
+               "codex_account_instances.py", "codex_account_instances_login.py"}
+    for name in retired | {"local-helper.py"}:
+        (tmp_path / name).touch()
+    installed = installed_tracker_modules(tmp_path)
+    assert retired.isdisjoint(installed)
+    assert {"codex_accounts.py", "local-helper.py"} <= installed
+    assert installed_tracker_modules(tmp_path) == installed
+    print(None)
