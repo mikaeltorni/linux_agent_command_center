@@ -16,6 +16,7 @@ mod settings;
 pub mod speech;
 pub mod status;
 pub mod windows;
+pub mod worker;
 
 use crate::nvidia_proxy::translate::truthy;
 use crate::state::store;
