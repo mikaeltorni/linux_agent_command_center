@@ -60,16 +60,7 @@ def _register_queue_parser(sub, parser):
     """
     print(f"sub={sub} parser={parser}", file=sys.stderr)
 
-    queue = sub.add_parser("queue")
-    queue_sub = queue.add_subparsers(dest="queue_command", required=True)
-    queue_sub.add_parser("list").set_defaults(func=native_command("queue", "list"))
-    queue_cancel = queue_sub.add_parser("cancel")
-    queue_cancel.add_argument("id")
-    queue_cancel.set_defaults(func=native_command("queue", "cancel", values=("id",)))
-    queue_retry = queue_sub.add_parser("retry")
-    queue_retry.add_argument("id")
-    queue_retry.set_defaults(func=native_command("queue", "retry", values=("id",)))
-    queue_sub.add_parser("clear-done").set_defaults(func=native_command("queue", "clear-done"))
+    queue = _register_tracker_command("queue", sub, parser)
     _complete_harness_selector_parsers(sub)
     print(queue, file=sys.stderr)
     return queue
