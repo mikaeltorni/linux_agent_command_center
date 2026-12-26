@@ -158,6 +158,7 @@ ACC works without any of these. The installer writes its settings to `~/.config/
 | `ACC_KITTY_BACKGROUND_LOGO` | `1` | `0` turns off the faint agent logo in Kitty |
 | `ACC_KITTY_BACKGROUND_LOGO_OPACITY` | `0.16` | Logo opacity, above 0 and up to 1 |
 | `ACC_TRACKER_STATE_DIR` | `~/.local/state/codex-agent-tracker` | Where plans, sessions, and history are stored |
+| `ACC_PYTHON_UNICODE_VERSION` | Python sets its runtime version | Standalone native session-container formatting: `15.0.0`, `15.1.0`, or `16.0.0`; missing/unknown input fails closed when required |
 | `CODEX_CLAUDE_SETUP_DIR` | auto-detected | Location of the agent CLI setup repository |
 | `WINDOW_SELECTION_INDICATOR_DIR` | auto-detected | Location of the window outline repository |
 | `PROGRAMMING_PROMPTS_DIR` | `~/projects/programming_prompts` | Location of the skills repository |

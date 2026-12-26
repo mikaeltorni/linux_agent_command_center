@@ -6,6 +6,7 @@ import json
 import os
 import subprocess
 import sys
+import unicodedata
 from pathlib import Path
 
 import pytest
@@ -24,7 +25,14 @@ def run(home: Path, *words: str, program: str = "native", env_overrides: dict[st
     print(f"home={home} words=<redacted> program={program} env_overrides=<redacted>")
     native = str(tool_path("acc-tracker"))
     command = [native] if program != "python" else [sys.executable, str(ROOT / "scripts/codex-agent-tracker")]
-    env = {"HOME": str(home), "PATH": os.defpath, "ACC_TRACKER_STATE_DIR": str(home), "ACC_LOG_DIR": str(home / "log"), "LANG": "C.UTF-8"}
+    env = {
+        "HOME": str(home),
+        "PATH": os.defpath,
+        "ACC_TRACKER_STATE_DIR": str(home),
+        "ACC_LOG_DIR": str(home / "log"),
+        "ACC_PYTHON_UNICODE_VERSION": unicodedata.unidata_version,
+        "LANG": "C.UTF-8",
+    }
     if env_overrides:
         env.update(env_overrides)
     if program == "standalone":
