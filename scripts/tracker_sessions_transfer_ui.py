@@ -361,32 +361,46 @@ def _pick_focused_transfer_destination_impl(
 
 
 def _prepare_terminal_menu() -> None:
-    """Stop mouse reporting inherited from a prior TUI before reading keys."""
+    """Stop mouse reporting inherited from a prior TUI before reading keys.
+    Parameters: none.
+    Returns: None.
+    """
+    print("parameters=none", file=sys.stderr)
     if sys.stdout.isatty():
         sys.stdout.write("\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1006l\x1b[?25h")
         sys.stdout.flush()
+    print(None, file=sys.stderr)
 
 
 def _read_key() -> str:
-    """Read one complete key, CSI/SS3 sequence, or mouse report from the TTY."""
+    """Read one complete key, CSI/SS3 sequence, or mouse report from the TTY.
+    Parameters: none.
+    Returns: key text or empty text if unavailable.
+    """
+    print("parameters=none", file=sys.stderr)
     if not sys.stdin.isatty():
+        print("result=<redacted key>", file=sys.stderr)
         return ""
     fd = sys.stdin.fileno()
     try:
         old = termios.tcgetattr(fd)
     except termios.error:
+        print("result=<redacted key>", file=sys.stderr)
         return ""
     try:
         tty.setraw(fd)
         ch = os.read(fd, 1)
         if not ch:
+            print("result=<redacted key>", file=sys.stderr)
             return ""
         if ch == b"\x1b":
             readable, _, _ = select.select([fd], [], [], 0.05)
             if not readable:
+                print("result=<redacted key>", file=sys.stderr)
                 return "\x1b"
             second = os.read(fd, 1)
             if second not in {b"[", b"O"}:
+                print("result=<redacted key>", file=sys.stderr)
                 return (ch + second).decode("utf-8", "replace")
             sequence = bytearray(ch + second)
             # CSI mouse reports contain coordinates and can be much longer
@@ -402,11 +416,14 @@ def _read_key() -> str:
                 sequence.extend(part)
                 if 0x40 <= part[0] <= 0x7e:
                     break
+            print("result=<redacted key>", file=sys.stderr)
             return sequence.decode("utf-8", "replace")
         if ch in {b"\r", b"\n"}:
+            print("result=<redacted key>", file=sys.stderr)
             return "\n"
         if ch == b"\x03":
             raise KeyboardInterrupt
+        print("result=<redacted key>", file=sys.stderr)
         return ch.decode("utf-8", "replace")
     finally:
         try:
@@ -415,45 +432,47 @@ def _read_key() -> str:
             logger.warning("terminal input settings could not be restored: %s", exc)
 
 
-def _render_transfer_picker(
-    instruction: str,
-    rows: Sequence[tuple[str, Any]],
-    selected: int,
-    *,
-    heading: str = "",
-    extra_text: str | None = None,
-    caret: int = 0,
-) -> None:
-    """Draw the shared selection list for individual and STOPPED batch transfers.
-    Parameters: instruction - key guide; rows - choices; selected - highlighted index;
-        heading - optional title; extra_text - optional editor contents; caret - insertion index.
-    Returns: None.
+def _terminal_transfer(options, codex_instances, catalogs, efforts_for_selection, source_count=None):
+    """Drive the native picker with terminal input and provider callbacks.
+    Parameters: options - agents; codex_instances - accounts; catalogs - models by agent;
+        efforts_for_selection - tier lookup; source_count - batch size for an account-only menu.
+    Returns: launch arguments or None on cancellation.
     """
-    print(f"instruction={instruction} rows=<redacted> selected={selected} heading=<redacted> "
-          f"extra_text=<redacted> caret={caret}", file=sys.stderr)
-    frame = acc_native.call(
-        None, "session_lifecycle", action="transfer_ui", step="screen",
-        instruction=instruction, labels=[label for label, _ in rows], selected=selected,
-        heading=heading, text=extra_text, caret=caret,
-    )
-    sys.stdout.write(frame)
-    sys.stdout.flush()
-    print(None, file=sys.stderr)
-
-
-def _transfer_default(rows: Sequence[tuple[str, Any, bool]]) -> int:
-    """Find the initial selection for an account, model or effort list.
-
-    Parameters: rows - labels, values and selection flags.
-    Returns: first selected index or zero when none is marked.
-    """
-    print("rows=<redacted choices>", file=sys.stderr)
-    result = acc_native.call(
-        None, "session_lifecycle", action="transfer_ui", step="default",
-        flags=[bool(row[2]) for row in rows],
-    )
-    print(result, file=sys.stderr)
-    return result
+    print("options=<redacted> codex_instances=<redacted> catalogs=<redacted> "
+          f"efforts_for_selection=<callback> source_count={source_count}", file=sys.stderr)
+    _prepare_terminal_menu()
+    stage = "agent" if source_count is None else "instance"
+    positions = {}
+    text, caret = "", 0
+    while True:
+        harness, model, use_accounts = acc_native.call(
+            None, "session_lifecycle", action="transfer_ui", step="receiver",
+            agents=options, catalogs=catalogs, positions=positions,
+        )
+        efforts = tuple(efforts_for_selection(harness, model)) if efforts_for_selection is not None else ()
+        frame, slot, selected, counts, account, effort = acc_native.call(
+            None, "session_lifecycle", action="transfer_ui", step="frame",
+            stage=stage, positions=positions, agents=options, harness=harness, model=model,
+            accounts=codex_instances if use_accounts or source_count is not None else (),
+            models=catalogs.get(harness, ()), efforts=efforts, source_count=source_count,
+            text=text, caret=caret,
+        )
+        sys.stdout.write(frame)
+        sys.stdout.flush()
+        try:
+            key = _read_key()
+        except KeyboardInterrupt:
+            key = ""
+        stage, positions[slot], text, caret = acc_native.call(
+            None, "sessions", action="picker", stage=stage, selected=selected,
+            counts=counts, text=text, caret=caret, key=key, version=unicodedata.unidata_version,
+        )
+        if stage == "cancel":
+            print(None, file=sys.stderr)
+            return None
+        if stage == "launch":
+            print("result=<redacted selection>", file=sys.stderr)
+            return harness, text, account, model, effort
 
 
 @log_call(logger)
@@ -472,41 +491,13 @@ def select_codex_transfer_destination(
         logger.warning("batch transfer picker unavailable tty=%s options=%s", sys.stdin.isatty(), len(options))
         print(None, file=sys.stderr)
         return None
-    _prepare_terminal_menu()
-    selected = _transfer_default(options)
-    while True:
-        _render_transfer_picker(
-            "Choose Codex account (Up/Down CX, Enter transfer, Esc cancel)",
-            [(label, instance_id) for label, instance_id, _current in options],
-            selected,
-            heading=f"Transfer {source_count} STOPPED Codex window(s) to account",
-        )
-        try:
-            key = _read_key()
-        except KeyboardInterrupt:
-            print(None, file=sys.stderr)
-            return None
-        stage, selected, _, _ = acc_native.call(
-            None, "sessions", action="picker", stage="instance",
-            counts=[0, len(options), 0, 0], selected=selected, text="", caret=0,
-            key=key, version=unicodedata.unidata_version,
-        )
-        if stage == "cancel":
-            print(None, file=sys.stderr)
-            return None
-        if stage == "launch":
-            destination = options[selected][1]
-            logger.info("batch transfer destination selected sources=%s", source_count)
-            print("destination=<redacted>", file=sys.stderr)
-            return destination
-
-
-_TRANSFER_INSTRUCTIONS = {
-    "agent": "Transfer session to agent (Up/Down agent, Enter select, Esc cancel)",
-    "instance": "Choose Codex account (Up/Down CX, Enter select, Esc back)",
-    "model": "Choose receiver model (Up/Down model, Enter select, Esc back)",
-    "effort": "Choose reasoning effort (Up/Down effort, Enter launch, Esc back)",
-}
+    selection = _terminal_transfer((), options, {}, None, source_count)
+    if selection is None:
+        print(None, file=sys.stderr)
+        return None
+    logger.info("batch transfer destination selected sources=%s", source_count)
+    print("destination=<redacted>", file=sys.stderr)
+    return selection[2]
 
 
 @log_call(logger)
@@ -540,48 +531,11 @@ def select_transfer_agent_interactive(
         )
         print(0, file=sys.stderr)
         return 0
-    _prepare_terminal_menu()
-    stage = "agent"
-    positions = {"agent": 0}
-    text, caret = "", 0
-    while True:
-        harness = options[positions["agent"]][1]
-        accounts = codex_instances if harness == "ca" else ()
-        models = (models_by_harness or {}).get(harness, ())
-        model_key = ("model", harness)
-        if model_key not in positions:
-            positions[model_key] = _transfer_default(models)
-        model = models[positions[model_key]][1] if models else None
-        efforts = tuple(efforts_for_selection(harness, model)) if efforts_for_selection is not None else ()
-        effort_key = ("effort", harness, model)
-        choices = {"agent": options, "instance": accounts, "model": models, "effort": efforts}
-        slot = {"model": model_key, "effort": effort_key}.get(stage, stage)
-        rows = choices[stage]
-        if slot not in positions:
-            positions[slot] = _transfer_default(rows)
-        _render_transfer_picker(
-            _TRANSFER_INSTRUCTIONS[stage], [(row[0], row[1]) for row in rows],
-            positions[slot], extra_text=text, caret=caret,
-        )
-        try:
-            key = _read_key()
-        except KeyboardInterrupt:
-            key = ""
-        stage, positions[slot], text, caret = acc_native.call(
-            None, "sessions", action="picker", stage=stage, selected=positions[slot],
-            counts=[len(options), len(accounts), len(models), len(efforts)],
-            text=text, caret=caret, key=key, version=unicodedata.unidata_version,
-        )
-        if stage in {"cancel", "launch"}:
-            break
+    selection = _terminal_transfer(
+        options, codex_instances, models_by_harness or {}, efforts_for_selection,
+    )
     print()
-    result = 0
-    if stage == "launch":
-        result = transfer_fn(
-            source_session, harness, text,
-            accounts[positions["instance"]][1] if accounts else None,
-            model, efforts[positions[effort_key]][1] if efforts else None,
-        )
+    result = transfer_fn(source_session, *selection) if selection is not None else 0
     print(result, file=sys.stderr)
     return result
 
