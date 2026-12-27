@@ -1,5 +1,7 @@
 //! Notice when the last running agent finishes, and announce it once.
 
+pub mod publisher;
+
 use super::{boot_id, flag, names, read_or_empty, rows, speech, text, Object, Tracker};
 use crate::state::store;
 use crate::{clock, pyjson};
@@ -14,6 +16,7 @@ const HOOK_WAIT_MICROS: i64 = 10_000_000;
 /// What the transition file says should be announced.
 #[derive(Debug, PartialEq)]
 enum Claim {
+    Covered,
     Nothing,
     /// The last agent finished.
     Finished,
@@ -31,8 +34,8 @@ pub fn announce(tracker: &Tracker, state: &Object) -> io::Result<()> {
     let now = clock::now_micros();
     let entries = running_entries(state, &read_or_empty(&tracker.root.join("agent_status_snapshot.json")), now);
     let voice = |token: &str| find(state, token).map_or("", |agent| text(agent, "voice"));
-    match claim(tracker, &entries, &awaited_hooks(state, &entries), now)? {
-        Claim::Nothing => {}
+    match claim(&tracker.root, &entries, &awaited_hooks(state, &entries), now, None)? {
+        Claim::Nothing | Claim::Covered => {}
         Claim::Finished => speech::all_finished(&tracker.root, "", ""),
         Claim::Agent(token) => {
             let message = find(state, &token).map_or_else(String::new, |agent| names::completion_text(tracker, agent));
@@ -202,16 +205,27 @@ pub fn running_tokens(entries: &[Object], was_running: bool, previous: &[&str]) 
 }
 
 /// Record the current status, and claim the announcement when all work just ended.
-/// Parameters: tracker - files and log; entries - status rows; hooks - announcements still due; now - time of the rows.
+/// Parameters: root - tracker directory, entries - status rows, hooks - announcements still due,
+/// now - observation in epoch microseconds, completed - end hook already delivered by the caller.
 /// Returns: what this process must announce, or a file error.
-fn claim(tracker: &Tracker, entries: &[Object], hooks: &[(String, String)], now: i64) -> io::Result<Claim> {
-    eprintln!("tracker=<tracker> entries=<status> hooks=<pending> now={now}");
-    let path = tracker.root.join("all-finished-transition.json");
+fn claim(
+    root: &std::path::Path, entries: &[Object], hooks: &[(String, String)], now: i64,
+    completed: Option<&(String, String)>,
+) -> io::Result<Claim> {
+    eprintln!("root=<state> entries=<status> hooks=<pending> now={now} completed=<hook>");
+    let path = root.join("all-finished-transition.json");
     let _lock = store::lock(&path.with_extension("lock"))?;
     let boot = boot_id();
     let mut previous = read_or_empty(&path);
     if text(&previous, "boot_id") != boot {
         previous.clear();
+    }
+    if completed.is_some_and(|(token, started)| {
+        previous.get("covered_hooks").and_then(|covered| covered.get(token))
+            .and_then(Value::as_str) == Some(started.as_str())
+    }) {
+        eprintln!("result=Covered");
+        return Ok(Claim::Covered);
     }
     if time(&previous, "updated_at").is_some_and(|prior| now <= prior) {
         eprintln!("result=Nothing");
@@ -224,7 +238,7 @@ fn claim(tracker: &Tracker, entries: &[Object], hooks: &[(String, String)], now:
     let table = |key: &str| previous.get(key).and_then(Value::as_object).cloned().unwrap_or_default();
     let (mut covered, mut limits) = (table("covered_hooks"), table("combined_rates"));
     let mut record = json!({"updated_at": clock::iso_micros(now), "running": !running.is_empty(), "running_tokens": tokens, "boot_id": boot});
-    let limited = |row: &&Object| text(row, "phase") == "RATE" && row.get("rate_speech_deadline").is_some_and(|value| !value.is_null()) && tokens.contains(&row_token(row));
+    let limited = |row: &&Object| completed.is_none() && text(row, "phase") == "RATE" && row.get("rate_speech_deadline").is_some_and(|value| !value.is_null()) && tokens.contains(&row_token(row));
     let mut result = Claim::Nothing;
     if was_running && running.is_empty() {
         result = Claim::Finished;
