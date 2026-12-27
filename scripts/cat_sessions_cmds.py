@@ -33,7 +33,7 @@ def submit_pending_opencode_goal(pane, prompt):
     Parameters: pane - exact tmux pane ID; prompt - original startup goal.
     Returns: None.
     """
-    print(f"pane={pane} prompt={prompt}", file=sys.stderr)
+    print(f"pane={pane} prompt=<redacted>", file=sys.stderr)
     deadline = time.monotonic() + 30
     editor_started = False
     matched = False
@@ -269,12 +269,18 @@ def cmd_sessions_browse(_args) -> int:
 
 
 def _transfer_agent_options() -> list[tuple[str, str]]:
-    """Return supported transfer receivers from ACC's shared harness catalog."""
-    return [
+    """Return supported transfer receivers from the shared harness catalog.
+    Parameters: none.
+    Returns: ordered pairs of display titles and harness names.
+    """
+    print("parameters=none", file=sys.stderr)
+    result = [
         (spec.title, spec.name)
         for spec in HARNESS_SPECS
         if spec.name in HARNESS_TO_KIND
     ]
+    print(result, file=sys.stderr)
+    return result
 
 
 def _transfer_codex_instance_options(*, logged_in_only: bool = False) -> list[tuple[str, int, bool]]:
@@ -556,7 +562,7 @@ def _stopped_secondary_codex_sources(
     Parameters: snapshot - published phase index; registry_rows - session metadata.
     Returns: eligible live session records.
     """
-    print(f"snapshot={object.__repr__(snapshot)} registry_rows={object.__repr__(registry_rows)}")
+    print("snapshot=<redacted> registry_rows=<redacted>", file=sys.stderr)
     by_tmux = snapshot.get("by_tmux") or {}
     if not isinstance(by_tmux, dict):
         print([])
@@ -582,7 +588,7 @@ def _stopped_secondary_codex_sources(
         ):
             continue
         sources.append(entry)
-    print(sources)
+    print("sources=<redacted sessions>", file=sys.stderr)
     return sources
 
 
