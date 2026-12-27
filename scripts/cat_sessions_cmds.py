@@ -674,10 +674,10 @@ def _cmd_transfer_stopped_impl(args) -> int:
         """
         print("entry=<redacted session>", file=sys.stderr)
         session_id = str(entry.get("id") or "")
-        argv = [
-            "agent-command-center", "transfer", "--source-session", session_id,
-            "--harness", "ca", "--codex-instance", str(destination),
-        ]
+        argv = acc_native.call(
+            None, "session_lifecycle", action="handoff", step="batch",
+            source=session_id, destination=str(destination),
+        )
         append_log(f"batch transfer launching source={session_id} destination={destination}")
         try:
             result = subprocess.run(argv, env=child_env, capture_output=True, text=True, check=False)
@@ -704,16 +704,7 @@ def _cmd_transfer_stopped_impl(args) -> int:
             print(f"Could not transfer {entry.get('summary') or session_id}: {result.stderr.strip()[:300]}", file=sys.stderr)
             failed += 1
         else:
-            receiver = next(
-                (
-                    row for row in list_sessions()
-                    if str(row.get("id") or "") not in known_session_ids
-                    and str((row.get("launch_env") or {}).get(ACC_TRANSFER_SOURCE_TMUX_ENV) or "") == tmux_name
-                    and str((row.get("launch_env") or {}).get(ACC_CODEX_INSTANCE_ENV) or "") == str(destination)
-                    and tmux_has_session(str(row.get("tmux_name") or ""))
-                ),
-                None,
-            )
+            receiver = _transfer_receiver(known_session_ids, tmux_name, str(destination))
             if receiver is None:
                 append_log(f"batch transfer missing receiver source={session_id} destination={destination}")
                 print(f"Could not transfer {entry.get('summary') or session_id}: receiver window did not start.", file=sys.stderr)
