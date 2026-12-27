@@ -1,6 +1,7 @@
 //! Transfer overlay choices and terminal presentation.
 use serde::Deserialize;
 use serde_json::{json, Value};
+use std::collections::HashMap;
 use std::fmt::Write;
 
 type Choice = (String, String, bool);
@@ -23,13 +24,38 @@ pub enum Request {
         direction: i64,
         wrap: bool,
     },
-    Default {
-        flags: Vec<bool>,
+    Receiver {
+        agents: Vec<(String, String)>,
+        catalogs: HashMap<String, Vec<Choice>>,
+        positions: HashMap<String, usize>,
     },
-    Screen(Screen),
+    Frame(Menu),
 }
 
 #[derive(Deserialize)]
+pub struct Menu {
+    stage: Stage,
+    positions: HashMap<String, usize>,
+    agents: Vec<(String, String)>,
+    accounts: Vec<(String, i64, bool)>,
+    models: Vec<Choice>,
+    efforts: Vec<Choice>,
+    harness: String,
+    model: Option<String>,
+    source_count: Option<i64>,
+    text: String,
+    caret: usize,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum Stage {
+    Agent,
+    Instance,
+    Model,
+    Effort,
+}
+
 pub struct Screen {
     heading: String,
     instruction: String,
@@ -57,10 +83,12 @@ pub(super) fn answer(request: Request) -> Value {
             direction,
             wrap,
         } => move_by(count, current, direction, wrap),
-        Request::Default { flags } => {
-            json!(flags.iter().position(|&selected| selected).unwrap_or(0))
-        }
-        Request::Screen(fields) => screen(fields),
+        Request::Receiver {
+            agents,
+            catalogs,
+            positions,
+        } => receiver(agents, catalogs, positions),
+        Request::Frame(menu) => frame(menu),
     };
     eprintln!("result=<redacted picker>");
     result
@@ -157,4 +185,112 @@ fn screen(fields: Screen) -> Value {
     }
     eprintln!("result=<redacted frame>");
     Value::String(output)
+}
+
+/// Resolve a remembered selection or the first marked row.
+/// Parameters: positions - previous cursor indices; slot - list identity; rows - selectable entries.
+/// Returns: selected index, falling back to zero for an empty list.
+fn cursor<T>(positions: &HashMap<String, usize>, slot: &str, rows: &[(String, T, bool)]) -> usize {
+    eprintln!("positions=<redacted> slot=<redacted> rows=<redacted>");
+    let index = positions
+        .get(slot)
+        .copied()
+        .filter(|&i| i < rows.len())
+        .or_else(|| rows.iter().position(|row| row.2))
+        .unwrap_or(0);
+    eprintln!("{index}");
+    index
+}
+
+/// Choose the receiver before requesting its supported reasoning efforts.
+/// Parameters: agents - receiver rows; catalogs - models by receiver; positions - remembered indices.
+/// Returns: harness, current model and whether to offer Codex accounts.
+fn receiver(
+    agents: Vec<(String, String)>,
+    catalogs: HashMap<String, Vec<Choice>>,
+    positions: HashMap<String, usize>,
+) -> Value {
+    eprintln!("agents=<redacted> catalogs=<redacted> positions=<redacted>");
+    let index = positions.get("agent").copied().unwrap_or(0);
+    let harness = agents.get(index).map_or("", |row| row.1.as_str());
+    let model = catalogs.get(harness).and_then(|rows| {
+        rows.get(cursor(&positions, &format!("model:{harness}"), rows))
+            .map(|row| &row.1)
+    });
+    let result = json!([harness, model, harness == "ca"]);
+    eprintln!("result=<redacted receiver>");
+    result
+}
+
+/// Project one interactive menu and its navigation context.
+/// Parameters: menu - active choices, remembered positions and optional batch size.
+/// Returns: ANSI frame, cursor slot, current index, stage sizes and selected account and effort.
+fn frame(menu: Menu) -> Value {
+    eprintln!("menu=<redacted>");
+    let batch = menu.source_count.is_some();
+    let heading = menu
+        .source_count
+        .map(|n| format!("Transfer {n} STOPPED Codex window(s) to account"))
+        .unwrap_or_default();
+    let effort_slot = json!(["effort", menu.harness, menu.model]).to_string();
+    let effort = cursor(&menu.positions, &effort_slot, &menu.efforts);
+    let account = cursor(&menu.positions, "instance", &menu.accounts);
+    let counts = [
+        menu.agents.len(),
+        menu.accounts.len(),
+        menu.models.len(),
+        menu.efforts.len(),
+    ];
+    let (slot, selected, instruction, labels) = match menu.stage {
+        Stage::Agent => (
+            "agent".to_owned(),
+            menu.positions.get("agent").copied().unwrap_or(0),
+            "Transfer session to agent (Up/Down agent, Enter select, Esc cancel)",
+            menu.agents.into_iter().map(|row| row.0).collect(),
+        ),
+        Stage::Instance => (
+            "instance".to_owned(),
+            account,
+            if batch {
+                "Choose Codex account (Up/Down CX, Enter transfer, Esc cancel)"
+            } else {
+                "Choose Codex account (Up/Down CX, Enter select, Esc back)"
+            },
+            menu.accounts.iter().map(|row| row.0.clone()).collect(),
+        ),
+        Stage::Model => {
+            let slot = format!("model:{}", menu.harness);
+            let index = cursor(&menu.positions, &slot, &menu.models);
+            (
+                slot,
+                index,
+                "Choose receiver model (Up/Down model, Enter select, Esc back)",
+                menu.models.into_iter().map(|row| row.0).collect(),
+            )
+        }
+        Stage::Effort => (
+            effort_slot,
+            effort,
+            "Choose reasoning effort (Up/Down effort, Enter launch, Esc back)",
+            menu.efforts.iter().map(|row| row.0.clone()).collect(),
+        ),
+    };
+    let output = screen(Screen {
+        heading,
+        instruction: instruction.into(),
+        labels,
+        selected,
+        text: (!batch).then_some(menu.text),
+        caret: menu.caret,
+    });
+    let result = json!([
+        output,
+        slot,
+        selected,
+        counts,
+        menu.accounts.get(account).map(|row| row.1),
+        menu.efforts.get(effort).map(|row| &row.1)
+    ]);
+    eprintln!("result=<redacted frame>");
+    result
 }
