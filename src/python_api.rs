@@ -177,6 +177,7 @@ enum Request {
     DailyRuntime(crate::afk::daily_runtime::Operation),
     QuotaAlert(crate::tracker::quota::Operation),
     SessionOwner(crate::tracker::ownership::Operation),
+    QueueLaunch(crate::tracker::queue::launch::Operation),
     SessionWatch(crate::tracker::watch::Operation),
     WorkflowActivity(workflow::activity::Operation),
     WorkflowRows { rows: Vec<workflow::row::Row>, observed: String, now: i64 },
@@ -399,6 +400,7 @@ fn answer(request: Request) -> Value {
         Request::DailyRuntime(operation) => finish(crate::afk::daily_runtime::answer(operation), json!([])),
         Request::QuotaAlert(operation) => crate::tracker::quota::answer(operation),
         Request::SessionOwner(operation) => crate::tracker::ownership::answer(operation),
+        Request::QueueLaunch(operation) => operation.answer(),
         Request::SessionWatch(operation) => crate::tracker::watch::answer(operation),
         Request::WorkflowActivity(operation) => workflow::activity::answer(operation),
         Request::WorkflowRows { rows, observed, now } => {

@@ -10,6 +10,7 @@ pub mod observations;
 pub mod picker;
 mod pane;
 mod shell;
+mod session_context;
 mod composer;
 mod interrupt;
 mod clients;
