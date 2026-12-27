@@ -361,32 +361,46 @@ def _pick_focused_transfer_destination_impl(
 
 
 def _prepare_terminal_menu() -> None:
-    """Stop mouse reporting inherited from a prior TUI before reading keys."""
+    """Stop mouse reporting inherited from a prior TUI before reading keys.
+    Parameters: none.
+    Returns: None.
+    """
+    print("parameters=none", file=sys.stderr)
     if sys.stdout.isatty():
         sys.stdout.write("\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1006l\x1b[?25h")
         sys.stdout.flush()
+    print(None, file=sys.stderr)
 
 
 def _read_key() -> str:
-    """Read one complete key, CSI/SS3 sequence, or mouse report from the TTY."""
+    """Read one complete key, CSI/SS3 sequence, or mouse report from the TTY.
+    Parameters: none.
+    Returns: key text or empty text if unavailable.
+    """
+    print("parameters=none", file=sys.stderr)
     if not sys.stdin.isatty():
+        print("result=<redacted key>", file=sys.stderr)
         return ""
     fd = sys.stdin.fileno()
     try:
         old = termios.tcgetattr(fd)
     except termios.error:
+        print("result=<redacted key>", file=sys.stderr)
         return ""
     try:
         tty.setraw(fd)
         ch = os.read(fd, 1)
         if not ch:
+            print("result=<redacted key>", file=sys.stderr)
             return ""
         if ch == b"\x1b":
             readable, _, _ = select.select([fd], [], [], 0.05)
             if not readable:
+                print("result=<redacted key>", file=sys.stderr)
                 return "\x1b"
             second = os.read(fd, 1)
             if second not in {b"[", b"O"}:
+                print("result=<redacted key>", file=sys.stderr)
                 return (ch + second).decode("utf-8", "replace")
             sequence = bytearray(ch + second)
             # CSI mouse reports contain coordinates and can be much longer
@@ -402,11 +416,14 @@ def _read_key() -> str:
                 sequence.extend(part)
                 if 0x40 <= part[0] <= 0x7e:
                     break
+            print("result=<redacted key>", file=sys.stderr)
             return sequence.decode("utf-8", "replace")
         if ch in {b"\r", b"\n"}:
+            print("result=<redacted key>", file=sys.stderr)
             return "\n"
         if ch == b"\x03":
             raise KeyboardInterrupt
+        print("result=<redacted key>", file=sys.stderr)
         return ch.decode("utf-8", "replace")
     finally:
         try:
