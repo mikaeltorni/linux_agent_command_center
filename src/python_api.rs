@@ -169,6 +169,7 @@ enum Request {
     RunRecords { pass: Value },
     StatusEntries(crate::status_entries::Query),
     WorkflowPayload { source: Option<PathBuf>, now: i64 },
+    QueueLaunch(crate::tracker::queue::launch::Operation),
     SessionWatch(crate::tracker::watch::Operation),
     WorkflowActivity(workflow::activity::Operation),
     WorkflowRows { rows: Vec<workflow::row::Row>, observed: String, now: i64 },
@@ -383,6 +384,7 @@ fn answer(request: Request) -> Value {
         Request::PaneFacts { text } => json!({"result": pane::facts(&text), "events": []}),
         Request::PanePlain { styled } => json!({"result": pane::without_suggestion(&styled), "events": []}),
         Request::Lifecycle { terminal } => finish(lifecycle::read(terminal), json!([])),
+        Request::QueueLaunch(operation) => operation.answer(),
         Request::SessionWatch(operation) => crate::tracker::watch::answer(operation),
         Request::WorkflowActivity(operation) => workflow::activity::answer(operation),
         Request::WorkflowRows { rows, observed, now } => {

@@ -1,5 +1,6 @@
 //! The queue of Local agents, and the agents that ended.
 
+pub mod launch;
 use super::{alive, flag, now, pid, rows, scan, text, Object, Tracker};
 use crate::clock;
 use serde_json::Value;
@@ -128,6 +129,19 @@ pub(crate) fn cancel_orphans(tracker: &Tracker, state: &mut Object) -> Vec<Strin
     removed
 }
 
+/// Check whether a running item outlived its launch grace period without an owner.
+/// Parameters: status - queue status; id - job id; started - registration timestamp;
+/// active - tracked queue ids; time - current epoch microseconds.
+/// Returns: orphan age in seconds when ready to close.
+fn ended_age(status: &str, id: &str, started: &str, active: &[String], time: i64) -> Option<f64> {
+    eprintln!("status={status} id=<private> started={started} active=<private> time={time}");
+    let age = clock::parse_iso(started).map_or(999_000_000, |start| time - start);
+    let result = (status == "running" && !active.iter().any(|owner| owner == id) && age >= REGISTER_MICROS)
+        .then_some(age as f64 / 1e6);
+    eprintln!("{result:?}");
+    result
+}
+
 /// Close running items whose agent ended.
 /// Parameters: tracker - files and log; state - agent table.
 /// Returns: whether an item changed.
@@ -137,15 +151,14 @@ fn finish_ended_items(tracker: &Tracker, state: &mut Object) -> bool {
     let time = clock::now_micros();
     let changed = edit_items(state, |item| {
         let id = text(item, "id").to_string();
-        let age = clock::parse_iso(text(item, "started_at")).map_or(999_000_000, |started| time - started);
-        if text(item, "status") != "running" || active.contains(&id) || age < REGISTER_MICROS {
+        let Some(age) = ended_age(text(item, "status"), &id, text(item, "started_at"), &active, time) else {
             return false;
-        }
+        };
         item.insert("status".into(), "done".into());
         if !flag(item, "finished_at") {
             item.insert("finished_at".into(), now().into());
         }
-        tracker.log.add(&format!("queue orphan done {id} age={:.0}s", age as f64 / 1e6));
+        tracker.log.add(&format!("queue orphan done {id} age={age:.0}s"));
         true
     });
     eprintln!("{}", changed > 0);
