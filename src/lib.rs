@@ -44,6 +44,7 @@ pub mod session_start;
 pub mod sessions;
 pub mod skills;
 pub mod state;
+mod status_entries;
 pub mod task_category;
 pub mod task_time;
 pub mod token_usage;

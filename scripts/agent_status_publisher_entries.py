@@ -199,6 +199,18 @@ def _run_facts(poll: _EntryPoll, terminals: list[_SettledTerminal]) -> list[dict
     return result
 
 
+def _entry_identity(agent: dict[str, Any] | None) -> dict[str, str]:
+    """Project only identifiers needed for native lifecycle matching.
+    Parameters: agent - optional tracker record.
+    Returns: token and queue fields without unrelated session data.
+    """
+    print("agent=<private>", file=sys.stderr)
+    record = agent if isinstance(agent, dict) else {}
+    result = dict(token=str(record.get("token") or ""), queue=str(record.get("queue_id") or ""))
+    print("result=<private identifiers>", file=sys.stderr)
+    return result
+
+
 def _terminal_entry(poll: _EntryPoll, terminal: _SettledTerminal, run: dict[str, Any]) -> AgentStatusEntry:
     """Build one live terminal's status row.
 
@@ -213,12 +225,6 @@ def _terminal_entry(poll: _EntryPoll, terminal: _SettledTerminal, run: dict[str,
         pane.kind == "opencode"
         and active_goal(reg, pane.text, run["active_turn"] or run_phase_is_active(wait.decision.phase))
     ) or (pane.kind == "vibe" and bool(vibe_goal_for_session(reg)))
-    run_token = ""
-    if isinstance(turn.agent, dict):
-        run_token = str(turn.agent.get("token") or turn.agent.get("queue_id") or "").strip()
-    if not run_token:
-        run_token = str(reg.get("id") or pane.tmux_name).strip()
-    key = run_token or pane.tmux_name
     live_effort = codex_footer_reasoning_effort(pane.text) if pane.kind in CODEX_TRANSCRIPT_KINDS else ""
     if not live_effort and pane.kind == "vibe":
         live_effort = vibe_session_effort(reg)
@@ -226,16 +232,19 @@ def _terminal_entry(poll: _EntryPoll, terminal: _SettledTerminal, run: dict[str,
     _, launch_effort = task_time_dimensions(reg)
     review_worktrees = workflow_review_worktrees(reg)
     entry = AgentStatusEntry(
-        key=key,
+        **acc_native.call(
+            logger, "status_entries", action="terminal", identity=_entry_identity(turn.agent),
+            registry_id=str(reg.get("id") or ""), name=pane.tmux_name,
+            live=live_effort, observed=str(reg.get("observed_reasoning_effort") or ""),
+            launch=launch_effort, phase=wait.decision.phase,
+            draft=live_text_box_has_draft(pane.text),
+        ),
         category=read_task_category(
             poll.state_dir or default_state_dir(), str(reg.get("project_path") or ""), feature_key
         ),
-        reasoning_effort=live_effort or str(reg.get("observed_reasoning_effort") or launch_effort),
-        live_reasoning_effort=live_effort,
         model=terminal.model,
         phase=wait.decision.phase,
         last_activity_at=turn.last_activity,
-        run_token=run_token,
         kind=pane.kind,
         tmux_name=pane.tmux_name,
         note_id=terminal.note_id,
@@ -258,7 +267,6 @@ def _terminal_entry(poll: _EntryPoll, terminal: _SettledTerminal, run: dict[str,
         running_before_quota=wait.running_before_quota,
         provider_exhausted=wait.provider_exhausted,
         idle_phase=wait.idle_phase,
-        has_draft=wait.decision.phase == PHASE_DRAFT or live_text_box_has_draft(pane.text),
     )
     print(object.__repr__(entry), file=sys.stderr)
     return entry
@@ -274,37 +282,22 @@ def _unlinked_finished_entries(
     """
     print(f"agents=<private> seen_keys=<private> reference={reference}", file=sys.stderr)
     entries: list[AgentStatusEntry] = []
-    seen_keys = set(seen_keys)
-    # Linked agents whose tmux is gone still publish DONE so badges survive restarts.
-    for agent in agents.values():
-        if not isinstance(agent, dict):
-            continue
-        token = str(agent.get("token") or agent.get("queue_id") or "").strip()
-        if not token or token in seen_keys:
-            continue
-        note_id = str(agent.get("phrase_automation_note_id") or "").strip()
-        if not note_id and not bool(agent.get("active_turn")):
-            # Unlinked finished agents without note id are not consumer-facing.
-            continue
-        last_activity = resolve_last_activity_at(agent, now=reference)
-        decision = LifecycleDecision(PHASE_DONE, "session-dead")
-        entries.append(
-            AgentStatusEntry(
-                key=token,
-                phase=decision.phase,
-                last_activity_at=last_activity,
-                run_token=token,
-                kind=str(agent.get("kind") or "").strip(),
-                tmux_name="",
-                note_id=note_id,
-                active_turn=False,
-                phase_reason=decision.reason,
-                codex_instance=_codex_instance_from_agent(agent),
-                project_path=_project_path_for({}, agent),
-                worktree_path=_worktree_path_for({}, agent),
-            )
-        )
-        seen_keys.add(token)
+    records = [agent for agent in agents.values() if isinstance(agent, dict)]
+    rows = acc_native.call(
+        logger, "status_entries", action="unlinked", seen=list(seen_keys),
+        agents=[dict(identity=_entry_identity(agent), active=bool(agent.get("active_turn")),
+                     note=str(agent.get("phrase_automation_note_id") or ""),
+                     kind=str(agent.get("kind") or "")) for agent in records],
+    ) if records else []
+    for index, fields in rows:
+        agent = records[index]
+        entries.append(AgentStatusEntry(
+            **fields,
+            last_activity_at=resolve_last_activity_at(agent, now=reference),
+            codex_instance=_codex_instance_from_agent(agent),
+            project_path=_project_path_for({}, agent),
+            worktree_path=_worktree_path_for({}, agent),
+        ))
     print(f"entries={len(entries)}", file=sys.stderr)
     return entries
 
