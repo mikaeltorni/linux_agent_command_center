@@ -56,7 +56,8 @@ fn nearby(first: i64, second: i64, tolerance: i64) -> bool {
 /// Returns: selected tag, or empty to keep the launch default.
 fn launch(current: &str, preferred: &str, accounts: &[Account], tolerance: i64) -> String {
     eprintln!(
-        "current={current} preferred={preferred} accounts={accounts:?} tolerance={tolerance}"
+        "current={current} preferred={preferred} accounts={} tolerance={tolerance}",
+        accounts.len()
     );
     let priority = accounts.iter().find(|a| a.tag == preferred);
     let mut available = accounts.iter().filter(|a| !a.blocked);
@@ -87,7 +88,7 @@ fn launch(current: &str, preferred: &str, accounts: &[Account], tolerance: i64) 
 /// Parameters: query - typed account readings and routing options.
 /// Returns: selected badge or an empty string when no move should be made.
 pub fn answer(query: Query) -> String {
-    eprintln!("query={query:?}");
+    eprintln!("query=<redacted routing data>");
     let result = match query {
         Query::Launch {
             current,

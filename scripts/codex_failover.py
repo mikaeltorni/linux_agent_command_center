@@ -302,7 +302,7 @@ def low_five_hour(account: Mapping[str, Any], now: float, *, incoming: bool = Fa
     Parameters: account - exact poller snapshot; now - epoch seconds; incoming - check a new transfer.
     Returns: whether the reserve applies.
     """
-    print(f"account={account} now={now} incoming={incoming}")
+    print(f"account={object.__repr__(account)} now={now} incoming={incoming}")
     result = any(
         isinstance(window, Mapping) and window.get("label") in ("5h", "rolling")
         and type(window.get("used_percent")) in (float, int)
@@ -673,12 +673,14 @@ def auto_failover_once(
     """Run failover for live consoles with a saved or inherited destination.
 
     Thin wrapper delegating to _auto_failover_once_impl.
-    Parameters: registry_rows, quota, now, root, tmux_has_session, retarget_fn, queued_resets, still_queued.
+    Parameters: registry_rows - live rows; quota - snapshot; now - tick epoch; root - state directory;
+        tmux_has_session - liveness probe; retarget_fn - switch callback; queued_resets - pane deadlines;
+        still_queued - pending turn probe.
     Returns: the _auto_failover_once_impl result.
     """
-    print(f"registry_rows={registry_rows}, quota={quota}, now={now}, root={root}, tmux_has_session={tmux_has_session}, retarget_fn={retarget_fn}, queued_resets={queued_resets}, still_queued={still_queued}", file=sys.stderr)
+    print(f"registry_rows={object.__repr__(registry_rows)}, quota={object.__repr__(quota)}, now={now}, root={root}, tmux_has_session={tmux_has_session}, retarget_fn={retarget_fn}, queued_resets={queued_resets}, still_queued={still_queued}", file=sys.stderr)
     _result = _auto_failover_once_impl(registry_rows, quota=quota, now=now, root=root, tmux_has_session=tmux_has_session, retarget_fn=retarget_fn, queued_resets=queued_resets, still_queued=still_queued)
-    print(_result, file=sys.stderr)
+    print(f"attempts={len(_result)}", file=sys.stderr)
     return _result
 
 def _auto_failover_once_impl(
@@ -731,7 +733,7 @@ def _auto_failover_once_impl(
         if moment - failed_at >= _FAILED_TRANSFER_RETRY_SECONDS:
             del _failed_transfers[key]
     if not candidates or (not pending and not preferred):
-        print(performed)
+        print(f"attempts={len(performed)}", file=sys.stderr)
         return performed
     blocked = {
         tag for tag, (kind, instance) in candidates.items()
@@ -853,5 +855,5 @@ def _auto_failover_once_impl(
             "to_instance": instance if native else destination,
             "status": status,
         })
-    print(performed)
+    print(f"attempts={len(performed)}", file=sys.stderr)
     return performed
