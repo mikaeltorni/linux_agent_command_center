@@ -1,66 +1,38 @@
-"""codex-agent-tracker — subparser registration helpers, second half (harness launch and queue commands).
-"""
-
+"""Bind model flags that depend on the live provider catalogs."""
 import sys
-import argparse
-# Standalone imports do not run the tracker sibling loader.
-if "_register_tracker_command" not in globals():
-    from cat_parser_register_a import _bind_partial, _register_tracker_command
-from agent_model_catalog import DEFAULT_MODELS, DEFAULT_EFFORTS, HARNESS_SELECTORS, VIBE_MODELS, vibe_model_environment, effort_specs, normalize_reasoning_effort, MODEL_FLAG_COMMAND_KINDS, OPENCODE_DEEPSEEK_FLASH_FREE_MODEL, format_model_list, is_public_repo_only_model, model_specs, resolve_effort, resolve_model_flag, resolve_model_effort_flag, model_metadata_label, pronounce_decimal_points, supported_efforts
-
-_register_parser_na_parser = _bind_partial(_register_tracker_command, 'na')
-_register_parser_nr_parser = _bind_partial(_register_tracker_command, 'nr')
-_register_parser_cca_parser = _bind_partial(_register_tracker_command, 'cca')
-_register_parser_cla_parser = _bind_partial(_register_tracker_command, 'cla')
-_register_parser_clr_parser = _bind_partial(_register_tracker_command, 'clr')
-_register_parser_cr_parser = _bind_partial(_register_tracker_command, 'cr')
-_register_parser_ccr_parser = _bind_partial(_register_tracker_command, 'ccr')
-_register_parser_cra_parser = _bind_partial(_register_tracker_command, 'cra')
-_register_parser_clra_parser = _bind_partial(_register_tracker_command, 'clra')
-_register_parser_ccra_parser = _bind_partial(_register_tracker_command, 'ccra')
-_register_parser_qa_parser = _bind_partial(_register_tracker_command, 'qa')
-_register_parser_qr_parser = _bind_partial(_register_tracker_command, 'qr')
-_register_parser_qra_parser = _bind_partial(_register_tracker_command, 'qra')
-_register_parser_commit_codex_parser = _bind_partial(_register_tracker_command, 'cac')
-_register_parser_commit_claude_parser = _bind_partial(_register_tracker_command, 'ccc')
-_register_parser_commit_cline_parser = _bind_partial(_register_tracker_command, 'clac')
+from agent_model_catalog import HARNESS_SELECTORS, VIBE_MODELS, effort_specs
 
 
-def _register_parser_qac_parser(sub, parser):
-    """Register the 'parser_qac' subparser, nested subparsers, options and defaults.
-
-    Parameters: sub - subparsers action of the root dispatcher parser; parser - the root parser.
-    Returns: the new parser_qac subparser.
+def _add_antigravity_model_flags(parser):
+    """Attach the configured Antigravity effort choices.
+    Parameters: parser - Antigravity launcher.
+    Returns: None.
     """
-    print(f"sub={sub} parser={parser}", file=sys.stderr)
-
-    parser_qac = _register_tracker_command("qac", sub, parser)
-    for name in ("ora", "nra", "oac", "nac"):
-        _register_tracker_command(name, sub, parser)
-    print(parser_qac, file=sys.stderr)
-    return parser_qac
-
-_register_parser_help_parser = _bind_partial(_register_tracker_command, 'help')
-_register_parser_kitty_guide_parser = _bind_partial(_register_tracker_command, 'kitty-guide')
-_register_sg_parser = _bind_partial(_register_tracker_command, 'sg')
-_register_process_pending_parser = _bind_partial(_register_tracker_command, 'process-pending-qwen-interrupts')
-_register_turn_start_parser = _bind_partial(_register_tracker_command, 'turn-start')
-_register_vibe_resumed_turn_parser = _bind_partial(_register_tracker_command, 'vibe-resumed-turn')
-_register_turn_input_parser = _bind_partial(_register_tracker_command, 'turn-input')
-_register_turn_complete_parser = _bind_partial(_register_tracker_command, 'turn-complete')
-_register_child_pid_parser = _bind_partial(_register_tracker_command, 'set-child-pid')
-_register_latest_parser = _bind_partial(_register_tracker_command, 'latest-session-id')
+    print(f"parser={parser}", file=sys.stderr)
+    parser.add_argument("--model")
+    parser.add_argument("--effort", dest="reasoning_effort",
+                           choices=HARNESS_SELECTORS["antigravity"].efforts)
+    for effort in effort_specs():
+        if effort.name in HARNESS_SELECTORS["antigravity"].efforts:
+            parser.add_argument(f"-{effort.suffix}", f"--{effort.name}",
+                                   dest="reasoning_effort", action="store_const", const=effort.name)
+    print(None, file=sys.stderr)
 
 
-def _register_queue_parser(sub, parser):
-    """Register the 'queue' subparser, nested subparsers, options and defaults.
-
-    Parameters: sub - subparsers action of the root dispatcher parser; parser - the root parser.
-    Returns: the new queue subparser.
+def _add_vibe_model_flags(parser):
+    """Attach the installed Vibe models and their supported thinking tiers.
+    Parameters: parser - Vibe launcher.
+    Returns: None.
     """
-    print(f"sub={sub} parser={parser}", file=sys.stderr)
-
-    queue = _register_tracker_command("queue", sub, parser)
-    _complete_harness_selector_parsers(sub)
-    print(queue, file=sys.stderr)
-    return queue
+    print(f"parser={parser}", file=sys.stderr)
+    vibe_models = parser.add_mutually_exclusive_group()
+    vibe_models.add_argument("--model", default="", help="Vibe model alias (VIBE_ACTIVE_MODEL)")
+    for flag, label, alias, _, levels, _vision in VIBE_MODELS:
+        vibe_models.add_argument(flag, dest="model", action="store_const", const=alias,
+                                 help=f"{label} ({alias}), thinking: {', '.join(levels)}")
+    vibe_efforts = parser.add_mutually_exclusive_group()
+    for effort in effort_specs():
+        if any(effort.name in levels for *_, levels, _vision in VIBE_MODELS):
+            vibe_efforts.add_argument(*effort.flags, dest="reasoning_effort", action="store_const",
+                                      const=effort.name, help=f"use {effort.name} thinking with a supported Vibe model")
+    print(None, file=sys.stderr)

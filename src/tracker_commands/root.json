@@ -1,0 +1,593 @@
+{
+  "order": [
+    "start",
+    "finish",
+    "@projects",
+    "save",
+    "load",
+    "status",
+    "w",
+    "request-shutdown",
+    "cancel-shutdown",
+    "reset",
+    "watch-sessions-once",
+    "monitor",
+    "model-status",
+    "voice",
+    "announce",
+    "clarify",
+    "title",
+    "silent",
+    "speed",
+    "volume",
+    "lmstudio-log",
+    "lmstudio-status",
+    "afk-time",
+    "cx-weekly-floor",
+    "goal-default",
+    "pp",
+    "session-exec",
+    "raw-launch",
+    "capture-runtime-session-id",
+    "reassert-session-title",
+    "sessions",
+    "transfer",
+    "transfer-menu",
+    "transfer-window",
+    "transfer-stopped",
+    "copy-window",
+    "prompt-history",
+    "ca",
+    "aa",
+    "va",
+    "cap",
+    "codex-select",
+    "s",
+    "oa",
+    "na",
+    "nr",
+    "cca",
+    "cla",
+    "clr",
+    "ga",
+    "gr",
+    "gra",
+    "cr",
+    "ccr",
+    "cra",
+    "clra",
+    "ccra",
+    "qa",
+    "qr",
+    "qra",
+    "cac",
+    "ccc",
+    "clac",
+    "gac",
+    "oca",
+    "ocr",
+    "ocac",
+    "qac",
+    "ora",
+    "nra",
+    "oac",
+    "nac",
+    "vibe-login",
+    "help",
+    "kitty-guide",
+    "sg",
+    "queue-worker",
+    "process-pending-qwen-interrupts",
+    "turn-start",
+    "vibe-resumed-turn",
+    "turn-input",
+    "turn-complete",
+    "set-child-pid",
+    "latest-session-id",
+    "queue"
+  ],
+  "commands": {
+    "save": {
+      "parser": {
+        "help": "save encrypted consoles to a mounted USB stick"
+      },
+      "handler": {
+        "callback": "transfer"
+      },
+      "environment": true
+    },
+    "load": {
+      "parser": {
+        "help": "load consoles from a mounted USB stick"
+      },
+      "handler": {
+        "callback": "transfer"
+      },
+      "environment": true
+    },
+    "status": {
+      "parser": {},
+      "handler": {
+        "callback": "cmd_status"
+      }
+    },
+    "cancel-shutdown": {
+      "parser": {},
+      "handler": {
+        "native": {}
+      }
+    },
+    "reset": {
+      "parser": {},
+      "handler": {
+        "native": {}
+      }
+    },
+    "watch-sessions-once": {
+      "parser": {},
+      "handler": {
+        "callback": "cmd_watch_sessions_once"
+      }
+    },
+    "monitor": {
+      "parser": {},
+      "handler": {
+        "callback": "cmd_monitor"
+      }
+    },
+    "title": {
+      "parser": {
+        "help": "summarize a prompt and set the terminal title"
+      },
+      "handler": {
+        "callback": "cmd_title"
+      },
+      "arguments": [
+        {
+          "names": [
+            "--prompt"
+          ],
+          "required": true
+        },
+        {
+          "names": [
+            "--project-path"
+          ],
+          "default": ""
+        },
+        {
+          "names": [
+            "--codex-home"
+          ],
+          "default": ""
+        },
+        {
+          "names": [
+            "--kitty-window-id"
+          ],
+          "default": ""
+        },
+        {
+          "names": [
+            "--kitty-listen-on"
+          ],
+          "default": ""
+        },
+        {
+          "names": [
+            "--kitty-pid"
+          ],
+          "default": ""
+        },
+        {
+          "names": [
+            "--terminal-device"
+          ],
+          "default": ""
+        },
+        {
+          "names": [
+            "--feature-key"
+          ],
+          "default": ""
+        },
+        {
+          "names": [
+            "--kind"
+          ],
+          "default": ""
+        }
+      ]
+    },
+    "silent": {
+      "parser": {
+        "help": "mute or unmute ACC announcements",
+        "aliases": [
+          "sil"
+        ]
+      },
+      "handler": {
+        "native": {
+          "values": [
+            "action"
+          ],
+          "options": [
+            "voice",
+            "codex_home"
+          ]
+        }
+      },
+      "environment": true,
+      "arguments": [
+        {
+          "names": [
+            "action"
+          ],
+          "default": "toggle",
+          "choices": [
+            "on",
+            "off",
+            "toggle",
+            "status"
+          ],
+          "nargs": "?"
+        },
+        {
+          "names": [
+            "--voice"
+          ],
+          "default": "@active_voice"
+        },
+        {
+          "names": [
+            "--codex-home"
+          ],
+          "default": "@active_codex_home"
+        }
+      ]
+    },
+    "speed": {
+      "parser": {
+        "help": "read or set announcement speed multiplier",
+        "aliases": [
+          "sp"
+        ]
+      },
+      "handler": {
+        "native": {
+          "values": [
+            "value"
+          ]
+        }
+      },
+      "environment": true,
+      "arguments": [
+        {
+          "names": [
+            "value"
+          ],
+          "help": "positive speed multiplier, or status",
+          "nargs": "?"
+        }
+      ]
+    },
+    "volume": {
+      "parser": {
+        "help": "read or set announcement volume percentage",
+        "aliases": [
+          "vol"
+        ]
+      },
+      "handler": {
+        "native": {
+          "values": [
+            "value"
+          ]
+        }
+      },
+      "environment": true,
+      "arguments": [
+        {
+          "names": [
+            "value"
+          ],
+          "help": "positive volume percentage, or status",
+          "nargs": "?"
+        }
+      ]
+    },
+    "lmstudio-log": {
+      "parser": {},
+      "handler": {
+        "native": {}
+      }
+    },
+    "lmstudio-status": {
+      "parser": {},
+      "handler": {
+        "native": {}
+      }
+    },
+    "afk-time": {
+      "parser": {
+        "help": "read or set the AFK display standby delay in seconds, with an optional muted override",
+        "aliases": [
+          "at"
+        ]
+      },
+      "handler": {
+        "native": {
+          "values": [
+            "seconds"
+          ],
+          "flags": [
+            "clear",
+            "muted"
+          ]
+        }
+      },
+      "environment": true,
+      "arguments": [
+        {
+          "names": [
+            "--muted"
+          ],
+          "help": "select the override for muted system audio (inherits the base delay if unset)",
+          "action": "store_true"
+        },
+        {
+          "group": {},
+          "members": [
+            {
+              "names": [
+                "seconds"
+              ],
+              "help": "positive idle time in seconds",
+              "type": "int",
+              "nargs": "?"
+            },
+            {
+              "names": [
+                "--clear"
+              ],
+              "help": "restore the 300-second default, or remove the selected muted override",
+              "action": "store_true"
+            }
+          ]
+        }
+      ]
+    },
+    "cx-weekly-floor": {
+      "parser": {
+        "help": "read or set the Codex weekly remaining quota floor"
+      },
+      "handler": {
+        "native": {
+          "values": [
+            "percent"
+          ],
+          "flags": [
+            "clear"
+          ]
+        }
+      },
+      "environment": true,
+      "arguments": [
+        {
+          "group": {},
+          "members": [
+            {
+              "names": [
+                "percent"
+              ],
+              "help": "remaining percentage from 0 to 100; 0 disables the floor",
+              "type": "float",
+              "nargs": "?"
+            },
+            {
+              "names": [
+                "--clear"
+              ],
+              "help": "remove the saved floor (off by default)",
+              "action": "store_true"
+            }
+          ]
+        }
+      ]
+    },
+    "goal-default": {
+      "parser": {
+        "help": "read or set automatic goal prefixing",
+        "aliases": [
+          "gd"
+        ]
+      },
+      "handler": {
+        "native": {
+          "values": [
+            "action"
+          ]
+        }
+      },
+      "environment": true,
+      "arguments": [
+        {
+          "names": [
+            "action"
+          ],
+          "default": "status",
+          "choices": [
+            "on",
+            "off",
+            "toggle",
+            "status"
+          ],
+          "nargs": "?"
+        }
+      ]
+    },
+    "transfer-stopped": {
+      "parser": {
+        "help": "transfer live STOPPED Codex windows on secondary accounts to one chosen CX account"
+      },
+      "handler": {
+        "callback": "cmd_transfer_stopped"
+      }
+    },
+    "aa": {
+      "parser": {
+        "help": "launch Google Antigravity",
+        "aliases": [
+          "ag"
+        ],
+        "add_help": false
+      },
+      "handler": {
+        "callback": "cmd_launch_antigravity"
+      },
+      "arguments": [
+        {
+          "names": [
+            "--help"
+          ],
+          "action": "help"
+        },
+        {
+          "flags": "antigravity_model"
+        },
+        {
+          "flags": "image"
+        },
+        {
+          "flags": "goal"
+        },
+        {
+          "flags": "note"
+        },
+        {
+          "names": [
+            "prompt"
+          ],
+          "nargs": "..."
+        }
+      ]
+    },
+    "va": {
+      "parser": {
+        "aliases": [
+          "vx"
+        ],
+        "add_help": false
+      },
+      "handler": {
+        "callback": "cmd_launch_vibe"
+      },
+      "arguments": [
+        {
+          "names": [
+            "--help"
+          ],
+          "action": "help"
+        },
+        {
+          "flags": "goal"
+        },
+        {
+          "flags": "note"
+        },
+        {
+          "flags": "image"
+        },
+        {
+          "names": [
+            "-sg",
+            "--supergoal"
+          ],
+          "dest": "supergoal_repo",
+          "default": ""
+        },
+        {
+          "flags": "vibe_model"
+        },
+        {
+          "names": [
+            "prompt"
+          ],
+          "nargs": "..."
+        }
+      ]
+    },
+    "cap": {
+      "parser": {
+        "add_help": false
+      },
+      "handler": {
+        "callback": "cmd_copy_prompt"
+      },
+      "arguments": [
+        {
+          "names": [
+            "--help"
+          ],
+          "action": "help"
+        },
+        {
+          "flags": "goal",
+          "include_no_skills": false
+        },
+        {
+          "names": [
+            "-sg",
+            "--supergoal"
+          ],
+          "dest": "supergoal_repo",
+          "default": ""
+        },
+        {
+          "names": [
+            "prompt"
+          ],
+          "nargs": "..."
+        }
+      ]
+    },
+    "s": {
+      "parser": {
+        "help": "refresh harnesses and probe Codex accounts with idle rate-limit windows"
+      },
+      "handler": {
+        "native": {
+          "flags": [
+            "automatic"
+          ]
+        }
+      },
+      "arguments": [
+        {
+          "names": [
+            "--automatic"
+          ],
+          "help": "check for expired or idle Codex and Antigravity windows without active work",
+          "action": "store_true"
+        },
+        {
+          "flags": "note"
+        }
+      ]
+    },
+    "vibe-login": {
+      "parser": {
+        "help": "sign in to Mistral for Vibe token usage"
+      },
+      "handler": {
+        "callback": "cmd_vibe_login"
+      }
+    },
+    "queue-worker": {
+      "parser": {},
+      "handler": {
+        "callback": "cmd_queue_worker"
+      }
+    }
+  }
+}
