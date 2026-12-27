@@ -67,6 +67,177 @@ def antigravity_selection(model, effort):
     return result
 
 
+def _grok_model(args):
+    """Read Grok's configured model when no explicit selector was supplied.
+    Parameters: args - parsed model options.
+    Returns: the selected model or None.
+    """
+    print("args=<private launch>", file=sys.stderr)
+    model = args.model or default_model_for_kind("grok") or None
+    if model and not args.model:
+        append_log(f"grok model selected from GROK_CODEX_MODEL model={model}")
+    print(model, file=sys.stderr)
+    return model
+
+
+def _grok_picker(args, project):
+    """Open the interactive history picker using the current project instance.
+    Parameters: args - model and reasoning selectors; project - launch directory.
+    Returns: 127 if execution returns.
+    """
+    print(f"args=<private> project={project}", file=sys.stderr)
+    project_name = human_project_name(project)
+    with locked_state() as state:
+        instance = active_project_instance_number(state, project, "grok")
+    env = agent_metadata_env("grok", project, project_name, instance)
+    command = acc_native.call(
+        None, "provider_launch", action="picker",
+        command=[AGENT_TYPES["grok"]["command"], *AGENT_TYPES["grok"].get("args", [])],
+        selectors=runtime_selector_args("grok", _grok_model(args), args.reasoning_effort),
+    )
+    append_log("grok interactive resume picker requested")
+    exec_agent_command("grok", project, env, command)
+    print(127, file=sys.stderr)
+    return 127
+
+
+def _dispatch_launch(args, kind, command, *, resume=False):
+    """Apply native shortcut routing before reading stdin or preparing a provider.
+    Parameters: args - parsed options; kind - runtime; command - default alias; resume - continuation mode.
+    Returns: shortcut, validation or execution status.
+    """
+    print(f"args=<private> kind={kind} command={command} resume={resume}", file=sys.stderr)
+    command = getattr(args, "command", command)
+    commit = getattr(args, "commit_mode", False)
+    route, operand = acc_native.call(
+        None, "provider_launch", action="route", kind=kind, command=command,
+        tokens=args.prompt, commit=commit, resume=resume,
+        tty=resume and sys.stdin.isatty(), catalog=args.prompt == ["ls"] and bool(model_specs(kind)),
+    )
+    if route == "instance":
+        result = cmd_codex_instance(operand)
+    elif route == "models":
+        print(format_model_list(kind, operand))
+        result = 0
+    elif route == "picker":
+        result = _grok_picker(args, resolve_project_root())
+    else:
+        result = _prepare_launch(args, kind, command, commit, resume)
+    print(result, file=sys.stderr)
+    return result
+
+
+def _prepare_launch(args, kind, command, commit, resume):
+    """Resolve prompt input and check public model restrictions before launch effects.
+    Parameters: args - parsed options; kind - provider; command - alias; commit - commit mode; resume - continuation mode.
+    Returns: research, validation or provider status.
+    """
+    print(f"args=<private> kind={kind} command={command} commit={commit} resume={resume}", file=sys.stderr)
+    project = None if kind in {"antigravity", "vibe"} else resolve_project_root()
+    repository, research = _supergoal_args(args)
+    if kind == "antigravity":
+        raw = " ".join(args.prompt).strip()
+    else:
+        raw = prompt_from_args_or_stdin(args.prompt, allow_empty=commit or kind == "vibe")
+    plan = acc_native.call(
+        None, "provider_launch", action="plan", kind=kind, command=command,
+        present=bool(raw), research=research, commit=commit, resume=resume,
+        probe=os.environ.get(RATE_LIMIT_PROBE_ENV, "").strip().lower() in TRUTHY,
+        pinned=bool(os.environ.get(ACC_CODEX_INSTANCE_ENV, "").strip()),
+        goal=bool(getattr(args, "goal", False)), no_goal=bool(getattr(args, "no_goal", False)),
+        recursive=bool(getattr(args, "recursive", False)),
+    )
+    if plan.get("research"):
+        print(fetch_supergoal_research(repository))
+        print(0, file=sys.stderr)
+        return 0
+    if "error" in plan:
+        print(plan["error"], file=sys.stderr)
+        print(2, file=sys.stderr)
+        return 2
+    model = getattr(args, "model", None)
+    if kind == "opencode":
+        effective_model = model or default_model_for_kind(kind)
+        error = enforce_public_repo_model_policy(kind, effective_model, project)
+        if error:
+            print(error, file=sys.stderr)
+            print(2, file=sys.stderr)
+            return 2
+    prompt = raw
+    if plan["goal"] == "force" or (plan["goal"] == "default" and should_prefix_goal(args, research)):
+        prompt = prefix_goal(prompt)
+    prompt = _provider_prompt(prompt, repository, research, plan["recursive"])
+    night = getattr(args, "night_mode", False)
+    if plan["night_first"]:
+        prompt = apply_night_mode_prompt(prompt, night)
+    if kind == "antigravity":
+        try:
+            model, effort = antigravity_selection(model, args.reasoning_effort)
+        except ValueError as exc:
+            print(f"aa: {exc}", file=sys.stderr)
+            print(2, file=sys.stderr)
+            return 2
+    else:
+        effort = getattr(args, "reasoning_effort", None)
+    if plan["title"] == "raw":
+        set_terminal_prompt_title(build_window_title(raw, project))
+    elif plan["title"] == "probe":
+        append_log("rate-limit probe skipped terminal title summarization")
+    elif plan["title"] == "summary":
+        set_launch_prompt_title(kind, raw, resolve_project_root() if project is None else project)
+    if plan["skill"] == "claude":
+        prompt = apply_claude_commit_skill(prompt)
+    elif plan["skill"] == "codex":
+        prompt = apply_commit_skill(prompt)
+    if not plan["night_first"]:
+        prompt = apply_night_mode_prompt(prompt, night)
+    if kind == "opencode":
+        result = _execute_opencode(args, project, raw, prompt, effective_model, commit, resume)
+    else:
+        if kind == "vibe":
+            prompt = vibe_goal_text(prompt) if raw else ""
+        if kind == "grok":
+            model = _grok_model(args)
+        result = _start_provider(args, kind, project, raw, prompt, model, effort, commit, resume, plan["priority"])
+    print(result, file=sys.stderr)
+    return result
+
+
+def _start_provider(args, kind, project, raw, prompt, model, effort, commit, resume, priority):
+    """Invoke the launch hook while scoping a preferred CX instance to this call.
+    Parameters: args - options; kind - provider; project - launch root; raw - note text; prompt - prepared input;
+        model - selected model; effort - reasoning level; commit - commit mode; resume - continuation; priority - consult CX priority.
+    Returns: the launch hook status.
+    """
+    print(f"args=<private> kind={kind} project={project} raw=<private> prompt=<private> model={model} "
+          f"effort={effort} commit={commit} resume={resume} priority={priority}", file=sys.stderr)
+    kwargs = _provider_options(kind, model, commit, resume)
+    if commit:
+        kwargs["completion_message"] = completion_message_for_project(human_project_name(project))
+    explicit = os.environ.get(ACC_CODEX_INSTANCE_ENV)
+    instance = 0
+    if priority:
+        from codex_failover import preferred_cx_launch
+
+        instance = preferred_cx_launch()
+    if instance:
+        os.environ[ACC_CODEX_INSTANCE_ENV] = str(instance)
+    try:
+        if not resume:
+            kwargs["note_text"] = launch_note_text(args, raw, commit_mode=commit)
+            kwargs["image_paths"] = getattr(args, "images", [])
+        result = launch_agent(kind, prompt, reasoning_effort=effort,
+                              no_skills=getattr(args, "no_skills", False), **kwargs)
+    finally:
+        if instance:
+            if explicit is None:
+                os.environ.pop(ACC_CODEX_INSTANCE_ENV)
+            else:
+                os.environ[ACC_CODEX_INSTANCE_ENV] = explicit
+    print(result, file=sys.stderr)
+    return result
+
+
 def cmd_launch_antigravity(args) -> int:
     """Open Antigravity's interactive terminal through ACC.
 
@@ -78,31 +249,7 @@ def cmd_launch_antigravity(args) -> int:
     Returns: native launcher status.
     """
     print("args=<private launch>", file=sys.stderr)
-    raw_prompt = " ".join(args.prompt).strip()
-    supergoal_repo, supergoal_requested = _supergoal_args(args)
-    if not raw_prompt and supergoal_requested:
-        print(fetch_supergoal_research(supergoal_repo))
-        print(0, file=sys.stderr)
-        return 0
-    prompt = (
-        prefix_goal(raw_prompt)
-        if raw_prompt and should_prefix_goal(args, supergoal_requested)
-        else raw_prompt
-    )
-    prompt = _provider_prompt(prompt, supergoal_repo, supergoal_requested)
-    prompt = apply_night_mode_prompt(prompt, getattr(args, "night_mode", False))
-    try:
-        model, effort = antigravity_selection(args.model, args.reasoning_effort)
-    except ValueError as error:
-        print(f"aa: {error}", file=sys.stderr)
-        print(2, file=sys.stderr)
-        return 2
-    if raw_prompt:
-        set_launch_prompt_title("antigravity", raw_prompt, resolve_project_root())
-    result = launch_agent("antigravity", prompt, **_provider_options("antigravity", model),
-                          note_text=launch_note_text(args, raw_prompt),
-                          reasoning_effort=effort, image_paths=args.images,
-                          no_skills=getattr(args, "no_skills", False))
+    result = _dispatch_launch(args, "antigravity", "aa")
     print(result, file=sys.stderr)
     return result
 
@@ -114,22 +261,7 @@ def cmd_launch_vibe(args) -> int:
     Returns: runtime launch status, or the supergoal response status.
     """
     print("args=<private launch>", file=sys.stderr)
-    raw_prompt, prompt, supergoal_only = prepare_codex_prompt(args, allow_empty=True)
-    if supergoal_only:
-        print(prompt)
-        print(0, file=sys.stderr)
-        return 0
-    if not raw_prompt:
-        prompt = ""
-    else:
-        prompt = vibe_goal_text(prompt)
-        project = resolve_project_root()
-        set_launch_prompt_title("vibe", raw_prompt, project)
-    result = launch_agent("vibe", prompt, **_provider_options("vibe", args.model),
-                          reasoning_effort=args.reasoning_effort,
-                          note_text=launch_note_text(args, raw_prompt),
-                          image_paths=getattr(args, "images", []),
-                          no_skills=getattr(args, "no_skills", False))
+    result = _dispatch_launch(args, "vibe", "va")
     print(result, file=sys.stderr)
     return result
 
@@ -137,30 +269,10 @@ def cmd_launch_vibe(args) -> int:
 def cmd_launch_codex(args) -> int:
     """Handle a Codex-family launch (``ca``/``cx`` or ``oa`` openrouter).
 
-    Thin wrapper delegating to _cmd_launch_codex_impl.
     Parameters: args - parsed launch options.
-    Returns: the _cmd_launch_codex_impl result.
+    Returns: the launch or account command status.
     """
     print("args=<private launch>", file=sys.stderr)
-    _result = _cmd_launch_codex_impl(args)
-    print(_result, file=sys.stderr)
-    return _result
-
-def _cmd_launch_codex_impl(args) -> int:
-    """Handle a Codex-family launch (``ca``/``cx`` or ``oa`` openrouter).
-
-    The runtime ``kind`` is carried on ``args`` (``set_defaults(kind=...)``) so
-    the OpenRouter front-end reuses the exact same prompt-joining, default
-    ``/goal`` and ``-l/-m/-h`` reasoning handling as ``ca`` instead of a
-    duplicated wrapper. ``ca instance …`` and ``cx instance …`` are reserved
-    for ChatGPT account management and are not sent as prompts.
-
-    Parameters: args - parsed Codex-family options and prompt.
-    Returns: launch or account-management status.
-    """
-    print("args=<private launch>", file=sys.stderr)
-    kind = getattr(args, "kind", "codex")
-    command_name = getattr(args, "command", "ca")
     try:
         apply_codex_instance_arg(args)
     except CodexInstanceError as exc:
@@ -168,77 +280,7 @@ def _cmd_launch_codex_impl(args) -> int:
         print(f"acc: {exc}", file=sys.stderr)
         print(2, file=sys.stderr)
         return 2
-    if (
-        kind == "codex"
-        and command_name in {"ca", "cx"}
-        and not getattr(args, "commit_mode", False)
-        and args.prompt
-        and args.prompt[0] == "instance"
-    ):
-        result = cmd_codex_instance(args.prompt[1:])
-        print(result, file=sys.stderr)
-        return result
-    # The ``ls`` model-list shortcut only applies to runtimes with a flag
-    # catalog. Single-model runtimes (openrouter) treat ``ls`` as a normal prompt.
-    if args.prompt == ["ls"] and model_specs(kind):
-        print(format_model_list(kind, command_name))
-        print(0, file=sys.stderr)
-        return 0
-    project_path = resolve_project_root()
-    raw_prompt, prompt, supergoal_only = prepare_codex_prompt(
-        args, allow_empty=getattr(args, "commit_mode", False)
-    )
-
-    if supergoal_only:
-        print(prompt)
-        print(0, file=sys.stderr)
-        return 0
-    commit_mode = getattr(args, "commit_mode", False)
-    if not raw_prompt and not commit_mode:
-        print(f"{getattr(args, 'command', 'ca')} requires a prompt.", file=sys.stderr)
-        print(2, file=sys.stderr)
-        return 2
-
-    if commit_mode:
-        # Commit flows speak an explicit "commit complete" message, so keep the
-        # raw prompt as the title rather than spending an OpenRouter call.
-        set_terminal_prompt_title(build_window_title(raw_prompt, project_path))
-    elif os.environ.get(RATE_LIMIT_PROBE_ENV, "").strip().lower() in TRUTHY:
-        # Synthetic background probes must not make the title summarizer's
-        # external request; their caller already owns session identification.
-        append_log("rate-limit probe skipped terminal title summarization")
-    else:
-        set_launch_prompt_title(kind, raw_prompt, project_path)
-    if commit_mode:
-        prompt = apply_commit_skill(prompt)
-    kwargs = _provider_options(kind, getattr(args, "model", None), commit_mode)
-    if commit_mode:
-        kwargs["completion_message"] = completion_message_for_project(human_project_name(project_path))
-    priority_instance = 0
-    explicit_instance = os.environ.get(ACC_CODEX_INSTANCE_ENV)
-    if (kind == "codex" and command_name == "cx" and not commit_mode
-            and not (explicit_instance or "").strip()):
-        from codex_failover import preferred_cx_launch
-
-        priority_instance = preferred_cx_launch()
-    if priority_instance:
-        os.environ[ACC_CODEX_INSTANCE_ENV] = str(priority_instance)
-    try:
-        result = launch_agent(
-            kind,
-            prompt,
-            reasoning_effort=args.reasoning_effort,
-            note_text=launch_note_text(args, raw_prompt, commit_mode=commit_mode),
-            image_paths=getattr(args, "images", []),
-            no_skills=getattr(args, "no_skills", False),
-            **kwargs,
-        )
-    finally:
-        if priority_instance:
-            if explicit_instance is None:
-                os.environ.pop(ACC_CODEX_INSTANCE_ENV)
-            else:
-                os.environ[ACC_CODEX_INSTANCE_ENV] = explicit_instance
+    result = _dispatch_launch(args, getattr(args, "kind", "codex"), "ca")
     print(result, file=sys.stderr)
     return result
 
@@ -250,47 +292,7 @@ def cmd_launch_claude(args) -> int:
     Returns: launch or information-command status.
     """
     print("args=<private launch>", file=sys.stderr)
-    if args.prompt == ["ls"]:
-        print(format_model_list("claude", "cca"))
-        print(0, file=sys.stderr)
-        return 0
-    project_path = resolve_project_root()
-    raw_prompt = prompt_from_args_or_stdin(args.prompt, allow_empty=getattr(args, "commit_mode", False))
-    supergoal_repo, supergoal_requested = _supergoal_args(args)
-    if not raw_prompt and supergoal_requested:
-        print(fetch_supergoal_research(supergoal_repo))
-        print(0, file=sys.stderr)
-        return 0
-    commit_mode = getattr(args, "commit_mode", False)
-    if not raw_prompt and not commit_mode:
-        print(f"{getattr(args, 'command', 'cca')} requires a prompt.", file=sys.stderr)
-        print(2, file=sys.stderr)
-        return 2
-    prompt = raw_prompt
-    if should_prefix_goal(args, supergoal_requested):
-        prompt = prefix_goal(prompt)
-    prompt = _provider_prompt(prompt, supergoal_repo, supergoal_requested, getattr(args, "recursive", False))
-    prompt = apply_night_mode_prompt(prompt, getattr(args, "night_mode", False))
-    if commit_mode:
-        # Commit flows speak an explicit "commit complete" message, so keep the
-        # raw prompt as the title rather than spending an OpenRouter call.
-        set_terminal_prompt_title(build_window_title(raw_prompt, project_path))
-    else:
-        set_launch_prompt_title("claude", raw_prompt, project_path)
-    if commit_mode:
-        prompt = apply_claude_commit_skill(prompt)
-    kwargs = _provider_options("claude", getattr(args, "model", None), commit_mode)
-    if commit_mode:
-        kwargs["completion_message"] = completion_message_for_project(human_project_name(project_path))
-    result = launch_agent(
-        "claude",
-        prompt,
-        reasoning_effort=args.reasoning_effort,
-        note_text=launch_note_text(args, raw_prompt, commit_mode=commit_mode),
-        image_paths=getattr(args, "images", []),
-        no_skills=getattr(args, "no_skills", False),
-        **kwargs,
-    )
+    result = _dispatch_launch(args, "claude", "cca")
     print(result, file=sys.stderr)
     return result
 
@@ -302,42 +304,57 @@ def cmd_launch_cline(args) -> int:
     Returns: runtime launch or validation status.
     """
     print("args=<private launch>", file=sys.stderr)
-    project_path = resolve_project_root()
-    commit_mode = getattr(args, "commit_mode", False)
-    raw_prompt = prompt_from_args_or_stdin(args.prompt, allow_empty=commit_mode)
-    supergoal_repo, supergoal_requested = _supergoal_args(args)
-    if not raw_prompt and supergoal_requested:
-        print(fetch_supergoal_research(supergoal_repo))
-        print(0, file=sys.stderr)
-        return 0
-    if not raw_prompt and not commit_mode:
-        print("cla requires a prompt.", file=sys.stderr)
-        print(2, file=sys.stderr)
-        return 2
-    prompt = raw_prompt
-    if (getattr(args, "goal", False) or supergoal_requested) and not getattr(args, "no_goal", False):
-        prompt = prefix_goal(prompt)
-    prompt = _provider_prompt(prompt, supergoal_repo, supergoal_requested)
-    if commit_mode:
-        set_terminal_prompt_title(build_window_title(raw_prompt, project_path))
-        prompt = apply_claude_commit_skill(prompt)
-    else:
-        set_launch_prompt_title("cline", raw_prompt, project_path)
-    prompt = apply_night_mode_prompt(prompt, getattr(args, "night_mode", False))
-    kwargs = _provider_options("cline", getattr(args, "model", None), commit_mode)
-    if commit_mode:
-        kwargs["completion_message"] = completion_message_for_project(
-            human_project_name(project_path)
-        )
-    result = launch_agent(
-        "cline",
-        prompt,
-        reasoning_effort=args.reasoning_effort,
-        note_text=launch_note_text(args, raw_prompt, commit_mode=commit_mode),
-        image_paths=getattr(args, "images", []),
-        no_skills=getattr(args, "no_skills", False),
-        **kwargs,
-    )
+    result = _dispatch_launch(args, "cline", "cla")
+    print(result, file=sys.stderr)
+    return result
+
+
+def cmd_launch_opencode(args) -> int:
+    """Launch OpenCode through the shared dispatcher and tmux session wrap.
+    Parameters: args - parsed OpenCode options.
+    Returns: runtime launch or validation status.
+    """
+    print("args=<private launch>", file=sys.stderr)
+    result = _dispatch_launch(args, "opencode", "oca")
+    print(result, file=sys.stderr)
+    return result
+
+
+def cmd_resume_opencode(args) -> int:
+    """Resume the latest OpenCode session with an optional follow-up prompt.
+    Parameters: args - parsed OpenCode options.
+    Returns: runtime launch or validation status.
+    """
+    print("args=<private launch>", file=sys.stderr)
+    result = _dispatch_launch(args, "opencode", "ocr", resume=True)
+    print(result, file=sys.stderr)
+    return result
+
+
+def cmd_launch_grok(args) -> int:
+    """Launch Grok with ACC project context and g-prefixed conventions.
+
+    Parameters: args - parsed frontend options.
+    Returns: runtime status code, including validation or cancellation results.
+    """
+    print("args=<private launch>", file=sys.stderr)
+    result = _dispatch_launch(args, "grok", "ga")
+    print(result, file=sys.stderr)
+    return result
+
+
+def cmd_resume_grok(args) -> int:
+    """Open Grok's global session picker or continue the newest session.
+
+    A bare interactive ``gr`` starts Grok's TUI with its ``/resume`` history
+    picker open and resumes the selected session inside the full interface.
+    Supplying a prompt preserves the direct ``--continue`` workflow.
+
+    Parameters: args - parsed frontend options.
+    Returns: runtime status code, including validation or cancellation results.
+    """
+    print("args=<private launch>", file=sys.stderr)
+    result = _dispatch_launch(args, "grok", "gr", resume=True)
     print(result, file=sys.stderr)
     return result
 
@@ -594,52 +611,15 @@ def create_opencode_goal_session(executable, project_path, model_spec):
     return session_id
 
 
-def _launch_opencode_from_args(args, *, resume: bool = False) -> int:
-    """Shared OpenCode launch/resume path for ``oca``/``ocr``/``ocac``.
-
-    Thin wrapper delegating to __launch_opencode_from_args_impl.
-    Parameters: args - parsed launch options; resume - continue a session.
-    Returns: the __launch_opencode_from_args_impl result.
+def _execute_opencode(args, project_path, raw_prompt, prompt, effective_model, commit_mode, resume):
+    """Apply the verified model and note settings before executing OpenCode.
+    Parameters: args - parsed options; project_path - verified launch root; raw_prompt - original text;
+        prompt - prepared text; effective_model - approved model; commit_mode - commit flow; resume - continuation.
+    Returns: 2 on goal setup failure or 127 if execution returns.
     """
-    print(f"args=<private launch>, resume={resume}", file=sys.stderr)
-    _result = __launch_opencode_from_args_impl(args, resume=resume)
-    print(_result, file=sys.stderr)
-    return _result
-
-def __launch_opencode_from_args_impl(args, *, resume: bool = False) -> int:
-    """Shared OpenCode launch/resume path for ``oca``/``ocr``/``ocac``.
-
-    Parameters: args - parsed OpenCode options and prompt; resume - continue the latest conversation.
-    Returns: runtime launch or validation status.
-    """
-    print(f"args=<private launch> resume={resume}", file=sys.stderr)
-    project_path = resolve_project_root()
-    commit_mode = getattr(args, "commit_mode", False)
-    raw_prompt = prompt_from_args_or_stdin(args.prompt, allow_empty=commit_mode)
-    supergoal_repo, supergoal_requested = _supergoal_args(args)
-    if not raw_prompt and supergoal_requested:
-        print(fetch_supergoal_research(supergoal_repo))
-        print(0, file=sys.stderr)
-        return 0
-    if not raw_prompt and not commit_mode and not resume:
-        print("oca requires a prompt.", file=sys.stderr)
-        print(2, file=sys.stderr)
-        return 2
+    print(f"args=<private> project_path={project_path} raw_prompt=<private> prompt=<private> "
+          f"effective_model={effective_model} commit_mode={commit_mode} resume={resume}", file=sys.stderr)
     model = getattr(args, "model", None) or None
-    effective_model = model or default_model_for_kind("opencode")
-    policy_error = enforce_public_repo_model_policy("opencode", effective_model, project_path)
-    if policy_error:
-        print(policy_error, file=sys.stderr)
-        print(2, file=sys.stderr)
-        return 2
-    prompt = prefix_goal(raw_prompt) if should_prefix_goal(args, supergoal_requested) else raw_prompt
-    prompt = _provider_prompt(prompt, supergoal_repo, supergoal_requested)
-    if commit_mode:
-        set_terminal_prompt_title(build_window_title(raw_prompt, project_path))
-        prompt = apply_commit_skill(prompt)
-    elif raw_prompt:
-        set_launch_prompt_title("opencode", raw_prompt, project_path)
-    prompt = apply_night_mode_prompt(prompt, getattr(args, "night_mode", False))
     project_name = human_project_name(project_path)
     with locked_state() as state:
         instance = active_project_instance_number(state, project_path, "opencode")
@@ -680,7 +660,7 @@ def __launch_opencode_from_args_impl(args, *, resume: bool = False) -> int:
         image_paths=getattr(args, "images", []),
     )
     # The native goal plugin can pick a disabled provider before config loads.
-    if not resume and prompt.split(maxsplit=1)[:1] == ["/goal"]:
+    if acc_native.call(None, "provider_launch", action="pin_goal", prompt=prompt, resume=resume):
         try:
             session_id = create_opencode_goal_session(
                 command[0], project_path, json.loads(env["OPENCODE_CONFIG_CONTENT"])["model"]
@@ -699,134 +679,3 @@ def __launch_opencode_from_args_impl(args, *, resume: bool = False) -> int:
     )
     print(127, file=sys.stderr)
     return 127
-
-
-def cmd_launch_opencode(args) -> int:
-    """Launch OpenCode through the shared dispatcher and tmux session wrap.
-    Parameters: args - parsed OpenCode options.
-    Returns: runtime launch or validation status.
-    """
-    print("args=<private launch>", file=sys.stderr)
-    result = _launch_opencode_from_args(args, resume=False)
-    print(result, file=sys.stderr)
-    return result
-
-
-def cmd_resume_opencode(args) -> int:
-    """Resume the latest OpenCode session with an optional follow-up prompt.
-    Parameters: args - parsed OpenCode options.
-    Returns: runtime launch or validation status.
-    """
-    print("args=<private launch>", file=sys.stderr)
-    result = _launch_opencode_from_args(args, resume=True)
-    print(result, file=sys.stderr)
-    return result
-
-
-def cmd_launch_grok(args) -> int:
-    """Launch Grok with ACC project context and g-prefixed conventions.
-
-    Parameters: args - parsed frontend options.
-    Returns: runtime status code, including validation or cancellation results.
-    """
-    print("args=<private launch>", file=sys.stderr)
-    if args.prompt == ["ls"] and model_specs("grok"):
-        print(format_model_list("grok", getattr(args, "command", "ga")))
-        _selector_result = 0
-        print(_selector_result, file=sys.stderr)
-        return _selector_result
-    project_path = resolve_project_root()
-    commit_mode = getattr(args, "commit_mode", False)
-    raw_prompt = prompt_from_args_or_stdin(args.prompt, allow_empty=commit_mode)
-    supergoal_repo, supergoal_requested = _supergoal_args(args)
-    if not raw_prompt and supergoal_requested:
-        print(fetch_supergoal_research(supergoal_repo))
-        _selector_result = 0
-        print(_selector_result, file=sys.stderr)
-        return _selector_result
-    if not raw_prompt and not commit_mode:
-        print("ga requires a prompt.", file=sys.stderr)
-        _selector_result = 2
-        print(_selector_result, file=sys.stderr)
-        return _selector_result
-    prompt = prefix_goal(raw_prompt) if should_prefix_goal(args, supergoal_requested) else raw_prompt
-    prompt = _provider_prompt(prompt, supergoal_repo, supergoal_requested)
-    if commit_mode:
-        set_terminal_prompt_title(build_window_title(raw_prompt, project_path))
-        prompt = apply_claude_commit_skill(prompt)
-    else:
-        set_launch_prompt_title("grok", raw_prompt, project_path)
-    prompt = apply_night_mode_prompt(prompt, getattr(args, "night_mode", False))
-    model = args.model or default_model_for_kind("grok") or None
-    if model and not args.model:
-        append_log(f"grok model selected from GROK_CODEX_MODEL model={model}")
-    kwargs = _provider_options("grok", model, commit_mode)
-    if commit_mode:
-        kwargs["completion_message"] = completion_message_for_project(human_project_name(project_path))
-    _selector_result = launch_agent(
-        "grok",
-        prompt,
-        reasoning_effort=args.reasoning_effort,
-        note_text=launch_note_text(args, raw_prompt, commit_mode=commit_mode),
-        image_paths=getattr(args, "images", []),
-        no_skills=getattr(args, "no_skills", False),
-        **kwargs,
-    )
-    print(_selector_result, file=sys.stderr)
-    return _selector_result
-
-
-def cmd_resume_grok(args) -> int:
-    """Open Grok's global session picker or continue the newest session.
-
-    A bare interactive ``gr`` starts Grok's TUI with its ``/resume`` history
-    picker open and resumes the selected session inside the full interface.
-    Supplying a prompt preserves the direct ``--continue`` workflow.
-
-    Parameters: args - parsed frontend options.
-    Returns: runtime status code, including validation or cancellation results.
-    """
-    print("args=<private launch>", file=sys.stderr)
-    project_path = resolve_project_root()
-    if not args.prompt and sys.stdin.isatty():
-        project_name = human_project_name(project_path)
-        with locked_state() as state:
-            instance = active_project_instance_number(state, project_path, "grok")
-        env = agent_metadata_env("grok", project_path, project_name, instance)
-        model = args.model or default_model_for_kind("grok") or None
-        if model and not args.model:
-            append_log(f"grok model selected from GROK_CODEX_MODEL model={model}")
-        command = acc_native.call(
-            None, "provider_launch", action="picker",
-            command=[AGENT_TYPES["grok"]["command"], *AGENT_TYPES["grok"].get("args", [])],
-            selectors=runtime_selector_args("grok", model, args.reasoning_effort),
-        )
-        append_log("grok interactive resume picker requested")
-        exec_agent_command("grok", project_path, env, command)
-        _selector_result = 127
-        print(_selector_result, file=sys.stderr)
-        return _selector_result
-    prompt = prompt_from_args_or_stdin(args.prompt) or ""
-    supergoal_repo, supergoal_requested = _supergoal_args(args)
-    if not prompt and supergoal_requested:
-        print(fetch_supergoal_research(supergoal_repo))
-        _selector_result = 0
-        print(_selector_result, file=sys.stderr)
-        return _selector_result
-    if prompt:
-        if should_prefix_goal(args, supergoal_requested):
-            prompt = prefix_goal(prompt)
-        prompt = _provider_prompt(prompt, supergoal_repo, supergoal_requested)
-        prompt = apply_night_mode_prompt(prompt, getattr(args, "night_mode", False))
-    model = args.model or default_model_for_kind("grok") or None
-    if model and not args.model:
-        append_log(f"grok model selected from GROK_CODEX_MODEL model={model}")
-    _selector_result = launch_agent(
-        "grok",
-        prompt,
-        **_provider_options("grok", model, resume=True),
-        reasoning_effort=args.reasoning_effort,
-        no_skills=getattr(args, "no_skills", False),
-    )
-    print(_selector_result, file=sys.stderr)
-    return _selector_result

@@ -328,3 +328,28 @@ def test_provider_dispatch(command: str, handler: str, commit: bool) -> None:
     assert getattr(args, "commit_mode", False) is commit
     assert args.prompt == ["inspect", "changes"]
     print(None)
+
+
+@pytest.mark.parametrize("command", ["ca", "cca", "cla", "ga", "oca", "oa", "na"])
+@pytest.mark.parametrize("research", [False, True])
+def test_launch_without_text_routes_before_provider(monkeypatch, capsys, command, research):
+    """Refuse absent instructions or print standalone research without invoking a provider.
+    Parameters: monkeypatch - isolate launch hooks; capsys - capture output; command - launcher alias; research - request research only.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch} capsys={capsys} command={command} research={research}")
+    monkeypatch.setattr(tracker, "apply_codex_instance_arg", lambda args: None)
+    monkeypatch.setattr(tracker, "resolve_project_root", lambda: "/repo")
+    monkeypatch.setattr(tracker, "prompt_from_args_or_stdin", lambda *a, **kw: "")
+    monkeypatch.setattr(tracker, "fetch_supergoal_research", lambda repo: "research result")
+    monkeypatch.setattr(tracker, "launch_agent", lambda *a, **kw: pytest.fail("launched provider"))
+    monkeypatch.setattr(tracker, "verify_public_repository", lambda path: pytest.fail("checked repo"))
+    args = tracker.parse_args([command, "-sg"] if research else [command])
+    capsys.readouterr()
+    assert args.func(args) == (0 if research else 2)
+    output = capsys.readouterr()
+    if research:
+        assert output.out == "research result\n"
+    else:
+        assert f"{command} requires a prompt." in output.err
+    print(None)
