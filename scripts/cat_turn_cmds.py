@@ -174,7 +174,7 @@ def final_turn_completion_message(state: dict, agent: dict) -> str | None:
     Parameters: state - locked tracker state after completion; agent - completed agent metadata.
     Returns: combined text for the final turn, original explicit text for an earlier finish, or None when fallback already announced the transition.
     """
-    print(f"state={state} agent={agent}")
+    print("state=<private> agent=<private>", file=sys.stderr)
     message = agent.get("completion_message", "").strip()
     snapshot = hook_running_snapshot(state, state_dir=STATE_DIR)
     claim = claim_all_agents_finished(
@@ -182,18 +182,18 @@ def final_turn_completion_message(state: dict, agent: dict) -> str | None:
         completed_hook=(agent.get("token", ""), agent.get("active_started_at") or ""),
     )
     if claim is None:
-        print(None)
+        print(None, file=sys.stderr)
         return None
     if not claim:
-        print(message)
+        print("message=<private>", file=sys.stderr)
         return message
     finish_key = agent.get("queue_id") or agent.get("token", "")
     if not agent.get("voice") or finish_key in state.get("finish_announcements", {}):
         announce_zero_running_agents(STATE_DIR)
-        print(message)
+        print("message=<private>", file=sys.stderr)
         return message
     result = all_agents_finished_message(agent_completion_text(agent))
-    print(result)
+    print("result=<private>", file=sys.stderr)
     return result
 
 
@@ -203,7 +203,7 @@ def agent_completion_text(agent: dict) -> str:
     Parameters: agent - finished turn's voice and project metadata.
     Returns: explicit speech, a cached feature title, or the usual generic agent wording.
     """
-    print(f"agent={agent}")
+    print("agent=<private>", file=sys.stderr)
     project_path = agent.get("project_path") or agent.get("cwd", "")
     project_name = agent.get("project_name", "")
     message = agent.get("completion_message", "").strip() or stored_completion_message(
@@ -218,7 +218,7 @@ def agent_completion_text(agent: dict) -> str:
             message = f"Finished working on Project {project_name}"
         else:
             message = f"{display_label} ended"
-    print(message)
+    print("message=<private>", file=sys.stderr)
     return message
 
 
@@ -228,7 +228,7 @@ def cmd_turn_input(args) -> int:
     Parameters: args - tracker token, active turn id, request id and input event.
     Returns: zero after a matching update or an ignored stale event.
     """
-    print(f"args={args}", file=sys.stderr)
+    print("args=<private>", file=sys.stderr)
     with locked_state() as state:
         agent = state.get("agents", {}).get(args.token)
         if (agent and agent.get("kind") == "opencode" and agent.get("active_turn")
@@ -253,11 +253,11 @@ def cmd_turn_complete(args) -> int:
     Parameters: args - parsed token, queue, native turn and status arguments.
     Returns: zero after processing or rejecting a stale end hook.
     """
-    print(f'args={args}')
+    print("args=<private>", file=sys.stderr)
     complete_tracked_turn(
         args.queue_id, getattr(args, "token", "") or "", getattr(args, "turn_id", "") or "", args.status,
     )
-    print(0)
+    print(0, file=sys.stderr)
     return 0
 
 
@@ -274,10 +274,13 @@ def complete_tracked_turn(
     """Finish a tracked turn and queue its speech under the shared lifecycle lock.
 
     Thin wrapper delegating to _complete_tracked_turn_impl.
-    Parameters: queue_id, token, turn_id, status, feature_key, completion_message, native_fallback.
+    Parameters: queue_id - job; token - launcher; turn_id - native turn; status - exit code;
+        feature_key - optional launch selector; completion_message - explicit announcement;
+        native_fallback - restrict to a pending completion.
     Returns: the _complete_tracked_turn_impl result.
     """
-    print(f"queue_id={queue_id}, token={token}, turn_id={turn_id}, status={status}, feature_key={feature_key}, completion_message={completion_message}, native_fallback={native_fallback}", file=sys.stderr)
+    print(f"queue_id=<private> token=<private> turn_id=<private> status={status} "
+          f"feature_key=<private> completion_message=<private> native_fallback={native_fallback}", file=sys.stderr)
     _result = _complete_tracked_turn_impl(queue_id, token, turn_id, status, feature_key=feature_key, completion_message=completion_message, native_fallback=native_fallback)
     print(_result, file=sys.stderr)
     return _result
@@ -301,10 +304,10 @@ def _complete_tracked_turn_impl(
         native_fallback - claim only the same pending native completion.
     Returns: True when the tracked wrapper matched, including repeats and stale hooks.
     """
-    print(f"queue_id={queue_id} token={token} turn_id={turn_id} status={status} "
-          f"feature_key={feature_key} completion_message={completion_message} native_fallback={native_fallback}")
+    print(f"queue_id=<private> token=<private> turn_id=<private> status={status} "
+          f"feature_key=<private> completion_message=<private> native_fallback={native_fallback}", file=sys.stderr)
     if not queue_id and not token:
-        print(False)
+        print(False, file=sys.stderr)
         return False
     matched = False
     should_spawn_interrupt_processor = False
