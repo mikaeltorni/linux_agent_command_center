@@ -112,6 +112,17 @@ def best_agent_for_session(state: dict, path: Path, cwd: str | None) -> dict:
     return result
 
 
+def _watch_jobs(state: dict) -> list:
+    """Project queue identity and status for watcher decisions.
+    Parameters: state - tracker snapshot.
+    Returns: ordered job and status pairs.
+    """
+    print("state=<private>", file=sys.stderr)
+    result = [(row.get("id") or "", row.get("status") or "") for row in state.get("qwen_queue", [])]
+    print("result=<private>", file=sys.stderr)
+    return result
+
+
 def queue_item_status(state: dict, queue_id: str) -> str:
     """Return the current status of a queue item.
     Parameters: state - tracker snapshot, queue_id - job identifier.
@@ -484,12 +495,18 @@ def process_pending_qwen_interrupts(state: dict) -> None:
     Returns: None.
     """
     print(f"state={object.__repr__(state)}", file=sys.stderr)
-    state.setdefault("pending_qwen_interrupts", {}).clear()
+    pending = state.setdefault("pending_qwen_interrupts", {})
+    if acc_native.call(None, "session_watch", action="interrupts", pending=dict.fromkeys(pending)):
+        pending.clear()
     print(None, file=sys.stderr)
 
 
 def spawn_pending_qwen_interrupt_processor(delay: float = 0.4) -> None:
-    """Start a detached pending-interrupt processor."""
+    """Start a detached pending-interrupt processor.
+    Parameters: delay - seconds before processing.
+    Returns: None.
+    """
+    print(f"delay={delay}", file=sys.stderr)
     try:
         subprocess.Popen(
             [
@@ -507,6 +524,7 @@ def spawn_pending_qwen_interrupt_processor(delay: float = 0.4) -> None:
         append_log("queued pending qwen interrupt processor")
     except Exception as exc:
         append_log(f"queue pending qwen interrupt processor failed: {exc}")
+    print(None, file=sys.stderr)
 
 
 def announce_prompt_start_async(agent: dict) -> None:
@@ -590,7 +608,7 @@ def complete_agent_turn_from_session(state: dict, path: Path, context: dict) -> 
     if queue_id:
         jobs = state.get("qwen_queue", [])
         index = acc_native.call(None, "session_owner", action="finish", id=queue_id,
-                                jobs=[(job.get("id") or "", job.get("status") or "") for job in jobs])
+                                jobs=_watch_jobs(state))
         if index is not None:
             jobs[index].update(status="done", finished_at=now())
             append_log(f"queue complete {queue_id} status=0 source=session")
