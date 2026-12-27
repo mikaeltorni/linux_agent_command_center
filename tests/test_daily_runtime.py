@@ -548,3 +548,26 @@ def test_runtime_ledger_persists_and_reloads_daily_models(tmp_path):
     assert reloaded.daily_models["2026-09-24"]["GPT-6.3 Astra"]["seconds"] == 6.0
     assert reloaded.daily_models["2026-09-24"]["Mistral 5 Flash"]["seconds"] == 3.0
     print(None)
+
+
+def test_runtime_validation_and_rounding():
+    """Reject malformed calendar observations while retaining valid siblings.
+    Parameters: none.
+    Returns: None.
+    """
+    print("parameters=none")
+    from acc_daily_runtime import runtime_cell, validated_runtime_days, validated_runtime_models
+
+    day = "2024-02-29"
+    samples = {"codex": 60, "bad": True, "overflow": 1e13, "nan": float("nan"), "empty": 0}
+    assert validated_runtime_days({day: samples, "2023-02-29": samples, "0000-01-01": samples}) == {
+        day: {"codex": 60}
+    }
+    models = {" Example ": {"seconds": 2, "kind": " API ", "efforts": {" High ": 2, "Bad": -1}},
+              "invalid": {"seconds": float("inf")}}
+    assert validated_runtime_models({day: models}) == {
+        day: {"Example": {"kind": "api", "seconds": 2.0, "efforts": {"high": 2.0}}}
+    }
+    for seconds, label in [(0.01, "1s"), (2.5, "2s"), (59.5, "1:00"), (3599.5, "1h00m")]:
+        assert runtime_cell(seconds)["label"] == label, seconds
+    print(None)

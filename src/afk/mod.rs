@@ -5,6 +5,7 @@ pub mod dashboard;
 pub mod idle;
 pub mod labels;
 pub mod daily;
+pub mod daily_runtime;
 pub mod positions;
 pub mod wake;
 pub mod rate;

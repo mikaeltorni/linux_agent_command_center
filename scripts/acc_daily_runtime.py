@@ -11,16 +11,14 @@ import tempfile
 from bisect import bisect_right
 from datetime import date, datetime, time, timedelta
 from pathlib import Path
-from statistics import median
+import acc_native
 
 from acc_runtime_history import collect_runtime_spans
 
 RUNTIME_FILENAME = "daily_agent_runtime.json"
 MAX_SAMPLE_GAP_SECONDS = 15
 CHECKPOINT_SECONDS = 30
-FULL_COLOR_SECONDS = 8 * 3600
-DEFAULT_PROCESSED_TOKENS_PER_SECOND = 2000
-CALIBRATION_DAYS = 28
+
 
 
 def git_output(repo, args, runner, timeout=1.0):
@@ -230,6 +228,22 @@ class RuntimeLedger:
         print(None)
 
 
+def _calendar_input(raw: object) -> object:
+    """Map non-JSON observations to missing values before native decoding.
+    Parameters: raw - untrusted calendar field or nested observation.
+    Returns: JSON-compatible measurement data.
+    """
+    print("raw=<calendar>")
+    if isinstance(raw, dict):
+        result = {key: _calendar_input(value) for key, value in raw.items() if isinstance(key, str)}
+    elif type(raw) in (str, int, bool) or (type(raw) is float and math.isfinite(raw)):
+        result = raw
+    else:
+        result = None
+    print("result=<observation>")
+    return result
+
+
 def runtime_cell(seconds: float, *, estimated: bool = False) -> dict:
     """Calculate the shared duration label and active-time color.
 
@@ -239,21 +253,7 @@ def runtime_cell(seconds: float, *, estimated: bool = False) -> dict:
         in seconds, minutes:seconds, or total hours and minutes.
     """
     print(f"seconds={seconds} estimated={estimated}")
-    rounded = max(1, round(seconds))
-    total_minutes, remaining_seconds = divmod(rounded, 60)
-    hours, minutes = divmod(total_minutes, 60)
-    if hours:
-        label = f"{hours}h{minutes:02d}m"
-    elif minutes:
-        label = f"{minutes}:{remaining_seconds:02d}"
-    else:
-        label = f"{remaining_seconds}s"
-    fraction = min(seconds / FULL_COLOR_SECONDS, 1.0)
-    low, high = (255, 190, 133), (120, 255, 103)
-    color = "#" + "".join(f"{round(a + (b - a) * fraction):02x}" for a, b in zip(low, high))
-    if estimated:
-        color, label = "#b1b6bc", "~" + label
-    result = {"seconds": rounded, "label": label, "color": color, "estimated": estimated}
+    result = acc_native.call(None, "daily_runtime", action="cell", seconds=seconds, estimated=estimated)
     print(result)
     return result
 
@@ -264,20 +264,9 @@ def validated_runtime_days(daily: object) -> dict[str, dict[str, float]]:
     Parameters: daily - decoded daily ledger value.
     Returns: valid dates and their positive harness durations.
     """
-    print(f"daily={daily}")
-    result = {}
-    for day, kinds in daily.items() if isinstance(daily, dict) else ():
-        try:
-            parsed = date.fromisoformat(day)
-        except (TypeError, ValueError):
-            continue
-        if day != parsed.isoformat() or not isinstance(kinds, dict):
-            continue
-        valid = {kind: amount for kind, amount in kinds.items()
-                 if type(amount) in (int, float) and 0 < amount <= 1e12 and math.isfinite(amount)}
-        if valid:
-            result[day] = valid
-    print(result)
+    print("daily=<observations>")
+    result = acc_native.call(None, "daily_runtime", action="days", raw=_calendar_input(daily))
+    print("result=<observations>")
     return result
 
 
@@ -287,44 +276,9 @@ def validated_runtime_models(daily_models: object) -> dict[str, dict[str, dict]]
     Parameters: daily_models - decoded daily_models ledger value.
     Returns: valid dates mapped to model entries with seconds, kind, and efforts.
     """
-    print(f"daily_models={daily_models}")
-    result: dict[str, dict[str, dict]] = {}
-    for day, models in daily_models.items() if isinstance(daily_models, dict) else ():
-        try:
-            parsed = date.fromisoformat(day)
-        except (TypeError, ValueError):
-            continue
-        if day != parsed.isoformat() or not isinstance(models, dict):
-            continue
-        valid_models: dict[str, dict] = {}
-        for model_name, entry in models.items():
-            if not isinstance(model_name, str) or not model_name.strip() or not isinstance(entry, dict):
-                continue
-            amount = entry.get("seconds")
-            if type(amount) not in (int, float) or not (0 < amount <= 1e12 and math.isfinite(amount)):
-                continue
-            kind = entry.get("kind")
-            clean_kind = kind.strip().lower() if isinstance(kind, str) else ""
-            raw_efforts = entry.get("efforts")
-            valid_efforts = {}
-            if isinstance(raw_efforts, dict):
-                for effort_name, eff_amount in raw_efforts.items():
-                    if (
-                        isinstance(effort_name, str)
-                        and effort_name.strip()
-                        and type(eff_amount) in (int, float)
-                        and 0 < eff_amount <= 1e12
-                        and math.isfinite(eff_amount)
-                    ):
-                        valid_efforts[effort_name.strip().lower()] = float(eff_amount)
-            valid_models[model_name.strip()] = {
-                "seconds": float(amount),
-                "kind": clean_kind,
-                "efforts": valid_efforts,
-            }
-        if valid_models:
-            result[day] = valid_models
-    print(result)
+    print("daily_models=<observations>")
+    result = acc_native.call(None, "daily_runtime", action="models", raw=_calendar_input(daily_models))
+    print("result=<observations>")
     return result
 
 
@@ -334,47 +288,18 @@ def _token_day_counts(raw: object) -> dict[str, int]:
     Parameters: raw - decoded token day map from ACC.
     Returns: validated token totals.
     """
-    print(f"raw={raw}")
-    result = {}
-    for day, count in raw.items() if isinstance(raw, dict) else ():
-        try:
-            parsed = date.fromisoformat(day)
-        except (TypeError, ValueError):
-            continue
-        if day == parsed.isoformat() and type(count) is int and 0 < count <= 10**18:
-            result[day] = count
-    print(result)
+    print("raw=<observations>")
+    result = acc_native.call(None, "daily_runtime", action="tokens", raw=_calendar_input(raw))
+    print("result=<observations>")
     return result
 
 
-def _tokens_per_second(tokens: dict[str, int], seconds: dict[str, float], today: str) -> float | None:
-    """Calibrate from recent completed dates with both measured time and usage.
-
-    Parameters: tokens - processed token counts by day; seconds - measured
-        runtime by day; today - current local date, excluded from calibration.
-    Returns: median sustained processed tokens per second, if available.
+def _measured_days(state_dir: Path, history_home: Path | None) -> dict[str, dict[str, float]]:
+    """Fill gaps in sampled coverage from retained native sessions.
+    Parameters: state_dir - tracker state, history_home - optional native history root.
+    Returns: measured day durations by harness before any token estimates.
     """
-    print(f"tokens={tokens} seconds={seconds} today={today}")
-    eligible = sorted(day for day, amount in seconds.items() if day < today and amount >= 60 and day in tokens)
-    rates = [tokens[day] / seconds[day] for day in eligible[-CALIBRATION_DAYS:]]
-    result = median(rates) if rates else None
-    print(result)
-    return result
-
-
-def _daily_runtime_parts(
-    state_dir: Path, tokens: dict | None = None, tokens_by_harness: dict | None = None,
-    history_home: Path | None = None,
-) -> tuple[dict[str, dict[str, float]], dict[str, dict[str, float]], dict[str, float]]:
-    """Measure per-harness day seconds and derive token-based estimates.
-
-    Parameters: state_dir - tracker state directory; tokens - workspace
-        processed tokens by day; tokens_by_harness - processed tokens by
-        harness and day; history_home - optional isolated native log root.
-    Returns: (measured day-to-harness seconds, per-harness token estimates by
-        day, unassigned token estimates by day).
-    """
-    print(f"state_dir={state_dir} tokens={tokens} tokens_by_harness={tokens_by_harness} history_home={history_home}")
+    print(f"state_dir={state_dir} history_home={history_home}")
     ledger = read_runtime(state_dir)
     days = validated_runtime_days(ledger.get("daily"))
     coverage = _observed_windows(ledger, state_dir / RUNTIME_FILENAME)
@@ -401,44 +326,8 @@ def _daily_runtime_parts(
     except (OSError, ValueError, TypeError, sqlite3.Error) as exc:
         print(f"runtime history unavailable: {exc}")
 
-    today = date.today().isoformat()
-    total_tokens = _token_day_counts(tokens)
-    harness_tokens = {
-        kind: _token_day_counts(counts)
-        for kind, counts in (tokens_by_harness.items() if isinstance(tokens_by_harness, dict) else ())
-    }
-    measured_totals = {day: sum(kinds.values()) for day, kinds in days.items()}
-    recorded_tokens = {}
-    matched_seconds = {}
-    for kind, counts in harness_tokens.items():
-        for day, count in counts.items():
-            recorded_tokens[day] = recorded_tokens.get(day, 0) + count
-            if kind in days.get(day, {}):
-                matched_seconds.setdefault(day, {})[kind] = days[day][kind]
-    paired_tokens = {
-        day: sum(harness_tokens[kind][day] for kind in kinds)
-        for day, kinds in matched_seconds.items()
-    }
-    workspace_rate = (
-        _tokens_per_second(paired_tokens, {day: sum(kinds.values()) for day, kinds in matched_seconds.items()}, today)
-        or _tokens_per_second(total_tokens, measured_totals, today)
-        or DEFAULT_PROCESSED_TOKENS_PER_SECOND
-    )
-    kind_estimates = {}
-    for kind, counts in harness_tokens.items():
-        tier_seconds = {day: kinds[kind] for day, kinds in matched_seconds.items() if kind in kinds}
-        rate = _tokens_per_second(counts, tier_seconds, today) or workspace_rate
-        for day, count in counts.items():
-            if day < today and kind not in days.get(day, {}):
-                kind_estimates.setdefault(day, {})[kind] = count / rate
-    day_estimates = {}
-    for day, count in total_tokens.items():
-        if day < today and day not in measured_totals and count > recorded_tokens.get(day, 0):
-            unassigned = count - recorded_tokens.get(day, 0)
-            day_estimates[day] = unassigned / workspace_rate
-    result = (days, kind_estimates, day_estimates)
-    print(result)
-    return result
+    print("result=<measured days>")
+    return days
 
 
 def daily_runtime_cells(
@@ -452,25 +341,10 @@ def daily_runtime_cells(
         harness and day; history_home - optional isolated native log root.
     Returns: display cells by day, and by day and harness.
     """
-    print(f"state_dir={state_dir} tokens={tokens} tokens_by_harness={tokens_by_harness} history_home={history_home}")
-    days, kind_estimates, day_estimates = _daily_runtime_parts(
-        state_dir, tokens=tokens, tokens_by_harness=tokens_by_harness, history_home=history_home,
-    )
-    totals = {}
-    by_harness = {}
-    for day in sorted(set(days) | set(kind_estimates) | set(day_estimates)):
-        measured, estimated = days.get(day, {}), kind_estimates.get(day, {})
-        totals[day] = runtime_cell(
-            sum(measured.values()) + (sum(estimated.values()) + day_estimates.get(day, 0)),
-            estimated=day in kind_estimates or day in day_estimates,
-        )
-        cells = {}
-        for kind in sorted(set(measured) | set(estimated)):
-            seconds = measured.get(kind, 0) + estimated.get(kind, 0)
-            if seconds > 0:
-                cells[kind] = runtime_cell(seconds, estimated=kind in estimated)
-        if cells:
-            by_harness[day] = cells
-    result = (totals, by_harness)
-    print(result)
-    return result
+    print(f"state_dir={state_dir} tokens=<usage> tokens_by_harness=<usage> history_home={history_home}")
+    totals, by_harness = acc_native.call(
+        None, "daily_runtime", action="cells", measured=_measured_days(state_dir, history_home),
+        tokens=_calendar_input(tokens), harnesses=_calendar_input(tokens_by_harness),
+        today=date.today().isoformat())
+    print("result=<calendar>")
+    return totals, by_harness

@@ -4,6 +4,7 @@
 
 pub mod accuracy;
 mod cohort;
+pub(crate) use cohort::median;
 mod forecast;
 mod observe;
 mod pace;
