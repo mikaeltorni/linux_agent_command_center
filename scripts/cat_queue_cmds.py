@@ -268,40 +268,104 @@ def _cmd_resume_qwen_impl(args) -> int:
     return _selector_result
 
 
+def _queue_snapshot(state):
+    """Project job metadata without transferring prompts, note links or other private fields.
+    Parameters: state - tracker state under its existing lock.
+    Returns: ordered job headers used for native scheduling and completion.
+    """
+    print("state=<tracker>", file=sys.stderr)
+    fields = ("id", "status", "created_at", "started_at")
+    result = [{key: str(item.get(key) or "") for key in fields} for item in state.get("qwen_queue", [])]
+    print("result=<job headers>", file=sys.stderr)
+    return result
+
+
+def _queue_status(state, action, **fields):
+    """Send queue states and caller-specific metadata to the native worker rules.
+    Parameters: state - tracker state; action - requested decision; fields - additional operands.
+    Returns: the selected decision without mutating state.
+    """
+    print(f"state=<tracker> action={action} fields=<metadata>", file=sys.stderr)
+    statuses = [str(item.get("status", "queued" if action == "counts" else ""))
+                for item in state.get("qwen_queue", [])]
+    result = acc_native.call(None, "queue_decision", action=action, statuses=statuses, **fields)
+    print(result, file=sys.stderr)
+    return result
+
+
 def running_qwen_count(state: dict) -> int:
     """Count queued and directly tracked Qwen turns.
     Parameters: state - tracker state.
     Returns: number of occupied slots.
     """
     print("state=<tracker>", file=sys.stderr)
-    queue_running = sum(1 for item in state.get("qwen_queue", []) if item.get("status") == "running")
-    active_qwen_turns = sum(
-        1
-        for agent in state.get("agents", {}).values()
-        if agent.get("kind") == "qwen" and agent.get("active_turn")
-    )
-    result = max(queue_running, active_qwen_turns)
+    agents = [(str(agent.get("kind") or ""), bool(agent.get("active_turn")))
+              for agent in state.get("agents", {}).values()]
+    result = _queue_status(state, "running", agents=agents)
     print(result, file=sys.stderr)
     return result
 
 
-def wait_for_qwen_slot_and_exec(item_id: str) -> int:
-    """Wait for Qwen capacity, then execute the queued item.
-
-    Thin wrapper delegating to _wait_for_qwen_slot_and_exec_impl.
-    Parameters: item_id.
-    Returns: the _wait_for_qwen_slot_and_exec_impl result.
+def _claim_queued_launch(state, item):
+    """Claim the available slot and construct its process inputs under the state lock.
+    Parameters: state - locked tracker state; item - selected queue entry.
+    Returns: working directory, private environment and launch command.
     """
-    print(f"item_id={item_id}", file=sys.stderr)
-    _result = _wait_for_qwen_slot_and_exec_impl(item_id)
-    print(_result, file=sys.stderr)
-    return _result
+    print("state=<tracker> item=<private job>", file=sys.stderr)
+    instance = active_project_instance_number(state, item["project_path"], "qwen")
+    item["status"] = "running"
+    item["started_at"] = now()
+    item["instance_number"] = instance
+    env = agent_metadata_env(
+        "qwen",
+        item["project_path"],
+        item["project_name"],
+        instance,
+        item.get("completion_message", ""),
+    )
+    env["ACC_QUEUE_ID"] = item["id"]
+    if item.get("lmstudio_model"):
+        env["ACC_LMSTUDIO_MODEL"] = item["lmstudio_model"]
+        env["ACC_MODEL_NAME"] = model_metadata_label("qwen", item["lmstudio_model"])
+    for field, env_name in (
+        (
+            "phrase_automation_note_id",
+            KBW_IN_PROGRESS_NOTE_ID_ENV,
+        ),
+        (
+            "phrase_automation_notes_file",
+            KBW_NOTES_FILE_ENV,
+        ),
+    ):
+        if item.get(field):
+            env[env_name] = item[field]
+    command = [AGENT_TYPES["qwen"]["command"], *AGENT_TYPES["qwen"].get("args", [])]
+    command.extend(programming_prompt_launch_args("qwen", no_skills=item.get("no_skills", False)))
+    command.extend(runtime_selector_args("qwen", item.get("lmstudio_model"), item.get("reasoning_effort")))
+    command, queued_prompt = apply_image_inputs(
+        "qwen",
+        command,
+        item.get("prompt", ""),
+        item.get("image_paths", []),
+    )
+    command.extend(acc_native.call(
+        None, "queue_decision", action="arguments", resume=bool(item.get("resume")),
+        all=bool(item.get("resume_all")), project=item["project_path"],
+        session=item.get("session_id") or "", prompt=queued_prompt or "",
+    ))
+    command = PromptLaunchCommand(
+        command,
+        copy_prompt=str(item.get("copy_prompt") or ""),
+    )
+    result = (item["project_path"], env, command)
+    print("result=<private launch>", file=sys.stderr)
+    return result
 
-def _wait_for_qwen_slot_and_exec_impl(item_id: str) -> int:
-    """Wait for Qwen capacity, then execute the queued item.
 
+def wait_for_qwen_slot_and_exec(item_id: str) -> int:
+    """Wait for queue priority and capacity, releasing the lock before launching.
     Parameters: item_id - queued turn identifier.
-    Returns: runtime status code, including validation or cancellation results.
+    Returns: one for a withdrawn job or 127 if the launcher returns.
     """
     print(f"item_id={item_id}", file=sys.stderr)
     while True:
@@ -313,75 +377,15 @@ def _wait_for_qwen_slot_and_exec_impl(item_id: str) -> int:
             clean_stale_queue_items(state)
             mark_running_queue_done(state)
             parallelism = int(state.get("settings", {}).get("qwen_parallelism", DEFAULT_QWEN_PARALLELISM) or 1)
-            item = next((entry for entry in state.get("qwen_queue", []) if entry.get("id") == item_id), None)
-            if not item:
-                print(f"Queue item {item_id} disappeared.", file=sys.stderr)
-                _selector_result = 1
-                print(_selector_result, file=sys.stderr)
-                return _selector_result
-            if item.get("status") == "cancelled":
-                print(f"Queue item {item_id} was cancelled.", file=sys.stderr)
-                _selector_result = 1
-                print(_selector_result, file=sys.stderr)
-                return _selector_result
-            queued_before = [
-                entry for entry in state.get("qwen_queue", [])
-                if entry.get("status") == "queued"
-                and entry.get("created_at", "") < item.get("created_at", "")
-            ]
-            if not queued_before and running_qwen_count(state) < parallelism:
-                instance = active_project_instance_number(state, item["project_path"], "qwen")
-                item["status"] = "running"
-                item["started_at"] = now()
-                item["instance_number"] = instance
-                env = agent_metadata_env(
-                    "qwen",
-                    item["project_path"],
-                    item["project_name"],
-                    instance,
-                    item.get("completion_message", ""),
-                )
-                env["ACC_QUEUE_ID"] = item["id"]
-                if item.get("lmstudio_model"):
-                    env["ACC_LMSTUDIO_MODEL"] = item["lmstudio_model"]
-                    env["ACC_MODEL_NAME"] = model_metadata_label("qwen", item["lmstudio_model"])
-                for field, env_name in (
-                    (
-                        "phrase_automation_note_id",
-                        KBW_IN_PROGRESS_NOTE_ID_ENV,
-                    ),
-                    (
-                        "phrase_automation_notes_file",
-                        KBW_NOTES_FILE_ENV,
-                    ),
-                ):
-                    if item.get(field):
-                        env[env_name] = item[field]
-                command = [AGENT_TYPES["qwen"]["command"], *AGENT_TYPES["qwen"].get("args", [])]
-                command.extend(programming_prompt_launch_args("qwen", no_skills=item.get("no_skills", False)))
-                command.extend(runtime_selector_args("qwen", item.get("lmstudio_model"), item.get("reasoning_effort")))
-                command, queued_prompt = apply_image_inputs(
-                    "qwen",
-                    command,
-                    item.get("prompt", ""),
-                    item.get("image_paths", []),
-                )
-                if item.get("resume"):
-                    if not item.get("resume_all"):
-                        command.extend(["--cd", item["project_path"]])
-                    command.append("resume")
-                    if item.get("resume_all"):
-                        command.append("--all")
-                    if item.get("session_id"):
-                        command.append(item["session_id"])
-                if queued_prompt:
-                    command.append(queued_prompt)
-                command = PromptLaunchCommand(
-                    command,
-                    copy_prompt=str(item.get("copy_prompt") or ""),
-                )
+            decision = acc_native.call(None, "queue_decision", action="slot", jobs=_queue_snapshot(state),
+                                       id=item_id, occupied=running_qwen_count(state), limit=parallelism)
+            if decision and "error" in decision:
+                print(f"Queue item {item_id} {decision['error']}.", file=sys.stderr)
+                print(1, file=sys.stderr)
+                return 1
+            if decision:
+                exec_payload = _claim_queued_launch(state, state["qwen_queue"][decision["index"]])
                 append_log(f"queue exec qwen {item_id}")
-                exec_payload = (item["project_path"], env, command)
         if exec_payload:
             delay = float(os.environ.get("ACC_QWEN_HANDOFF_DELAY", "0"))
             if delay:
@@ -401,23 +405,15 @@ def mark_running_queue_done(state: dict) -> None:
     Returns: None.
     """
     print("state=<tracker>", file=sys.stderr)
-    active_queue_ids = {
-        agent.get("queue_id")
-        for agent in state.get("agents", {}).values()
-        if agent.get("queue_id")
-    }
-    for item in state.get("qwen_queue", []):
-        if item.get("status") == "running" and item.get("id") not in active_queue_ids:
-            try:
-                started = datetime.fromisoformat(item.get("started_at", ""))
-                age = (datetime.now(timezone.utc) - started).total_seconds()
-            except Exception:
-                age = 999
-            if age < 10:
-                continue
-            item["status"] = "done"
-            item["finished_at"] = item.get("finished_at") or now()
-            append_log(f"queue orphan done {item.get('id', '')} age={age:.0f}s")
+    owners = [str(agent["queue_id"]) for agent in state.get("agents", {}).values() if agent.get("queue_id")]
+    timestamp = int(datetime.now(timezone.utc).timestamp() * 1_000_000)
+    changes = acc_native.call(None, "queue_decision", action="finish", jobs=_queue_snapshot(state),
+                              owners=owners, time=timestamp)
+    for index, micros in changes:
+        item = state["qwen_queue"][index]
+        item["status"] = "done"
+        item["finished_at"] = item.get("finished_at") or now()
+        append_log(f"queue orphan done {item.get('id', '')} age={micros / 1e6:.0f}s")
     print(None, file=sys.stderr)
 
 

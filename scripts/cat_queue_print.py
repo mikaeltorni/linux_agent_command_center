@@ -53,11 +53,7 @@ def queue_counts(state: dict) -> dict[str, int]:
     Returns: counts by status.
     """
     print("state=<tracker>", file=sys.stderr)
-    counts = {"queued": 0, "running": 0, "done": 0, "failed": 0, "cancelled": 0}
-    for item in state.get("qwen_queue", []):
-        status = item.get("status", "queued")
-        counts[status] = counts.get(status, 0) + 1
-    result = counts
+    result = _queue_status(state, "counts")
     print(result, file=sys.stderr)
     return result
 
@@ -360,12 +356,7 @@ def has_active_or_queued_work(state: dict) -> bool:
     Returns: whether a queued or running item remains.
     """
     print("state=<tracker>", file=sys.stderr)
-    for item in state.get("qwen_queue", []):
-        if item.get("status") in {"queued", "running"}:
-            result = True
-            print(result, file=sys.stderr)
-            return result
-    result = False
+    result = _queue_status(state, "busy")
     print(result, file=sys.stderr)
     return result
 
@@ -376,12 +367,8 @@ def update_all_finished_announcement(state: dict) -> None:
     Returns: None.
     """
     print("state=<tracker>", file=sys.stderr)
-    if has_active_or_queued_work(state):
-        state["all_done_since"] = None
-        state["all_done_announced"] = False
-        print(None, file=sys.stderr)
-        return
-    if not state.get("all_done_since"):
-        state["all_done_since"] = now()
+    set_time = _queue_status(state, "idle", since=bool(state.get("all_done_since")))
+    if set_time is not None:
+        state["all_done_since"] = now() if set_time else None
         state["all_done_announced"] = False
     print(None, file=sys.stderr)
