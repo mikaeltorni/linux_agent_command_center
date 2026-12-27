@@ -95,7 +95,7 @@ fn category_badge(
 /// Composite one meter tint over a day cell at 32 percent.
 /// Parameters: cell_rgb - cell channels; tint - meter channels.
 /// Returns: three ties-to-even rounded channels.
-fn blend_meter_tint(cell_rgb: &[i64; 3], tint: &[i64; 3]) -> [i64; 3] {
+pub(super) fn blend_meter_tint(cell_rgb: &[i64; 3], tint: &[i64; 3]) -> [i64; 3] {
     eprintln!("afk::presentation::blend_meter_tint cell_rgb={cell_rgb:?} tint={tint:?}");
     let mut result = [0; 3];
     for index in 0..3 {

@@ -571,3 +571,26 @@ def test_runtime_validation_and_rounding():
     for seconds, label in [(0.01, "1s"), (2.5, "2s"), (59.5, "1:00"), (3599.5, "1h00m")]:
         assert runtime_cell(seconds)["label"] == label, seconds
     print(None)
+
+
+def test_grid_year_boundary_and_future_cells(monkeypatch):
+    """Use Monday's ISO week and exclude future values and hit targets.
+    Parameters: monkeypatch - calendar override.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch}")
+    import acc_afk_indicator as indicator
+
+    monkeypatch.setattr(indicator, "date", MagicMock(wraps=date))
+    indicator.date.today.return_value = date(2024, 12, 29)
+    canvas = MagicMock()
+    indicator.draw_daily_activity(canvas, {"daily": {
+        "tokens": {"2024-12-29": 1000, "2024-12-30": 9000, "2024-12-22": float("nan")},
+        "runtime": {"2024-12-29": {"label": "unsafe", "color": "invalid", "seconds": float("inf")}},
+    }}, 0, 1600, 1)
+    labels = [call.kwargs["text"] for call in canvas.create_text.call_args_list]
+    assert "W01  1K  0s" in labels and "W52  0K  0s" in labels
+    assert "unsafe" not in labels
+    assert max(cell[-1] for cell in canvas._afk_day_cells) == "2024-12-29"
+    assert len(canvas._afk_day_cells) == 78
+    print(None)

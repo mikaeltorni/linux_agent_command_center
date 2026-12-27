@@ -8,7 +8,7 @@ from tkinter import Canvas as TkCanvas, TclError
 import acc_native
 from datetime import date, datetime, timedelta, timezone
 
-from acc_daily_runtime import runtime_cell
+from acc_daily_runtime import _calendar_input
 
 # Meter tints composited over each day cell (Tk rectangles are opaque, so the
 # blend is precomputed per cell). The time meter keeps its muted violet; the
@@ -55,11 +55,12 @@ def _draw_daily_activity_impl(canvas, activity, top, width, scale, presence=None
     print(f"canvas={canvas} activity=<redacted> top={top} width={width} scale={scale} presence=<redacted>")
     daily = activity.get("daily", {}) if isinstance(activity, dict) else {}
     daily = daily if isinstance(daily, dict) else {}
-    commits = daily.get("commits", {}) if isinstance(daily.get("commits"), dict) else {}
-    stars = daily.get("stars", {}) if isinstance(daily.get("stars"), dict) else {}
-    minus_stars = daily.get("minus_stars", {}) if isinstance(daily.get("minus_stars"), dict) else {}
-    tokens = daily.get("tokens", {}) if isinstance(daily.get("tokens"), dict) else {}
-    runtime = daily.get("runtime") if isinstance(daily.get("runtime"), dict) else {}
+    fields = {name: daily.get(name) for name in ("commits", "tokens", "stars", "minus_stars", "runtime")}
+    weeks = acc_native.call(
+        None, "daily_runtime", action="grid", today=date.today().isoformat(),
+        daily=_calendar_input(fields), time_tint=TIME_METER_TINT, token_tint=TOKEN_METER_TINT,
+    )
+    runtime = isinstance(fields["runtime"], dict) and bool(fields["runtime"])
     margin = 48 * scale
     heading = "STARS GAINED  /  STARS LOST  /  COMMITS  /  TOKENS"
     if runtime:
@@ -78,101 +79,48 @@ def _draw_daily_activity_impl(canvas, activity, top, width, scale, presence=None
     start_y = header_y + 20 * scale
     cell_width = (width - 2 * margin - 46 * scale) / 12
     cell_height = (32 if runtime else 22) * scale
-    today = date.today()
-    sunday = today - timedelta(days=(today.weekday() + 1) % 7)
-    weekly_tokens = []
-    weekly_seconds = []
-    for week in range(12):
-        start = sunday - timedelta(weeks=week)
-        token_total = 0
-        seconds_total = 0
-        estimated = False
-        for offset in range(7):
-            day = start + timedelta(days=offset)
-            if day > today:
-                break
-            key = day.isoformat()
-            value = tokens.get(key, 0)
-            if isinstance(value, (int, float)) and math.isfinite(value):
-                token_total += max(0, int(value))
-            run = runtime.get(key)
-            seconds = run.get("seconds") if isinstance(run, dict) else None
-            if type(seconds) in (int, float) and math.isfinite(seconds) and seconds > 0:
-                seconds_total += seconds
-                estimated |= run.get("estimated") is True
-        weekly_tokens.append(token_total)
-        weekly_seconds.append(seconds_total)
+    for week, column in enumerate(weeks):
         x = margin + 46 * scale + week * cell_width
-        week_monday = start + timedelta(days=1)
-        label = f"W{week_monday.isocalendar().week:02d}  {format_activity_tokens(token_total) if token_total else '0K'}"
+        label = column["label"]
         font_size = max(1, int(9 * scale))
         if runtime:
-            elapsed = runtime_cell(seconds_total, estimated=estimated)["label"] if seconds_total else "0s"
-            label += f"  {elapsed}"
             while font_size > 1 and measure_card_text(canvas, label, font_size, True) > cell_width - 3 * scale:
                 font_size -= 1
         canvas.create_text(x + cell_width / 2, header_y, text=label, fill="#91b2bf", font=("Sans", font_size, "bold"))
-        # Day.month only (no year) of the column's Sunday in the empty band between header and SUN row.
-        date_label = f"{start.day}.{start.month}"
-        canvas.create_text(x + cell_width / 2, header_y + 12 * scale, anchor="center", text=date_label,
+        canvas.create_text(x + cell_width / 2, header_y + 12 * scale, anchor="center", text=column["date"],
                            fill="#5f7f93", font=("Sans", max(1, int(7 * scale)), "bold"), tags="activity-week-date")
-    token_peak = max(weekly_tokens) or 1
-    seconds_peak = max(weekly_seconds) or 1
     meter_width = cell_width * .28 - 3 * scale
-    peak = max([int(value) for value in commits.values() if isinstance(value, (int, float)) and math.isfinite(value)] + [1])
     day_cells = []
     for weekday, name in enumerate(("SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT")):
         y = start_y + weekday * cell_height
         canvas.create_text(margin, y + cell_height / 2, anchor="w", text=name, fill="#7d9aab", font=("Sans", int(9 * scale), "bold"))
-        for week in range(12):
-            day = sunday - timedelta(weeks=week) + timedelta(days=weekday)
-            key = day.isoformat()
+        for week, column in enumerate(weeks):
+            cell = column["cells"][weekday]
             x = margin + 46 * scale + week * cell_width
-            count = commits.get(key, 0) if day <= today else 0
-            count = max(0, int(count)) if isinstance(count, (int, float)) and math.isfinite(count) else 0
-            star = stars.get(key, 0) if day <= today else 0
-            star = max(0, int(star)) if isinstance(star, (int, float)) and math.isfinite(star) else 0
-            minus = minus_stars.get(key, 0) if day <= today else 0
-            minus = max(0, int(minus)) if isinstance(minus, (int, float)) and math.isfinite(minus) else 0
-            token = tokens.get(key, 0) if day <= today else 0
-            token = max(0, int(token)) if isinstance(token, (int, float)) and math.isfinite(token) else 0
-            intensity = min(1.0, count / peak)
-            cell_rgb = (int(19 + 26 * intensity), int(39 + 119 * intensity), int(52 + 75 * intensity))
-            color = "#%02x%02x%02x" % cell_rgb
-            # Tk rectangles use opaque colors, so composite each meter's tint
-            # over the cell before painting it beneath the text.
-            time_color = "#%02x%02x%02x" % blend_meter_tint(cell_rgb, TIME_METER_TINT)
-            token_color = "#%02x%02x%02x" % blend_meter_tint(cell_rgb, TOKEN_METER_TINT)
+            key = cell["key"]
+            color, time_color, token_color = cell["colors"]
             canvas.create_rectangle(x, y, x + cell_width - 3 * scale, y + cell_height - 3 * scale, fill=color, outline="")
-            if day <= today:
+            if key:
                 day_cells.append((x, y, x + cell_width - 3 * scale, y + cell_height - 3 * scale, key))
             meter_bottom = y + cell_height - 3 * scale
             right = x + cell_width - 3 * scale
             for fraction, left_edge, fill, tag in (
-                (weekly_seconds[week] / seconds_peak, x, time_color, "activity-time-meter"),
-                # The token bar blends over the cell with its own violet-blue
-                # tint (same formula as the time meter), so it recedes into
-                # the cell family like the time bar instead of standing out
-                # as a fixed color (requested 2026-12-25).
-                (weekly_tokens[week] / token_peak, right - meter_width, token_color, "activity-token-meter"),
+                (column["time"], x, time_color, "activity-time-meter"),
+                (column["tokens"], right - meter_width, token_color, "activity-token-meter"),
             ):
                 meter_top = start_y + 7 * cell_height * (1 - fraction)
                 if meter_width > 0 and meter_bottom > meter_top:
                     canvas.create_rectangle(left_edge, max(y, meter_top), left_edge + meter_width, meter_bottom, fill=fill, outline="", tags=tag)
-            run = runtime.get(key) if day <= today else None
-            has_run = (isinstance(run, dict) and isinstance(run.get("label"), str)
-                       and re.fullmatch(r"#[0-9a-fA-F]{6}", str(run.get("color", ""))))
+            run = cell["runtime"]
             middle = y + (cell_height - 3 * scale) / 2
             painted_width = cell_width - 3 * scale
             center = x + painted_width / 2
-            plain_label = "  ".join(part for part in (
-                str(count) if count else "", format_activity_tokens(token) if token else "",
-            ) if part)
+            plain_label = cell["label"]
             metrics = []
             if plain_label:
-                metrics.append((plain_label, y + 8 * scale if has_run else middle,
+                metrics.append((plain_label, y + 8 * scale if run else middle,
                                 "#e0f4ef", 8, ""))
-            if has_run:
+            if run:
                 metrics.append((run["label"], y + 21 * scale if plain_label else middle,
                                 run["color"], 9, "activity-runtime"))
             left_limit = center
@@ -186,35 +134,38 @@ def _draw_daily_activity_impl(canvas, activity, top, width, scale, presence=None
                 canvas.create_text(center, label_y, text=label, anchor="center",
                                    fill=color, font=("Sans", font_size, "bold"), tags=tag)
 
-            stars_to_draw = [
-                (f"★{amount}", color, tag)
-                for amount, color, tag in (
-                    (minus, "#ff6b6b", "activity-redstar"),
-                    (star, "#f6cf53", "activity-star"),
-                )
-                if amount
-            ]
+            stars_to_draw = cell["stars"]
             if stars_to_draw:
-                inset = 2 * scale
-                available = left_limit - x - 2 * inset
-                font_size = max(1, int(8 * scale))
-                gap = scale
-                while True:
-                    widths = [measure_card_text(canvas, label, font_size, True) for label, _, _ in stars_to_draw]
-                    total = sum(widths) + gap * (len(widths) - 1)
-                    if total <= available or font_size == 1:
-                        break
-                    font_size -= 1
-                quarter = x + painted_width / 4
-                cursor = max(x + inset, min(quarter - total / 2, left_limit - inset - total))
-                font = ("Sans", font_size, "bold")
-                for (label, color, tag), star_width in zip(stars_to_draw, widths):
-                    canvas.create_text(cursor, middle, anchor="w", text=label, fill=color, font=font, tags=tag)
-                    cursor += star_width + gap
+                _draw_activity_stars(canvas, stars_to_draw, x, middle, scale, painted_width, left_limit)
     canvas._afk_day_cells = day_cells
     result = start_y + 7 * cell_height + 24 * scale
     print(result)
     return result
+
+
+def _draw_activity_stars(canvas, stars_to_draw, x, middle, scale, painted_width, left_limit):
+    """Fit star labels into the remaining space beside daily metrics.
+    Parameters: canvas - drawing surface; stars_to_draw - label triples; x - cell left; middle - vertical center; scale - display scale; painted_width - cell interior; left_limit - nearest text edge.
+    Returns: None.
+    """
+    print(f"canvas={canvas} stars_to_draw={stars_to_draw} x={x} middle={middle} scale={scale} painted_width={painted_width} left_limit={left_limit}")
+    inset = 2 * scale
+    available = left_limit - x - 2 * inset
+    font_size = max(1, int(8 * scale))
+    gap = scale
+    while True:
+        widths = [measure_card_text(canvas, label, font_size, True) for label, _, _ in stars_to_draw]
+        total = sum(widths) + gap * (len(widths) - 1)
+        if total <= available or font_size == 1:
+            break
+        font_size -= 1
+    quarter = x + painted_width / 4
+    cursor = max(x + inset, min(quarter - total / 2, left_limit - inset - total))
+    font = ("Sans", font_size, "bold")
+    for (label, color, tag), star_width in zip(stars_to_draw, widths):
+        canvas.create_text(cursor, middle, anchor="w", text=label, fill=color, font=font, tags=tag)
+        cursor += star_width + gap
+    print(None)
 
 
 def day_cell_at(cells, x, y):
