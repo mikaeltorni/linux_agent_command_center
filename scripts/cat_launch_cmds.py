@@ -17,12 +17,12 @@ def vibe_goal_text(prompt: str) -> str:
     Parameters: prompt - prepared ACC prompt, potentially prefixed with /goal.
     Returns: Vibe-compatible prompt preserving the user's goal.
     """
-    print(f"prompt={prompt}", file=sys.stderr)
+    print("prompt=<private>", file=sys.stderr)
     if prompt == "/goal" or prompt.startswith("/goal "):
         result = "Goal: " + prompt[len("/goal"):].lstrip()
     else:
         result = prompt
-    print(result, file=sys.stderr)
+    print("result=<private prompt>", file=sys.stderr)
     return result
 
 
@@ -58,7 +58,7 @@ def cmd_launch_antigravity(args) -> int:
     Parameters: args - parsed prompt, images, goal and note options, model and effort selectors.
     Returns: native launcher status.
     """
-    print(f"args={args}", file=sys.stderr)
+    print("args=<private launch>", file=sys.stderr)
     raw_prompt = " ".join(args.prompt).strip()
     supergoal_repo, supergoal_requested = _supergoal_args(args)
     if not raw_prompt and supergoal_requested:
@@ -97,7 +97,7 @@ def cmd_launch_vibe(args) -> int:
     Parameters: args - parsed Vibe launcher options and prompt tokens.
     Returns: runtime launch status, or the supergoal response status.
     """
-    print(f"args={args}", file=sys.stderr)
+    print("args=<private launch>", file=sys.stderr)
     raw_prompt, prompt, supergoal_only = prepare_codex_prompt(args, allow_empty=True)
     if supergoal_only:
         print(prompt)
@@ -122,10 +122,10 @@ def cmd_launch_codex(args) -> int:
     """Handle a Codex-family launch (``ca``/``cx`` or ``oa`` openrouter).
 
     Thin wrapper delegating to _cmd_launch_codex_impl.
-    Parameters: args.
+    Parameters: args - parsed launch options.
     Returns: the _cmd_launch_codex_impl result.
     """
-    print(f"args={args}", file=sys.stderr)
+    print("args=<private launch>", file=sys.stderr)
     _result = _cmd_launch_codex_impl(args)
     print(_result, file=sys.stderr)
     return _result
@@ -142,7 +142,7 @@ def _cmd_launch_codex_impl(args) -> int:
     Parameters: args - parsed Codex-family options and prompt.
     Returns: launch or account-management status.
     """
-    print(f"args={args}", file=sys.stderr)
+    print("args=<private launch>", file=sys.stderr)
     kind = getattr(args, "kind", "codex")
     command_name = getattr(args, "command", "ca")
     try:
@@ -237,7 +237,7 @@ def cmd_launch_claude(args) -> int:
     Parameters: args - parsed Claude options and prompt.
     Returns: launch or information-command status.
     """
-    print(f"args={args}", file=sys.stderr)
+    print("args=<private launch>", file=sys.stderr)
     if args.prompt == ["ls"]:
         print(format_model_list("claude", "cca"))
         print(0, file=sys.stderr)
@@ -297,7 +297,7 @@ def cmd_launch_cline(args) -> int:
     Parameters: args - parsed Cline options and prompt.
     Returns: runtime launch or validation status.
     """
-    print(f"args={args}", file=sys.stderr)
+    print("args=<private launch>", file=sys.stderr)
     project_path = resolve_project_root()
     commit_mode = getattr(args, "commit_mode", False)
     raw_prompt = prompt_from_args_or_stdin(args.prompt, allow_empty=commit_mode)
@@ -519,7 +519,7 @@ def verify_public_repository(project_path: str) -> tuple[bool, str]:
         return result
     slug = parse_github_owner_repo(remote_url)
     if not slug:
-        result = (False, f"origin remote '{remote_url}' is not a verifiable GitHub repository")
+        result = (False, "origin remote is not a verifiable GitHub repository")
         print(result, file=sys.stderr)
         return result
     try:
@@ -610,7 +610,7 @@ def create_opencode_goal_session(executable, project_path, model_spec):
         cwd=project_path, text=True, timeout=30,
     )
     session_id = json.loads(response)["data"]["id"]
-    print(session_id, file=sys.stderr)
+    print("session_id=<private>", file=sys.stderr)
     return session_id
 
 
@@ -618,10 +618,10 @@ def _launch_opencode_from_args(args, *, resume: bool = False) -> int:
     """Shared OpenCode launch/resume path for ``oca``/``ocr``/``ocac``.
 
     Thin wrapper delegating to __launch_opencode_from_args_impl.
-    Parameters: args, resume.
+    Parameters: args - parsed launch options; resume - continue a session.
     Returns: the __launch_opencode_from_args_impl result.
     """
-    print(f"args={args}, resume={resume}", file=sys.stderr)
+    print(f"args=<private launch>, resume={resume}", file=sys.stderr)
     _result = __launch_opencode_from_args_impl(args, resume=resume)
     print(_result, file=sys.stderr)
     return _result
@@ -632,7 +632,7 @@ def __launch_opencode_from_args_impl(args, *, resume: bool = False) -> int:
     Parameters: args - parsed OpenCode options and prompt; resume - continue the latest conversation.
     Returns: runtime launch or validation status.
     """
-    print(f"args={args} resume={resume}", file=sys.stderr)
+    print(f"args=<private launch> resume={resume}", file=sys.stderr)
     project_path = resolve_project_root()
     commit_mode = getattr(args, "commit_mode", False)
     raw_prompt = prompt_from_args_or_stdin(args.prompt, allow_empty=commit_mode)
@@ -725,13 +725,25 @@ def __launch_opencode_from_args_impl(args, *, resume: bool = False) -> int:
 
 
 def cmd_launch_opencode(args) -> int:
-    """Launch OpenCode through the shared dispatcher and tmux session wrap."""
-    return _launch_opencode_from_args(args, resume=False)
+    """Launch OpenCode through the shared dispatcher and tmux session wrap.
+    Parameters: args - parsed OpenCode options.
+    Returns: runtime launch or validation status.
+    """
+    print("args=<private launch>", file=sys.stderr)
+    result = _launch_opencode_from_args(args, resume=False)
+    print(result, file=sys.stderr)
+    return result
 
 
 def cmd_resume_opencode(args) -> int:
-    """Resume the latest OpenCode session with an optional follow-up prompt."""
-    return _launch_opencode_from_args(args, resume=True)
+    """Resume the latest OpenCode session with an optional follow-up prompt.
+    Parameters: args - parsed OpenCode options.
+    Returns: runtime launch or validation status.
+    """
+    print("args=<private launch>", file=sys.stderr)
+    result = _launch_opencode_from_args(args, resume=True)
+    print(result, file=sys.stderr)
+    return result
 
 
 def cmd_launch_grok(args) -> int:
@@ -740,7 +752,7 @@ def cmd_launch_grok(args) -> int:
     Parameters: args - parsed frontend options.
     Returns: runtime status code, including validation or cancellation results.
     """
-    print(f"args={args}", file=sys.stderr)
+    print("args=<private launch>", file=sys.stderr)
     if args.prompt == ["ls"] and model_specs("grok"):
         print(format_model_list("grok", getattr(args, "command", "ga")))
         _selector_result = 0
@@ -802,7 +814,7 @@ def cmd_resume_grok(args) -> int:
     Parameters: args - parsed frontend options.
     Returns: runtime status code, including validation or cancellation results.
     """
-    print(f"args={args}", file=sys.stderr)
+    print("args=<private launch>", file=sys.stderr)
     project_path = resolve_project_root()
     if not args.prompt and sys.stdin.isatty():
         project_name = human_project_name(project_path)
