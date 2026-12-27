@@ -24,9 +24,12 @@ pub fn snapshot(project: &Path) -> Option<Snapshot> {
 /// Parameters: remote - address of the origin.
 /// Returns: lower-case `owner/repository`, or None for another host.
 fn slug(remote: &str) -> Option<String> {
+    eprintln!("remote=<origin>");
     let pattern = Regex::new(r"(?i)github\.com[:/]([^/\s]+)/([^/\s]+?)(?:\.git)?/?$").expect("valid pattern");
-    let found = pattern.captures(remote.trim())?;
-    Some(format!("{}/{}", &found[1], &found[2]).to_lowercase())
+    let result = pattern.captures(remote.trim())
+        .map(|found| format!("{}/{}", &found[1], &found[2]).to_lowercase());
+    eprintln!("result=<repository>");
+    result
 }
 
 /// Read every page of one GitHub list.

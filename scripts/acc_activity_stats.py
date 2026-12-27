@@ -70,7 +70,7 @@ def star_user_day_nets(entries, repositories):
     Parameters: entries - decoded activity records; repositories - normalized GitHub slugs.
     Returns: day to case-folded-username to net change mapping (+1 starred, -1 unstarred).
     """
-    print(f"entries={entries} repositories={repositories}")
+    print("entries=<activity> repositories=<projects>")
     nets = {}
     for item in entries if isinstance(entries, list) else []:
         required = ("kind", "repository", "username", "occurred_at", "detected_at")
@@ -89,7 +89,7 @@ def star_user_day_nets(entries, repositories):
             day_nets[user] = day_nets.get(user, 0) + (1 if kind == "starred" else -1)
         except ValueError:
             continue
-    print(nets)
+    print("result=<star changes>")
     return nets
 
 
@@ -102,7 +102,7 @@ def star_day_counts(entries, repositories):
     Parameters: entries - decoded activity records; repositories - normalized GitHub slugs.
     Returns: star gainer count by local calendar date.
     """
-    print(f"entries={entries} repositories={repositories}")
+    print("entries=<activity> repositories=<projects>")
     result = {}
     for day, day_nets in star_user_day_nets(entries, repositories).items():
         gains = sum(1 for net in day_nets.values() if net > 0)
@@ -118,7 +118,7 @@ def minus_star_day_counts(entries, repositories):
     Parameters: entries - decoded activity records; repositories - normalized GitHub slugs.
     Returns: removal count by local calendar date.
     """
-    print(f"entries={entries} repositories={repositories}")
+    print("entries=<activity> repositories=<projects>")
     result = {}
     for day, day_nets in star_user_day_nets(entries, repositories).items():
         removals = sum(1 for net in day_nets.values() if net < 0)
@@ -134,7 +134,7 @@ def star_actor_days(entries, repositories):
     Parameters: entries - decoded activity records; repositories - normalized GitHub slugs.
     Returns: day to {"added": usernames, "removed": usernames} mapping.
     """
-    print(f"entries={entries} repositories={repositories}")
+    print("entries=<activity> repositories=<projects>")
     names = {}
     for item in entries if isinstance(entries, list) else []:
         if not isinstance(item, dict) or item.get("kind") not in ("starred", "unstarred"):
@@ -158,7 +158,7 @@ def star_actor_days(entries, repositories):
         removed = sorted(names[(day, user)] for user in day_nets if day_nets[user] < 0 and (day, user) in names)
         if added or removed:
             result[day] = {"added": added, "removed": removed}
-    print(result)
+    print("result=<star actors>")
     return result
 
 
@@ -168,12 +168,13 @@ def publish_activity_snapshot(
     """Publish rolling local commits and daily activity without changing notes.
 
     Thin wrapper delegating to _publish_activity_snapshot_impl.
-    Parameters: registry_path, notes_config_path, token_path, output_path, runner, history_home.
-    Returns: the _publish_activity_snapshot_impl result.
+    Parameters: registry_path - projects, notes_config_path - sync settings, token_path - usage,
+        output_path - snapshot destination, runner - Git runner, history_home - history root.
+    Returns: the published activity snapshot.
     """
     print(f"registry_path={registry_path}, notes_config_path={notes_config_path}, token_path={token_path}, output_path={output_path}, runner={runner}, history_home={history_home}", file=sys.stderr)
     _result = _publish_activity_snapshot_impl(registry_path, notes_config_path, token_path, output_path, runner, history_home=history_home)
-    print(_result, file=sys.stderr)
+    print("result=<activity>", file=sys.stderr)
     return _result
 
 def _publish_activity_snapshot_impl(
@@ -312,7 +313,7 @@ def _publish_activity_snapshot_impl(
         "commit_roots": [str(path) for path in paths], "commits_24h": rolling,
     }
     write_activity_json(destination, result)
-    print(result)
+    print("result=<activity>")
     return result
 
 
