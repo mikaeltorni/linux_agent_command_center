@@ -121,24 +121,27 @@ def transfer_receiver_health(receiver_id: str, root: Path | None = None, *, wait
             print(result, file=sys.stderr)
             return result
         attached = attached or bool(_tmux_clients_for_session(tmux_name))
+        captured = ""
         try:
             pane = subprocess.run(
                 ["tmux", "capture-pane", "-p", "-t", tmux_name, "-S", "-30"],
                 capture_output=True, text=True, check=False, timeout=2,
             )
-            if pane.returncode == 0 and "Usage limit reached" in pane.stdout:
-                logger.warning("transfer receiver usage limited session=%s", receiver_id)
-                result = "usage_limited"
-                print(result, file=sys.stderr)
-                return result
+            if pane.returncode == 0:
+                captured = pane.stdout
         except (OSError, subprocess.TimeoutExpired) as exc:
             logger.warning("transfer receiver pane unavailable session=%s error=%s", receiver_id, exc)
-        if time.monotonic() >= deadline:
+        result = acc_native.call(
+            None, "sessions", action="registry_probe", probe="receiver",
+            pane=captured, attached=attached, expired=time.monotonic() >= deadline,
+        )
+        if result != "waiting":
             break
         time.sleep(min(0.5, max(0, deadline - time.monotonic())))
-    if not attached:
+    if result == "usage_limited":
+        logger.warning("transfer receiver usage limited session=%s", receiver_id)
+    elif result == "detached":
         logger.warning("transfer receiver not attached session=%s", receiver_id)
-    result = "ready" if attached else "detached"
     print(result, file=sys.stderr)
     return result
 
@@ -218,18 +221,11 @@ def get_session_by_tmux_name(tmux_name: str, root: Path | None = None) -> dict[s
     Returns: matching row or None.
     """
     print(f"tmux_name={tmux_name} root={root}", file=sys.stderr)
-    wanted = (tmux_name or "").strip()
-    if not wanted:
-        result = None
-        print(result, file=sys.stderr)
-        return result
-    for entry in list_sessions(root=root):
-        if str(entry.get("tmux_name") or "") == wanted:
-            result = entry
-            print("result=<redacted>", file=sys.stderr)
-            return result
-    result = None
-    print(result, file=sys.stderr)
+    result = acc_native.call(
+        None, "sessions", action="registry_probe", probe="lookup",
+        root=str(root or state_dir()), reference=tmux_name or "", allow_id=False,
+    )
+    print("result=<redacted session>" if result is not None else None, file=sys.stderr)
     return result
 
 
@@ -242,13 +238,9 @@ def resolve_transfer_session(
     Returns: copied row with transfer_worktree or None.
     """
     print(f"reference={reference} root={root}", file=sys.stderr)
-    wanted = str(reference or "").strip()
-    if not wanted:
-        result = None
-        print(result, file=sys.stderr)
-        return result
-    entry = get_session(wanted, root=root) or get_session_by_tmux_name(
-        wanted, root=root
+    entry = acc_native.call(
+        None, "sessions", action="registry_probe", probe="lookup",
+        root=str(root or state_dir()), reference=str(reference or ""), allow_id=True,
     )
     if entry is None:
         result = None
@@ -341,19 +333,12 @@ def worktree_list_text_for_entry(entry: dict[str, Any]) -> str:
     print(f"entry=<redacted>", file=sys.stderr)
     from session_worktree import session_worktree_list_text
 
-    session_id = str(entry.get("runtime_session_id") or "").strip()
-    session_project = str(entry.get("project_path") or "").strip()
-    if not session_id or not session_project:
-        result = ""
-        print(result, file=sys.stderr)
-        return result
-    env = dict(entry.get("launch_env") or {})
-    result = session_worktree_list_text(
-        str(entry.get("kind") or "codex").strip() or "codex",
-        session_id,
-        session_project,
-        str(env.get("CODEX_HOME") or ""),
+    arguments = acc_native.call(
+        None, "sessions", action="registry_probe", probe="worktrees",
+        entry={key: entry.get(key) for key in ("runtime_session_id", "project_path", "kind")}
+        | {"launch_env": {"CODEX_HOME": (entry.get("launch_env") or {}).get("CODEX_HOME")}},
     )
+    result = session_worktree_list_text(*arguments) if arguments else ""
     print("result=<redacted>", file=sys.stderr)
     return result
 
@@ -404,14 +389,16 @@ def focused_kitty_window_title() -> str:
         result = ""
         print(result, file=sys.stderr)
         return result
-    match = re.search(r"window id # (0x[0-9a-fA-F]+)", root.stdout or "")
-    if match is None or int(match.group(1), 16) == 0:
+    window_id = acc_native.call(
+        None, "sessions", action="registry_probe", probe="active_window", output=root.stdout or "",
+    )
+    if not window_id:
         result = ""
         print(result, file=sys.stderr)
         return result
     try:
         window = subprocess.run(
-            ["xprop", "-id", match.group(1), "WM_CLASS", "_NET_WM_NAME"],
+            ["xprop", "-id", window_id, "WM_CLASS", "_NET_WM_NAME"],
             capture_output=True,
             text=True,
             timeout=2,
@@ -421,25 +408,10 @@ def focused_kitty_window_title() -> str:
         result = ""
         print(result, file=sys.stderr)
         return result
-    class_match = re.search(r"WM_CLASS\(STRING\) = (.*)", window.stdout or "")
-    classes = [
-        value.lower()
-        for value in re.findall(r'"([^"]*)"', class_match.group(1) if class_match else "")
-    ]
-    if not any("kitty" in name for name in classes):
-        result = ""
-        print(result, file=sys.stderr)
-        return result
-    title_match = re.search(
-        r'_NET_WM_NAME\((?:UTF8_STRING|STRING)\) = "(.*)"',
-        window.stdout or "",
+    escaped = acc_native.call(
+        None, "sessions", action="registry_probe", probe="kitty_title", output=window.stdout or "",
     )
-    if title_match is None:
-        result = ""
-        print(result, file=sys.stderr)
-        return result
-    title = title_match.group(1).encode().decode("unicode_escape", errors="ignore").strip()
-    result = title
+    result = escaped.encode().decode("unicode_escape", errors="ignore").strip()
     print("result=<redacted>", file=sys.stderr)
     return result
 
