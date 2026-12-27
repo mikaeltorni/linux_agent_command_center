@@ -9,7 +9,8 @@ type Candidate = (String, String, String);
 #[serde(tag = "step", rename_all = "snake_case")]
 pub enum Request {
     Batch {
-        source: String,
+        sources: Vec<String>,
+        current: Vec<(String, String)>,
         destination: String,
     },
     Environment {
@@ -40,18 +41,10 @@ pub(super) fn answer(request: Request) -> Value {
     eprintln!("request=<redacted handoff>");
     let result = match request {
         Request::Batch {
-            source,
+            sources,
+            current,
             destination,
-        } => json!([
-            "agent-command-center",
-            "transfer",
-            "--source-session",
-            source,
-            "--harness",
-            "ca",
-            "--codex-instance",
-            destination
-        ]),
+        } => batch(sources, current, &destination),
         Request::Environment {
             detach,
             note,
@@ -269,4 +262,45 @@ fn recovery(outcome: Outcome) -> Value {
     };
     eprintln!("result=<transfer decision>");
     result
+}
+
+/// Recheck that a selected source remains stopped on a different account.
+/// Parameters: source - selected ID; current - latest stopped IDs outside the destination.
+/// Returns: whether the original selection can still launch.
+fn still_eligible(source: &str, current: &BTreeSet<String>) -> bool {
+    eprintln!("source=<private> current=<private>");
+    let id = crate::pytext::strip(source);
+    let result = !id.is_empty() && current.contains(id);
+    eprintln!("{result}");
+    result
+}
+
+/// Plan one child per still eligible source in the original picker order.
+/// Parameters: sources - initial source IDs; current - fresh ID and account pairs; destination - chosen account.
+/// Returns: transfer arguments or null for each skipped source.
+fn batch(sources: Vec<String>, current: Vec<(String, String)>, destination: &str) -> Value {
+    eprintln!("sources=<private> current=<private> destination=<private>");
+    let available = current
+        .into_iter()
+        .filter_map(|(id, account)| (account != destination).then_some(id))
+        .collect();
+    let result: Vec<_> = sources
+        .into_iter()
+        .map(|source| {
+            still_eligible(&source, &available).then(|| {
+                json!([
+                    "agent-command-center",
+                    "transfer",
+                    "--source-session",
+                    source,
+                    "--harness",
+                    "ca",
+                    "--codex-instance",
+                    destination
+                ])
+            })
+        })
+        .collect();
+    eprintln!("result=<private transfer arguments>");
+    json!(result)
 }
