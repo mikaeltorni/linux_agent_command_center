@@ -33,7 +33,7 @@ def submit_pending_opencode_goal(pane, prompt):
     Parameters: pane - exact tmux pane ID; prompt - original startup goal.
     Returns: None.
     """
-    print(f"pane={pane} prompt={prompt}", file=sys.stderr)
+    print(f"pane={pane} prompt=<redacted>", file=sys.stderr)
     deadline = time.monotonic() + 30
     editor_started = False
     matched = False
@@ -94,26 +94,27 @@ def cmd_session_exec(args) -> int:
         print("Invalid --env-json payload.", file=sys.stderr)
         print(2, file=sys.stderr)
         return 2
-    command = list(args.command or [])
-    while command and command[0] == "--":
-        command.pop(0)
-    if not command:
+    pane = os.environ.get("TMUX_PANE", "")
+    launch = acc_native.call(
+        None, "session_lifecycle", action="command", command_action="launch",
+        argv=list(args.command or []), kind=args.kind, pane=pane,
+        launcher=args.kind in LAUNCHER_MODEL_KINDS, continuation=BOOT_CONTINUATION_PROMPT,
+    )
+    if launch is None:
         print("session-exec requires an agent command.", file=sys.stderr)
         print(2, file=sys.stderr)
         return 2
     # These provider rollouts can report a start before recording the user text.
     # Other launchers with a startup prompt report it through their native hook.
-    if args.kind in LAUNCHER_MODEL_KINDS and command[-1] == BOOT_CONTINUATION_PROMPT:
+    command, recover, watch_goal = launch
+    if recover:
         entry = get_session_by_tmux_name(current_tmux_session_name())
         plan = workflow_request_source(entry) if entry else None
         if plan is not None and str(plan) == env.get("ACC_WORKFLOW_FILE"):
             update_workflow_recovery(plan, boot_continuation_ns=time.time_ns())
-    if os.environ.get("TMUX_PANE") and os.isatty(0):
+    if pane and os.isatty(0):
         install_interrupt_guard()
-    pane = os.environ.get("TMUX_PANE", "")
-    if (args.kind == "opencode" and re.fullmatch(r"%[0-9]+", pane)
-            and command[1:4] == ["--standalone", "--auto", "--session"]
-            and len(command) == 7 and command[-2] == "--prompt" and command[-1].startswith("/goal ")):
+    if watch_goal:
         threading.Thread(target=submit_pending_opencode_goal, args=(pane, command[-1]), daemon=True).start()
     _exec_agent_command_impl(args.kind, args.project, env, command)
     print(127, file=sys.stderr)
@@ -269,12 +270,18 @@ def cmd_sessions_browse(_args) -> int:
 
 
 def _transfer_agent_options() -> list[tuple[str, str]]:
-    """Return supported transfer receivers from ACC's shared harness catalog."""
-    return [
+    """Return supported transfer receivers from the shared harness catalog.
+    Parameters: none.
+    Returns: ordered pairs of display titles and harness names.
+    """
+    print("parameters=none", file=sys.stderr)
+    result = [
         (spec.title, spec.name)
         for spec in HARNESS_SPECS
         if spec.name in HARNESS_TO_KIND
     ]
+    print(result, file=sys.stderr)
+    return result
 
 
 def _transfer_codex_instance_options(*, logged_in_only: bool = False) -> list[tuple[str, int, bool]]:
@@ -284,21 +291,14 @@ def _transfer_codex_instance_options(*, logged_in_only: bool = False) -> list[tu
     Returns: eligible account labels, instance IDs and selected flags.
     """
     print(f"logged_in_only={logged_in_only}", file=sys.stderr)
-    rows: list[tuple[str, int, bool]] = []
     restricted = codex_weekly_restrictions()
-    for instance in list_instances():
-        instance_id = int(instance["id"])
-        if instance_id in restricted or (logged_in_only and not instance.get("logged_in")):
-            continue
-        label = str(instance.get("label") or "primary").strip()
-        login = "logged in" if instance.get("logged_in") else "not logged in"
-        rows.append(
-            (
-                f"CX{instance_id} — {label} — {login}",
-                instance_id,
-                bool(instance.get("selected")),
-            )
-        )
+    choices = acc_native.call(
+        None, "session_lifecycle", action="command", command_action="accounts",
+        restricted=list(restricted), logged_in_only=logged_in_only,
+        rows=[(int(row["id"]), str(row.get("label") or "primary"),
+               bool(row.get("logged_in")), bool(row.get("selected"))) for row in list_instances()],
+    )
+    rows = list(map(tuple, choices))
     print(rows, file=sys.stderr)
     return rows
 
@@ -320,27 +320,12 @@ def _transfer_model_options() -> dict[str, list[tuple[str, str, bool]]]:
         configured = default_model_for_kind(runtime_kind)
         if runtime_kind == "antigravity" and not configured:
             configured, _ = antigravity_selection(None, None)
-        selected_model = (
-            resolve_model_flag(catalog_kind, configured) or configured
+        choices = acc_native.call(
+            None, "session_lifecycle", action="command", command_action="models",
+            configured=configured, selected=resolve_model_flag(catalog_kind, configured) or configured,
+            specs=[(spec.label, spec.note or "", spec.resolved_id) for spec in specs],
         )
-        rows = [
-            (
-                f"{spec.label} — {spec.note}" if spec.note else spec.label,
-                spec.resolved_id,
-                spec.resolved_id == selected_model,
-            )
-            for spec in specs
-        ]
-        if not any(row[2] for row in rows):
-            rows.insert(
-                0,
-                (
-                    f"Configured — {configured}" if configured else "Provider default",
-                    configured,
-                    True,
-                ),
-            )
-        options[harness] = rows
+        options[harness] = list(map(tuple, choices))
     print(options, file=sys.stderr)
     return options
 
@@ -370,18 +355,13 @@ def _transfer_effort_options(
     runtime_kind = HARNESS_TO_KIND.get(harness, "")
     catalog_kind = MODEL_FLAG_COMMAND_KINDS.get(harness, runtime_kind)
     catalog_efforts = supported_efforts(catalog_kind, model or "")
-    runtime_efforts = supported_efforts(runtime_kind, model or "")
-    if catalog_kind != runtime_kind:
-        efforts = tuple(
-            effort for effort in catalog_efforts if effort in runtime_efforts
-        )
-    else:
-        efforts = catalog_efforts
-    selected = _TRANSFER_DEFAULT_EFFORTS.get(harness, "")
-    rows = [
-        (effort.title(), effort, effort == selected)
-        for effort in efforts
-    ]
+    choices = acc_native.call(
+        None, "session_lifecycle", action="command", command_action="efforts",
+        catalog=[(level.title(), level) for level in catalog_efforts],
+        runtime=supported_efforts(runtime_kind, model or "") if catalog_kind != runtime_kind else None,
+        selected=_TRANSFER_DEFAULT_EFFORTS.get(harness, ""),
+    )
+    rows = list(map(tuple, choices))
     print(rows, file=sys.stderr)
     return rows
 
@@ -556,33 +536,21 @@ def _stopped_secondary_codex_sources(
     Parameters: snapshot - published phase index; registry_rows - session metadata.
     Returns: eligible live session records.
     """
-    print(f"snapshot={object.__repr__(snapshot)} registry_rows={object.__repr__(registry_rows)}")
-    by_tmux = snapshot.get("by_tmux") or {}
-    if not isinstance(by_tmux, dict):
-        print([])
-        return []
-    sources = []
+    print("snapshot=<redacted> registry_rows=<redacted>", file=sys.stderr)
+    rows = []
     for entry in registry_rows:
-        tmux_name = str(entry.get("tmux_name") or "").strip()
-        phase = by_tmux.get(tmux_name)
-        launch_env = entry.get("launch_env") or {}
-        if not isinstance(phase, dict) or not isinstance(launch_env, dict):
-            continue
-        pin = str(launch_env.get(ACC_CODEX_INSTANCE_ENV) or "").strip()
-        if (
-            entry.get("kind") != "codex"
-            or phase.get("phase") not in {"STOPPED", "RATE"}
-            or str(phase.get("kind") or "") != "codex"
-            or str(phase.get("codex_instance") or "") != pin
-            or not pin.isdigit()
-            or int(pin) < 2
-            or TRANSFERRED_SOURCE_SESSION_TAG in (entry.get("session_tags") or [])
-            or not tmux_name
-            or not tmux_has_session(tmux_name)
-        ):
-            continue
-        sources.append(entry)
-    print(sources)
+        env = entry.get("launch_env")
+        rows.append((
+            str(entry.get("tmux_name") or ""), str(entry.get("kind") or ""),
+            str(env.get(ACC_CODEX_INSTANCE_ENV) or "") if isinstance(env, dict) else "",
+            TRANSFERRED_SOURCE_SESSION_TAG in (entry.get("session_tags") or []),
+        ))
+    candidates = acc_native.call(
+        None, "session_lifecycle", action="command", command_action="stopped",
+        phases=snapshot.get("by_tmux"), rows=rows,
+    )
+    sources = [registry_rows[index] for index, pane in candidates if tmux_has_session(pane)]
+    print("sources=<redacted sessions>", file=sys.stderr)
     return sources
 
 

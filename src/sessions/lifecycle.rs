@@ -7,6 +7,7 @@ use std::collections::BTreeSet;
 #[derive(Deserialize)]
 #[serde(tag = "action", rename_all = "snake_case")]
 pub enum Operation {
+    Command(super::commands::Command),
     Aliases {
         keys: Vec<(String, bool, bool)>,
     },
@@ -196,6 +197,7 @@ fn terminals(options: Terminals) -> Vec<Vec<String>> {
 pub fn answer(operation: Operation) -> Value {
     eprintln!("operation=<redacted>");
     let result = match operation {
+        Operation::Command(command) => super::commands::run(command),
         Operation::Aliases { keys } => json!(super::rows::aliases(keys)),
         Operation::Boot {
             selection,
