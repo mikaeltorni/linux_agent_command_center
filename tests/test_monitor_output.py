@@ -208,3 +208,35 @@ def test_native_workers_stop_before_the_monitor_replaces_itself(monkeypatch, tmp
     assert pids.read_text().strip()
     assert running == []
     print(None)
+
+
+def test_queue_display_order_counts_and_idle_state():
+    """Preserve agent identities and track the first idle instant across polls.
+    Parameters: none.
+    Returns: None.
+    """
+    print("parameters=none")
+    tracker = load_tracker_module()
+    idle = dict(started_at="1", show_until="invalid")
+    active = dict(started_at="2", active_started_at="4", active_turn=True)
+    visible = dict(started_at="3", show_until="2099-01-01T00:00:00+00:00")
+    state = dict(agents=dict(z=visible, a=active, x=idle),
+                 qwen_queue=[{}, dict(status="held"), dict(status="running")])
+    assert tracker.tracked_agents(state) == [idle, active, visible]
+    shown = tracker.active_agents(state)
+    assert shown == [visible, active]
+    assert shown[1] is active
+    assert tracker.queue_counts(state) == dict(queued=1, running=1, done=0, failed=0, cancelled=0, held=1)
+    assert tracker.queue_counts(state, line=True) == "queued 1, running 1, done 0, failed 0, cancelled 0"
+    assert tracker.has_active_or_queued_work(state)
+    tracker.update_all_finished_announcement(state)
+    assert state["all_done_since"] is None and not state["all_done_announced"]
+    state["qwen_queue"].pop()
+    assert not tracker.has_active_or_queued_work(state)
+    tracker.update_all_finished_announcement(state)
+    since = state["all_done_since"]
+    assert since
+    state["all_done_announced"] = True
+    tracker.update_all_finished_announcement(state)
+    assert state["all_done_since"] == since and state["all_done_announced"]
+    print(None)

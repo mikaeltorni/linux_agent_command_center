@@ -1,7 +1,6 @@
 //! Live status reporting and legacy pending-interrupt cleanup.
 
-use super::{console, flag, lmstudio, queue, rows, scan, text, Object, Tracker};
-use crate::clock;
+use super::{console, flag, lmstudio, queue, rows, scan, Object, Tracker};
 use serde_json::{json, Value};
 use std::io;
 use std::time::Duration;
@@ -11,21 +10,9 @@ use std::time::Duration;
 /// Returns: active or recently visible sessions in display order.
 fn active_agents(state: &Object) -> Vec<Value> {
     eprintln!("state=<redacted>");
-    let current = clock::now_micros();
-    let mut result: Vec<Value> = rows(state, "agents")
-        .map(|(_, agent)| agent)
-        .filter(|agent| {
-            flag(agent, "active_turn")
-                || clock::parse_iso(text(agent, "show_until"))
-                    .is_some_and(|until| current - until < 3_000_000)
-        })
-        .map(|agent| Value::Object(agent.clone()))
-        .collect();
-    result.sort_by_key(|agent| {
-        let row = agent.as_object().expect("active rows are objects");
-        let active = text(row, "active_started_at");
-        if active.is_empty() { text(row, "started_at").to_string() } else { active.to_string() }
-    });
+    let agents: Vec<_> = rows(state, "agents").map(|(_, agent)| agent).collect();
+    let result: Vec<_> = queue::display::order(&agents, true).into_iter()
+        .map(|i| Value::Object(agents[i].clone())).collect();
     eprintln!("result={} active session(s)", result.len());
     result
 }

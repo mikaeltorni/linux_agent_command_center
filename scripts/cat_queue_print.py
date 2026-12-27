@@ -12,13 +12,28 @@ from pathlib import Path
 
 
 
+def _ordered_agents(state, active):
+    """Project only display fields and reuse the original agent records.
+    Parameters: state - tracker snapshot; active - show only active or recent agents.
+    Returns: ordered references to the tracked rows.
+    """
+    print(f"state=<private> active={active}", file=sys.stderr)
+    rows = list(state.get("agents", {}).values())
+    keys = ("started_at", "active_started_at", "active_turn", "show_until")
+    indices = acc_native.call(None, "queue_display", action="agents", active=active,
+                              agents=[{key: row.get(key) for key in keys} for row in rows])
+    result = [rows[index] for index in indices]
+    print("result=<private>", file=sys.stderr)
+    return result
+
+
 def tracked_agents(state: dict) -> list[dict]:
     """Return all tracked agent records.
     Parameters: state - tracker snapshot.
     Returns: tracked records in start order.
     """
     print("state=<private>", file=sys.stderr)
-    result = sorted(state.get("agents", {}).values(), key=lambda item: item.get("started_at") or "")
+    result = _ordered_agents(state, False)
     print("result=<private>", file=sys.stderr)
     return result
 
@@ -29,16 +44,7 @@ def active_agents(state: dict) -> list[dict]:
     Returns: active or recently visible records.
     """
     print("state=<private>", file=sys.stderr)
-    visible = []
-    current = datetime.now(timezone.utc)
-    for agent in state.get("agents", {}).values():
-        if agent.get("active_turn"):
-            visible.append(agent)
-            continue
-        show_until = parse_time(agent.get("show_until"))
-        if show_until and (current - show_until).total_seconds() < 3:
-            visible.append(agent)
-    result = sorted(visible, key=lambda item: item.get("active_started_at") or item.get("started_at") or "")
+    result = _ordered_agents(state, True)
     print("result=<private>", file=sys.stderr)
     return result
 
@@ -59,18 +65,16 @@ def print_agents(agents: list[dict], state: dict, *, output=None) -> None:
     print(None, file=sys.stderr)
 
 
-def queue_counts(state: dict) -> dict[str, int]:
-    """Count Local queue items by status.
-    Parameters: state - tracker snapshot.
-    Returns: counts indexed by status.
+def queue_counts(state: dict, *, line=False) -> dict[str, int] | str:
+    """Summarize Local queue entries.
+    Parameters: state - tracker snapshot; line - render the dashboard summary.
+    Returns: counts indexed by status or the formatted summary.
     """
-    print("state=<private>", file=sys.stderr)
-    counts = {"queued": 0, "running": 0, "done": 0, "failed": 0, "cancelled": 0}
-    for item in state.get("qwen_queue", []):
-        status = item.get("status", "queued")
-        counts[status] = counts.get(status, 0) + 1
-    print(counts, file=sys.stderr)
-    return counts
+    print(f"state=<private> line={line}", file=sys.stderr)
+    result = acc_native.call(None, "queue_display", action="summary", line=line,
+                             statuses=[item.get("status", "queued") or "" for item in state.get("qwen_queue", [])])
+    print(result, file=sys.stderr)
+    return result
 
 
 def github_push_destination(repo: Path) -> tuple[str, str]:
@@ -264,27 +268,12 @@ def announce_start_async(
     Returns: None.
     """
     print(f"label={label} voice={voice} codex_home=<private> project_name=<private> model_name={model_name}", file=sys.stderr)
-    if not voice:
-        print(None, file=sys.stderr)
-        return
-    spawn_agent_tts(
-        [
-            "announce",
-            "--event",
-            "start",
-            "--voice",
-            voice,
-            "--codex-home",
-            codex_home,
-            "--label",
-            label,
-            "--project-name",
-            project_name,
-            "--model-name",
-            model_name,
-        ]
-    )
-    append_log(f"queued start announce label={label} project={project_name} voice={voice}")
+    args = acc_native.call(None, "queue_display", action="announcement", event="start",
+                           fields=dict(voice=voice, codex_home=codex_home, label=label,
+                                       project_name=project_name, model_name=model_name))
+    if args:
+        spawn_agent_tts(args)
+        append_log(f"queued start announce label={label} project={project_name} voice={voice}")
     print(None, file=sys.stderr)
 
 
@@ -311,64 +300,16 @@ def announce_finish_async(
           f"current_project_path=<private> task_description=<private> "
           f"completion_message=<private> model_name={model_name} terminal_pid={terminal_pid}",
           file=sys.stderr)
-    if not voice:
-        print(None, file=sys.stderr)
-        return
-    spawn_agent_tts(
-        [
-            "announce",
-            "--event",
-            "finish",
-            "--voice",
-            voice,
-            "--codex-home",
-            codex_home,
-            "--label",
-            label,
-            "--project-name",
-            project_name,
-            "--project-path",
-            current_project_path,
-            "--task-description",
-            task_description,
-            "--completion-message",
-            completion_message,
-            "--model-name",
-            model_name,
-        ],
-        playback_deduped=True,
-        **({"terminal_pid": terminal_pid} if terminal_pid is not None else {}),
-    )
-    append_log(f"queued finish announce label={label} project={project_name} voice={voice}")
+    args = acc_native.call(None, "queue_display", action="announcement", event="finish",
+                           fields=dict(voice=voice, codex_home=codex_home, label=label,
+                                       project_name=project_name, model_name=model_name,
+                                       project_path=current_project_path, task_description=task_description,
+                                       completion_message=completion_message))
+    if args:
+        spawn_agent_tts(args, playback_deduped=True,
+                        **({"terminal_pid": terminal_pid} if terminal_pid is not None else {}))
+        append_log(f"queued finish announce label={label} project={project_name} voice={voice}")
     print(None, file=sys.stderr)
-
-
-# Removed: blanket "All sessions finished working" announcement.
-# Individual agent completion sounds are handled by announce_finish_once().
-# def announce_all_finished_async() -> None:
-#     voice = os.environ.get("CODEX_TTS_VOICE", os.environ.get("CODEX__TTS_VOICE", "af_aoede"))
-#     codex_home = str(Path.home() / ".codex")
-#     try:
-#         subprocess.Popen(
-#             [
-#                 sys.executable,
-#                 str(Path(__file__).resolve()),
-#                 "voice",
-#                 "--text",
-#                 "All sessions finished working",
-#                 "--voice",
-#                 voice,
-#                 "--codex-home",
-#                 codex_home,
-#             ],
-#             stdin=subprocess.DEVNULL,
-#             stdout=subprocess.DEVNULL,
-#             stderr=subprocess.DEVNULL,
-#             start_new_session=True,
-#         )
-#         append_voice_log("queued all agents finished voice")
-#     except Exception as exc:
-#         append_voice_log(f"queue all agents finished voice failed: {exc}")
 
 
 def has_active_or_queued_work(state: dict) -> bool:
@@ -377,33 +318,19 @@ def has_active_or_queued_work(state: dict) -> bool:
     Returns: whether queue work remains.
     """
     print("state=<private>", file=sys.stderr)
-    for item in state.get("qwen_queue", []):
-        if item.get("status") in {"queued", "running"}:
-            print(True, file=sys.stderr)
-            return True
-    print(False, file=sys.stderr)
-    return False
+    result = acc_native.call(None, "queue_display", action="busy",
+                             statuses=[item.get("status") or "" for item in state.get("qwen_queue", [])])
+    print(result, file=sys.stderr)
+    return result
 
 
 def update_all_finished_announcement(state: dict) -> None:
-    """Track whether all agents have been idle long enough to consider done.
-
-    This manages the all_done_since / all_done_announced state but does NOT
-    trigger any voice announcement — individual agent completion sounds are
-    handled by announce_finish_once() instead.  The blanket "All sessions
-    finished working" message is intentionally suppressed (it fires on every
-    boot when no agents are running).
-
+    """Record the idle transition without playing a blanket announcement.
     Parameters: state - mutable tracker snapshot.
     Returns: None.
     """
     print("state=<private>", file=sys.stderr)
-    if has_active_or_queued_work(state):
-        state["all_done_since"] = None
-        state["all_done_announced"] = False
-        print(None, file=sys.stderr)
-        return
-    if not state.get("all_done_since"):
-        state["all_done_since"] = now()
-        state["all_done_announced"] = False
+    state.update(acc_native.call(None, "queue_display", action="idle", timestamp=now(),
+                                 recorded=bool(state.get("all_done_since")),
+                                 statuses=[item.get("status") or "" for item in state.get("qwen_queue", [])]))
     print(None, file=sys.stderr)
