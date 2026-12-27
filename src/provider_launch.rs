@@ -6,6 +6,16 @@ use serde_json::{json, Value};
 #[derive(Deserialize)]
 #[serde(tag = "action", rename_all = "snake_case")]
 pub(crate) enum Operation {
+    Mention {
+        path: String,
+    },
+    Images {
+        kind: String,
+        native: bool,
+        paths: Vec<String>,
+        header: String,
+        initial: String,
+    },
     Vibe {
         prompt: String,
     },
@@ -206,12 +216,68 @@ fn session(project: String, spec: &str) -> Value {
     result
 }
 
+/// Quote Vibe attachment paths containing Python whitespace.
+/// Parameters: path - absolute image file.
+/// Returns: one image mention.
+fn mention(path: &str) -> String {
+    eprintln!("path=<private>");
+    let result = if path.chars().any(is_space) {
+        format!("@'{path}'")
+    } else {
+        format!("@{path}")
+    };
+    eprintln!("result=<private mention>");
+    result
+}
+
+/// Plan attachments before the caller appends a positional prompt.
+/// Parameters: kind - provider; native - supports image flags; paths - validated files; header - prompt appendix heading; initial - terminal bridge option.
+/// Returns: command insertion position, extra operands, prompt suffix and diagnostic mode.
+fn images(kind: &str, native: bool, paths: Vec<String>, header: &str, initial: &str) -> Value {
+    eprintln!("kind={kind} native={native} paths=<private> header={header} initial={initial}");
+    let result = if paths.is_empty() {
+        json!([null, [], "", null])
+    } else if native {
+        let mut args = Vec::new();
+        for path in paths {
+            args.extend(["--image".to_owned(), path]);
+        }
+        args.push("--".to_owned());
+        json!([null, args, "", "native"])
+    } else if kind == "antigravity" {
+        let payload = crate::pyjson::dumps(&json!(paths), None, true);
+        json!([1, [format!("{initial}{payload}")], "", "terminal"])
+    } else {
+        let mut suffix = format!("\n\n{header}");
+        for path in paths {
+            let entry = if kind == "vibe" {
+                mention(&path)
+            } else {
+                crate::pyjson::dumps(&json!(path), None, true)
+            };
+            suffix.push_str(&format!("\n- {entry}"));
+        }
+        let mode = if kind == "vibe" { "mention" } else { "prompt" };
+        json!([null, [], suffix, mode])
+    };
+    eprintln!("result=<private attachment plan>");
+    result
+}
+
 /// Dispatch a typed provider request without performing external actions.
 /// Parameters: operation - decoded launch operation.
 /// Returns: tracker API response without events.
 pub(crate) fn answer(operation: Operation) -> Value {
     eprintln!("operation=<private launch>");
     let result = match operation {
+        Operation::Mention { path } => json!(mention(&path)),
+        Operation::Images {
+            kind,
+            native,
+            paths,
+            header,
+            initial,
+        } => images(&kind, native, paths, &header, &initial),
         Operation::Vibe { prompt } => json!(vibe(prompt)),
         Operation::Prompt {
             prompt,

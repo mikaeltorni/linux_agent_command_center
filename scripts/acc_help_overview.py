@@ -66,11 +66,8 @@ def _render_overview() -> list[str]:
 def _render_common_flags(subparsers: dict[str, argparse.ArgumentParser]) -> list[str]:
     """Render the table of flags shared by the harness launch commands.
 
-    Every launcher registers the same toggles through the shared
-    ``_add_goal_flags`` / ``_add_note_flags`` / ``_add_image_flags`` helpers, so
-    they are collected once here — with the commands that accept them — instead
-    of forcing the operator to read all twenty-plus command blocks to notice
-    that ``-ng`` or ``-nn`` exist.
+    Read shared launcher flags from the registered parsers so the table
+    lists each toggle once alongside the commands that accept it.
 
     Parameters: subparsers - registered command parsers.
     Returns: rendered reference lines.

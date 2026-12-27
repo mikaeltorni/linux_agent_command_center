@@ -53,6 +53,7 @@ static RESOLVER: LazyLock<Mutex<Resolver>> = LazyLock::new(Mutex::default);
 #[serde(tag = "op", rename_all = "snake_case")]
 enum Request {
     TrackerCommands,
+    TrackerFlags(crate::tracker_commands::flags::Group),
     ScanCandidate { words: Vec<String>, home: std::path::PathBuf },
     ScanIdentity { launch: crate::tracker::scan::Candidate, codex_home: String, digits: String },
     TrackerHelp(crate::tracker_help::Operation),
@@ -216,6 +217,7 @@ fn answer(request: Request) -> Value {
             json!({"result": launch.identity(&codex_home, &digits), "events": []})
         }
         Request::TrackerCommands => crate::tracker_commands::registry(),
+        Request::TrackerFlags(group) => crate::tracker_commands::flags::answer(group),
         Request::TrackerHelp(operation) => crate::tracker_help::answer(operation),
         Request::OpencodeLaunch(operation) => crate::opencode_launch::answer(operation),
         Request::ProviderLaunch(operation) => crate::provider_launch::answer(operation),
