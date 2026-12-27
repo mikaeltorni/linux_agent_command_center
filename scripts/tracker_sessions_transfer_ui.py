@@ -36,14 +36,10 @@ def focused_transfer_quota_markup(limits: Sequence[tuple[str, int]]) -> str:
     Returns: Pango markup for the row's usage column.
     """
     print(f"limits={limits}", file=sys.stderr)
-    chips = []
-    for label, left in limits:
-        red, green, blue = gradient_rgb(left)
-        color = f"#{red:02x}{green:02x}{blue:02x}"
-        chips.append(
-            f'<span foreground="#000000" background="{color}"> {escape(label)} {left}% </span>'
-        )
-    markup = "  ".join(chips) or "Usage unavailable"
+    markup = acc_native.call(
+        None, "session_lifecycle", action="transfer_ui", step="quota",
+        chips=[(escape(label), left, gradient_rgb(left)) for label, left in limits],
+    )
     print(markup, file=sys.stderr)
     return markup
 
@@ -200,19 +196,17 @@ def _pick_focused_transfer_destination_impl(
         Returns: None.
         """
         print(f"combo={combo} options={options} fallback={fallback} preferred={preferred}", file=sys.stderr)
+        entries, selected, sensitive = acc_native.call(
+            None, "session_lifecycle", action="transfer_ui", step="choices",
+            models=combo is models, rows=options, preferred=preferred,
+        )
         combo.remove_all()
-        selected = 0
-        for index, (label, value, default) in enumerate(options):
-            if combo is models and not label.startswith("Configured — "):
-                label = label.partition(" — ")[0]
+        for label, value in entries:
             combo.append(value, label)
-            if default:
-                selected = index
-        if not options:
+        if not entries:
             combo.append_text(fallback)
-        combo.set_sensitive(len(options) > 1)
-        if not preferred or not combo.set_active_id(preferred):
-            combo.set_active(selected)
+        combo.set_sensitive(sensitive)
+        combo.set_active(selected)
         print(None, file=sys.stderr)
 
     def update_efforts(combo):
@@ -223,8 +217,6 @@ def _pick_focused_transfer_destination_impl(
         print(f"combo={combo}", file=sys.stderr)
         if combo.get_active() >= 0:
             tiers = efforts_for_selection(harness, combo.get_active_id() or None)
-            if tiers and not any(default for _, _, default in tiers):
-                tiers = [("Default", "", True), *tiers]
             populate(efforts, tiers, "Not applicable", efforts.get_active_id())
         print(None, file=sys.stderr)
 
@@ -274,9 +266,12 @@ def _pick_focused_transfer_destination_impl(
         """
         print(f"combo={combo} direction={direction} wrap={wrap}", file=sys.stderr)
         if combo.get_sensitive():
-            count = len(combo.get_model())
-            target = combo.get_active() + direction
-            combo.set_active(target % count if wrap else max(0, min(target, count - 1)))
+            target = acc_native.call(
+                None, "session_lifecycle", action="transfer_ui", step="move",
+                count=len(combo.get_model()), current=combo.get_active(),
+                direction=direction, wrap=wrap,
+            )
+            combo.set_active(target)
         print(None, file=sys.stderr)
 
     def handle_key(window, event):
@@ -436,18 +431,12 @@ def _render_transfer_picker(
     """
     print(f"instruction={instruction} rows=<redacted> selected={selected} heading=<redacted> "
           f"extra_text=<redacted> caret={caret}", file=sys.stderr)
-    sys.stdout.write("\033[2J\033[H")
-    if heading:
-        print(heading)
-    print(instruction)
-    if extra_text is not None:
-        print("Type extra instructions; Left/Right edit text")
-    print()
-    for index, (label, _value) in enumerate(rows):
-        print(f"{'>' if index == selected else ' '} {label}")
-    if extra_text is not None:
-        print()
-        print(f"Extra instructions: {extra_text[:caret]}█{extra_text[caret:]}")
+    frame = acc_native.call(
+        None, "session_lifecycle", action="transfer_ui", step="screen",
+        instruction=instruction, labels=[label for label, _ in rows], selected=selected,
+        heading=heading, text=extra_text, caret=caret,
+    )
+    sys.stdout.write(frame)
     sys.stdout.flush()
     print(None, file=sys.stderr)
 
@@ -459,7 +448,10 @@ def _transfer_default(rows: Sequence[tuple[str, Any, bool]]) -> int:
     Returns: first selected index or zero when none is marked.
     """
     print("rows=<redacted choices>", file=sys.stderr)
-    result = next((index for index, row in enumerate(rows) if row[2]), 0)
+    result = acc_native.call(
+        None, "session_lifecycle", action="transfer_ui", step="default",
+        flags=[bool(row[2]) for row in rows],
+    )
     print(result, file=sys.stderr)
     return result
 
