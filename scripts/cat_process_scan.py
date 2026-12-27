@@ -16,25 +16,8 @@ def all_processes() -> dict[int, dict]:
     Returns: process records by PID.
     """
     print("parameters=none", file=sys.stderr)
-    uid = os.getuid()
-    processes = {}
-    for entry in Path("/proc").iterdir():
-        if not entry.name.isdigit():
-            continue
-        pid = int(entry.name)
-        if proc_uid(pid) != uid:
-            continue
-        cmdline = read_cmdline(pid)
-        if not cmdline:
-            continue
-        ppid, start_ticks = read_stat(pid)
-        processes[pid] = {
-            "pid": pid,
-            "ppid": ppid,
-            "start_ticks": start_ticks,
-            "cmdline": cmdline,
-            "env": None,
-        }
+    rows = acc_native.call(None, "scan_snapshot", action="inventory")
+    processes = {row["pid"]: row for row in rows}
     print("processes=<redacted>", file=sys.stderr)
     return processes
 
@@ -45,16 +28,10 @@ def has_ancestor(pid: int, ancestor_pids: set[int], parent_by_pid: dict[int, int
     Returns: whether a target occurs on the parent chain.
     """
     print(f"pid={pid} ancestor_pids={ancestor_pids} parent_by_pid={parent_by_pid}", file=sys.stderr)
-    seen = set()
-    current = parent_by_pid.get(pid, 0)
-    while current and current not in seen:
-        if current in ancestor_pids:
-            print(True, file=sys.stderr)
-            return True
-        seen.add(current)
-        current = parent_by_pid.get(current, 0)
-    print(False, file=sys.stderr)
-    return False
+    result = acc_native.call(None, "scan_snapshot", action="ancestor", pid=pid,
+                             targets=list(ancestor_pids), parents=list(parent_by_pid.items()))
+    print(result, file=sys.stderr)
+    return result
 
 
 def classify_process(proc: dict) -> dict | None:
@@ -115,30 +92,16 @@ def scan_live_agents(state: dict) -> list[str]:
     """
     print("state=<redacted>", file=sys.stderr)
     processes = all_processes()
-    parent_by_pid = {pid: proc["ppid"] for pid, proc in processes.items()}
-    candidates = {}
-    for pid, proc in processes.items():
-        info = classify_process(proc)
-        if info:
-            candidates[pid] = info
-
-    candidate_pids = set(candidates)
-    chosen = {}
-    for pid, info in candidates.items():
-        if has_ancestor(pid, candidate_pids - {pid}, parent_by_pid):
-            continue
-        chosen[pid] = info
-
-    tracked_pids = {
-        int(agent.get("pid") or 0)
-        for agent in state.get("agents", {}).values()
-        if int(agent.get("pid") or 0) > 0
-    }
+    candidates = {pid: info for pid, proc in processes.items() if (info := classify_process(proc))}
+    chosen = acc_native.call(
+        None, "scan_snapshot", action="select",
+        parents=[(pid, proc["ppid"]) for pid, proc in processes.items()],
+        candidates=[(pid, processes[pid]["start_ticks"]) for pid in candidates],
+        tracked=[int(agent.get("pid") or 0) for agent in state.get("agents", {}).values()],
+    )
     added = []
-    for pid, info in sorted(chosen.items()):
-        if pid in tracked_pids:
-            continue
-        token = f"scan-{pid}-{processes[pid]['start_ticks']}"
+    for pid, token in chosen:
+        info = candidates[pid]
         state["agents"][token] = {
             "token": token,
             "pid": pid,
@@ -271,22 +234,13 @@ def latest_claude_session_id(project_path: str) -> str:
     Returns: latest matching conversation ID or empty text.
     """
     print(f"project_path={project_path}", file=sys.stderr)
-    wanted = ""
-    try:
-        wanted = str(Path(project_path).resolve())
-    except OSError:
-        wanted = project_path
-    for entry in claude_all_sessions(limit=80):
-        cwd = str(entry.get("cwd") or "")
-        try:
-            matches = str(Path(cwd).resolve()) == wanted
-        except OSError:
-            matches = cwd == project_path
-        if matches:
-            print("session=<redacted>", file=sys.stderr)
-            return str(entry.get("session_id") or "")
+    result = acc_native.call(
+        None, "runtime_recovery", action="claude_match", project=project_path,
+        rows=[(str(row.get("cwd") or ""), str(row.get("session_id") or ""))
+              for row in claude_all_sessions(limit=80)],
+    )
     print("session=<redacted>", file=sys.stderr)
-    return ""
+    return result
 
 
 def _codex_session_id_for_launch(
@@ -332,57 +286,52 @@ def lookup_runtime_session_id(
     print(f"kind={kind} project_path={project_path} "
           f"env={object.__repr__(env)} entry={object.__repr__(entry)}", file=sys.stderr)
     launch_env = dict(env or {})
-    codex_home = launch_env.get("CODEX_HOME") or AGENT_TYPES.get(kind, {}).get("codex_home", "")
+    saved_env = (entry or {}).get("launch_env") or {}
     since_epoch = _entry_created_at_epoch(entry) if entry else None
-    exclude_ids: set[str] = set()
-    if entry:
-        pre_launch = str(entry.get("pre_launch_runtime_session_id") or "").strip()
-        if pre_launch:
-            exclude_ids.add(pre_launch)
-        exclude_ids.update(
-            claimed_runtime_session_ids(
-                project_path,
-                kind,
-                exclude_session_id=str(entry.get("id") or ""),
-            )
-        )
-    if kind == "grok":
-        saved_env = (entry or {}).get("launch_env") or {}
-        grok_home = (
-            saved_env.get("GROK_HOME") or launch_env.get("GROK_HOME")
-            or saved_env.get("CODEX_HOME") or codex_home
-        )
+    claims = claimed_runtime_session_ids(
+        project_path, kind, exclude_session_id=str(entry.get("id") or ""),
+    ) if entry else ()
+    keys = ("GROK_HOME", "CODEX_HOME", "XDG_DATA_HOME")
+    handler, storage, exclusions = acc_native.call(
+        None, "runtime_recovery", action="lookup", kind=kind, registered=bool(entry),
+        provider=kind in LAUNCHER_MODEL_KINDS,
+        default_home=str(AGENT_TYPES.get(kind, {}).get("codex_home") or ""),
+        current={key: str(launch_env.get(key) or "") for key in keys},
+        saved={key: str(saved_env.get(key) or "") for key in keys},
+        previous=str((entry or {}).get("pre_launch_runtime_session_id") or ""),
+        claimed=list(claims),
+    )
+    exclude_ids = set(exclusions)
+    if handler == "grok":
         result = latest_grok_session_id(
             project_path,
-            str(Path(project_path).absolute() / Path(grok_home).expanduser()),
+            str(Path(project_path).absolute() / Path(storage).expanduser()),
             since_epoch=since_epoch,
             exclude_ids=exclude_ids,
         )
-    elif kind == "opencode":
-        storage_env = (entry.get("launch_env") or {}) if entry else launch_env
+    elif handler == "opencode":
         result = latest_opencode_session_id(
             project_path,
-            data_home=storage_env.get("XDG_DATA_HOME") or "",
+            data_home=storage,
             since_epoch=since_epoch,
             exclude_ids=exclude_ids,
         )
-    elif kind == "cline":
-        saved_env = (entry or {}).get("launch_env") or {}
+    elif handler == "cline":
         _, options = cline_storage_options(list((entry or {}).get("launch_command") or []))
         history_env = cline_history_env(project_path, {**launch_env, **saved_env}, options)
         result = latest_cline_session_id(project_path, env=history_env)
-    elif kind == "claude":
+    elif handler == "claude":
         result = latest_claude_session_id(project_path)
-    elif entry and (kind == "codex" or kind in LAUNCHER_MODEL_KINDS):
+    elif handler == "launch":
         result = _codex_session_id_for_launch(
             entry,
-            codex_home,
+            storage,
             project_path,
             since_epoch=since_epoch,
             exclude_ids=exclude_ids,
         )
-    elif kind == "codex" or kind in LAUNCHER_MODEL_KINDS:
-        result = latest_session_id(kind, project_path, codex_home)
+    elif handler == "latest":
+        result = latest_session_id(kind, project_path, storage)
     else:
         result = ""
     print("session=<redacted>", file=sys.stderr)
@@ -433,6 +382,46 @@ def runtime_session_id_exists(entry: dict, session_id: str) -> bool:
     print(_result, file=sys.stderr)
     return _result
 
+
+def _cline_restore_exists(project_path: str, launch_env: dict, options: dict, runtime_id: str) -> bool:
+    """Probe the selected local Cline paths before invoking the history command.
+    Parameters: project_path - original directory; launch_env - saved environment;
+        options - storage flags; runtime_id - normalized candidate.
+    Returns: whether local records or the history command confirm this ID.
+    """
+    print(f"project_path={project_path} launch_env=<private> options=<storage> runtime_id=<private>",
+          file=sys.stderr)
+    from acc_runtime_history import cline_local_session_exists
+
+    cline_env = cline_history_env(project_path, launch_env, options)
+    paths = acc_native.call(
+        None, "runtime_recovery", action="cline_paths", cwd=str(Path(project_path).absolute()),
+        home=str(Path.home()), settings={key: cline_env.get(key, "") for key in
+                                        (*CLINE_STORAGE_ENV_VARS, "CLINE_HUB_ADDRESS")},
+    )
+    if paths and cline_local_session_exists(runtime_id, *map(Path, paths)):
+        print(True, file=sys.stderr)
+        return True
+    try:
+        result = subprocess.run(
+            [AGENT_TYPES["cline"]["command"], "history", "--json"],
+            cwd=project_path,
+            env=cline_env,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            text=True,
+            timeout=10,
+            check=False,
+        )
+        entries = json.loads(result.stdout or "[]") if result.returncode == 0 else []
+    except (OSError, ValueError, subprocess.TimeoutExpired):
+        print(False, file=sys.stderr)
+        return False
+    result = any(str(item.get("sessionId") or "") == runtime_id for item in entries if isinstance(item, dict))
+    print(result, file=sys.stderr)
+    return result
+
+
 def _runtime_session_id_exists_impl(entry: dict, session_id: str) -> bool:
     """Validate an upstream session identifier for an ACC registry row.
 
@@ -440,42 +429,41 @@ def _runtime_session_id_exists_impl(entry: dict, session_id: str) -> bool:
     Returns: whether the exact session can be safely selected for restore.
     """
     print(f"entry={object.__repr__(entry)} session_id=<redacted>", file=sys.stderr)
-    runtime_id = str(session_id or "").strip()
-    if not runtime_id:
-        print(False, file=sys.stderr)
-        return False
     kind = str(entry.get("kind") or "")
-    if kind == "antigravity":
+    options = {}
+    explicit = ""
+    candidate = str(session_id or "").strip()
+    if kind == "cline" and candidate:
+        _, options = cline_storage_options(list(entry.get("launch_command") or []))
+        explicit = options.get("--id") or ""
+    elif kind == "claude" and candidate:
+        _, explicit = claude_resume_options(list(entry.get("launch_command") or []))
+    handler, runtime_id = acc_native.call(
+        None, "runtime_recovery", action="validate", kind=kind, id=candidate,
+        previous=str(entry.get("pre_launch_runtime_session_id") or ""), explicit=explicit or "",
+        stored=str(entry.get("runtime_session_id") or ""), provider=kind in LAUNCHER_MODEL_KINDS,
+    )
+    if not handler or handler == "stored":
+        result = bool(handler)
+        print(result, file=sys.stderr)
+        return result
+    if handler == "antigravity":
         from antigravity_status import saved_conversation_exists
 
         result = saved_conversation_exists(Path.home(), runtime_id)
         print(result, file=sys.stderr)
         return result
-    if kind == "opencode":
+    if handler == "opencode":
         from opencode_status import valid_session
 
         result = valid_session(entry, runtime_id, _entry_created_at_epoch(entry))
         print(result, file=sys.stderr)
         return result
-    options = {}
-    explicit_claude_id = ""
-    if kind == "cline":
-        _, options = cline_storage_options(list(entry.get("launch_command") or []))
-    elif kind == "claude":
-        _, explicit_claude_id = claude_resume_options(list(entry.get("launch_command") or []))
-    if (runtime_id not in {options.get("--id"), explicit_claude_id}
-            and runtime_id == str(entry.get("pre_launch_runtime_session_id") or "").strip()):
-        print(False, file=sys.stderr)
-        return False
     project_path = str(entry.get("project_path") or "")
     launch_env = dict(entry.get("launch_env") or {})
     codex_home = launch_env.get("CODEX_HOME") or AGENT_TYPES.get(kind, {}).get("codex_home", "")
     created_at = _entry_created_at_epoch(entry)
-    if kind == "vibe":
-        result = runtime_id == str(entry.get("runtime_session_id") or "").strip()
-        print(result, file=sys.stderr)
-        return result
-    if kind == "grok":
+    if handler == "grok":
         from urllib.parse import quote
 
         try:
@@ -491,11 +479,11 @@ def _runtime_session_id_exists_impl(entry: dict, session_id: str) -> bool:
                                  paths=[str(session_dir)], since=created_at)
         print(result, file=sys.stderr)
         return result
-    if kind == "claude":
+    if handler in {"claude", "explicit"}:
         from session_worktree import _claude_session_files
 
         matches = _claude_session_files(runtime_id, launch_env.get("CLAUDE_CONFIG_DIR") or "")
-        if runtime_id == explicit_claude_id:
+        if handler == "explicit":
             result = len(matches) == 1
             print(result, file=sys.stderr)
             return result
@@ -503,39 +491,11 @@ def _runtime_session_id_exists_impl(entry: dict, session_id: str) -> bool:
                                  paths=[str(path) for path in matches], since=created_at)
         print(result, file=sys.stderr)
         return result
-    if kind == "cline":
-        from acc_runtime_history import cline_local_session_exists
-
-        cline_env = cline_history_env(project_path, launch_env, options)
-        cwd = Path(project_path).absolute()
-        if (cline_env.get("CLINE_SESSION_BACKEND_MODE", "").strip() in {"", "auto", "local"}
-                and not cline_env.get("CLINE_HUB_ADDRESS", "").strip()):
-            home = cwd / (cline_env.get("CLINE_DIR", "").strip() or Path.home() / ".cline")
-            data = cwd / (cline_env.get("CLINE_DATA_DIR", "").strip() or home / "data")
-            database = cwd / (cline_env.get("CLINE_DB_DATA_DIR", "").strip() or data / "db") / "sessions.db"
-            sessions = cwd / (cline_env.get("CLINE_SESSION_DATA_DIR", "").strip() or data / "sessions")
-            if cline_local_session_exists(runtime_id, database, sessions):
-                print(True, file=sys.stderr)
-                return True
-        try:
-            result = subprocess.run(
-                [AGENT_TYPES["cline"]["command"], "history", "--json"],
-                cwd=project_path,
-                env=cline_env,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.DEVNULL,
-                text=True,
-                timeout=10,
-                check=False,
-            )
-            entries = json.loads(result.stdout or "[]") if result.returncode == 0 else []
-        except (OSError, ValueError, subprocess.TimeoutExpired):
-            print(False, file=sys.stderr)
-            return False
-        result = any(str(item.get("sessionId") or "") == runtime_id for item in entries if isinstance(item, dict))
+    if handler == "cline":
+        result = _cline_restore_exists(project_path, launch_env, options, runtime_id)
         print(result, file=sys.stderr)
         return result
-    if kind in {"codex", "qwen", "openrouter", "nvidia", "api"}:
+    if handler == "rollout":
         root = session_root_for_kind(kind, codex_home)
         evidence = _rollout_evidence(entry) if kind == "codex" else {"command": [], "prompt": None}
         result = acc_native.call(None, "runtime_recovery", action="rollout_exists", root=str(root),

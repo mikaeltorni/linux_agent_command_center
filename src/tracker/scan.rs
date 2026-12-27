@@ -1,5 +1,6 @@
 //! Find Codex-style agents that were started outside ACC.
 
+pub mod snapshot;
 use super::speech::variable;
 use super::{pid, rows, text, Object, Tracker};
 use crate::state::home_dir;
