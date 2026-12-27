@@ -259,7 +259,11 @@ def _normalize_transfer_effort(raw: str | None) -> str | None:
 
 
 def _clear_inherited_transfer_identity() -> None:
-    """Remove source-agent identity before building receiver launch metadata."""
+    """Remove source-agent identity before building receiver launch metadata.
+    Parameters: none.
+    Returns: None.
+    """
+    print("parameters=none", file=sys.stderr)
     cleared = [
         name
         for name in _TRANSFER_INHERITED_IDENTITY_VARS
@@ -270,16 +274,17 @@ def _clear_inherited_transfer_identity() -> None:
             "transfer cleared inherited receiver identity "
             f"vars={','.join(cleared)}"
         )
+    print(None, file=sys.stderr)
 
 
 def cmd_transfer(args) -> int:
     """Continue a task inside an existing git worktree (standalone transfer CLI).
 
     Thin wrapper delegating to _cmd_transfer_impl.
-    Parameters: args.
+    Parameters: args - parsed transfer command.
     Returns: the _cmd_transfer_impl result.
     """
-    print(f"args={args}", file=sys.stderr)
+    print("args=<redacted transfer>", file=sys.stderr)
     _result = _cmd_transfer_impl(args)
     print(_result, file=sys.stderr)
     return _result
@@ -297,7 +302,7 @@ def _cmd_transfer_impl(args) -> int:
     Parameters: args - parsed transfer command with worktree, source, prompt, harness, model, effort, linkage and preview options.
     Returns: 0 on success, 2 on validation failure, or the launch/finalization status.
     """
-    print(f"args={args}", file=sys.stderr)
+    print("args=<redacted transfer>", file=sys.stderr)
     worktree = getattr(args, "worktree", "") or ""
     session_id = getattr(args, "session_id", "") or ""
     source_reference = getattr(args, "source_session", "") or ""

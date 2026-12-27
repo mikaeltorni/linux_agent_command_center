@@ -599,7 +599,10 @@ def _cmd_transfer_stopped_impl(args) -> int:
     The same published STOPPED snapshot that drives the status UI is checked
     again before submitting the batch. Children open receiving terminals together;
     clearing the picker's Kitty id prevents a child from closing the menu.
+    Parameters: args - parsed batch transfer command.
+    Returns: zero on success or cancellation, one for failed transfers and two for invalid destinations.
     """
+    print("args=<redacted batch transfer>", file=sys.stderr)
     sources = _current_stopped_secondary_codex_sources()
     if not sources:
         message = "No live STOPPED Codex windows on secondary accounts."
@@ -607,23 +610,28 @@ def _cmd_transfer_stopped_impl(args) -> int:
         append_log("batch transfer skipped: no eligible STOPPED Codex windows")
         if not sys.stdin.isatty():
             notify_message(message)
+        print(0, file=sys.stderr)
         return 0
     if not sys.stdin.isatty():
         append_log(f"batch transfer menu opening sources={len(sources)}")
-        return spawn_terminal_with_command(
+        status = spawn_terminal_with_command(
             "agent-command-center transfer-stopped",
             title="Transfer STOPPED Codex windows",
             kind="codex",
             close_on_child_exit=True,
         )
+        print(status, file=sys.stderr)
+        return status
     options = _transfer_codex_instance_options(logged_in_only=True)
     if not options:
         print("No logged-in Codex destination account is available.", file=sys.stderr)
         append_log("batch transfer refused: no logged-in destination")
+        print(2, file=sys.stderr)
         return 2
     destination = select_codex_transfer_destination(options, len(sources))
     if destination is None:
         append_log("batch transfer cancelled")
+        print(0, file=sys.stderr)
         return 0
     try:
         resolve_instance(destination)
@@ -631,11 +639,13 @@ def _cmd_transfer_stopped_impl(args) -> int:
     except CodexInstanceError as exc:
         print(f"Batch transfer refused: {exc}", file=sys.stderr)
         append_log(f"batch transfer invalid destination: {exc}")
+        print(2, file=sys.stderr)
         return 2
     if _codex_destination_usage_limited(destination):
         message = f"CX{destination} is waiting on a usage limit; no source windows were changed."
         print(message, file=sys.stderr)
         append_log(f"batch transfer refused usage-limited destination={destination}")
+        print(1, file=sys.stderr)
         return 1
     child_env = dict(os.environ)
     child_env.pop("KITTY_WINDOW_ID", None)
@@ -658,7 +668,11 @@ def _cmd_transfer_stopped_impl(args) -> int:
         eligible.append(entry)
 
     def launch(entry: dict) -> subprocess.CompletedProcess[str] | OSError:
-        """Start one independent transfer; the pool submits every source first."""
+        """Start one independent transfer.
+        Parameters: entry - source bookmark.
+        Returns: the child process result or launch error.
+        """
+        print("entry=<redacted session>", file=sys.stderr)
         session_id = str(entry.get("id") or "")
         argv = [
             "agent-command-center", "transfer", "--source-session", session_id,
@@ -666,9 +680,12 @@ def _cmd_transfer_stopped_impl(args) -> int:
         ]
         append_log(f"batch transfer launching source={session_id} destination={destination}")
         try:
-            return subprocess.run(argv, env=child_env, capture_output=True, text=True, check=False)
+            result = subprocess.run(argv, env=child_env, capture_output=True, text=True, check=False)
         except OSError as exc:
+            print("result=<redacted launch error>", file=sys.stderr)
             return exc
+        print("result=<redacted process>", file=sys.stderr)
+        return result
 
     # Transfer children run in parallel; collect their results in source order.
     with ThreadPoolExecutor(max_workers=max(1, len(eligible))) as pool:
@@ -712,8 +729,11 @@ def _cmd_transfer_stopped_impl(args) -> int:
         print("Receiver is available in Super+S, but its terminal could not be focused.", file=sys.stderr)
         append_log(f"batch transfer receiver focus failed receiver={receiver_ids[-1]}")
         notify_message(f"Transferred to CX{destination}. Open the receiver in Super+S.", error=True)
+        print(1, file=sys.stderr)
         return 1
     if failed:
         notify_message(f"Transferred {transferred} window(s) to CX{destination}; {failed} failed.", error=True)
     append_log(f"batch transfer finished launched={transferred} failed={failed} destination={destination}")
-    return 1 if failed else 0
+    status = 1 if failed else 0
+    print(status, file=sys.stderr)
+    return status
