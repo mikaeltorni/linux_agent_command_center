@@ -48,7 +48,7 @@ def restore_session(
         retry_queued_turn - re-arm the interrupted Codex wait after account retargeting.
     Returns: whether the requested session is available or was restored.
     """
-    print(f"session_id={session_id} root={root} runtime_session_id=<redacted> "
+    print(f"session_id=<redacted> root={root} runtime_session_id=<redacted> "
           f"runtime_id_resolver={runtime_id_resolver} runtime_id_validator={runtime_id_validator} "
           f"replace_live={replace_live} boot_restore={boot_restore} retry_queued_turn={retry_queued_turn}", file=sys.stderr)
     entry = get_session(session_id, root=root)
@@ -145,7 +145,7 @@ def _restore_pane(request: _RestoreRequest, identity: _RestoreIdentity, retry_qu
             "session restored id=%s tmux=%s runtime=%s",
             session_id,
             request.tmux_name,
-            runtime_id or "(latest)",
+            "<redacted>" if runtime_id else "(latest)",
         )
         _deliver_continuation(request, identity, continuation, restore_env, reopened_at_ns)
     print(rc == 0, file=sys.stderr)
@@ -165,7 +165,7 @@ def reload_session(
     Parameters: session_id - ACC session ID, root - registry directory, runtime_session_id - native conversation ID, runtime_id_resolver - conversation lookup, runtime_id_validator - conversation check
     Returns: whether the pane was restored.
     """
-    print(f"session_id={session_id} root={root} runtime_session_id=<redacted> runtime_id_resolver={runtime_id_resolver} runtime_id_validator={runtime_id_validator}", file=sys.stderr)
+    print(f"session_id=<redacted> root={root} runtime_session_id=<redacted> runtime_id_resolver={runtime_id_resolver} runtime_id_validator={runtime_id_validator}", file=sys.stderr)
     result = restore_session(
         session_id,
         root=root,
@@ -433,7 +433,7 @@ def ensure_session_live(
     Parameters: session_id - ACC session ID, root - registry directory, runtime_id_resolver - conversation lookup, runtime_id_validator - conversation check
     Returns: live row or None.
     """
-    print(f"session_id={session_id} root={root} runtime_id_resolver={runtime_id_resolver} runtime_id_validator={runtime_id_validator}", file=sys.stderr)
+    print(f"session_id=<redacted> root={root} runtime_id_resolver={runtime_id_resolver} runtime_id_validator={runtime_id_validator}", file=sys.stderr)
     entry = get_session(session_id, root=root)
     if not entry:
         print(None, file=sys.stderr)
@@ -467,7 +467,7 @@ def attach_session(
         terminal_title_setter - optional outer terminal title callback.
     Returns: terminal attach exit status.
     """
-    print(f"session_id={session_id} root={root} runtime_id_resolver={runtime_id_resolver} runtime_id_validator={runtime_id_validator} terminal_title_setter={terminal_title_setter}", file=sys.stderr)
+    print(f"session_id=<redacted> root={root} runtime_id_resolver={runtime_id_resolver} runtime_id_validator={runtime_id_validator} terminal_title_setter={terminal_title_setter}", file=sys.stderr)
     entry = ensure_session_live(
         session_id,
         root=root,
@@ -531,7 +531,7 @@ def reassert_session_title(session_id: str, root: Path | None = None) -> int:
     Parameters: session_id - ACC session ID, root - registry directory
     Returns: zero on success, one when unavailable.
     """
-    print(f"session_id={session_id} root={root}", file=sys.stderr)
+    print(f"session_id=<redacted> root={root}", file=sys.stderr)
     entry = get_session(session_id, root=root)
     if not entry:
         print(1, file=sys.stderr)
@@ -566,7 +566,7 @@ def attach_session_in_new_terminal(
         route_monitor - apply project placement even without a saved display.
     Returns: terminal launch exit status.
     """
-    print(f"session_id={session_id} root={root} runtime_id_resolver={runtime_id_resolver} runtime_id_validator={runtime_id_validator} route_monitor={route_monitor}", file=sys.stderr)
+    print(f"session_id=<redacted> root={root} runtime_id_resolver={runtime_id_resolver} runtime_id_validator={runtime_id_validator} route_monitor={route_monitor}", file=sys.stderr)
     entry = ensure_session_live(
         session_id,
         root=root,
@@ -616,7 +616,7 @@ def focus_attached_session_window(session_id: str, root: Path | None = None) -> 
     Parameters: session_id - ACC session ID, root - registry directory
     Returns: whether the terminal was activated.
     """
-    print(f"session_id={session_id} root={root}", file=sys.stderr)
+    print(f"session_id=<redacted> root={root}", file=sys.stderr)
     entry = get_session(session_id, root=root)
     tmux_name = str((entry or {}).get("tmux_name") or "").strip()
     xdotool = shutil.which("xdotool")
