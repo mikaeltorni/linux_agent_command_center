@@ -9,17 +9,17 @@ use serde_json::Value;
 /// One change to one row.
 #[derive(Deserialize)]
 pub struct Patch {
-    id: String,
+    pub(super) id: String,
     /// Fields that must still hold these values. Null also matches a missing field.
     #[serde(default)]
-    expected: Row,
+    pub(super) expected: Row,
     /// Launch variables that must still hold these values.
     #[serde(default)]
-    expected_env: Row,
+    pub(super) expected_env: Row,
     /// A number field that must not already be newer than the new value.
     #[serde(default)]
-    newest: Option<String>,
-    set: Row,
+    pub(super) newest: Option<String>,
+    pub(super) set: Row,
 }
 
 /// A native conversation to save in a row.
