@@ -169,11 +169,13 @@ fn finish_ended_items(tracker: &Tracker, state: &mut Object) -> bool {
 /// Parameters: state - agent table.
 /// Returns: whether the record changed.
 fn mark_all_done(state: &mut Object) -> bool {
+    eprintln!("state=<private>");
     let items = state.get("qwen_queue").and_then(Value::as_array);
     let busy = items.into_iter().flatten().any(|item| matches!(item["status"].as_str(), Some("queued" | "running")));
     let since = if busy {
         Value::Null
     } else if flag(state, "all_done_since") {
+        eprintln!("false");
         return false;
     } else {
         now().into()
@@ -181,5 +183,6 @@ fn mark_all_done(state: &mut Object) -> bool {
     let unchanged = state.get("all_done_since") == Some(&since) && state.get("all_done_announced") == Some(&Value::Bool(false));
     state.insert("all_done_since".into(), since);
     state.insert("all_done_announced".into(), false.into());
+    eprintln!("{}", !unchanged);
     !unchanged
 }

@@ -13,12 +13,22 @@ from pathlib import Path
 
 
 def tracked_agents(state: dict) -> list[dict]:
-    """Return all tracked agent records."""
-    return sorted(state.get("agents", {}).values(), key=lambda item: item.get("started_at") or "")
+    """Return all tracked agent records.
+    Parameters: state - tracker snapshot.
+    Returns: tracked records in start order.
+    """
+    print("state=<private>", file=sys.stderr)
+    result = sorted(state.get("agents", {}).values(), key=lambda item: item.get("started_at") or "")
+    print("result=<private>", file=sys.stderr)
+    return result
 
 
 def active_agents(state: dict) -> list[dict]:
-    """Return agent records that are currently active."""
+    """Return agent records that are currently active.
+    Parameters: state - tracker snapshot.
+    Returns: active or recently visible records.
+    """
+    print("state=<private>", file=sys.stderr)
     visible = []
     current = datetime.now(timezone.utc)
     for agent in state.get("agents", {}).values():
@@ -28,7 +38,9 @@ def active_agents(state: dict) -> list[dict]:
         show_until = parse_time(agent.get("show_until"))
         if show_until and (current - show_until).total_seconds() < 3:
             visible.append(agent)
-    return sorted(visible, key=lambda item: item.get("active_started_at") or item.get("started_at") or "")
+    result = sorted(visible, key=lambda item: item.get("active_started_at") or item.get("started_at") or "")
+    print("result=<private>", file=sys.stderr)
+    return result
 
 
 def print_agents(agents: list[dict], state: dict, *, output=None) -> None:
@@ -48,11 +60,16 @@ def print_agents(agents: list[dict], state: dict, *, output=None) -> None:
 
 
 def queue_counts(state: dict) -> dict[str, int]:
-    """Count Local queue items by status."""
+    """Count Local queue items by status.
+    Parameters: state - tracker snapshot.
+    Returns: counts indexed by status.
+    """
+    print("state=<private>", file=sys.stderr)
     counts = {"queued": 0, "running": 0, "done": 0, "failed": 0, "cancelled": 0}
     for item in state.get("qwen_queue", []):
         status = item.get("status", "queued")
         counts[status] = counts.get(status, 0) + 1
+    print(counts, file=sys.stderr)
     return counts
 
 
@@ -242,8 +259,13 @@ def announce_start_async(
     Tracker state is registered synchronously before this call. Speech itself
     runs detached because cold synthesis can take several seconds and must not
     sit on the launcher's critical path.
+    Parameters: label - provider; voice - speaker; codex_home - account directory;
+        project_name - spoken name; model_name - spoken model.
+    Returns: None.
     """
+    print(f"label={label} voice={voice} codex_home=<private> project_name=<private> model_name={model_name}", file=sys.stderr)
     if not voice:
+        print(None, file=sys.stderr)
         return
     spawn_agent_tts(
         [
@@ -263,6 +285,7 @@ def announce_start_async(
         ]
     )
     append_log(f"queued start announce label={label} project={project_name} voice={voice}")
+    print(None, file=sys.stderr)
 
 
 def announce_finish_async(
@@ -284,9 +307,9 @@ def announce_finish_async(
         model_name - spoken model label; terminal_pid - tracked process.
     Returns: None.
     """
-    print(f"label={label} voice={voice} codex_home={codex_home} project_name={project_name} "
-          f"current_project_path={current_project_path} task_description={task_description} "
-          f"completion_message={completion_message} model_name={model_name} terminal_pid={terminal_pid}",
+    print(f"label={label} voice={voice} codex_home=<private> project_name=<private> "
+          f"current_project_path=<private> task_description=<private> "
+          f"completion_message=<private> model_name={model_name} terminal_pid={terminal_pid}",
           file=sys.stderr)
     if not voice:
         print(None, file=sys.stderr)
@@ -349,10 +372,16 @@ def announce_finish_async(
 
 
 def has_active_or_queued_work(state: dict) -> bool:
-    """Return whether tracked or queued work remains."""
+    """Return whether tracked or queued work remains.
+    Parameters: state - tracker snapshot.
+    Returns: whether queue work remains.
+    """
+    print("state=<private>", file=sys.stderr)
     for item in state.get("qwen_queue", []):
         if item.get("status") in {"queued", "running"}:
+            print(True, file=sys.stderr)
             return True
+    print(False, file=sys.stderr)
     return False
 
 
@@ -365,13 +394,16 @@ def update_all_finished_announcement(state: dict) -> None:
     finished working" message is intentionally suppressed (it fires on every
     boot when no agents are running).
 
-    Args:
-        state: The current tracker state dictionary.
+    Parameters: state - mutable tracker snapshot.
+    Returns: None.
     """
+    print("state=<private>", file=sys.stderr)
     if has_active_or_queued_work(state):
         state["all_done_since"] = None
         state["all_done_announced"] = False
+        print(None, file=sys.stderr)
         return
     if not state.get("all_done_since"):
         state["all_done_since"] = now()
         state["all_done_announced"] = False
+    print(None, file=sys.stderr)
