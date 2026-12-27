@@ -264,3 +264,31 @@ def test_retarget_keeps_failover_settings_on_source_account(account_session):
     assert moved["runtime_session_id"] == THREAD
     assert fields.keys().isdisjoint(moved)
     print(None)
+
+
+@pytest.mark.parametrize("case", ["unsafe-id", "changed-id", "broken-link"])
+def test_retarget_rejects_unconfirmed_rollout(account_session, case):
+    """Reject ambiguous rollout paths before copying any native goal.
+    Parameters: account_session - isolated homes and saved conversation; case - conflicting input.
+    Returns: None.
+    """
+    print(f"account_session=<redacted> case={case}")
+    source, target, entry = account_session
+    seed_goal(source)
+    destination = target / "sessions" / f"rollout-{THREAD}.jsonl"
+    if case == "unsafe-id":
+        sessions.patch_sessions([{"id": entry["id"], "set": {"runtime_session_id": "../thread"}}])
+    if case == "broken-link":
+        destination.parent.mkdir(exist_ok=True, parents=True)
+        destination.symlink_to(target / "missing")
+    before = sessions.get_session(entry["id"])
+    with pytest.raises(ValueError):
+        sessions.update_session_codex_home(
+            entry["id"], home=str(target), instance_id=2,
+            expected_runtime_id="changed" if case == "changed-id" else None,
+        )
+    assert sessions.get_session(entry["id"]) == before
+    assert destination.is_symlink() == (case == "broken-link")
+    assert not destination.exists()
+    assert not (target / "goals_1.sqlite").exists()
+    print(None)
