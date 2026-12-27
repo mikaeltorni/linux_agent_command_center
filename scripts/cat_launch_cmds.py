@@ -11,6 +11,31 @@ from pathlib import Path
 
 
 
+def _provider_options(kind, model, commit=False, resume=False):
+    """Request runtime-specific launch keywords from the native dispatcher.
+    Parameters: kind - provider; model - selected model; commit - commit mode; resume - continuation mode.
+    Returns: keyword arguments for the launch hook.
+    """
+    print(f"kind={kind} model={model} commit={commit} resume={resume}", file=sys.stderr)
+    result = acc_native.call(None, "provider_launch", action="options", kind=kind,
+                             model=model, commit=commit, resume=resume)
+    print(result, file=sys.stderr)
+    return result
+
+
+def _provider_prompt(prompt, repository, requested, recursive=False):
+    """Fetch optional research and pass it to the native prompt builder.
+    Parameters: prompt - goal-adjusted prompt; repository - requested target; requested - fetch research; recursive - Claude loop mode.
+    Returns: prepared provider prompt.
+    """
+    print(f"prompt=<private> repository=<private> requested={requested} recursive={recursive}", file=sys.stderr)
+    research = fetch_supergoal_research(repository) if requested else ""
+    result = acc_native.call(None, "provider_launch", action="prompt", prompt=prompt,
+                             recursive=recursive, repository=repository, research=research)
+    print("result=<private prompt>", file=sys.stderr)
+    return result
+
+
 def vibe_goal_text(prompt: str) -> str:
     """Express ACC's goal prefix as text understood by Vibe's interactive CLI.
 
@@ -18,10 +43,7 @@ def vibe_goal_text(prompt: str) -> str:
     Returns: Vibe-compatible prompt preserving the user's goal.
     """
     print("prompt=<private>", file=sys.stderr)
-    if prompt == "/goal" or prompt.startswith("/goal "):
-        result = "Goal: " + prompt[len("/goal"):].lstrip()
-    else:
-        result = prompt
+    result = acc_native.call(None, "provider_launch", action="vibe", prompt=prompt)
     print("result=<private prompt>", file=sys.stderr)
     return result
 
@@ -34,16 +56,13 @@ def antigravity_selection(model, effort):
     """
     print(f"model={model} effort={effort}", file=sys.stderr)
     model = resolve_model_flag("antigravity", model or "neon") or model
-    for spec in model_specs("antigravity"):
-        base = spec.model.removesuffix("-medium")
-        variants = tuple(f"{base}-{tier}" for tier in spec.efforts)
-        if effort and (model == spec.model or model in variants):
-            if effort not in spec.efforts:
-                raise ValueError(f"{spec.label} does not support {effort} reasoning")
-            result = f"{base}-{effort}", None
-            print(result, file=sys.stderr)
-            return result
-    result = model, effort
+    selection = acc_native.call(
+        None, "provider_launch", action="antigravity", model=model, effort=effort,
+        catalog=[(spec.model, spec.label, spec.efforts) for spec in model_specs("antigravity")],
+    )
+    if isinstance(selection, str):
+        raise ValueError(selection)
+    result = tuple(selection)
     print(result, file=sys.stderr)
     return result
 
@@ -70,10 +89,7 @@ def cmd_launch_antigravity(args) -> int:
         if raw_prompt and should_prefix_goal(args, supergoal_requested)
         else raw_prompt
     )
-    research = fetch_supergoal_research(supergoal_repo) if raw_prompt and supergoal_requested else ""
-    if research:
-        search_target = supergoal_repo or "the default repository"
-        prompt = f"{prompt}\n\nSearch results for `{search_target}`:\n{research}\n"
+    prompt = _provider_prompt(prompt, supergoal_repo, supergoal_requested)
     prompt = apply_night_mode_prompt(prompt, getattr(args, "night_mode", False))
     try:
         model, effort = antigravity_selection(args.model, args.reasoning_effort)
@@ -83,9 +99,9 @@ def cmd_launch_antigravity(args) -> int:
         return 2
     if raw_prompt:
         set_launch_prompt_title("antigravity", raw_prompt, resolve_project_root())
-    result = launch_agent("antigravity", prompt, model=model,
+    result = launch_agent("antigravity", prompt, **_provider_options("antigravity", model),
                           note_text=launch_note_text(args, raw_prompt),
-                          reasoning_effort=effort, interactive=True, image_paths=args.images,
+                          reasoning_effort=effort, image_paths=args.images,
                           no_skills=getattr(args, "no_skills", False))
     print(result, file=sys.stderr)
     return result
@@ -109,7 +125,7 @@ def cmd_launch_vibe(args) -> int:
         prompt = vibe_goal_text(prompt)
         project = resolve_project_root()
         set_launch_prompt_title("vibe", raw_prompt, project)
-    result = launch_agent("vibe", prompt, model=args.model,
+    result = launch_agent("vibe", prompt, **_provider_options("vibe", args.model),
                           reasoning_effort=args.reasoning_effort,
                           note_text=launch_note_text(args, raw_prompt),
                           image_paths=getattr(args, "images", []),
@@ -195,12 +211,9 @@ def _cmd_launch_codex_impl(args) -> int:
         set_launch_prompt_title(kind, raw_prompt, project_path)
     if commit_mode:
         prompt = apply_commit_skill(prompt)
-    kwargs = {}
+    kwargs = _provider_options(kind, getattr(args, "model", None), commit_mode)
     if commit_mode:
         kwargs["completion_message"] = completion_message_for_project(human_project_name(project_path))
-    model = getattr(args, "model", None)
-    if model:
-        kwargs["model"] = model
     priority_instance = 0
     explicit_instance = os.environ.get(ACC_CODEX_INSTANCE_ENV)
     if (kind == "codex" and command_name == "cx" and not commit_mode
@@ -214,7 +227,6 @@ def _cmd_launch_codex_impl(args) -> int:
         result = launch_agent(
             kind,
             prompt,
-            resume=False,
             reasoning_effort=args.reasoning_effort,
             note_text=launch_note_text(args, raw_prompt, commit_mode=commit_mode),
             image_paths=getattr(args, "images", []),
@@ -257,12 +269,7 @@ def cmd_launch_claude(args) -> int:
     prompt = raw_prompt
     if should_prefix_goal(args, supergoal_requested):
         prompt = prefix_goal(prompt)
-    if getattr(args, "recursive", False):
-        prompt = f"/loop {prompt}"
-    research = fetch_supergoal_research(supergoal_repo) if supergoal_requested else ""
-    if research:
-        target = supergoal_repo or "the default repository"
-        prompt = f"{prompt}\n\nSearch results for `{target}`:\n{research}\n"
+    prompt = _provider_prompt(prompt, supergoal_repo, supergoal_requested, getattr(args, "recursive", False))
     prompt = apply_night_mode_prompt(prompt, getattr(args, "night_mode", False))
     if commit_mode:
         # Commit flows speak an explicit "commit complete" message, so keep the
@@ -272,12 +279,9 @@ def cmd_launch_claude(args) -> int:
         set_launch_prompt_title("claude", raw_prompt, project_path)
     if commit_mode:
         prompt = apply_claude_commit_skill(prompt)
-    kwargs = {}
+    kwargs = _provider_options("claude", getattr(args, "model", None), commit_mode)
     if commit_mode:
         kwargs["completion_message"] = completion_message_for_project(human_project_name(project_path))
-    model = getattr(args, "model", None)
-    if model:
-        kwargs["model"] = model
     result = launch_agent(
         "claude",
         prompt,
@@ -313,17 +317,14 @@ def cmd_launch_cline(args) -> int:
     prompt = raw_prompt
     if (getattr(args, "goal", False) or supergoal_requested) and not getattr(args, "no_goal", False):
         prompt = prefix_goal(prompt)
-    research = fetch_supergoal_research(supergoal_repo) if raw_prompt and supergoal_requested else ""
-    if research:
-        search_target = supergoal_repo or "the default repository"
-        prompt = f"{prompt}\n\nSearch results for `{search_target}`:\n{research}\n"
+    prompt = _provider_prompt(prompt, supergoal_repo, supergoal_requested)
     if commit_mode:
         set_terminal_prompt_title(build_window_title(raw_prompt, project_path))
         prompt = apply_claude_commit_skill(prompt)
     else:
         set_launch_prompt_title("cline", raw_prompt, project_path)
     prompt = apply_night_mode_prompt(prompt, getattr(args, "night_mode", False))
-    kwargs = {}
+    kwargs = _provider_options("cline", getattr(args, "model", None), commit_mode)
     if commit_mode:
         kwargs["completion_message"] = completion_message_for_project(
             human_project_name(project_path)
@@ -332,8 +333,6 @@ def cmd_launch_cline(args) -> int:
         "cline",
         prompt,
         reasoning_effort=args.reasoning_effort,
-        model=args.model or None,
-        interactive=not commit_mode,
         note_text=launch_note_text(args, raw_prompt, commit_mode=commit_mode),
         image_paths=getattr(args, "images", []),
         no_skills=getattr(args, "no_skills", False),
@@ -459,18 +458,7 @@ def parse_github_owner_repo(remote_url: str) -> str | None:
     Returns: owner/repo slug when the URL targets github.com, or None otherwise.
     """
     print("remote_url=<private remote>", file=sys.stderr)
-    raw = (remote_url or "").strip()
-    patterns = (
-        r"^https?://(?:[^@/\s]+@)?github\.com/([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+?)(?:\.git)?/?$",
-        r"^git@github\.com:([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+?)(?:\.git)?/?$",
-        r"^ssh://(?:[^@/\s]+@)?github\.com/([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+?)(?:\.git)?/?$",
-    )
-    slug = None
-    for pattern in patterns:
-        match = re.match(pattern, raw)
-        if match:
-            slug = match.group(1)
-            break
+    slug = acc_native.call(None, "provider_launch", action="github", remote=remote_url or "")
     print(slug, file=sys.stderr)
     return slug
 
@@ -547,12 +535,7 @@ def verify_public_repository(project_path: str) -> tuple[bool, str]:
         result = (False, f"invalid GitHub visibility response for {slug}")
         print(result, file=sys.stderr)
         return result
-    is_private = payload.get("isPrivate") if isinstance(payload, dict) else None
-    visibility = str(payload.get("visibility", "")).strip().upper() if isinstance(payload, dict) else ""
-    if is_private is False and visibility == "PUBLIC":
-        result = (True, slug)
-    else:
-        result = (False, f"GitHub repository {slug} is {visibility or 'not public'}")
+    result = tuple(acc_native.call(None, "provider_launch", action="visibility", slug=slug, payload=payload))
     print(result, file=sys.stderr)
     return result
 
@@ -599,12 +582,9 @@ def create_opencode_goal_session(executable, project_path, model_spec):
     Returns: native session identifier.
     """
     print(f"executable={executable} project_path={project_path} model_spec={model_spec}", file=sys.stderr)
-    model, _, variant = model_spec.partition("#")
-    provider, model_id = model.split("/", 1)
-    reference = {"providerID": provider, "id": model_id}
-    if variant:
-        reference["variant"] = variant
-    payload = {"location": {"directory": project_path}, "model": reference}
+    payload = acc_native.call(None, "provider_launch", action="session", project=str(project_path), spec=model_spec)
+    if payload is None:
+        raise ValueError("invalid OpenCode provider/model")
     response = subprocess.check_output(
         [executable, "api", "--standalone", "session.create", "-d", json.dumps(payload)],
         cwd=project_path, text=True, timeout=30,
@@ -653,10 +633,7 @@ def __launch_opencode_from_args_impl(args, *, resume: bool = False) -> int:
         print(2, file=sys.stderr)
         return 2
     prompt = prefix_goal(raw_prompt) if should_prefix_goal(args, supergoal_requested) else raw_prompt
-    research = fetch_supergoal_research(supergoal_repo) if raw_prompt and supergoal_requested else ""
-    if research:
-        search_target = supergoal_repo or "the default repository"
-        prompt = f"{prompt}\n\nSearch results for `{search_target}`:\n{research}\n"
+    prompt = _provider_prompt(prompt, supergoal_repo, supergoal_requested)
     if commit_mode:
         set_terminal_prompt_title(build_window_title(raw_prompt, project_path))
         prompt = apply_commit_skill(prompt)
@@ -773,28 +750,23 @@ def cmd_launch_grok(args) -> int:
         print(_selector_result, file=sys.stderr)
         return _selector_result
     prompt = prefix_goal(raw_prompt) if should_prefix_goal(args, supergoal_requested) else raw_prompt
-    research = fetch_supergoal_research(supergoal_repo) if raw_prompt and supergoal_requested else ""
-    if research:
-        search_target = supergoal_repo or "the default repository"
-        prompt = f"{prompt}\n\nSearch results for `{search_target}`:\n{research}\n"
+    prompt = _provider_prompt(prompt, supergoal_repo, supergoal_requested)
     if commit_mode:
         set_terminal_prompt_title(build_window_title(raw_prompt, project_path))
         prompt = apply_claude_commit_skill(prompt)
     else:
         set_launch_prompt_title("grok", raw_prompt, project_path)
     prompt = apply_night_mode_prompt(prompt, getattr(args, "night_mode", False))
-    kwargs = {}
-    if commit_mode:
-        kwargs["completion_message"] = completion_message_for_project(human_project_name(project_path))
     model = args.model or default_model_for_kind("grok") or None
     if model and not args.model:
         append_log(f"grok model selected from GROK_CODEX_MODEL model={model}")
+    kwargs = _provider_options("grok", model, commit_mode)
+    if commit_mode:
+        kwargs["completion_message"] = completion_message_for_project(human_project_name(project_path))
     _selector_result = launch_agent(
         "grok",
         prompt,
-        model=model,
         reasoning_effort=args.reasoning_effort,
-        interactive=not commit_mode,
         note_text=launch_note_text(args, raw_prompt, commit_mode=commit_mode),
         image_paths=getattr(args, "images", []),
         no_skills=getattr(args, "no_skills", False),
@@ -824,12 +796,11 @@ def cmd_resume_grok(args) -> int:
         model = args.model or default_model_for_kind("grok") or None
         if model and not args.model:
             append_log(f"grok model selected from GROK_CODEX_MODEL model={model}")
-        command = [
-            AGENT_TYPES["grok"]["command"],
-            *AGENT_TYPES["grok"].get("args", []),
-            *runtime_selector_args("grok", model, args.reasoning_effort),
-            "/resume",
-        ]
+        command = acc_native.call(
+            None, "provider_launch", action="picker",
+            command=[AGENT_TYPES["grok"]["command"], *AGENT_TYPES["grok"].get("args", [])],
+            selectors=runtime_selector_args("grok", model, args.reasoning_effort),
+        )
         append_log("grok interactive resume picker requested")
         exec_agent_command("grok", project_path, env, command)
         _selector_result = 127
@@ -845,10 +816,7 @@ def cmd_resume_grok(args) -> int:
     if prompt:
         if should_prefix_goal(args, supergoal_requested):
             prompt = prefix_goal(prompt)
-        research = fetch_supergoal_research(supergoal_repo) if supergoal_requested else ""
-        if research:
-            search_target = supergoal_repo or "the default repository"
-            prompt = f"{prompt}\n\nSearch results for `{search_target}`:\n{research}\n"
+        prompt = _provider_prompt(prompt, supergoal_repo, supergoal_requested)
         prompt = apply_night_mode_prompt(prompt, getattr(args, "night_mode", False))
     model = args.model or default_model_for_kind("grok") or None
     if model and not args.model:
@@ -856,10 +824,8 @@ def cmd_resume_grok(args) -> int:
     _selector_result = launch_agent(
         "grok",
         prompt,
-        resume=True,
-        model=model,
+        **_provider_options("grok", model, resume=True),
         reasoning_effort=args.reasoning_effort,
-        interactive=True,
         no_skills=getattr(args, "no_skills", False),
     )
     print(_selector_result, file=sys.stderr)
