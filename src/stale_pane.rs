@@ -2,7 +2,7 @@
 
 use serde::Deserialize;
 use serde_json::{json, Value};
-use sha2::{Digest, Sha256};
+mod transition;
 use std::collections::{BTreeMap, BTreeSet};
 
 const INTERRUPTED: &str = "INTERRUPTED";
@@ -47,6 +47,16 @@ pub enum Query {
     Recover {
         phase: String,
         protected: bool,
+    },
+    Targets {
+        live: Vec<String>,
+        registry: Vec<(String, String)>,
+        tokens: BTreeMap<String, String>,
+    },
+    Tick(transition::Tick),
+    Recovery {
+        records: Vec<(String, String, String, Vec<Option<String>>)>,
+        protected: BTreeSet<String>,
     },
 }
 
@@ -219,25 +229,18 @@ pub fn answer(query: Query) -> Value {
             phase,
             reason,
             times,
-        } => {
-            if phase == INTERRUPTED {
-                json!(format!(
-                    "INTERRUPTED:{}",
-                    times.into_iter().flatten().next().unwrap_or(reason)
-                ))
-            } else {
-                json!(reason)
-            }
-        }
-        Query::Key { token, reason } => json!(format!(
-            "{:x}",
-            Sha256::digest(format!("{token}\0{reason}"))
-        )),
+        } => json!(transition::reason(&phase, &reason, &times)),
+        Query::Key { token, reason } => json!(transition::key(&token, &reason)),
         Query::Resumed { start, end } => json!(resumed(start, end)),
         Query::Observe(observation) => observation.resolve(),
-        Query::Recover { phase, protected } => json!(
-            !protected && matches!(phase.trim().to_uppercase().as_str(), STOPPED | INTERRUPTED)
-        ),
+        Query::Recover { phase, protected } => json!(transition::expired(&phase, protected)),
+        Query::Targets {
+            live,
+            registry,
+            tokens,
+        } => transition::targets(live, registry, tokens),
+        Query::Tick(tick) => transition::observe(tick),
+        Query::Recovery { records, protected } => transition::recover(records, protected),
     };
     eprintln!("result=<redacted>");
     result
