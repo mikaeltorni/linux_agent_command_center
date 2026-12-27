@@ -379,38 +379,18 @@ def _submit_boot_prompt(
                  "capture-pane", "-p", "-t", target],
                 capture_output=True, text=True, errors="replace", timeout=2, check=False,
             )
-            metadata, _, screen = snapshot.stdout.partition("\n")
-            pane = re.fullmatch(r"(%[0-9]+) ([0-9]+) 0 ([01])", metadata)
-            if snapshot.returncode or pane is None:
+            if snapshot.returncode:
                 break
-            pane_id, pane_pid, alternate_screen = pane.groups()
-            if first_pane is None:
-                first_pane = (pane_id, pane_pid)
-            elif (pane_id, pane_pid) != first_pane:
+            plan = _lifecycle_call(
+                None, "session_lifecycle", action="composer", output=snapshot.stdout,
+                first=first_pane, vibe=vibe_interrupted is not None, prompt=prompt,
+            )
+            if plan is None:
                 break
-            lines = [line.strip() for line in screen.splitlines()[-8:]]
-            if vibe_interrupted is None:
-                ready = "Ask anything..." in lines or "Plan something..." in lines
-            else:
-                borders = [index for index, line in enumerate(lines) if line.startswith("─")]
-                editor = lines[borders[-2] + 1:borders[-1]] if len(borders) >= 2 else []
-                empty_composer = editor[:1] == [">"] and not any(editor[1:])
-                ready = alternate_screen == "1" and empty_composer and vibe_interrupted()
-            if ready:
-                send = " ; ".join((
-                    shlex.join(["send-keys", "-t", pane_id, "-l", prompt]),
-                    shlex.join(["send-keys", "-t", pane_id, "Enter"]),
-                    shlex.join(["display-message", "-p", "submitted"]),
-                ))
-                guard = (
-                    "#{&&:#{==:#{session_attached},0},"
-                    f"#{{&&:#{{==:#{{pane_pid}},{pane_pid}}},"
-                    "#{&&:#{==:#{pane_dead},0},#{==:#{pane_in_mode},0}}}}"
-                )
-                if vibe_interrupted is not None:
-                    guard = f"#{{&&:{guard},#{{alternate_on}}}}"
+            first_pane, command = plan
+            if command is not None and (vibe_interrupted is None or vibe_interrupted()):
                 result = subprocess.run(
-                    ["tmux", "if-shell", "-F", "-t", pane_id, guard, send],
+                    command,
                     capture_output=True, text=True, timeout=2, check=False,
                 )
                 submitted = result.returncode == 0 and result.stdout.strip() == "submitted"

@@ -25,6 +25,7 @@ pub enum Operation {
         kinds: Option<BTreeSet<String>>,
     },
     Desktop(super::pane::Desktop),
+    Composer(super::composer::Snapshot),
     Monitor {
         preferred: Option<i64>,
         primary: Option<i64>,
@@ -189,6 +190,7 @@ pub fn answer(operation: Operation) -> Value {
         Operation::Accept { row, candidate } => json!(registry::accepts(&row, strip(&candidate))),
         Operation::Restore { rows, kinds } => json!(restore(rows, kinds)),
         Operation::Desktop(settings) => super::pane::desktop(settings),
+        Operation::Composer(snapshot) => super::composer::plan(snapshot),
         Operation::Monitor {
             preferred,
             primary,

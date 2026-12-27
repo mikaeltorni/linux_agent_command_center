@@ -9,6 +9,7 @@ mod goals;
 pub mod observations;
 pub mod picker;
 mod pane;
+mod composer;
 pub mod retarget;
 pub mod launch;
 pub mod lifecycle;
