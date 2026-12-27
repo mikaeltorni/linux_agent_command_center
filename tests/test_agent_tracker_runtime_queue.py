@@ -320,3 +320,32 @@ def test_queued_qwen_resume_pins_default_project(monkeypatch):
         )
     ]
     print(None)
+
+
+@pytest.mark.parametrize("reason", ["missing", "cancelled", "older", "busy"])
+def test_wait_for_slot_rejects_or_waits(monkeypatch, reason):
+    """Reject missing and cancelled jobs, and wait behind earlier jobs or active agents.
+    Parameters: monkeypatch - isolated bindings; reason - launch blocker.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch} reason={reason}")
+    tracker = load_tracker_module()
+    item = dict(id="target", status="cancelled" if reason == "cancelled" else "queued", created_at="2")
+    jobs = [] if reason == "missing" else [item]
+    agents = {}
+    if reason == "older":
+        jobs.append(dict(id="ahead", status="queued", created_at="1"))
+    if reason == "busy":
+        agents["active"] = dict(kind="qwen", active_turn=True)
+    state = dict(qwen_queue=jobs, agents=agents, settings=dict(qwen_parallelism=1))
+    monkeypatch.setattr(tracker, "locked_state", locked_state_stub(state))
+    for name in ("clean_stale_agents", "scan_live_agents", "process_pending_qwen_interrupts",
+                 "clean_stale_queue_items", "mark_running_queue_done"):
+        monkeypatch.setattr(tracker, name, lambda state: None)
+    waits = []
+    monkeypatch.setattr(tracker, "time", SimpleNamespace(
+        sleep=lambda seconds: (waits.append(seconds), item.update(status="cancelled"))))
+    assert tracker.wait_for_qwen_slot_and_exec("target") == 1
+    assert waits == ([2] if reason in ("older", "busy") else [])
+    assert all("started_at" not in job for job in jobs)
+    print(None)

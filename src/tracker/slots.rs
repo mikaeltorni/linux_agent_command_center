@@ -34,6 +34,8 @@ pub enum Operation {
         since: bool,
     },
     Arguments {
+        #[serde(default)]
+        selectors: Vec<String>,
         resume: bool,
         all: bool,
         project: String,
@@ -132,21 +134,23 @@ fn slot(jobs: &[Job], id: &str, used: usize, limit: i64) -> Value {
 }
 
 /// Preserve native resume scope and append the user prompt after all options.
-/// Parameters: resume - resume request; all - all repositories; project - working directory; session - optional ID; prompt - prepared text.
+/// Parameters: selectors - direct launch options; resume - resume request; all - all repositories; project - working directory; session - optional ID; prompt - prepared text.
 /// Returns: trailing command arguments.
 fn arguments(
+    selectors: Vec<String>,
     resume: bool,
     all: bool,
     project: String,
     session: String,
     prompt: String,
 ) -> Vec<String> {
-    eprintln!("resume={resume} all={all} project={project} session=<private> prompt=<private>");
+    eprintln!("selectors=<private> resume={resume} all={all} project={project} session=<private> prompt=<private>");
     let mut result = Vec::new();
     if resume {
         if !all {
             result.extend(["--cd".into(), project]);
         }
+        result.extend(selectors);
         result.push("resume".into());
         if all {
             result.push("--all".into())
@@ -192,12 +196,13 @@ pub fn answer(operation: Operation) -> Value {
             since
         )),
         Operation::Arguments {
+            selectors,
             resume,
             all,
             project,
             session,
             prompt,
-        } => json!(arguments(resume, all, project, session, prompt)),
+        } => json!(arguments(selectors, resume, all, project, session, prompt)),
     };
     eprintln!("result=<queue decision>");
     json!({"result":result,"events":[]})

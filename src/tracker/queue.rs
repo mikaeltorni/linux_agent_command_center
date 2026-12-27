@@ -1,5 +1,6 @@
 //! The queue of Local agents, and the agents that ended.
 
+pub mod launch;
 use super::{alive, flag, now, pid, rows, scan, text, Object, Tracker};
 use crate::clock;
 use serde_json::Value;
