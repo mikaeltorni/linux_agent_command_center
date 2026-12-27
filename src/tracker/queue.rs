@@ -30,9 +30,12 @@ pub fn settle(tracker: &Tracker, state: &mut Object) -> bool {
 /// Parameters: state - agent table.
 /// Returns: text such as `queued 1, running 0, done 2, failed 0, cancelled 0`.
 pub fn counts(state: &Object) -> String {
+    eprintln!("state=<private>");
     let items: Vec<&Value> = state.get("qwen_queue").and_then(Value::as_array).into_iter().flatten().collect();
     let count = |status: &&str| format!("{status} {}", items.iter().filter(|item| item["status"] == **status).count());
-    ["queued", "running", "done", "failed", "cancelled"].iter().map(count).collect::<Vec<_>>().join(", ")
+    let result = ["queued", "running", "done", "failed", "cancelled"].iter().map(count).collect::<Vec<_>>().join(", ");
+    eprintln!("{result}");
+    result
 }
 
 /// Edit every item of the queue.
