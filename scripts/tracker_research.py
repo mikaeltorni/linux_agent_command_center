@@ -9,6 +9,7 @@ extraction, and a DuckDuckGo fallback search.
 """
 
 import html as html_module
+import sys
 import json
 import re
 from pathlib import Path
@@ -42,11 +43,18 @@ def normalize_github_slug(value: str | None) -> str | None:
 
 
 def _looks_like_repo_arg(value: str) -> bool:
-    """Return whether a value resembles a repository argument."""
+    """Return whether a value resembles a repository argument.
+    Parameters: value - possible supergoal operand.
+    Returns: whether the token resembles a repository slug.
+    """
+    print("value=<private operand>", file=sys.stderr)
     if not value.strip() or value.startswith("-"):
+        print(False, file=sys.stderr)
         return False
     candidate = value.strip()
-    return "/" in candidate and all(not char.isspace() for char in candidate)
+    result = "/" in candidate and all(not char.isspace() for char in candidate)
+    print(result, file=sys.stderr)
+    return result
 
 
 def _read_git_config_value(key: str) -> str | None:

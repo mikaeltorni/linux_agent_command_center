@@ -27,28 +27,29 @@ def _normalize_codex_instance_argv(
     persists the login for later plain ``ca`` runs and for a bare ``codex``
     invocation (benchmarks, Harbor jobs) without starting an agent.
 
-    Args:
-        argv: Raw dispatcher argv (subcommand first).
-
-    Returns:
-        Rewritten argv, instance id (or ``None``), and whether the numbered
-        command may update the persistent default.
+    Parameters: argv - raw dispatcher arguments, subcommand first.
+    Returns: rewritten arguments, optional account number and persistence flag.
     """
+    print("argv=<private command>", file=sys.stderr)
     if not argv:
+        print("result=<private command and account>", file=sys.stderr)
         return argv, None, False
     select_match = re.fullmatch(r"cat(\d+)", argv[0])
     if select_match:
         instance_id = select_match.group(1)
         append_log(f"codex instance switch {argv[0]} -> codex-select {instance_id}")
+        print("result=<private command and account>", file=sys.stderr)
         return ["codex-select", instance_id, *argv[1:]], None, False
     match = re.fullmatch(r"(ca|cx|cr|cac)(\d+)", argv[0])
     if not match:
+        print("result=<private command and account>", file=sys.stderr)
         return argv, None, False
     family, instance_id = match.group(1), match.group(2)
     append_log(
         f"codex instance shortcut {argv[0]} -> {family} "
         f"{ACC_CODEX_INSTANCE_ENV}={instance_id}"
     )
+    print("result=<private command and account>", file=sys.stderr)
     return [family, *argv[1:]], instance_id, family in {"ca", "cx"}
 
 
@@ -58,7 +59,7 @@ def apply_codex_instance_arg(args) -> None:
     Parameters: args - namespace produced by the shared command parser.
     Returns: None.
     """
-    print(f"args={args}", file=sys.stderr)
+    print("args=<private command>", file=sys.stderr)
     instance_id = getattr(args, "codex_account_instance", None)
     if not instance_id:
         print(None, file=sys.stderr)
@@ -83,9 +84,9 @@ def _normalize_goal_argv(argv: list[str], parser=None) -> list[str]:
     Parameters: argv - command and raw arguments; parser - optional live root parser.
     Returns: arguments with omitted supergoal operands made explicit.
     """
-    print(f"argv={argv} parser={parser}", file=sys.stderr)
+    print(f"argv=<private command> parser={parser}", file=sys.stderr)
     if not argv:
-        print(argv, file=sys.stderr)
+        print("result=<private command>", file=sys.stderr)
         return argv
     supports_supergoal = False
     if parser is not None:
@@ -105,7 +106,7 @@ def _normalize_goal_argv(argv: list[str], parser=None) -> list[str]:
             "oca", "ocr", "ocac",
         }
     if not supports_supergoal:
-        print(argv, file=sys.stderr)
+        print("result=<private command>", file=sys.stderr)
         return argv
 
     normalized: list[str] = []
@@ -130,7 +131,7 @@ def _normalize_goal_argv(argv: list[str], parser=None) -> list[str]:
         else:
             normalized.append(arg)
         index += 1
-    print(normalized, file=sys.stderr)
+    print("result=<private command>", file=sys.stderr)
     return normalized
 
 
@@ -140,13 +141,13 @@ def _normalize_model_argv(argv: list[str], parser=None) -> list[str]:
     Parameters: argv - dispatcher arguments; parser - root parser, built if absent.
     Returns: arguments with composed selectors expanded to native ACC options.
     """
-    print(f"argv={argv} parser={parser}", file=sys.stderr)
+    print(f"argv=<private command> parser={parser}", file=sys.stderr)
     if not argv:
-        print(argv, file=sys.stderr)
+        print("result=<private command>", file=sys.stderr)
         return argv
     kind = MODEL_FLAG_COMMAND_KINDS.get(argv[0])
     if not kind:
-        print(argv, file=sys.stderr)
+        print("result=<private command>", file=sys.stderr)
         return argv
     parser = parser if parser is not None else _build_parser()
     subparsers = next(action for action in parser._actions if isinstance(action, argparse._SubParsersAction))
@@ -181,7 +182,7 @@ def _normalize_model_argv(argv: list[str], parser=None) -> list[str]:
             normalized.extend(argv[index:])
             break
         index += 1
-    print(normalized, file=sys.stderr)
+    print("result=<private command>", file=sys.stderr)
     return normalized
 
 
