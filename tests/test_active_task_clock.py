@@ -154,7 +154,7 @@ def test_workflow_estimate_uses_task_clock_under_goal_clock(tmp_path, monkeypatc
     Returns: None.
     """
     print(f"tmp_path={tmp_path} monkeypatch={monkeypatch}")
-    from unittest.mock import MagicMock
+    import sqlite3
     import agent_task_estimation as estimates
     from agent_workflow_status import WorkflowProgress, WorkflowMicrostep
     now = datetime(2026, 10, 7, 12, 0, tzinfo=timezone.utc)
@@ -162,17 +162,15 @@ def test_workflow_estimate_uses_task_clock_under_goal_clock(tmp_path, monkeypatc
     goal_start = now - timedelta(minutes=20)
     progress = WorkflowProgress((("Write code", "in_progress"),),
         (WorkflowMicrostep(1, "Write code", "repair", "in_progress", ""),))
-    history = MagicMock()
-    history.estimate_all.return_value = [{"status": "learning"}]
-    monkeypatch.setattr(estimates, "TaskTimeHistory", lambda directory: history)
     monkeypatch.setattr(estimates, "workflow_source", lambda row: tmp_path / "clock.md")
     monkeypatch.setattr(estimates, "read_workflow_progress", lambda source: progress)
     snapshot = {"entries": [{"tmux_name": "acc-clock", "run_active": True,
         "run_started_at": goal_start.isoformat(), "task_started_at": task_start.isoformat()}]}
     estimates.attach_task_estimates(snapshot, [{"tmux_name": "acc-clock", "kind": "codex"}],
         state_dir=tmp_path, now=now)
-    assert history.task.call_args.kwargs["run_started_at"] == task_start
-    assert snapshot["entries"][0]["task_time_estimate"] == {"status": "learning"}
+    with sqlite3.connect(tmp_path / estimates.HISTORY_FILENAME) as db:
+        assert db.execute("SELECT active FROM observations").fetchall() == [(5.0,)]
+    assert snapshot["entries"][0]["task_time_estimate"]["status"] == "learning"
     print(None)
 
 

@@ -7,8 +7,11 @@ mod cohort;
 pub(crate) use cohort::median;
 mod forecast;
 mod observe;
+mod publish;
+mod history;
 mod pace;
 mod store;
+pub(crate) mod inputs;
 
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -115,10 +118,9 @@ pub enum Work {
     Estimate(Vec<Task>),
     /// Add a finished task.
     Record(Completed),
-    /// Read the effort of a finished task.
-    Effort(String),
-    /// Correct a finished task: key, model and effort.
-    Relabel(String, String, String),
+    Publish(publish::Poll),
+    Prepare(history::Candidate),
+    Ingest(history::Evidence),
     /// List models of a harness whose actions lack an effort.
     Unlabelled(String),
     /// Add the effort to those actions: harness, model and effort.
@@ -130,20 +132,23 @@ pub enum Work {
 /// Parameters: path - database file; timeout - longest wait for another writer; work - decoded request.
 /// Returns: the reply value, or why the history could not be used.
 pub fn run(path: &Path, timeout: Duration, work: Work) -> rusqlite::Result<Value> {
-    let mut store = store::Store::open(path, timeout)?;
-    Ok(match work {
+    eprintln!("path={path:?} timeout={timeout:?} work=<private history>");
+    let open = || store::Store::open(path, timeout);
+    let result = match work {
+        Work::Publish(poll) => publish::update(path, timeout, poll)?,
         Work::Estimate(tasks) => {
-            let results: rusqlite::Result<Vec<Value>> = tasks.iter().map(|task| match &task.sight {
-                Some(sight) => store.write(|db| observe::observe(db, task, sight)),
-                None => forecast::estimate(store.reader(), &task.plan, &task.labels, task.seen),
-            }).collect();
-            json!(results?)
+            let mut store = open()?;
+            let results = tasks.iter().map(|task| publish::estimate(&mut store, task))
+                .collect::<rusqlite::Result<Vec<Value>>>()?;
+            json!(results)
         }
-        Work::Record(sample) => json!(store.write(|db| store::record(db, &sample))?),
-        Work::Effort(key) => json!(store::effort(store.reader(), &key)?),
-        Work::Relabel(key, model, effort) => json!(store::relabel(store.reader(), &key, &model, &effort)?),
-        Work::Unlabelled(kind) => json!(store::unlabelled(store.reader(), &kind)?),
+        Work::Record(sample) => json!(open()?.write(|db| store::record(db, &sample))?),
+        Work::Prepare(candidate) => history::prepare(&open()?, candidate)?,
+        Work::Ingest(evidence) => json!(open()?.write(|db| history::apply(db, evidence))?),
+        Work::Unlabelled(kind) => json!(store::unlabelled(open()?.reader(), &kind)?),
         Work::LabelStages(kind, model, effort) =>
-            json!(store::label_stages(store.reader(), &kind, &model, &effort)?),
-    })
+            json!(store::label_stages(open()?.reader(), &kind, &model, &effort)?),
+    };
+    eprintln!("result=<history response>");
+    Ok(result)
 }

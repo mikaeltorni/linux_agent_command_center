@@ -7,13 +7,14 @@ import os
 import subprocess
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 
-from acc_native import native_path
+from acc_native import call, native_path
 from acc_daily_runtime import (
-    _token_day_counts,
+    _calendar_input,
     daily_runtime_cells,
     github_slug,
     write_activity_json,
@@ -64,33 +65,71 @@ def local_commit_roots(home, registered, excluded):
     return result
 
 
+def _events(entries):
+    """Project records onto local dates and case-folded identities.
+    Parameters: entries - decoded activity records.
+    Returns: native event inputs without unrelated metadata.
+    """
+    print("entries=<activity>")
+    events = []
+    for item in entries if isinstance(entries, list) else ():
+        if not isinstance(item, dict) or not all(isinstance(item.get(k), str) and item[k] for k in ("kind", "repository", "username", "occurred_at")):
+            continue
+        try:
+            instant = datetime.fromisoformat(item["occurred_at"].replace("Z", "+00:00"))
+            if instant.tzinfo is None:
+                instant = instant.replace(tzinfo=timezone.utc)
+            day = instant.astimezone().date().isoformat()
+        except (ValueError, OverflowError):
+            continue
+        detected = item.get("detected_at")
+        events.append(dict(repo=item["repository"].casefold(), day=day, name=item["username"],
+                           user=item["username"].casefold(), kind=item["kind"],
+                           detected=isinstance(detected, str) and bool(detected)))
+    print("result=<events>")
+    return events
+
+
+def _origins(paths, runner):
+    """Read independent local Git origins with bounded concurrency.
+    Parameters: paths - visible checkouts; runner - bounded Git command runner.
+    Returns: ordered checkout to origin mapping.
+    """
+    print(f"paths=<projects> runner={runner}")
+    result = dict.fromkeys(map(str, paths), "")
+    limit = 4
+    if paths:
+        with ThreadPoolExecutor(max_workers=min(limit, len(paths))) as pool:
+            jobs = {pool.submit(github_slug, p, runner): p for p in paths if p.is_dir() and (p / ".git").exists()}
+            for job in as_completed(jobs):
+                path = jobs[job]
+                result[str(path)] = job.result()
+                print(f"path={path} found={bool(result[str(path)])}")
+    print("result=<origins>")
+    return result
+
+
+def _star_fields(entries, repositories):
+    """Calculate all public star fields for a selection.
+    Parameters: entries - activity records; repositories - normalized slugs.
+    Returns: daily actor, net and count fields.
+    """
+    print("entries=<activity> repositories=<origins>")
+    result = call(None, "activity", action="stars", entries=_events(entries), repositories=list(repositories))
+    print("result=<star fields>")
+    return result
+
+
 def star_user_day_nets(entries, repositories):
     """Net star changes per local day and GitHub username for selected repositories.
 
     Parameters: entries - decoded activity records; repositories - normalized GitHub slugs.
     Returns: day to case-folded-username to net change mapping (+1 starred, -1 unstarred).
     """
-    print(f"entries={entries} repositories={repositories}")
-    nets = {}
-    for item in entries if isinstance(entries, list) else []:
-        required = ("kind", "repository", "username", "occurred_at", "detected_at")
-        if not isinstance(item, dict) or not all(isinstance(item.get(name), str) and item[name] for name in required) or item["repository"].casefold() not in repositories:
-            continue
-        kind = item.get("kind")
-        if kind not in ("starred", "unstarred"):
-            continue
-        try:
-            instant = datetime.fromisoformat(str(item.get("occurred_at") or "").replace("Z", "+00:00"))
-            if instant.tzinfo is None:
-                instant = instant.replace(tzinfo=timezone.utc)
-            day = instant.astimezone().date().isoformat()
-            user = item["username"].casefold()
-            day_nets = nets.setdefault(day, {})
-            day_nets[user] = day_nets.get(user, 0) + (1 if kind == "starred" else -1)
-        except ValueError:
-            continue
-    print(nets)
-    return nets
+    print("entries=<activity> repositories=<projects>")
+    result = _star_fields(entries, repositories)["nets"]
+    print("result=<star calendar>")
+    return result
 
 
 def star_day_counts(entries, repositories):
@@ -102,13 +141,9 @@ def star_day_counts(entries, repositories):
     Parameters: entries - decoded activity records; repositories - normalized GitHub slugs.
     Returns: star gainer count by local calendar date.
     """
-    print(f"entries={entries} repositories={repositories}")
-    result = {}
-    for day, day_nets in star_user_day_nets(entries, repositories).items():
-        gains = sum(1 for net in day_nets.values() if net > 0)
-        if gains:
-            result[day] = gains
-    print(result)
+    print("entries=<activity> repositories=<projects>")
+    result = _star_fields(entries, repositories)["stars"]
+    print("result=<star calendar>")
     return result
 
 
@@ -118,13 +153,9 @@ def minus_star_day_counts(entries, repositories):
     Parameters: entries - decoded activity records; repositories - normalized GitHub slugs.
     Returns: removal count by local calendar date.
     """
-    print(f"entries={entries} repositories={repositories}")
-    result = {}
-    for day, day_nets in star_user_day_nets(entries, repositories).items():
-        removals = sum(1 for net in day_nets.values() if net < 0)
-        if removals:
-            result[day] = removals
-    print(result)
+    print("entries=<activity> repositories=<projects>")
+    result = _star_fields(entries, repositories)["minus_stars"]
+    print("result=<star calendar>")
     return result
 
 
@@ -134,62 +165,34 @@ def star_actor_days(entries, repositories):
     Parameters: entries - decoded activity records; repositories - normalized GitHub slugs.
     Returns: day to {"added": usernames, "removed": usernames} mapping.
     """
-    print(f"entries={entries} repositories={repositories}")
-    names = {}
-    for item in entries if isinstance(entries, list) else []:
-        if not isinstance(item, dict) or item.get("kind") not in ("starred", "unstarred"):
-            continue
-        if item.get("repository", "").casefold() not in repositories:
-            continue
-        username = item.get("username")
-        if not isinstance(username, str) or not username:
-            continue
-        try:
-            instant = datetime.fromisoformat(str(item.get("occurred_at") or "").replace("Z", "+00:00"))
-            if instant.tzinfo is None:
-                instant = instant.replace(tzinfo=timezone.utc)
-            day = instant.astimezone().date().isoformat()
-        except ValueError:
-            continue
-        names.setdefault((day, username.casefold()), username)
-    result = {}
-    for day, day_nets in star_user_day_nets(entries, repositories).items():
-        added = sorted(names[(day, user)] for user in day_nets if day_nets[user] > 0 and (day, user) in names)
-        removed = sorted(names[(day, user)] for user in day_nets if day_nets[user] < 0 and (day, user) in names)
-        if added or removed:
-            result[day] = {"added": added, "removed": removed}
-    print(result)
+    print("entries=<activity> repositories=<projects>")
+    result = _star_fields(entries, repositories)["star_actors"]
+    print("result=<star calendar>")
     return result
 
 
-def publish_activity_snapshot(
-    registry_path, notes_config_path, token_path, output_path, runner=subprocess.run, *, history_home=None,
-):
-    """Publish rolling local commits and daily activity without changing notes.
-
-    Thin wrapper delegating to _publish_activity_snapshot_impl.
-    Parameters: registry_path, notes_config_path, token_path, output_path, runner, history_home.
-    Returns: the _publish_activity_snapshot_impl result.
+def _document(path):
+    """Load an optional read-only JSON object.
+    Parameters: path - input location or None.
+    Returns: decoded object or empty mapping.
     """
-    print(f"registry_path={registry_path}, notes_config_path={notes_config_path}, token_path={token_path}, output_path={output_path}, runner={runner}, history_home={history_home}", file=sys.stderr)
-    _result = _publish_activity_snapshot_impl(registry_path, notes_config_path, token_path, output_path, runner, history_home=history_home)
-    print(_result, file=sys.stderr)
-    return _result
-
-def _publish_activity_snapshot_impl(
-    registry_path, notes_config_path, token_path, output_path, runner=subprocess.run, *, history_home=None,
-):
-    """Publish rolling local commits and daily activity without changing notes.
-
-    Parameters: registry_path - ACC project metadata; notes_config_path - optional notes Git configuration; token_path - ACC token snapshot; output_path - destination; runner - subprocess runner; history_home - optional isolated home for logs and local projects.
-    Returns: the activity snapshot with commit roots, rolling count, calendar and visible projects.
-    """
-    print(f"registry_path={registry_path} notes_config_path={notes_config_path} token_path={token_path} output_path={output_path} runner={runner} history_home={history_home}")
+    print(f"path={path}")
     try:
-        registry = json.loads(Path(registry_path).read_text(encoding="utf-8"))
-        registry = registry if isinstance(registry, dict) else {}
+        data = json.loads(Path(path).read_text(encoding="utf-8")) if path else {}
     except (OSError, ValueError):
-        registry = {}
+        data = {}
+    result = data if isinstance(data, dict) else {}
+    print("result=<document>")
+    return result
+
+
+def _sources(registry_path, notes_config_path, token_path):
+    """Resolve visible projects, exclusions and activity sources.
+    Parameters: registry_path - ACC projects; notes_config_path - sync settings; token_path - usage.
+    Returns: notes, usage, visible paths, exclusions and aliases.
+    """
+    print(f"registry_path={registry_path} notes_config_path={notes_config_path} token_path={token_path}")
+    registry = _document(registry_path)
     config = {}
     try:
         for line in Path(notes_config_path).read_text(encoding="utf-8").splitlines():
@@ -202,16 +205,8 @@ def _publish_activity_snapshot_impl(
     if notes_repo is not None and not (notes_repo / ".git").is_dir():
         notes_repo = None
     source = os.environ.get("KBW_NOTES_FILE") or registry.get("notes_source") or (notes_repo / "notes.json" if notes_repo else None)
-    try:
-        notes = json.loads(Path(source).read_text(encoding="utf-8")) if source else {}
-        notes = notes if isinstance(notes, dict) else {}
-    except (OSError, ValueError):
-        notes = {}
-    try:
-        token_data = json.loads(Path(token_path).read_text(encoding="utf-8"))
-        token_data = token_data if isinstance(token_data, dict) else {}
-    except (OSError, ValueError):
-        token_data = {}
+    notes = _document(source)
+    token_data = _document(token_path)
     legacy = notes.get("projects") if isinstance(notes.get("projects"), list) else []
     projects = registry.get("projects", legacy)
     projects = list(projects) if isinstance(projects, list) else []
@@ -235,16 +230,41 @@ def _publish_activity_snapshot_impl(
             aliases[raw_path] = str(path)
             if path not in project_paths:
                 project_paths.append(path)
+    print("result=<activity sources>")
+    return notes, token_data, project_paths, excluded, aliases
+
+
+def publish_activity_snapshot(
+    registry_path, notes_config_path, token_path, output_path, runner=subprocess.run, *, history_home=None,
+):
+    """Publish rolling local commits and daily activity without changing notes.
+
+    Thin wrapper delegating to _publish_activity_snapshot_impl.
+    Parameters: registry_path - projects, notes_config_path - sync settings, token_path - usage,
+        output_path - snapshot destination, runner - Git runner, history_home - history root.
+    Returns: the published activity snapshot.
+    """
+    print(f"registry_path={registry_path}, notes_config_path={notes_config_path}, token_path={token_path}, output_path={output_path}, runner={runner}, history_home={history_home}", file=sys.stderr)
+    _result = _publish_activity_snapshot_impl(registry_path, notes_config_path, token_path, output_path, runner, history_home=history_home)
+    print("result=<activity>", file=sys.stderr)
+    return _result
+
+def _publish_activity_snapshot_impl(
+    registry_path, notes_config_path, token_path, output_path, runner=subprocess.run, *, history_home=None,
+):
+    """Publish rolling local commits and daily activity without changing notes.
+
+    Parameters: registry_path - ACC project metadata; notes_config_path - optional notes Git configuration; token_path - ACC token snapshot; output_path - destination; runner - subprocess runner; history_home - optional isolated home for logs and local projects.
+    Returns: the activity snapshot with commit roots, rolling count, calendar and visible projects.
+    """
+    print(f"registry_path={registry_path} notes_config_path={notes_config_path} token_path={token_path} output_path={output_path} runner={runner} history_home={history_home}")
+    notes, token_data, project_paths, excluded, aliases = _sources(registry_path, notes_config_path, token_path)
     from linux_codex_token_counter import commit_activity
 
     paths = local_commit_roots(Path(history_home or Path.home()), project_paths, excluded)
     observed = int(time.time())
     all_commits, by_path, rolling = commit_activity(paths, observed, 84 * 86400, runner)
-    by_project = {}
-    slugs = {}
-    for repo in project_paths:
-        slugs[str(repo)] = github_slug(repo, runner) if repo.is_dir() and (repo / ".git").exists() else ""
-        by_project[str(repo)] = {"commits": by_path[repo], "stars": {}, "minus_stars": {}, "star_actors": {}, "tokens": {}, "slug": slugs[str(repo)]}
+    slugs = _origins(project_paths, runner)
     # ACC's own poller is the source of GitHub activity; the legacy notes log is
     # unioned in so removals that happened before the poller's first baseline
     # (which the GitHub API cannot report retroactively) stay visible.
@@ -252,52 +272,16 @@ def _publish_activity_snapshot_impl(
         read_activity_document(Path(output_path).parent / GITHUB_ACTIVITY_FILENAME),
         notes.get("github_activity", []),
     )
-    tracked_slugs = {slug for slug in slugs.values() if slug}
-    for key, slug in slugs.items():
-        if slug:
-            by_project[key]["stars"] = star_day_counts(entries, {slug})
-            by_project[key]["minus_stars"] = minus_star_day_counts(entries, {slug})
-            by_project[key]["star_actors"] = star_actor_days(entries, {slug})
-    all_stars = star_day_counts(entries, tracked_slugs)
-    all_minus_stars = minus_star_day_counts(entries, tracked_slugs)
-    all_star_actors = star_actor_days(entries, tracked_slugs)
-    daily_tokens = token_data.get("daily") if isinstance(token_data.get("daily"), dict) else {}
-    token_projects = token_data.get("by_project") if isinstance(token_data.get("by_project"), dict) else {}
-    for key, project in by_project.items():
-        for cwd, days_map in token_projects.items():
-            if isinstance(cwd, str) and isinstance(days_map, dict) and (cwd == key or cwd.startswith(key + "/")):
-                for day, amount in days_map.items():
-                    if isinstance(day, str) and type(amount) is int and amount > 0:
-                        project["tokens"][day] = project["tokens"].get(day, 0) + amount
-    clean_tokens = {day: amount for day, amount in daily_tokens.items() if isinstance(day, str) and type(amount) is int and amount > 0}
-    if not clean_tokens:
-        for days_map in token_projects.values():
-            if isinstance(days_map, dict):
-                for day, amount in days_map.items():
-                    if isinstance(day, str) and type(amount) is int and amount > 0:
-                        clean_tokens[day] = clean_tokens.get(day, 0) + amount
     destination = Path(output_path)
-    raw_harness_tokens = token_data.get("daily_by_harness")
-    clean_harness_tokens = {
-        kind: counts
-        for kind, counts in (
-            (kind, _token_day_counts(days))
-            for kind, days in (raw_harness_tokens.items() if isinstance(raw_harness_tokens, dict) else ())
-        )
-        if counts
-    }
-    # The independent token collector may still hold the previous scan.
-    # Replace only its Vibe contribution, leaving project attribution alone.
-    refreshed = _token_day_counts(vibe_console_days(Path(token_path).parent))
-    if refreshed:
-        vibe = clean_harness_tokens.setdefault("vibe", {})
-        for day, count in refreshed.items():
-            other = max(0, clean_tokens.get(day, 0) - vibe.get(day, 0))
-            clean_tokens[day] = other + count
-            vibe[day] = count
-    daily = {"commits": all_commits, "stars": all_stars, "minus_stars": all_minus_stars, "star_actors": all_star_actors, "tokens": clean_tokens}
+    usage = {key: token_data.get(key) for key in ("daily", "by_project", "daily_by_harness")}
+    daily, projects, clean_harness_tokens = call(
+        None, "activity", action="snapshot", entries=_events(entries), slugs=slugs,
+        usage=_calendar_input(usage), refreshed=_calendar_input(vibe_console_days(Path(token_path).parent)),
+    )
+    by_project = {str(repo): dict(projects[str(repo)], commits=by_path[repo]) for repo in project_paths}
+    daily["commits"] = all_commits
     runtime, harness_runtime = daily_runtime_cells(
-        destination.parent, tokens=clean_tokens,
+        destination.parent, tokens=daily["tokens"],
         tokens_by_harness=clean_harness_tokens, history_home=history_home,
     )
     if runtime:
@@ -312,7 +296,7 @@ def _publish_activity_snapshot_impl(
         "commit_roots": [str(path) for path in paths], "commits_24h": rolling,
     }
     write_activity_json(destination, result)
-    print(result)
+    print("result=<activity>")
     return result
 
 

@@ -34,15 +34,13 @@ def inject_programming_instructions(
 def existing_image_path(value: str) -> str:
     """Validate and canonicalize one ``--image`` argument.
 
-    Args:
-        value: User-supplied local image path.
-
-    Returns:
-        Absolute, symlink-resolved path to a regular file.
+    Parameters: value - user-supplied local image path.
+    Returns: absolute, symlink-resolved path to a regular file.
 
     Raises:
         argparse.ArgumentTypeError: If the path is missing or is not a file.
     """
+    print("value=<private path>", file=sys.stderr)
     candidate = Path(value).expanduser()
     try:
         resolved = candidate.resolve(strict=True)
@@ -54,6 +52,7 @@ def existing_image_path(value: str) -> str:
     if not resolved.is_file():
         append_log("image input rejected reason=not_file")
         raise argparse.ArgumentTypeError(f"image path is not a file: {value}")
+    print("result=<private path>", file=sys.stderr)
     return str(resolved)
 
 
@@ -63,7 +62,10 @@ def capture_clipboard_image() -> str:
     The image lives in private tracker state so a queued agent can read it even
     after the user copies something else. Returns its absolute path, or raises
     ``ValueError`` with a user-facing reason before any agent starts.
+    Parameters: none.
+    Returns: the private image file path.
     """
+    print("parameters=none", file=sys.stderr)
     if os.environ.get("WAYLAND_DISPLAY"):
         backends = (
             ("wl-paste", ("--list-types",), ("--no-newline", "--type")),
@@ -136,6 +138,7 @@ def capture_clipboard_image() -> str:
     except OSError as exc:
         raise ValueError("could not save the clipboard image") from exc
     append_log(f"clipboard image saved mime={image_type} bytes={len(payload)}")
+    print("result=<private path>", file=sys.stderr)
     return str(image_path)
 
 
@@ -149,9 +152,9 @@ def _vibe_image_mention(path: str) -> str:
     Parameters: path - validated absolute image path.
     Returns: the @-mention token for the prompt.
     """
-    print(f"path={path}", file=sys.stderr)
-    result = f"@'{path}'" if any(char.isspace() for char in path) else f"@{path}"
-    print(result, file=sys.stderr)
+    print("path=<private>", file=sys.stderr)
+    result = acc_native.call(None, "provider_launch", action="mention", path=path)
+    print("result=<private mention>", file=sys.stderr)
     return result
 
 
@@ -174,161 +177,23 @@ def apply_image_inputs(
     Parameters: kind - ACC runtime kind; command - command prefix before the prompt or resume subcommand; prompt - enriched agent prompt; image_paths - validated absolute image paths in user-selected order.
     Returns: a new ``(command, prompt)`` pair containing the image inputs.
     """
-    print(f"kind={kind} command={command} prompt={prompt} image_paths={image_paths}", file=sys.stderr)
+    print(f"kind={kind} command=<private> prompt=<private> image_paths=<private>", file=sys.stderr)
+    index, operands, suffix, mode = acc_native.call(
+        None, "provider_launch", action="images", kind=kind,
+        native=kind in NATIVE_IMAGE_INPUT_KINDS, paths=image_paths or [],
+        header=IMAGE_CONTEXT_HEADER, initial=INITIAL_IMAGES_OPTION,
+    )
     updated_command = list(command)
-    if not image_paths:
-        print((updated_command, prompt), file=sys.stderr)
-        return updated_command, prompt
-    if kind in NATIVE_IMAGE_INPUT_KINDS:
-        for image_path in image_paths:
-            updated_command.extend(["--image", image_path])
-        updated_command.append("--")
-        append_log(f"image inputs attached kind={kind} count={len(image_paths)} mode=native")
-        print((updated_command, prompt), file=sys.stderr)
-        return updated_command, prompt
-    if kind == "antigravity":
-        updated_command.insert(1, INITIAL_IMAGES_OPTION + json.dumps(image_paths))
-        append_log(f"image inputs prepared kind={kind} count={len(image_paths)} mode=terminal")
-        print((updated_command, prompt), file=sys.stderr)
-        return updated_command, prompt
-    if kind == "vibe":
-        rendered_paths = "\n".join(f"- {_vibe_image_mention(path)}" for path in image_paths)
-        append_log(f"image inputs attached kind={kind} count={len(image_paths)} mode=mention")
+    if index is None:
+        updated_command.extend(operands)
     else:
-        rendered_paths = "\n".join(f"- {json.dumps(path)}" for path in image_paths)
-        append_log(f"image inputs attached kind={kind} count={len(image_paths)} mode=prompt")
-    updated_prompt = f"{prompt}\n\n{IMAGE_CONTEXT_HEADER}\n{rendered_paths}"
-    print((updated_command, updated_prompt), file=sys.stderr)
-    return updated_command, updated_prompt
-
-
-def _add_image_flags(parser) -> None:
-    """Register local-file and clipboard image options on a launcher parser.
-
-    Parameters: parser - launcher subparser receiving image options.
-    Returns: None.
-    """
-    print(f"parser={parser}", file=sys.stderr)
-    register_parameter(
-        parser,
-        "--image",
-        action="append",
-        type=existing_image_path,
-        default=[],
-    )
-    register_parameter(parser, "-i", action="store_true")
-    print(None, file=sys.stderr)
-
-
-def _add_no_skills_flag(parser) -> None:
-    """Register the per-launch switch for bypassing ACC skill injection.
-
-    Parameters: parser - launcher subparser receiving the -ns flag.
-    Returns: None.
-    """
-    print(f"parser={parser}", file=sys.stderr)
-    register_parameter(parser, "-ns", action="store_true")
-    print(None, file=sys.stderr)
-
-
-def _add_goal_flags(
-    parser, *, commit: bool = False, include_no_skills: bool = True
-) -> None:
-    """Register the mutually exclusive ``-g``/``-ng`` goal toggle on a parser.
-
-    Parameters: parser - launcher parser receiving goal and optional skill flags;
-        commit - whether the help text should mention commit mode;
-        include_no_skills - whether to register the -ns option.
-    Returns: None.
-    """
-    print(f"parser={parser} commit={commit} include_no_skills={include_no_skills}", file=sys.stderr)
-    suffix = " before applying the commit skill" if commit else ""
-    group = parser.add_mutually_exclusive_group()
-    register_parameter(group, "-g", action="store_true", help=f"prefix the prompt with /goal{suffix}")
-    register_parameter(group, "-ng", action="store_true")
-    if include_no_skills:
-        _add_no_skills_flag(parser)
-    print(None, file=sys.stderr)
-
-
-def _add_reasoning_effort_flags(
-    parser,
-    *,
-    default: str,
-    include_max: bool = True,
-    include_ultra: bool = True,
-    include_persistent: bool = False,
-) -> None:
-    """Register shared short and long reasoning-effort aliases.
-
-    Parameters: parser - command parser; default - default effort; include_max - whether max aliases are registered; include_ultra - whether ultra aliases are registered; include_persistent - whether to register Codex Persistent mode.
-    Returns: None.
-    """
-    print(f"parser={parser} default={default} include_max={include_max} include_ultra={include_ultra} include_persistent={include_persistent}", file=sys.stderr)
-    group = parser.add_mutually_exclusive_group()
-    for effort in effort_specs():
-        if effort.name == "max" and not include_max:
-            continue
-        if effort.name == "ultra" and not include_ultra:
-            continue
-        group.add_argument(
-            *effort.flags,
-            dest="reasoning_effort",
-            action="store_const",
-            const=effort.name,
-            help=f"use {effort.name} reasoning effort",
-        )
-    if include_persistent:
-        register_parameter(group, "-pers", action="store_const", const=PERSISTENT_EFFORT)
-    parser.set_defaults(reasoning_effort=default)
-    print(None, file=sys.stderr)
-
-
-def _add_grok_reasoning_flags(parser) -> None:
-    """Register Grok's ``-l/-m/-h/-xh`` reasoning-effort selector.
-
-    Grok exposes reasoning effort natively on ``--reasoning-effort``. Model
-    tiers differ: 4.6 and 4.7 accept ``xhigh``; Composer accepts no effort flag.
-    Stronger ``-max``/``-ultra`` aliases are accepted here for parity with the
-    other launchers and clamped later by :func:`resolve_effort` rather than
-    rejected at parse time.
-
-    Args:
-        parser: Grok subparser receiving the mutually exclusive flag group.
-    """
-    _add_reasoning_effort_flags(
-        parser,
-        default=DEFAULT_EFFORTS.get("grok", "medium"),
-        include_max=True,
-        include_ultra=True,
-    )
-
-
-def _add_opencode_variant_flags(parser) -> None:
-    """Register OpenCode variants (-d=default, -l=low, -h=high, -m/-max=max).
-
-    Parameters: parser - OpenCode frontend parser.
-    Returns: None.
-    """
-    print(f"parser={parser}", file=sys.stderr)
-    profile = HARNESS_SELECTORS["opencode"]
-    group = parser.add_mutually_exclusive_group()
-    effort_flag_names = {flag for effort in effort_specs() for flag in effort.flags}
-    default_flags = tuple(flag for flag in ("-d", "-default", "--default") if flag not in effort_flag_names)
-    if default_flags:
-        group.add_argument(
-            *default_flags,
-            dest=profile.effort_destination,
-            action="store_const",
-            const="default",
-            help="use model's default OpenCode variant",
-        )
-    for effort in effort_specs():
-        resolved = resolve_effort("opencode", "", effort.name)
-        group.add_argument(*effort.flags, dest=profile.effort_destination, action="store_const",
-                           const=resolved,
-                           help=f"use {resolved} OpenCode reasoning variant")
-    print(None, file=sys.stderr)
+        updated_command[index:index] = operands
+    if mode:
+        verb = "prepared" if mode == "terminal" else "attached"
+        append_log(f"image inputs {verb} kind={kind} count={len(image_paths)} mode={mode}")
+    result = updated_command, prompt + suffix if suffix else prompt
+    print("result=<private launch>", file=sys.stderr)
+    return result
 
 
 def _complete_harness_selector_parsers(subparsers) -> None:
@@ -345,58 +210,21 @@ def _complete_harness_selector_parsers(subparsers) -> None:
             if "--model" not in parser._option_string_actions:
                 parser.add_argument("--model", default="")
             if command not in {"ccra", "clra"}:
-                _add_night_mode_flag(parser)
-                _add_supergoal_flag(parser)
+                _attach_options(parser, [{"flags": "prompt_extras"}])
             destination = profile.effort_destination
             if not any(action.dest == destination for action in parser._actions):
                 if destination == "opencode_variant":
-                    _add_opencode_variant_flags(parser)
+                    _attach_options(parser, [{"flags": "opencode_variant"}])
                 else:
-                    _add_reasoning_effort_flags(parser, default=parser.get_default(destination))
+                    _attach_options(parser, [{"flags": "reasoning_effort", "default": parser.get_default(destination)}])
             if destination not in parser._defaults:
                 parser.set_defaults(**{destination: None})
     for command in ("va", "cap"):
         if command in subparsers.choices:
-            _add_night_mode_flag(subparsers.choices[command])
-            _add_supergoal_flag(subparsers.choices[command])
+            _attach_options(subparsers.choices[command], [{"flags": "prompt_extras"}])
     for command in TRAILING_TITLE_COMMANDS:
         if command in subparsers.choices:
             subparsers.choices[command].acc_trailing_title = True
-    print(None, file=sys.stderr)
-
-
-def _add_supergoal_flag(parser) -> None:
-    """Register the shared -sg/--supergoal option on a prompt-capable parser.
-
-    Parameters: parser - launcher subparser receiving the supergoal option.
-    Returns: None.
-    """
-    print(f"parser={parser}", file=sys.stderr)
-    if "-sg" not in parser._option_string_actions:
-        register_parameter(parser, "-sg", default="")
-    print(None, file=sys.stderr)
-
-
-def _add_night_mode_flag(parser) -> None:
-    """Register the shared -nm/--night-mode switch on a prompt-capable parser.
-
-    Parameters: parser - launcher subparser receiving the night-mode flag.
-    Returns: None.
-    """
-    print(f"parser={parser}", file=sys.stderr)
-    if "-nm" not in parser._option_string_actions:
-        register_parameter(parser, "-nm", action="store_true")
-    print(None, file=sys.stderr)
-
-
-def _add_note_flags(parser) -> None:
-    """Register the shared ``-nn`` Phrase Automation opt-out.
-
-    Parameters: parser - launcher subparser receiving the flag.
-    Returns: None.
-    """
-    print(f"parser={parser}", file=sys.stderr)
-    register_parameter(parser, "-nn", action="store_true")
     print(None, file=sys.stderr)
 
 
@@ -416,7 +244,7 @@ def launch_note_text(
         commit_mode - commit flow indicator; resume - conversation continuation indicator.
     Returns: the raw prompt or None when note creation is suppressed.
     """
-    print(f"args={args} raw_prompt={raw_prompt} commit_mode={commit_mode} resume={resume}", file=sys.stderr)
+    print(f"args=<private> raw_prompt=<private> commit_mode={commit_mode} resume={resume}", file=sys.stderr)
     if commit_mode or resume:
         print(None, file=sys.stderr)
         return None
@@ -424,7 +252,7 @@ def launch_note_text(
         append_log("phrase-automation linkage skipped: -nn requested")
         print(None, file=sys.stderr)
         return None
-    print(raw_prompt, file=sys.stderr)
+    print("result=<private prompt>", file=sys.stderr)
     return raw_prompt
 
 

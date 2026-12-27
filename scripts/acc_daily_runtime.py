@@ -4,7 +4,6 @@ from __future__ import annotations
 import json
 import math
 import os
-import re
 import sqlite3
 import subprocess
 import tempfile
@@ -35,7 +34,7 @@ def git_output(repo, args, runner, timeout=1.0):
             result = (completed.stdout or "").strip()
     except (OSError, subprocess.SubprocessError, ValueError):
         pass
-    print(result)
+    print("result=<git output>")
     return result
 
 
@@ -47,9 +46,8 @@ def github_slug(repo, runner):
     """
     print(f"repo={repo} runner={runner}")
     remote = git_output(repo, ["remote", "get-url", "origin"], runner)
-    match = re.search(r"(?:github\.com[:/])([^/\s]+)/([^/\s]+?)(?:\.git)?/?$", remote, re.IGNORECASE)
-    result = f"{match.group(1)}/{match.group(2)}".casefold() if match else ""
-    print(result)
+    result = acc_native.call(None, "activity", action="origin", remote=remote).casefold()
+    print("result=<repository>")
     return result
 
 
@@ -75,7 +73,7 @@ def write_activity_json(path: Path, data: dict) -> None:
     Parameters: path - destination path; data - serializable activity data.
     Returns: None.
     """
-    print(f"path={path} data={data}")
+    print(f"path={path} data=<activity>")
     path.parent.mkdir(parents=True, exist_ok=True)
     descriptor, name = tempfile.mkstemp(prefix=f".{path.stem}-", dir=path.parent)
     temporary = Path(name)

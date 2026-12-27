@@ -7,7 +7,7 @@ use std::collections::{BTreeMap, BTreeSet};
 type Object = Map<String, Value>;
 type Durations = BTreeMap<String, f64>;
 type Daily = BTreeMap<String, Durations>;
-type Tokens = BTreeMap<String, u64>;
+pub(super) type Tokens = BTreeMap<String, u64>;
 
 #[derive(Deserialize)]
 #[serde(tag = "action", rename_all = "snake_case")]
@@ -123,7 +123,7 @@ fn days(raw: &Value, by_model: bool) -> Object {
 /// Validate processed-token counts without accepting floating-point totals.
 /// Parameters: raw - token counts keyed by local date.
 /// Returns: positive integer observations in chronological order.
-fn counts(raw: &Value) -> Tokens {
+pub(super) fn counts(raw: &Value) -> Tokens {
     eprintln!("raw=<counts>");
     let result = dates(raw)
         .filter_map(|(day, n)| {

@@ -1,7 +1,7 @@
 """Repeated status updates must not reread or rewrite what has not changed."""
 
 from contextlib import closing
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import json
 import logging
 from pathlib import Path
@@ -142,6 +142,13 @@ def test_status_update_opens_the_history_once(tmp_path, monkeypatch) -> None:
     with closing(sqlite3.connect(tmp_path / "state" / "task_time_history.sqlite3")) as database:
         assert database.execute("SELECT count(*) FROM observations").fetchone()[0] == 5
     assert len(snapshot["workflow_estimates"]) == 5
+    for offset, expected in [(0.2, 0), (1, 1), (-1, -1)]:
+        agent_task_estimation.attach_task_estimates(
+            snapshot, rows, state_dir=tmp_path / "state", now=now + timedelta(seconds=offset))
+        with closing(sqlite3.connect(tmp_path / "state" / "task_time_history.sqlite3")) as database:
+            assert database.execute("SELECT DISTINCT last_at FROM observations").fetchall() == [
+                (now.timestamp() + expected,)
+            ], offset
     print(None)
 
 

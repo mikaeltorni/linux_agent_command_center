@@ -54,10 +54,12 @@ static RESOLVER: LazyLock<Mutex<Resolver>> = LazyLock::new(Mutex::default);
 enum Request {
     TrackerCommands,
     ScanSnapshot(crate::tracker::scan::snapshot::Query),
+    TrackerFlags(crate::tracker_commands::flags::Group),
     ScanCandidate { words: Vec<String>, home: std::path::PathBuf },
     ScanIdentity { launch: crate::tracker::scan::Candidate, codex_home: String, digits: String },
     TrackerHelp(crate::tracker_help::Operation),
     OpencodeLaunch(crate::opencode_launch::Operation),
+    ProviderLaunch(crate::provider_launch::Operation),
     WindowStates { windows: Vec<u32> },
     WindowIcons(window_icons::api::Operation),
     ActivityAge(crate::outline::activity::Operation),
@@ -170,12 +172,14 @@ enum Request {
     WorkflowPayload { source: Option<PathBuf>, now: i64 },
     QueueDecision(crate::tracker::slots::Operation),
     Completion(crate::tracker::finish::publisher::Operation),
+    Activity(crate::afk::activity::Operation),
     DailyRuntime(crate::afk::daily_runtime::Operation),
     QuotaAlert(crate::tracker::quota::Operation),
     SessionOwner(crate::tracker::ownership::Operation),
     SessionWatch(crate::tracker::watch::Operation),
     WorkflowActivity(workflow::activity::Operation),
     WorkflowRows { rows: Vec<workflow::row::Row>, observed: String, now: i64 },
+    TaskInputs(task_time::inputs::Query),
     TaskTime { path: PathBuf, timeout: Number, work: Value },
     TurnSpans { turn: String, start: Number, end: Number, journals: Vec<PathBuf> },
 }
@@ -225,8 +229,10 @@ fn answer(request: Request) -> Value {
             json!({"result": launch.identity(&codex_home, &digits), "events": []})
         }
         Request::TrackerCommands => crate::tracker_commands::registry(),
+        Request::TrackerFlags(group) => crate::tracker_commands::flags::answer(group),
         Request::TrackerHelp(operation) => crate::tracker_help::answer(operation),
         Request::OpencodeLaunch(operation) => crate::opencode_launch::answer(operation),
+        Request::ProviderLaunch(operation) => crate::provider_launch::answer(operation),
         Request::WindowStates { windows } => finish(window_states(&windows), json!([])),
         Request::WindowIcons(operation) => window_icons::api::answer(operation),
         Request::ActivityAge(operation) => crate::outline::activity::answer(operation),
@@ -388,6 +394,7 @@ fn answer(request: Request) -> Value {
         Request::Lifecycle { terminal } => finish(lifecycle::read(terminal), json!([])),
         Request::QueueDecision(operation) => crate::tracker::slots::answer(operation),
         Request::Completion(operation) => finish(crate::tracker::finish::publisher::answer(operation), json!([])),
+        Request::Activity(operation) => finish(crate::afk::activity::answer(operation), json!([])),
         Request::DailyRuntime(operation) => finish(crate::afk::daily_runtime::answer(operation), json!([])),
         Request::QuotaAlert(operation) => crate::tracker::quota::answer(operation),
         Request::SessionOwner(operation) => crate::tracker::ownership::answer(operation),
@@ -435,6 +442,7 @@ fn answer(request: Request) -> Value {
         Request::ModelRead { path, now } => json!({"result": crate::tracker::model_status::read(&path,now), "events":[]}),
         Request::ModelText { payload, now } => json!({"result": crate::tracker::model_status::render(&payload,now), "events":[]}),
         Request::ModelPhase { agent, now } => json!({"result": crate::tracker::model_status::phase(&agent,now), "events":[]}),
+        Request::TaskInputs(query) => json!({"result": task_time::inputs::answer(query), "events": []}),
         Request::TaskTime { path, timeout, work } => {
             let timeout = Duration::from_secs_f64(timeout.as_f64().unwrap_or_default().clamp(0.0, 60.0));
             let result = serde_json::from_value(work).map_err(|error| error.to_string())

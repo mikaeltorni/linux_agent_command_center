@@ -1,4 +1,5 @@
 //! Static tracker commands. Python binds live handlers and runtime defaults.
+pub(crate) mod flags;
 mod launch;
 mod nested;
 use serde_json::{json, Value};

@@ -1,4 +1,5 @@
 //! Plan progress as the taskbar shows it: one label and the blocks of the bar.
+pub(crate) mod timing;
 use super::plan::{Step, PHASES};
 use super::progress::Progress;
 use serde_json::{json, Map, Value};
