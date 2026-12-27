@@ -5,42 +5,29 @@ from __future__ import annotations
 import shutil
 import subprocess
 import sys
-import tty
 import unicodedata
 
 from acc_native import call as _title_call
 from pathlib import Path
-from typing import Any, Callable, Mapping, Sequence
+from typing import Any, Callable
 
-from acc_logging_utils import get_logger, log_call, report_failure
-from acc_workspace_placement import (
-    current_window_id,
-    current_window_wm_class,
-    default_placement_monitor,
-    place_terminal_process,
-    resolve_project_placement,
-    schedule_terminal_placement,
-    schedule_window_placement,
-)
-from acc_session_monitors import read_monitor_layout, remember_session_monitors, saved_monitor_target
-from session_worktree import (
-    latest_codex_effort_checkpoint,
-    latest_worktree_for_kind,
-    linked_worktrees_for_kind,
-    linked_worktree_root,
-    workflow_review_worktrees,
-    vibe_projection_checkpoint,
-    with_worktree_count_mark,
-)
-from tracker_project_context import (
-    build_window_title,
-    clean_title_prompt,
-    default_project_root,
-    prompt_title_with_git_context,
-    window_title_description,
-)
+from acc_logging_utils import log_call, report_failure
 
 
+def _title_inputs(entry):
+    """Resolve provider eligibility and the launch and display directories.
+    Parameters: entry - saved session row.
+    Returns: launch path, display path, summary, provider and eligible runtime ID.
+    """
+    print("entry=<private>", file=sys.stderr)
+    result = _session_context(
+        "title", project=str(entry.get("project_path") or ""), name=str(entry.get("project_name") or ""),
+        summary=str(entry.get("summary") or ""), kind=str(entry.get("kind") or ""),
+        runtime=str(entry.get("runtime_session_id") or ""),
+        supported=sorted(CODEX_STYLE_RESUME_KINDS | TRANSCRIPT_WORKTREE_KINDS),
+    )
+    print("result=<private>", file=sys.stderr)
+    return result
 
 
 def session_window_title(entry: dict[str, Any], *, max_length: int = 255) -> str:
@@ -50,32 +37,18 @@ def session_window_title(entry: dict[str, Any], *, max_length: int = 255) -> str
     Returns: the terminal title with description and linked checkout context.
     """
     print(f"entry={object.__repr__(entry)} max_length={max_length}", file=sys.stderr)
-    summary = " ".join(str(entry.get("summary") or "(no summary)").split())
-    project_path = str(entry.get("project_path") or "").strip()
-    if not project_path:
-        project_path = str(entry.get("project_name") or "").strip()
+    _, project, summary, kind, runtime = _title_inputs(entry)
     declared = workflow_review_worktrees(entry)
-    worktree_path = declared[0] if declared else _session_worktree_path(entry)
-    title = build_window_title(
-        summary,
-        project_path,
-        worktree_path=worktree_path,
-    )
-    runtime_id = str(entry.get("runtime_session_id") or "").strip()
-    kind = str(entry.get("kind") or "").strip()
-    if declared:
-        title = with_worktree_count_mark(title, len(declared))
-    elif runtime_id and kind in CODEX_STYLE_RESUME_KINDS | TRANSCRIPT_WORKTREE_KINDS:
-        launch_env = dict(entry.get("launch_env") or {})
-        roots = set(
-            linked_worktrees_for_kind(
-                kind, runtime_id, project_path, str(launch_env.get("CODEX_HOME") or "")
-            )
-        )
-        active_root = linked_worktree_root(worktree_path)
-        if active_root:
-            roots.add(active_root)
-        title = with_worktree_count_mark(title, len(roots))
+    path = declared[0] if declared else _session_worktree_path(entry)
+    title = build_window_title(summary, project, worktree_path=path)
+    count = len(declared)
+    if not declared and runtime:
+        home = str((entry.get("launch_env") or {}).get("CODEX_HOME") or "")
+        roots = set(linked_worktrees_for_kind(kind, runtime, project, home))
+        if active := linked_worktree_root(path):
+            roots.add(active)
+        count = len(roots)
+    title = with_worktree_count_mark(title, count)
     result = _sanitize_window_title(title, max_length=max_length)
     print("result=<redacted title>", file=sys.stderr)
     return result
@@ -84,71 +57,31 @@ def session_window_title(entry: dict[str, Any], *, max_length: int = 255) -> str
 def _session_worktree_path(entry: dict[str, Any]) -> str:
     """Return the directory used for a session title's worktree label.
 
-    Priority:
-    1. A live pane that is itself rooted in a linked worktree. This is the
-       strongest signal for agents launched directly inside their worktree.
-    2. Structured transcript evidence (Codex tool ``workdir``, exec ``cmd``,
-       and apply-patch paths; Claude/Grok tool targets). ACC harness
-       processes normally remain at their launch checkout while tools work
-       elsewhere, so a live *main-checkout* pane must not mask this evidence.
-       A resolver result equal to the launch path also counts when that path
-       is itself a linked worktree, as with context-transfer receivers.
-    3. Live pane cwd or launch ``project_path`` fallback.
+    Prefer a live linked pane, then transcript evidence, then the live or launch directory.
+    Parameters: entry - session row.
+    Returns: preferred live or recorded checkout.
     """
-    project_path = str(entry.get("project_path") or "").strip()
-    tmux_name = str(entry.get("tmux_name") or "").strip()
-    pane_cwd = ""
-    if tmux_name and tmux_has_session(tmux_name):
-        pane_cwd = tmux_pane_cwd(tmux_name)
-        if pane_cwd:
-            try:
-                resolved = str(Path(pane_cwd).expanduser().resolve())
-            except OSError:
-                resolved = pane_cwd
-            pane_cwd = resolved
-            pane_worktree = linked_worktree_root(pane_cwd)
-            if pane_worktree:
-                logger.debug(
-                    "title worktree from linked live pane session=%s cwd=%s root=%s",
-                    tmux_name,
-                    pane_cwd,
-                    pane_worktree,
-                )
-                return pane_worktree
-    kind = str(entry.get("kind") or "").strip()
-    runtime_id = str(entry.get("runtime_session_id") or "").strip()
-    supported = kind in CODEX_STYLE_RESUME_KINDS or kind in TRANSCRIPT_WORKTREE_KINDS
-    if project_path and runtime_id and supported:
-        launch_env = dict(entry.get("launch_env") or {})
+    print("entry=<private>", file=sys.stderr)
+    project, _, _, kind, runtime = _title_inputs(entry)
+    name = str(entry.get("tmux_name") or "").strip()
+    cwd = tmux_pane_cwd(name) if name and tmux_has_session(name) else ""
+    if cwd:
+        cwd = _session_context("resolve", path=cwd)
+        if linked := linked_worktree_root(cwd):
+            print("result=<private>", file=sys.stderr)
+            return linked
+    result = cwd or project
+    if project and runtime:
+        home = str((entry.get("launch_env") or {}).get("CODEX_HOME") or "")
         try:
-            transcript_path = latest_worktree_for_kind(
-                kind,
-                runtime_id,
-                project_path,
-                str(launch_env.get("CODEX_HOME") or ""),
-            )
-            try:
-                transcript_resolved = str(Path(transcript_path).expanduser().resolve())
-                project_resolved = str(Path(project_path).expanduser().resolve())
-            except OSError:
-                transcript_resolved = transcript_path
-                project_resolved = project_path
-            # A different result is a validated linked tree. Equality can be
-            # a main-checkout fallback OR a launch inside a linked worktree;
-            # validate the latter instead of discarding transferred sessions.
-            if transcript_resolved and (
-                transcript_resolved != project_resolved
-                or linked_worktree_root(transcript_resolved)
-            ):
-                logger.debug(
-                    "title worktree from transcript or linked launch session=%s root=%s",
-                    tmux_name or runtime_id,
-                    transcript_resolved,
-                )
-                return transcript_resolved
-        except Exception as exc:  # pragma: no cover - defensive title fallback
-            logger.debug("worktree title lookup failed for %s: %s", runtime_id, exc)
-    return pane_cwd or project_path
+            path = latest_worktree_for_kind(kind, runtime, project, home)
+            folder, same = _session_context("transcript", path=path, project=project)
+            if folder and (not same or linked_worktree_root(folder)):
+                result = folder
+        except Exception as exc:
+            print(f"title lookup unavailable: {type(exc).__name__}", file=sys.stderr)
+    print("result=<private>", file=sys.stderr)
+    return result
 
 
 def _sanitize_window_title(title: str, *, max_length: int = 255) -> str:
@@ -249,12 +182,10 @@ def transfer_receiver_console_open(source_tmux: str) -> bool:
     if not source_tmux:
         print(False, file=sys.stderr)
         return False
-    names = {
-        str(row.get("tmux_name") or "")
-        for row in list_sessions()
-        if (row.get("launch_env") or {}).get(ACC_TRANSFER_SOURCE_TMUX_ENV) == source_tmux
-    }
-    attached = bool(names and names.intersection(_tmux_client_sessions()))
+    rows = [(str(row.get("tmux_name") or ""), (row.get("launch_env") or {}).get(ACC_TRANSFER_SOURCE_TMUX_ENV))
+            for row in list_sessions()]
+    names = _session_context("receivers", source=source_tmux, rows=rows)
+    attached = bool(names and set(names).intersection(_tmux_client_sessions()))
     print(attached, file=sys.stderr)
     return attached
 
@@ -324,25 +255,20 @@ def apply_session_window_title(tmux_name: str, title: str) -> None:
     Kitty/Mutter title stays on whatever ``summarized_prompt_title`` or the
     agent TUI last painted (often the legacy ``AI · Project`` form). This is
     the single write path continuous rescan and Super+S reopen share.
+
+    Parameters: tmux_name - target session, title - proposed window name.
+    Returns: None.
     """
+    print(f"tmux_name={tmux_name} title=<private>", file=sys.stderr)
     clean = _sanitize_window_title(title)
     if not clean:
+        print(None, file=sys.stderr)
         return
     set_tmux_window_title(tmux_name, clean)
     clients = _tmux_clients_for_session(tmux_name)
-    outer_ok = 0
     for pid, tty in clients:
-        if _set_kitty_title_for_client(pid, tty, clean):
-            outer_ok += 1
-    if clients:
-        # Debug by default: continuous rescan re-asserts every few seconds.
-        logger.debug(
-            "outer title apply session=%s clients=%s updated=%s title=%r",
-            tmux_name,
-            len(clients),
-            outer_ok,
-            clean,
-        )
+        _set_kitty_title_for_client(pid, tty, clean)
+    print(None, file=sys.stderr)
 
 
 def _place_discovered_session_project(entry: dict[str, Any]) -> None:
@@ -350,16 +276,23 @@ def _place_discovered_session_project(entry: dict[str, Any]) -> None:
 
     Use only each tmux client's WINDOWID: the monitor's focused window belongs
     to an unrelated task. Keep the recorded launch directory unchanged.
+
+    Parameters: entry - session row.
+    Returns: None.
     """
+    print("entry=<private>", file=sys.stderr)
     launch_path = str(entry.get("project_path") or "").strip()
     launch_env = dict(entry.get("launch_env") or {})
     if not launch_path or resolve_project_placement(launch_path, launch_env=launch_env):
+        print(None, file=sys.stderr)
         return
     worktree = _session_worktree_path(entry)
     if not worktree or worktree == launch_path:
+        print(None, file=sys.stderr)
         return
     placement = resolve_project_placement(worktree, launch_env=launch_env)
     if not placement:
+        print(None, file=sys.stderr)
         return
     for pid, _tty in _tmux_clients_for_session(str(entry.get("tmux_name") or "")):
         window_id = _environ_from_pid(pid).get("WINDOWID", "").strip()
@@ -379,22 +312,7 @@ def _place_discovered_session_project(entry: dict[str, Any]) -> None:
             "discovered project placement session=%s project=%s window=%s workspace=%s",
             entry.get("id"), worktree, window_id, placement.workspace,
         )
-
-
-def _summary_is_fallback(entry: dict[str, Any]) -> bool:
-    """Identify generated placeholders and launch-prompt fallback summaries.
-
-    Parameters: entry - session metadata containing the summary and original prompt.
-    Returns: whether a cached AI label may replace the existing summary.
-    """
-    print(f"entry={entry}", file=sys.stderr)
-    summary = str(entry.get("summary") or "").strip()
-    prompt = clean_title_prompt(str(entry.get("copy_prompt") or ""))
-    result = summary in {"", TITLE_PENDING_SUMMARY, f"({entry.get('kind')})"} or bool(
-        prompt and summary == prompt[:120]
-    )
-    print(result, file=sys.stderr)
-    return result
+    print(None, file=sys.stderr)
 
 
 def _recover_cached_session_summary(entry: dict[str, Any], root: Path | None) -> dict[str, Any]:
@@ -403,20 +321,24 @@ def _recover_cached_session_summary(entry: dict[str, Any], root: Path | None) ->
     Parameters: entry - live registry row; root - optional isolated state directory.
     Returns: current registry metadata with any recovered summary persisted.
     """
-    print(f"entry={entry} root={root}", file=sys.stderr)
+    print(f"entry=<private> root={root}", file=sys.stderr)
     result = entry
-    feature_key = str((entry.get("launch_env") or {}).get("ACC_FEATURE_KEY") or "").strip()
-    if feature_key and _summary_is_fallback(entry):
-        label = read_feature_label(str(entry.get("project_path") or ""), feature_key, root=root)
+    feature = _session_context(
+        "recovery", summary=str(entry.get("summary") or ""), prompt=str(entry.get("copy_prompt") or ""),
+        pending=TITLE_PENDING_SUMMARY, kind=str(entry.get("kind")),
+        feature=str((entry.get("launch_env") or {}).get("ACC_FEATURE_KEY") or ""),
+    )
+    if feature:
+        label = read_feature_label(str(entry.get("project_path") or ""), feature, root=root)
         if label and label != entry.get("summary"):
             session_id = str(entry.get("id") or "")
-            changed = patch_sessions([{
-                "id": session_id, "set": {"summary": label},
-                "expected": {key: entry.get(key) for key in ("summary", "copy_prompt", "kind")},
-                "expected_env": {"ACC_FEATURE_KEY": feature_key},
-            }], root)
+            patch = _session_context(
+                "patch", id=session_id, label=label, feature=feature,
+                expected={key: entry.get(key) for key in ("summary", "copy_prompt", "kind")},
+            )
+            changed = patch_sessions([patch], root)
             result = changed[0] if changed else get_session(session_id, root=root) or entry
-    print(result, file=sys.stderr)
+    print("result=<private>", file=sys.stderr)
     return result
 
 
@@ -463,18 +385,11 @@ def rescan_live_session_titles(
         if not desired:
             continue
         current = read(tmux_name)
-        # Always re-assert the full write path (tmux + outer Kitty). After the
-        # first tmux-only fix, window names can already match while Mutter still
-        # shows the legacy "AI · Project" title from launch; skipping would leave
-        # the desktop stuck forever.
+        # Reassert the outer desktop title even when tmux already matches.
         write(tmux_name, desired)
-        if current == desired:
-            continue
-        if current.endswith(" - no worktree") and not desired.endswith(" - no worktree"):
+        changed, discovered = _session_context("change", current=current, desired=desired)
+        if discovered:
             _place_discovered_session_project(entry)
-        updated += 1
-        print("title rescan updated session=%s kind=%s from=%r to=%r" % (entry.get("id"), entry.get("kind"), current, desired,), file=sys.stderr)
-    if updated:
-        print("title rescan complete updated=%s live_checked=%s" % (updated, len(entries),), file=sys.stderr)
+        updated += changed
     print(updated, file=sys.stderr)
     return updated
