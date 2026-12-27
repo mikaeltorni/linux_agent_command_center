@@ -1,0 +1,103 @@
+"""Login resumes only unfinished work owned by the reopened conversation."""
+
+import json
+from unittest.mock import Mock
+
+import pytest
+
+import acc_runtime_history
+import agent_status_publisher
+import agent_workflow_status
+import session_worktree
+import tracker_sessions as sessions
+
+
+@pytest.mark.parametrize("request_fields,completion,event,goal,expected", [
+    ({}, {}, "task_started", False, True),
+    ({"mode": "question"}, {}, "task_started", False, False),
+    ({"awaiting_input": True}, {}, "task_started", False, False),
+    ({"boot_continuation_ns": 2**62}, {}, "task_started", False, False),
+    ({"turn_id": "other"}, {}, "task_started", False, False),
+    ({}, {"outcome": "Complete"}, "task_started", False, False),
+    ({}, {"outcome": "Interrupted"}, "task_started", False, False),
+    ({}, {"outcome": "Interrupted", "shutdown_interrupted": True}, "turn_aborted", False, True),
+    ({}, {}, "turn_aborted", False, False),
+    ({}, {}, "task_started", True, False),
+])
+def test_restore_provider_at_login(tmp_path, monkeypatch, request_fields, completion, event, goal, expected):
+    """Check continuation arguments in the recreated pane against saved workflow evidence.
+    Parameters: tmp_path - isolated project; monkeypatch - provider and pane substitutions;
+        request_fields - request overrides; completion - outcome fields; event - native event;
+        goal - whether a goal is active; expected - whether to send the continuation.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path} monkeypatch={monkeypatch} request_fields={request_fields} "
+          f"completion={completion} event={event} goal={goal} expected={expected}")
+    monkeypatch.setattr(agent_status_publisher, "codex_thread_has_active_goal", lambda row: goal)
+    monkeypatch.setattr(session_worktree, "latest_provider_rollout_turn",
+                        lambda *args: ("turn", 2.0, event, 3 * 10**9))
+    argv = restore(tmp_path, monkeypatch, "qwen", request_fields, completion)
+    assert (sessions.BOOT_CONTINUATION_PROMPT in argv) == expected
+    print(None)
+
+
+@pytest.mark.parametrize("kind,state,expected", [
+    ("grok", "shutdown", "prompt"), ("grok", "interrupted", "none"),
+    ("opencode", "open", "prompt"), ("opencode", "interrupted", "none"),
+    ("vibe", "complete", "finish"), ("vibe", "open", "watch"), ("vibe", "prompt", "prompt"),
+])
+def test_native_login_turn(tmp_path, monkeypatch, kind, state, expected):
+    """Distinguish provider completion, deferred recovery and immediate continuation.
+    Parameters: tmp_path - isolated tracker root; monkeypatch - pane and history mocks;
+        kind - provider; state - native turn state; expected - required effect.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path} monkeypatch={monkeypatch} kind={kind} state={state} expected={expected}")
+    finish, submit = Mock(), Mock(return_value=True)
+    monkeypatch.setattr(agent_workflow_status, "finish_registered_workflow", finish)
+    monkeypatch.setattr(sessions, "_submit_boot_prompt", submit)
+    monkeypatch.setattr(sessions, "vibe_projection_checkpoint", lambda *args, **kwargs: None)
+    lookup = lambda *args, **kwargs: (state, 3 * 10**9)
+    monkeypatch.setattr(session_worktree, "grok_recovery_turn_state", lookup)
+    monkeypatch.setattr(session_worktree, "vibe_turn_recovery_state", lookup)
+    monkeypatch.setattr(acc_runtime_history, "opencode_recovery_turn_state", lookup)
+    argv = restore(tmp_path, monkeypatch, kind, {}, {})
+    assert (sessions.BOOT_CONTINUATION_PROMPT in argv) == (expected == "prompt")
+    assert finish.call_count == int(expected == "finish")
+    assert submit.call_count == int(expected == "watch")
+    print(None)
+
+
+def restore(tmp_path, monkeypatch, kind, request_fields, completion):
+    """Reopen one bookmark through the public login path with a dummy pane.
+    Parameters: tmp_path - isolated tracker root; monkeypatch - launch substitutions;
+        kind - provider; request_fields - request overrides; completion - outcome fields.
+    Returns: restored pane arguments.
+    """
+    print(f"tmp_path={tmp_path} monkeypatch={monkeypatch} kind={kind} "
+          f"request_fields={request_fields} completion={completion}")
+    monkeypatch.setenv("ACC_TRACKER_STATE_DIR", str(tmp_path))
+    plan = tmp_path / "tmp/workflow/saved.md"
+    plan.parent.mkdir(parents=True)
+    plan.write_text("# Workflow")
+    plan.with_suffix(".request.json").write_text(json.dumps({
+        "requested_at_ns": 10**9, "turn_id": "turn", **request_fields,
+    }))
+    if completion:
+        plan.with_suffix(".completion.json").write_text(json.dumps({
+            "requested_at_ns": 10**9, "completed_at_ns": 3 * 10**9, **completion,
+        }))
+    sessions.record_session(kind=kind, project_path=str(tmp_path), project_name="repo",
+                            summary="sample", tmux_name="pane", session_id="saved", root=tmp_path,
+                            launch_command=[kind], runtime_session_id="native",
+                            launch_env={"ACC_WORKFLOW_FILE": str(plan)})
+    create = Mock(return_value=0)
+    monkeypatch.setattr(sessions, "tmux_has_session", lambda name: False)
+    monkeypatch.setattr(sessions, "create_tmux_agent_session", create)
+    monkeypatch.setattr(agent_workflow_status, "previous_shutdown_interrupted", lambda *args: False)
+    assert sessions.restore_session("saved", tmp_path, boot_restore=True,
+                                    runtime_id_validator=lambda row, candidate: candidate == "native")
+    argv = create.call_args.args[2]
+    assert "native" in argv
+    print("result=<redacted pane arguments>")
+    return argv

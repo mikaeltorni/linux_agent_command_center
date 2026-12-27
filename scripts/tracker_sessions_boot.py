@@ -30,27 +30,6 @@ from tracker_project_context import (
 
 
 
-def _native_turn_can_continue(
-    state: str, ended_ns: int, requested_ns: int, boot_ns: int, *, ended: bool, confirmed: bool,
-) -> bool:
-    """Check whether a native turn is still open or ended during shutdown.
-
-    Parameters: state - native recovery state; ended_ns - native abort time;
-        requested_ns - saved request time; boot_ns - current boot time;
-        ended - ACC recorded an interruption; confirmed - ACC confirmed shutdown.
-    Returns: whether the native turn is eligible for continuation.
-    """
-    print(f"state={state} ended_ns={ended_ns} requested_ns={requested_ns} boot_ns={boot_ns} "
-          f"ended={ended} confirmed={confirmed}", file=sys.stderr)
-    from agent_workflow_status import previous_shutdown_interrupted
-
-    result = state == "open" and (not ended or confirmed)
-    if state == "interrupted" and 0 < requested_ns <= ended_ns < boot_ns:
-        result = confirmed or previous_shutdown_interrupted(ended_ns, boot_ns)
-    print(result, file=sys.stderr)
-    return result
-
-
 def vibe_home_at_project(home: str, project_path: str) -> str:
     """Resolve the Vibe home using the directory where the provider runs.
 
@@ -63,129 +42,90 @@ def vibe_home_at_project(home: str, project_path: str) -> str:
     return result
 
 
-def _boot_continuation(
-    entry: dict[str, Any], runtime_id: str, boot_at: int, state_root: Path,
-) -> tuple[str, str]:
-    """Choose an immediate login continuation or a Vibe turn to watch during reopen.
-
-    Thin wrapper delegating to __boot_continuation_impl.
-    Parameters: entry - saved session; runtime_id - conversation ID; boot_at - boot epoch in ns; state_root - tracker directory.
-    Returns: continuation prompt and watched Vibe turn.
+def _read_login_turn(entry: dict[str, Any], runtime_id: str, facts: dict[str, Any]) -> None:
+    """Supply provider history for the eligible workflow selected by the native reader.
+    Parameters: entry - saved launch; runtime_id - exact conversation; facts - recovery inputs to extend.
+    Returns: None.
     """
-    print(f"entry=<redacted session>, runtime_id=<redacted>, boot_at={boot_at}, state_root={state_root}", file=sys.stderr)
-    _result = __boot_continuation_impl(entry, runtime_id, boot_at, state_root)
-    print("result=<redacted continuation>", file=sys.stderr)
-    return _result
-
-def __boot_continuation_impl(
-    entry: dict[str, Any], runtime_id: str, boot_at: int, state_root: Path,
-) -> tuple[str, str]:
-    """Choose an immediate login continuation or a Vibe turn to watch during reopen.
-
-    Parameters: entry - saved ACC session metadata; runtime_id - resolved native id;
-        boot_at - current boot epoch in nanoseconds; state_root - ACC state directory.
-    Returns: immediate prompt and Vibe turn id to watch, each empty when unused.
-    """
-    print(f"entry=<redacted session> runtime_id=<redacted> boot_at={boot_at} state_root={state_root}", file=sys.stderr)
-    from agent_workflow_status import (
-        finish_registered_workflow,
-        read_workflow_completion,
-        read_workflow_request,
-        workflow_ended_during_shutdown,
-        workflow_request_source,
-    )
-
-    kind = entry.get("kind")
-    if (kind not in SESSION_KINDS or kind == "codex" or not runtime_id
-            or runtime_id != entry.get("runtime_session_id")
-            or TRANSFERRED_SOURCE_SESSION_TAG in (entry.get("session_tags") or ())):
-        print(("", ""), file=sys.stderr)
-        return "", ""
-    plan = workflow_request_source(entry)
-    if plan is None:
-        print(("", ""), file=sys.stderr)
-        return "", ""
-    request = read_workflow_request(plan)
-    requested_at = request.get("requested_at_ns", 0)
-    if (not 0 < requested_at < boot_at or request.get("boot_continuation_ns", 0) >= boot_at
-            or request.get("mode") == "question" or request.get("awaiting_input")):
-        print(("", ""), file=sys.stderr)
-        return "", ""
-    completion = read_workflow_completion(plan)
-    ended = completion.get("requested_at_ns") == requested_at
-    if ended and completion.get("outcome") != "Interrupted":
-        print(("", ""), file=sys.stderr)
-        return "", ""
-    interrupted_by_shutdown = workflow_ended_during_shutdown(completion, requested_at, boot_at)
-    may_resume_open_turn = not ended or interrupted_by_shutdown
+    print("entry=<private session> runtime_id=<redacted> facts=<private workflow>", file=sys.stderr)
     env = entry.get("launch_env") or {}
-    result = ""
-    vibe_turn_to_watch = ""
-    if kind == "vibe":
+    provider, boot, turn = facts["provider"], facts["boot"], facts["turn"]
+    if provider == "vibe":
         from session_worktree import vibe_turn_recovery_state
 
-        turn_id = request.get("turn_id", "")
-        vibe_home = vibe_home_at_project(
+        home = vibe_home_at_project(
             env.get("VIBE_HOME") or env.get("CODEX_HOME") or "", str(entry.get("project_path") or ""),
         )
-        state, completed_ns = vibe_turn_recovery_state(
-            runtime_id, turn_id, vibe_home,
-            boot_ns=boot_at, shutdown_interrupted=interrupted_by_shutdown,
+        facts["state"], facts["ended_at"] = vibe_turn_recovery_state(
+            runtime_id, turn, home, boot_ns=boot, shutdown_interrupted=facts["confirmed"],
             transcript_path=entry.get("vibe_transcript_path") or "",
             storage_root=env.get("VIBE_SESSION_LOGGING__SAVE_DIR") or "",
         )
-        if state == "complete" and requested_at <= completed_ns <= time.time_ns():
-            finish_registered_workflow(entry, completed_ns / 1_000_000_000, state_root)
-        elif state == "prompt":
-            result = BOOT_CONTINUATION_PROMPT
-        elif state == "open" and may_resume_open_turn:
-            vibe_turn_to_watch = turn_id
-    elif kind == "grok":
+    elif provider == "grok":
         from session_worktree import grok_recovery_turn_state
 
         grok_home = Path(env.get("GROK_HOME") or env.get("CODEX_HOME") or Path.home() / ".grok").expanduser()
         home = Path(str(entry.get("project_path") or "")).absolute() / grok_home
-        state, end_ns = grok_recovery_turn_state(runtime_id, str(home), requested_at, boot_at)
-        if state == "shutdown" or _native_turn_can_continue(
-            state, end_ns, requested_at, boot_at, ended=ended, confirmed=interrupted_by_shutdown,
-        ):
-            result = BOOT_CONTINUATION_PROMPT
-    elif kind in LAUNCHER_MODEL_KINDS:
-        from agent_status_publisher import codex_thread_has_active_goal
+        facts["state"], facts["ended_at"] = grok_recovery_turn_state(runtime_id, str(home), facts["requested"], boot)
+    elif provider == "rollout":
         from session_worktree import latest_provider_rollout_turn
 
-        native = latest_provider_rollout_turn(runtime_id, str(env.get("CODEX_HOME") or ""))
-        workflow_turn = request.get("turn_id")
-        if native and (not workflow_turn or native[0] == workflow_turn):
-            _, started_at, event, end_ns = native
-            start_ns = int(started_at * 1_000_000_000)
-            state = {"task_started": "open", "turn_aborted": "interrupted"}.get(event, "")
-            if (0 < start_ns < boot_at and not codex_thread_has_active_goal(entry)
-                    and _native_turn_can_continue(
-                        state, end_ns, max(start_ns, requested_at), boot_at,
-                        ended=ended, confirmed=interrupted_by_shutdown,
-                    )):
-                result = BOOT_CONTINUATION_PROMPT
-    elif kind == "opencode":
+        facts["rollout"] = latest_provider_rollout_turn(runtime_id, str(env.get("CODEX_HOME") or ""))
+    elif provider == "opencode":
         from acc_runtime_history import opencode_recovery_turn_state, opencode_session_database
 
-        state, end_ns = opencode_recovery_turn_state(
-            opencode_session_database(env.get("XDG_DATA_HOME") or ""),
-            runtime_id, request.get("turn_id", ""), boot_at,
+        facts["state"], facts["ended_at"] = opencode_recovery_turn_state(
+            opencode_session_database(env.get("XDG_DATA_HOME") or ""), runtime_id, turn, boot,
         )
-        if _native_turn_can_continue(
-            state, end_ns, requested_at, boot_at, ended=ended, confirmed=interrupted_by_shutdown,
-        ):
-            result = BOOT_CONTINUATION_PROMPT
-    elif may_resume_open_turn:
-        result = BOOT_CONTINUATION_PROMPT
-        if kind == "claude":
+    print(None, file=sys.stderr)
+
+
+def _boot_continuation(
+    entry: dict[str, Any], runtime_id: str, boot_at: int, state_root: Path,
+) -> tuple[str, str]:
+    """Apply the login decision using the provider callbacks and workflow journal.
+    Parameters: entry - saved launch; runtime_id - exact conversation; boot_at - boot epoch in ns;
+        state_root - tracker directory.
+    Returns: immediate continuation prompt and Vibe turn to watch, each empty when unused.
+    """
+    print(f"entry=<redacted> runtime_id=<redacted> boot_at={boot_at} state_root={state_root}", file=sys.stderr)
+    from agent_workflow_status import finish_registered_workflow, previous_shutdown_interrupted, workflow_request_source
+
+    plan = workflow_request_source(entry)
+    facts = _lifecycle_call(
+        None, "session_lifecycle", action="login", plan=str(plan) if plan else None,
+        kind=entry.get("kind") or "", kinds=sorted(SESSION_KINDS), providers=sorted(LAUNCHER_MODEL_KINDS),
+        runtime=runtime_id, saved=entry.get("runtime_session_id"), boot=boot_at,
+        transferred=TRANSFERRED_SOURCE_SESSION_TAG in (entry.get("session_tags") or ()),
+    )
+    prompt, watch = "", ""
+    if facts is not None:
+        journal = facts.pop("journal")
+        if journal is not None:
+            facts["confirmed"] = previous_shutdown_interrupted(journal, boot_at)
+        _read_login_turn(entry, runtime_id, facts)
+        action, *args = _lifecycle_call(None, "session_lifecycle", action="continue", now=time.time_ns(), **facts)
+        if action == "goal":
+            from agent_status_publisher import codex_thread_has_active_goal
+
+            action, *args = _lifecycle_call(
+                None, "session_lifecycle", action="continue", now=time.time_ns(),
+                goal=bool(codex_thread_has_active_goal(entry)), **facts,
+            )
+        if action == "finish":
+            finish_registered_workflow(entry, args[0] / 1_000_000_000, state_root)
+        elif action == "watch":
+            watch = args[0]
+        elif action == "claude":
             from acc_runtime_history import claude_turn_can_continue
 
-            if not claude_turn_can_continue(runtime_id, env.get("CLAUDE_CONFIG_DIR") or "", requested_at, boot_at):
-                result = ""
+            home = (entry.get("launch_env") or {}).get("CLAUDE_CONFIG_DIR") or ""
+            if claude_turn_can_continue(runtime_id, home, facts["requested"], boot_at):
+                prompt = BOOT_CONTINUATION_PROMPT
+        elif action == "prompt" or (action == "journal" and previous_shutdown_interrupted(args[0], boot_at)):
+            prompt = BOOT_CONTINUATION_PROMPT
     print("result=<redacted continuation>", file=sys.stderr)
-    return result, vibe_turn_to_watch
+    return prompt, watch
 
 
 def session_restore_context(
