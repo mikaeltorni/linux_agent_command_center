@@ -416,7 +416,7 @@ def _announce_rate_limits_once_impl(state: dict, registry_rows: list[dict]) -> i
             "sessions": sorted({str(item.get("tmux_name") or "") for item, _ in blocked}),
         }
         announced += 1
-        append_log(f"queued rate limit announce deadline={deadline}")
+        append_log(f"queued rate limit announce key={key} deadline={deadline} text={message}")
     print(announced)
     return announced
 
