@@ -130,7 +130,10 @@ example, `999M`).
 Daily cells show stars, commits, tokens, and active agent time by local date.
 The top-left heading is the same trailing-24h summary line the Discord rich
 presence overlay publishes: `N running | N commits | N tokens | N total
-runtime | Model (effort) as favourite model`. A `RUNNING` session counts as soon
+runtime | Model (effort) as favourite model`. The favourite model is ranked by
+trailing-24h active runtime (per-model runtime first, then remaining
+per-harness runtime, per-harness tokens, and recently worked sessions as
+fallbacks) rather than open session count. A `RUNNING` session counts as soon
 as ACC reports an active turn or run clock, even while the card says
 **Awaiting plan** or **Estimating time**. An active workflow or a valid
 time estimate also counts for a `RUNNING` session without active flags.
