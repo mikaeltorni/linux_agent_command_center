@@ -154,7 +154,12 @@ def list_sessions(root: Path | None = None) -> list[dict[str, Any]]:
     Missing registries are empty; other read failures propagate to the caller.
     An unchanged generation is served from memory, since normalizing thousands
     of rows several times per second starves the taskbar publisher.
+
+    Parameters: root - optional state directory.
+    Returns: independent registry rows in descending activity order.
     """
+    print(f"root={root}", file=sys.stderr)
+    root = root or state_dir()
     path = registry_path(root)
     try:
         with path.open(encoding="utf-8") as stream:
@@ -163,15 +168,18 @@ def list_sessions(root: Path | None = None) -> list[dict[str, Any]]:
             cached = _SESSION_ROWS_CACHE.get(str(path))
             if cached is not None and cached[0] == generation:
                 # Unpickling gives every caller rows it may freely mutate.
-                return pickle.loads(cached[1])
-            data = json.load(stream)
+                result = pickle.loads(cached[1])
+                print("result=<redacted sessions>", file=sys.stderr)
+                return result
+            rows = acc_native.call(None, "sessions", action="list", root=str(root))
+            # The native reader opens the path itself. Cache only if it still
+            # names the generation held open across the native call.
+            if os.path.samestat(info, path.stat()):
+                _SESSION_ROWS_CACHE[str(path)] = (generation, pickle.dumps(rows, pickle.HIGHEST_PROTOCOL))
     except FileNotFoundError:
+        print([], file=sys.stderr)
         return []
-    if not isinstance(data, dict):
-        data = _empty_registry()
-    rows = [normalize_session_entry(item) for item in data.get("sessions", {}).values()]
-    rows.sort(key=lambda item: str(item.get("last_opened_at") or ""), reverse=True)
-    _SESSION_ROWS_CACHE[str(path)] = (generation, pickle.dumps(rows, pickle.HIGHEST_PROTOCOL))
+    print("rows=<redacted sessions>", file=sys.stderr)
     return rows
 
 

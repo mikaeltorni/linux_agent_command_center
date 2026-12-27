@@ -13,6 +13,9 @@ import termios
 import time
 import tty
 import uuid
+import unicodedata
+
+import acc_native
 from html import escape
 from pathlib import Path
 from typing import Any, Callable, Mapping, Sequence
@@ -440,24 +443,36 @@ def _render_transfer_picker(
     sys.stdout.flush()
 
 
+def _transfer_default(rows: Sequence[tuple[str, Any, bool]]) -> int:
+    """Find the initial selection for an account, model or effort list.
+
+    Parameters: rows - labels, values and selection flags.
+    Returns: first selected index or zero when none is marked.
+    """
+    print("rows=<redacted choices>", file=sys.stderr)
+    result = next((index for index, row in enumerate(rows) if row[2]), 0)
+    print(result, file=sys.stderr)
+    return result
+
+
 @log_call(logger)
 def select_codex_transfer_destination(
     options: Sequence[tuple[str, int, bool]], source_count: int
 ) -> int | None:
     """Pick one registered destination account for a STOPPED Codex batch.
 
-    Args:
-        options: Transfer-picker account rows (label, id, selected).
+    Parameters: options - Transfer-picker account rows (label, id, selected).
         source_count: Number of eligible source terminals shown for confirmation.
 
-    Returns:
-        The selected account id, or ``None`` when cancelled or unavailable.
+    Returns: the selected account id, or ``None`` when cancelled or unavailable.
     """
+    print(f"options=<redacted> source_count={source_count}", file=sys.stderr)
     if not sys.stdin.isatty() or not options:
         logger.warning("batch transfer picker unavailable tty=%s options=%s", sys.stdin.isatty(), len(options))
+        print(None, file=sys.stderr)
         return None
     _prepare_terminal_menu()
-    selected = next((index for index, row in enumerate(options) if row[2]), 0)
+    selected = _transfer_default(options)
     while True:
         _render_transfer_picker(
             "Choose Codex account (Up/Down CX, Enter transfer, Esc cancel)",
@@ -468,20 +483,29 @@ def select_codex_transfer_destination(
         try:
             key = _read_key()
         except KeyboardInterrupt:
+            print(None, file=sys.stderr)
             return None
-        if not key:
-            logger.warning("batch transfer picker input closed")
+        stage, selected, _, _ = acc_native.call(
+            None, "sessions", action="picker", stage="instance",
+            counts=[0, len(options), 0, 0], selected=selected, text="", caret=0,
+            key=key, version=unicodedata.unidata_version,
+        )
+        if stage == "cancel":
+            print(None, file=sys.stderr)
             return None
-        if key == "\x1b":
-            return None
-        if key == "\x1b[A":
-            selected = (selected - 1) % len(options)
-        elif key == "\x1b[B":
-            selected = (selected + 1) % len(options)
-        elif key in {"\n", "\r"}:
+        if stage == "launch":
             destination = options[selected][1]
             logger.info("batch transfer destination selected instance=%s sources=%s", destination, source_count)
+            print(destination, file=sys.stderr)
             return destination
+
+
+_TRANSFER_INSTRUCTIONS = {
+    "agent": "Transfer session to agent (Up/Down agent, Enter select, Esc cancel)",
+    "instance": "Choose Codex account (Up/Down CX, Enter select, Esc back)",
+    "model": "Choose receiver model (Up/Down model, Enter select, Esc back)",
+    "effort": "Choose reasoning effort (Up/Down effort, Enter launch, Esc back)",
+}
 
 
 @log_call(logger)
@@ -500,230 +524,65 @@ def select_transfer_agent_interactive(
         [str, str | None], Sequence[tuple[str, str, bool]]
     ] | None = None,
 ) -> int:
-    """Pick a receiver/account/model/effort and edit guidance in one menu.
+    """Choose a receiver and edit its instructions in the terminal.
 
-    Thin wrapper delegating to _select_transfer_agent_interactive_impl.
-    Parameters: source_session, options, transfer_fn, codex_instances, models_by_harness, efforts_for_selection.
-    Returns: the _select_transfer_agent_interactive_impl result.
+    Parameters: source_session - source ID; options - agents; transfer_fn - launch callback;
+        codex_instances - accounts; models_by_harness - model choices; efforts_for_selection - effort callback.
+    Returns: callback status or zero on cancellation or unavailable input.
     """
-    print(f"source_session={source_session}, options={options}, transfer_fn={transfer_fn}, codex_instances={codex_instances}, models_by_harness={models_by_harness}, efforts_for_selection={efforts_for_selection}", file=sys.stderr)
-    _result = _select_transfer_agent_interactive_impl(source_session, options, transfer_fn, codex_instances=codex_instances, models_by_harness=models_by_harness, efforts_for_selection=efforts_for_selection)
-    print(_result, file=sys.stderr)
-    return _result
-
-def _select_transfer_agent_interactive_impl(
-    source_session: str,
-    options: Sequence[tuple[str, str]],
-    transfer_fn: Callable[
-        [str, str, str, int | None, str | None, str | None], int
-    ],
-    *,
-    codex_instances: Sequence[tuple[str, int, bool]] = (),
-    models_by_harness: Mapping[
-        str, Sequence[tuple[str, str, bool]]
-    ] | None = None,
-    efforts_for_selection: Callable[
-        [str, str | None], Sequence[tuple[str, str, bool]]
-    ] | None = None,
-) -> int:
-    """Pick a receiver/account/model/effort and edit guidance in one menu.
-
-    Up/Down are the only selection keys. Left/Right move the text caret,
-    printable input (including digits) edits the prompt, and Enter confirms the
-    active stage. Codex adds a registered-CX stage, and providers with shared
-    model catalogs add a model stage. Providers with reasoning controls then
-    add a model-aware effort stage. Escape walks back one stage or cancels from
-    the agent stage. Keeping navigation vertical prevents provider, account,
-    model, or effort shortcuts from stealing receiver-prompt characters.
-
-    Args:
-        source_session: Stable registry id or tmux name of the source.
-        options: ``(label, harness)`` rows from ACC's shared harness catalog.
-        transfer_fn: Callback receiving source, harness, edited prompt, the
-            selected Codex instance id, model id, and reasoning effort.
-        codex_instances: ``(label, id, selected)`` registered account rows.
-        models_by_harness: Harness-keyed ``(label, model, selected)`` rows from
-            ACC's shared provider model catalogs.
-        efforts_for_selection: Callback returning valid ``(label, effort,
-            selected)`` rows for the active provider/model pair.
-
-    Returns:
-        Callback status, or zero when cancelled / unavailable.
-    """
+    print("source_session=<redacted> options=<redacted> transfer_fn=<callback> codex_instances=<redacted> models_by_harness=<redacted> efforts_for_selection=<callback>", file=sys.stderr)
     if not sys.stdin.isatty() or not options:
         logger.warning(
             "transfer agent menu unavailable tty=%s options=%s",
             sys.stdin.isatty(),
             len(options),
         )
+        print(0, file=sys.stderr)
         return 0
     _prepare_terminal_menu()
-    model_rows_by_harness = models_by_harness or {}
     stage = "agent"
-    selected = 0
-    instance_selected = next(
-        (index for index, row in enumerate(codex_instances) if row[2]), 0
-    )
-    model_selected = {
-        harness: next((index for index, row in enumerate(rows) if row[2]), 0)
-        for harness, rows in model_rows_by_harness.items()
-    }
-    effort_selected: dict[tuple[str, str], int] = {}
-    text = ""
-    caret = 0
+    positions = {"agent": 0}
+    text, caret = "", 0
     while True:
-        harness = options[selected][1]
-        model_rows = model_rows_by_harness.get(harness, ())
-        model = (
-            model_rows[model_selected.get(harness, 0)][1]
-            if model_rows
-            else None
-        )
-        effort_rows = tuple(
-            efforts_for_selection(harness, model)
-            if efforts_for_selection is not None
-            else ()
-        )
-        effort_key = (harness, model or "")
-        if effort_key not in effort_selected:
-            effort_selected[effort_key] = next(
-                (index for index, row in enumerate(effort_rows) if row[2]), 0
-            )
-        if stage == "effort":
-            instruction = "Choose reasoning effort (Up/Down effort, Enter launch, Esc back)"
-            active_rows = [
-                (label, effort) for label, effort, _ in effort_rows
-            ]
-            active_selected = effort_selected[effort_key]
-        elif stage == "model":
-            instruction = "Choose receiver model (Up/Down model, Enter select, Esc back)"
-            active_rows = [(label, model) for label, model, _ in model_rows]
-            active_selected = model_selected.get(harness, 0)
-        elif stage == "instance":
-            instruction = "Choose Codex account (Up/Down CX, Enter select, Esc back)"
-            active_rows = [
-                (label, instance_id)
-                for label, instance_id, _ in codex_instances
-            ]
-            active_selected = instance_selected
-        else:
-            instruction = "Transfer session to agent (Up/Down agent, Enter select, Esc cancel)"
-            active_rows = list(options)
-            active_selected = selected
+        harness = options[positions["agent"]][1]
+        accounts = codex_instances if harness == "ca" else ()
+        models = (models_by_harness or {}).get(harness, ())
+        model_key = ("model", harness)
+        if model_key not in positions:
+            positions[model_key] = _transfer_default(models)
+        model = models[positions[model_key]][1] if models else None
+        efforts = tuple(efforts_for_selection(harness, model)) if efforts_for_selection is not None else ()
+        effort_key = ("effort", harness, model)
+        choices = {"agent": options, "instance": accounts, "model": models, "effort": efforts}
+        slot = {"model": model_key, "effort": effort_key}.get(stage, stage)
+        rows = choices[stage]
+        if slot not in positions:
+            positions[slot] = _transfer_default(rows)
         _render_transfer_picker(
-            instruction, active_rows, active_selected,
-            extra_text=text, caret=caret,
+            _TRANSFER_INSTRUCTIONS[stage], [(row[0], row[1]) for row in rows],
+            positions[slot], extra_text=text, caret=caret,
         )
         try:
             key = _read_key()
         except KeyboardInterrupt:
-            print()
-            return 0
-        if not key:
-            logger.warning("transfer agent picker input closed source=%s", source_session)
-            return 0
-        if key == "\x1b":
-            if stage == "effort":
-                if model_rows:
-                    stage = "model"
-                elif harness == "ca" and codex_instances:
-                    stage = "instance"
-                else:
-                    stage = "agent"
-                continue
-            if stage == "model":
-                stage = (
-                    "instance"
-                    if harness == "ca" and codex_instances
-                    else "agent"
-                )
-                continue
-            if stage == "instance":
-                stage = "agent"
-                continue
-            print()
-            return 0
-        if key in {"\x1b[A"}:
-            if stage == "effort":
-                effort_selected[effort_key] = (
-                    effort_selected[effort_key] - 1
-                ) % len(effort_rows)
-            elif stage == "model":
-                model_selected[harness] = (
-                    model_selected.get(harness, 0) - 1
-                ) % len(model_rows)
-            elif stage == "instance":
-                instance_selected = (instance_selected - 1) % len(codex_instances)
-            else:
-                selected = (selected - 1) % len(options)
-        elif key in {"\x1b[B"}:
-            if stage == "effort":
-                effort_selected[effort_key] = (
-                    effort_selected[effort_key] + 1
-                ) % len(effort_rows)
-            elif stage == "model":
-                model_selected[harness] = (
-                    model_selected.get(harness, 0) + 1
-                ) % len(model_rows)
-            elif stage == "instance":
-                instance_selected = (instance_selected + 1) % len(codex_instances)
-            else:
-                selected = (selected + 1) % len(options)
-        elif key == "\x1b[D":
-            caret = max(0, caret - 1)
-        elif key == "\x1b[C":
-            caret = min(len(text), caret + 1)
-        elif key in {"\x7f", "\b"}:
-            if caret:
-                text = text[: caret - 1] + text[caret:]
-                caret -= 1
-        elif key in {"\n", "\r"}:
-            if stage == "agent" and harness == "ca" and codex_instances:
-                stage = "instance"
-                continue
-            if stage in {"agent", "instance"} and model_rows:
-                stage = "model"
-                continue
-            if stage in {"agent", "instance", "model"} and effort_rows:
-                stage = "effort"
-                continue
-            instance_id = (
-                codex_instances[instance_selected][1]
-                if harness == "ca" and codex_instances
-                else None
-            )
-            selected_model = (
-                model
-                if model_rows and stage in {"model", "effort"}
-                else None
-            )
-            effort = (
-                effort_rows[effort_selected[effort_key]][1]
-                if stage == "effort"
-                else None
-            )
-            print()
-            logger.info(
-                "transfer agent selected source=%s harness=%s instance=%s "
-                "model=%s effort=%s extra_chars=%s",
-                source_session,
-                harness,
-                instance_id or "",
-                selected_model or "",
-                effort or "",
-                len(text),
-            )
-            return transfer_fn(
-                source_session,
-                harness,
-                text,
-                instance_id,
-                selected_model,
-                effort,
-            )
-        elif key and key.isprintable():
-            text = text[:caret] + key + text[caret:]
-            caret += len(key)
+            key = ""
+        stage, positions[slot], text, caret = acc_native.call(
+            None, "sessions", action="picker", stage=stage, selected=positions[slot],
+            counts=[len(options), len(accounts), len(models), len(efforts)],
+            text=text, caret=caret, key=key, version=unicodedata.unidata_version,
+        )
+        if stage in {"cancel", "launch"}:
+            break
+    print()
+    result = 0
+    if stage == "launch":
+        result = transfer_fn(
+            source_session, harness, text,
+            accounts[positions["instance"]][1] if accounts else None,
+            model, efforts[positions[effort_key]][1] if efforts else None,
+        )
+    print(result, file=sys.stderr)
+    return result
 
 
 # --- Focused sub-sibling module ------------------------------------------

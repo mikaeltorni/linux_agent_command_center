@@ -7,6 +7,7 @@ pub mod boot;
 pub mod edit;
 mod goals;
 pub mod observations;
+pub mod picker;
 pub mod retarget;
 pub mod launch;
 pub mod lifecycle;
@@ -33,6 +34,7 @@ pub enum Operation {
     List { root: PathBuf },
     Claims(recovery::Scope),
     Observe(observations::Sample),
+    Picker(picker::Input),
     Canonical(observations::Label),
     Efforts(observations::Efforts),
     Retarget(retarget::Request),
@@ -56,6 +58,7 @@ pub fn run(operation: Operation) -> io::Result<Value> {
         Operation::Get { root, id } => get(&root, &id)?.map_or(Value::Null, Value::Object),
         Operation::List { root } => list(&root)?.into(),
         Operation::Observe(sample) => observations::record(sample)?,
+        Operation::Picker(input) => picker::advance(input)?,
         Operation::Canonical(label) => label.canonical().into(),
         Operation::Efforts(batch) => observations::save(batch)?,
         Operation::Claims(scope) => recovery::claims(scope)?,
@@ -126,6 +129,7 @@ pub fn get(root: &Path, id: &str) -> io::Result<Option<Row>> {
 /// Parameters: root - tracker state directory.
 /// Returns: the rows, or the read error.
 pub fn list(root: &Path) -> io::Result<Vec<Value>> {
+    eprintln!("root={}", root.display());
     let mut found: Vec<Row> = registry::sessions(root)?
         .into_iter()
         .filter_map(|(_, row)| match row {
@@ -136,7 +140,9 @@ pub fn list(root: &Path) -> io::Result<Vec<Value>> {
     found.iter_mut().for_each(rows::normalize);
     // A stable sort on the reversed order keeps the tie order of Python's reverse sort.
     found.sort_by(|a, b| opened(b).cmp(opened(a)));
-    Ok(found.into_iter().map(Value::Object).collect())
+    let result = found.into_iter().map(Value::Object).collect();
+    eprintln!("result=<redacted sessions>");
+    Ok(result)
 }
 
 /// Read when a session was last opened.

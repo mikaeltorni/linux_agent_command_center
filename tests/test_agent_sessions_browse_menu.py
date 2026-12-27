@@ -244,3 +244,31 @@ def test_transfer_agent_menu_escape_cancels(monkeypatch):
     assert tracker_sessions.select_transfer_agent_interactive(
         "source-id", [("Codex", "ca")], lambda *_args: 99
     ) == 0
+
+
+def test_transfer_backtracks_without_losing_unicode_prompt_or_model_effort(monkeypatch):
+    """Keep edits and per-model reasoning choices across backward navigation.
+
+    Parameters: monkeypatch - substitute the terminal and key stream.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch}")
+    keys = iter([
+        "🐍", "ä", "\x1b[D", "\x7f", "語", "\x1b[C", "!",
+        "\n", "\n", "\n", "\x1b[A", "\x1b", "\x1b[B", "\n", "\x1b",
+        "\x1b[A", "\x1b", "\x1b", "\n", "\n", "\n", "\n",
+    ])
+    monkeypatch.setattr(tracker_sessions.sys.stdin, "isatty", lambda: True)
+    monkeypatch.setattr(tracker_sessions, "_read_key", lambda: next(keys))
+    launches = []
+    status = tracker_sessions.select_transfer_agent_interactive(
+        "source", [("Codex", "ca")], lambda *args: launches.append(args) or 7,
+        codex_instances=[("Account", 3, True)],
+        models_by_harness={"ca": [("A", "a", True), ("B", "b", False)]},
+        efforts_for_selection=lambda harness, model: [
+            ("Low", "low", True), ("High", "high", False),
+        ],
+    )
+    assert status == 7
+    assert launches == [("source", "ca", "語ä!", 3, "a", "high")]
+    print(None)
