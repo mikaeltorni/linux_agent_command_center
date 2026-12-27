@@ -19,6 +19,7 @@ from pathlib import Path
 from subprocess import DEVNULL, TimeoutExpired, run as run_transfer_command
 from typing import Any, Callable, Mapping
 
+import acc_native
 from codex_accounts import preferred_codex_instance, selected_instance_id
 from rate_limit_timer import (
     KIND_IDENTITY_TAGS, KIND_TO_CLI, available_cli_instances, instance_entry,
@@ -399,8 +400,10 @@ def _weekly_floor_destination(
     """
     print(f"candidates={candidates} blocked={blocked} quota={object.__repr__(quota)} now={now}", file=sys.stderr)
     balances = _weekly_floor_candidates(candidates, quota, now)
-    ranked = [(left, -candidates[tag][1], tag) for tag, left in balances.items() if tag not in blocked]
-    result = max(ranked, default=(0.0, 0, ""))[2]
+    result = acc_native.call(
+        None, "codex_failover", action="weekly",
+        balances=[(tag, left, candidates[tag][1]) for tag, left in balances.items() if tag not in blocked],
+    )
     print(result, file=sys.stderr)
     return result
 
@@ -433,28 +436,16 @@ def preferred_cx_launch() -> int:
     priority_tag = f"CX{preferred}"
     result = 0
     if priority_tag in candidates:
-        resets = {
-            tag: _cx_reset_at(tag, candidates, quota, now)
-            for tag in candidates if tag.startswith("CX")
-        }
-        ready = [
-            tag for tag in resets
-            if not instance_blocked(candidates[tag][1], quota, now=now)
-        ]
-        if ready:
-            destination = current_tag if current_tag in ready else ready[0]
-            if priority_tag in ready and (current_tag not in ready or (
-                resets[priority_tag] and resets[current_tag]
-                and abs(resets[priority_tag] - resets[current_tag]) <= CX_PRIORITY_RESET_SECONDS
-            )):
-                destination = priority_tag
-        else:
-            timed = [tag for tag in resets if resets[tag]]
-            destination = min(timed, key=resets.__getitem__, default=current_tag)
-            if (resets[priority_tag] and destination in resets
-                    and resets[priority_tag] - resets[destination] <= CX_PRIORITY_RESET_SECONDS):
-                destination = priority_tag
-        if destination != current_tag:
+        destination = acc_native.call(
+            None, "codex_failover", action="launch", current=current_tag, preferred=priority_tag,
+            tolerance=CX_PRIORITY_RESET_SECONDS,
+            accounts=[
+                {"tag": tag, "reset": _cx_reset_at(tag, candidates, quota, now),
+                 "blocked": instance_blocked(instance, quota, now=now)}
+                for tag, (_, instance) in candidates.items() if tag.startswith("CX")
+            ],
+        )
+        if destination:
             result = candidates[destination][1]
     print(result, file=sys.stderr)
     return result
@@ -478,16 +469,12 @@ def _cx_priority_destination(
         return destination
     priority_reset = _cx_reset_at(preferred, candidates, quota, now)
     other_reset = _cx_reset_at(destination, candidates, quota, now - CX_PRIORITY_RESET_SECONDS)
-    near = bool(priority_reset and other_reset and abs(priority_reset - other_reset) <= CX_PRIORITY_RESET_SECONDS)
-    result = destination
-    if preferred not in blocked and near:
-        result = preferred
-    elif preferred in blocked and priority_reset > now:
-        key = (root, preferred, destination)
-        # A healthy account with a reset in the future already has quota.
-        # Only wait on its behalf when its exhausted window just rolled over.
-        if (near and other_reset <= now) or _priority_waits.get(key) == priority_reset:
-            result = ""
+    result = acc_native.call(
+        None, "codex_failover", action="priority", preferred=preferred, destination=destination,
+        blocked=preferred in blocked, reset=priority_reset, other=other_reset,
+        remembered=_priority_waits.get((root, preferred, destination)),
+        now=now, tolerance=CX_PRIORITY_RESET_SECONDS,
+    )
     print(result, file=sys.stderr)
     return result
 
@@ -660,14 +647,14 @@ def _earlier_reset_destination(
           f"blocked={blocked} eligible={eligible} quota={object.__repr__(quota)} now={now} queued_until={queued_until}")
     result = ""
     if current.startswith("CX") and current in blocked:
-        best = min(queued_until, _cx_reset_at(current, candidates, quota, now))
-        for tag in candidates:
-            if (tag == current or tag not in eligible or tag not in blocked
-                    or not tag.startswith("CX") or (not rotate and tag != scheduled)):
-                continue
-            reset = _cx_reset_at(tag, candidates, quota, now)
-            if now < reset < best or (result and reset == best and tag == scheduled):
-                result, best = tag, reset
+        result = acc_native.call(
+            None, "codex_failover", action="earlier", scheduled=scheduled, rotate=rotate,
+            now=now, deadline=min(queued_until, _cx_reset_at(current, candidates, quota, now)),
+            accounts=[
+                {"tag": tag, "reset": _cx_reset_at(tag, candidates, quota, now), "blocked": tag in blocked}
+                for tag in candidates if tag != current and tag in eligible and tag.startswith("CX")
+            ],
+        )
     print(result)
     return result
 
