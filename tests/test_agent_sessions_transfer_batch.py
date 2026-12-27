@@ -344,3 +344,25 @@ def test_stopped_codex_batch_rejects_stale_status(monkeypatch):
     })
     monkeypatch.setattr(tracker, "list_sessions", lambda: pytest.fail("stale status cannot select sources"))
     assert tracker._current_stopped_secondary_codex_sources() == []
+
+
+def test_stopped_batch_rechecks_registry_after_picker(monkeypatch, capsys):
+    """Leave disappeared sources and windows now on the destination untouched.
+    Parameters: monkeypatch - isolate picker and registry; capsys - capture transfer summary.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch} capsys={capsys}")
+    tracker = load_tracker_module()
+    before = [{"id": "gone"}, {"id": "moved"}]
+    after = [{"id": "moved", "launch_env": {"ACC_CODEX_INSTANCE": "1"}}]
+    snapshots = iter([before, after])
+    monkeypatch.setattr(tracker, "_current_stopped_secondary_codex_sources", lambda: next(snapshots))
+    monkeypatch.setattr(tracker, "_transfer_codex_instance_options", lambda **kw: [("CX1", 1, True)])
+    monkeypatch.setattr(tracker, "select_codex_transfer_destination", lambda *_args: 1)
+    monkeypatch.setattr(tracker, "resolve_instance", lambda n: {"id": n})
+    monkeypatch.setattr(tracker, "list_sessions", lambda: [])
+    monkeypatch.setattr(tracker.sys.stdin, "isatty", lambda: True)
+    monkeypatch.setattr(tracker.subprocess, "run", lambda *a, **kw: pytest.fail("unexpected launch"))
+    assert tracker.cmd_transfer_stopped(tracker.parse_args(["transfer-stopped"])) == 0
+    assert "Started 0 Codex transfer(s) on CX1; 0 failed." in capsys.readouterr().out
+    print(None)

@@ -127,6 +127,13 @@ fn destinations(
 #[derive(Deserialize)]
 #[serde(tag = "command_action", rename_all = "snake_case")]
 pub enum Command {
+    Worktrees {
+        sections: Vec<(String, String)>,
+    },
+    Probe {
+        rows: Vec<(String, String)>,
+        destination: String,
+    },
     Receivers {
         catalog: Vec<(String, String)>,
         kinds: BTreeMap<String, String>,
@@ -171,10 +178,12 @@ pub enum Command {
 
 /// Dispatch a typed session command.
 /// Parameters: command - parsed launch or transfer request.
-/// Returns: launch facts or ordered picker rows.
+/// Returns: launch facts, display text, probe indices or ordered picker rows.
 pub(super) fn run(command: Command) -> Value {
     eprintln!("command=<redacted>");
     let result = match command {
+        Command::Worktrees { sections } => worktrees(sections),
+        Command::Probe { rows, destination } => probes(rows, &destination),
         Command::Receivers { catalog, kinds } => receivers(catalog, kinds),
         Command::Destinations {
             source,
@@ -355,4 +364,44 @@ fn stopped(phases: &Value, rows: Vec<Source>) -> Value {
     }
     eprintln!("{result:?}");
     json!(result)
+}
+
+/// Identify Codex windows requiring a live destination health check.
+/// Parameters: rows - provider and account pairs; destination - selected account.
+/// Returns: matching registry indices in source order.
+fn probes(rows: Vec<(String, String)>, destination: &str) -> Value {
+    eprintln!("rows=<private> destination=<private>");
+    let result: Vec<_> = rows
+        .into_iter()
+        .enumerate()
+        .filter_map(|(index, (kind, pin))| (kind == "codex" && pin == destination).then_some(index))
+        .collect();
+    eprintln!("{result:?}");
+    json!(result)
+}
+
+/// Group nonempty linked worktree lists by their optional session headings.
+/// Parameters: sections - headings and rendered worktree rows in registry order.
+/// Returns: the assembled list or empty-state text.
+fn worktrees(sections: Vec<(String, String)>) -> Value {
+    eprintln!("sections=<private>");
+    let blocks: Vec<_> = sections
+        .into_iter()
+        .filter_map(|(heading, body)| {
+            if strip(&body).is_empty() {
+                None
+            } else if heading.is_empty() {
+                Some(body)
+            } else {
+                Some(format!("{heading}\n{body}"))
+            }
+        })
+        .collect();
+    let text = if blocks.is_empty() {
+        "No linked worktrees.".to_owned()
+    } else {
+        blocks.join("\n\n")
+    };
+    eprintln!("result=<private worktree list>");
+    json!(text)
 }
