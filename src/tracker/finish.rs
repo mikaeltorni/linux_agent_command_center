@@ -27,6 +27,7 @@ enum Claim {
 /// Parameters: tracker - files and log; state - agent table, whose lock is held.
 /// Returns: nothing, or the first file error.
 pub fn announce(tracker: &Tracker, state: &Object) -> io::Result<()> {
+    eprintln!("tracker=<tracker> state=<agents>");
     let now = clock::now_micros();
     let entries = running_entries(state, &read_or_empty(&tracker.root.join("agent_status_snapshot.json")), now);
     let voice = |token: &str| find(state, token).map_or("", |agent| text(agent, "voice"));
@@ -43,6 +44,7 @@ pub fn announce(tracker: &Tracker, state: &Object) -> io::Result<()> {
             speech::rate_limited(&tracker.root, &row, now, voice);
         }
     }
+    eprintln!("None");
     Ok(())
 }
 
@@ -71,6 +73,7 @@ fn time(row: &Object, key: &str) -> Option<i64> {
 /// Parameters: state - agent table; snapshot - published status; now - current time.
 /// Returns: one status row for each agent.
 pub fn running_entries(state: &Object, snapshot: &Object, now: i64) -> Vec<Object> {
+    eprintln!("state=<agents> snapshot=<status> now={now}");
     let mut observed = time(snapshot, "updated_at");
     let mut published: Vec<&Object> = snapshot.get("entries").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_object).collect();
     // A status from before the last reboot describes agents that are gone.
@@ -85,6 +88,7 @@ pub fn running_entries(state: &Object, snapshot: &Object, now: i64) -> Vec<Objec
         let row = published.iter().rev().find(|row| text(row, "run_token") == token && !token.is_empty()).copied().unwrap_or(&empty);
         result.push(agent_entry(token, agent, row, observed));
     }
+    eprintln!("result=<status>");
     result
 }
 
@@ -146,6 +150,7 @@ fn agent_entry(token: &str, agent: &Object, row: &Object, observed: Option<i64>)
 /// Parameters: state - agent table; entries - status rows.
 /// Returns: agent tokens with the start of their turn, newest first.
 fn awaited_hooks(state: &Object, entries: &[Object]) -> Vec<(String, String)> {
+    eprintln!("state=<agents> entries=<status>");
     let completed = |token: &str| {
         let finished = |row: &&Object| text(row, "phase") == "DONE" && matches!(text(row, "phase_reason"), "completed-footer" | "settled-empty-prompt");
         entries.iter().rev().filter(finished).find(|row| text(row, "run_token") == token).map(|row| text(row, "ready_completed_at"))
@@ -164,7 +169,9 @@ fn awaited_hooks(state: &Object, entries: &[Object]) -> Vec<(String, String)> {
         let ended = if flag(agent, "session_completion_pending_hook") { text(agent, "active_completed_at") } else { completed(token).unwrap_or_default() };
         std::cmp::Reverse(if ended.is_empty() { text(agent, "active_started_at") } else { ended })
     });
-    all.into_iter().map(|(token, agent)| (token.clone(), text(agent, "active_started_at").to_string())).collect()
+    let result = all.into_iter().map(|(token, agent)| (token.clone(), text(agent, "active_started_at").to_string())).collect();
+    eprintln!("result=<hooks>");
+    result
 }
 
 /// Read the identifier of a status row.
@@ -178,6 +185,7 @@ fn row_token(row: &Object) -> &str {
 /// Parameters: entries - status rows; was_running - whether work was running before; previous - tokens that were running.
 /// Returns: the running tokens.
 pub fn running_tokens(entries: &[Object], was_running: bool, previous: &[&str]) -> BTreeSet<String> {
+    eprintln!("entries=<status> was_running={was_running} previous=<tokens>");
     let runs = |row: &&Object| {
         let (phase, reason) = (text(row, "phase"), text(row, "phase_reason"));
         let continues = was_running && previous.contains(&row_token(row));
@@ -188,13 +196,16 @@ pub fn running_tokens(entries: &[Object], was_running: bool, previous: &[&str]) 
             || (reason == AWAITING_ANSWER && continues)
             || (was_running && phase == "DONE" && flag(row, "goal_active") && text(row, "kind") != "vibe")
     };
-    entries.iter().filter(runs).map(|row| row_token(row).to_string()).collect()
+    let result = entries.iter().filter(runs).map(|row| row_token(row).to_string()).collect();
+    eprintln!("result=<tokens>");
+    result
 }
 
 /// Record the current status, and claim the announcement when all work just ended.
 /// Parameters: tracker - files and log; entries - status rows; hooks - announcements still due; now - time of the rows.
 /// Returns: what this process must announce, or a file error.
 fn claim(tracker: &Tracker, entries: &[Object], hooks: &[(String, String)], now: i64) -> io::Result<Claim> {
+    eprintln!("tracker=<tracker> entries=<status> hooks=<pending> now={now}");
     let path = tracker.root.join("all-finished-transition.json");
     let _lock = store::lock(&path.with_extension("lock"))?;
     let boot = boot_id();
@@ -203,6 +214,7 @@ fn claim(tracker: &Tracker, entries: &[Object], hooks: &[(String, String)], now:
         previous.clear();
     }
     if time(&previous, "updated_at").is_some_and(|prior| now <= prior) {
+        eprintln!("result=Nothing");
         return Ok(Claim::Nothing);
     }
     let was_running = flag(&previous, "running");
@@ -243,5 +255,6 @@ fn claim(tracker: &Tracker, entries: &[Object], hooks: &[(String, String)], now:
         }
     }
     store::replace(&path, &path.with_extension("tmp"), &pyjson::dumps(&record, None, true))?;
+    eprintln!("result=<claim>");
     Ok(result)
 }

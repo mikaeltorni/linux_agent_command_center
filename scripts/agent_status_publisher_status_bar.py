@@ -61,5 +61,5 @@ def awaiting_finish_hooks(
         reverse=True,
     )
     result = {token: agent.get("active_started_at") or "" for token, agent in pending}
-    print(result, file=sys.stderr)
+    print("result=<pending hooks>", file=sys.stderr)
     return result

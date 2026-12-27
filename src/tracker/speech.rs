@@ -12,6 +12,7 @@ use std::process::{Command, Stdio};
 /// Parameters: root - tracker state directory; message - what the last agent did, or empty; voice - its voice, or empty.
 /// Returns: None.
 pub fn all_finished(root: &Path, message: &str, voice: &str) {
+    eprintln!("root=<state> message=<alert> voice={voice}");
     let message = crate::pytext::strip(message);
     let mut text = "All agents finished".to_string();
     if !message.is_empty() {
@@ -21,6 +22,7 @@ pub fn all_finished(root: &Path, message: &str, voice: &str) {
         text.push('.');
     }
     start(root, &text, voice);
+    eprintln!("None");
 }
 
 /// Announce that the last agent stopped at its rate limit.

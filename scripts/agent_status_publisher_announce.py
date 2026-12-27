@@ -166,7 +166,7 @@ def completion_running_tokens(
         previous_tokens - session identities from the last running observation.
     Returns: active work identities and turns held by model capacity or a pending answer.
     """
-    print(f"entries={entries} was_running={was_running} previous_tokens={previous_tokens}", file=sys.stderr)
+    print(f"entries=<status> was_running={was_running} previous_tokens=<tokens>", file=sys.stderr)
     inferred_reasons = {REASON_RECENT_PANE_ACTIVITY, "empty-prompt-grace", "inactive-shell-grace"}
     # STOPPED/INTERRUPTED are deliberate endings and a RATE wait is announced
     # through the combined rate path, so an in-flight turn flag does not
@@ -198,7 +198,7 @@ def completion_running_tokens(
             # Native goals can resume between turns. Vibe's goal flag comes
             # from its last prompt and stays set after that prompt completes.
             running.add(token)
-    print(running, file=sys.stderr)
+    print("result=<tokens>", file=sys.stderr)
     return running
 
 
@@ -212,12 +212,12 @@ def claim_all_agents_finished(
     """Claim the end of an observed work cycle once, allowing time for a native end hook.
 
     Thin wrapper delegating to _claim_all_agents_finished_impl.
-    Parameters: snapshot, state_dir, awaiting_hooks, completed_hook.
+    Parameters: snapshot - lifecycle rows, state_dir - tracker root, awaiting_hooks - pending turns, completed_hook - delivered turn.
     Returns: the _claim_all_agents_finished_impl result.
     """
-    print(f"snapshot={snapshot}, state_dir={state_dir}, awaiting_hooks={awaiting_hooks}, completed_hook={completed_hook}", file=sys.stderr)
+    print(f"snapshot=<status> state_dir={state_dir} awaiting_hooks=<hooks> completed_hook=<hook>", file=sys.stderr)
     _result = _claim_all_agents_finished_impl(snapshot, state_dir=state_dir, awaiting_hooks=awaiting_hooks, completed_hook=completed_hook)
-    print(_result, file=sys.stderr)
+    print("result=<claim>", file=sys.stderr)
     return _result
 
 def _claim_all_agents_finished_impl(
@@ -232,7 +232,7 @@ def _claim_all_agents_finished_impl(
     Parameters: snapshot - timestamped lifecycle rows; state_dir - isolated tracker directory; awaiting_hooks - voiced turns awaiting end hooks; completed_hook - token and start time of the delivered end hook.
     Returns: True for a generic claim, a rate-limited row or timed-out hook token for a combined claim, False without a claim, or None when this hook was already covered.
     """
-    print(f"snapshot={snapshot} state_dir={state_dir} awaiting_hooks={awaiting_hooks} completed_hook={completed_hook}", file=sys.stderr)
+    print(f"snapshot=<status> state_dir={state_dir} awaiting_hooks=<hooks> completed_hook=<hook>", file=sys.stderr)
     base = state_dir or default_state_dir()
     base.mkdir(parents=True, exist_ok=True)
     stamp = parse_iso_timestamp(snapshot.get("updated_at")) or datetime.now(timezone.utc)
@@ -300,7 +300,7 @@ def _claim_all_agents_finished_impl(
             temporary = path.with_suffix(".tmp")
             temporary.write_text(json.dumps(record))
             temporary.replace(path)
-    print(result, file=sys.stderr)
+    print("result=<claim>", file=sys.stderr)
     return result
 
 
@@ -310,7 +310,7 @@ def hook_running_snapshot(state: dict[str, Any], *, state_dir: Path | None = Non
     Parameters: state - locked tracker state after a hook; state_dir - tracker directory.
     Returns: timestamped running rows, preserving untracked sessions, blocked statuses and current goal deferrals.
     """
-    print(f"state={object.__repr__(state)} state_dir={state_dir}", file=sys.stderr)
+    print(f"state=<tracker> state_dir={state_dir}", file=sys.stderr)
     snapshot = read_status_snapshot(snapshot_path(state_dir or default_state_dir()))
     observed_at = parse_iso_timestamp(snapshot.get("updated_at"))
     boot_at = time.time() - time.clock_gettime(time.CLOCK_BOOTTIME)
@@ -361,7 +361,7 @@ def hook_running_snapshot(state: dict[str, Any], *, state_dir: Path | None = Non
                          "ready_completed_at": "" if newer_turn else row.get("ready_completed_at", ""),
                          "goal_active": goal_active})
     result = {"updated_at": datetime.now(timezone.utc).isoformat(), "entries": rows}
-    print(result, file=sys.stderr)
+    print("result=<snapshot>", file=sys.stderr)
     return result
 
 
@@ -371,12 +371,12 @@ def all_agents_finished_message(completion_message: str) -> str:
     Parameters: completion_message - final agent's spoken completion text.
     Returns: punctuated text for a single announcement.
     """
-    print(f"completion_message={completion_message}", file=sys.stderr)
+    print("completion_message=<message>", file=sys.stderr)
     text = completion_message.strip()
     result = f"All agents finished with {text}" if text else "All agents finished"
     if not result.endswith((".", "!", "?")):
         result += "."
-    print(result, file=sys.stderr)
+    print("result=<message>", file=sys.stderr)
     return result
 
 
