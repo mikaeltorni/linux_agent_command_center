@@ -78,13 +78,13 @@ def print_agents(agents: list[dict], state: dict, *, output=None) -> None:
     print(None, file=sys.stderr)
 
 
-def queue_counts(state: dict) -> dict[str, int]:
-    """Count Local queue items by status.
-    Parameters: state - tracker state.
-    Returns: counts by status.
+def queue_counts(state: dict, *, line=False) -> dict[str, int] | str:
+    """Summarize Local queue entries.
+    Parameters: state - tracker snapshot; line - render the dashboard summary.
+    Returns: counts indexed by status or the formatted summary.
     """
-    print("state=<tracker>", file=sys.stderr)
-    result = _queue_status(state, "counts")
+    print(f"state=<private> line={line}", file=sys.stderr)
+    result = _queue_status(state, "counts", line=line)
     print(result, file=sys.stderr)
     return result
 
@@ -275,27 +275,18 @@ def announce_start_async(
     Tracker state is registered synchronously before this call. Speech itself
     runs detached because cold synthesis can take several seconds and must not
     sit on the launcher's critical path.
+    Parameters: label - provider; voice - speaker; codex_home - account directory;
+        project_name - spoken name; model_name - spoken model.
+    Returns: None.
     """
-    if not voice:
-        return
-    spawn_agent_tts(
-        [
-            "announce",
-            "--event",
-            "start",
-            "--voice",
-            voice,
-            "--codex-home",
-            codex_home,
-            "--label",
-            label,
-            "--project-name",
-            project_name,
-            "--model-name",
-            model_name,
-        ]
-    )
-    append_log(f"queued start announce label={label} project={project_name} voice={voice}")
+    print(f"label={label} voice={voice} codex_home=<private> project_name=<private> model_name={model_name}", file=sys.stderr)
+    args = acc_native.call(None, "queue_display", action="announcement", event="start",
+                           fields=dict(voice=voice, codex_home=codex_home, label=label,
+                                       project_name=project_name, model_name=model_name))
+    if args:
+        spawn_agent_tts(args)
+        append_log(f"queued start announce label={label} project={project_name} voice={voice}")
+    print(None, file=sys.stderr)
 
 
 def announce_finish_async(
@@ -317,68 +308,20 @@ def announce_finish_async(
         model_name - spoken model label; terminal_pid - tracked process.
     Returns: None.
     """
-    print(f"label={label} voice={voice} codex_home={codex_home} project_name={project_name} "
-          f"current_project_path={current_project_path} task_description=<private> "
+    print(f"label={label} voice={voice} codex_home=<private> project_name=<private> "
+          f"current_project_path=<private> task_description=<private> "
           f"completion_message=<private> model_name={model_name} terminal_pid={terminal_pid}",
           file=sys.stderr)
-    if not voice:
-        print(None, file=sys.stderr)
-        return
-    spawn_agent_tts(
-        [
-            "announce",
-            "--event",
-            "finish",
-            "--voice",
-            voice,
-            "--codex-home",
-            codex_home,
-            "--label",
-            label,
-            "--project-name",
-            project_name,
-            "--project-path",
-            current_project_path,
-            "--task-description",
-            task_description,
-            "--completion-message",
-            completion_message,
-            "--model-name",
-            model_name,
-        ],
-        playback_deduped=True,
-        **({"terminal_pid": terminal_pid} if terminal_pid is not None else {}),
-    )
-    append_log(f"queued finish announce label={label} project={project_name} voice={voice}")
+    args = acc_native.call(None, "queue_display", action="announcement", event="finish",
+                           fields=dict(voice=voice, codex_home=codex_home, label=label,
+                                       project_name=project_name, model_name=model_name,
+                                       project_path=current_project_path, task_description=task_description,
+                                       completion_message=completion_message))
+    if args:
+        spawn_agent_tts(args, playback_deduped=True,
+                        **({"terminal_pid": terminal_pid} if terminal_pid is not None else {}))
+        append_log(f"queued finish announce label={label} project={project_name} voice={voice}")
     print(None, file=sys.stderr)
-
-
-# Removed: blanket "All sessions finished working" announcement.
-# Individual agent completion sounds are handled by announce_finish_once().
-# def announce_all_finished_async() -> None:
-#     voice = os.environ.get("CODEX_TTS_VOICE", os.environ.get("CODEX__TTS_VOICE", "af_aoede"))
-#     codex_home = str(Path.home() / ".codex")
-#     try:
-#         subprocess.Popen(
-#             [
-#                 sys.executable,
-#                 str(Path(__file__).resolve()),
-#                 "voice",
-#                 "--text",
-#                 "All sessions finished working",
-#                 "--voice",
-#                 voice,
-#                 "--codex-home",
-#                 codex_home,
-#             ],
-#             stdin=subprocess.DEVNULL,
-#             stdout=subprocess.DEVNULL,
-#             stderr=subprocess.DEVNULL,
-#             start_new_session=True,
-#         )
-#         append_voice_log("queued all agents finished voice")
-#     except Exception as exc:
-#         append_voice_log(f"queue all agents finished voice failed: {exc}")
 
 
 def has_active_or_queued_work(state: dict) -> bool:

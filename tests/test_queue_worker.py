@@ -199,6 +199,8 @@ def test_settling_matches_python(home):
     Returns: None.
     """
     print(f"home={home}")
+    # Compile before sampling the clock so both workers see the same minute.
+    state_probe()
     source, now = random.Random(5), datetime.now(timezone.utc) - timedelta(seconds=1)
     live = subprocess.Popen(["sleep", "600"])
     pairs = []

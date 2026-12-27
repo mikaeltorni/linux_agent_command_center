@@ -204,7 +204,7 @@ def _monitor_loop(runtime_guard: RuntimeSourceGuard, *, output=None) -> int:
                 )
                 titles_fixed = _maybe_rescan_live_titles(state)
                 agents = active_agents(state)
-                counts = queue_counts(state)
+                counts = queue_counts(state, line=True)
                 shutdown_requested = bool(state.get("shutdown_requested"))
                 should_poweroff = shutdown_requested and not agents
 
@@ -224,7 +224,7 @@ def _monitor_loop(runtime_guard: RuntimeSourceGuard, *, output=None) -> int:
         else:
             print("No tracked sessions running.", file=output)
         print(file=output)
-        print(f"Local queue: queued {counts.get('queued', 0)}, running {counts.get('running', 0)}, done {counts.get('done', 0)}, failed {counts.get('failed', 0)}, cancelled {counts.get('cancelled', 0)}", file=output)
+        print(f"Local queue: {counts}", file=output)
         print("Shutdown armed: " + ("yes" if shutdown_requested else "no"), file=output)
         print(f"Prompt starts detected this tick: {prompt_starts}", file=output)
         print(f"Stopped announcements this tick: {stopped_announced}", file=output)
