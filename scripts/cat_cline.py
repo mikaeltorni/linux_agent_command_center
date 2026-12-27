@@ -52,11 +52,16 @@ def latest_cline_session_id(project_path: str, *, env: dict[str, str] | None = N
 
 
 def _strip_cline_prompt(text: str) -> str:
-    """Strip Cline's ``<user_input>`` wrapper from a stored first prompt."""
+    """Strip Cline's ``<user_input>`` wrapper from a stored first prompt.
+    Parameters: text - stored prompt.
+    Returns: plain label.
+    """
+    print("text=<redacted>", file=sys.stderr)
     text = (text or "").strip()
     match = re.match(r"<user_input[^>]*>(.*)</user_input>", text, re.DOTALL)
     if match:
         text = match.group(1).strip()
+    print("result=<private>", file=sys.stderr)
     return " ".join(text.split())
 
 
@@ -65,7 +70,11 @@ def cline_project_sessions(project_path: str) -> list[dict]:
 
     ``cline history`` lists every workspace with no cwd filter, so the
     repo-scoped ``clr`` menu filters the JSON output by ``workspaceRoot``.
+
+    Parameters: project_path - current project directory.
+    Returns: matching history rows in descending update order.
     """
+    print(f"project_path={project_path}", file=sys.stderr)
     try:
         result = subprocess.run(
             [AGENT_TYPES["cline"]["command"], "history", "--json", "--limit", "200"],
@@ -80,6 +89,7 @@ def cline_project_sessions(project_path: str) -> list[dict]:
         entries = json.loads(result.stdout or "[]") if result.returncode == 0 else []
     except (OSError, ValueError, subprocess.TimeoutExpired) as exc:
         append_log(f"Cline history lookup failed: {exc}")
+        print("result=<private>", file=sys.stderr)
         return []
     wanted = str(Path(project_path).resolve())
     matched = []
@@ -94,20 +104,20 @@ def cline_project_sessions(project_path: str) -> list[dict]:
         if same:
             matched.append(entry)
     matched.sort(key=lambda item: str(item.get("updatedAt") or ""), reverse=True)
+    print("result=<private>", file=sys.stderr)
     return matched
 
 
 def pick_from_menu(title: str, rows: list[tuple[str, str]]) -> str:
     """Print a numbered menu to stderr and return the selected key.
 
-    Args:
-        title: Heading shown above the menu.
-        rows: ``(key, label)`` pairs; the label is displayed, the key returned.
 
-    Returns:
-        The chosen key, or ``""`` when the user cancels with empty input or EOF.
+    Parameters: title - heading; rows - keys and displayed labels.
+    Returns: selected key or empty text on cancellation.
     """
+    print("title=<heading> rows=<private>", file=sys.stderr)
     if not rows:
+        print("result=<private>", file=sys.stderr)
         return ""
     print(title, file=sys.stderr)
     for index, (_key, label) in enumerate(rows, start=1):
@@ -116,15 +126,20 @@ def pick_from_menu(title: str, rows: list[tuple[str, str]]) -> str:
     try:
         choice = sys.stdin.readline().strip()
     except (EOFError, KeyboardInterrupt):
+        print("result=<private>", file=sys.stderr)
         return ""
     if not choice:
+        print("result=<private>", file=sys.stderr)
         return ""
     try:
         position = int(choice)
     except ValueError:
+        print("result=<private>", file=sys.stderr)
         return ""
     if 1 <= position <= len(rows):
+        print("result=<private>", file=sys.stderr)
         return rows[position - 1][0]
+    print("result=<private>", file=sys.stderr)
     return ""
 
 
@@ -135,13 +150,19 @@ def cmd_resume_cline(args) -> int:
     no prompt/``--id`` on a TTY ``clr`` shows a numbered menu of this repo's
     sessions and resumes the chosen one with ``cline --id``. An explicit
     ``--id`` or prompt bypasses the menu. Use ``clra`` for the all-repos picker.
+
+    Parameters: args - parsed resume options.
+    Returns: launch status or cancellation code.
     """
+    print("args=<resume options>", file=sys.stderr)
     project_path = resolve_project_root()
     prompt = "" if not args.prompt and sys.stdin.isatty() else (prompt_from_args_or_stdin(args.prompt) or "")
     supergoal_repo, supergoal_requested = _supergoal_args(args)
     if not prompt and supergoal_requested:
         print(fetch_supergoal_research(supergoal_repo))
-        return 0
+        status = 0
+        print(status, file=sys.stderr)
+        return status
     if prompt:
         if (getattr(args, "goal", False) or supergoal_requested) and not getattr(args, "no_goal", False):
             prompt = prefix_goal(prompt)
@@ -157,7 +178,9 @@ def cmd_resume_cline(args) -> int:
                 "clr found no Cline session for this repo; pass --id <session-id> or use clra for all repos.",
                 file=sys.stderr,
             )
-            return 2
+            status = 2
+            print(status, file=sys.stderr)
+            return status
         rows = []
         for entry in sessions:
             label = _strip_cline_prompt(entry.get("prompt", "")) or "(no prompt)"
@@ -167,14 +190,18 @@ def cmd_resume_cline(args) -> int:
             f"Cline sessions for {human_project_name(project_path)}:", rows
         )
         if not session_id:
-            return 0
+            status = 0
+            print(status, file=sys.stderr)
+            return status
     elif not session_id:
         session_id = latest_cline_session_id(project_path)
     if not session_id:
         print("clr found no Cline session for this repo; pass --id <session-id>.", file=sys.stderr)
-        return 2
+        status = 2
+        print(status, file=sys.stderr)
+        return status
     prompt = apply_night_mode_prompt(prompt, getattr(args, "night_mode", False))
-    return launch_agent(
+    status = launch_agent(
         "cline",
         prompt,
         resume=True,
@@ -183,6 +210,8 @@ def cmd_resume_cline(args) -> int:
         session_id=session_id,
         no_skills=getattr(args, "no_skills", False),
     )
+    print(status, file=sys.stderr)
+    return status
 
 
 def cmd_resume_cline_all(args) -> int:
