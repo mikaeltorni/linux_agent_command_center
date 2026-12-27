@@ -457,3 +457,32 @@ def test_codex_session_events_supply_start_speech_when_hook_is_absent(monkeypatc
     tracker.announce_prompt_started(state, session_path, {"cwd": str(tmp_path), "turn_id": "turn-2", "announced_turn_id": "turn-2"})
     assert len(spawned) == 2
     print(None)
+
+
+def test_turn_input_tracks_only_current_requests(monkeypatch, tmp_path):
+    """Keep waiting until every current request is answered and ignore stale answers.
+    Parameters: monkeypatch - isolated tracker bindings; tmp_path - temporary workflow location.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch} tmp_path={tmp_path}")
+    tracker = load_tracker_module()
+    agent = dict(kind="opencode", active_turn=True, active_turn_id="current", feature_key="feature")
+    state = {"agents": {"owner": agent}}
+    updates = []
+    monkeypatch.setattr(tracker, "locked_state", locked_state_stub(state))
+    monkeypatch.setattr(tracker, "get_session", lambda _: {"launch_env": {"ACC_FEATURE_KEY": "feature"}})
+    monkeypatch.setattr(tracker, "workflow_request_source", lambda _: tmp_path)
+    monkeypatch.setattr(tracker, "update_workflow_recovery", lambda path, **kw: updates.append((path, kw)))
+    for event, turn, request, remaining in [
+        ("waiting", "current", "one", {"one"}),
+        ("waiting", "current", "two", {"one", "two"}),
+        ("answered", "old", "one", {"one", "two"}),
+        ("answered", "current", "one", {"two"}),
+        ("answered", "current", "two", set()),
+    ]:
+        assert tracker.main(["turn-input", event, "--token", "owner", "--turn-id", turn,
+                             "--request-id", request]) == 0, (event, turn, request)
+        assert agent["opencode_input_requests"] == dict.fromkeys(remaining, True), (event, turn, request)
+    assert updates == [(tmp_path, dict(turn_id="current", awaiting_input=value))
+                       for value in (True, True, True, False)]
+    print(None)
