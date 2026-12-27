@@ -92,7 +92,7 @@ def _read_terminal_stderr_sink(sink: Any, process: object) -> str:
     Parameters: sink - temporary file sink passed to Popen, or None; process - exited process.
     Returns: decoded stderr text, or an empty string when none was captured.
     """
-    print(f"sink={sink} process={process}", file=sys.stderr)
+    print(f"sink={sink} process=<redacted>", file=sys.stderr)
     text = ""
     if sink is not None:
         try:
@@ -104,7 +104,7 @@ def _read_terminal_stderr_sink(sink: Any, process: object) -> str:
         text = payload.decode("utf-8", "replace").strip() if isinstance(payload, bytes) else str(payload or "").strip()
     if not text:
         text = _terminal_stderr_text(process)
-    print(text, file=sys.stderr)
+    print("text=<redacted terminal output>", file=sys.stderr)
     return text
 
 
@@ -132,7 +132,7 @@ def _build_terminal_launchers(
     wm_class = ensure_provider_window_icon(kind) if kitty else ""
     launchers = _lifecycle_call(
         None, "session_lifecycle", action="terminals", script=script,
-        title=window_title, quoted_title=shlex.quote(window_title), wm_class=wm_class or "",
+        title=window_title, wm_class=wm_class or "",
         close=close_on_child_exit, hidden=hidden_startup_session_id, kitty=kitty,
         gnome=bool(shutil.which("gnome-terminal")), konsole=bool(shutil.which("konsole")),
         xterm=bool(shutil.which("xterm")),
