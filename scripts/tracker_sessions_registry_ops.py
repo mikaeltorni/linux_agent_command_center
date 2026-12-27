@@ -102,16 +102,24 @@ def restore_failed_transfer_source(receiver_id: str, root: Path | None = None) -
 
 
 def transfer_receiver_health(receiver_id: str, root: Path | None = None, *, wait_seconds: float = 9.0) -> str:
-    """Check that a new receiver attached and did not enter a usage-limit wait."""
+    """Check that a new receiver attached and did not enter a usage-limit wait.
+    Parameters: receiver_id - receiver registry ID, root - optional registry directory, wait_seconds - attachment timeout
+    Returns: missing, usage_limited, ready or detached.
+    """
+    print(f"receiver_id={receiver_id} root={root} wait_seconds={wait_seconds}", file=sys.stderr)
     receiver = get_session(receiver_id, root=root)
     if not receiver:
-        return "missing"
+        result = "missing"
+        print(result, file=sys.stderr)
+        return result
     tmux_name = str(receiver.get("tmux_name") or "")
     deadline = time.monotonic() + wait_seconds
     attached = False
     while True:
         if not tmux_has_session(tmux_name):
-            return "missing"
+            result = "missing"
+            print(result, file=sys.stderr)
+            return result
         attached = attached or bool(_tmux_clients_for_session(tmux_name))
         try:
             pane = subprocess.run(
@@ -120,7 +128,9 @@ def transfer_receiver_health(receiver_id: str, root: Path | None = None, *, wait
             )
             if pane.returncode == 0 and "Usage limit reached" in pane.stdout:
                 logger.warning("transfer receiver usage limited session=%s", receiver_id)
-                return "usage_limited"
+                result = "usage_limited"
+                print(result, file=sys.stderr)
+                return result
         except (OSError, subprocess.TimeoutExpired) as exc:
             logger.warning("transfer receiver pane unavailable session=%s error=%s", receiver_id, exc)
         if time.monotonic() >= deadline:
@@ -128,7 +138,9 @@ def transfer_receiver_health(receiver_id: str, root: Path | None = None, *, wait
         time.sleep(min(0.5, max(0, deadline - time.monotonic())))
     if not attached:
         logger.warning("transfer receiver not attached session=%s", receiver_id)
-    return "ready" if attached else "detached"
+    result = "ready" if attached else "detached"
+    print(result, file=sys.stderr)
+    return result
 
 
 def touch_last_opened(session_id: str, root: Path | None = None) -> dict[str, Any] | None:
@@ -201,14 +213,24 @@ def get_session(session_id: str, root: Path | None = None) -> dict[str, Any] | N
 
 @log_call(logger)
 def get_session_by_tmux_name(tmux_name: str, root: Path | None = None) -> dict[str, Any] | None:
-    """Return the registry entry whose tmux session name matches."""
+    """Return the registry entry whose tmux session name matches.
+    Parameters: tmux_name - exact tmux name, root - optional registry directory
+    Returns: matching row or None.
+    """
+    print(f"tmux_name={tmux_name} root={root}", file=sys.stderr)
     wanted = (tmux_name or "").strip()
     if not wanted:
-        return None
+        result = None
+        print(result, file=sys.stderr)
+        return result
     for entry in list_sessions(root=root):
         if str(entry.get("tmux_name") or "") == wanted:
-            return entry
-    return None
+            result = entry
+            print("result=<redacted>", file=sys.stderr)
+            return result
+    result = None
+    print(result, file=sys.stderr)
+    return result
 
 
 @log_call(logger)
@@ -216,28 +238,22 @@ def resolve_transfer_session(
     reference: str, root: Path | None = None
 ) -> dict[str, Any] | None:
     """Resolve a transfer source by stable registry id or tmux session name.
-
-    The returned copy carries ``transfer_worktree``: the live pane's linked
-    worktree when detectable, otherwise the recorded project directory. The
-    source session is only inspected; it remains registered and running while
-    the receiving agent starts.
-
-    Args:
-        reference: ACC registry id or ``acc-*`` tmux session name.
-        root: Optional registry root used by tests and alternate stores.
-
-    Returns:
-        A copied registry row with ``transfer_worktree``, or ``None`` when the
-        reference is empty or unknown.
+    Parameters: reference - registry ID or tmux name, root - optional registry directory
+    Returns: copied row with transfer_worktree or None.
     """
+    print(f"reference={reference} root={root}", file=sys.stderr)
     wanted = str(reference or "").strip()
     if not wanted:
-        return None
+        result = None
+        print(result, file=sys.stderr)
+        return result
     entry = get_session(wanted, root=root) or get_session_by_tmux_name(
         wanted, root=root
     )
     if entry is None:
-        return None
+        result = None
+        print(result, file=sys.stderr)
+        return result
     resolved = dict(entry)
     resolved["transfer_worktree"] = _session_worktree_path(entry)
     logger.info(
@@ -246,7 +262,9 @@ def resolve_transfer_session(
         resolved.get("tmux_name"),
         resolved.get("transfer_worktree"),
     )
-    return resolved
+    result = resolved
+    print("result=<redacted>", file=sys.stderr)
+    return result
 
 
 @log_call(logger)
@@ -317,26 +335,27 @@ def resolve_transfer_session_by_window_title(
 
 def worktree_list_text_for_entry(entry: dict[str, Any]) -> str:
     """Return the linked-worktree list for one ACC registry row.
-
-    Args:
-        entry: Session registry row with runtime id and project path.
-
-    Returns:
-        Repo/worktree rows, or ``""`` when the session has no linked worktrees.
+    Parameters: entry - registry row
+    Returns: worktree rows or empty text.
     """
+    print(f"entry=<redacted>", file=sys.stderr)
     from session_worktree import session_worktree_list_text
 
     session_id = str(entry.get("runtime_session_id") or "").strip()
     session_project = str(entry.get("project_path") or "").strip()
     if not session_id or not session_project:
-        return ""
+        result = ""
+        print(result, file=sys.stderr)
+        return result
     env = dict(entry.get("launch_env") or {})
-    return session_worktree_list_text(
+    result = session_worktree_list_text(
         str(entry.get("kind") or "codex").strip() or "codex",
         session_id,
         session_project,
         str(env.get("CODEX_HOME") or ""),
     )
+    print("result=<redacted>", file=sys.stderr)
+    return result
 
 
 def resolve_session_by_window_title(
@@ -369,10 +388,10 @@ def resolve_session_by_window_title(
 
 def focused_kitty_window_title() -> str:
     """Return the focused Kitty OS window title, or ``""``.
-
-    Uses ``xprop`` on the active window. Phrase's §tw path passes ``--title``
-    explicitly; this is the CLI fallback when that flag is omitted.
+    Parameters: none
+    Returns: Kitty title or empty text.
     """
+    print(f"parameters=none", file=sys.stderr)
     try:
         root = subprocess.run(
             ["xprop", "-root", "_NET_ACTIVE_WINDOW"],
@@ -382,10 +401,14 @@ def focused_kitty_window_title() -> str:
             check=False,
         )
     except OSError:
-        return ""
+        result = ""
+        print(result, file=sys.stderr)
+        return result
     match = re.search(r"window id # (0x[0-9a-fA-F]+)", root.stdout or "")
     if match is None or int(match.group(1), 16) == 0:
-        return ""
+        result = ""
+        print(result, file=sys.stderr)
+        return result
     try:
         window = subprocess.run(
             ["xprop", "-id", match.group(1), "WM_CLASS", "_NET_WM_NAME"],
@@ -395,44 +418,53 @@ def focused_kitty_window_title() -> str:
             check=False,
         )
     except OSError:
-        return ""
+        result = ""
+        print(result, file=sys.stderr)
+        return result
     class_match = re.search(r"WM_CLASS\(STRING\) = (.*)", window.stdout or "")
     classes = [
         value.lower()
         for value in re.findall(r'"([^"]*)"', class_match.group(1) if class_match else "")
     ]
     if not any("kitty" in name for name in classes):
-        return ""
+        result = ""
+        print(result, file=sys.stderr)
+        return result
     title_match = re.search(
         r'_NET_WM_NAME\((?:UTF8_STRING|STRING)\) = "(.*)"',
         window.stdout or "",
     )
     if title_match is None:
-        return ""
+        result = ""
+        print(result, file=sys.stderr)
+        return result
     title = title_match.group(1).encode().decode("unicode_escape", errors="ignore").strip()
-    return title
+    result = title
+    print("result=<redacted>", file=sys.stderr)
+    return result
 
 
 def worktree_list_text_for_title(title: str, root: Path | None = None) -> str:
     """Return linked worktrees for the ACC session behind ``title``.
-
-    Args:
-        title: Focused Kitty window title.
-        root: Optional registry root used by tests.
-
-    Returns:
-        Repo/worktree rows for that session only, or a short notice when none
-        match or the session has no linked worktrees.
+    Parameters: title - focused window title, root - optional registry directory
+    Returns: worktree rows or status notice.
     """
+    print(f"title=<redacted> root={root}", file=sys.stderr)
     entry = resolve_session_by_window_title(title, root=root)
     if entry is None:
-        return "No ACC session matches the focused window."
+        result = "No ACC session matches the focused window."
+        print(result, file=sys.stderr)
+        return result
     try:
         body = worktree_list_text_for_entry(entry)
     except OSError as exc:
-        logger.warning("focused worktree list failed title=%s: %s", title, exc)
-        return "Could not list worktrees."
-    return body.strip() or "No linked worktrees."
+        logger.warning("focused worktree list failed title=<redacted>: %s", type(exc).__name__)
+        result = "Could not list worktrees."
+        print(result, file=sys.stderr)
+        return result
+    result = body.strip() or "No linked worktrees."
+    print("result=<redacted>", file=sys.stderr)
+    return result
 
 
 def bind_opencode_runtime_session(acc_id: str, feature_key: str, runtime_id: str) -> None:
