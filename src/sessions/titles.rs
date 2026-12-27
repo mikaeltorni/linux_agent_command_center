@@ -1,4 +1,5 @@
-//! Focused-window matching without registry, transcript or desktop I/O.
+//! Focused-window matching and dispatch for terminal title operations.
+use super::clients;
 use crate::project::{self, Query};
 use crate::pytext::{is_space, printable::is_printable, strip, UnicodeVersion};
 use serde::Deserialize;
@@ -9,6 +10,25 @@ use std::path::Path;
 #[derive(Deserialize)]
 #[serde(tag = "action", rename_all = "snake_case")]
 pub enum Operation {
+    Clients {
+        payload: String,
+    },
+    Environment {
+        pid: i64,
+    },
+    Rename {
+        name: String,
+        title: String,
+        version: UnicodeVersion,
+    },
+    Current {
+        name: String,
+    },
+    Kitty(clients::Kitty),
+    WriteTty {
+        tty: String,
+        title: String,
+    },
     Clean {
         title: String,
         limit: i64,
@@ -37,7 +57,7 @@ pub enum Operation {
 /// Collapse Python whitespace in a summary or title.
 /// Parameters: text - private display text.
 /// Returns: single-spaced text.
-fn collapse(text: &str) -> String {
+pub(super) fn collapse(text: &str) -> String {
     eprintln!("text=<redacted>");
     let result = text
         .split(is_space)
@@ -51,7 +71,7 @@ fn collapse(text: &str) -> String {
 /// Clean terminal controls and clip by code point, preserving Python negative slices.
 /// Parameters: title - composed text; limit - character budget; version - Python Unicode data.
 /// Returns: printable terminal title.
-fn clean(title: &str, limit: i64, version: UnicodeVersion) -> String {
+pub(super) fn clean(title: &str, limit: i64, version: UnicodeVersion) -> String {
     eprintln!("title=<redacted> limit={limit} version={version:?}");
     let mut result: String = collapse(title)
         .chars()
@@ -171,6 +191,16 @@ fn live(title: &str, names: Vec<String>) -> Vec<usize> {
 pub fn answer(operation: Operation) -> Value {
     eprintln!("operation=<redacted>");
     let result = match operation {
+        Operation::Clients { payload } => json!(clients::clients(&payload)),
+        Operation::Environment { pid } => json!(crate::outline::targets::environment(pid)),
+        Operation::Rename {
+            name,
+            title,
+            version,
+        } => json!(clients::rename(&name, &title, version)),
+        Operation::Current { name } => json!(clients::current(&name)),
+        Operation::Kitty(settings) => json!(clients::kitty(settings)),
+        Operation::WriteTty { tty, title } => json!(clients::write_tty(&tty, &title)),
         Operation::Clean {
             title,
             limit,
