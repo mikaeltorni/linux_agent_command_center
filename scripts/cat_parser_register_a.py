@@ -30,9 +30,10 @@ def _attach_argument(target, definition):
     """
     print(f"target={target} definition=<command metadata>", file=sys.stderr)
     options = {key: value.copy() if isinstance(value, list) else value for key, value in definition.items()}
-    names = options.pop("names")
+    parameter = options.pop("parameter", None)
+    names = options.pop("names", ())
     if "type" in options:
-        options["type"] = {"int": int, "float": float}[options["type"]]
+        options["type"] = {"int": int, "float": float, "image": existing_image_path}[options["type"]]
     if options.get("choices") == "agents":
         options["choices"] = sorted(AGENT_TYPES)
     if options.pop("tuple_choices", False):
@@ -45,7 +46,10 @@ def _attach_argument(target, definition):
         options["default"] = str(Path.home() / ".codex")
     elif options.get("default") == "@claude_model":
         options["default"] = default_model_for_kind("claude") or resolve_model_flag("claude", "opus")
-    target.add_argument(*names, **options)
+    if parameter is None:
+        target.add_argument(*names, **options)
+    elif not options.pop("if_missing", False) or parameter not in target._option_string_actions:
+        register_parameter(target, parameter, **options)
     print(None, file=sys.stderr)
 
 
@@ -63,6 +67,42 @@ def _add_prompt_harness_flags(parser):
     print(None, file=sys.stderr)
 
 
+@_registry_cache
+def _launcher_flags(flags, tiers, destination, persistent, **fields):
+    """Expand a shared flag group once for each live catalog configuration.
+    Parameters: flags - launcher group; tiers - ordered aliases and native levels; destination - OpenCode option name; persistent - Codex mode; fields - group options.
+    Returns: ordered native option descriptions.
+    """
+    print(f"flags={flags} tiers={tiers} destination={destination} persistent={persistent} fields={fields}", file=sys.stderr)
+    result = acc_native.call(None, "tracker_flags", flags=flags, tiers=tiers,
+                             destination=destination, persistent=persistent, **fields)
+    print("result=<command metadata>", file=sys.stderr)
+    return result
+
+
+def _bind_flag_group(command, flags, **fields):
+    """Resolve environment defaults and live effort aliases before binding native options.
+    Parameters: command - parser; flags - group key; fields - command-specific overrides.
+    Returns: None.
+    """
+    print(f"command={command} flags={flags} fields={fields}", file=sys.stderr)
+    if fields.get("default") == "@codex_effort":
+        fields["default"] = DEFAULT_EFFORTS.get("codex", "medium")
+    if flags == "grok_reasoning":
+        fields["default"] = DEFAULT_EFFORTS.get("grok", "medium")
+    tiers = ()
+    if flags in {"reasoning_effort", "grok_reasoning", "opencode_variant"}:
+        tiers = tuple(
+            (tier.name, tier.flags, resolve_effort("opencode", "", tier.name)
+             if flags == "opencode_variant" else tier.name)
+            for tier in effort_specs()
+        )
+    definitions = _launcher_flags(flags, tiers, HARNESS_SELECTORS["opencode"].effort_destination,
+                                  PERSISTENT_EFFORT, **fields)
+    _attach_options(command, definitions)
+    print(None, file=sys.stderr)
+
+
 def _attach_options(command, arguments):
     """Bind native argument descriptions to live argparse groups and converters.
     Parameters: command - current parser; arguments - ordered argument descriptions.
@@ -73,9 +113,12 @@ def _attach_options(command, arguments):
         if "flags" in argument:
             fields = argument.copy()
             flags = fields.pop("flags")
-            if fields.get("default") == "@codex_effort":
-                fields["default"] = DEFAULT_EFFORTS.get("codex", "medium")
-            globals()[f"_add_{flags}_flags"](command, **fields)
+            if flags in {"antigravity_model", "vibe_model", "prompt_harness"}:
+                globals()[f"_add_{flags}_flags"](command, **fields)
+            else:
+                _bind_flag_group(command, flags, **fields)
+        elif "defaults" in argument:
+            command.set_defaults(**argument["defaults"])
         elif "group" in argument:
             group = command.add_mutually_exclusive_group(**argument["group"])
             for member in argument["members"]:
