@@ -76,6 +76,16 @@ pub(crate) fn deliver_interrupts(_tracker: &Tracker, state: &mut Object) -> bool
         eprintln!("false");
         return false;
     };
+    let cleared = clear_interrupts(pending);
+    eprintln!("{cleared}");
+    cleared
+}
+
+/// Discard obsolete Local interrupt records without signaling a process.
+/// Parameters: pending - pending interrupt map or its key-only projection.
+/// Returns: whether records were present.
+pub(super) fn clear_interrupts(pending: &mut Object) -> bool {
+    eprintln!("pending=<redacted>");
     let cleared = !pending.is_empty();
     pending.clear();
     eprintln!("{cleared}");

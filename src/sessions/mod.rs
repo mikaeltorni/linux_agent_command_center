@@ -9,6 +9,7 @@ mod goals;
 pub mod observations;
 pub mod picker;
 mod pane;
+mod shell;
 mod composer;
 mod interrupt;
 mod clients;

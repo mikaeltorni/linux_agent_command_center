@@ -2,6 +2,7 @@
 mod argv;
 mod labels;
 mod timing;
+mod providers;
 mod vibe;
 
 use crate::pytext::strip;
@@ -29,6 +30,7 @@ struct Tier {
 #[derive(Deserialize, Debug)]
 #[serde(rename_all = "snake_case")]
 enum Action {
+    Definitions,
     Account,
     Selectors,
     Timing,
@@ -54,6 +56,7 @@ enum Action {
 #[derive(Deserialize)]
 pub(super) struct Query {
     action: Action,
+    codex: Option<providers::Codex>,
     #[serde(default)]
     words: Vec<String>,
     #[serde(default)]
@@ -221,6 +224,11 @@ pub(super) fn answer(query: Query) -> Value {
     eprintln!("query={:?}", query.action);
     let value = &query.value;
     let result = match query.action {
+        Action::Definitions => query
+            .codex
+            .as_ref()
+            .map(providers::definitions)
+            .unwrap_or(Value::Null),
         Action::Normalize => json!(normalize(&query)),
         Action::Supported => json!(supported(&query)),
         Action::Resolve => json!(resolve(&query)),

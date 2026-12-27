@@ -1,5 +1,5 @@
 //! Resolve rollout ownership without copying prompts or replacing live agent records.
-use super::{flag, queue, text, Object};
+use super::{flag, text, Object};
 use crate::{clock, workflow::activity::live::NATIVE};
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -208,9 +208,7 @@ pub fn answer(operation: Operation) -> Value {
             family,
             &status,
         ),
-        Operation::Finish { jobs, id } => json!(jobs
-            .iter()
-            .position(|(key, status)| key == &id && queue::busy(status))),
+        Operation::Finish { jobs, id } => super::watch::turn::finish(id, jobs),
     };
     eprintln!("result=<tracker decision>");
     json!({"result":result,"events":[]})
