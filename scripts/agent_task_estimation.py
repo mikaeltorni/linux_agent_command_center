@@ -134,7 +134,11 @@ def task_time_dimensions(row: dict[str, Any]) -> tuple[str, str]:
 
 def _historical_dimensions(row: dict[str, Any], started: datetime,
                            cutoff: datetime) -> tuple[str, str] | None:
-    """Use exact transcript turn contexts; exclude mixed-model/effort tasks."""
+    """Use exact transcript turn contexts; exclude mixed-model/effort tasks.
+    Parameters: row - launch metadata; started - window start; cutoff - final plan edit.
+    Returns: one model and effort pair or None for mixed tasks.
+    """
+    print(f"row=<private> started={started} cutoff={cutoff}", file=sys.stderr)
     from session_prompt_history import _records, _transcript_files
     recorded = set()
     for record in _records(_transcript_files(row)):
@@ -150,9 +154,9 @@ def _historical_dimensions(row: dict[str, Any], started: datetime,
         payload = record['payload']
         if isinstance(payload.get('model'), str) and isinstance(payload.get('effort'), str):
             recorded.add((payload['model'].strip(), payload['effort'].strip().lower()))
-    if len(recorded) > 1:
-        return None
-    return next(iter(recorded)) if recorded else task_time_dimensions(row)
+    result = None if len(recorded) > 1 else next(iter(recorded)) if recorded else task_time_dimensions(row)
+    print(result, file=sys.stderr)
+    return result
 
 
 def _task_measurement(row: dict[str, Any], turn_id: str, started: datetime, cutoff: datetime,
@@ -166,7 +170,7 @@ def _task_measurement(row: dict[str, Any], turn_id: str, started: datetime, cuto
         state_dir - ACC state directory for Antigravity status journals, or None.
     Returns: (model, effort) and active intervals, or None without confirmed evidence.
     """
-    print(f"row=<private session> turn_id={turn_id} started={started} cutoff={cutoff} "
+    print(f"row=<private session> turn_id=<private> started={started} cutoff={cutoff} "
           f"interval_reader={interval_reader} state_dir={state_dir}", file=sys.stderr)
     if row.get('kind') == 'vibe':
         from session_prompt_history_vibe_timing import vibe_task_timing
@@ -300,7 +304,7 @@ class TaskTimeHistory:
             effort - reasoning level; per_task - whether the duration is a legacy task total.
         Returns: whether a new sample was stored.
         """
-        print(f"self={object.__repr__(self)} key={key} seconds={seconds} units={units} project={project} "
+        print(f"self={object.__repr__(self)} key=<private> seconds={seconds} units={units} project={project} "
               f"kind={kind} model={model} effort={effort} per_task={per_task}", file=sys.stderr)
         if not key.strip() or not math.isfinite(seconds) or seconds <= 0 or units <= 0:
             raise ValueError('A sample needs an id, positive finite seconds and action count')
@@ -344,8 +348,8 @@ class TaskTimeHistory:
             sample_id - native task key; run_started_at - run start or None.
         Returns: the current estimate and measured active seconds.
         """
-        print(f"self={object.__repr__(self)} session={session} progress=<private workflow> working={working} "
-              f"now={now} project={project} kind={kind} model={model} effort={effort} sample_id={sample_id} "
+        print(f"self={object.__repr__(self)} session=<private> progress=<private workflow> working={working} "
+              f"now={now} project={project} kind={kind} model={model} effort={effort} sample_id=<private> "
               f"run_started_at={run_started_at}", file=sys.stderr)
         result = self.estimate_all([self.task(
             progress, project=project, kind=kind, model=model, effort=effort, session=session, working=working,
@@ -366,7 +370,7 @@ class TaskTimeHistory:
         Returns: the native library's task without private action text.
         """
         print(f"progress=<private workflow> project={project} kind={kind} model={model} effort={effort} "
-              f"session={session} working={working} now={now} sample_id={sample_id} "
+              f"session=<private> working={working} now={now} sample_id=<private> "
               f"run_started_at={run_started_at}", file=sys.stderr)
         labels = _labels(project, kind, model, effort)
         sight = None if session is None else {
@@ -478,7 +482,11 @@ class TaskTimeHistory:
 
 
 def read_plan_estimate(source: str | Path) -> dict[str, Any]:
-    """Read the publisher's estimate for exactly this plan; never write from UI."""
+    """Read the publisher's estimate for exactly this plan; never write from UI.
+    Parameters: source - plan or project path.
+    Returns: published estimate or an empty mapping.
+    """
+    print(f"source={source}", file=sys.stderr)
     state = Path(os.environ.get('ACC_TRACKER_STATE_DIR',
                                 Path.home() / '.local/state/codex-agent-tracker'))
     try:
@@ -487,9 +495,11 @@ def read_plan_estimate(source: str | Path) -> dict[str, Any]:
         path = Path(source)
         path = path if path.suffix == '.md' else path / 'tmp/workflow.md'
         result = estimates.get(str(path)) if isinstance(estimates, dict) else None
-        return result if isinstance(result, dict) else {}
+        result = result if isinstance(result, dict) else {}
     except (OSError, ValueError):
-        return {}
+        result = {}
+    print("result=<published estimate>", file=sys.stderr)
+    return result
 
 
 # One poller owns live observation writes; throttle them independently of 200ms
@@ -503,7 +513,7 @@ def _live_dimensions(row: dict[str, Any], status: dict[str, Any]) -> tuple[str, 
     Parameters: row - registry metadata; status - the session's published row.
     Returns: the model as completed work records it, and the effort.
     """
-    print("row=<private session>", file=sys.stderr)
+    print("row=<private session> status=<private>", file=sys.stderr)
     model, effort = task_time_dimensions(row)
     effort = str(status.get('reasoning_effort') or effort).strip().lower()
     if row.get('kind') == 'vibe':
