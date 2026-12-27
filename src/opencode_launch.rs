@@ -82,6 +82,25 @@ fn object(value: Value) -> Map<String, Value> {
     result
 }
 
+/// Set the default and both interactive role models without changing provider policy.
+/// Parameters: config - existing settings; spec - complete model and optional variant.
+/// Returns: None.
+pub(crate) fn set_role_models(config: &mut Map<String, Value>, spec: Value) {
+    eprintln!("config=<private settings> spec=<model>");
+    config.insert("model".into(), spec.clone());
+    let roles = config.entry("agents").or_insert(Value::Null);
+    let mut agents = object(roles.take());
+    for role in ["build", "plan"] {
+        let slot = agents.entry(role).or_insert(Value::Null);
+        let mut settings = object(slot.take());
+        settings.insert("model".into(), spec.clone());
+        *slot = Value::Object(settings);
+    }
+    *roles = Value::Object(agents);
+
+    eprintln!("None");
+}
+
 /// Set the model for both interactive roles while retaining provider settings.
 /// Parameters: data - decoded configuration; model - selected identifier; variant - requested override.
 /// Returns: updated environment configuration.
@@ -91,16 +110,7 @@ fn configure(data: Value, model: &str, variant: &str) -> Value {
     let (base, inline) = selection(model);
     if !base.is_empty() {
         let spec = Value::String(operand(base, override_name(variant).or(inline)));
-        config.insert("model".into(), spec.clone());
-        let roles = config.entry("agents").or_insert(Value::Null);
-        let mut agents = object(roles.take());
-        for role in ["build", "plan"] {
-            let slot = agents.entry(role).or_insert(Value::Null);
-            let mut settings = object(slot.take());
-            settings.insert("model".into(), spec.clone());
-            *slot = Value::Object(settings);
-        }
-        *roles = Value::Object(agents);
+        set_role_models(&mut config, spec);
         if matches!(base.split_once('/'), Some((provider, _)) if !provider.is_empty() && provider != PAID)
         {
             let slot = config.entry("disabled_providers").or_insert(Value::Null);

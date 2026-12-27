@@ -4,6 +4,9 @@
 //! the Python code shares, and an unchanged registry is not rewritten.
 
 pub mod edit;
+mod goals;
+pub mod observations;
+pub mod retarget;
 pub mod launch;
 pub mod lifecycle;
 pub mod recovery;
@@ -28,6 +31,10 @@ pub enum Operation {
     Get { root: PathBuf, id: String },
     List { root: PathBuf },
     Claims(recovery::Scope),
+    Observe(observations::Sample),
+    Canonical(observations::Label),
+    Efforts(observations::Efforts),
+    Retarget(retarget::Request),
     Ownership { scope: recovery::Scope, runtime: String },
     Record { root: PathBuf, entry: Row },
     Touch { root: PathBuf, id: String },
@@ -47,7 +54,11 @@ pub fn run(operation: Operation) -> io::Result<Value> {
     let result = match operation {
         Operation::Get { root, id } => get(&root, &id)?.map_or(Value::Null, Value::Object),
         Operation::List { root } => list(&root)?.into(),
+        Operation::Observe(sample) => observations::record(sample)?,
+        Operation::Canonical(label) => label.canonical().into(),
+        Operation::Efforts(batch) => observations::save(batch)?,
         Operation::Claims(scope) => recovery::claims(scope)?,
+        Operation::Retarget(request) => retarget::run(request)?,
         Operation::Ownership { scope, runtime } => recovery::ownership(scope, runtime)?,
         Operation::Record { root, entry } => {
             let (entry, displaced) = record(&root, entry)?;
