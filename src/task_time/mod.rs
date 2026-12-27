@@ -130,8 +130,9 @@ pub enum Work {
 /// Parameters: path - database file; timeout - longest wait for another writer; work - decoded request.
 /// Returns: the reply value, or why the history could not be used.
 pub fn run(path: &Path, timeout: Duration, work: Work) -> rusqlite::Result<Value> {
+    eprintln!("path={path:?} timeout={timeout:?} work=<private history>");
     let mut store = store::Store::open(path, timeout)?;
-    Ok(match work {
+    let result = match work {
         Work::Estimate(tasks) => {
             let results: rusqlite::Result<Vec<Value>> = tasks.iter().map(|task| match &task.sight {
                 Some(sight) => store.write(|db| observe::observe(db, task, sight)),
@@ -145,5 +146,7 @@ pub fn run(path: &Path, timeout: Duration, work: Work) -> rusqlite::Result<Value
         Work::Unlabelled(kind) => json!(store::unlabelled(store.reader(), &kind)?),
         Work::LabelStages(kind, model, effort) =>
             json!(store::label_stages(store.reader(), &kind, &model, &effort)?),
-    })
+    };
+    eprintln!("result=<history response>");
+    Ok(result)
 }
