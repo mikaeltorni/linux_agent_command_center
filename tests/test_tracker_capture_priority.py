@@ -53,3 +53,58 @@ def test_codex_launch_evidence(tmp_path):
         path.write_text("".join(json.dumps(row) + "\n" for row in rows))
         assert tracker.runtime_session_id_exists(entry, "example") is expected, rows
     print(None)
+
+
+def test_claude_project_history(tmp_path, monkeypatch):
+    """Preserve first usable labels, newest-first limits and project matching.
+    Parameters: tmp_path - disposable home; monkeypatch - home override.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path} monkeypatch={monkeypatch}")
+    monkeypatch.setenv("HOME", str(tmp_path))
+    tracker = load_tracker_module()
+    root = tmp_path / ".claude/projects/demo"
+    root.mkdir(parents=True)
+    old = root / "old.jsonl"
+    old.write_text('{"cwd":"/old","type":"summary","summary":"Older"}\n')
+    new = root / "new.jsonl"
+    new.write_text('bad json\n{"cwd":"/new","type":"user","message":{"content":"<wrapper>"}}\n'
+                   '{"type":"user","message":{"content":[{"type":"text","text":"  One  two "}]}}\n')
+    os.utime(old, (10, 10))
+    os.utime(new, (20, 20))
+    assert tracker.claude_all_sessions(1) == [
+        {"session_id": "new", "cwd": "/new", "label": "One two", "mtime": 20}]
+    assert tracker.latest_claude_session_id("/old") == "old"
+    assert tracker.latest_claude_session_id("/none") == ""
+    assert tracker.claude_all_sessions(0) == []
+    print(None)
+
+
+def test_rollout_discovery_and_exclusion(tmp_path, monkeypatch):
+    """Keep symlink names, ignore directory cycles and reject stale or claimed launches.
+    Parameters: tmp_path - account home; monkeypatch - discovery and claim overrides.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path} monkeypatch={monkeypatch}")
+    tracker = load_tracker_module()
+    root = tmp_path / "sessions"
+    sub = root / "sub"
+    sub.mkdir(parents=True)
+    (sub / "cycle").symlink_to(root)
+    path = sub / "match.jsonl"
+    path.write_text('{"type":"session_meta","payload":{"id":"match","cwd":"/repo",'
+                    '"timestamp":"2026-09-23T09:59:58Z"}}\n')
+    link = root / "link.jsonl"
+    link.symlink_to(path)
+    monkeypatch.setattr(tracker, "session_roots", lambda: [root, tmp_path / "missing"])
+    assert set(tracker.list_session_files()) == {link, path}
+    claimed = set()
+    monkeypatch.setattr(tracker, "claimed_runtime_session_ids", lambda *args, **kwargs: claimed)
+    env = {"CODEX_HOME": str(tmp_path)}
+    for created, blocked, expected in [("00", False, "match"), ("01", False, ""), ("00", True, "")]:
+        claimed.clear()
+        if blocked:
+            claimed.add("match")
+        entry = {"id": "test", "created_at": f"2026-09-23T10:00:{created}Z"}
+        assert tracker.lookup_runtime_session_id("codex", "/repo", env, entry=entry) == expected
+    print(None)

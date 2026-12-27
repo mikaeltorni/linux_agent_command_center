@@ -8,6 +8,16 @@ type Args = Vec<String>;
 #[derive(Deserialize)]
 #[serde(tag = "action", rename_all = "snake_case")]
 pub enum Operation {
+    Exec(super::pane::Exec),
+    Persistent {
+        command: Args,
+    },
+    Create {
+        name: String,
+        project: String,
+        command: Args,
+        history: u64,
+    },
     Prompt {
         command: Args,
     },
@@ -154,6 +164,14 @@ pub(super) fn with_model(mut command: Args, kind: &str, model: String, managed: 
 pub fn answer(operation: Operation) -> Value {
     eprintln!("operation=<redacted launch>");
     let result = match operation {
+        Operation::Exec(request) => json!(super::pane::exec(request)),
+        Operation::Persistent { command } => json!(super::pane::persistent(&command)),
+        Operation::Create {
+            name,
+            project,
+            command,
+            history,
+        } => super::pane::create(&name, &project, &command, history),
         Operation::Prompt { command } => json!(prompt(&command).map_or(-1, |i| i as i64)),
         Operation::Prepare { command, kind } => prepare(&command, &kind),
         Operation::Assigned {

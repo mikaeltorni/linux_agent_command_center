@@ -51,3 +51,50 @@ def test_preserve_existing_launch(kind, args, expected, monkeypatch):
     assert sessions.prepare_wrapped_launch_command(kind, command) == (command, expected)
     assert sessions.assigned_runtime_session_id({"kind": kind, "launch_command": command}) == expected
     print(None, file=sys.stderr)
+
+
+@pytest.mark.parametrize("kind", ["antigravity", "codex"])
+def test_persistent_session_exec_preserves_shell_arguments(kind):
+    """Keep shell metacharacters literal and pass Antigravity's tracker root before startup.
+
+    Parameters: kind - provider dispatched inside the pane.
+    Returns: None.
+    """
+    print(f"kind={kind}", file=sys.stderr)
+    import shlex
+
+    env = {"Z": "é", "ACC_TRACKER_STATE_DIR": "/state dir"}
+    command = ["tool", "", "a'b", "$(false)", "line\nbreak", "a@b", "雪"]
+    argv = sessions.session_exec_argv("/tracker", kind, "/repo dir", env, command)
+    prefix = ["env", "ACC_TRACKER_STATE_DIR=/state dir"] if kind == "antigravity" else []
+    assert argv == [
+        *prefix, "/tracker", "session-exec", "--kind", kind, "--project", "/repo dir",
+        "--env-json", r'{"ACC_TRACKER_STATE_DIR": "/state dir", "Z": "\u00e9"}', *command,
+    ]
+    script = sessions.build_persistent_shell_command(argv)
+    assert script.startswith(shlex.join(argv) + "; acc_status=$?; ")
+    assert script.endswith("exec bash -l")
+    print(None, file=sys.stderr)
+
+
+def test_picker_environment_preserves_explicit_display_and_existing_path(tmp_path, monkeypatch):
+    """Supply missing desktop settings without duplicating paths or overriding an empty display.
+
+    Parameters: tmp_path - isolated runtime and home; monkeypatch - scoped process environment.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path} monkeypatch={monkeypatch}", file=sys.stderr)
+    import os
+
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("DISPLAY", "")
+    monkeypatch.setenv("XDG_RUNTIME_DIR", str(tmp_path))
+    monkeypatch.delenv("DBUS_SESSION_BUS_ADDRESS")
+    monkeypatch.setenv("PATH", "/usr/bin:/custom")
+    (tmp_path / "bus").touch()
+    sessions.ensure_gui_session_env()
+    sessions.ensure_gui_session_env()
+    assert os.environ["DISPLAY"] == ""
+    assert os.environ["DBUS_SESSION_BUS_ADDRESS"] == f"unix:path={tmp_path}/bus"
+    assert os.environ["PATH"] == f"/bin:/usr/local/bin:{tmp_path}/.local/bin:/usr/bin:/custom"
+    print(None, file=sys.stderr)

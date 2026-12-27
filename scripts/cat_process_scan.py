@@ -200,15 +200,15 @@ def session_kind(path: Path) -> str:
 
 
 def list_session_files() -> list[Path]:
-    """List known session log files in chronological order."""
-    files = []
-    for root in session_roots():
-        if not root.is_dir():
-            continue
-        try:
-            files.extend(p for p in root.rglob("*.jsonl") if p.is_file())
-        except Exception:
-            continue
+    """List known session log files in discovery order.
+    Parameters: none.
+    Returns: discovered rollout paths.
+    """
+    print("parameters=none", file=sys.stderr)
+    paths = acc_native.call(None, "runtime_recovery", action="rollouts",
+                            roots=[str(root) for root in session_roots()])
+    files = [Path(path) for path in paths]
+    print("paths=<redacted>", file=sys.stderr)
     return files
 
 
@@ -250,7 +250,11 @@ def latest_grok_session_id(
 
 
 def latest_claude_session_id(project_path: str) -> str:
-    """Return the newest Claude session id for one project."""
+    """Return the newest Claude session id for one project.
+    Parameters: project_path - project directory.
+    Returns: latest matching conversation ID or empty text.
+    """
+    print(f"project_path={project_path}", file=sys.stderr)
     wanted = ""
     try:
         wanted = str(Path(project_path).resolve())
@@ -263,7 +267,9 @@ def latest_claude_session_id(project_path: str) -> str:
         except OSError:
             matches = cwd == project_path
         if matches:
+            print("session=<redacted>", file=sys.stderr)
             return str(entry.get("session_id") or "")
+    print("session=<redacted>", file=sys.stderr)
     return ""
 
 
@@ -280,38 +286,18 @@ def _codex_session_id_for_launch(
     Several launches can share a project and CODEX_HOME. A newest-file lookup
     can silently attach a concurrent launch to the wrong conversation. Return
     no id when the available evidence matches multiple rollouts.
+
+    Parameters: entry - launch metadata; codex_home - account directory; project_path - project directory; since_epoch - earliest launch time; exclude_ids - already claimed IDs.
+    Returns: one unambiguous matching conversation ID or empty text.
     """
+    print(f"entry=<launch> codex_home={codex_home} project_path={project_path} since_epoch={since_epoch} exclude_ids=<private>", file=sys.stderr)
     root = session_root_for_kind("codex", codex_home)
-    if not root.is_dir():
-        return ""
-    try:
-        wanted_cwd = str(Path(project_path).resolve())
-        paths = root.rglob("*.jsonl")
-        matches = set()
-        for path in paths:
-            try:
-                with path.open("r", encoding="utf-8") as handle:
-                    item = json.loads(handle.readline())
-                if item.get("type") != "session_meta":
-                    continue
-                meta = item.get("payload") or {}
-                runtime_id = str(meta.get("id") or "").strip()
-                if not runtime_id or runtime_id in exclude_ids:
-                    continue
-                if str(Path(str(meta.get("cwd") or "")).resolve()) != wanted_cwd:
-                    continue
-                started = datetime.fromisoformat(
-                    str(meta.get("timestamp") or "").replace("Z", "+00:00")
-                ).timestamp()
-                if since_epoch is not None and started < since_epoch - 2.0:
-                    continue
-                if _codex_rollout_matches_launch(path, entry):
-                    matches.add(runtime_id)
-            except (OSError, ValueError, TypeError):
-                continue
-    except OSError:
-        return ""
-    return next(iter(matches)) if len(matches) == 1 else ""
+    result = acc_native.call(None, "runtime_recovery", action="select_launch", launch={
+        "root": str(root), "project": project_path, "since": since_epoch,
+        "blocked": sorted(exclude_ids), **_rollout_evidence(entry),
+    })
+    print("session=<redacted>", file=sys.stderr)
+    return result
 
 
 def lookup_runtime_session_id(
@@ -388,33 +374,35 @@ def lookup_runtime_session_id(
 
 
 def _entry_created_at_epoch(entry: dict) -> float | None:
-    """Parse a registry row ``created_at`` timestamp to epoch seconds."""
+    """Parse a registry row ``created_at`` timestamp to epoch seconds.
+    Parameters: entry - launch metadata.
+    Returns: creation time in seconds or None.
+    """
+    print("entry=<launch>", file=sys.stderr)
     raw = str(entry.get("created_at") or "").strip()
     if not raw:
-        return None
+        result = None
+        print(result, file=sys.stderr)
+        return result
     try:
-        return datetime.fromisoformat(raw.replace("Z", "+00:00")).timestamp()
+        result = datetime.fromisoformat(raw.replace('Z', '+00:00')).timestamp()
+        print(result, file=sys.stderr)
+        return result
     except ValueError:
-        return None
+        result = None
+        print(result, file=sys.stderr)
+        return result
 
 
-def _codex_rollout_matches_launch(path: Path, entry: dict) -> bool:
-    """Match the opening prompt or native goal event to a Codex launch.
-
-    Codex records project instructions and skill text as user messages too, so
-    only messages before the first assistant reply are considered. Launches
-    without a stored prompt retain the existing metadata-only validation.
-
-    Parameters: path - native rollout; entry - registered launch metadata.
-    Returns: whether the rollout matches the stored launch.
+def _rollout_evidence(entry: dict) -> dict:
+    """Collect only the launch fields needed for transcript matching.
+    Parameters: entry - registered launch.
+    Returns: native arguments and original prompt.
     """
-    print(f"path={path} entry=<redacted launch>", file=sys.stderr)
-    result = acc_native.call(
-        None, "runtime_recovery", action="codex_capture", path=str(path),
-        command=[str(arg) for arg in entry.get("launch_command") or []],
-        prompt=str(entry.get("copy_prompt") or ""),
-    )
-    print(result, file=sys.stderr)
+    print("entry=<launch>", file=sys.stderr)
+    result = {"command": [str(arg) for arg in entry.get("launch_command") or []],
+              "prompt": str(entry.get("copy_prompt") or "")}
+    print("result=<private evidence>", file=sys.stderr)
     return result
 
 
@@ -483,16 +471,10 @@ def _runtime_session_id_exists_impl(entry: dict, session_id: str) -> bool:
         if not session_dir.is_dir():
             print(False, file=sys.stderr)
             return False
-        if created_at is not None:
-            try:
-                result = session_dir.stat().st_mtime >= created_at - 2.0
-                print(result, file=sys.stderr)
-                return result
-            except OSError:
-                print(False, file=sys.stderr)
-                return False
-        print(True, file=sys.stderr)
-        return True
+        result = acc_native.call(None, "runtime_recovery", action="recent",
+                                 paths=[str(session_dir)], since=created_at)
+        print(result, file=sys.stderr)
+        return result
     if kind == "claude":
         from session_worktree import _claude_session_files
 
@@ -501,19 +483,10 @@ def _runtime_session_id_exists_impl(entry: dict, session_id: str) -> bool:
             result = len(matches) == 1
             print(result, file=sys.stderr)
             return result
-        if not matches:
-            print(False, file=sys.stderr)
-            return False
-        if created_at is None:
-            print(True, file=sys.stderr)
-            return True
-        try:
-            result = max(path.stat().st_mtime for path in matches) >= created_at - 2.0
-            print(result, file=sys.stderr)
-            return result
-        except OSError:
-            print(False, file=sys.stderr)
-            return False
+        result = acc_native.call(None, "runtime_recovery", action="recent",
+                                 paths=[str(path) for path in matches], since=created_at)
+        print(result, file=sys.stderr)
+        return result
     if kind == "cline":
         from acc_runtime_history import cline_local_session_exists
 
@@ -548,40 +521,25 @@ def _runtime_session_id_exists_impl(entry: dict, session_id: str) -> bool:
         return result
     if kind in {"codex", "qwen", "openrouter", "nvidia", "api"}:
         root = session_root_for_kind(kind, codex_home)
-        if not root.is_dir():
-            print(False, file=sys.stderr)
-            return False
-        try:
-            matches = [path for path in root.rglob(f"*{runtime_id}*.jsonl") if path.is_file()]
-        except OSError:
-            print(False, file=sys.stderr)
-            return False
-        if not matches:
-            print(False, file=sys.stderr)
-            return False
-        if kind == "codex" and not any(
-            _codex_rollout_matches_launch(path, entry) for path in matches
-        ):
-            print(False, file=sys.stderr)
-            return False
-        if created_at is None:
-            print(True, file=sys.stderr)
-            return True
-        try:
-            result = max(path.stat().st_mtime for path in matches) >= created_at - 2.0
-            print(result, file=sys.stderr)
-            return result
-        except OSError:
-            print(False, file=sys.stderr)
-            return False
+        evidence = _rollout_evidence(entry) if kind == "codex" else {"command": [], "prompt": None}
+        result = acc_native.call(None, "runtime_recovery", action="rollout_exists", root=str(root),
+                                 id=runtime_id, since=created_at, **evidence)
+        print(result, file=sys.stderr)
+        return result
     print(False, file=sys.stderr)
     return False
 
 def resolve_runtime_session_id_for_restore(entry: dict) -> str:
-    """Resolve a runtime session id for restore, preferring a validated stored id."""
+    """Resolve a runtime session id for restore, preferring a validated stored id.
+    Parameters: entry - session registry row.
+    Returns: validated or newly located runtime ID.
+    """
+    print("entry=<session>", file=sys.stderr)
     stored_id = str(entry.get("runtime_session_id") or "").strip()
     if stored_id and runtime_session_id_exists(entry, stored_id):
+        print("session=<redacted>", file=sys.stderr)
         return stored_id
+    print("session=<redacted>", file=sys.stderr)
     return lookup_runtime_session_id(
         str(entry.get("kind") or ""),
         str(entry.get("project_path") or ""),

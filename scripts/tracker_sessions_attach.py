@@ -76,22 +76,20 @@ def _runtime_user_id() -> str:
 
 
 def ensure_gui_session_env() -> None:
-    """Populate DISPLAY/DBUS/PATH so hotkey-launched pickers can open."""
-    home = Path.home()
-    local_bin = home / ".local" / "bin"
-    path_parts = [str(local_bin), "/usr/local/bin", "/usr/bin", "/bin"]
-    existing = os.environ.get("PATH", "")
-    for part in path_parts:
-        if part not in existing.split(":"):
-            existing = f"{part}:{existing}" if existing else part
-    os.environ["PATH"] = existing
-    os.environ.setdefault("DISPLAY", ":0")
-    runtime = os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{_runtime_user_id()}"
-    os.environ["XDG_RUNTIME_DIR"] = runtime
-    if not os.environ.get("DBUS_SESSION_BUS_ADDRESS"):
-        bus = Path(runtime) / "bus"
-        if bus.exists():
-            os.environ["DBUS_SESSION_BUS_ADDRESS"] = f"unix:path={bus}"
+    """Populate DISPLAY/DBUS/PATH so hotkey-launched pickers can open.
+
+    Parameters: none.
+    Returns: None.
+    """
+    print("parameters=none", file=sys.stderr)
+    settings = _lifecycle_call(
+        None, "session_lifecycle", action="desktop", home=str(Path.home()),
+        uid=_runtime_user_id(), path=os.environ.get("PATH", ""),
+        display=os.environ.get("DISPLAY"), runtime=os.environ.get("XDG_RUNTIME_DIR", ""),
+        has_bus=bool(os.environ.get("DBUS_SESSION_BUS_ADDRESS")),
+    )
+    os.environ.update(settings)
+    print(None, file=sys.stderr)
 
 
 @log_call(logger)
@@ -413,8 +411,10 @@ def startup_restore_monitor(monitor: int | None) -> int | None:
     Returns: a connected non-first monitor, or None if none can be verified.
     """
     print(f"monitor={monitor}")
-    available = {row['monitor'] for row in read_monitor_layout() if row['monitor'] != 1}
-    primary = default_placement_monitor(None)
-    result = monitor if monitor in available else primary if primary in available else min(available, default=None)
+    result = _lifecycle_call(
+        None, "session_lifecycle", action="monitor", preferred=monitor,
+        connected=[row["monitor"] for row in read_monitor_layout()],
+        primary=default_placement_monitor(None),
+    )
     print(result)
     return result
