@@ -138,11 +138,10 @@ def session_restore_context(
     Resuming from the primary checkout and passing it explicitly keeps an old
     task branch from becoming the next session's working root.
 
-    Args:
-        entry: Persisted ACC session metadata.
-        runtime_session_id: Native session id retained for API compatibility
-            and diagnostic logging; it does not select a worktree.
+    Parameters: entry - saved session, runtime_session_id - optional conversation for diagnostics.
+    Returns: launch directory and child environment.
     """
+    print("entry=<private> runtime_session_id=<private>", file=sys.stderr)
     project_path = str(entry.get("project_path") or "").strip()
     launch_env = {
         str(key): str(value)
@@ -163,22 +162,40 @@ def session_restore_context(
             runtime_id or "(latest)",
             restore_path,
         )
-    return restore_path, launch_env
+    result = (restore_path, launch_env)
+    print("result=<private>", file=sys.stderr)
+    return result
 
 
 def session_has_launch_metadata(entry: dict[str, Any]) -> bool:
-    """Return whether a registry row carries enough data to recreate its tmux pane."""
-    return bool(build_restore_command(entry))
+    """Return whether a registry row carries enough data to recreate its tmux pane.
+    Parameters: entry - saved session.
+    Returns: whether a launch can be rebuilt.
+    """
+    print("entry=<private>", file=sys.stderr)
+    result = bool(build_restore_command(entry))
+    print(result, file=sys.stderr)
+    return result
 
 
 def session_status(entry: dict[str, Any]) -> str:
-    """Return ``live``, ``reopen``, or ``gone`` for one registry row."""
+    """Return ``live``, ``reopen``, or ``gone`` for one registry row.
+    Parameters: entry - saved session.
+    Returns: live, reopen or gone.
+    """
+    print("entry=<private>", file=sys.stderr)
     tmux_name = str(entry.get("tmux_name") or "")
     if tmux_has_session(tmux_name):
-        return "live"
+        result = 'live'
+        print(result, file=sys.stderr)
+        return result
     if session_has_launch_metadata(entry):
-        return "reopen"
-    return "gone"
+        result = 'reopen'
+        print(result, file=sys.stderr)
+        return result
+    result = 'gone'
+    print(result, file=sys.stderr)
+    return result
 
 
 @log_call(logger)
@@ -229,19 +246,27 @@ def should_attach_in_new_terminal(
     generic Kitty, so Grok (and the other providers) showed as Kitty. Only a
     window that already carries a Phrase or ACC provider class may attach in
     place.
+
+    Parameters: launch_env - launch settings, root - optional state directory, exclude_tmux_name - ignored session, kind - provider, window_class - caller class.
+    Returns: whether a separate terminal is needed.
     """
+    print(f"launch_env=<private> root={root} exclude_tmux_name={exclude_tmux_name} kind={kind} window_class={window_class}", file=sys.stderr)
     _ = (root, exclude_tmux_name)
     transfer_receiver = bool(
         str((launch_env or {}).get(ACC_TRANSFER_SOURCE_TMUX_ENV) or "").strip()
     )
     if transfer_receiver or bool(os.environ.get("TMUX")):
-        return True
+        result = True
+        print(result, file=sys.stderr)
+        return result
     linked_to_notes = bool(
         (launch_env or {}).get(KBW_NOTES_FILE_ENV)
         or (launch_env or {}).get(KBW_IN_PROGRESS_NOTE_ID_ENV)
     )
     if not linked_to_notes:
-        return True
+        result = True
+        print(result, file=sys.stderr)
+        return result
     cls = window_class if window_class is not None else current_window_wm_class()
     in_place = window_can_attach_in_place(kind, cls)
     logger.info(
@@ -250,4 +275,6 @@ def should_attach_in_new_terminal(
         kind or "(none)",
         in_place,
     )
-    return not in_place
+    result = not in_place
+    print(result, file=sys.stderr)
+    return result

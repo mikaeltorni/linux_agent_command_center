@@ -94,7 +94,11 @@ def _session_worktree_path(entry: dict[str, Any]) -> str:
        A resolver result equal to the launch path also counts when that path
        is itself a linked worktree, as with context-transfer receivers.
     3. Live pane cwd or launch ``project_path`` fallback.
+
+    Parameters: entry - session row.
+    Returns: preferred live or recorded checkout.
     """
+    print("entry=<private>", file=sys.stderr)
     project_path = str(entry.get("project_path") or "").strip()
     tmux_name = str(entry.get("tmux_name") or "").strip()
     pane_cwd = ""
@@ -114,7 +118,9 @@ def _session_worktree_path(entry: dict[str, Any]) -> str:
                     pane_cwd,
                     pane_worktree,
                 )
-                return pane_worktree
+                result = pane_worktree
+                print("result=<private>", file=sys.stderr)
+                return result
     kind = str(entry.get("kind") or "").strip()
     runtime_id = str(entry.get("runtime_session_id") or "").strip()
     supported = kind in CODEX_STYLE_RESUME_KINDS or kind in TRANSCRIPT_WORKTREE_KINDS
@@ -145,10 +151,14 @@ def _session_worktree_path(entry: dict[str, Any]) -> str:
                     tmux_name or runtime_id,
                     transcript_resolved,
                 )
-                return transcript_resolved
+                result = transcript_resolved
+                print("result=<private>", file=sys.stderr)
+                return result
         except Exception as exc:  # pragma: no cover - defensive title fallback
             logger.debug("worktree title lookup failed for %s: %s", runtime_id, exc)
-    return pane_cwd or project_path
+    result = pane_cwd or project_path
+    print("result=<private>", file=sys.stderr)
+    return result
 
 
 def _sanitize_window_title(title: str, *, max_length: int = 255) -> str:
@@ -324,9 +334,14 @@ def apply_session_window_title(tmux_name: str, title: str) -> None:
     Kitty/Mutter title stays on whatever ``summarized_prompt_title`` or the
     agent TUI last painted (often the legacy ``AI · Project`` form). This is
     the single write path continuous rescan and Super+S reopen share.
+
+    Parameters: tmux_name - target session, title - proposed window name.
+    Returns: None.
     """
+    print(f"tmux_name={tmux_name} title=<private>", file=sys.stderr)
     clean = _sanitize_window_title(title)
     if not clean:
+        print(None, file=sys.stderr)
         return
     set_tmux_window_title(tmux_name, clean)
     clients = _tmux_clients_for_session(tmux_name)
@@ -341,8 +356,9 @@ def apply_session_window_title(tmux_name: str, title: str) -> None:
             tmux_name,
             len(clients),
             outer_ok,
-            clean,
+            "<redacted>",
         )
+    print(None, file=sys.stderr)
 
 
 def _place_discovered_session_project(entry: dict[str, Any]) -> None:
@@ -350,16 +366,23 @@ def _place_discovered_session_project(entry: dict[str, Any]) -> None:
 
     Use only each tmux client's WINDOWID: the monitor's focused window belongs
     to an unrelated task. Keep the recorded launch directory unchanged.
+
+    Parameters: entry - session row.
+    Returns: None.
     """
+    print("entry=<private>", file=sys.stderr)
     launch_path = str(entry.get("project_path") or "").strip()
     launch_env = dict(entry.get("launch_env") or {})
     if not launch_path or resolve_project_placement(launch_path, launch_env=launch_env):
+        print(None, file=sys.stderr)
         return
     worktree = _session_worktree_path(entry)
     if not worktree or worktree == launch_path:
+        print(None, file=sys.stderr)
         return
     placement = resolve_project_placement(worktree, launch_env=launch_env)
     if not placement:
+        print(None, file=sys.stderr)
         return
     for pid, _tty in _tmux_clients_for_session(str(entry.get("tmux_name") or "")):
         window_id = _environ_from_pid(pid).get("WINDOWID", "").strip()
@@ -379,6 +402,7 @@ def _place_discovered_session_project(entry: dict[str, Any]) -> None:
             "discovered project placement session=%s project=%s window=%s workspace=%s",
             entry.get("id"), worktree, window_id, placement.workspace,
         )
+    print(None, file=sys.stderr)
 
 
 def _summary_is_fallback(entry: dict[str, Any]) -> bool:
@@ -387,7 +411,7 @@ def _summary_is_fallback(entry: dict[str, Any]) -> bool:
     Parameters: entry - session metadata containing the summary and original prompt.
     Returns: whether a cached AI label may replace the existing summary.
     """
-    print(f"entry={entry}", file=sys.stderr)
+    print("entry=<private>", file=sys.stderr)
     summary = str(entry.get("summary") or "").strip()
     prompt = clean_title_prompt(str(entry.get("copy_prompt") or ""))
     result = summary in {"", TITLE_PENDING_SUMMARY, f"({entry.get('kind')})"} or bool(
@@ -403,7 +427,7 @@ def _recover_cached_session_summary(entry: dict[str, Any], root: Path | None) ->
     Parameters: entry - live registry row; root - optional isolated state directory.
     Returns: current registry metadata with any recovered summary persisted.
     """
-    print(f"entry={entry} root={root}", file=sys.stderr)
+    print(f"entry=<private> root={root}", file=sys.stderr)
     result = entry
     feature_key = str((entry.get("launch_env") or {}).get("ACC_FEATURE_KEY") or "").strip()
     if feature_key and _summary_is_fallback(entry):
@@ -416,7 +440,7 @@ def _recover_cached_session_summary(entry: dict[str, Any], root: Path | None) ->
                 "expected_env": {"ACC_FEATURE_KEY": feature_key},
             }], root)
             result = changed[0] if changed else get_session(session_id, root=root) or entry
-    print(result, file=sys.stderr)
+    print("result=<private>", file=sys.stderr)
     return result
 
 
@@ -473,7 +497,7 @@ def rescan_live_session_titles(
         if current.endswith(" - no worktree") and not desired.endswith(" - no worktree"):
             _place_discovered_session_project(entry)
         updated += 1
-        print("title rescan updated session=%s kind=%s from=%r to=%r" % (entry.get("id"), entry.get("kind"), current, desired,), file=sys.stderr)
+        print("title rescan updated session=%s kind=%s from=%r to=%r" % (entry.get("id"), entry.get("kind"), "<private>", "<private>",), file=sys.stderr)
     if updated:
         print("title rescan complete updated=%s live_checked=%s" % (updated, len(entries),), file=sys.stderr)
     print(updated, file=sys.stderr)
