@@ -110,14 +110,24 @@ pub(super) fn assigned<'a>(command: &'a [String], kind: &str, hook: &'a str) -> 
     id
 }
 
+/// Check whether the OpenCode launcher reads its model from the environment.
+/// Parameters: kind - provider; command - saved launch arguments.
+/// Returns: whether to preserve the command and update the environment.
+pub(super) fn fullscreen(kind: &str, command: &[String]) -> bool {
+    eprintln!("kind={kind} command=<redacted>");
+    let result =
+        kind == "opencode" && !matches!(command.get(1).map(String::as_str), Some("mini" | "run"));
+    eprintln!("{result}");
+    result
+}
+
 /// Replace a model or insert its option before the initial prompt.
 /// Parameters: command - original arguments, kind - provider, model - observed model,
 /// managed - whether the wrapper or an unknown provider owns model choice.
 /// Returns: updated command, preserving wrapper and full-screen OpenCode choices.
-fn with_model(mut command: Args, kind: &str, model: String, managed: bool) -> Args {
+pub(super) fn with_model(mut command: Args, kind: &str, model: String, managed: bool) -> Args {
     eprintln!("command=<redacted> kind={kind} model={model} managed={managed}");
-    let fullscreen =
-        kind == "opencode" && !matches!(command.get(1).map(String::as_str), Some("mini" | "run"));
+    let fullscreen = fullscreen(kind, &command);
     if !managed && !fullscreen && !model.is_empty() {
         if let Some(index) = command
             .windows(2)

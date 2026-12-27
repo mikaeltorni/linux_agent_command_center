@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import re
 import shlex
 import subprocess
 import sys
@@ -214,126 +213,50 @@ def _command_with_model(
     return updated
 
 
-def _canonical_observed_model(kind: str, model: str) -> str:
-    """Map a Codex pane's display label to its catalog model ID.
-
-    The pane may show ``GPT-6.1-Sol`` while the ChatGPT Codex API accepts only
-    ``gpt-6.1-sol``. Legacy Sol labels resolve through the catalog alias. Keep
-    unknown values and other runtimes untouched.
+def _pane_label(kind: str, model: str) -> dict[str, Any]:
+    """Supply the native matcher with Python's Unicode case folding and catalog data.
+    Parameters: kind - provider or empty for a registry lookup; model - pane label.
+    Returns: native label fields and current Codex spellings.
     """
-    observed = str(model or "").strip()
-    if kind != "codex" or not observed:
-        return observed
-    normalized = re.sub(r"[^a-z0-9]", "", observed.casefold())
-    for spec in model_specs("codex"):
-        catalog_spellings = (spec.model, spec.label, *spec.aliases)
-        if normalized in {
-            re.sub(r"[^a-z0-9]", "", spelling.casefold())
-            for spelling in catalog_spellings
-        }:
-            return spec.model
-    return observed
+    print(f"kind={kind} model=<redacted label>", file=sys.stderr)
+    value = str(model or "")
+    catalog = [
+        (spec.model, [name.casefold() for name in (spec.model, spec.label, *spec.aliases)])
+        for spec in model_specs("codex")
+    ]
+    result = dict(kind=kind, model=value, folded=value.casefold(), catalog=catalog)
+    print("result=<redacted label and catalog>", file=sys.stderr)
+    return result
 
 
-@log_call(logger)
+def _canonical_observed_model(kind: str, model: str) -> str:
+    """Resolve the same display labels on restore as when saving a live model.
+    Parameters: kind - provider; model - pane label.
+    Returns: catalog ID or trimmed label.
+    """
+    print(f"kind={kind} model=<redacted label>", file=sys.stderr)
+    result = _launch_call(None, "sessions", action="canonical", **_pane_label(kind, model))
+    print("result=<redacted label>", file=sys.stderr)
+    return result
+
+
 def record_observed_model(
     tmux_name: str,
     model: str,
     root: Path | None = None,
 ) -> dict[str, Any] | None:
-    """Persist a live agent model and repair its future restore argv.
-
-    Thin wrapper delegating to _record_observed_model_impl.
-    Parameters: tmux_name, model, root.
-    Returns: the _record_observed_model_impl result.
+    """Persist a live agent model and repair its future restore arguments.
+    Parameters: tmux_name - pane name; model - display label; root - registry directory.
+    Returns: updated session or None for ignored observations.
     """
-    print(f"tmux_name={tmux_name}, model={model}, root={root}", file=sys.stderr)
-    _result = _record_observed_model_impl(tmux_name, model, root)
-    print(_result, file=sys.stderr)
-    return _result
-
-def _record_observed_model_impl(
-    tmux_name: str,
-    model: str,
-    root: Path | None = None,
-) -> dict[str, Any] | None:
-    """Persist a live agent model and repair its future restore argv.
-
-    The monitor observes the provider's bottom status row because launch-time
-    metadata can be stale after a user selects another model in the TUI. The
-    model is stored in the registry and inserted/replaced in ``launch_command``
-    unless another writer changed the command or its environment meanwhile.
-    """
-    wanted_tmux = str(tmux_name or "").strip()
-    observed_model = str(model or "").strip()
-    if not wanted_tmux or not observed_model:
-        return None
-    raw_entry = next((row for row in list_sessions(root)
-                      if str(row.get("tmux_name") or "").strip() == wanted_tmux), None)
-    if raw_entry is None:
-        return None
-    kind = str(raw_entry.get("kind") or "").strip()
-    if kind not in SESSION_KINDS:
-        return None
-    model_id = _canonical_observed_model(kind, observed_model)
-    if kind == "opencode":
-        base_model = model_id.split("#", 1)[0].strip()
-        provider_part, sep, model_part = base_model.partition("/")
-        if not sep or not provider_part or not model_part or any(ch.isspace() for ch in base_model):
-            logger.info(
-                "ignoring non-model OpenCode status label tmux=%s value=%s",
-                wanted_tmux,
-                observed_model,
-            )
-            return None
-    if model_id != observed_model:
-        logger.info(
-            "observed Codex model normalized tmux=%s display=%s model=%s",
-            wanted_tmux,
-            observed_model,
-            model_id,
-        )
-    updated_command = _command_with_model(
-        kind,
-        list(raw_entry.get("launch_command") or []),
-        model_id,
+    print(f"tmux_name={tmux_name} model=<redacted label> root={root}", file=sys.stderr)
+    result = _launch_call(
+        None, "sessions", action="observe", root=str(root or state_dir()),
+        tmux=str(tmux_name or ""), label=_pane_label("", model),
+        kinds=sorted(SESSION_KINDS), managed=sorted(LAUNCHER_MODEL_KINDS),
     )
-    updated_env = dict(raw_entry.get("launch_env") or {})
-    if kind == "opencode" and updated_command[1:2] not in (["mini"], ["run"]):
-        existing_cfg: dict[str, Any] = {}
-        try:
-            parsed_cfg = json.loads(updated_env.get("OPENCODE_CONFIG_CONTENT") or "{}")
-            if isinstance(parsed_cfg, dict):
-                existing_cfg = parsed_cfg
-        except ValueError:
-            existing_cfg = {}
-        prior_model = str(existing_cfg.get("model") or "")
-        suffix = f"#{prior_model.split('#', 1)[1]}" if "#" in prior_model and "#" not in model_id else ""
-        model_spec = f"{model_id}{suffix}"
-        existing_cfg["model"] = model_spec
-        agents_cfg = dict(existing_cfg.get("agents") or {}) if isinstance(existing_cfg.get("agents"), dict) else {}
-        for role in ("build", "plan"):
-            role_cfg = dict(agents_cfg.get(role) or {}) if isinstance(agents_cfg.get(role), dict) else {}
-            role_cfg["model"] = model_spec
-            agents_cfg[role] = role_cfg
-        existing_cfg["agents"] = agents_cfg
-        updated_env["OPENCODE_MODEL"] = model_id
-        updated_env["OPENCODE_CONFIG_CONTENT"] = json.dumps(existing_cfg, separators=(",", ":"))
-    # Another writer may have changed the row since it was read; the next sample then retries.
-    changed = patch_sessions([{
-        "id": raw_entry["id"],
-        "expected": {key: raw_entry.get(key) for key in ("tmux_name", "launch_command", "launch_env")},
-        "set": {"observed_model": model_id, "launch_command": updated_command, "launch_env": updated_env},
-    }], root)
-    if not changed:
-        return None
-    logger.info(
-        "observed model recorded tmux=%s kind=%s model=%s",
-        wanted_tmux,
-        kind,
-        model_id,
-    )
-    return changed[0]
+    print("result=<redacted session>" if result else None, file=sys.stderr)
+    return result
 
 
 def save_observed_reasoning_efforts(
@@ -346,10 +269,10 @@ def save_observed_reasoning_efforts(
     Returns: None.
     """
     print(f"observations={observations} root={root} observed_at={observed_at}", file=sys.stderr)
-    patch_sessions([
-        {"id": session_id, "expected": {"tmux_name": tmux_name, "kind": kind}, "newest": "observed_reasoning_effort_at",
-         "set": {"observed_reasoning_effort": effort, "observed_reasoning_effort_at": observed_at}}
-        for (session_id, tmux_name), effort in observations.items() if effort in CODEX_STATUS_EFFORTS
-        for kind in CODEX_STYLE_RESUME_KINDS
-    ], root)
+    _launch_call(
+        None, "sessions", action="efforts", root=str(root or state_dir()),
+        observations=[(sid, pane, effort) for (sid, pane), effort in observations.items()],
+        allowed=sorted(CODEX_STATUS_EFFORTS), kinds=sorted(CODEX_STYLE_RESUME_KINDS),
+        observed_at=observed_at,
+    )
     print(None, file=sys.stderr)
