@@ -71,7 +71,7 @@ def build_agent_status_entries(
     print(
         f"state={object.__repr__(state)} registry_rows={object.__repr__(registry_rows)} now={now} "
         f"capture_pane={capture_pane} tmux_has_session={tmux_has_session} "
-        f"attention_pulse_at={attention_pulse_at} activity_state={object.__repr__(activity_state)} "
+        f"attention_pulse_at=<private> activity_state={object.__repr__(activity_state)} "
         f"idle_done_threshold_seconds={idle_done_threshold_seconds} "
         f"inactive_done_seconds={inactive_done_seconds} history_path={history_path} "
         f"tmux_session_starts={tmux_session_starts} "
@@ -205,7 +205,7 @@ def _terminal_entry(poll: _EntryPoll, terminal: _SettledTerminal, run: dict[str,
     Parameters: poll - shared poll inputs; terminal - terminal with its settled phase; run - its run facts.
     Returns: the terminal's published lifecycle row.
     """
-    print(f"poll={object.__repr__(poll)} terminal={object.__repr__(terminal)} run={run}", file=sys.stderr)
+    print(f"poll={object.__repr__(poll)} terminal={object.__repr__(terminal)} run=<private>", file=sys.stderr)
     reg, pane, turn, wait = terminal.reg, terminal.pane, terminal.turn, terminal.wait
     # Vibe has no native goal store; a goal-mode launch sends the
     # objective as "Goal: ..." text, which is that session's active goal.
@@ -272,6 +272,7 @@ def _unlinked_finished_entries(
     Parameters: agents - tracker records; seen_keys - keys already published; reference - poll clock.
     Returns: one row per remaining linked or active agent.
     """
+    print(f"agents=<private> seen_keys=<private> reference={reference}", file=sys.stderr)
     entries: list[AgentStatusEntry] = []
     seen_keys = set(seen_keys)
     # Linked agents whose tmux is gone still publish DONE so badges survive restarts.
@@ -304,6 +305,7 @@ def _unlinked_finished_entries(
             )
         )
         seen_keys.add(token)
+    print(f"entries={len(entries)}", file=sys.stderr)
     return entries
 
 
@@ -344,7 +346,7 @@ def _build_agent_status_entries_impl(
 
     Returns: Live and tracked linked status rows with current capacity blocks and retained finishes.
     """
-    print(f"state={object.__repr__(state)} registry_rows={object.__repr__(registry_rows)} now={now} capture_pane={capture_pane} tmux_has_session={tmux_has_session} attention_pulse_at={attention_pulse_at} activity_state={object.__repr__(activity_state)} idle_done_threshold_seconds={idle_done_threshold_seconds} inactive_done_seconds={inactive_done_seconds} history_path={history_path} tmux_session_starts={tmux_session_starts} rate_limit_status={object.__repr__(rate_limit_status)} state_dir={state_dir}")
+    print(f"state={object.__repr__(state)} registry_rows={object.__repr__(registry_rows)} now={now} capture_pane={capture_pane} tmux_has_session={tmux_has_session} attention_pulse_at=<private> activity_state={object.__repr__(activity_state)} idle_done_threshold_seconds={idle_done_threshold_seconds} inactive_done_seconds={inactive_done_seconds} history_path={history_path} tmux_session_starts={tmux_session_starts} rate_limit_status={object.__repr__(rate_limit_status)} state_dir={state_dir}")
     reference = now or datetime.now(timezone.utc)
     if reference.tzinfo is None:
         reference = reference.replace(tzinfo=timezone.utc)
@@ -392,7 +394,7 @@ def _build_agent_status_entries_impl(
         for terminal, run in zip(terminals, _run_facts(poll, terminals))
     ]
     entries += _unlinked_finished_entries(agents, {entry.key for entry in entries}, reference)
-    print(entries)
+    print(f"entries={len(entries)}", file=sys.stderr)
     return entries
 
 
