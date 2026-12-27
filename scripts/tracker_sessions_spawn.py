@@ -132,7 +132,7 @@ def _build_terminal_launchers(
     wm_class = ensure_provider_window_icon(kind) if kitty else ""
     launchers = _lifecycle_call(
         None, "session_lifecycle", action="terminals", script=script,
-        title=window_title, quoted_title=shlex.quote(window_title), wm_class=wm_class or "",
+        title=window_title, wm_class=wm_class or "",
         close=close_on_child_exit, hidden=hidden_startup_session_id, kitty=kitty,
         gnome=bool(shutil.which("gnome-terminal")), konsole=bool(shutil.which("konsole")),
         xterm=bool(shutil.which("xterm")),

@@ -32,21 +32,10 @@ def session_exec_argv(
     """
     print(f"tracker_executable={tracker_executable} kind={kind} project_path={project_path} "
           f"env=<redacted> command=<redacted>", file=sys.stderr)
-    prefix = []
-    if kind == "antigravity" and env.get("ACC_TRACKER_STATE_DIR"):
-        prefix = ["env", f"ACC_TRACKER_STATE_DIR={env['ACC_TRACKER_STATE_DIR']}"]
-    result = [
-        *prefix,
-        tracker_executable,
-        "session-exec",
-        "--kind",
-        kind,
-        "--project",
-        project_path,
-        "--env-json",
-        json.dumps(env, sort_keys=True),
-        *command,
-    ]
+    result = _launch_call(
+        None, "session_launch", action="exec", tracker=tracker_executable,
+        kind=kind, project=project_path, env=env, command=command,
+    )
     print(f"argument_count={len(result)}", file=sys.stderr)
     return result
 
@@ -58,13 +47,7 @@ def build_persistent_shell_command(inner_argv: list[str]) -> str:
     Returns: quoted login shell script.
     """
     print("inner_argv=<redacted>", file=sys.stderr)
-    inner = " ".join(shlex.quote(part) for part in inner_argv)
-    result = (
-        f"{inner}; "
-        "acc_status=$?; "
-        "printf '\\n[acc] Agent exited (%s). Session kept open — pick it again in Super+S or press Ctrl-d to close.\\n' \"$acc_status\"; "
-        "exec bash -l"
-    )
+    result = _launch_call(None, "session_launch", action="persistent", command=inner_argv)
     print("result=<redacted script>", file=sys.stderr)
     return result
 
@@ -87,43 +70,15 @@ def create_tmux_agent_session(
     Returns: tmux exit status, or one when spawning failed.
     """
     print(f"tmux_name={tmux_name} project_path={project_path} inner_argv=<redacted> quiet={quiet}", file=sys.stderr)
-    shell_cmd = build_persistent_shell_command(inner_argv)
+    argv = _launch_call(
+        None, "session_launch", action="create", name=tmux_name,
+        project=project_path, command=inner_argv, history=SESSION_HISTORY_LIMIT,
+    )
     run_kwargs: dict[str, Any] = {"check": False}
     if quiet:
         run_kwargs.update(stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     try:
-        result = subprocess.run(
-            [
-                "tmux",
-                "set-option",
-                "-g",
-                "history-limit",
-                str(SESSION_HISTORY_LIMIT),
-                ";",
-                "new-session",
-                "-d",
-                "-s",
-                tmux_name,
-                "-c",
-                project_path,
-                "bash",
-                "-lc",
-                shell_cmd,
-                ";",
-                "set-option",
-                "-t",
-                tmux_name,
-                "remain-on-exit",
-                "on",
-                ";",
-                "set-option",
-                "-t",
-                tmux_name,
-                "history-limit",
-                str(SESSION_HISTORY_LIMIT),
-            ],
-            **run_kwargs,
-        )
+        result = subprocess.run(argv, **run_kwargs)
     except OSError as exc:
         logger.warning("tmux new-session failed name=%s: %s", tmux_name, exc)
         print(1, file=sys.stderr)

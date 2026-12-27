@@ -24,6 +24,12 @@ pub enum Operation {
         rows: Vec<(Option<String>, String)>,
         kinds: Option<BTreeSet<String>>,
     },
+    Desktop(super::pane::Desktop),
+    Monitor {
+        preferred: Option<i64>,
+        primary: Option<i64>,
+        connected: Vec<i64>,
+    },
     Terminals(Terminals),
     Login(super::boot::Login),
     Continue(super::boot::Evidence),
@@ -35,7 +41,6 @@ pub enum Operation {
 pub struct Terminals {
     script: String,
     title: String,
-    quoted_title: String,
     wm_class: String,
     hidden: String,
     close: bool,
@@ -98,7 +103,6 @@ fn terminals(options: Terminals) -> Vec<Vec<String>> {
     let Terminals {
         script,
         title,
-        quoted_title,
         wm_class: class,
         hidden,
         close,
@@ -109,6 +113,7 @@ fn terminals(options: Terminals) -> Vec<Vec<String>> {
     } = options;
     let mut result = Vec::new();
     if kitty {
+        let quoted_title = super::pane::quote(&title);
         let mut args = vec!["kitty".to_owned()];
         if !class.is_empty() {
             args.extend(["--class".into(), class]);
@@ -183,6 +188,12 @@ pub fn answer(operation: Operation) -> Value {
         } => json!(eligible(parse_selection(&selection, truthy), kinds)),
         Operation::Accept { row, candidate } => json!(registry::accepts(&row, strip(&candidate))),
         Operation::Restore { rows, kinds } => json!(restore(rows, kinds)),
+        Operation::Desktop(settings) => super::pane::desktop(settings),
+        Operation::Monitor {
+            preferred,
+            primary,
+            connected,
+        } => json!(super::pane::monitor(preferred, primary, connected)),
         Operation::Terminals(options) => json!(terminals(options)),
         Operation::Login(request) => super::boot::begin(request),
         Operation::Continue(evidence) => super::boot::decide(evidence),
