@@ -10,6 +10,7 @@ pub mod observations;
 pub mod picker;
 mod pane;
 mod composer;
+mod interrupt;
 mod clients;
 pub mod retarget;
 pub mod launch;
