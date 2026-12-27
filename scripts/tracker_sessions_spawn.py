@@ -366,7 +366,7 @@ def _submit_boot_prompt(
         vibe_interrupted - optional native interruption check for a Vibe composer.
     Returns: whether tmux delivered the input to the pane.
     """
-    print(f"tmux_name={tmux_name} prompt={prompt} vibe_interrupted={vibe_interrupted}", file=sys.stderr)
+    print(f"tmux_name={tmux_name} prompt=<redacted> vibe_interrupted={vibe_interrupted}", file=sys.stderr)
     target = f"={tmux_name}:0.0"
     deadline = time.monotonic() + (15 if vibe_interrupted is not None else 10)
     submitted = False
