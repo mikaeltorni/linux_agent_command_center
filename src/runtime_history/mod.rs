@@ -3,6 +3,7 @@
 //! Waits for an answer or for a rate limit are cut out of every turn.
 
 mod cache;
+mod capture;
 mod claude;
 mod codex;
 mod databases;
@@ -29,6 +30,8 @@ type Wait = (f64, f64);
 #[derive(Deserialize)]
 #[serde(tag = "action", rename_all = "snake_case")]
 pub enum RecoveryOperation {
+    GrokCapture { root: PathBuf, since: Option<serde_json::Number>, blocked: std::collections::HashSet<String> },
+    CodexCapture { path: PathBuf, command: Vec<String>, prompt: String },
     ClaudeTurnCanContinue { session_id: String, requested_ns: i64, boot_ns: i64, files: Vec<PathBuf> },
     ClineLocalSessionExists { session_id: String, database: PathBuf, sessions: PathBuf },
     VibeProjectionIsSubagent { data: Value },
@@ -41,8 +44,10 @@ pub enum RecoveryOperation {
 /// Parameters: operation - decoded helper and operands.
 /// Returns: the helper result or the public path error.
 pub fn recovery(operation: &RecoveryOperation) -> Result<Value, String> {
-    eprintln!("runtime_history::recovery");
+    eprintln!("operation=<redacted recovery request>");
     let result = match operation {
+        RecoveryOperation::GrokCapture { root, since, blocked } => json!(capture::grok(root, since.as_ref().and_then(serde_json::Number::as_f64), blocked)?),
+        RecoveryOperation::CodexCapture { path, command, prompt } => json!(capture::codex(path, command, prompt)),
         RecoveryOperation::ClaudeTurnCanContinue { session_id, requested_ns, boot_ns, files } => {
             json!(claude::turn_can_continue(session_id, *requested_ns, *boot_ns, files))
         }
@@ -57,7 +62,7 @@ pub fn recovery(operation: &RecoveryOperation) -> Result<Value, String> {
             json!(databases::opencode_recovery_turn_state(path, session_id, turn_id, *boot_ns))
         }
     };
-    eprintln!("result=ok");
+    eprintln!("result=<redacted recovery result>");
     Ok(result)
 }
 

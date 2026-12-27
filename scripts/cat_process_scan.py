@@ -212,26 +212,6 @@ def list_session_files() -> list[Path]:
     return files
 
 
-def _grok_session_is_subagent(project_dir: Path, session_id: str) -> bool:
-    """Return whether ``session_id`` is nested under another session's subagents/.
-
-    Goal plan-writers and other workers are short-lived children. Preferring
-    them as ACC ``runtime_session_id`` leaves titles and restore pointed at a
-    transcript that never holds implementer worktree tool activity.
-    """
-    if not session_id:
-        return False
-    try:
-        for sibling in project_dir.iterdir():
-            if not sibling.is_dir() or sibling.name == session_id:
-                continue
-            if (sibling / "subagents" / session_id).is_dir():
-                return True
-    except OSError:
-        return False
-    return False
-
-
 def latest_grok_session_id(
     project_path: str,
     codex_home: str | None = None,
@@ -244,7 +224,11 @@ def latest_grok_session_id(
     Prefers root/implementer sessions over subagents (plan-writer, etc.) so
     ACC binds the transcript that receives linked-worktree tool activity.
     Falls back to a subagent only when no non-subagent candidate qualifies.
+    Parameters: project_path - working directory; codex_home - Grok home override;
+        since_epoch - earliest launch time; exclude_ids - already claimed identifiers.
+    Returns: selected conversation identifier or an empty string.
     """
+    print(f"project_path={project_path} codex_home={codex_home} since_epoch={since_epoch} exclude_ids={exclude_ids}", file=sys.stderr)
     from urllib.parse import quote
 
     root = Path(codex_home or AGENT_TYPES["grok"]["codex_home"]) / "sessions"
@@ -252,38 +236,17 @@ def latest_grok_session_id(
         encoded = quote(str(Path(project_path).resolve()), safe="")
     except OSError:
         encoded = quote(project_path, safe="")
-    project_dir = root / encoded
-    if not project_dir.is_dir():
-        return ""
-    blocked = {str(item or "").strip() for item in (exclude_ids or set()) if str(item or "").strip()}
+    blocked = [str(item or "").strip() for item in (exclude_ids or ())]
     try:
-        candidates = sorted(
-            (path for path in project_dir.iterdir() if path.is_dir()),
-            key=lambda path: path.stat().st_mtime,
-            reverse=True,
+        result = acc_native.call(
+            None, "runtime_recovery", action="grok_capture", root=str(root / encoded),
+            since=since_epoch, blocked=blocked,
         )
-    except OSError as exc:
+    except RuntimeError as exc:
         append_log(f"grok session lookup failed project={project_path} error={exc}")
-        return ""
-    primary: list[Path] = []
-    fallback: list[Path] = []
-    for path in candidates:
-        session_id = path.name
-        if session_id in blocked:
-            continue
-        if since_epoch is not None:
-            try:
-                if path.stat().st_mtime < since_epoch - 2.0:
-                    continue
-            except OSError:
-                continue
-        if _grok_session_is_subagent(project_dir, session_id):
-            fallback.append(path)
-        else:
-            primary.append(path)
-    for path in primary + fallback:
-        return path.name
-    return ""
+        result = ""
+    print(result, file=sys.stderr)
+    return result
 
 
 def latest_claude_session_id(project_path: str) -> str:
@@ -445,70 +408,23 @@ def _codex_rollout_matches_launch(path: Path, entry: dict) -> bool:
     Parameters: path - native rollout; entry - registered launch metadata.
     Returns: whether the rollout matches the stored launch.
     """
-    print(f"path={path} entry={object.__repr__(entry)}")
-    command = entry.get("launch_command") or []
-    copy_prompt = str(entry.get("copy_prompt") or "")
-    expected = str(command[-1]) if command and copy_prompt else ""
-    if not expected.startswith(copy_prompt) or not copy_prompt:
-        print(True)
-        return True
-    goal = expected[len("/goal "):] if expected.startswith("/goal ") else ""
-    image_paths = [
-        str(command[index + 1])
-        for index, value in enumerate(command[:-1])
-        if value == "--image"
-    ]
-    try:
-        with path.open("r", encoding="utf-8") as handle:
-            for line in handle:
-                item = json.loads(line)
-                payload = item.get("payload") or {}
-                if item.get("type") == "event_msg" and payload.get("type") == "thread_goal_updated" and goal:
-                    objective = str((payload.get("goal") or {}).get("objective") or "")
-                    if objective == goal or (image_paths and objective.startswith(goal + "\n\nReferenced image files:\n")):
-                        print(True)
-                        return True
-                if item.get("type") != "response_item":
-                    continue
-                if payload.get("type") != "message":
-                    continue
-                if payload.get("role") == "assistant":
-                    print(False)
-                    return False
-                if payload.get("role") == "user":
-                    contents = [
-                        content for content in payload.get("content") or []
-                        if isinstance(content, dict)
-                    ]
-                    if image_paths and any(
-                        content.get("type") == "input_image" for content in contents
-                    ) and any(
-                        content.get("type") == "input_text"
-                        and any(f'path="{image_path}"' in str(content.get("text") or "")
-                                for image_path in image_paths)
-                        for content in contents
-                    ):
-                        print(True)
-                        return True
-                    for content in contents:
-                        if content.get("type") == "input_text" and content.get("text") == expected:
-                            print(True)
-                            return True
-    except (OSError, ValueError, TypeError):
-        print(False)
-        return False
-    print(False)
-    return False
+    print(f"path={path} entry=<redacted launch>", file=sys.stderr)
+    result = acc_native.call(
+        None, "runtime_recovery", action="codex_capture", path=str(path),
+        command=[str(arg) for arg in entry.get("launch_command") or []],
+        prompt=str(entry.get("copy_prompt") or ""),
+    )
+    print(result, file=sys.stderr)
+    return result
 
 
 def runtime_session_id_exists(entry: dict, session_id: str) -> bool:
     """Validate an upstream session identifier for an ACC registry row.
 
-    Thin wrapper delegating to _runtime_session_id_exists_impl.
-    Parameters: entry, session_id.
-    Returns: the _runtime_session_id_exists_impl result.
+    Parameters: entry - saved launch; session_id - candidate identifier.
+    Returns: whether this conversation can be restored.
     """
-    print(f"entry={entry}, session_id={session_id}", file=sys.stderr)
+    print(f"entry=<redacted launch>, session_id={session_id}", file=sys.stderr)
     _result = _runtime_session_id_exists_impl(entry, session_id)
     print(_result, file=sys.stderr)
     return _result
