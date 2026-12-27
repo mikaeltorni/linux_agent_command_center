@@ -200,7 +200,11 @@ def session_kind(path: Path) -> str:
 
 
 def list_session_files() -> list[Path]:
-    """List known session log files in chronological order."""
+    """List known session log files in discovery order.
+    Parameters: none.
+    Returns: discovered rollout paths.
+    """
+    print("parameters=none", file=sys.stderr)
     files = []
     for root in session_roots():
         if not root.is_dir():
@@ -209,6 +213,7 @@ def list_session_files() -> list[Path]:
             files.extend(p for p in root.rglob("*.jsonl") if p.is_file())
         except Exception:
             continue
+    print("paths=<redacted>", file=sys.stderr)
     return files
 
 
@@ -250,7 +255,11 @@ def latest_grok_session_id(
 
 
 def latest_claude_session_id(project_path: str) -> str:
-    """Return the newest Claude session id for one project."""
+    """Return the newest Claude session id for one project.
+    Parameters: project_path - project directory.
+    Returns: latest matching conversation ID or empty text.
+    """
+    print(f"project_path={project_path}", file=sys.stderr)
     wanted = ""
     try:
         wanted = str(Path(project_path).resolve())
@@ -263,7 +272,9 @@ def latest_claude_session_id(project_path: str) -> str:
         except OSError:
             matches = cwd == project_path
         if matches:
+            print("session=<redacted>", file=sys.stderr)
             return str(entry.get("session_id") or "")
+    print("session=<redacted>", file=sys.stderr)
     return ""
 
 
@@ -280,9 +291,14 @@ def _codex_session_id_for_launch(
     Several launches can share a project and CODEX_HOME. A newest-file lookup
     can silently attach a concurrent launch to the wrong conversation. Return
     no id when the available evidence matches multiple rollouts.
+
+    Parameters: entry - launch metadata; codex_home - account directory; project_path - project directory; since_epoch - earliest launch time; exclude_ids - already claimed IDs.
+    Returns: one unambiguous matching conversation ID or empty text.
     """
+    print(f"entry=<launch> codex_home={codex_home} project_path={project_path} since_epoch={since_epoch} exclude_ids=<private>", file=sys.stderr)
     root = session_root_for_kind("codex", codex_home)
     if not root.is_dir():
+        print("session=<redacted>", file=sys.stderr)
         return ""
     try:
         wanted_cwd = str(Path(project_path).resolve())
@@ -310,7 +326,9 @@ def _codex_session_id_for_launch(
             except (OSError, ValueError, TypeError):
                 continue
     except OSError:
+        print("session=<redacted>", file=sys.stderr)
         return ""
+    print("session=<redacted>", file=sys.stderr)
     return next(iter(matches)) if len(matches) == 1 else ""
 
 
@@ -388,14 +406,24 @@ def lookup_runtime_session_id(
 
 
 def _entry_created_at_epoch(entry: dict) -> float | None:
-    """Parse a registry row ``created_at`` timestamp to epoch seconds."""
+    """Parse a registry row ``created_at`` timestamp to epoch seconds.
+    Parameters: entry - launch metadata.
+    Returns: creation time in seconds or None.
+    """
+    print("entry=<launch>", file=sys.stderr)
     raw = str(entry.get("created_at") or "").strip()
     if not raw:
-        return None
+        result = None
+        print(result, file=sys.stderr)
+        return result
     try:
-        return datetime.fromisoformat(raw.replace("Z", "+00:00")).timestamp()
+        result = datetime.fromisoformat(raw.replace('Z', '+00:00')).timestamp()
+        print(result, file=sys.stderr)
+        return result
     except ValueError:
-        return None
+        result = None
+        print(result, file=sys.stderr)
+        return result
 
 
 def _codex_rollout_matches_launch(path: Path, entry: dict) -> bool:
@@ -578,10 +606,16 @@ def _runtime_session_id_exists_impl(entry: dict, session_id: str) -> bool:
     return False
 
 def resolve_runtime_session_id_for_restore(entry: dict) -> str:
-    """Resolve a runtime session id for restore, preferring a validated stored id."""
+    """Resolve a runtime session id for restore, preferring a validated stored id.
+    Parameters: entry - session registry row.
+    Returns: validated or newly located runtime ID.
+    """
+    print("entry=<session>", file=sys.stderr)
     stored_id = str(entry.get("runtime_session_id") or "").strip()
     if stored_id and runtime_session_id_exists(entry, stored_id):
+        print("session=<redacted>", file=sys.stderr)
         return stored_id
+    print("session=<redacted>", file=sys.stderr)
     return lookup_runtime_session_id(
         str(entry.get("kind") or ""),
         str(entry.get("project_path") or ""),

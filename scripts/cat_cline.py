@@ -341,7 +341,11 @@ def cmd_resume_claude(args) -> int:
 
 
 def _claude_user_text(obj: dict) -> str:
-    """Extract a plain first-prompt label from a Claude transcript ``user`` line."""
+    """Extract a plain first-prompt label from a Claude transcript ``user`` line.
+    Parameters: obj - decoded user event.
+    Returns: normalized first text or empty text for command wrappers.
+    """
+    print("obj=<event>", file=sys.stderr)
     message = obj.get("message") or {}
     content = message.get("content")
     text = ""
@@ -354,7 +358,9 @@ def _claude_user_text(obj: dict) -> str:
                 break
     text = text.strip()
     if text.startswith("<"):  # skip slash-command / caveat wrappers
+        print("text=<redacted>", file=sys.stderr)
         return ""
+    print("text=<redacted>", file=sys.stderr)
     return " ".join(text.split())
 
 
@@ -365,7 +371,11 @@ def claude_all_sessions(limit: int = 40) -> list[dict]:
     cross-repo ``ccra`` menu reads each transcript's ``cwd`` and a short label
     directly from disk. Only the newest ``limit`` files (by mtime) are inspected
     to keep the scan fast.
+
+    Parameters: limit - maximum number of recent transcripts to inspect.
+    Returns: newest first session summaries across projects.
     """
+    print(f"limit={limit}", file=sys.stderr)
     root = Path.home() / ".claude" / "projects"
     files = []
     for path in root.glob("*/*.jsonl"):
@@ -406,6 +416,7 @@ def claude_all_sessions(limit: int = 40) -> list[dict]:
                 "mtime": mtime,
             }
         )
+    print("sessions=<redacted>", file=sys.stderr)
     return sessions
 
 
