@@ -48,12 +48,14 @@ def print_agents(agents: list[dict], state: dict, *, output=None) -> None:
 
 
 def queue_counts(state: dict) -> dict[str, int]:
-    """Count Local queue items by status."""
-    counts = {"queued": 0, "running": 0, "done": 0, "failed": 0, "cancelled": 0}
-    for item in state.get("qwen_queue", []):
-        status = item.get("status", "queued")
-        counts[status] = counts.get(status, 0) + 1
-    return counts
+    """Count Local queue items by status.
+    Parameters: state - tracker state.
+    Returns: counts by status.
+    """
+    print("state=<tracker>", file=sys.stderr)
+    result = _queue_status(state, "counts")
+    print(result, file=sys.stderr)
+    return result
 
 
 def github_push_destination(repo: Path) -> tuple[str, str]:
@@ -285,8 +287,8 @@ def announce_finish_async(
     Returns: None.
     """
     print(f"label={label} voice={voice} codex_home={codex_home} project_name={project_name} "
-          f"current_project_path={current_project_path} task_description={task_description} "
-          f"completion_message={completion_message} model_name={model_name} terminal_pid={terminal_pid}",
+          f"current_project_path={current_project_path} task_description=<private> "
+          f"completion_message=<private> model_name={model_name} terminal_pid={terminal_pid}",
           file=sys.stderr)
     if not voice:
         print(None, file=sys.stderr)
@@ -349,29 +351,24 @@ def announce_finish_async(
 
 
 def has_active_or_queued_work(state: dict) -> bool:
-    """Return whether tracked or queued work remains."""
-    for item in state.get("qwen_queue", []):
-        if item.get("status") in {"queued", "running"}:
-            return True
-    return False
+    """Return whether tracked or queued work remains.
+    Parameters: state - tracker state.
+    Returns: whether a queued or running item remains.
+    """
+    print("state=<tracker>", file=sys.stderr)
+    result = _queue_status(state, "busy")
+    print(result, file=sys.stderr)
+    return result
 
 
 def update_all_finished_announcement(state: dict) -> None:
     """Track whether all agents have been idle long enough to consider done.
-
-    This manages the all_done_since / all_done_announced state but does NOT
-    trigger any voice announcement — individual agent completion sounds are
-    handled by announce_finish_once() instead.  The blanket "All sessions
-    finished working" message is intentionally suppressed (it fires on every
-    boot when no agents are running).
-
-    Args:
-        state: The current tracker state dictionary.
+    Parameters: state - tracker state.
+    Returns: None.
     """
-    if has_active_or_queued_work(state):
-        state["all_done_since"] = None
+    print("state=<tracker>", file=sys.stderr)
+    set_time = _queue_status(state, "idle", since=bool(state.get("all_done_since")))
+    if set_time is not None:
+        state["all_done_since"] = now() if set_time else None
         state["all_done_announced"] = False
-        return
-    if not state.get("all_done_since"):
-        state["all_done_since"] = now()
-        state["all_done_announced"] = False
+    print(None, file=sys.stderr)

@@ -29,9 +29,11 @@ pub fn settle(tracker: &Tracker, state: &mut Object) -> bool {
 /// Parameters: state - agent table.
 /// Returns: text such as `queued 1, running 0, done 2, failed 0, cancelled 0`.
 pub fn counts(state: &Object) -> String {
-    let items: Vec<&Value> = state.get("qwen_queue").and_then(Value::as_array).into_iter().flatten().collect();
-    let count = |status: &&str| format!("{status} {}", items.iter().filter(|item| item["status"] == **status).count());
-    ["queued", "running", "done", "failed", "cancelled"].iter().map(count).collect::<Vec<_>>().join(", ")
+    eprintln!("state=<tracker>");
+    let items = state.get("qwen_queue").and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default();
+    let result = super::slots::display(items);
+    eprintln!("{result}");
+    result
 }
 
 /// Edit every item of the queue.
@@ -118,18 +120,54 @@ pub(crate) fn cancel_orphans(tracker: &Tracker, state: &mut Object) -> Vec<Strin
     removed
 }
 
+/// Check whether a registration can still arrive for an unowned job.
+/// Parameters: id - job identifier; status - job state; started - registration timestamp;
+/// owners - active job identifiers; time - current epoch microseconds.
+/// Returns: elapsed microseconds for a job that should be completed.
+pub(super) fn ended_age(id: &str, status: &str, started: &str, owners: &[String], time: i64) -> Option<i64> {
+    eprintln!("id={id} status={status} started={started} owners=<queue> time={time}");
+    let result = if status == "running" && !owners.iter().any(|owner| owner == id) {
+        let age = clock::parse_iso(started).map_or(999_000_000, |start| time - start);
+        (age >= REGISTER_MICROS).then_some(age)
+    } else {
+        None
+    };
+    eprintln!("result={result:?}");
+    result
+}
+
+/// Identify work that keeps the Local queue busy.
+/// Parameters: status - current queue state.
+/// Returns: whether the job is queued or running.
+pub(super) fn busy(status: &str) -> bool {
+    eprintln!("status={status}");
+    let result = matches!(status, "queued" | "running");
+    eprintln!("{result}");
+    result
+}
+
+/// Preserve a previously recorded idle transition until new work appears.
+/// Parameters: working - queue has pending work; recorded - idle timestamp is present.
+/// Returns: whether to set or clear the timestamp, or None to leave it untouched.
+pub(super) fn idle_change(working: bool, recorded: bool) -> Option<bool> {
+    eprintln!("working={working} recorded={recorded}");
+    let result = (working || !recorded).then_some(!working);
+    eprintln!("result={result:?}");
+    result
+}
+
 /// Close running items whose agent ended.
 /// Parameters: tracker - files and log; state - agent table.
 /// Returns: whether an item changed.
 fn finish_ended_items(tracker: &Tracker, state: &mut Object) -> bool {
+    eprintln!("tracker=<tracker> state=<private>");
     let active: Vec<String> = rows(state, "agents").map(|(_, agent)| text(agent, "queue_id").to_string()).filter(|id| !id.is_empty()).collect();
     let time = clock::now_micros();
     let changed = edit_items(state, |item| {
         let id = text(item, "id").to_string();
-        let age = clock::parse_iso(text(item, "started_at")).map_or(999_000_000, |started| time - started);
-        if text(item, "status") != "running" || active.contains(&id) || age < REGISTER_MICROS {
+        let Some(age) = ended_age(&id, text(item, "status"), text(item, "started_at"), &active, time) else {
             return false;
-        }
+        };
         item.insert("status".into(), "done".into());
         if !flag(item, "finished_at") {
             item.insert("finished_at".into(), now().into());
@@ -137,24 +175,27 @@ fn finish_ended_items(tracker: &Tracker, state: &mut Object) -> bool {
         tracker.log.add(&format!("queue orphan done {id} age={:.0}s", age as f64 / 1e6));
         true
     });
-    changed > 0
+    let result = changed > 0;
+    eprintln!("{result}");
+    result
 }
 
 /// Record when the queue became empty.
 /// Parameters: state - agent table.
 /// Returns: whether the record changed.
 fn mark_all_done(state: &mut Object) -> bool {
+    eprintln!("state=<tracker>");
     let items = state.get("qwen_queue").and_then(Value::as_array);
-    let busy = items.into_iter().flatten().any(|item| matches!(item["status"].as_str(), Some("queued" | "running")));
-    let since = if busy {
-        Value::Null
-    } else if flag(state, "all_done_since") {
+    let working = items.into_iter().flatten().any(|item| busy(item["status"].as_str().unwrap_or_default()));
+    let Some(set_time) = idle_change(working, flag(state, "all_done_since")) else {
+        eprintln!("false");
         return false;
-    } else {
-        now().into()
     };
+    let since = if set_time { now().into() } else { Value::Null };
     let unchanged = state.get("all_done_since") == Some(&since) && state.get("all_done_announced") == Some(&Value::Bool(false));
     state.insert("all_done_since".into(), since);
     state.insert("all_done_announced".into(), false.into());
-    !unchanged
+    let result = !unchanged;
+    eprintln!("{result}");
+    result
 }

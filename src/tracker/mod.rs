@@ -15,6 +15,7 @@ pub mod scan;
 mod sessions;
 mod settings;
 pub mod speech;
+pub mod slots;
 pub mod start;
 pub mod status;
 mod vibe;

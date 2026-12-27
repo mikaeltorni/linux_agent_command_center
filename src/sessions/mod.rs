@@ -38,6 +38,7 @@ pub enum Operation {
     Get { root: PathBuf, id: String },
     List { root: PathBuf },
     Claims(recovery::Scope),
+    Candidate { scope: recovery::Scope, row: Row, candidate: String },
     Observe(observations::Sample),
     Picker(picker::Input),
     Canonical(observations::Label),
@@ -68,7 +69,8 @@ pub fn run(operation: Operation) -> io::Result<Value> {
         Operation::Picker(input) => picker::advance(input)?,
         Operation::Canonical(label) => label.canonical().into(),
         Operation::Efforts(batch) => observations::save(batch)?,
-        Operation::Claims(scope) => recovery::claims(scope)?,
+        Operation::Claims(scope) => json!(recovery::claims(scope)?),
+        Operation::Candidate { scope, row, candidate } => recovery::candidate(scope, row, candidate)?,
         Operation::Retarget(request) => retarget::run(request)?,
         Operation::Rollback { root, id, original, switched, route_fields } => {
             change(&root, |rows| retarget::rollback(rows, &id, &original, &switched, &route_fields))?

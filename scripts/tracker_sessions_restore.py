@@ -48,33 +48,29 @@ def restore_session(
         retry_queued_turn - re-arm the interrupted Codex wait after account retargeting.
     Returns: whether the requested session is available or was restored.
     """
-    print(f"session_id={session_id} root={root} runtime_session_id={runtime_session_id} "
+    print(f"session_id={session_id} root={root} runtime_session_id=<redacted> "
           f"runtime_id_resolver={runtime_id_resolver} runtime_id_validator={runtime_id_validator} "
           f"replace_live={replace_live} boot_restore={boot_restore} retry_queued_turn={retry_queued_turn}", file=sys.stderr)
     entry = get_session(session_id, root=root)
     if not entry:
-        print(False)
+        print(False, file=sys.stderr)
         return False
     tmux_name = str(entry.get("tmux_name") or "")
     live = tmux_has_session(tmux_name)
-    if live and not replace_live and not retry_queued_turn:
-        print(True)
-        return True
+    kind = str(entry.get("kind") or "")
+    prepared = _lifecycle_call(
+        None, "session_lifecycle", action="prepare", live=live, replace=replace_live,
+        retry=retry_queued_turn, startup=boot_restore or _notes_startup_restore_requested(),
+        kind=kind, chosen=str(runtime_session_id or ""), stored=str(entry.get("runtime_session_id") or ""),
+    )
+    if isinstance(prepared, bool):
+        print(prepared, file=sys.stderr)
+        return prepared
     if not session_has_launch_metadata(entry):
         logger.warning("session restore missing launch metadata id=%s", session_id)
-        print(False)
-        return False
-    kind = str(entry.get("kind") or "")
-    automatic_restore = not replace_live and (boot_restore or _notes_startup_restore_requested())
-    login_recovery = automatic_restore and kind != "codex"
-    stored_id = str(entry.get("runtime_session_id") or "").strip()
-    override_id = str(runtime_session_id or "").strip()
-    if retry_queued_turn and not _lifecycle_call(
-        None, "session_lifecycle", action="retry", live=live, replace=replace_live,
-        kind=kind, chosen=override_id, stored=stored_id,
-    ):
         print(False, file=sys.stderr)
         return False
+    automatic_restore, login_recovery, stored_id, override_id = prepared
     request = _RestoreRequest(
         session_id=session_id, root=root, kind=kind, tmux_name=tmux_name, live=live,
         replace_live=replace_live, automatic=automatic_restore, login_recovery=login_recovery,
@@ -137,7 +133,7 @@ def _restore_pane(request: _RestoreRequest, identity: _RestoreIdentity, retry_qu
     )
     if not restore_command:
         logger.warning("session restore could not build resume command id=%s", session_id)
-        print(False)
+        print(False, file=sys.stderr)
         return False
     tracker_executable = str(entry.get("tracker_executable") or "").strip() or "agent-command-center"
     inner = session_exec_argv(
@@ -232,11 +228,17 @@ def restore_all_sessions(
 
 
 def _normalize_project_path(project_path: str) -> str:
-    """Return a resolved project path string for registry comparisons."""
+    """Resolve a project directory for registry comparisons.
+    Parameters: project_path - saved project location.
+    Returns: the resolved directory or trimmed location on filesystem errors.
+    """
+    print(f"project_path={project_path}", file=sys.stderr)
     try:
-        return str(Path(project_path).resolve())
+        result = str(Path(project_path).resolve())
     except OSError:
-        return str(project_path or "").strip()
+        result = str(project_path or "").strip()
+    print(result, file=sys.stderr)
+    return result
 
 
 @log_call(logger)
@@ -270,18 +272,12 @@ def _explicit_resume_id(kind: str, command: list[str]) -> str:
     Returns: explicit conversation ID or an empty string.
     """
     print(f"kind={kind} command={object.__repr__(command)}", file=sys.stderr)
-    if kind == "cline":
-        _, options = cline_storage_options(command)
-        result = options.get("--id", "")
-    elif kind == "antigravity":
-        _, result = antigravity_restore_options(command)
-    elif kind == "opencode":
-        from opencode_status import restore_options
-
-        _, result = restore_options(command)
-    else:
-        _, result = claude_resume_options(command)
-    print(result, file=sys.stderr)
+    from antigravity_images import INITIAL_IMAGES_OPTION
+    result = _lifecycle_call(
+        None, "session_lifecycle", action="selector", kind=kind, command=command,
+        images=INITIAL_IMAGES_OPTION.removesuffix("="),
+    )
+    print("result=<redacted conversation>", file=sys.stderr)
     return result
 
 
@@ -292,7 +288,7 @@ def _explicit_resume_owns_login_restore(entry: dict[str, Any], runtime_id: str, 
         root - optional ACC state directory.
     Returns: whether this bookmark owns the missing pane.
     """
-    print(f"entry={object.__repr__(entry)} runtime_id={runtime_id} root={root}", file=sys.stderr)
+    print(f"entry={object.__repr__(entry)} runtime_id=<redacted> root={root}", file=sys.stderr)
     eligible, competitors = acc_native.call(
         logger, "sessions", action="ownership", runtime=runtime_id,
         scope=dict(root=str(root or state_dir()), project=str(entry.get("project_path") or ""),
@@ -300,6 +296,22 @@ def _explicit_resume_owns_login_restore(entry: dict[str, Any], runtime_id: str, 
     )
     result = eligible and not any(tmux_has_session(name) for name in competitors)
     print(result, file=sys.stderr)
+    return result
+
+
+def _available_runtime_id(entry: dict[str, Any], candidate_id: str, root: Path | None) -> str | None:
+    """Check registry ownership before invoking a provider validator.
+    Parameters: entry - saved launch; candidate_id - proposed conversation; root - optional state directory.
+    Returns: the normalized native ID or None when unavailable.
+    """
+    print(f"entry=<redacted> candidate_id=<redacted> root={root}", file=sys.stderr)
+    result = acc_native.call(
+        logger, "sessions", action="candidate", candidate=str(candidate_id or ""),
+        row={key: str(entry.get(key) or "") for key in ("pre_launch_runtime_session_id", "runtime_session_id")},
+        scope=dict(root=str(root or state_dir()), project=str(entry.get("project_path") or ""),
+                   kind=str(entry.get("kind") or ""), id=str(entry.get("id") or "")),
+    )
+    print("result=<redacted conversation>" if result is not None else None, file=sys.stderr)
     return result
 
 
@@ -314,25 +326,9 @@ def should_accept_runtime_session_id(
     Returns: whether the conversation is eligible and unclaimed.
     """
     print(f"entry=<redacted> candidate_id=<redacted> root={root}", file=sys.stderr)
-    runtime_id = str(candidate_id or "").strip()
-    if not _lifecycle_call(
-        None, "session_lifecycle", action="accept", candidate=runtime_id,
-        row={key: str(entry.get(key) or "") for key in ("pre_launch_runtime_session_id", "runtime_session_id")},
-    ):
-        print(False, file=sys.stderr)
-        return False
-    kind = str(entry.get("kind") or "")
-    project_path = str(entry.get("project_path") or "")
-    if runtime_id in claimed_runtime_session_ids(
-        project_path,
-        kind,
-        exclude_session_id=str(entry.get("id") or ""),
-        root=root,
-    ):
-        print(False, file=sys.stderr)
-        return False
-    print(True, file=sys.stderr)
-    return True
+    result = _available_runtime_id(entry, candidate_id, root) is not None
+    print(result, file=sys.stderr)
+    return result
 
 
 @log_call(logger)
@@ -349,9 +345,9 @@ def persist_runtime_session_id_for_entry(
         validator - optional on-disk check; root - optional ACC state directory.
     Returns: the updated session or None if the capture was rejected.
     """
-    print(f"entry={object.__repr__(entry)} candidate_id={candidate_id} validator={validator} root={root}", file=sys.stderr)
-    runtime_id = str(candidate_id or "").strip()
-    if not should_accept_runtime_session_id(entry, runtime_id, root=root):
+    print(f"entry={object.__repr__(entry)} candidate_id=<redacted> validator={validator} root={root}", file=sys.stderr)
+    runtime_id = _available_runtime_id(entry, candidate_id, root)
+    if runtime_id is None:
         print(None, file=sys.stderr)
         return None
     if validator and not validator(entry, runtime_id):
