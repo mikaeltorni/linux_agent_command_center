@@ -461,7 +461,7 @@ def recover_vibe_resumed_turn(entry: dict, runtime_id: str, transcript: Path, ro
         transcript - native conversation directory; root - tracker state directory.
     Returns: the open resumed turn ID, or an empty string after a finish or no match.
     """
-    print(f"entry={object.__repr__(entry)} runtime_id={runtime_id} transcript={transcript} root={root}", file=sys.stderr)
+    print(f"entry=<redacted> runtime_id=<redacted> transcript=<redacted> root={root}", file=sys.stderr)
     from agent_workflow_status import (
         finish_registered_workflow,
         read_workflow_completion,
@@ -502,7 +502,7 @@ def recover_vibe_resumed_turn(entry: dict, runtime_id: str, transcript: Path, ro
         finish_registered_workflow(entry, completed_ns / 1_000_000_000, root)
     elif state == "open":
         if not has_saved_end or reopen_vibe_workflow(entry, requested_at, turn_id, completion, root):
-            print(turn_id, file=sys.stderr)
+            print("turn_id=<redacted>", file=sys.stderr)
             return turn_id
     print("", file=sys.stderr)
     return ""
