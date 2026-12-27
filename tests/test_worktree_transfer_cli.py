@@ -106,15 +106,13 @@ def test_cli_parser_accepts_source_session_without_explicit_worktree(
     assert tracker.run_cli(args) == 0
 
 
-@pytest.mark.parametrize("with_phrase_automation", [True, False])
-def test_source_transfer_exports_receiver_close_authorization(tmp_path, monkeypatch, with_phrase_automation):
-    """Transfer a saved source while making its Notes retarget optional.
-    Parameters: tmp_path - isolated worktree; monkeypatch - launch and environment isolation; with_phrase_automation - whether the Notes CLI is available.
-    Returns: None.
+def _source_transfer_tracker(tmp_path, monkeypatch, with_phrase_automation):
+    """Provide an isolated source and optional notes bridge.
+    Parameters: tmp_path - transfer directory; monkeypatch - scoped overrides; with_phrase_automation - create bridge stub.
+    Returns: isolated tracker with a linked source.
     """
-    print(f"tmp_path={tmp_path}, monkeypatch={monkeypatch}, with_phrase_automation={with_phrase_automation}")
+    print(f"tmp_path={tmp_path} monkeypatch={monkeypatch} with_phrase_automation={with_phrase_automation}")
     import importlib.util
-    import os
     from importlib.machinery import SourceFileLoader
 
     tracker_path = Path(__file__).resolve().parents[1] / "scripts" / "codex-agent-tracker"
@@ -168,6 +166,34 @@ def test_source_transfer_exports_receiver_close_authorization(tmp_path, monkeypa
             "",
         ),
     )
+    print("tracker=<isolated tracker>")
+    return tracker
+
+
+@pytest.mark.parametrize(
+    "with_phrase_automation,registered,exit_code,retarget,expected,rollback",
+    [
+        (True, True, 0, True, 0, []),
+        (False, True, 0, False, 0, []),
+        (True, False, 0, True, 1, []),
+        (True, True, 2, True, 2, ["receiver"]),
+        (True, True, 0, False, 1, ["receiver"]),
+    ],
+)
+def test_source_transfer_exports_receiver_close_authorization(
+    tmp_path, monkeypatch, with_phrase_automation, registered, exit_code, retarget, expected, rollback,
+):
+    """Check receiver linkage and rollback through the transfer command.
+    Parameters: tmp_path - isolated worktree; monkeypatch - scoped overrides; with_phrase_automation - bridge present;
+        registered - receiver exists; exit_code - wrapped status; retarget - note update succeeds;
+        expected - expected command status; rollback - receiver IDs to restore.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path} monkeypatch={monkeypatch} with_phrase_automation={with_phrase_automation} "
+          f"registered={registered} exit_code={exit_code} retarget={retarget} expected={expected} rollback={rollback}")
+    import os
+
+    tracker = _source_transfer_tracker(tmp_path, monkeypatch, with_phrase_automation)
     seen: dict[str, str | None] = {}
     marked: list[dict[str, object]] = []
 
@@ -183,12 +209,12 @@ def test_source_transfer_exports_receiver_close_authorization(tmp_path, monkeypa
         seen["instance"] = os.environ[tracker.ACC_CODEX_INSTANCE_ENV]
         seen["effort"] = _kwargs["reasoning_effort"]
         seen["images"] = _kwargs["image_paths"]
-        raise SystemExit(0)  # The normal wrapped tmux launch path.
+        raise SystemExit(exit_code)  # The normal wrapped tmux launch path.
 
     monkeypatch.setattr(tracker, "launch_agent", launch)
     registry_reads = iter([
         [],
-        [{"id": "receiver", "launch_env": {"ACC_TRANSFER_SOURCE_TMUX": "acc-claude-source"}}],
+        [{"id": "receiver", "launch_env": {"ACC_TRANSFER_SOURCE_TMUX": "acc-claude-source"}}] if registered else [],
     ])
     monkeypatch.setattr(tracker, "list_sessions", lambda: next(registry_reads))
     monkeypatch.setattr(tracker, "transfer_receiver_health", lambda _id: "ready")
@@ -203,7 +229,7 @@ def test_source_transfer_exports_receiver_close_authorization(tmp_path, monkeypa
         lambda note_id, **kwargs: marked.append(
             {"note_id": note_id, **kwargs}
         )
-        or with_phrase_automation,
+        or retarget,
     )
     monkeypatch.setattr(tracker, "set_terminal_prompt_title", lambda _title: None)
     monkeypatch.setattr(tracker, "summarized_prompt_title", lambda *_a, **_k: "title")
@@ -214,7 +240,10 @@ def test_source_transfer_exports_receiver_close_authorization(tmp_path, monkeypa
     )
     args = tracker.parse_args(["transfer", "--source-session", "source-id", "--codex-instance", "2"])
     args.images = ["/cache/shot.png"]
-    assert tracker.run_cli(args) == 0
+    restored = []
+    monkeypatch.setattr(tracker, "restore_failed_transfer_source", restored.append)
+    assert tracker.run_cli(args) == expected
+    assert restored == rollback
     assert seen == {
         "images": ["/cache/shot.png"],
         "source": "acc-claude-source",
@@ -235,7 +264,7 @@ def test_source_transfer_exports_receiver_close_authorization(tmp_path, monkeypa
             "log": tracker.append_log,
         }
     ]
-    assert marked == (expected_updates if with_phrase_automation else [])
+    assert marked == (expected_updates if with_phrase_automation and registered and not exit_code else [])
     print(None)
 
 
