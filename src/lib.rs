@@ -24,6 +24,7 @@ pub mod logo;
 pub mod nvidia_proxy;
 pub mod opencode_free;
 mod opencode_launch;
+mod provider_launch;
 pub mod opencode_session;
 pub mod outline;
 pub mod opencode_theme;
