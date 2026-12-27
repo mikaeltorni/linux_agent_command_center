@@ -5,6 +5,7 @@
 
 pub mod afk;
 pub mod codex_accounts;
+pub mod codex_failover;
 pub mod afk_hotkey;
 pub mod antigravity_hook;
 pub mod atomic_file;
