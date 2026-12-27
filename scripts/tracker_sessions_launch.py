@@ -220,9 +220,13 @@ def _canonical_observed_model(kind: str, model: str) -> str:
     The pane may show ``GPT-6.1-Sol`` while the ChatGPT Codex API accepts only
     ``gpt-6.1-sol``. Legacy Sol labels resolve through the catalog alias. Keep
     unknown values and other runtimes untouched.
+    Parameters: kind - provider; model - pane label.
+    Returns: catalog ID or trimmed label.
     """
+    print(f"kind={kind} model=<redacted label>", file=sys.stderr)
     observed = str(model or "").strip()
     if kind != "codex" or not observed:
+        print("result=<redacted label>", file=sys.stderr)
         return observed
     normalized = re.sub(r"[^a-z0-9]", "", observed.casefold())
     for spec in model_specs("codex"):
@@ -231,7 +235,9 @@ def _canonical_observed_model(kind: str, model: str) -> str:
             re.sub(r"[^a-z0-9]", "", spelling.casefold())
             for spelling in catalog_spellings
         }:
+            print("result=<redacted label>", file=sys.stderr)
             return spec.model
+    print("result=<redacted label>", file=sys.stderr)
     return observed
 
 
@@ -244,12 +250,12 @@ def record_observed_model(
     """Persist a live agent model and repair its future restore argv.
 
     Thin wrapper delegating to _record_observed_model_impl.
-    Parameters: tmux_name, model, root.
+    Parameters: tmux_name - pane name; model - display label; root - registry directory.
     Returns: the _record_observed_model_impl result.
     """
-    print(f"tmux_name={tmux_name}, model={model}, root={root}", file=sys.stderr)
+    print(f"tmux_name={tmux_name}, model=<redacted label>, root={root}", file=sys.stderr)
     _result = _record_observed_model_impl(tmux_name, model, root)
-    print(_result, file=sys.stderr)
+    print("result=<redacted session>" if _result else None, file=sys.stderr)
     return _result
 
 def _record_observed_model_impl(
@@ -263,17 +269,23 @@ def _record_observed_model_impl(
     metadata can be stale after a user selects another model in the TUI. The
     model is stored in the registry and inserted/replaced in ``launch_command``
     unless another writer changed the command or its environment meanwhile.
+    Parameters: tmux_name - pane name; model - display label; root - registry directory.
+    Returns: updated session or None for ignored observations.
     """
+    print(f"tmux_name={tmux_name} model=<redacted label> root={root}", file=sys.stderr)
     wanted_tmux = str(tmux_name or "").strip()
     observed_model = str(model or "").strip()
     if not wanted_tmux or not observed_model:
+        print(None, file=sys.stderr)
         return None
     raw_entry = next((row for row in list_sessions(root)
                       if str(row.get("tmux_name") or "").strip() == wanted_tmux), None)
     if raw_entry is None:
+        print(None, file=sys.stderr)
         return None
     kind = str(raw_entry.get("kind") or "").strip()
     if kind not in SESSION_KINDS:
+        print(None, file=sys.stderr)
         return None
     model_id = _canonical_observed_model(kind, observed_model)
     if kind == "opencode":
@@ -285,6 +297,7 @@ def _record_observed_model_impl(
                 wanted_tmux,
                 observed_model,
             )
+            print(None, file=sys.stderr)
             return None
     if model_id != observed_model:
         logger.info(
@@ -326,6 +339,7 @@ def _record_observed_model_impl(
         "set": {"observed_model": model_id, "launch_command": updated_command, "launch_env": updated_env},
     }], root)
     if not changed:
+        print(None, file=sys.stderr)
         return None
     logger.info(
         "observed model recorded tmux=%s kind=%s model=%s",
@@ -333,6 +347,7 @@ def _record_observed_model_impl(
         kind,
         model_id,
     )
+    print("result=<redacted session>", file=sys.stderr)
     return changed[0]
 
 
