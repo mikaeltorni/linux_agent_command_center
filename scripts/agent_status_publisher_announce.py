@@ -5,7 +5,7 @@ import sys
 
 import fcntl
 import json
-import math
+import acc_native
 import os
 import re
 import shutil
@@ -107,9 +107,8 @@ def rate_limit_instance_key(row: dict) -> str:
     Returns: stable harness/account key matching the terminal's instance identity.
     """
     print("row=<session>", file=sys.stderr)
-    kind = str(row.get("kind") or "")
-    instance = str(row.get("codex_instance") or "1") if kind == "codex" else "1"
-    result = f"{kind}:{instance}"
+    result = acc_native.call(None, "quota_alert", action="key",
+                             row={"kind": row.get("kind"), "codex_instance": row.get("codex_instance")})
     print("result=<account>", file=sys.stderr)
     return result
 
@@ -122,20 +121,10 @@ def rate_limit_announcement_text(row: dict, deadline: float, at: datetime) -> st
     Returns: complete spoken rate-limit message.
     """
     print(f"row=<session> deadline={deadline} at={at}", file=sys.stderr)
-    kind = str(row.get("kind") or "")
-    names = {"codex": "Codex", "claude": "Claude", "grok": "Grok", "openrouter": "OpenRouter",
-             "nvidia": "NVIDIA", "qwen": "Local", "opencode": "OpenCode", "antigravity": "Antigravity", "cline": "Cline", "api": "API"}
-    instance = rate_limit_instance_key(row).rsplit(":", 1)[1]
-    result = f"{names.get(kind, kind)} instance {instance} rate limited."
-    remaining = max(0, deadline - at.timestamp()) if deadline else 0
-    if remaining:
-        minutes = max(1, math.ceil(remaining / 60))
-        days, minutes = divmod(minutes, 1440)
-        hours, minutes = divmod(minutes, 60)
-        parts = [f"{value} {unit}{'s' if value != 1 else ''}" for value, unit in
-                 ((days, "day"), (hours, "hour"), (minutes, "minute")) if value]
-        clock = datetime.fromtimestamp(deadline).strftime("%H:%M")
-        result += f" Reset in {' and '.join(parts)} at {clock}."
+    result = acc_native.call(
+        None, "quota_alert", action="message", now=round(at.timestamp() * 1_000_000),
+        row={"kind": row.get("kind"), "codex_instance": row.get("codex_instance"),
+             "rate_speech_deadline": deadline})
     print("result=<alert>", file=sys.stderr)
     return result
 
@@ -148,17 +137,7 @@ def rate_limit_clock_speech(deadline: float) -> str:
     """
     print(f"deadline={deadline}", file=sys.stderr)
     local = datetime.fromtimestamp(deadline)
-    hour, minute = local.hour, local.minute
-    if hour == 0 and minute == 0:
-        result = "midnight"
-    elif minute == 0 and hour <= 12:
-        result = "noon" if hour == 12 else f"{hour} o'clock"
-    elif minute == 0:
-        result = f"{hour} hundred"
-    elif minute < 10:
-        result = f"{hour} oh {minute}"
-    else:
-        result = f"{hour} {minute}"
+    result = acc_native.call(None, "quota_alert", action="clock", hour=local.hour, minute=local.minute)
     print(result, file=sys.stderr)
     return result
 

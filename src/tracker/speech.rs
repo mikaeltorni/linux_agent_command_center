@@ -28,7 +28,7 @@ pub fn all_finished(root: &Path, message: &str, voice: &str) {
 /// Returns: None.
 pub fn rate_limited(root: &Path, row: &Object, now: i64, voice: &str) {
     eprintln!("root=<state> row=<session> now={now} voice={voice}");
-    start(root, &format!("All agents finished. {}", limit_text(row, now)), voice);
+    start(root, &format!("All agents finished. {}", limit_text(row, now, true)), voice);
     eprintln!("None");
 }
 
@@ -47,11 +47,11 @@ pub fn limited_account(row: &Object) -> (&str, String) {
     (kind, instance)
 }
 
-/// Describe a rate limit for speech.
-/// Parameters: row - status row with a deadline; now - current time.
-/// Returns: the sentences to speak.
-fn limit_text(row: &Object, now: i64) -> String {
-    eprintln!("row=<session> now={now}");
+/// Format a rate-limit alert for speech or the digital log.
+/// Parameters: row - status row with deadline, now - epoch microseconds, spoken - use spoken clock wording.
+/// Returns: formatted alert.
+pub(super) fn limit_text(row: &Object, now: i64, spoken: bool) -> String {
+    eprintln!("row=<session> now={now} spoken={spoken}");
     let (kind, instance) = limited_account(row);
     let name = match kind {
         "codex" => "Codex",
@@ -76,7 +76,9 @@ fn limit_text(row: &Object, now: i64) -> String {
             .filter(|(count, _)| *count > 0)
             .map(|(count, unit)| format!("{count} {unit}{}", if *count == 1 { "" } else { "s" }))
             .collect();
-        result += &format!(" Reset in {} at {}.", parts.join(" and "), spoken_clock(clock::local_clock(deadline)));
+        let (hour, minute) = clock::local_clock(deadline);
+        let reset = if spoken { spoken_clock((hour, minute)) } else { format!("{hour:02}:{minute:02}") };
+        result += &format!(" Reset in {} at {}.", parts.join(" and "), reset);
     }
     eprintln!("result=<alert>");
     result
@@ -85,7 +87,7 @@ fn limit_text(row: &Object, now: i64) -> String {
 /// Write a time of day as it is spoken.
 /// Parameters: clock - hour and minute.
 /// Returns: the words.
-fn spoken_clock(clock: (i32, i32)) -> String {
+pub(super) fn spoken_clock(clock: (i32, i32)) -> String {
     eprintln!("clock={clock:?}");
     let result: String = match clock {
         (0, 0) => "midnight".into(),

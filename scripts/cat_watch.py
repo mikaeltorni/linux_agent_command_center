@@ -275,16 +275,10 @@ def migrate_rate_limit_announcements(announcements: dict) -> None:
     Returns: None.
     """
     print("announcements=<ledger>", file=sys.stderr)
-    for old_key, timestamp in list(announcements.items()):
-        parts = old_key.rsplit(":", 2)
-        if len(parts) != 3:
-            continue
-        session, kind, instance = parts
-        key = rate_limit_instance_key({"kind": kind, "codex_instance": instance})
-        record = announcements.setdefault(key, {"announced_at": timestamp, "sessions": []})
-        if isinstance(record, dict):
-            record["sessions"] = sorted(set(record.get("sessions") or []) | {session})
-        announcements.pop(old_key)
+    migrated, _ = acc_native.call(None, "quota_alert", action="ledger", announcements=announcements,
+                                  imported={}, combined={}, updated="")
+    announcements.clear()
+    announcements.update(migrated)
     print(None)
 
 
@@ -296,13 +290,9 @@ def recovered_rate_limit_instance(rows: list[dict], status: dict, at: datetime, 
     Returns: True only when every session proves recovery and the account is unblocked.
     """
     print(f"rows=<sessions> status=<quota> at={at} announcement=<episode>", file=sys.stderr)
-    blockers = set(announcement.get("sessions") or []) if isinstance(announcement, dict) else set()
-    observed = {str(row.get("tmux_name") or "") for row in rows}
-    result = bool(rows) and blockers.issubset(observed)
-    for row in rows:
-        if row.get("phase") not in {"RUNNING", "DONE"}:
-            result = False
-            break
+    result = acc_native.call(None, "quota_alert", action="recovery", previous=announcement,
+                             rows=[(str(row.get("tmux_name") or ""), row.get("phase") or "") for row in rows])
+    for row in rows if result else ():
         if capture_pane_tail(str(row.get("tmux_name") or "")) is None:
             result = False
             break
@@ -344,81 +334,67 @@ def _announce_rate_limits_once_impl(state: dict, registry_rows: list[dict]) -> i
     if not 0 <= age <= 30:
         print(0)
         return 0
-    announcements = state.setdefault("rate_limit_announcements", {})
-    migrate_rate_limit_announcements(announcements)
-    combined_rates = read_status_snapshot(STATE_DIR / "all-finished-transition.json").get("combined_rates", {})
-    imported = state.setdefault("combined_rate_announcements", {})
-    for key, record in combined_rates.items():
-        stamp = record["announced_at"]
-        if imported.get(key) != stamp and stamp <= snapshot["updated_at"]:
-            imported[key] = stamp
-            if stamp >= announcements.get(key, {}).get("announced_at", ""):
-                announcements[key] = record
+    combined = read_status_snapshot(STATE_DIR / "all-finished-transition.json").get("combined_rates", {})
+    announcements, imported = acc_native.call(
+        None, "quota_alert", action="ledger", announcements=state.get("rate_limit_announcements", {}),
+        imported=state.get("combined_rate_announcements", {}), combined=combined, updated=snapshot["updated_at"])
+    state["rate_limit_announcements"] = announcements
+    state["combined_rate_announcements"] = imported
     status = read_rate_limit_status()
-    agents = state.get("agents") or {}
+    entries = snapshot.get("entries") or []
+    groups = acc_native.call(
+        None, "quota_alert", action="groups", probe=RATE_LIMIT_PROBE_TMUX_PREFIX,
+        rows=[{k: row.get(k) for k in ("kind", "codex_instance", "tmux_name")} for row in entries])
+    environments = {}
+    for entry in registry_rows:
+        environments.setdefault(entry.get("tmux_name"), entry.get("launch_env") or {})
     announced = 0
-    groups = {}
-    for row in snapshot.get("entries") or []:
-        name = str(row.get("tmux_name") or "")
-        if not name or name.startswith(RATE_LIMIT_PROBE_TMUX_PREFIX):
-            continue
-        key = rate_limit_instance_key(row)
-        groups.setdefault(key, []).append(row)
-    for key, rows in groups.items():
-        blocked = [(row, rate_limit_announcement_deadline(row, status, at, capture=capture_pane_tail)) for row in rows]
-        blocked = [(row, deadline) for row, deadline in blocked if deadline is not None]
+    for key, indices in groups.items():
+        rows = [entries[i] for i in indices]
+        blocked = []
+        for row in rows:
+            deadline = rate_limit_announcement_deadline(row, status, at, capture=capture_pane_tail)
+            if deadline is not None:
+                blocked.append((row, deadline, environments.get(row.get("tmux_name"), {})))
         if not blocked:
             if recovered_rate_limit_instance(rows, status, at, announcements.get(key)):
                 announcements.pop(key, None)
             continue
-        if key in announcements:
-            record = announcements[key]
-            last_reset = record.get("reset_at") if isinstance(record, dict) else None
-            # A known reset followed by a new timed block is enough to rearm,
-            # even if a previously blocked terminal has since closed.
-            new_window = (
-                isinstance(last_reset, (int, float))
-                and 0 < last_reset <= at.timestamp()
-                and any(deadline > at.timestamp() for _, deadline in blocked)
-            )
-            if not new_window:
-                if isinstance(record, dict):
-                    record["sessions"] = sorted(set(record.get("sessions") or []) | {
-                        str(row.get("tmux_name") or "") for row, _ in blocked
-                    })
-                continue
-        if not agent_tts_available():
-            continue
-        # A quiet sibling cannot suppress an eligible session, and a healthy
-        # sibling cannot clear an episode while any other session is blocked.
-        candidate = None
-        for row, deadline in blocked:
-            reg = next((item for item in registry_rows if item.get("tmux_name") == row.get("tmux_name")), {})
-            env = reg.get("launch_env") or {}
-            if str(env.get("ATTS_SUPPRESS_ANNOUNCEMENTS") or "").lower() not in TRUTHY:
-                candidate = row, deadline, env
-                break
-        if candidate is None:
-            continue
-        row, deadline, env = candidate
-        agent = agents.get(row.get("run_token")) or {}
-        message = rate_limit_announcement_text(row, deadline, at)
-        speech = rate_limit_speech_text(message, deadline, at)
-        engine_args = ["voice", "--text", speech, "--voice", agent.get("voice") or voice_for_kind(str(row.get("kind") or ""), env)]
-        home = agent.get("codex_home") or env.get("CODEX_HOME")
-        if home:
-            engine_args.extend(["--codex-home", str(home)])
-        pid = agent.get("pid")
-        spawn_agent_tts(engine_args, terminal_pid=pid, announce_workspace=False)
-        announcements[key] = {
-            "announced_at": at.isoformat(),
-            "reset_at": max(deadline for _, deadline in blocked),
-            "sessions": sorted({str(item.get("tmux_name") or "") for item, _ in blocked}),
-        }
-        announced += 1
-        append_log(f"queued rate limit announce key={key} deadline={deadline} text={message}")
-    print(announced)
+        selected, record = acc_native.call(
+            None, "quota_alert", action="episode", known=key in announcements,
+            previous=announcements.get(key), now=at.timestamp(), stamp=at.isoformat(),
+            blocked=[(row["tmux_name"], deadline, str(env.get("ATTS_SUPPRESS_ANNOUNCEMENTS") or "").lower() in TRUTHY)
+                     for row, deadline, env in blocked])
+        if selected is None:
+            if record is not None:
+                announcements[key] = record
+        elif agent_tts_available():
+            row, deadline, env = blocked[selected]
+            agent = (state.get("agents") or {}).get(row.get("run_token")) or {}
+            _speak_quota_alert(row, deadline, at, env, agent, key)
+            announcements[key] = record
+            announced += 1
+    print(announced, file=sys.stderr)
     return announced
+
+
+def _speak_quota_alert(row: dict, deadline: float, at: datetime, env: dict, agent: dict, key: str) -> None:
+    """Send an eligible alert to the owning terminal and log the digital clock.
+    Parameters: row - status entry, deadline - reset epoch, at - observation time,
+        env - launch settings, agent - tracked terminal, key - account identifier.
+    Returns: None.
+    """
+    print(f"row=<session> deadline={deadline} at={at} env=<launch> agent=<terminal> key=<account>", file=sys.stderr)
+    message = rate_limit_announcement_text(row, deadline, at)
+    speech = rate_limit_speech_text(message, deadline, at)
+    voice = agent.get("voice") or voice_for_kind(str(row.get("kind") or ""), env)
+    engine_args = ["voice", "--text", speech, "--voice", voice]
+    home = agent.get("codex_home") or env.get("CODEX_HOME")
+    if home:
+        engine_args.extend(["--codex-home", str(home)])
+    spawn_agent_tts(engine_args, terminal_pid=agent.get("pid"), announce_workspace=False)
+    append_log(f"queued rate limit announce key={key} deadline={deadline} text={message}")
+    print(None, file=sys.stderr)
 
 
 def announce_finish_once(
