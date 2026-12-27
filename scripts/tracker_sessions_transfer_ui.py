@@ -36,14 +36,10 @@ def focused_transfer_quota_markup(limits: Sequence[tuple[str, int]]) -> str:
     Returns: Pango markup for the row's usage column.
     """
     print(f"limits={limits}", file=sys.stderr)
-    chips = []
-    for label, left in limits:
-        red, green, blue = gradient_rgb(left)
-        color = f"#{red:02x}{green:02x}{blue:02x}"
-        chips.append(
-            f'<span foreground="#000000" background="{color}"> {escape(label)} {left}% </span>'
-        )
-    markup = "  ".join(chips) or "Usage unavailable"
+    markup = acc_native.call(
+        None, "session_lifecycle", action="transfer_ui", step="quota",
+        chips=[(escape(label), left, gradient_rgb(left)) for label, left in limits],
+    )
     print(markup, file=sys.stderr)
     return markup
 
@@ -108,12 +104,14 @@ def pick_focused_transfer_destination(
     """Choose one transfer destination in a centered blue desktop overlay.
 
     Thin wrapper delegating to _pick_focused_transfer_destination_impl.
-    Parameters: title, destinations, models_by_harness, efforts_for_selection, capture_image.
-    Returns: the _pick_focused_transfer_destination_impl result.
+    Parameters: title - dialog heading; destinations - receiver rows; models_by_harness - model catalogs;
+        efforts_for_selection - tier lookup; capture_image - optional clipboard callback.
+    Returns: selected receiver, account, prompt, model, effort and images or None on cancellation.
     """
-    print(f"title={title}, destinations={destinations}, models_by_harness={models_by_harness}, efforts_for_selection={efforts_for_selection}, capture_image={capture_image}", file=sys.stderr)
+    print("title=<redacted> destinations=<redacted> models_by_harness=<redacted> "
+          "efforts_for_selection=<callback> capture_image=<callback>", file=sys.stderr)
     _result = _pick_focused_transfer_destination_impl(title, destinations, models_by_harness, efforts_for_selection, capture_image)
-    print(_result, file=sys.stderr)
+    print(None if _result is None else "<redacted selection>", file=sys.stderr)
     return _result
 
 def _pick_focused_transfer_destination_impl(
@@ -129,8 +127,8 @@ def _pick_focused_transfer_destination_impl(
         capture_image - saves the clipboard image and returns its path, or raises ValueError.
     Returns: harness, optional CX account, instructions, model, effort and image paths, or None when closed.
     """
-    print(f"title=<redacted> destinations={destinations} "
-          f"models_by_harness={models_by_harness} efforts_for_selection={efforts_for_selection} capture_image={capture_image}", file=sys.stderr)
+    print("title=<redacted> destinations=<redacted> models_by_harness=<redacted> "
+          "efforts_for_selection=<callback> capture_image=<callback>", file=sys.stderr)
     if not destinations:
         notify_message("No transfer destinations available.")
         print(None, file=sys.stderr)
@@ -198,19 +196,17 @@ def _pick_focused_transfer_destination_impl(
         Returns: None.
         """
         print(f"combo={combo} options={options} fallback={fallback} preferred={preferred}", file=sys.stderr)
+        entries, selected, sensitive = acc_native.call(
+            None, "session_lifecycle", action="transfer_ui", step="choices",
+            models=combo is models, rows=options, preferred=preferred,
+        )
         combo.remove_all()
-        selected = 0
-        for index, (label, value, default) in enumerate(options):
-            if combo is models and not label.startswith("Configured — "):
-                label = label.partition(" — ")[0]
+        for label, value in entries:
             combo.append(value, label)
-            if default:
-                selected = index
-        if not options:
+        if not entries:
             combo.append_text(fallback)
-        combo.set_sensitive(len(options) > 1)
-        if not preferred or not combo.set_active_id(preferred):
-            combo.set_active(selected)
+        combo.set_sensitive(sensitive)
+        combo.set_active(selected)
         print(None, file=sys.stderr)
 
     def update_efforts(combo):
@@ -221,8 +217,6 @@ def _pick_focused_transfer_destination_impl(
         print(f"combo={combo}", file=sys.stderr)
         if combo.get_active() >= 0:
             tiers = efforts_for_selection(harness, combo.get_active_id() or None)
-            if tiers and not any(default for _, _, default in tiers):
-                tiers = [("Default", "", True), *tiers]
             populate(efforts, tiers, "Not applicable", efforts.get_active_id())
         print(None, file=sys.stderr)
 
@@ -272,9 +266,12 @@ def _pick_focused_transfer_destination_impl(
         """
         print(f"combo={combo} direction={direction} wrap={wrap}", file=sys.stderr)
         if combo.get_sensitive():
-            count = len(combo.get_model())
-            target = combo.get_active() + direction
-            combo.set_active(target % count if wrap else max(0, min(target, count - 1)))
+            target = acc_native.call(
+                None, "session_lifecycle", action="transfer_ui", step="move",
+                count=len(combo.get_model()), current=combo.get_active(),
+                direction=direction, wrap=wrap,
+            )
+            combo.set_active(target)
         print(None, file=sys.stderr)
 
     def handle_key(window, event):
@@ -359,7 +356,7 @@ def _pick_focused_transfer_destination_impl(
         # Receiver startup can block for seconds without another GTK iteration.
         screen.get_display().sync()
         Gtk.StyleContext.remove_provider_for_screen(screen, style)
-    print(None if destination is None else (*destination[:2], "<redacted>", *destination[3:]), file=sys.stderr)
+    print(None if destination is None else "<redacted selection>", file=sys.stderr)
     return destination
 
 
@@ -427,20 +424,21 @@ def _render_transfer_picker(
     extra_text: str | None = None,
     caret: int = 0,
 ) -> None:
-    """Draw the shared selection list for individual and STOPPED batch transfers."""
-    sys.stdout.write("\033[2J\033[H")
-    if heading:
-        print(heading)
-    print(instruction)
-    if extra_text is not None:
-        print("Type extra instructions; Left/Right edit text")
-    print()
-    for index, (label, _value) in enumerate(rows):
-        print(f"{'>' if index == selected else ' '} {label}")
-    if extra_text is not None:
-        print()
-        print(f"Extra instructions: {extra_text[:caret]}█{extra_text[caret:]}")
+    """Draw the shared selection list for individual and STOPPED batch transfers.
+    Parameters: instruction - key guide; rows - choices; selected - highlighted index;
+        heading - optional title; extra_text - optional editor contents; caret - insertion index.
+    Returns: None.
+    """
+    print(f"instruction={instruction} rows=<redacted> selected={selected} heading=<redacted> "
+          f"extra_text=<redacted> caret={caret}", file=sys.stderr)
+    frame = acc_native.call(
+        None, "session_lifecycle", action="transfer_ui", step="screen",
+        instruction=instruction, labels=[label for label, _ in rows], selected=selected,
+        heading=heading, text=extra_text, caret=caret,
+    )
+    sys.stdout.write(frame)
     sys.stdout.flush()
+    print(None, file=sys.stderr)
 
 
 def _transfer_default(rows: Sequence[tuple[str, Any, bool]]) -> int:
@@ -450,7 +448,10 @@ def _transfer_default(rows: Sequence[tuple[str, Any, bool]]) -> int:
     Returns: first selected index or zero when none is marked.
     """
     print("rows=<redacted choices>", file=sys.stderr)
-    result = next((index for index, row in enumerate(rows) if row[2]), 0)
+    result = acc_native.call(
+        None, "session_lifecycle", action="transfer_ui", step="default",
+        flags=[bool(row[2]) for row in rows],
+    )
     print(result, file=sys.stderr)
     return result
 
@@ -495,8 +496,8 @@ def select_codex_transfer_destination(
             return None
         if stage == "launch":
             destination = options[selected][1]
-            logger.info("batch transfer destination selected instance=%s sources=%s", destination, source_count)
-            print(destination, file=sys.stderr)
+            logger.info("batch transfer destination selected sources=%s", source_count)
+            print("destination=<redacted>", file=sys.stderr)
             return destination
 
 

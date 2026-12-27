@@ -91,6 +91,8 @@ enum Request {
     Recovery(recovery::Query),
     NoteLink(note_link::Operation),
     CodexAccounts(codex_accounts::Operation),
+    CodexFailover(crate::codex_failover::Query),
+    StalePane(crate::stale_pane::Query),
     CodexTurns { files: Vec<PathBuf>, metadata: bool, agent: bool },
     HarnessTurns { kind: String, files: Vec<PathBuf>, launch: String, agent: bool },
     PromptRecords(prompt_history::records::Query),
@@ -316,6 +318,8 @@ fn answer(request: Request) -> Value {
         Request::CurrentWindowClass => json!({"result": primary::window_class(), "events": []}),
         Request::ChangeTimes { paths } => json!({"result": worktree::change_times(&paths), "events": []}),
         Request::WorktreeRoot { path } => json!({"result": worktree::root(&path), "events": []}),
+        Request::CodexFailover(query) => json!({"result": crate::codex_failover::answer(query), "events": []}),
+        Request::StalePane(query) => json!({"result": crate::stale_pane::answer(query), "events": []}),
         // A refusal is an ordinary answer, so that the caller can tell it from a broken library.
         Request::CodexAccounts(operation) => {
             let result = codex_accounts::run(operation).map_or_else(|reason| json!({"refused": reason}), |value| json!({"done": value}));

@@ -3,13 +3,13 @@
 from __future__ import annotations
 import sys
 
-import hashlib
+import acc_native
 import shutil
 import subprocess
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any, Callable
 
-from acc_logging_utils import get_logger, log_call
+from acc_logging_utils import get_logger
 from pane_text import (  # Callers import the banner checks from this module.
     codex_resume_seconds,
     interrupted_pane_message,
@@ -22,18 +22,28 @@ logger = get_logger(__name__)
 
 STOPPED_RUN_PHASE = "STOPPED"
 INTERRUPTED_RUN_PHASE = "INTERRUPTED"
-_BLOCKED_RUN_PHASES = frozenset({STOPPED_RUN_PHASE, INTERRUPTED_RUN_PHASE})
+_EPOCH = datetime(1970, 1, 1, tzinfo=timezone.utc)
 
 
 def pane_run_phase(pane_text: str) -> tuple[str, str] | None:
-    """Return ``(run_phase, reason)`` for INTERRUPTED/STOPPED pane UI, if any."""
+    """Return ``(run_phase, reason)`` for INTERRUPTED/STOPPED pane UI, if any.
+    Parameters: pane_text - captured terminal text.
+    Returns: the phase and reason or None.
+    """
+    print("pane_text=<redacted>", file=sys.stderr)
     interrupted = interrupted_pane_message(pane_text)
     if interrupted:
-        return INTERRUPTED_RUN_PHASE, interrupted
+        result = INTERRUPTED_RUN_PHASE, interrupted
+        print("result=<redacted>", file=sys.stderr)
+        return result
     stopped = stale_pane_message(pane_text)
     if stopped:
-        return STOPPED_RUN_PHASE, stopped
-    return None
+        result = STOPPED_RUN_PHASE, stopped
+        print("result=<redacted>", file=sys.stderr)
+        return result
+    result = None
+    print("result=<redacted>", file=sys.stderr)
+    return result
 
 
 def capture_pane_tail(
@@ -48,10 +58,10 @@ def capture_pane_tail(
     Returns: plain pane text without suggested composer text, or None when tmux
         cannot capture it.
     """
-    print(f"tmux_name={tmux_name} line_count={line_count}")
+    print(f"tmux_name=<redacted> line_count={line_count}", file=sys.stderr)
     name = (tmux_name or "").strip()
     if not name or not shutil.which("tmux"):
-        print(None)
+        print(None, file=sys.stderr)
         return None
     try:
         result = subprocess.run(
@@ -71,27 +81,23 @@ def capture_pane_tail(
         )
     except OSError as exc:
         logger.warning("capture-pane failed tmux=%s: %s", name, exc)
-        print(None)
+        print(None, file=sys.stderr)
         return None
     pane = plain_text_without_suggestion(result.stdout) if result.returncode == 0 else None
-    print(None if pane is None else f"<pane redacted, {len(pane)} characters>")
+    print(None if pane is None else f"<pane redacted, {len(pane)} characters>", file=sys.stderr)
     return pane
 
 
-@log_call(logger)
 def list_acc_tmux_session_starts() -> dict[str, datetime]:
     """Return each live ``acc-*`` tmux session's creation instant.
-
-    One ``list-sessions`` call answers for every terminal at once, so a tick
-    that already captures each pane does not add a probe per session.
-
-    Returns:
-        Mapping of tmux session name to its UTC creation datetime. Empty when
-        tmux is unavailable or the probe fails; callers treat a missing name as
-        "start unknown" rather than as a fresh session.
+    Parameters: none.
+    Returns: live ACC names mapped to UTC creation times.
     """
+    print("parameters=none", file=sys.stderr)
     if not shutil.which("tmux"):
-        return {}
+        result = {}
+        print("result=<redacted>", file=sys.stderr)
+        return result
     try:
         result = subprocess.run(
             ["tmux", "list-sessions", "-F", "#{session_name}\t#{session_created}"],
@@ -101,70 +107,66 @@ def list_acc_tmux_session_starts() -> dict[str, datetime]:
         )
     except OSError as exc:
         logger.warning("tmux list-sessions failed: %s", exc)
-        return {}
+        result = {}
+        print("result=<redacted>", file=sys.stderr)
+        return result
     if result.returncode != 0:
-        return {}
-    return parse_tmux_session_starts(result.stdout)
+        result = {}
+        print("result=<redacted>", file=sys.stderr)
+        return result
+    result = parse_tmux_session_starts(result.stdout)
+    print("result=<redacted>", file=sys.stderr)
+    return result
 
 
 def parse_tmux_session_starts(output: str) -> dict[str, datetime]:
     """Parse ``name<TAB>epoch`` lines into ``acc-*`` session start instants.
-
-    Args:
-        output: Raw ``tmux list-sessions`` output in the tab-separated format
-            requested by :func:`list_acc_tmux_session_starts`.
-
-    Returns:
-        Mapping of tmux session name to its UTC creation datetime. Rows whose
-        epoch is missing or unparsable are skipped.
+    Parameters: output - tab-separated tmux names and epochs.
+    Returns: ACC names mapped to UTC creation times.
     """
-    starts: dict[str, datetime] = {}
-    for line in (output or "").splitlines():
-        name, separator, raw_epoch = line.partition("\t")
-        name = name.strip()
-        if not separator or not name.startswith("acc-"):
-            continue
-        try:
-            epoch = int(float(raw_epoch.strip()))
-        except ValueError:
-            logger.debug("unparsable tmux session start name=%s raw=%r", name, raw_epoch)
-            continue
-        if epoch <= 0:
-            continue
-        starts[name] = datetime.fromtimestamp(epoch, tz=timezone.utc)
-    return starts
+    print("output=<redacted>", file=sys.stderr)
+    rows = acc_native.call(None, "stale_pane", action="starts", output=output or "")
+    result = {name: datetime.fromtimestamp(epoch, tz=timezone.utc) for name, epoch in rows}
+    print("result=<redacted>", file=sys.stderr)
+    return result
 
 
-@log_call(logger)
 def list_live_acc_tmux_names(
     registry_rows: list[dict[str, Any]],
     *,
     tmux_has_session: Callable[[str], bool] | None = None,
 ) -> list[str]:
     """Return live registered ACC sessions using one tmux inventory per call.
-
-    Closed bookmarks can number in the thousands. Querying each separately
-    delays every input/status update. The optional per-name probe is retained
-    for callers with an existing inventory and for isolated tests.
+    Parameters: registry_rows - session records; tmux_has_session - optional injected probe.
+    Returns: sorted live ACC names.
     """
-    names = {
-        str(entry.get("tmux_name") or "").strip() for entry in registry_rows
-    }
-    names = {name for name in names if name.startswith("acc-")}
-    if not names:
-        return []
-    if tmux_has_session is None:
-        live = list_acc_tmux_session_starts()
-        return sorted(names.intersection(live))
-    return sorted(name for name in names if tmux_has_session(name))
+    print("registry_rows=<redacted> tmux_has_session=<redacted>", file=sys.stderr)
+    names = acc_native.call(None, "stale_pane", action="names",
+                            names=[str(entry.get("tmux_name") or "") for entry in registry_rows])
+    result = names
+    if names and tmux_has_session is None:
+        result = acc_native.call(None, "stale_pane", action="names", names=names,
+                                 live=list(list_acc_tmux_session_starts()))
+    elif names:
+        result = [name for name in names if tmux_has_session(name)]
+    print(f"live_sessions={len(result)}", file=sys.stderr)
+    return result
 
 
 def _feature_key_for_registry_entry(entry: dict[str, Any]) -> str:
-    """Return the launch-time feature key recorded for a registry entry, or ''."""
+    """Return the launch-time feature key recorded for a registry entry, or ''.
+    Parameters: entry - session row.
+    Returns: launch feature key or empty text.
+    """
+    print("entry=<redacted>", file=sys.stderr)
     launch_env = entry.get("launch_env") or {}
     if not isinstance(launch_env, dict):
-        return ""
-    return str(launch_env.get("ACC_FEATURE_KEY") or "").strip()
+        result = ""
+        print("result=<redacted>", file=sys.stderr)
+        return result
+    result = str(launch_env.get("ACC_FEATURE_KEY") or "").strip()
+    print("result=<redacted>", file=sys.stderr)
+    return result
 
 
 def _agents_by_feature_key(agents: dict[str, Any]) -> dict[str, dict[str, Any]]:
@@ -173,24 +175,25 @@ def _agents_by_feature_key(agents: dict[str, Any]) -> dict[str, dict[str, Any]]:
     Parameters: agents - token-indexed tracked and discovered process records.
     Returns: feature keys mapped to their canonical lifecycle records.
     """
-    print(f"agents={agents}")
-    indexed: dict[str, dict[str, Any]] = {}
-    for agent in agents.values():
-        if not isinstance(agent, dict):
-            continue
-        feature_key = str(agent.get("feature_key") or "").strip()
-        current = indexed.get(feature_key)
-        if feature_key and (current is None or
-                (bool(current.get("discovered")) and not bool(agent.get("discovered")))):
-            indexed[feature_key] = agent
-    print(indexed)
+    print("agents=<redacted>", file=sys.stderr)
+    rows = [agent for agent in agents.values() if isinstance(agent, dict)]
+    owners = acc_native.call(None, "stale_pane", action="owners", entries=[
+        (str(agent.get("feature_key") or ""), bool(agent.get("discovered"))) for agent in rows
+    ])
+    indexed = {key: rows[position] for key, position in owners.items()}
+    print(f"features={len(indexed)}", file=sys.stderr)
     return indexed
 
 
 def _stopped_announcement_key(token: str, reason: str) -> str:
-    """Return a stable digest identifying one stop announcement (token + reason)."""
-    material = f"{token}\0{reason}".encode("utf-8")
-    return hashlib.sha256(material).hexdigest()
+    """Return a stable digest identifying one stop announcement (token + reason).
+    Parameters: token - lifecycle token; reason - blocker identity.
+    Returns: persistent announcement digest.
+    """
+    print("token=<redacted> reason=<redacted>", file=sys.stderr)
+    result = acc_native.call(None, "stale_pane", action="key", token=token, reason=reason)
+    print("result=<redacted>", file=sys.stderr)
+    return result
 
 
 def parse_iso_timestamp(value: object) -> datetime | None:
@@ -199,25 +202,38 @@ def parse_iso_timestamp(value: object) -> datetime | None:
     Parameters: value - timestamp text or any stored value.
     Returns: the UTC datetime, or None when unparsable.
     """
+    print("value=<redacted>", file=sys.stderr)
     text = str(value or "").strip()
     if not text:
-        return None
+        result = None
+        print(result, file=sys.stderr)
+        return result
     try:
         parsed = datetime.fromisoformat(text.replace("Z", "+00:00"))
     except ValueError:
-        return None
+        result = None
+        print(result, file=sys.stderr)
+        return result
     if parsed.tzinfo is None:
         parsed = parsed.replace(tzinfo=timezone.utc)
-    return parsed.astimezone(timezone.utc)
+    result = parsed.astimezone(timezone.utc)
+    print(result, file=sys.stderr)
+    return result
 
 
 def _stopped_announcements(state: dict[str, Any]) -> dict[str, str]:
-    """Return the mutable stop-announcement map from state, repairing bad types."""
+    """Return the mutable stop-announcement map from state, repairing bad types.
+    Parameters: state - mutable tracker snapshot.
+    Returns: mutable announcement timestamps.
+    """
+    print("state=<redacted>", file=sys.stderr)
     seen = state.setdefault("stopped_announcements", {})
     if not isinstance(seen, dict):
         seen = {}
         state["stopped_announcements"] = seen
-    return seen
+    result = seen
+    print("result=<redacted>", file=sys.stderr)
+    return result
 
 
 def _stopped_already_announced(
@@ -227,14 +243,15 @@ def _stopped_already_announced(
     reason: str,
 ) -> bool:
     """Return whether this unchanged STOPPED condition was already announced.
-
-    A blocked pane can remain unchanged for hours. Its warning stays suppressed
-    until the pane recovers or reports a different stop reason; elapsed wall
-    time alone must never turn an old blocked state into a new event.
+    Parameters: state - tracker snapshot; token - lifecycle token; reason - blocker identity.
+    Returns: whether delivery was recorded.
     """
+    print("state=<redacted> token=<redacted> reason=<redacted>", file=sys.stderr)
     key = _stopped_announcement_key(token, reason)
     parsed = parse_iso_timestamp(_stopped_announcements(state).get(key))
-    return parsed is not None
+    result = parsed is not None
+    print(result, file=sys.stderr)
+    return result
 
 
 def _clear_stopped_announcement(
@@ -243,11 +260,17 @@ def _clear_stopped_announcement(
     token: str,
     reason: str,
 ) -> None:
-    """Rearm STOPPED TTS after one agent's blocked condition has ended."""
+    """Rearm STOPPED TTS after one agent's blocked condition has ended.
+    Parameters: state - tracker snapshot; token - lifecycle token; reason - blocker identity.
+    Returns: None.
+    """
+    print("state=<redacted> token=<redacted> reason=<redacted>", file=sys.stderr)
     if not token or not reason:
+        print(None, file=sys.stderr)
         return
     key = _stopped_announcement_key(token, reason)
     _stopped_announcements(state).pop(key, None)
+    print(None, file=sys.stderr)
 
 
 def _record_stopped_announcement(
@@ -257,9 +280,14 @@ def _record_stopped_announcement(
     reason: str,
     now: datetime,
 ) -> None:
-    """Persist a successful STOPPED announcement for dedupe."""
+    """Persist a successful STOPPED announcement for dedupe.
+    Parameters: state - tracker snapshot; token - lifecycle token; reason - blocker identity; now - delivery time.
+    Returns: None.
+    """
+    print(f"state=<redacted> token=<redacted> reason=<redacted> now={now}", file=sys.stderr)
     key = _stopped_announcement_key(token, reason)
     _stopped_announcements(state)[key] = now.isoformat()
+    print(None, file=sys.stderr)
 
 
 def resolve_agent_workspace_number(
@@ -267,64 +295,44 @@ def resolve_agent_workspace_number(
     registry_rows: list[dict[str, Any]],
 ) -> str:
     """Resolve the workspace hosting an agent, without touching the desktop.
-
-    The tmux monitor runs as a systemd user service with no ``DISPLAY``, so
-    agent-tts cannot probe X11 for a workspace from here (and the focused
-    workspace would name where the *human* is looking anyway). ACC already keeps
-    a headless ``project path -> workspace`` catalog for the model status bar, so
-    that same mapping is reused here.
-
-    Args:
-        agent: Tracker agent record; ``project_path`` selects the workspace.
-        registry_rows: ACC session registry rows used to build the catalog view.
-
-    Returns:
-        The workspace number as a string, or ``""`` when no project claims the
-        agent's path (callers pass that through so TTS says "unknown workspace").
+    Parameters: agent - tracker record; registry_rows - session catalog.
+    Returns: workspace number or empty text.
     """
+    print("agent=<redacted> registry_rows=<redacted>", file=sys.stderr)
     project_path = str(agent.get("project_path") or agent.get("cwd") or "").strip()
     if not project_path:
-        return ""
+        result = ""
+        print("result=<redacted>", file=sys.stderr)
+        return result
     try:
         from acc_model_status_bar import resolve_workspace, workspace_map_for_registry
     except ImportError as exc:  # pragma: no cover - depends on install layout
         logger.info(f"workspace catalog unavailable: {exc}")
-        return ""
+        result = ""
+        print("result=<redacted>", file=sys.stderr)
+        return result
     try:
         mapping = workspace_map_for_registry(registry_rows)
         workspace = resolve_workspace(project_path, mapping)
     except (OSError, ValueError, TypeError) as exc:
         logger.warning(f"workspace resolution failed path={project_path}: {exc}")
-        return ""
-    return "" if workspace is None else str(workspace)
+        result = ""
+        print("result=<redacted>", file=sys.stderr)
+        return result
+    result = "" if workspace is None else str(workspace)
+    print("result=<redacted>", file=sys.stderr)
+    return result
 
 
 def stopped_announcement_text(agent: dict[str, Any], reason: str) -> str:
     """Build the spoken STOPPED message in the canonical announcement shape.
-
-    Mirrors ``agent_tts.engine.agent_announcement_text`` so a blocked run sounds
-    like every other event: the model name is spoken first, then the project.
-    Without this the stopped path spoke a bare folder name ("mk stopped"), which
-    identifies neither the model nor the project when several agents run at once.
-
-    Args:
-        agent: Tracker agent record; ``model_name`` and ``project_name`` are read
-            when present, falling back to the agent label.
-        reason: The blocked-state pane message explaining why the run stopped.
-
-    Returns:
-        The spoken message, e.g.
-        ``"GPT 6 Astra. Project mk stopped. Selected model is at capacity"``.
-        The model prefix is omitted when the record has no model name.
+    Parameters: agent - tracker record; reason - blocked banner.
+    Returns: spoken stop message.
     """
-    model_name = str(agent.get("model_name") or "").strip()
-    prefix = f"{model_name}. " if model_name else ""
-    project_name = str(
-        agent.get("project_name") or agent.get("label") or "Agent"
-    ).strip()
-    message = f"{prefix}Project {project_name} stopped."
-    reason_text = " ".join((reason or "").split())
-    return f"{message} {reason_text}".strip()
+    print("agent=<redacted> reason=<redacted>", file=sys.stderr)
+    result = _speech(agent, STOPPED_RUN_PHASE, reason)
+    print("result=<redacted>", file=sys.stderr)
+    return result
 
 
 def interrupted_announcement_text(agent: dict[str, Any]) -> str:
@@ -333,12 +341,9 @@ def interrupted_announcement_text(agent: dict[str, Any]) -> str:
     Parameters: agent - tracked model, project and fallback launcher label.
     Returns: interruption speech without terminal help or quota notices.
     """
-    print(f"agent={agent}")
-    model = str(agent.get("model_name") or "").strip()
-    project = str(agent.get("project_name") or agent.get("label") or "Agent").strip()
-    prefix = f"{model}. " if model else ""
-    result = f"{prefix}Project {project} was interrupted. Work has stopped."
-    print(result)
+    print("agent=<redacted>", file=sys.stderr)
+    result = _speech(agent, INTERRUPTED_RUN_PHASE, "")
+    print("result=<redacted>", file=sys.stderr)
     return result
 
 
@@ -349,25 +354,26 @@ def blocked_announcement_reason(agent: dict[str, Any], phase: str, reason: str) 
         reason - captured stop reason for ordinary capacity blocks.
     Returns: the ordinary reason or a stable interrupted-turn identity.
     """
-    print(f"agent={agent} phase={phase} reason={reason}")
-    result = reason
-    if phase == INTERRUPTED_RUN_PHASE:
-        # A pane can detect an abort before JSONL catches up. Its native start
-        # remains the same, so receiving the exact abort cannot repeat speech.
-        event = (parse_iso_timestamp(agent.get("active_started_at"))
-                 or parse_iso_timestamp(agent.get("interrupted_at"))
-                 or parse_iso_timestamp(agent.get("stopped_at")))
-        result = f"INTERRUPTED:{event.isoformat() if event else reason}"
-    print(result)
+    print(f"agent=<redacted> phase={phase} reason=<redacted>", file=sys.stderr)
+    times = (parse_iso_timestamp(agent.get(key))
+             for key in ("active_started_at", "interrupted_at", "stopped_at"))
+    result = acc_native.call(None, "stale_pane", action="reason", phase=phase, reason=reason,
+                             times=[value.isoformat() if value else None for value in times])
+    print("result=<redacted>", file=sys.stderr)
     return result
 
 
 def _clear_blocked_fields(agent: dict[str, Any]) -> None:
-    """Drop the stop/run-phase bookkeeping fields from a tracker agent record."""
+    """Drop the stop/run-phase bookkeeping fields from a tracker agent record.
+    Parameters: agent - mutable tracker record.
+    Returns: None.
+    """
+    print("agent=<redacted>", file=sys.stderr)
     agent.pop("run_phase", None)
     agent.pop("stopped_reason", None)
     agent.pop("stopped_at", None)
     agent.pop("stopped_tts_at", None)
+    print(None, file=sys.stderr)
 
 
 def interruption_has_resumed(agent: dict[str, Any]) -> bool:
@@ -376,11 +382,11 @@ def interruption_has_resumed(agent: dict[str, Any]) -> bool:
     Parameters: agent - tracker record with interruption and native start times.
     Returns: True only when an accepted start is newer than the interruption.
     """
-    print(f"agent={agent}")
-    interrupted_at = parse_iso_timestamp(agent.get("interrupted_at") or agent.get("stopped_at"))
-    started_at = parse_iso_timestamp(agent.get("active_started_at"))
-    result = bool(interrupted_at and started_at and started_at > interrupted_at)
-    print(result)
+    print("agent=<redacted>", file=sys.stderr)
+    result = acc_native.call(None, "stale_pane", action="resumed",
+                             start=_instant(agent.get("active_started_at")),
+                             end=_instant(agent.get("interrupted_at") or agent.get("stopped_at")))
+    print(result, file=sys.stderr)
     return result
 
 
@@ -390,42 +396,75 @@ def native_interruption_times(state: dict[str, Any]) -> dict[str, datetime]:
     Parameters: state - tracker snapshot with exact lifecycle contexts.
     Returns: launcher tokens mapped to their latest matched native abort instant.
     """
-    print(f"state={object.__repr__(state)}")
-    result: dict[str, datetime] = {}
-    for context in (state.get("session_context") or {}).values():
-        if not isinstance(context, dict) or context.get("workflow_outcome") != "Interrupted":
-            continue
-        token = context.get("lifecycle_agent_token")
-        turn = context.get("turn_id")
-        if not token or not turn or context.get("last_completed_turn_id") != turn:
-            continue
-        ended = parse_iso_timestamp(context.get("task_completed_at"))
-        if ended is not None and (token not in result or ended > result[token]):
-            result[token] = ended
-    print(result)
+    print(f"state={object.__repr__(state)}", file=sys.stderr)
+    contexts = (state.get("session_context") or {}).values()
+    ends = acc_native.call(None, "stale_pane", action="ends", contexts=[
+        (str(row.get("workflow_outcome") or ""), str(row.get("lifecycle_agent_token") or ""),
+         str(row.get("turn_id") or ""), str(row.get("last_completed_turn_id") or ""),
+         _instant(row.get("task_completed_at"))) for row in contexts if isinstance(row, dict)
+    ])
+    result = {token: _EPOCH + timedelta(microseconds=value) for token, value in ends.items()}
+    print("result=<redacted>", file=sys.stderr)
     return result
 
 
-def _mark_agent_run_phase(
-    agent: dict[str, Any],
-    *,
-    phase: str,
-    reason: str,
-    now: datetime,
-) -> None:
-    """Record a blocker while retaining its first detection instant.
-
-    Parameters: agent - tracker record; phase - blocked phase; reason - pane banner; now - detection clock.
-    Returns: None.
+def _instant(value: object) -> int | None:
+    """Convert tracker times to exact UTC microseconds for native comparison.
+    Parameters: value - stored timestamp or datetime.
+    Returns: microseconds since the epoch or None for unknown times.
     """
-    print(f"agent={agent} phase={phase} reason={reason} now={now}")
-    if agent.get("run_phase") != phase or agent.get("stopped_reason") != reason:
-        agent["stopped_at"] = now.isoformat()
-    if phase == INTERRUPTED_RUN_PHASE:
-        agent.setdefault("interrupted_at", agent.get("stopped_at") or now.isoformat())
-    agent["run_phase"] = phase
-    agent["stopped_reason"] = reason
-    print(None)
+    print("value=<redacted>", file=sys.stderr)
+    stamp = parse_iso_timestamp(value)
+    result = (stamp - _EPOCH) // timedelta(microseconds=1) if stamp else None
+    print(result, file=sys.stderr)
+    return result
+
+
+def _speech(agent: dict[str, Any], phase: str, reason: str) -> str:
+    """Project only spoken labels for the native announcement formatter.
+    Parameters: agent - tracker record; phase - blocker kind; reason - captured stop reason.
+    Returns: spoken announcement.
+    """
+    print(f"agent=<redacted> phase={phase} reason=<redacted>", file=sys.stderr)
+    result = acc_native.call(
+        None, "stale_pane", action="speech", phase=phase, reason=reason or "",
+        model=str(agent.get("model_name") or ""),
+        project=str(agent.get("project_name") or agent.get("label") or "Agent"),
+    )
+    print("result=<redacted>", file=sys.stderr)
+    return result
+
+
+def _observe(agent: dict[str, Any], native_end: datetime | None,
+             pane: str | None, reference: datetime) -> dict[str, Any]:
+    """Apply the lifecycle changes selected for this observation.
+    Parameters: agent - mutable tracker record; native_end - matched abort; pane - capture or None;
+        reference - detection clock.
+    Returns: native speech and recovery decisions.
+    """
+    print(f"agent=<redacted> native_end={native_end} pane=<redacted> reference={reference}", file=sys.stderr)
+    decision = acc_native.call(
+        None, "stale_pane", action="observe", start=_instant(agent.get("active_started_at")),
+        native=_instant(native_end), anchor=_instant(agent.get("interrupted_at") or agent.get("stopped_at")),
+        captured=pane is not None, banner=pane_run_phase(pane) if pane is not None else None,
+        previous_phase=str(agent.get("run_phase") or ""), previous_reason=str(agent.get("stopped_reason") or ""),
+    )
+    if decision["native"]:
+        agent["native_interrupted_at"] = agent["interrupted_at"] = native_end.isoformat()
+    else:
+        agent.pop("native_interrupted_at", None)
+    if decision["clear_anchor"]:
+        agent.pop("interrupted_at", None)
+    if decision["active"]:
+        phase, reason = decision["active"]
+        if decision["changed"]:
+            agent["stopped_at"] = (native_end if decision["native"] else reference).isoformat()
+        if phase == INTERRUPTED_RUN_PHASE:
+            agent.setdefault("interrupted_at", agent.get("stopped_at") or reference.isoformat())
+        agent["run_phase"] = phase
+        agent["stopped_reason"] = reason
+    print("decision=<redacted>", file=sys.stderr)
+    return decision
 
 
 def update_stopped_agents_from_panes(
@@ -491,7 +530,8 @@ def _update_stopped_agents_from_panes_impl(
         f"state={object.__repr__(state)} registry_rows={object.__repr__(registry_rows)} now={now} "
         f"capture_pane={capture_pane} tmux_has_session={tmux_has_session} "
         f"run_agent_tts={run_agent_tts} agent_tts_available={agent_tts_available} "
-        f"append_log={append_log} resolve_agent_workspace={resolve_agent_workspace}"
+        f"append_log={append_log} resolve_agent_workspace={resolve_agent_workspace}",
+        file=sys.stderr,
     )
     reference = now or datetime.now(timezone.utc)
     if reference.tzinfo is None:
@@ -499,7 +539,7 @@ def _update_stopped_agents_from_panes_impl(
     capture = capture_pane or capture_pane_tail
     agents = state.get("agents") or {}
     if not isinstance(agents, dict):
-        print(0)
+        print(0, file=sys.stderr)
         return 0
     by_feature = _agents_by_feature_key(agents)
     live_names = list_live_acc_tmux_names(registry_rows, tmux_has_session=tmux_has_session)
@@ -521,41 +561,14 @@ def _update_stopped_agents_from_panes_impl(
         token = str(agent.get("token") or "").strip()
         if not token:
             continue
-        native_end = native_ends.get(token)
-        started = parse_iso_timestamp(agent.get("active_started_at"))
-        native_blocked = native_end is not None and (started is None or started <= native_end)
-        if native_blocked:
-            agent["native_interrupted_at"] = native_end.isoformat()
-            agent["interrupted_at"] = native_end.isoformat()
-            _mark_agent_run_phase(agent, phase=INTERRUPTED_RUN_PHASE,
-                reason="Conversation interrupted", now=native_end)
-            blocked_or_unobserved_tokens.add(token)
-        else:
-            agent.pop("native_interrupted_at", None)
-        pane_text = capture(tmux_name)
-        if pane_text is None and not native_blocked:
-            # A transient tmux capture failure says nothing about pane state.
-            # Preserve STOPPED dedupe until a later successful capture proves
-            # that the blocker changed or recovered.
-            blocked_or_unobserved_tokens.add(token)
-            continue
-        phase_match = ((INTERRUPTED_RUN_PHASE, "Conversation interrupted")
-                       if native_blocked else pane_run_phase(pane_text or ""))
-        if not phase_match or phase_match[0] != INTERRUPTED_RUN_PHASE:
-            agent.pop("interrupted_at", None)
-        elif interruption_has_resumed(agent):
-            # Keep the detection anchor until new content displaces this
-            # banner; otherwise the same stale frame relatches next tick.
-            phase_match = None
-        if not phase_match:
-            continue
-        phase, reason = phase_match
-        blocked_or_unobserved_tokens.add(token)
-        previous_phase = str(agent.get("run_phase") or "").strip().upper()
         previous_reason = str(agent.get("stopped_reason") or "").strip()
-        if previous_phase == STOPPED_RUN_PHASE and (
-            phase != STOPPED_RUN_PHASE or previous_reason != reason
-        ):
+        decision = _observe(agent, native_ends.get(token), capture(tmux_name), reference)
+        if decision["protected"]:
+            blocked_or_unobserved_tokens.add(token)
+        if not decision["active"]:
+            continue
+        phase, reason = decision["active"]
+        if decision["rearm"]:
             _clear_stopped_announcement(
                 state, token=token, reason=previous_reason
             )
@@ -563,8 +576,7 @@ def _update_stopped_agents_from_panes_impl(
                 append_log(
                     f"stopped tts rearmed token={token} reason={previous_reason!r}"
                 )
-        _mark_agent_run_phase(agent, phase=phase, reason=reason, now=reference)
-        if previous_phase != phase and append_log is not None:
+        if decision["log_phase"] and append_log is not None:
             append_log(
                 f"{phase.lower()} agent token={token} tmux={tmux_name} reason={reason!r}"
             )
@@ -617,24 +629,18 @@ def _update_stopped_agents_from_panes_impl(
     for token, agent in list(agents.items()):
         if not isinstance(agent, dict):
             continue
-        if token in blocked_or_unobserved_tokens:
-            continue
-        if str(agent.get("run_phase") or "").strip().upper() not in _BLOCKED_RUN_PHASES:
-            continue
         previous_phase = str(agent.get("run_phase") or "").strip().upper()
-        if previous_phase in _BLOCKED_RUN_PHASES:
-            _clear_stopped_announcement(
-                state,
-                token=token,
-                reason=blocked_announcement_reason(agent, previous_phase,
-                    str(agent.get("stopped_reason") or "").strip()),
-            )
-            if append_log is not None:
-                append_log(
-                    f"stopped tts rearmed token={token} reason=pane recovered"
-                )
+        if not acc_native.call(None, "stale_pane", action="recover", phase=previous_phase,
+                               protected=token in blocked_or_unobserved_tokens):
+            continue
+        _clear_stopped_announcement(
+            state, token=token, reason=blocked_announcement_reason(
+                agent, previous_phase, str(agent.get("stopped_reason") or "").strip()),
+        )
+        if append_log is not None:
+            append_log(f"stopped tts rearmed token={token} reason=pane recovered")
         _clear_blocked_fields(agent)
         if append_log is not None:
             append_log(f"blocked phase cleared token={token}")
-    print(announced)
+    print(announced, file=sys.stderr)
     return announced

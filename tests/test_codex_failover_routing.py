@@ -521,3 +521,18 @@ def test_workspace_limit_follows_cx1_tile_with_legacy_off(state, monkeypatch):
         assert banners[row["tmux_name"]].prefix == "CX1→3"
     assert banners["acc-healthy"].prefix == "CX2→1"
     print(None)
+
+
+@pytest.mark.parametrize("used, incoming, expected", [
+    (95, False, False), (95, True, True), (95.1, False, True),
+    ("99", True, False), (101, True, False), (True, True, False),
+])
+def test_rolling_reserve(used, incoming, expected):
+    """Check rolling reserve decisions with malformed and boundary readings.
+    Parameters: used - poller percentage; incoming - new transfer flag; expected - reserve verdict.
+    Returns: None.
+    """
+    print(f"used={used} incoming={incoming} expected={expected}")
+    account = {"windows": [None, {"label": "rolling", "used_percent": used, "resets_at": 2000}]}
+    assert codex_failover.low_five_hour(account, 1000, incoming=incoming) is expected
+    print(None)
