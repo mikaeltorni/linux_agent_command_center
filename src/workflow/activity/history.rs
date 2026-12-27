@@ -1,5 +1,5 @@
 //! Recover the last native turn without replaying notifications or previous prompts.
-use super::{continuation, goal, prompt};
+use super::{goal, live, prompt};
 use serde::Serialize;
 use serde_json::{json, Value};
 use std::fs::File;
@@ -42,14 +42,14 @@ impl History {
     fn begin(&mut self, item: &Value) {
         eprintln!("self=<history> item=<start event>");
         let payload = &item["payload"];
-        let resume = continuation(payload) && !self.new_goal;
+        let (resume, mode) = live::initial(payload, self.new_goal);
         self.new_goal = false;
         self.start = Some((
             payload["turn_id"].as_str().unwrap_or_default().into(),
             item["timestamp"].as_str().unwrap_or_default().into(),
             resume,
         ));
-        self.mode = if resume { "continue" } else { "task" }.into();
+        self.mode = mode.into();
         self.prompt_at = 0.0;
         self.text.clear();
         self.end = None;
@@ -111,12 +111,7 @@ impl History {
                     .is_some_and(|(id, _, _)| turn.is_null() || turn == "" || turn == id)
                 {
                     self.end = Some(item["timestamp"].as_str().unwrap_or_default().into());
-                    self.outcome = if kind == "turn_aborted" {
-                        "Interrupted"
-                    } else {
-                        "Complete"
-                    }
-                    .into();
+                    self.outcome = live::outcome(kind).into();
                 }
             }
             (Some("event_msg"), "thread_goal_updated" | "user_message")
