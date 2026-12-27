@@ -53,7 +53,10 @@ def record_session(
         root - tracker state directory.
     Returns: the saved row. A linked note moves here from any older session.
     """
-    print(f"kind={kind} session_id={session_id} tmux_name={tmux_name} root={root}", file=sys.stderr)
+    print(f"kind={kind} project_path={project_path} project_name={project_name} summary=<redacted> "
+          f"tmux_name={tmux_name} session_id={session_id} launch_env=<redacted> launch_command=<redacted> "
+          f"copy_prompt=<redacted> tracker_executable={tracker_executable} runtime_session_id={runtime_session_id} "
+          f"pre_launch_runtime_session_id={pre_launch_runtime_session_id} root={root}", file=sys.stderr)
     saved = acc_native.call(logger, "sessions", action="record", root=str(root or state_dir()), entry={
         "id": session_id or "", "kind": kind, "summary": summary, "project_path": project_path,
         "project_name": project_name, "tmux_name": tmux_name, "launch_env": dict(launch_env or {}),

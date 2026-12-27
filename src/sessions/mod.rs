@@ -161,6 +161,7 @@ fn opened(row: &Row) -> &str {
 /// Parameters: root - tracker state directory; entry - launch fields, with an optional ID.
 /// Returns: the saved row and the sessions that lost the note.
 pub fn record(root: &Path, mut entry: Row) -> io::Result<(Row, Vec<String>)> {
+    eprintln!("root={} entry=<redacted>", root.display());
     if text(&entry, "id").is_empty() {
         let id = std::fs::read_to_string("/proc/sys/kernel/random/uuid")?;
         entry.insert("id".into(), id.trim().replace('-', "").into());
@@ -179,7 +180,7 @@ pub fn record(root: &Path, mut entry: Row) -> io::Result<(Row, Vec<String>)> {
         all.insert(id.clone(), entry.clone().into());
         (true, displaced)
     })?;
-    eprintln!("sessions::record displaced={}", displaced.len());
+    eprintln!("entry=<redacted> displaced={displaced:?}");
     Ok((entry, displaced))
 }
 
