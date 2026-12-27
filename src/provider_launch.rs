@@ -1,4 +1,5 @@
 //! Decisions made after the tracker parses a provider command.
+mod frontend;
 use crate::pytext::{is_space, strip};
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -6,6 +7,12 @@ use serde_json::{json, Value};
 #[derive(Deserialize)]
 #[serde(tag = "action", rename_all = "snake_case")]
 pub(crate) enum Operation {
+    Route(frontend::Entry),
+    Plan(frontend::Launch),
+    PinGoal {
+        prompt: String,
+        resume: bool,
+    },
     Mention {
         path: String,
     },
@@ -270,6 +277,9 @@ fn images(kind: &str, native: bool, paths: Vec<String>, header: &str, initial: &
 pub(crate) fn answer(operation: Operation) -> Value {
     eprintln!("operation=<private launch>");
     let result = match operation {
+        Operation::Route(entry) => frontend::route(entry),
+        Operation::Plan(launch) => frontend::plan(launch),
+        Operation::PinGoal { prompt, resume } => json!(frontend::pin_goal(&prompt, resume)),
         Operation::Mention { path } => json!(mention(&path)),
         Operation::Images {
             kind,

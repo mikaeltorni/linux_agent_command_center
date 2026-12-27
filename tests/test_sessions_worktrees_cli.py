@@ -144,3 +144,25 @@ def test_worktree_list_overlay_runs_zenity(monkeypatch):
     assert calls[0][0][0] == "zenity"
     assert "--text-info" in calls[0][0]
     assert "installation_scripts  actual_worktree  /wt" in calls[0][1]
+
+
+def test_all_worktrees_groups_nonempty_rows(monkeypatch, capsys):
+    """Retain session order and skip empty worktree sections in the aggregate list.
+    Parameters: monkeypatch - isolate worktree lookups; capsys - capture tracker output.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch} capsys={capsys}")
+    from test_agent_sessions_common import load_tracker_module
+
+    tracker = load_tracker_module()
+    args = tracker.parse_args(["sessions", "worktrees", "--all"])
+    rows = [{"summary": "First", "body": "one"}, {"body": "   "}, {"id": "last", "body": "two"}]
+    monkeypatch.setattr(tracker_sessions, "list_sessions", lambda: rows)
+    monkeypatch.setattr(tracker_sessions, "worktree_list_text_for_entry", lambda row: row["body"])
+    capsys.readouterr()
+    assert tracker.cmd_sessions_worktrees(args) == 0
+    assert capsys.readouterr().out == "First\none\n\nlast\ntwo\n"
+    rows.clear()
+    assert tracker.cmd_sessions_worktrees(args) == 0
+    assert capsys.readouterr().out == "No linked worktrees.\n"
+    print(None)

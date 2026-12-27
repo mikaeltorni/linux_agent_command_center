@@ -128,12 +128,10 @@ def cmd_sessions_worktrees(args) -> int:
     focused Kitty window's session. ``--runtime-id`` / ``--project`` select one
     session for tests; ``--all`` lists every recorded session.
 
-    Args:
-        args: Parsed CLI namespace.
-
-    Returns:
-        Process exit code (always 0).
+    Parameters: args - parsed session, project and display options.
+    Returns: zero after displaying the worktree list.
     """
+    print("args=<private>", file=sys.stderr)
     from session_worktree import session_worktree_list_text
     from tracker_sessions import (
         focused_kitty_window_title,
@@ -148,9 +146,9 @@ def cmd_sessions_worktrees(args) -> int:
     kind = str(getattr(args, "kind", "") or "codex").strip() or "codex"
     codex_home = str(getattr(args, "codex_home", "") or "").strip()
     if runtime_id and project:
-        text = session_worktree_list_text(kind, runtime_id, project, codex_home)
+        sections = [("", session_worktree_list_text(kind, runtime_id, project, codex_home))]
     elif getattr(args, "all", False):
-        blocks: list[str] = []
+        sections = []
         for entry in list_sessions():
             try:
                 body = worktree_list_text_for_entry(entry)
@@ -159,22 +157,22 @@ def cmd_sessions_worktrees(args) -> int:
                     f"session worktree list failed id={entry.get('runtime_session_id')}: {exc}"
                 )
                 continue
-            if not body.strip():
-                continue
             heading = str(entry.get("summary") or entry.get("id") or "")
-            blocks.append(f"{heading}\n{body}" if heading else body)
-        text = "\n\n".join(blocks)
+            sections.append((heading, body))
     else:
         title = str(getattr(args, "title", "") or "").strip()
         if not title:
             title = focused_kitty_window_title()
-        text = worktree_list_text_for_title(title)
-    if not text.strip():
-        text = "No linked worktrees."
+        sections = [("", worktree_list_text_for_title(title))]
+    text = acc_native.call(
+        None, "session_lifecycle", action="command", command_action="worktrees", sections=sections,
+    )
     if getattr(args, "gui", False):
         show_worktree_list_overlay(text)
+        print(0, file=sys.stderr)
         return 0
     print(text)
+    print(0, file=sys.stderr)
     return 0
 
 
@@ -187,32 +185,39 @@ def cmd_sessions_rename(args) -> int:
     Returns: zero on success, one on a rejected rename; on success stdout
         carries ``category=`` and ``category_source=`` lines for the UIs.
     """
-    print(f"args={args}")
+    print("args=<private>", file=sys.stderr)
     from summary_rename import rename_summary
     try:
         result = rename_summary(args.session_id, args.summary, category=args.category or None)
     except (ValueError, OSError) as error:
         print(str(error), file=sys.stderr)
-        print(1)
+        print(1, file=sys.stderr)
         return 1
     print(f"category={result.get('category', '')}")
     print(f"category_source={result.get('category_source', '')}")
-    print(0)
+    print(0, file=sys.stderr)
     return 0
 
 
 def cmd_sessions_list(args) -> int:
-    """Print recorded agent sessions."""
+    """Print recorded agent sessions.
+    Parameters: args - display options.
+    Returns: zero after printing.
+    """
+    print("args=<private>", file=sys.stderr)
     rows = list_sessions()
     if args.plain:
         for entry in rows:
             print(format_plain_row(entry))
+        print(0, file=sys.stderr)
         return 0
     if not rows:
         print("No agent sessions recorded yet.")
+        print(0, file=sys.stderr)
         return 0
     for entry in rows:
         print(format_plain_row(entry))
+    print(0, file=sys.stderr)
     return 0
 
 
@@ -222,7 +227,10 @@ def _attach_session_with_restore(session_id: str) -> int:
     Phrase Automation already created a provider-classed Kitty window for a
     Notes-linked command, so that path keeps its in-place attach. Raw CLI and
     terminal-browser attaches spawn an ACC-owned provider window instead.
+    Parameters: session_id - registered session.
+    Returns: attach status.
     """
+    print("session_id=<private>", file=sys.stderr)
     linked_to_notes = bool(
         (os.environ.get(KBW_NOTES_FILE_ENV) or "").strip()
         or (
@@ -230,43 +238,58 @@ def _attach_session_with_restore(session_id: str) -> int:
         ).strip()
     )
     if linked_to_notes:
-        return attach_session(
+        result = attach_session(
             session_id,
             runtime_id_resolver=resolve_runtime_session_id_for_restore,
             runtime_id_validator=runtime_session_id_exists,
             terminal_title_setter=set_terminal_prompt_title,
         )
+        print(result, file=sys.stderr)
+        return result
     rc = _attach_session_in_new_terminal_with_restore(session_id)
     if rc == 0 and not os.environ.get("TMUX"):
         from tracker_sessions import close_launching_kitty_window
 
         close_launching_kitty_window()
+    print(rc, file=sys.stderr)
     return rc
 
 
 def _attach_session_in_new_terminal_with_restore(session_id: str) -> int:
-    """Spawn a terminal attach, restoring with validated runtime ids when needed."""
+    """Spawn a terminal attach, restoring with validated runtime ids when needed.
+    Parameters: session_id - registered session.
+    Returns: terminal status.
+    """
+    print("session_id=<private>", file=sys.stderr)
     from tracker_sessions import attach_session_in_new_terminal
 
-    return attach_session_in_new_terminal(
+    result = attach_session_in_new_terminal(
         session_id,
         runtime_id_resolver=resolve_runtime_session_id_for_restore,
         runtime_id_validator=runtime_session_id_exists,
         route_monitor=True,
     )
+    print(result, file=sys.stderr)
+    return result
 
 
 def cmd_sessions_browse(_args) -> int:
-    """Interactively browse and attach to recorded agent sessions."""
+    """Interactively browse and attach to recorded agent sessions.
+    Parameters: _args - browser command.
+    Returns: browser status.
+    """
+    print("_args=<private>", file=sys.stderr)
     from tracker_sessions import ensure_gui_session_env
 
     ensure_gui_session_env()
-    return browse_sessions_interactive(
+    result = browse_sessions_interactive(
         list_sessions(),
         attach_fn=_attach_session_with_restore,
         overlay_attach_fn=_attach_session_in_new_terminal_with_restore,
         transfer_fn=_transfer_session_with_menu,
     )
+    print(result, file=sys.stderr)
+    return result
 
 
 def _transfer_receivers():
@@ -368,7 +391,7 @@ def _launch_transfer_selection(
         image_paths - saved images for the receiver.
     Returns: transfer status.
     """
-    print(f"session_id={session_id} harness={harness} prompt=<redacted> "
+    print(f"session_id=<private> harness={harness} prompt=<redacted> "
           f"codex_instance={codex_instance} model={model} effort={effort} image_paths=<private>", file=sys.stderr)
     if HARNESS_TO_KIND.get(harness) == "antigravity":
         model, effort = antigravity_selection(model, effort)
@@ -483,7 +506,7 @@ def _desktop_command_source(args):
     Parameters: args - parsed exact session id or focused Kitty title.
     Returns: the matching registry row, or None.
     """
-    print(f"args={args}", file=sys.stderr)
+    print("args=<private>", file=sys.stderr)
     session_id = str(getattr(args, "session_id", "") or "").strip()
     title = str(getattr(args, "title", "") or "").strip()
     source = get_session(session_id) if session_id else resolve_transfer_session_by_window_title(title)
@@ -497,7 +520,7 @@ def cmd_transfer_window(args) -> int:
     Parameters: args - parsed exact session id or focused window title.
     Returns: picker status, or 2 if the source cannot be resolved.
     """
-    print(f"args={args}", file=sys.stderr)
+    print("args=<private>", file=sys.stderr)
     source = _desktop_command_source(args)
     if source is None:
         selector = "that id" if getattr(args, "session_id", None) else "focused window title"
@@ -521,10 +544,9 @@ def _stopped_secondary_codex_sources(
     print("snapshot=<redacted> registry_rows=<redacted>", file=sys.stderr)
     rows = []
     for entry in registry_rows:
-        env = entry.get("launch_env")
         rows.append((
             str(entry.get("tmux_name") or ""), str(entry.get("kind") or ""),
-            str(env.get(ACC_CODEX_INSTANCE_ENV) or "") if isinstance(env, dict) else "",
+            _batch_account(entry),
             TRANSFERRED_SOURCE_SESSION_TAG in (entry.get("session_tags") or []),
         ))
     candidates = acc_native.call(
@@ -537,7 +559,11 @@ def _stopped_secondary_codex_sources(
 
 
 def _current_stopped_secondary_codex_sources() -> list[dict]:
-    """Read a fresh publisher snapshot before offering or launching transfers."""
+    """Read a fresh publisher snapshot before offering or launching transfers.
+    Parameters: none.
+    Returns: eligible session records.
+    """
+    print("parameters=none", file=sys.stderr)
     snapshot = read_status_snapshot()
     try:
         updated = datetime.fromisoformat(str(snapshot.get("updated_at") or ""))
@@ -546,41 +572,52 @@ def _current_stopped_secondary_codex_sources() -> list[dict]:
         age = float("inf")
     if not 0 <= age <= 30:
         append_log(f"batch transfer skipped stale status age={age}")
+        print([], file=sys.stderr)
         return []
-    return _stopped_secondary_codex_sources(snapshot, list_sessions())
+    result = _stopped_secondary_codex_sources(snapshot, list_sessions())
+    print("result=<private>", file=sys.stderr)
+    return result
 
 
 def _codex_destination_usage_limited(instance: int) -> bool:
-    """Refuse a batch before opening windows on an already blocked account."""
-    for row in list_sessions():
+    """Refuse a batch before opening windows on an already blocked account.
+    Parameters: instance - selected account.
+    Returns: whether the account is blocked.
+    """
+    print(f"instance={instance}", file=sys.stderr)
+    registry = list_sessions()
+    candidates = acc_native.call(
+        None, "session_lifecycle", action="command", command_action="probe",
+        destination=str(instance), rows=[
+            (str(row.get("kind") or ""), _batch_account(row)) for row in registry
+        ],
+    )
+    for index in candidates:
+        row = registry[index]
         if (
-            row.get("kind") == "codex"
-            and str((row.get("launch_env") or {}).get(ACC_CODEX_INSTANCE_ENV) or "") == str(instance)
-            and tmux_has_session(str(row.get("tmux_name") or ""))
+            tmux_has_session(str(row.get("tmux_name") or ""))
             and transfer_receiver_health(str(row.get("id") or ""), wait_seconds=0) == "usage_limited"
         ):
+            print(True, file=sys.stderr)
             return True
+    print(False, file=sys.stderr)
     return False
 
 
-def cmd_transfer_stopped(args) -> int:
-    """Choose one CX destination, then reuse transfer for each eligible source.
-
-    Thin wrapper delegating to _cmd_transfer_stopped_impl.
-    Parameters: args.
-    Returns: the _cmd_transfer_stopped_impl result.
+def _batch_account(row: dict) -> str:
+    """Read the recorded account without transmitting the launch environment.
+    Parameters: row - registry bookmark.
+    Returns: the stored account or empty text.
     """
-    print(f"args={args}", file=sys.stderr)
-    _result = _cmd_transfer_stopped_impl(args)
-    print(_result, file=sys.stderr)
-    return _result
+    print("row=<private>", file=sys.stderr)
+    env = row.get("launch_env")
+    account = str(env.get(ACC_CODEX_INSTANCE_ENV) or "") if isinstance(env, dict) else ""
+    print("account=<private>", file=sys.stderr)
+    return account
 
-def _cmd_transfer_stopped_impl(args) -> int:
-    """Choose one CX destination, then reuse transfer for each eligible source.
 
-    The same published STOPPED snapshot that drives the status UI is checked
-    again before submitting the batch. Children open receiving terminals together;
-    clearing the picker's Kitty id prevents a child from closing the menu.
+def cmd_transfer_stopped(args) -> int:
+    """Choose one CX destination and recheck stopped sources before launching.
     Parameters: args - parsed batch transfer command.
     Returns: zero on success or cancellation, one for failed transfers and two for invalid destinations.
     """
@@ -629,74 +666,93 @@ def _cmd_transfer_stopped_impl(args) -> int:
         append_log(f"batch transfer refused usage-limited destination={destination}")
         print(1, file=sys.stderr)
         return 1
+    status = _run_stopped_transfers(sources, destination)
+    print(status, file=sys.stderr)
+    return status
+
+
+_MAX_BATCH_TRANSFERS = 6
+
+
+def _launch_stopped_transfers(commands):
+    """Run planned transfers without passing the picker's Kitty connection.
+    Parameters: commands - ordered child argument lists.
+    Returns: process outcomes or launch errors in the same order.
+    """
+    print("commands=<private>", file=sys.stderr)
     child_env = dict(os.environ)
     child_env.pop("KITTY_WINDOW_ID", None)
     child_env.pop("KITTY_LISTEN_ON", None)
-    known_session_ids = {str(row.get("id") or "") for row in list_sessions()}
-    failed = 0
-    transferred = 0
-    receiver_ids = []
-    current_ids = {
-        str(row.get("id") or "") for row in _current_stopped_secondary_codex_sources()
-        if str((row.get("launch_env") or {}).get(ACC_CODEX_INSTANCE_ENV) or "") != str(destination)
-    }
-    eligible = []
-    for entry in sources:
-        session_id = str(entry.get("id") or "").strip()
-        tmux_name = str(entry.get("tmux_name") or "").strip()
-        if not session_id or session_id not in current_ids:
-            append_log(f"batch transfer source skipped changed session={session_id} tmux={tmux_name}")
-            continue
-        eligible.append(entry)
 
-    def launch(entry: dict) -> subprocess.CompletedProcess[str] | OSError:
+    def launch(argv):
         """Start one independent transfer.
-        Parameters: entry - source bookmark.
+        Parameters: argv - native transfer arguments.
         Returns: the child process result or launch error.
         """
-        print("entry=<redacted session>", file=sys.stderr)
-        session_id = str(entry.get("id") or "")
-        argv = acc_native.call(
-            None, "session_lifecycle", action="handoff", step="batch",
-            source=session_id, destination=str(destination),
-        )
-        append_log(f"batch transfer launching source={session_id} destination={destination}")
+        print("argv=<private>", file=sys.stderr)
         try:
-            result = subprocess.run(argv, env=child_env, capture_output=True, text=True, check=False)
-        except OSError as exc:
+            result = subprocess.run(
+                argv, env=child_env, capture_output=True, text=True, check=False, timeout=300,
+            )
+        except (OSError, subprocess.TimeoutExpired) as exc:
             print("result=<redacted launch error>", file=sys.stderr)
             return exc
         print("result=<redacted process>", file=sys.stderr)
         return result
 
-    # Transfer children run in parallel; collect their results in source order.
-    with ThreadPoolExecutor(max_workers=max(1, len(eligible))) as pool:
-        results = list(pool.map(launch, eligible))
-    for entry, result in zip(eligible, results):
+    results = []
+    if commands:
+        with ThreadPoolExecutor(max_workers=min(_MAX_BATCH_TRANSFERS, len(commands))) as pool:
+            results = list(pool.map(launch, commands))
+    print("results=<private>", file=sys.stderr)
+    return results
+
+
+def _run_stopped_transfers(sources, destination):
+    """Apply the fresh batch plan and focus the last verified receiver.
+    Parameters: sources - originally offered records; destination - selected Codex account.
+    Returns: one if any transfer or final focus failed, zero otherwise.
+    """
+    print("sources=<private> destination=<private>", file=sys.stderr)
+    known_session_ids = {str(row.get("id") or "") for row in list_sessions()}
+    plan = acc_native.call(
+        None, "session_lifecycle", action="handoff", step="batch",
+        sources=[str(row.get("id") or "") for row in sources], destination=str(destination),
+        current=[(str(row.get("id") or ""), _batch_account(row))
+                 for row in _current_stopped_secondary_codex_sources()],
+    )
+    eligible = []
+    commands = []
+    for entry, argv in zip(sources, plan, strict=True):
+        if argv is None:
+            append_log("batch transfer source skipped changed session")
+            continue
+        eligible.append(entry)
+        commands.append(argv)
+    results = _launch_stopped_transfers(commands)
+    receiver_ids = []
+    for entry, result in zip(eligible, results, strict=True):
         session_id = str(entry.get("id") or "")
         tmux_name = str(entry.get("tmux_name") or "")
-        if isinstance(result, OSError):
-            append_log(f"batch transfer launch failed source={session_id}: {result}")
-            exc = result
-            print(f"Could not transfer {entry.get('summary') or session_id}: {exc}", file=sys.stderr)
-            failed += 1
-            continue
-        if result.returncode:
-            append_log(f"batch transfer failed source={session_id} exit={result.returncode} error={result.stderr.strip()[:300]}")
-            print(f"Could not transfer {entry.get('summary') or session_id}: {result.stderr.strip()[:300]}", file=sys.stderr)
-            failed += 1
+        if isinstance(result, subprocess.TimeoutExpired):
+            reason = "transfer timed out"
+        elif isinstance(result, OSError):
+            reason = str(result)
+        elif result.returncode:
+            reason = result.stderr.strip()[:300]
         else:
             receiver = _transfer_receiver(known_session_ids, tmux_name, str(destination))
-            if receiver is None:
-                append_log(f"batch transfer missing receiver source={session_id} destination={destination}")
-                print(f"Could not transfer {entry.get('summary') or session_id}: receiver window did not start.", file=sys.stderr)
-                failed += 1
+            if receiver is not None:
+                receiver_id = str(receiver["id"])
+                known_session_ids.add(receiver_id)
+                receiver_ids.append(receiver_id)
+                append_log("batch transfer receiver ready")
                 continue
-            receiver_id = str(receiver["id"])
-            known_session_ids.add(receiver_id)
-            receiver_ids.append(receiver_id)
-            transferred += 1
-            append_log(f"batch transfer receiver ready source={session_id} receiver={receiver_id} destination={destination}")
+            reason = "receiver window did not start."
+        append_log("batch transfer failed")
+        print(f"Could not transfer {entry.get('summary') or session_id}: {reason}", file=sys.stderr)
+    transferred = len(receiver_ids)
+    failed = len(results) - transferred
     print(f"Started {transferred} Codex transfer(s) on CX{destination}; {failed} failed.")
     if receiver_ids and not focus_attached_session_window(receiver_ids[-1]):
         print("Receiver is available in Super+S, but its terminal could not be focused.", file=sys.stderr)
