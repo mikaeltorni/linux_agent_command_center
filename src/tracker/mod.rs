@@ -10,6 +10,7 @@ pub mod lmstudio;
 pub mod model_status;
 pub mod names;
 pub mod nested;
+pub mod ownership;
 pub mod queue;
 pub mod scan;
 mod sessions;

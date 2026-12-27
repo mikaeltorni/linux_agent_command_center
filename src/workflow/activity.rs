@@ -1,6 +1,6 @@
 //! Interpret native workflow activity without retaining private messages.
 mod history;
-mod live;
+pub(crate) mod live;
 use crate::pytext::{strip, truthy};
 use regex::Regex;
 use serde::Deserialize;
