@@ -25,6 +25,8 @@ pub enum Operation {
         kinds: Option<BTreeSet<String>>,
     },
     Terminals(Terminals),
+    Login(super::boot::Login),
+    Continue(super::boot::Evidence),
     Identity(super::recovery::Identity),
     Retry(super::recovery::Retry),
 }
@@ -182,6 +184,8 @@ pub fn answer(operation: Operation) -> Value {
         Operation::Accept { row, candidate } => json!(registry::accepts(&row, strip(&candidate))),
         Operation::Restore { rows, kinds } => json!(restore(rows, kinds)),
         Operation::Terminals(options) => json!(terminals(options)),
+        Operation::Login(request) => super::boot::begin(request),
+        Operation::Continue(evidence) => super::boot::decide(evidence),
         Operation::Identity(request) => super::recovery::identity(request),
         Operation::Retry(request) => super::recovery::retry(request),
     };
