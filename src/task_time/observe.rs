@@ -129,9 +129,12 @@ fn advance(db: &Connection, key: &str, task: &Task, sight: &Sight, last: &Before
 /// Parameters: db - database inside a transaction; task - current plan; sight - this look.
 /// Returns: the estimate with the measured active seconds.
 pub fn observe(db: &Connection, task: &Task, sight: &Sight) -> rusqlite::Result<Value> {
+    eprintln!("db=<connection> task=<private plan> sight=<private observation>");
     let (plan, labels) = (&task.plan, &task.labels);
     if sight.session.is_empty() || plan.total == 0 || !plan.has_steps {
-        return forecast::estimate(db, plan, labels, None);
+        let result = forecast::estimate(db, plan, labels, None)?;
+        eprintln!("result=<forecast>");
+        return Ok(result);
     }
     let identity = |scope: &str| {
         format!("history:{}:{scope}", if sight.sample.is_empty() { &sight.session } else { &sight.sample })
@@ -169,5 +172,6 @@ pub fn observe(db: &Connection, task: &Task, sight: &Sight) -> rusqlite::Result<
     let mut result = forecast::estimate(db, plan, labels, Some(seen))?;
     result["observed_active_seconds"] = json!(clock.active);
     forecast::remember(db, &key, plan, labels, clock.active, &result)?;
+    eprintln!("result=<observed forecast>");
     Ok(result)
 }
