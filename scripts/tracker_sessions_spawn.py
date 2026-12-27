@@ -92,7 +92,7 @@ def _read_terminal_stderr_sink(sink: Any, process: object) -> str:
     Parameters: sink - temporary file sink passed to Popen, or None; process - exited process.
     Returns: decoded stderr text, or an empty string when none was captured.
     """
-    print(f"sink={sink} process={process}", file=sys.stderr)
+    print(f"sink={sink} process=<redacted>", file=sys.stderr)
     text = ""
     if sink is not None:
         try:
@@ -104,7 +104,7 @@ def _read_terminal_stderr_sink(sink: Any, process: object) -> str:
         text = payload.decode("utf-8", "replace").strip() if isinstance(payload, bytes) else str(payload or "").strip()
     if not text:
         text = _terminal_stderr_text(process)
-    print(text, file=sys.stderr)
+    print("text=<redacted terminal output>", file=sys.stderr)
     return text
 
 

@@ -76,7 +76,12 @@ def _runtime_user_id() -> str:
 
 
 def ensure_gui_session_env() -> None:
-    """Populate DISPLAY/DBUS/PATH so hotkey-launched pickers can open."""
+    """Populate DISPLAY/DBUS/PATH so hotkey-launched pickers can open.
+
+    Parameters: none.
+    Returns: None.
+    """
+    print("parameters=none", file=sys.stderr)
     home = Path.home()
     local_bin = home / ".local" / "bin"
     path_parts = [str(local_bin), "/usr/local/bin", "/usr/bin", "/bin"]
@@ -92,6 +97,7 @@ def ensure_gui_session_env() -> None:
         bus = Path(runtime) / "bus"
         if bus.exists():
             os.environ["DBUS_SESSION_BUS_ADDRESS"] = f"unix:path={bus}"
+    print(None, file=sys.stderr)
 
 
 @log_call(logger)
