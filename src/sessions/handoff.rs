@@ -25,16 +25,17 @@ pub enum Request {
         destination: Option<String>,
         rows: Vec<Candidate>,
     },
-    Recovery {
-        registered: bool,
-        launched: bool,
-        health: Option<String>,
+    Identity,
+    Inputs(Inputs),
+    Instance {
+        kind: String,
     },
+    Recovery(Outcome),
 }
 
 /// Dispatch a typed transfer step.
 /// Parameters: request - decoded launch or receiver facts.
-/// Returns: launch arguments, environment patch, candidate indices or recovery action.
+/// Returns: launch arguments, input defaults, account refusal, environment changes, candidates or recovery action.
 pub(super) fn answer(request: Request) -> Value {
     eprintln!("request=<redacted handoff>");
     let result = match request {
@@ -64,11 +65,20 @@ pub(super) fn answer(request: Request) -> Value {
             destination,
             rows,
         } => receivers(known, source, destination, rows),
-        Request::Recovery {
-            registered,
-            launched,
-            health,
-        } => recovery(registered, launched, health.as_deref()),
+        Request::Identity => json!([
+            "ACC_RUN_ID",
+            "ACC_SKIP_TRACKER",
+            "ATTS_SUPPRESS_ANNOUNCEMENTS",
+            "ACC_RAW_LAUNCH",
+            "ACC_MODEL_NAME",
+            "ACC_LABEL",
+            "ACC_PROJECT_PATH",
+            "ACC_AGENT_PROJECT_NAME",
+            "ACC_INSTANCE"
+        ]),
+        Request::Inputs(fields) => inputs(fields),
+        Request::Instance { kind } => instance_refusal(&kind),
+        Request::Recovery(outcome) => recovery(outcome),
     };
     eprintln!("result=<redacted handoff>");
     result
@@ -126,17 +136,137 @@ fn receivers(
     json!(result)
 }
 
-/// Decide whether a wrapped launch requires a health probe or rollback.
-/// Parameters: registered - receiver found; launched - launcher succeeded; health - probe result if available.
-/// Returns: the next recovery action.
-fn recovery(registered: bool, launched: bool, health: Option<&str>) -> Value {
-    eprintln!("registered={registered} launched={launched} health={health:?}");
-    let action = match (registered, launched, health) {
-        (false, true, _) => "missing",
-        (false, false, _) | (true, true, Some("ready")) => "finish",
-        (true, true, None) => "probe",
-        _ => "restore",
+#[derive(Deserialize)]
+pub struct Inputs {
+    explicit: BTreeMap<String, String>,
+    directory: String,
+    pane: String,
+    inherited: (String, String),
+    bridge: Option<bool>,
+    compact: bool,
+    dry_run: bool,
+    copy_only: bool,
+}
+
+/// Resolve explicit command fields before inheriting the source window and notes.
+/// Parameters: fields - selected transfer arguments, source metadata and optional bridge availability.
+/// Returns: plan arguments and detachment flag or null when the bridge needs checking.
+fn inputs(fields: Inputs) -> Value {
+    eprintln!("fields=<private transfer>");
+    let mut args = fields.explicit;
+    let (note, file) = fields.inherited;
+    let inherited_only = (!note.is_empty() || !file.is_empty())
+        && !args.contains_key("note_id")
+        && !args.contains_key("notes_file");
+    if inherited_only && fields.bridge.is_none() {
+        eprintln!("null");
+        return Value::Null;
+    }
+    let detach = inherited_only && fields.bridge == Some(false);
+    if !detach {
+        args.entry("note_id".into()).or_insert(note);
+        args.entry("notes_file".into()).or_insert(file);
+    }
+    args.entry("session_id".into()).or_insert(fields.pane);
+    let mut plan = json!({
+        "worktree":args.remove("worktree").unwrap_or(fields.directory),
+        "prompt":args.remove("prompt").unwrap_or_default(),
+        "note_text":args.remove("note_text").unwrap_or_default(),
+        "compact":fields.compact, "dry_run":fields.dry_run, "close_source":!fields.copy_only,
+    });
+    for key in [
+        "session_id",
+        "note_id",
+        "notes_file",
+        "harness",
+        "model",
+        "effort",
+    ] {
+        plan[key] = json!(args.remove(key).filter(|v| !v.is_empty()));
+    }
+    eprintln!("result=<private transfer plan>");
+    json!([plan, detach])
+}
+
+/// Reject a pinned account for a runtime that cannot use it.
+/// Parameters: kind - selected runtime.
+/// Returns: rejection message or null for a Codex receiver.
+fn instance_refusal(kind: &str) -> Value {
+    eprintln!("kind={kind}");
+    let result = json!((kind != "codex").then_some("--codex-instance requires the ca harness"));
+    eprintln!("{result}");
+    result
+}
+
+#[derive(Deserialize)]
+pub struct Outcome {
+    status: i64,
+    wrapped_source: bool,
+    registered: Option<bool>,
+    health: Option<String>,
+    linked: bool,
+    marked: Option<bool>,
+    kind: String,
+    pinned: bool,
+}
+
+/// Check receiver availability before updating any linked note.
+/// Parameters: outcome - launch status, receiver registration and health.
+/// Returns: next observation or failure, restoration flag, exit status and user-facing error.
+fn receiver_check(outcome: &Outcome) -> Option<Value> {
+    eprintln!("outcome=<private launch>");
+    let result = match (
+        outcome.wrapped_source,
+        outcome.registered,
+        outcome.status,
+        outcome.health.as_deref(),
+    ) {
+        (false, _, _, _) => None,
+        (true, None, _, _) => Some(json!(["lookup", false, null, null])),
+        (true, Some(false), 0, _) => Some(json!([
+            "missing",
+            false,
+            1,
+            "receiving session was not registered."
+        ])),
+        (true, Some(true), 0, None) => Some(json!(["probe", false, null, null])),
+        (true, Some(true), 0, Some("ready")) => None,
+        (true, Some(true), 0, Some(reason)) => Some(json!([
+            "unusable",
+            true,
+            1,
+            format!(
+                "receiving session is {}; source remains available.",
+                reason.replace('_', " ")
+            )
+        ])),
+        (true, Some(registered), status, _) => Some(json!(["finish", registered, status, null])),
     };
-    eprintln!("{action}");
-    json!(action)
+    eprintln!("result=<receiver decision>");
+    result
+}
+
+/// Finalize a transfer only after successful receiver verification and any note update.
+/// Parameters: outcome - current launch, receiver and note observations.
+/// Returns: requested operation, rollback flag, final status and optional message.
+fn recovery(outcome: Outcome) -> Value {
+    eprintln!("outcome=<private transfer>");
+    let result = if let Some(check) = receiver_check(&outcome) {
+        check
+    } else if outcome.status != 0 || !outcome.linked || outcome.marked == Some(true) {
+        json!(["finish", false, outcome.status, null])
+    } else if outcome.marked == Some(false) {
+        json!([
+            "retarget_failed",
+            outcome.registered == Some(true),
+            1,
+            "linked note could not be retargeted; source remains available."
+        ])
+    } else if outcome.kind == "codex" && !outcome.pinned {
+        json!(["selected_account", false, null, null])
+    } else {
+        json!(["retarget", false, null, null])
+    };
+    eprintln!("result=<transfer decision>");
+    result
 }

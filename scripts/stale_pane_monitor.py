@@ -185,17 +185,6 @@ def _agents_by_feature_key(agents: dict[str, Any]) -> dict[str, dict[str, Any]]:
     return indexed
 
 
-def _stopped_announcement_key(token: str, reason: str) -> str:
-    """Return a stable digest identifying one stop announcement (token + reason).
-    Parameters: token - lifecycle token; reason - blocker identity.
-    Returns: persistent announcement digest.
-    """
-    print("token=<redacted> reason=<redacted>", file=sys.stderr)
-    result = acc_native.call(None, "stale_pane", action="key", token=token, reason=reason)
-    print("result=<redacted>", file=sys.stderr)
-    return result
-
-
 def parse_iso_timestamp(value: object) -> datetime | None:
     """Parse an ISO-8601 timestamp into a UTC datetime.
 
@@ -234,60 +223,6 @@ def _stopped_announcements(state: dict[str, Any]) -> dict[str, str]:
     result = seen
     print("result=<redacted>", file=sys.stderr)
     return result
-
-
-def _stopped_already_announced(
-    state: dict[str, Any],
-    *,
-    token: str,
-    reason: str,
-) -> bool:
-    """Return whether this unchanged STOPPED condition was already announced.
-    Parameters: state - tracker snapshot; token - lifecycle token; reason - blocker identity.
-    Returns: whether delivery was recorded.
-    """
-    print("state=<redacted> token=<redacted> reason=<redacted>", file=sys.stderr)
-    key = _stopped_announcement_key(token, reason)
-    parsed = parse_iso_timestamp(_stopped_announcements(state).get(key))
-    result = parsed is not None
-    print(result, file=sys.stderr)
-    return result
-
-
-def _clear_stopped_announcement(
-    state: dict[str, Any],
-    *,
-    token: str,
-    reason: str,
-) -> None:
-    """Rearm STOPPED TTS after one agent's blocked condition has ended.
-    Parameters: state - tracker snapshot; token - lifecycle token; reason - blocker identity.
-    Returns: None.
-    """
-    print("state=<redacted> token=<redacted> reason=<redacted>", file=sys.stderr)
-    if not token or not reason:
-        print(None, file=sys.stderr)
-        return
-    key = _stopped_announcement_key(token, reason)
-    _stopped_announcements(state).pop(key, None)
-    print(None, file=sys.stderr)
-
-
-def _record_stopped_announcement(
-    state: dict[str, Any],
-    *,
-    token: str,
-    reason: str,
-    now: datetime,
-) -> None:
-    """Persist a successful STOPPED announcement for dedupe.
-    Parameters: state - tracker snapshot; token - lifecycle token; reason - blocker identity; now - delivery time.
-    Returns: None.
-    """
-    print(f"state=<redacted> token=<redacted> reason=<redacted> now={now}", file=sys.stderr)
-    key = _stopped_announcement_key(token, reason)
-    _stopped_announcements(state)[key] = now.isoformat()
-    print(None, file=sys.stderr)
 
 
 def resolve_agent_workspace_number(
@@ -355,25 +290,23 @@ def blocked_announcement_reason(agent: dict[str, Any], phase: str, reason: str) 
     Returns: the ordinary reason or a stable interrupted-turn identity.
     """
     print(f"agent=<redacted> phase={phase} reason=<redacted>", file=sys.stderr)
-    times = (parse_iso_timestamp(agent.get(key))
-             for key in ("active_started_at", "interrupted_at", "stopped_at"))
     result = acc_native.call(None, "stale_pane", action="reason", phase=phase, reason=reason,
-                             times=[value.isoformat() if value else None for value in times])
+                             times=_block_times(agent))
     print("result=<redacted>", file=sys.stderr)
     return result
 
 
-def _clear_blocked_fields(agent: dict[str, Any]) -> None:
-    """Drop the stop/run-phase bookkeeping fields from a tracker agent record.
-    Parameters: agent - mutable tracker record.
-    Returns: None.
+def _block_times(agent: dict[str, Any]) -> list[str | None]:
+    """Normalize stored timestamps for the native per-turn identity.
+    Parameters: agent - tracker record.
+    Returns: UTC start, interruption and stop times or missing markers.
     """
-    print("agent=<redacted>", file=sys.stderr)
-    agent.pop("run_phase", None)
-    agent.pop("stopped_reason", None)
-    agent.pop("stopped_at", None)
-    agent.pop("stopped_tts_at", None)
-    print(None, file=sys.stderr)
+    print("agent=<private>", file=sys.stderr)
+    times = (parse_iso_timestamp(agent.get(key))
+             for key in ("active_started_at", "interrupted_at", "stopped_at"))
+    result = [value.isoformat() if value else None for value in times]
+    print("result=<private times>", file=sys.stderr)
+    return result
 
 
 def interruption_has_resumed(agent: dict[str, Any]) -> bool:
@@ -444,27 +377,93 @@ def _observe(agent: dict[str, Any], native_end: datetime | None,
     """
     print(f"agent=<redacted> native_end={native_end} pane=<redacted> reference={reference}", file=sys.stderr)
     decision = acc_native.call(
-        None, "stale_pane", action="observe", start=_instant(agent.get("active_started_at")),
-        native=_instant(native_end), anchor=_instant(agent.get("interrupted_at") or agent.get("stopped_at")),
-        captured=pane is not None, banner=pane_run_phase(pane) if pane is not None else None,
-        previous_phase=str(agent.get("run_phase") or ""), previous_reason=str(agent.get("stopped_reason") or ""),
+        None, "stale_pane", action="tick", token=str(agent["token"]).strip(),
+        now=reference.isoformat(), times=_block_times(agent), has_anchor="interrupted_at" in agent,
+        stopped=str(agent.get("stopped_at") or ""), voice=str(agent.get("voice") or ""),
+        home=str(agent.get("codex_home") or ""), model=str(agent.get("model_name") or ""),
+        project=str(agent.get("project_name") or agent.get("label") or "Agent"),
+        observation=dict(
+            start=_instant(agent.get("active_started_at")), native=_instant(native_end),
+            anchor=_instant(agent.get("interrupted_at") or agent.get("stopped_at")),
+            captured=pane is not None, banner=pane_run_phase(pane) if pane is not None else None,
+            previous_phase=str(agent.get("run_phase") or ""),
+            previous_reason=str(agent.get("stopped_reason") or ""),
+        ),
     )
-    if decision["native"]:
-        agent["native_interrupted_at"] = agent["interrupted_at"] = native_end.isoformat()
-    else:
-        agent.pop("native_interrupted_at", None)
-    if decision["clear_anchor"]:
-        agent.pop("interrupted_at", None)
-    if decision["active"]:
-        phase, reason = decision["active"]
-        if decision["changed"]:
-            agent["stopped_at"] = (native_end if decision["native"] else reference).isoformat()
-        if phase == INTERRUPTED_RUN_PHASE:
-            agent.setdefault("interrupted_at", agent.get("stopped_at") or reference.isoformat())
-        agent["run_phase"] = phase
-        agent["stopped_reason"] = reason
+    for field in decision["remove"]:
+        agent.pop(field, None)
+    agent.update(decision["set"])
     print("decision=<redacted>", file=sys.stderr)
     return decision
+
+
+def _recover_blocks(state, agents, protected, append_log):
+    """Apply the native recovery batch to the original mutable records.
+    Parameters: state - tracker snapshot; agents - tracker records; protected - active or unknown tokens;
+        append_log - optional existing event sink.
+    Returns: None
+    """
+    print("state=<private> agents=<private> protected=<private> append_log=<callback>", file=sys.stderr)
+    records = [(token, agent) for token, agent in agents.items() if isinstance(agent, dict)]
+    patch = acc_native.call(None, "stale_pane", action="recovery", protected=list(protected),
+        records=[(str(token), str(agent.get("run_phase") or ""), str(agent.get("stopped_reason") or ""),
+                  _block_times(agent)) for token, agent in records])
+    for index, key in patch["rows"]:
+        token, agent = records[index]
+        if key:
+            _stopped_announcements(state).pop(key, None)
+        if append_log is not None:
+            append_log(f"stopped tts rearmed token={token} reason=pane recovered")
+        for field in patch["remove"]:
+            agent.pop(field, None)
+        if append_log is not None:
+            append_log(f"blocked phase cleared token={token}")
+    print(None, file=sys.stderr)
+
+
+def _deliver_stop(state, agent, token, decision, reference, registry_rows, run_agent_tts,
+                  agent_tts_available, resolve_agent_workspace, append_log):
+    """Run speech only once per announcement and record successful delivery.
+    Parameters: state - tracker snapshot; agent - owner; token - launcher; decision - native request;
+        reference - poll time; registry_rows - session records; run_agent_tts - speech callback;
+        agent_tts_available - availability probe; resolve_agent_workspace - workspace lookup;
+        append_log - optional tracker event sink.
+    Returns: one on successful delivery, zero when skipped or failed.
+    """
+    print(f"state=<private> agent=<private> token=<private> decision=<private> reference={reference} "
+          "registry_rows=<private> run_agent_tts=<callback> agent_tts_available=<callback> "
+          "resolve_agent_workspace=<callback> append_log=<callback>", file=sys.stderr)
+    phase, reason = decision["active"]
+    ledger = _stopped_announcements(state)
+    if parse_iso_timestamp(ledger.get(decision["key"])) is not None:
+        print(0, file=sys.stderr)
+        return 0
+    if run_agent_tts is None:
+        print(0, file=sys.stderr)
+        return 0
+    if agent_tts_available is not None and not agent_tts_available():
+        if append_log is not None:
+            append_log(
+                f"stopped tts skipped token={token} reason=agent-tts unavailable"
+            )
+        print(0, file=sys.stderr)
+        return 0
+    resolver = resolve_agent_workspace or resolve_agent_workspace_number
+    workspace = resolver(agent, registry_rows)
+    result = run_agent_tts([*decision["args"], workspace, *decision["extra"]])
+    if result != 0:
+        if append_log is not None:
+            append_log(
+                f"stopped tts failed token={token} exit={result} reason={reason!r}"
+            )
+        print(0, file=sys.stderr)
+        return 0
+    ledger[decision["key"]] = agent["stopped_tts_at"] = reference.isoformat()
+    if append_log is not None:
+        append_log(f"{phase.lower()} tts delivered token={token} text={decision['text']!r}")
+    delivered = 1
+    print(delivered, file=sys.stderr)
+    return delivered
 
 
 def update_stopped_agents_from_panes(
@@ -496,43 +495,6 @@ def update_stopped_agents_from_panes(
         f"append_log={append_log} resolve_agent_workspace={resolve_agent_workspace}",
         file=sys.stderr,
     )
-    _result = _update_stopped_agents_from_panes_impl(state, registry_rows, now=now, capture_pane=capture_pane, tmux_has_session=tmux_has_session, run_agent_tts=run_agent_tts, agent_tts_available=agent_tts_available, append_log=append_log, resolve_agent_workspace=resolve_agent_workspace)
-    print(_result, file=sys.stderr)
-    return _result
-
-def _update_stopped_agents_from_panes_impl(
-    state: dict[str, Any],
-    registry_rows: list[dict[str, Any]],
-    *,
-    now: datetime | None = None,
-    capture_pane: Callable[[str], str | None] | None = None,
-    tmux_has_session: Callable[[str], bool] | None = None,
-    run_agent_tts: Callable[[list[str]], int] | None = None,
-    agent_tts_available: Callable[[], bool] | None = None,
-    append_log: Callable[[str], None] | None = None,
-    resolve_agent_workspace: Callable[
-        [dict[str, Any], list[dict[str, Any]]], str
-    ] | None = None,
-) -> int:
-    """Combine matched native aborts and live panes into stopped run phases.
-
-    Native abort evidence persists across hidden banners and transient capture
-    failures until this exact launcher accepts a newer native start. Both
-    capacity stops and interrupted turns announce once after successful TTS.
-
-    Parameters: state - mutable tracker snapshot; registry_rows - registered sessions;
-        now - reference clock; capture_pane - pane capture; tmux_has_session - live probe;
-        run_agent_tts - speech delegate; agent_tts_available - speech probe;
-        append_log - existing tracker event sink; resolve_agent_workspace - workspace resolver.
-    Returns: count of successfully announced stopped or interrupted events.
-    """
-    print(
-        f"state={object.__repr__(state)} registry_rows={object.__repr__(registry_rows)} now={now} "
-        f"capture_pane={capture_pane} tmux_has_session={tmux_has_session} "
-        f"run_agent_tts={run_agent_tts} agent_tts_available={agent_tts_available} "
-        f"append_log={append_log} resolve_agent_workspace={resolve_agent_workspace}",
-        file=sys.stderr,
-    )
     reference = now or datetime.now(timezone.utc)
     if reference.tzinfo is None:
         reference = reference.replace(tzinfo=timezone.utc)
@@ -547,20 +509,14 @@ def _update_stopped_agents_from_panes_impl(
     blocked_or_unobserved_tokens: set[str] = set()
     native_ends = native_interruption_times(state)
 
-    for tmux_name in live_names:
-        agent: dict[str, Any] | None = None
-        for entry in registry_rows:
-            if str(entry.get("tmux_name") or "").strip() != tmux_name:
-                continue
-            feature_key = _feature_key_for_registry_entry(entry)
-            if feature_key:
-                agent = by_feature.get(feature_key)
-            break
-        if agent is None:
-            continue
-        token = str(agent.get("token") or "").strip()
-        if not token:
-            continue
+    targets = acc_native.call(
+        None, "stale_pane", action="targets", live=live_names,
+        registry=[(str(row.get("tmux_name") or "").strip(), _feature_key_for_registry_entry(row))
+                  for row in registry_rows],
+        tokens={key: str(agent.get("token") or "").strip() for key, agent in by_feature.items()},
+    )
+    for tmux_name, feature, token in targets:
+        agent = by_feature[feature]
         previous_reason = str(agent.get("stopped_reason") or "").strip()
         decision = _observe(agent, native_ends.get(token), capture(tmux_name), reference)
         if decision["protected"]:
@@ -569,9 +525,8 @@ def _update_stopped_agents_from_panes_impl(
             continue
         phase, reason = decision["active"]
         if decision["rearm"]:
-            _clear_stopped_announcement(
-                state, token=token, reason=previous_reason
-            )
+            if decision.get("forget"):
+                _stopped_announcements(state).pop(decision["forget"], None)
             if append_log is not None:
                 append_log(
                     f"stopped tts rearmed token={token} reason={previous_reason!r}"
@@ -580,67 +535,9 @@ def _update_stopped_agents_from_panes_impl(
             append_log(
                 f"{phase.lower()} agent token={token} tmux={tmux_name} reason={reason!r}"
             )
-        announcement_reason = blocked_announcement_reason(agent, phase, reason)
-        if _stopped_already_announced(state, token=token, reason=announcement_reason):
-            continue
-        voice = str(agent.get("voice") or "af_aoede").strip() or "af_aoede"
-        codex_home = str(agent.get("codex_home") or "").strip()
-        speech = (interrupted_announcement_text(agent) if phase == INTERRUPTED_RUN_PHASE
-                  else stopped_announcement_text(agent, reason))
-        if run_agent_tts is None:
-            continue
-        if agent_tts_available is not None and not agent_tts_available():
-            if append_log is not None:
-                append_log(
-                    f"stopped tts skipped token={token} reason=agent-tts unavailable"
-                )
-            continue
-        resolver = resolve_agent_workspace or resolve_agent_workspace_number
-        workspace = resolver(agent, registry_rows)
-        # Always pass the flag, even when empty: an omitted --workspace makes
-        # agent-tts probe the focused desktop, naming where the human is rather
-        # than where the agent is. An explicit "" speaks "unknown workspace".
-        engine_args = [
-            "voice",
-            "--text",
-            speech,
-            "--voice",
-            voice,
-            "--workspace",
-            workspace,
-        ]
-        if codex_home:
-            engine_args.extend(["--codex-home", codex_home])
-        result = run_agent_tts(engine_args)
-        if result != 0:
-            if append_log is not None:
-                append_log(
-                    f"stopped tts failed token={token} exit={result} reason={reason!r}"
-                )
-            continue
-        _record_stopped_announcement(
-            state, token=token, reason=announcement_reason, now=reference
-        )
-        agent["stopped_tts_at"] = reference.isoformat()
-        if append_log is not None:
-            append_log(f"{phase.lower()} tts delivered token={token} text={speech!r}")
-        announced += 1
+        announced += _deliver_stop(state, agent, token, decision, reference, registry_rows,
+                                   run_agent_tts, agent_tts_available, resolve_agent_workspace, append_log)
 
-    for token, agent in list(agents.items()):
-        if not isinstance(agent, dict):
-            continue
-        previous_phase = str(agent.get("run_phase") or "").strip().upper()
-        if not acc_native.call(None, "stale_pane", action="recover", phase=previous_phase,
-                               protected=token in blocked_or_unobserved_tokens):
-            continue
-        _clear_stopped_announcement(
-            state, token=token, reason=blocked_announcement_reason(
-                agent, previous_phase, str(agent.get("stopped_reason") or "").strip()),
-        )
-        if append_log is not None:
-            append_log(f"stopped tts rearmed token={token} reason=pane recovered")
-        _clear_blocked_fields(agent)
-        if append_log is not None:
-            append_log(f"blocked phase cleared token={token}")
+    _recover_blocks(state, agents, blocked_or_unobserved_tokens, append_log)
     print(announced, file=sys.stderr)
     return announced

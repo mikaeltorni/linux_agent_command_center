@@ -169,6 +169,7 @@ enum Request {
     // serde cannot read an f64 in a tagged request while numbers keep their exact text.
     // The same applies to the numbers inside `work` and `pass`.
     RunRecords { pass: Value },
+    StatusEntries(crate::status_entries::Query),
     WorkflowPayload { source: Option<PathBuf>, now: i64 },
     QueueDecision(crate::tracker::slots::Operation),
     Completion(crate::tracker::finish::publisher::Operation),
@@ -408,6 +409,7 @@ fn answer(request: Request) -> Value {
             let progress = source.map(|path| workflow::progress::read_at(&path, now)).unwrap_or_default();
             json!({"result": progress.payload(), "events": []})
         }
+        Request::StatusEntries(query) => json!({"result": crate::status_entries::answer(query), "events": []}),
         Request::RunRecords { pass } => {
             let mut events = Vec::new();
             let result = serde_json::from_value(pass).map_err(|error| error.to_string())

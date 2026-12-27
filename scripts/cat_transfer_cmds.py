@@ -229,23 +229,6 @@ def cmd_sessions_close_transfer_source(_args) -> int:
     return 0
 
 
-# Process-scoped identity inherited from the source agent must never identify
-# the transfer receiver. Launch metadata is rebuilt by ``launch_agent`` after
-# these guards are removed; Phrase Automation linkage and transfer-source
-# authorization deliberately remain intact.
-_TRANSFER_INHERITED_IDENTITY_VARS = (
-    "ACC_RUN_ID",
-    "ACC_SKIP_TRACKER",
-    "ATTS_SUPPRESS_ANNOUNCEMENTS",
-    "ACC_RAW_LAUNCH",
-    "ACC_MODEL_NAME",
-    "ACC_LABEL",
-    "ACC_PROJECT_PATH",
-    "ACC_AGENT_PROJECT_NAME",
-    "ACC_INSTANCE",
-)
-
-
 def _normalize_transfer_effort(raw: str | None) -> str | None:
     """Resolve notes-side effort spellings through the shared effort registry.
 
@@ -266,7 +249,7 @@ def _clear_inherited_transfer_identity() -> None:
     print("parameters=none", file=sys.stderr)
     cleared = [
         name
-        for name in _TRANSFER_INHERITED_IDENTITY_VARS
+        for name in acc_native.call(None, "session_lifecycle", action="handoff", step="identity")
         if os.environ.pop(name, None)
     ]
     if cleared:
@@ -319,33 +302,80 @@ def _apply_transfer_environment(plan, detach, source, instance):
     print(None, file=sys.stderr)
 
 
-def _recover_transfer(known, source, status):
-    """Check a wrapped receiver and restore the original session when required.
-    Parameters: known - prior IDs; source - source tmux name; status - launch exit code.
-    Returns: receiver ID or None if a successful launch failed verification.
+def _transfer_inputs(args, source, copy_only):
+    """Provide explicit fields and resolve optional local notes support on demand.
+    Parameters: args - parsed command; source - resolved source or empty mapping; copy_only - clipboard export.
+    Returns: plan keyword arguments and whether to detach inherited notes.
     """
-    print(f"known=<redacted> source=<redacted> status={status}", file=sys.stderr)
-    receiver = _transfer_receiver(known, source)
-    receiver_id = str((receiver or {}).get("id") or "")
-    facts = dict(registered=receiver is not None, launched=status == 0)
-    action = acc_native.call(None, "session_lifecycle", action="handoff", step="recovery", health=None, **facts)
-    if action == "probe":
-        health = transfer_receiver_health(receiver_id)
-        action = acc_native.call(None, "session_lifecycle", action="handoff", step="recovery", health=health, **facts)
-    if action == "missing":
-        append_log(f"transfer receiver missing source={source}")
-        print("Transfer failed: receiving session was not registered.", file=sys.stderr)
-        print(None, file=sys.stderr)
-        return None
-    if action == "restore":
+    print(f"args=<private> source=<private> copy_only={copy_only}", file=sys.stderr)
+    env = source.get("launch_env")
+    fields = ("worktree", "session_id", "prompt", "harness", "model", "effort", "note_id", "notes_file", "note_text")
+    request = dict(
+        action="handoff", step="inputs", copy_only=copy_only,
+        explicit={name: str(value) for name in fields if (value := getattr(args, name, None))},
+        directory=str(source.get("transfer_worktree") or ""), pane=str(source.get("tmux_name") or ""),
+        inherited=phrase_automation_linkage_from_env(env) if isinstance(env, dict) else ("", ""),
+        compact=bool(getattr(args, "compact", False)), dry_run=bool(getattr(args, "dry_run", False)),
+    )
+    result = acc_native.call(None, "session_lifecycle", **request)
+    if result is None:
+        result = acc_native.call(None, "session_lifecycle", bridge=phrase_automation_available(), **request)
+    print("result=<private transfer inputs>", file=sys.stderr)
+    return result
+
+
+def _retarget_transfer_note(plan, effort, instance, selected):
+    """Apply the requested note update with a live fallback account.
+    Parameters: plan - linked transfer; effort - resolved effort; instance - requested account; selected - read selected account.
+    Returns: whether the update succeeded.
+    """
+    print(f"plan=<private> effort={effort} instance=<private> selected={selected}", file=sys.stderr)
+    if selected:
+        try:
+            instance = int(resolve_selected_instance()["id"])
+        except (CodexInstanceError, KeyError, TypeError, ValueError):
+            append_log("transfer receiver instance lookup failed")
+    marked = mark_phrase_automation_note_transferred(
+        plan.note_id, notes_file=plan.notes_file, harness=plan.harness,
+        model=plan.model or default_model_for_kind(plan.kind) or "", effort=effort or "",
+        codex_instance=instance or None, worktree=plan.worktree, log=append_log,
+    )
+    print(bool(marked), file=sys.stderr)
+    return bool(marked)
+
+
+def _recover_transfer(known, source, status, wrapped, plan, effort, instance):
+    """Run observations and external updates requested by the native recovery plan.
+    Parameters: known - prior IDs; source - source pane; status - launch exit code; wrapped - terminal launcher exited;
+        plan - receiver plan; effort - normalized reasoning tier; instance - requested account.
+    Returns: final command status.
+    """
+    print(f"known=<private> source=<private> status={status} wrapped={wrapped} "
+          f"plan=<private> effort={effort} instance=<private>", file=sys.stderr)
+    facts = dict(status=status, wrapped_source=bool(wrapped and source), kind=plan.kind,
+                 pinned=bool(instance), linked=bool(plan.note_id and plan.notes_file))
+    receiver_id = ""
+    while True:
+        action, restore, result, error = acc_native.call(
+            None, "session_lifecycle", action="handoff", step="recovery", **facts,
+        )
+        if action == "lookup":
+            receiver = _transfer_receiver(known, source)
+            receiver_id = str((receiver or {}).get("id") or "")
+            facts["registered"] = receiver is not None
+        elif action == "probe":
+            facts["health"] = transfer_receiver_health(receiver_id)
+        elif action in {"selected_account", "retarget"}:
+            facts["marked"] = _retarget_transfer_note(plan, effort, instance, action == "selected_account")
+        else:
+            break
+    if restore:
         restore_failed_transfer_source(receiver_id)
-        if status == 0:
-            append_log(f"transfer receiver unusable source={source} receiver={receiver_id} reason={health}")
-            print(f"Transfer failed: receiving session is {health.replace('_', ' ')}; source remains available.", file=sys.stderr)
-            print(None, file=sys.stderr)
-            return None
-    print("result=<redacted receiver ID>", file=sys.stderr)
-    return receiver_id
+    if error:
+        append_log(f"transfer receiver failure action={action}")
+        print(f"Transfer failed: {error}", file=sys.stderr)
+    print(result, file=sys.stderr)
+    return result
 
 
 def cmd_transfer(args) -> int:
@@ -374,12 +404,9 @@ def _cmd_transfer_impl(args) -> int:
     Returns: 0 on success, 2 on validation failure, or the launch/finalization status.
     """
     print("args=<redacted transfer>", file=sys.stderr)
-    worktree = getattr(args, "worktree", "") or ""
-    session_id = getattr(args, "session_id", "") or ""
-    source_reference = getattr(args, "source_session", "") or ""
+    source_reference = getattr(args, "source_session", "")
     copy_only = bool(getattr(args, "copy_only", False))
-    source_note_id = ""
-    source_notes_file = ""
+    source = {}
     if source_reference:
         source = resolve_transfer_session(source_reference)
         if source is None:
@@ -390,37 +417,9 @@ def _cmd_transfer_impl(args) -> int:
             append_log(f"transfer refused unknown source={source_reference}")
             print(2, file=sys.stderr)
             return 2
-        worktree = worktree or str(source.get("transfer_worktree") or "")
-        session_id = session_id or str(source.get("tmux_name") or "")
-        source_env = source.get("launch_env") or {}
-        if isinstance(source_env, dict):
-            source_note_id, source_notes_file = phrase_automation_linkage_from_env(
-                source_env
-            )
-    detach_missing_notes_bridge = (
-        bool(source_note_id or source_notes_file)
-        and not getattr(args, "note_id", None)
-        and not getattr(args, "notes_file", None)
-        and not phrase_automation_available()
-    )
-    if detach_missing_notes_bridge:
-        source_note_id = source_notes_file = ""
-    plan, reason = prepare_transfer_plan(
-        worktree=worktree,
-        prompt=getattr(args, "prompt", "") or "",
-        session_id=(session_id or None),
-        compact=bool(getattr(args, "compact", False)),
-        harness=(getattr(args, "harness", None) or None),
-        model=(getattr(args, "model", None) or None),
-        effort=(getattr(args, "effort", None) or None),
-        note_id=(getattr(args, "note_id", None) or source_note_id or None),
-        notes_file=(
-            getattr(args, "notes_file", None) or source_notes_file or None
-        ),
-        note_text=getattr(args, "note_text", "") or "",
-        dry_run=bool(getattr(args, "dry_run", False)),
-        close_source=not copy_only,
-    )
+    fields, detach_missing_notes_bridge = _transfer_inputs(args, source, copy_only)
+    session_id = fields["session_id"] or ""
+    plan, reason = prepare_transfer_plan(**fields)
     if plan is None:
         print(f"transfer refused: {reason}", file=sys.stderr)
         append_log(f"transfer refused reason={reason}")
@@ -438,15 +437,10 @@ def _cmd_transfer_impl(args) -> int:
         return 0
     requested_instance = int(getattr(args, "codex_instance", 0) or 0)
     if requested_instance:
-        if plan.kind != "codex":
-            print(
-                "transfer refused: --codex-instance requires the ca harness",
-                file=sys.stderr,
-            )
-            append_log(
-                "transfer refused codex instance on non-codex "
-                f"harness={plan.harness}"
-            )
+        refusal = acc_native.call(None, "session_lifecycle", action="handoff", step="instance", kind=plan.kind)
+        if refusal:
+            print(f"transfer refused: {refusal}", file=sys.stderr)
+            append_log(f"transfer refused codex instance on non-codex harness={plan.harness}")
             print(2, file=sys.stderr)
             return 2
         try:
@@ -495,35 +489,8 @@ def _cmd_transfer_impl(args) -> int:
         # Keep the transfer finalizer reachable for that normal success path.
         launch_status = int(exc.code) if isinstance(exc.code, int) else 1
         wrapped_exit = True
-    receiver_id = ""
-    if wrapped_exit and session_id:
-        receiver_id = _recover_transfer(known_receiver_ids, session_id, launch_status)
-        if receiver_id is None:
-            print(1, file=sys.stderr)
-            return 1
-    if launch_status == 0 and plan.note_id and plan.notes_file:
-        receiver_instance = requested_instance or None
-        if plan.kind == "codex" and receiver_instance is None:
-            try:
-                receiver_instance = int(resolve_selected_instance()["id"])
-            except (CodexInstanceError, KeyError, TypeError, ValueError) as exc:
-                append_log(f"transfer receiver instance lookup failed: {exc}")
-        marked = mark_phrase_automation_note_transferred(
-            plan.note_id,
-            notes_file=plan.notes_file,
-            harness=plan.harness,
-            model=plan.model or default_model_for_kind(plan.kind) or "",
-            effort=effort or "",
-            codex_instance=receiver_instance,
-            worktree=plan.worktree,
-            log=append_log,
-        )
-        if not marked:
-            if receiver_id:
-                restore_failed_transfer_source(receiver_id)
-            append_log(f"transfer note retarget failed note_id={plan.note_id} receiver={receiver_id}")
-            print("Transfer failed: linked note could not be retargeted; source remains available.", file=sys.stderr)
-            print(1, file=sys.stderr)
-            return 1
-    print(launch_status, file=sys.stderr)
-    return launch_status
+    result = _recover_transfer(
+        known_receiver_ids, session_id, launch_status, wrapped_exit, plan, effort, requested_instance,
+    )
+    print(result, file=sys.stderr)
+    return result
