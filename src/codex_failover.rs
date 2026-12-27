@@ -3,6 +3,7 @@
 use serde::Deserialize;
 use serde_json::{json, Number, Value};
 mod route;
+mod snapshot;
 
 #[derive(Deserialize)]
 #[serde(tag = "action", rename_all = "snake_case")]
@@ -14,6 +15,7 @@ pub enum Query {
         tolerance: i64,
     },
     Route(route::Route),
+    Snapshot(snapshot::Check),
     Reserve {
         windows: Value,
         now: Number,
@@ -114,6 +116,7 @@ pub fn answer(query: Query) -> Value {
             tolerance,
         } => json!(launch(&current, &preferred, &accounts, tolerance)),
         Query::Route(route) => json!(route.resolve()),
+        Query::Snapshot(check) => snapshot::evaluate(check),
         Query::Reserve {
             windows,
             now,

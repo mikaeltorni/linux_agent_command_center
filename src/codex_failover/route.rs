@@ -163,13 +163,9 @@ impl Route {
             eprintln!("None");
             return None;
         };
-        let tag = match &self.scheduled {
-            Value::String(tag) if !tag.is_empty() => tag.clone(),
-            Value::Number(id) if id.as_i64().is_some_and(|n| n != 0) => format!("CX{id}"),
-            _ => {
-                eprintln!("None");
-                return None;
-            }
+        let Some(tag) = super::snapshot::target_tag(&self.scheduled) else {
+            eprintln!("None");
+            return None;
         };
         let target = self.account(&tag);
         let cx = self.current.starts_with("CX");

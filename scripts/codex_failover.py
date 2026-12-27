@@ -74,17 +74,13 @@ def session_failover_target(row: Mapping[str, Any]) -> int | str:
     Returns: the target badge tag or legacy Codex id, or 0 when no target is stored.
     """
     print(f"row={object.__repr__(row)}")
-    tag = row.get(CLI_FAILOVER_FIELD)
-    if isinstance(tag, str) and tag:
-        print(tag)
-        return tag
     try:
-        result = int(str(row.get(FAILOVER_FIELD) or "0").strip() or "0")
+        legacy = int(str(row.get(FAILOVER_FIELD) or "0").strip() or "0")
     except (TypeError, ValueError):
-        result = 0
-    if result < 0:
-        result = 0
-    print(result)
+        legacy = 0
+    result = acc_native.call(None, "codex_failover", action="snapshot", check="target",
+                             tag=row.get(CLI_FAILOVER_FIELD), legacy=legacy)
+    print("target=<redacted>")
     return result
 
 
@@ -96,28 +92,20 @@ def current_instance_of_row(row: Mapping[str, Any]) -> int:
         or 0 when there is no recorded binding.
     """
     print(f"row={object.__repr__(row)}")
-    if str(row.get("kind") or "").strip().lower() != "codex":
-        print(0)
-        return 0
-    launch_env = row.get("launch_env") or {}
-    if not isinstance(launch_env, Mapping):
-        print(0)
-        return 0
-    explicit = str(launch_env.get("ACC_CODEX_INSTANCE") or "").strip()
-    if explicit.isascii() and explicit.isdecimal():
-        result = int(explicit)
-        print(result)
-        return result
-    home = str(launch_env.get("CODEX_HOME") or "").strip()
-    result = 0
-    if home:
+    launch_env = row.get("launch_env")
+    env = launch_env if isinstance(launch_env, Mapping) else {}
+    fields = dict(codex=str(row.get("kind") or "").strip().lower() == "codex",
+                  explicit=str(env.get("ACC_CODEX_INSTANCE") or "").strip(),
+                  home=str(env.get("CODEX_HOME") or "").strip())
+    result = acc_native.call(None, "codex_failover", action="snapshot", check="identity", **fields)
+    if result is None:
         from codex_accounts import load_registry
 
-        result = next(
-            (int(account["id"]) for account in load_registry()["instances"] if account.get("home") == home),
-            0,
-        )
-    print(result)
+        registry = [(str(account.get("home") or ""), account.get("id"))
+                    for account in load_registry()["instances"]]
+        result = int(acc_native.call(None, "codex_failover", action="snapshot", check="identity",
+                                     registry=registry, **fields))
+    print("result=<redacted identity>")
     return result
 
 
@@ -130,13 +118,10 @@ def outline_id_for_row(row: Mapping[str, Any]) -> str:
     """
     print(f"row={object.__repr__(row)}")
     launch_env = row.get("launch_env") or {}
-    note_id = ""
-    if isinstance(launch_env, dict):
-        note_id = str(
-            launch_env.get("KBW_IN_PROGRESS_NOTE_ID") or ""
-        ).strip()
-    result = note_id or str(row.get("tmux_name") or "").strip()
-    print(result)
+    note = launch_env.get("KBW_IN_PROGRESS_NOTE_ID") if isinstance(launch_env, dict) else None
+    result = acc_native.call(None, "codex_failover", action="snapshot", check="outline",
+                             note=str(note or ""), pane=str(row.get("tmux_name") or ""))
+    print("result=<redacted outline>")
     return result
 
 
@@ -148,14 +133,12 @@ def current_cli_tag(row: Mapping[str, Any]) -> str:
     """
     print(f"row={object.__repr__(row)}")
     kind = str(row.get("kind") or "").strip().lower()
-    tag = ""
-    if kind == "codex":
-        instance = current_instance_of_row(row)
-        if instance > 0:
-            tag = f"CX{instance}"
-    elif kind in KIND_TO_CLI:
-        tag = f"{KIND_IDENTITY_TAGS[kind]}1"
-    print(tag)
+    tag = acc_native.call(
+        None, "codex_failover", action="snapshot", check="badge", codex=kind == "codex",
+        instance=current_instance_of_row(row) if kind == "codex" else 0,
+        prefix=KIND_IDENTITY_TAGS.get(kind, "") if kind in KIND_TO_CLI else "",
+    )
+    print("tag=<redacted>")
     return tag
 
 
@@ -168,31 +151,24 @@ def _taskbar_schedule(
         eligible - verified destinations outside the weekly restriction.
     Returns: destination (zero for Off), five-hour trigger and whether legacy routing applies.
     """
-    print(f"row={object.__repr__(row)} current={current} status={object.__repr__(status)} eligible={eligible}")
+    print("row=<redacted> current=<redacted> status=<redacted> eligible=<redacted>")
     kind = row.get("kind")
     clis = status.get("clis")
     cli = clis.get(KIND_TO_CLI.get(kind)) if isinstance(clis, Mapping) else None
-    off = (0, False, False)
-    if not current or not isinstance(cli, Mapping) or cli.get("enabled") is not True:
-        print(off)
-        return off
-    source = int(current[2:])
+    cli = cli if isinstance(cli, Mapping) else {}
+    source = int(current[2:]) if current else 0
     account = instance_entry(cli, source)
-    if kind == "codex" and codex_quota_account_id(cli, account) != source:
-        print(off)
-        return off
-    if "failover_target" not in account:
-        # A partial refresh must not resurrect stale console settings.
-        if any(isinstance(peer, Mapping) and "failover_target" in peer for peer in cli.get("instances") or ()):
-            print(off)
-            return off
-        result = session_failover_target(row), row.get(FAILOVER_ON_5H_FIELD) is True, True
-    else:
-        raw = account["failover_target"]
-        tag = target_cli_tag(raw) if type(raw) in (str, int) else ""
-        target = raw if tag != current and tag in eligible else 0
-        result = target, account.get("failover_on_5h") is True, False
-    print(result)
+    result = tuple(acc_native.call(
+        None, "codex_failover", action="snapshot", check="schedule", current=current,
+        enabled=cli.get("enabled") is True,
+        verified=kind != "codex" or codex_quota_account_id(cli, account) == source,
+        published="failover_target" in account, target=account.get("failover_target"),
+        peer_schedules=["failover_target" in peer for peer in cli.get("instances") or ()
+                        if isinstance(peer, Mapping)],
+        early=account.get("failover_on_5h") is True, eligible=sorted(eligible),
+        fallback=session_failover_target(row), legacy_early=row.get(FAILOVER_ON_5H_FIELD) is True,
+    ))
+    print("result=<redacted schedule>")
     return result
 
 
@@ -309,17 +285,22 @@ def instance_blocked(
         now - reference epoch; kind - ACC runtime kind; model - source model id or label.
     Returns: whether the account is confirmed to be blocked.
     """
-    print(f"instance={instance} status={object.__repr__(status)} now={now} kind={kind} model={model}")
+    print(f"instance=<redacted> status=<redacted> now={now} kind={kind} model=<redacted>")
     document = read_status() if status is None else status
     clis = document.get("clis")
     cli = clis.get(KIND_TO_CLI.get(kind)) if isinstance(clis, Mapping) else None
+    scoped = instance_entry(cli, instance) if isinstance(cli, Mapping) else {}
+    enabled = isinstance(cli, Mapping) and cli.get("enabled") is not False
+    verified = kind != "codex" or (
+        isinstance(cli, Mapping) and codex_quota_account_id(cli, scoped) == instance
+    )
     blocked = False
-    if isinstance(cli, Mapping) and cli.get("enabled") is not False:
-        scoped = instance_entry(cli, instance)
-        exact = kind != "codex" or codex_quota_account_id(cli, scoped) == instance
-        if exact and not scoped.get("stale") and scoped.get("authenticated") is not False:
-            timer = timer_for_kind(kind, instance=instance, status=document, now=now, model=model)
-            blocked = timer is not None and timer.exhausted
+    if acc_native.call(
+        None, "codex_failover", action="snapshot", check="timer", enabled=enabled,
+        verified=verified, stale=bool(scoped.get("stale")), authenticated=scoped.get("authenticated") is not False,
+    ):
+        timer = timer_for_kind(kind, instance=instance, status=document, now=now, model=model)
+        blocked = timer is not None and timer.exhausted
     print(blocked)
     return blocked
 
@@ -333,20 +314,17 @@ def _cx_reset_at(
         now - reference epoch, optionally before a just-completed rollover.
     Returns: the last blocking reset or the next healthy reset, or zero if unknown.
     """
-    print(f"tag={tag} candidates={candidates} quota={object.__repr__(quota)} now={now}", file=sys.stderr)
+    print(f"tag=<redacted> candidates=<redacted> quota=<redacted> now={now}", file=sys.stderr)
     instance = candidates[tag][1]
     account = instance_entry(quota.get("clis", {}).get("codex", {}), instance)
-    if credit_blocked(account.get("credits")):
-        print(0, file=sys.stderr)
-        return 0
     windows = account.get("windows")
-    if not isinstance(windows, list):
-        print(0, file=sys.stderr)
-        return 0
-    readings = [selected for window in windows if (selected := select_window([window], now))]
-    blocked = [int(float(window["resets_at"])) for window, left in readings if left == 0]
-    healthy = [int(float(window["resets_at"])) for window, _ in readings]
-    result = max(blocked) if blocked else min(healthy, default=0)
+    readings = [selected for window in (windows if isinstance(windows, list) else ())
+                if (selected := select_window([window], now))]
+    result = acc_native.call(
+        None, "codex_failover", action="snapshot", check="reset",
+        credit_blocked=credit_blocked(account.get("credits")),
+        readings=[(int(float(window["resets_at"])), left == 0) for window, left in readings],
+    )
     print(result, file=sys.stderr)
     return result
 
@@ -532,7 +510,7 @@ def _live_failover_source(tmux_name: str, current: str) -> bool:
     Parameters: tmux_name - registered tmux session name; current - expected source CLI tag.
     Returns: whether the pane is live and, for Codex, runs on the expected account.
     """
-    print(f"tmux_name={tmux_name} current={current}")
+    print("tmux_name=<redacted> current=<redacted>")
     from tracker_sessions import _environ_from_pid
 
     try:
@@ -544,8 +522,11 @@ def _live_failover_source(tmux_name: str, current: str) -> bool:
     except (OSError, TimeoutExpired):
         print(False)
         return False
-    fields = pane.stdout.split()
-    if pane.returncode or len(fields) != 3 or fields[:2] != [tmux_name, "0"]:
+    pane_pid = acc_native.call(
+        None, "codex_failover", action="snapshot", check="pane",
+        name=tmux_name, output=pane.stdout, status=pane.returncode,
+    )
+    if not pane_pid:
         print(False)
         return False
     if not current.startswith("CX"):
@@ -553,7 +534,7 @@ def _live_failover_source(tmux_name: str, current: str) -> bool:
         return True
     # A registry-only retarget can leave an older account running in the pane.
     # Check the native process binding, which is inherited from the real launch.
-    pids = [fields[2]]
+    pids = [str(pane_pid)]
     while pids:
         pid = pids.pop()
         proc = Path("/proc") / pid
@@ -707,11 +688,14 @@ def _auto_failover_once_impl(
         if not live:
             continue
         if root is not None:
-            latest = get_session(session_id, root=registry_root)
-            if (not latest or latest.get("tmux_name") != tmux_name
-                    or current_cli_tag(latest) != current
-                    or any(latest.get(key) != row.get(key) for key in ACCOUNT_ROUTE_FIELDS)
-                    or TRANSFERRED_SOURCE_SESSION_TAG in (latest.get("session_tags") or ())):
+            latest = get_session(session_id, root=registry_root) or {}
+            if not acc_native.call(
+                None, "codex_failover", action="snapshot", check="binding",
+                expected=[tmux_name, current, *(row.get(key) for key in ACCOUNT_ROUTE_FIELDS)],
+                latest=[latest.get("tmux_name"), current_cli_tag(latest),
+                        *(latest.get(key) for key in ACCOUNT_ROUTE_FIELDS)],
+                transferred=TRANSFERRED_SOURCE_SESSION_TAG in (latest.get("session_tags") or ()),
+            ):
                 continue
         queued = queued_until > moment
         if queued and still_queued is not None and not still_queued(tmux_name):
