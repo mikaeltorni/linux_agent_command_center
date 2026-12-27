@@ -119,3 +119,55 @@ finally:
         os.close(slave)
         os.close(master)
     print(None)
+
+
+def test_interrupt_binding_preserves_user_command(tmp_path, monkeypatch):
+    """Wrap the existing binding only once on an isolated tmux server.
+    Parameters: tmp_path - socket and home; monkeypatch - scoped tmux environment.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path} monkeypatch={monkeypatch}")
+    from tracker_sessions import install_interrupt_guard
+
+    monkeypatch.delenv("TMUX", raising=False)
+    monkeypatch.setenv("TMUX_TMPDIR", str(tmp_path))
+    monkeypatch.setenv("HOME", str(tmp_path))
+    tmux = ["tmux", "-f", "/dev/null"]
+    subprocess.run([*tmux, "new-session", "-ds", "other"], check=True, timeout=5)
+    try:
+        subprocess.run([*tmux, "bind-key", "-n", "C-c", "display-message", "keep-me"],
+                       check=True, timeout=5)
+        read = [*tmux, "list-keys", "-T", "root", "C-c"]
+        install_interrupt_guard()
+        binding = subprocess.check_output(read, text=True, timeout=5)
+        assert "display-message keep-me" in binding
+        assert "tracker_sessions.py" in binding
+        install_interrupt_guard()
+        assert subprocess.check_output(read, text=True, timeout=5) == binding
+    finally:
+        subprocess.run([*tmux, "kill-server"], check=False, timeout=5)
+    print(None)
+
+
+@pytest.mark.parametrize("row,expected", [
+    ({"phase": "ATTN", "run_active": True}, True),
+    ({"phase": "RUNNING", "active_turn": 1}, False),
+    ({"phase": "DONE", "active_turn": True}, False),
+])
+def test_published_turn_scope(tmp_path, monkeypatch, row, expected):
+    """Use only fresh boolean evidence belonging to the caller's session.
+    Parameters: tmp_path - isolated snapshot; monkeypatch - tracker root override;
+        row - synthetic activity fields; expected - eligible while fresh.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path} monkeypatch={monkeypatch} row=<fixture> expected={expected}")
+    from tracker_sessions import published_turn_active
+
+    monkeypatch.setenv("ACC_TRACKER_STATE_DIR", str(tmp_path))
+    snapshot = tmp_path / "agent_status_snapshot.json"
+    snapshot.write_text(json.dumps({"by_tmux": {"mine": row}}))
+    assert published_turn_active("mine") is expected
+    assert not published_turn_active("other")
+    os.utime(snapshot, (1, 1))
+    assert not published_turn_active("mine")
+    print(None)

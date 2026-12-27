@@ -22,7 +22,7 @@ use serde::Serialize;
 #[derive(Debug, Serialize)]
 pub struct Facts {
     /// A turn is running.
-    in_progress: bool,
+    pub(crate) in_progress: bool,
     /// Finish marker when it is the latest turn marker, or empty text.
     completed: String,
     /// Claude waits for agents it started.
