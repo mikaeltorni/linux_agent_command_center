@@ -168,45 +168,27 @@ def _sanitize_window_title(title: str, *, max_length: int = 255) -> str:
 
 @log_call(logger)
 def set_tmux_window_title(tmux_name: str, title: str) -> None:
-    """Rename the target tmux window and disable automatic renames."""
-    clean = _sanitize_window_title(title)
-    if not clean or not shutil.which("tmux"):
-        return
-    try:
-        subprocess.run(
-            ["tmux", "set-option", "-t", tmux_name, "automatic-rename", "off"],
-            check=False,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-        )
-        subprocess.run(
-            ["tmux", "rename-window", "-t", tmux_name, clean],
-            check=False,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-        )
-    except OSError as exc:
-        logger.warning("tmux rename-window failed session=%s: %s", tmux_name, exc)
+    """Rename the target tmux window and disable automatic renames.
+    Parameters: tmux_name - target session; title - proposed window name.
+    Returns: None.
+    """
+    print(f"tmux_name={tmux_name} title=<redacted>", file=sys.stderr)
+    _title_call(
+        None, "session_title", action="rename", name=tmux_name,
+        title=title or "", version=unicodedata.unidata_version,
+    )
+    print(None, file=sys.stderr)
 
 
 def current_tmux_window_name(tmux_name: str) -> str:
-    """Return the current tmux window name for ``tmux_name``, or empty."""
-    name = (tmux_name or "").strip()
-    if not name or not shutil.which("tmux"):
-        return ""
-    try:
-        result = subprocess.run(
-            ["tmux", "display-message", "-p", "-t", name, "#{window_name}"],
-            check=False,
-            capture_output=True,
-            text=True,
-        )
-    except OSError as exc:
-        logger.debug("tmux window name probe failed session=%s: %s", name, exc)
-        return ""
-    if result.returncode != 0:
-        return ""
-    return " ".join((result.stdout or "").split())
+    """Return the current tmux window name for ``tmux_name``, or empty.
+    Parameters: tmux_name - target session or exact window selector.
+    Returns: normalized window name or empty text.
+    """
+    print(f"tmux_name={tmux_name}", file=sys.stderr)
+    result = _title_call(None, "session_title", action="current", name=tmux_name or "")
+    print("result=<redacted title>", file=sys.stderr)
+    return result
 
 
 def _parse_tmux_client_sessions(payload: str) -> dict[str, list[tuple[int, str]]]:
@@ -215,17 +197,9 @@ def _parse_tmux_client_sessions(payload: str) -> dict[str, list[tuple[int, str]]
     Parameters: payload - tab-separated session, client pid and tty output.
     Returns: attached clients grouped by their exact tmux session name.
     """
-    print(f"payload={payload}", file=sys.stderr)
-    result = {}
-    for line in payload.splitlines():
-        fields = line.split("\t")
-        if len(fields) != 3 or not fields[0].strip():
-            continue
-        try:
-            pid = int(fields[1].strip())
-        except ValueError:
-            continue
-        result.setdefault(fields[0].strip(), []).append((pid, fields[2].strip()))
+    print("payload=<redacted client inventory>", file=sys.stderr)
+    rows = _title_call(None, "session_title", action="clients", payload=payload)
+    result = {name: [tuple(pair) for pair in clients] for name, clients in rows.items()}
     print(result, file=sys.stderr)
     return result
 
@@ -286,20 +260,13 @@ def transfer_receiver_console_open(source_tmux: str) -> bool:
 
 
 def _environ_from_pid(pid: int) -> dict[str, str]:
-    """Read ``/proc/<pid>/environ`` as a string map (best effort)."""
-    try:
-        raw = Path(f"/proc/{pid}/environ").read_bytes()
-    except OSError:
-        return {}
-    env: dict[str, str] = {}
-    for item in raw.split(b"\0"):
-        if not item or b"=" not in item:
-            continue
-        key, _sep, value = item.partition(b"=")
-        try:
-            env[key.decode("utf-8", "replace")] = value.decode("utf-8", "replace")
-        except Exception:  # pragma: no cover - defensive decode
-            continue
+    """Read ``/proc/<pid>/environ`` as a string map (best effort).
+    Parameters: pid - client process ID.
+    Returns: decoded environment or an empty mapping.
+    """
+    print(f"pid={pid}", file=sys.stderr)
+    env = _title_call(None, "session_title", action="environment", pid=pid)
+    print("env=<redacted>", file=sys.stderr)
     return env
 
 
@@ -319,34 +286,19 @@ def _set_kitty_title_for_client(
     the OS title locked by older ``--title`` launches. Falls back to an OSC-2
     write on the client tty when remote control is unavailable.
 
-    Args:
-        pid: tmux client process id.
-        tty: Client tty path (``/dev/pts/N``).
-        title: Already-sanitized window title.
-        run_kitty: Injectable subprocess runner (tests).
-
-    Returns:
-        ``True`` when at least one outer-title path reported success.
+    Parameters: pid - client process ID; tty - terminal device; title - sanitized title;
+        run_kitty - optional remote control runner.
+    Returns: whether a remote command or terminal write succeeded.
     """
-    clean = " ".join((title or "").split())
-    if not clean:
-        return False
-    runner = run_kitty or subprocess.run
+    print(f"pid={pid} tty={tty} title=<redacted> run_kitty={run_kitty}", file=sys.stderr)
     env = _environ_from_pid(pid)
-    window_id = (env.get("KITTY_WINDOW_ID") or "").strip()
-    listen_on = (env.get("KITTY_LISTEN_ON") or "").strip()
-    if window_id and shutil.which("kitty"):
-        base = ["kitty"]
-        if listen_on:
-            base.extend(["@", "--to", listen_on])
-        else:
-            base.append("@")
-        # --title locks Kitty's OS title independently of terminal/tab titles.
-        # The no-UI kitten repairs already-open windows through Kitty itself.
-        command = base + [
-            "kitten", "--match", f"id:{window_id}",
-            str(Path(__file__).with_name("kitty_session_title.py")), clean,
-        ]
+    command = _title_call(
+        None, "session_title", action="kitty", title=title or "",
+        window=env.get("KITTY_WINDOW_ID") or "", address=env.get("KITTY_LISTEN_ON") or "",
+        kitten=str(Path(__file__).with_name("kitty_session_title.py")),
+    )
+    if command and shutil.which("kitty"):
+        runner = run_kitty or subprocess.run
         try:
             result = runner(
                 command, check=False, stdout=subprocess.DEVNULL,
@@ -356,17 +308,12 @@ def _set_kitty_title_for_client(
             logger.debug("kitty title command failed pid=%s: %s", pid, exc)
         else:
             if getattr(result, "returncode", 1) == 0:
+                print(True, file=sys.stderr)
                 return True
             logger.debug("kitty title command rejected pid=%s status=%s", pid, result.returncode)
-    if tty:
-        try:
-            with Path(tty).open("w", encoding="utf-8") as stream:
-                stream.write(f"\033]2;{clean}\007")
-                stream.flush()
-            return True
-        except OSError as exc:
-            logger.debug("client tty title write failed tty=%s: %s", tty, exc)
-    return False
+    written = _title_call(None, "session_title", action="write_tty", tty=tty or "", title=title or "")
+    print(written, file=sys.stderr)
+    return written
 
 
 @log_call(logger)

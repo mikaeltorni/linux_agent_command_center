@@ -26,6 +26,21 @@ pub enum Operation {
     },
     Desktop(super::pane::Desktop),
     Composer(super::composer::Snapshot),
+    InstallGuard {
+        python: String,
+        helper: String,
+    },
+    PublishedTurn {
+        root: std::path::PathBuf,
+        session: String,
+    },
+    Interrupt {
+        pane: String,
+        pid: i64,
+        session: String,
+        root: std::path::PathBuf,
+        now: u64,
+    },
     Monitor {
         preferred: Option<i64>,
         primary: Option<i64>,
@@ -191,6 +206,19 @@ pub fn answer(operation: Operation) -> Value {
         Operation::Restore { rows, kinds } => json!(restore(rows, kinds)),
         Operation::Desktop(settings) => super::pane::desktop(settings),
         Operation::Composer(snapshot) => super::composer::plan(snapshot),
+        Operation::InstallGuard { python, helper } => {
+            json!(super::interrupt::install(&python, &helper))
+        }
+        Operation::PublishedTurn { root, session } => {
+            json!(super::interrupt::published(&root, &session))
+        }
+        Operation::Interrupt {
+            pane,
+            pid,
+            session,
+            root,
+            now,
+        } => json!(super::interrupt::allowed(&pane, pid, &session, &root, now)),
         Operation::Monitor {
             preferred,
             primary,
