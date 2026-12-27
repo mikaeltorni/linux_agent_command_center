@@ -108,12 +108,14 @@ def pick_focused_transfer_destination(
     """Choose one transfer destination in a centered blue desktop overlay.
 
     Thin wrapper delegating to _pick_focused_transfer_destination_impl.
-    Parameters: title, destinations, models_by_harness, efforts_for_selection, capture_image.
-    Returns: the _pick_focused_transfer_destination_impl result.
+    Parameters: title - dialog heading; destinations - receiver rows; models_by_harness - model catalogs;
+        efforts_for_selection - tier lookup; capture_image - optional clipboard callback.
+    Returns: selected receiver, account, prompt, model, effort and images or None on cancellation.
     """
-    print(f"title={title}, destinations={destinations}, models_by_harness={models_by_harness}, efforts_for_selection={efforts_for_selection}, capture_image={capture_image}", file=sys.stderr)
+    print("title=<redacted> destinations=<redacted> models_by_harness=<redacted> "
+          "efforts_for_selection=<callback> capture_image=<callback>", file=sys.stderr)
     _result = _pick_focused_transfer_destination_impl(title, destinations, models_by_harness, efforts_for_selection, capture_image)
-    print(_result, file=sys.stderr)
+    print(None if _result is None else "<redacted selection>", file=sys.stderr)
     return _result
 
 def _pick_focused_transfer_destination_impl(
@@ -129,8 +131,8 @@ def _pick_focused_transfer_destination_impl(
         capture_image - saves the clipboard image and returns its path, or raises ValueError.
     Returns: harness, optional CX account, instructions, model, effort and image paths, or None when closed.
     """
-    print(f"title=<redacted> destinations={destinations} "
-          f"models_by_harness={models_by_harness} efforts_for_selection={efforts_for_selection} capture_image={capture_image}", file=sys.stderr)
+    print("title=<redacted> destinations=<redacted> models_by_harness=<redacted> "
+          "efforts_for_selection=<callback> capture_image=<callback>", file=sys.stderr)
     if not destinations:
         notify_message("No transfer destinations available.")
         print(None, file=sys.stderr)
@@ -359,7 +361,7 @@ def _pick_focused_transfer_destination_impl(
         # Receiver startup can block for seconds without another GTK iteration.
         screen.get_display().sync()
         Gtk.StyleContext.remove_provider_for_screen(screen, style)
-    print(None if destination is None else (*destination[:2], "<redacted>", *destination[3:]), file=sys.stderr)
+    print(None if destination is None else "<redacted selection>", file=sys.stderr)
     return destination
 
 
@@ -427,7 +429,13 @@ def _render_transfer_picker(
     extra_text: str | None = None,
     caret: int = 0,
 ) -> None:
-    """Draw the shared selection list for individual and STOPPED batch transfers."""
+    """Draw the shared selection list for individual and STOPPED batch transfers.
+    Parameters: instruction - key guide; rows - choices; selected - highlighted index;
+        heading - optional title; extra_text - optional editor contents; caret - insertion index.
+    Returns: None.
+    """
+    print(f"instruction={instruction} rows=<redacted> selected={selected} heading=<redacted> "
+          f"extra_text=<redacted> caret={caret}", file=sys.stderr)
     sys.stdout.write("\033[2J\033[H")
     if heading:
         print(heading)
@@ -441,6 +449,7 @@ def _render_transfer_picker(
         print()
         print(f"Extra instructions: {extra_text[:caret]}█{extra_text[caret:]}")
     sys.stdout.flush()
+    print(None, file=sys.stderr)
 
 
 def _transfer_default(rows: Sequence[tuple[str, Any, bool]]) -> int:
@@ -495,8 +504,8 @@ def select_codex_transfer_destination(
             return None
         if stage == "launch":
             destination = options[selected][1]
-            logger.info("batch transfer destination selected instance=%s sources=%s", destination, source_count)
-            print(destination, file=sys.stderr)
+            logger.info("batch transfer destination selected sources=%s", source_count)
+            print("destination=<redacted>", file=sys.stderr)
             return destination
 
 
