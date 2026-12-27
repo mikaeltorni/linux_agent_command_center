@@ -3,26 +3,15 @@
 from __future__ import annotations
 
 import os
-import shlex
 import shutil
 import subprocess
 import sys
 import time
 from pathlib import Path
-from typing import Any, Callable, Mapping, Sequence
+from typing import Any, Callable
 
-from acc_logging_utils import get_logger, log_call
-from acc_session_monitors import has_saved_position, read_monitor_layout, remember_session_monitors, saved_monitor_target
-from session_worktree import (
-    latest_codex_effort_checkpoint,
-    latest_worktree_for_kind,
-    linked_worktree_root,
-    linked_worktrees_for_kind,
-    with_worktree_count_mark,
-    workflow_review_worktrees,
-)
-
-
+from acc_logging_utils import log_call
+from acc_session_monitors import has_saved_position
 
 
 @log_call(logger)
@@ -93,18 +82,18 @@ def _restore_pane(request: _RestoreRequest, identity: _RestoreIdentity, retry_qu
     print(f"request=<redacted> identity=<redacted> retry_queued_turn={retry_queued_turn}", file=sys.stderr)
     kind, session_id = request.kind, request.session_id
     entry, runtime_id = identity.entry, identity.runtime_id
-    prepare_account, confirm_retry = _lifecycle_call(
+    setup = _lifecycle_call(
         None, "session_lifecycle", action="restore_runtime", task="recovery", kind=kind,
         runtime=runtime_id, login=request.login_recovery, replace=request.replace_live,
-        automatic=request.automatic,
+        automatic=request.automatic, session=session_id, root=str(request.root or state_dir()),
     )
-    if prepare_account:
+    if setup["account"]:
         entry = _prepare_codex_startup_account(entry, runtime_id, request.root)
         if entry is None:
             print(False, file=sys.stderr)
             return False
     restore_path, restore_env = session_restore_context(entry, runtime_id)
-    _apply_native_restore_env(request, runtime_id, restore_path, restore_env)
+    _apply_native_restore_env(setup, restore_path, restore_env)
     continuation: _BootContinuation | None = _BootContinuation()
     if request.login_recovery:
         continuation = _login_continuation(request, identity, restore_env)
@@ -112,7 +101,7 @@ def _restore_pane(request: _RestoreRequest, identity: _RestoreIdentity, retry_qu
             print(False, file=sys.stderr)
             return False
     retry_command: list[str] = []
-    if confirm_retry:
+    if setup["retry"]:
         retry_command, finished = _confirmed_vibe_retry(request, entry)
         if finished is not None:
             print(finished, file=sys.stderr)
@@ -134,9 +123,14 @@ def _restore_pane(request: _RestoreRequest, identity: _RestoreIdentity, retry_qu
         logger.warning("session restore could not build resume command id=%s", session_id)
         print(False, file=sys.stderr)
         return False
-    inner = session_exec_argv(tracker_executable, launch_kind, restore_path, restore_env, restore_command)
+    replace, argv = _lifecycle_call(
+        None, "session_lifecycle", action="restore_runtime", task="open",
+        live=request.live, name=request.tmux_name, project=restore_path,
+        launch=dict(tracker=tracker_executable, kind=launch_kind, project=restore_path,
+                    env=restore_env, command=restore_command),
+    )
     reopened_at_ns = time.time_ns() if continuation.vibe_turn else 0
-    rc, finished = _open_restored_pane(request, restore_path, inner)
+    rc, finished = _open_restored_pane(request.tmux_name, restore_path, argv, replace, setup["account"])
     if finished is not None:
         print(finished, file=sys.stderr)
         return finished
@@ -481,21 +475,11 @@ def attach_session(
     touch_last_opened(session_id, root=root)
     tmux_name = str(entry.get("tmux_name") or "")
     window_title = session_window_title(entry)
-    if entry.get('terminal_monitor'):
-        ensure_gui_session_env()
-        place_current_window_for_project(str(entry.get('project_path') or ''),
-            launch_env=dict(entry.get('launch_env') or {}),
-            saved_monitor=saved_monitor_target(entry.get('terminal_monitor')))
-    if terminal_title_setter is None:
-        result = attach_tmux_session(tmux_name, window_title=window_title)
-        print(result, file=sys.stderr)
-        return result
-    result = attach_tmux_session(
-        tmux_name,
-        window_title=window_title,
-        terminal_title_setter=terminal_title_setter,
-    )
-
+    placement = _restore_placement(entry, current=True)
+    if placement:
+        place_current_window_for_project(**placement)
+    options = {} if terminal_title_setter is None else {"terminal_title_setter": terminal_title_setter}
+    result = attach_tmux_session(tmux_name, window_title=window_title, **options)
     print(result, file=sys.stderr)
     return result
 
@@ -591,18 +575,7 @@ def attach_session_in_new_terminal(
         hidden=session_id if startup and _startup_session_is_hidden(session_id, root) else "",
         positioned=bool(startup and has_saved_position(tmux_name, root)),
     )
-    if entry.get('terminal_monitor'):
-        ensure_gui_session_env()
-        saved_monitor = saved_monitor_target(entry.get('terminal_monitor'))
-        if saved_monitor is not None:
-            spawn_kwargs['saved_monitor'] = saved_monitor
-    if route_monitor or entry.get('terminal_monitor'):
-        spawn_kwargs.update(
-            {
-                "project_path": str(entry.get("project_path") or ""),
-                "launch_env": dict(entry.get("launch_env") or {}),
-            }
-        )
+    spawn_kwargs.update(_restore_placement(entry, route=route_monitor))
     rc = spawn_terminal_with_command(attach_cmd, **spawn_kwargs)
     if rc == 0:
         spawn_detached_title_reassert(str(entry.get("id") or session_id))

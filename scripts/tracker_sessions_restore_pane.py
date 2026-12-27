@@ -6,18 +6,37 @@ import sys
 from typing import Any
 
 
-def _apply_native_restore_env(request: _RestoreRequest, runtime_id: str, path: str, env: dict[str, str]) -> None:
-    """Point Antigravity and Vibe at the state their restored session owns.
+def _restore_placement(entry: dict[str, Any], *, current: bool = False, route: bool = False) -> dict[str, Any]:
+    """Resolve the connected display and apply native placement options locally.
+    Parameters: entry - saved session; current - attach in place; route - request project placement.
+    Returns: arguments for the placement or terminal callback.
+    """
+    print(f"entry=<redacted> current={current} route={route}", file=sys.stderr)
+    saved = entry.get("terminal_monitor")
+    monitor = None
+    if saved:
+        ensure_gui_session_env()
+        monitor = saved_monitor_target(saved)
+    options = _lifecycle_call(
+        None, "session_lifecycle", action="restore_runtime", task="placement",
+        current=current, saved=bool(saved), monitor=monitor, route=route,
+    )
+    if options is None:
+        print({}, file=sys.stderr)
+        return {}
+    options.update(project_path=str(entry.get("project_path") or ""), launch_env=dict(entry.get("launch_env") or {}))
+    print("options=<redacted placement>", file=sys.stderr)
+    return options
 
-    Parameters: request - restore request; runtime_id - chosen conversation; path - checkout to open;
-        env - launch environment, updated in place.
+
+def _apply_native_restore_env(setup: dict[str, Any], path: str, env: dict[str, str]) -> None:
+    """Apply provider overrides and expand the Vibe home against the restored checkout.
+    Parameters: setup - native recovery plan; path - checkout to open; env - launch environment updated in place.
     Returns: None.
     """
-    print(f"request=<redacted> runtime_id=<redacted> path={path} env=<redacted>", file=sys.stderr)
-    if request.kind == "antigravity":
-        env["ACC_TRACKER_STATE_DIR"] = str(request.root or state_dir())
-        env["ACC_ANTIGRAVITY_SESSION_ID"] = request.session_id if runtime_id else ""
-    if request.kind == "vibe":
+    print(f"setup=<redacted> path={path} env=<redacted>", file=sys.stderr)
+    env.update(setup["env"])
+    if setup["vibe"]:
         vibe_home = vibe_home_at_project(
             env.get("VIBE_HOME") or env.get("CODEX_HOME") or "", path,
         )
@@ -48,18 +67,17 @@ def _confirmed_vibe_retry(request: _RestoreRequest, entry: dict[str, Any]) -> tu
     return retry_command, None
 
 
-def _open_restored_pane(request: _RestoreRequest, path: str, inner: list[str]) -> tuple[int, bool | None]:
-    """Respawn the live pane or create the session's tmux pane.
-
-    Parameters: request - restore request; path - checkout to open; inner - tracker command to run.
-    Returns: the tmux exit code, and the restore result when the restore ends here.
+def _open_restored_pane(name: str, path: str, argv: list[str], replace: bool, accept_race: bool) -> tuple[int, bool | None]:
+    """Execute the native pane plan and check for a concurrent login recovery.
+    Parameters: name - tmux target; path - working directory; argv - replacement or inner command;
+        replace - execute a respawn; accept_race - accept an existing pane after a failed creation.
+    Returns: tmux status and an optional final restore result.
     """
-    print(f"request=<redacted> path={path} inner=<redacted>", file=sys.stderr)
-    if request.live:
+    print(f"name=<redacted> path={path} argv=<redacted> replace={replace} accept_race={accept_race}", file=sys.stderr)
+    if replace:
         try:
             result = subprocess.run(
-                ["tmux", "respawn-pane", "-k", "-t", f"={request.tmux_name}:0.0",
-                 "-c", path, "bash", "-lc", build_persistent_shell_command(inner)],
+                argv,
                 check=False, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
                 text=True,
             )
@@ -71,8 +89,8 @@ def _open_restored_pane(request: _RestoreRequest, path: str, inner: list[str]) -
             print((1, False), file=sys.stderr)
             return 1, False
     else:
-        rc = create_tmux_agent_session(request.tmux_name, path, inner)
-        if rc and request.automatic and request.kind == "codex" and tmux_has_session(request.tmux_name):
+        rc = create_tmux_agent_session(name, path, argv)
+        if rc and accept_race and tmux_has_session(name):
             # The other login entrypoint may have created the pane first.
             print((rc, True), file=sys.stderr)
             return rc, True

@@ -1,5 +1,5 @@
 //! Plan recovery, attachment and asynchronous tracker launches.
-use super::pane::quote;
+use super::pane::{self, quote};
 use crate::pytext::strip;
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -7,7 +7,21 @@ use serde_json::{json, Value};
 #[derive(Deserialize)]
 #[serde(tag = "task", rename_all = "snake_case")]
 pub enum Task {
+    Open {
+        live: bool,
+        name: String,
+        project: String,
+        launch: pane::Exec,
+    },
+    Placement {
+        saved: bool,
+        route: bool,
+        monitor: Option<i64>,
+        current: bool,
+    },
     Recovery {
+        session: String,
+        root: String,
         kind: String,
         runtime: String,
         login: bool,
@@ -135,22 +149,105 @@ fn capture(
     result
 }
 
+/// Prepare either an inner command for creation or a complete live-pane replacement.
+/// Parameters: live - replace an existing pane; name - tmux target; project - working directory; launch - session executor inputs.
+/// Returns: replacement flag and arguments for the selected operation.
+fn open(live: bool, name: String, project: String, launch: pane::Exec) -> Value {
+    eprintln!("live={live} name=<private> project={project} launch=<redacted>");
+    let inner = pane::exec(launch);
+    let result = if live {
+        json!([
+            true,
+            [
+                "tmux",
+                "respawn-pane",
+                "-k",
+                "-t",
+                format!("={name}:0.0"),
+                "-c",
+                project,
+                "bash",
+                "-lc",
+                pane::persistent(&inner)
+            ]
+        ])
+    } else {
+        json!([false, inner])
+    };
+    eprintln!("result=<redacted command>");
+    result
+}
+
+/// Preserve a disconnected display fallback without passing a null monitor to a new terminal.
+/// Parameters: saved - remembered display; route - request project placement; monitor - connected display index; current - attaching in place.
+/// Returns: placement options or null to leave placement untouched.
+fn placement(saved: bool, route: bool, monitor: Option<i64>, current: bool) -> Value {
+    eprintln!("saved={saved} route={route} monitor={monitor:?} current={current}");
+    let result = if !saved && !route {
+        Value::Null
+    } else if current || monitor.is_some() {
+        json!({"saved_monitor":monitor})
+    } else {
+        json!({})
+    };
+    eprintln!("{result}");
+    result
+}
+
+/// Select provider setup and manual transfer checks before login continuation.
+/// Parameters: kind - provider; runtime - conversation; login - login continuation; replace - live replacement;
+/// automatic - startup recovery; session - bookmark; root - tracker state directory.
+/// Returns: provider setup, retry eligibility and environment overrides.
+fn recovery(
+    kind: String,
+    runtime: String,
+    login: bool,
+    replace: bool,
+    automatic: bool,
+    session: String,
+    root: String,
+) -> Value {
+    eprintln!("kind={kind} runtime=<private> login={login} replace={replace} automatic={automatic} session=<private> root={root}");
+    let result = json!({
+        "account": automatic && kind == "codex",
+        "retry": kind == "vibe" && runtime.is_empty() && !login && !replace,
+        "vibe": kind == "vibe",
+        "env": if kind == "antigravity" {
+            json!({"ACC_TRACKER_STATE_DIR":root,
+                "ACC_ANTIGRAVITY_SESSION_ID":if runtime.is_empty() { "" } else { &session }})
+        } else { json!({}) }
+    });
+    eprintln!("result=<redacted setup>");
+    result
+}
+
 /// Choose recovery actions and prepare launch inputs for the host callbacks.
 /// Parameters: task - typed recovery state or terminal request.
 /// Returns: decisions, command arguments or null for a skipped launch.
 pub fn plan(task: Task) -> Value {
     eprintln!("task=<redacted restore>");
     let result = match task {
+        Task::Open {
+            live,
+            name,
+            project,
+            launch,
+        } => open(live, name, project, launch),
+        Task::Placement {
+            saved,
+            route,
+            monitor,
+            current,
+        } => placement(saved, route, monitor, current),
         Task::Recovery {
             kind,
             runtime,
             login,
             replace,
             automatic,
-        } => json!([
-            automatic && kind == "codex",
-            kind == "vibe" && runtime.is_empty() && !login && !replace
-        ]),
+            session,
+            root,
+        } => recovery(kind, runtime, login, replace, automatic, session, root),
         Task::Pane {
             session,
             kind,
