@@ -9,6 +9,8 @@ mod cline;
 mod codex;
 mod databases;
 mod discovery;
+pub(crate) use discovery::collect as collect_observations;
+mod lookup;
 mod sources;
 mod states;
 mod vibe;
@@ -33,6 +35,9 @@ type Wait = (f64, f64);
 #[serde(tag = "action", rename_all = "snake_case")]
 pub enum RecoveryOperation {
     ClineHistory { request: cline::Request },
+    Lookup(lookup::Lookup),
+    Validate(lookup::Validation),
+    ClaudeMatch { project: PathBuf, rows: Vec<(PathBuf,String)> },
     Rollouts { roots: Vec<PathBuf> },
     SelectLaunch { launch: discovery::Launch },
     RolloutExists { root: PathBuf, id: String, command: Vec<String>, prompt: Option<String>, since: Option<serde_json::Number> },
@@ -55,6 +60,9 @@ pub fn recovery(operation: &RecoveryOperation) -> Result<Value, String> {
     eprintln!("operation=<redacted recovery request>");
     let result = match operation {
         RecoveryOperation::ClineHistory { request } => cline::answer(request),
+        RecoveryOperation::Lookup(request) => lookup::route(request),
+        RecoveryOperation::Validate(request) => lookup::validate(request),
+        RecoveryOperation::ClaudeMatch { project, rows } => lookup::claude(project,rows),
         RecoveryOperation::Rollouts { roots } => json!(discovery::files(roots)),
         RecoveryOperation::SelectLaunch { launch } => json!(discovery::select(launch)),
         RecoveryOperation::RolloutExists { root, id, command, prompt, since } => json!(discovery::exists(root, id, command, prompt.as_deref(), since.as_ref().and_then(serde_json::Number::as_f64))),
