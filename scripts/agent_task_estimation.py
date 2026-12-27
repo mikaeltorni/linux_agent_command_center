@@ -17,7 +17,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 import acc_native
-from agent_workflow_status import (WorkflowProgress, assigned_workflow_path, read_workflow_progress, read_workflow_request)
+from agent_workflow_status import (WorkflowProgress, assigned_workflow_path, read_workflow_progress)
 from agent_model_catalog import _catalog, split_model_effort, vibe_model_preset
 
 logger = logging.getLogger(__name__)
@@ -143,6 +143,19 @@ def _timing_actions(progress: WorkflowProgress) -> list[dict[str, Any]]:
     return result
 
 
+def _window(intervals, started: datetime, cutoff: datetime) -> dict:
+    """Encode the provider window in exact relative microseconds.
+    Parameters: intervals - provider spans; started - submission; cutoff - final plan edit.
+    Returns: native clipping fields.
+    """
+    print(f"intervals=<provider spans> started={started} cutoff={cutoff}", file=sys.stderr)
+    result = dict(cutoff=(cutoff - started) // _MICROSECOND,
+                  intervals=[((start - started) // _MICROSECOND, (end - started) // _MICROSECOND)
+                             for start, end in intervals])
+    print("result=<provider window>", file=sys.stderr)
+    return result
+
+
 def measured_seconds(intervals, started: datetime, cutoff: datetime) -> float:
     """Clip confirmed active intervals to this request and merge overlapping evidence.
 
@@ -151,11 +164,7 @@ def measured_seconds(intervals, started: datetime, cutoff: datetime) -> float:
     Returns: non-overlapping active seconds in the workflow window.
     """
     print(f"intervals={intervals} started={started} cutoff={cutoff}", file=sys.stderr)
-    seconds = acc_native.call(
-        logger, 'task_inputs', action='seconds', cutoff=(cutoff - started) // _MICROSECOND,
-        intervals=[((start - started) // _MICROSECOND, (end - started) // _MICROSECOND)
-                   for start, end in intervals],
-    )
+    seconds = acc_native.call(logger, 'task_inputs', action='seconds', **_window(intervals, started, cutoff))
     print(seconds, file=sys.stderr)
     return seconds
 
@@ -360,44 +369,25 @@ class TaskTimeHistory:
             if stop():
                 break
             source = workflow_source(row)
-            if source is None or source.name == 'workflow.md':
+            kind = row.get('kind')
+            if source is None or kind not in {'vibe', 'claude', 'antigravity', *CODEX_TRANSCRIPT_KINDS}:
                 continue
-            progress = read_workflow_progress(source)
-            plan = _plan_facts(progress)
-            if not plan['finished']:
-                continue
-            if row.get('kind') not in {'vibe', 'claude', 'antigravity', *CODEX_TRANSCRIPT_KINDS}:
-                continue
-            key = f"history:{row.get('runtime_session_id') or row.get('id')}:{plan['scope']}"
-            known_effort = self._native(effort=key)  # None without a sample, empty when unknown.
-            if known_effort:
+            candidate = self._native(prepare=dict(
+                source=str(source), sample=str(row.get('runtime_session_id') or row.get('id')),
+                created=str(row.get('created_at') or ''), plan=_plan_facts(read_workflow_progress(source))))
+            if candidate is None:
                 continue
             try:
                 cutoff = datetime.fromtimestamp(source.stat().st_mtime, timezone.utc)
-                started = datetime.fromisoformat(str(row.get('created_at') or '').replace('Z', '+00:00'))
-                if started.tzinfo is None:
-                    started = started.replace(tzinfo=timezone.utc)
-                request = read_workflow_request(source)
-                requested = request.get('requested_at_ns')
-                if requested:
-                    started = max(started, datetime.fromtimestamp(requested / 1_000_000_000, timezone.utc))
-                measurement = _task_measurement(row, request.get('turn_id', ''), started, cutoff,
-                                                interval_reader if known_effort is None else None,
+                started = _EPOCH + timedelta(microseconds=candidate['start'])
+                measurement = _task_measurement(row, candidate['turn'], started, cutoff,
+                                                interval_reader if candidate['read'] else None,
                                                 state_dir=self.path.parent)
-                if measurement is None:
-                    continue
-                (model, effort), intervals = measurement
-                if known_effort is not None:
-                    if effort:
-                        self._native(relabel=[key, model, effort])
-                    continue
-                seconds = measured_seconds(intervals, started, cutoff)
-                if seconds <= 0:
-                    continue
-                imported += self.record_completed(key, seconds=seconds, units=plan['total'] if plan['has_steps'] else 1,
-                           per_task=not plan['has_steps'],
-                           project=str(row.get('project_path') or ''), kind=str(row.get('kind') or ''),
-                           model=model, effort=effort)
+                if measurement is not None:
+                    (model, effort), intervals = measurement
+                    labels = _labels(str(row.get('project_path') or ''), kind, model, effort)
+                    evidence = dict(candidate, labels=labels, **_window(intervals, started, cutoff))
+                    imported += self._native(ingest=evidence)
             except (OSError, ValueError, TypeError):
                 continue
         print(imported)
@@ -470,47 +460,35 @@ def attach_task_estimates(snapshot: dict[str, Any], registry: list[dict[str, Any
     Returns: None.
     """
     print(f"snapshot={object.__repr__(snapshot)} registry={object.__repr__(registry)} state_dir={state_dir} now={now}")
-    previous_at, cached = _ESTIMATE_TICKS.get(state_dir, (float('-inf'), {}))
-    refresh = now.timestamp() - previous_at >= 1 or now.timestamp() < previous_at
-    rows_by_tmux = {str(row.get('tmux_name') or ''): row for row in registry}
-    history = TaskTimeHistory(state_dir)
-    estimates: dict[str, Any] = {}
-    live_cache = {}
-    published = []
-    tasks = []
-    for status in snapshot.get('entries') or []:
+    previous, cache = _ESTIMATE_TICKS.get(state_dir, (None, {}))
+    registry_by_name = {str(row.get('tmux_name') or ''): row for row in registry}
+    entries = snapshot.get('entries') or []
+    pending = []
+    for index, status in enumerate(entries):
         name = str(status.get('tmux_name') or '')
-        row = rows_by_tmux.get(name)
+        row = registry_by_name.get(name)
         source = workflow_source(row) if row else None
         if source is None:
             continue
         progress = read_workflow_progress(source)
         if not progress.tasks:
             continue
-        scope = _identity(progress)
         model, effort = _live_dimensions(row, status)
-        identity = (scope, progress.counts, progress.stage, bool(status.get('run_active')), model, effort)
-        saved = cached.get(name)
-        result = saved[1] if not refresh and saved and saved[0] == identity else None
-        if result is None:
-            fields = dict(project=str(row.get('project_path') or ''), kind=str(row.get('kind') or ''),
-                          model=model, effort=effort)
-            start = status.get('task_started_at') or status.get('run_started_at')
-            try:
-                started = datetime.fromisoformat(start.replace('Z', '+00:00')) if start else None
-            except (TypeError, ValueError, AttributeError):
-                started = None
-            if source.name != 'workflow.md':
-                fields.update(session=name, working=bool(status.get('run_active')), now=now, run_started_at=started,
-                              sample_id=str(row.get('runtime_session_id') or row.get('id') or name))
-            tasks.append(history.task(progress, **fields))
-        published.append((status, source, name, identity, result))
-    measured = iter(history.estimate_all(tasks))
-    for status, source, name, identity, result in published:
-        result = next(measured) if result is None else result
-        status['task_time_estimate'] = result
-        estimates[str(source)] = result
-        live_cache[name] = (identity, result)
-    snapshot['workflow_estimates'] = estimates
-    _ESTIMATE_TICKS[state_dir] = (now.timestamp() if refresh else previous_at, live_cache)
+        kind = str(row.get('kind') or '')
+        start = status.get('task_started_at') or status.get('run_started_at')
+        try:
+            started = datetime.fromisoformat(start.replace('Z', '+00:00')) if start else None
+        except (TypeError, ValueError, AttributeError):
+            started = None
+        task = TaskTimeHistory.task(
+            progress, project=str(row.get('project_path') or ''), kind=kind, model=model, effort=effort,
+            session=name, working=bool(status.get('run_active')), now=now, run_started_at=started,
+            sample_id=str(row.get('runtime_session_id') or row.get('id') or name))
+        pending.append(dict(index=index, name=name, source=str(source), stage=progress.stage, task=task))
+    result = TaskTimeHistory(state_dir)._native(publish=dict(
+        now=now.timestamp(), previous=previous, cache=cache, entries=pending))
+    for index, forecast in result['rows']:
+        entries[index]['task_time_estimate'] = forecast
+    snapshot['workflow_estimates'] = result['plans']
+    _ESTIMATE_TICKS[state_dir] = (result['tick'], result['cache'])
     print(None)
