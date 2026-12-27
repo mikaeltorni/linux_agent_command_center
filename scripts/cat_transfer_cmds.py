@@ -259,7 +259,11 @@ def _normalize_transfer_effort(raw: str | None) -> str | None:
 
 
 def _clear_inherited_transfer_identity() -> None:
-    """Remove source-agent identity before building receiver launch metadata."""
+    """Remove source-agent identity before building receiver launch metadata.
+    Parameters: none.
+    Returns: None.
+    """
+    print("parameters=none", file=sys.stderr)
     cleared = [
         name
         for name in _TRANSFER_INHERITED_IDENTITY_VARS
@@ -270,16 +274,88 @@ def _clear_inherited_transfer_identity() -> None:
             "transfer cleared inherited receiver identity "
             f"vars={','.join(cleared)}"
         )
+    print(None, file=sys.stderr)
+
+
+def _transfer_receiver(known, source, destination=None):
+    """Find a fresh receiver and check live tmux for batch transfers.
+    Parameters: known - prior session IDs; source - source tmux name; destination - optional account.
+    Returns: the first matching registry row or None.
+    """
+    print("known=<redacted> source=<redacted> destination=<redacted>", file=sys.stderr)
+    snapshot = list_sessions()
+    rows = []
+    for row in snapshot:
+        env = row.get("launch_env") or {}
+        rows.append((str(row.get("id") or ""), str(env.get(ACC_TRANSFER_SOURCE_TMUX_ENV) or ""),
+                     str(env.get(ACC_CODEX_INSTANCE_ENV) or "")))
+    indices = acc_native.call(
+        None, "session_lifecycle", action="handoff", step="receivers",
+        known=sorted(known), source=source, destination=destination, rows=rows,
+    )
+    receiver = next((snapshot[i] for i in indices if destination is None
+                     or tmux_has_session(str(snapshot[i].get("tmux_name") or ""))), None)
+    print("result=<redacted receiver>" if receiver is not None else None, file=sys.stderr)
+    return receiver
+
+
+def _apply_transfer_environment(plan, detach, source, instance):
+    """Apply receiver linkage and clear the previous launch identity.
+    Parameters: plan - prepared transfer; detach - drop inherited notes; source - tmux name; instance - requested account.
+    Returns: None.
+    """
+    print(f"plan=<redacted> detach={detach} source=<redacted> instance=<redacted>", file=sys.stderr)
+    patch = acc_native.call(
+        None, "session_lifecycle", action="handoff", step="environment",
+        detach=detach, note=plan.note_id or "", file=plan.notes_file or "",
+        source=source, instance=str(instance or ""),
+    )
+    for key, value in patch.items():
+        if value is None:
+            os.environ.pop(key, None)
+        else:
+            os.environ[key] = value
+    _clear_inherited_transfer_identity()
+    print(None, file=sys.stderr)
+
+
+def _recover_transfer(known, source, status):
+    """Check a wrapped receiver and restore the original session when required.
+    Parameters: known - prior IDs; source - source tmux name; status - launch exit code.
+    Returns: receiver ID or None if a successful launch failed verification.
+    """
+    print(f"known=<redacted> source=<redacted> status={status}", file=sys.stderr)
+    receiver = _transfer_receiver(known, source)
+    receiver_id = str((receiver or {}).get("id") or "")
+    facts = dict(registered=receiver is not None, launched=status == 0)
+    action = acc_native.call(None, "session_lifecycle", action="handoff", step="recovery", health=None, **facts)
+    if action == "probe":
+        health = transfer_receiver_health(receiver_id)
+        action = acc_native.call(None, "session_lifecycle", action="handoff", step="recovery", health=health, **facts)
+    if action == "missing":
+        append_log(f"transfer receiver missing source={source}")
+        print("Transfer failed: receiving session was not registered.", file=sys.stderr)
+        print(None, file=sys.stderr)
+        return None
+    if action == "restore":
+        restore_failed_transfer_source(receiver_id)
+        if status == 0:
+            append_log(f"transfer receiver unusable source={source} receiver={receiver_id} reason={health}")
+            print(f"Transfer failed: receiving session is {health.replace('_', ' ')}; source remains available.", file=sys.stderr)
+            print(None, file=sys.stderr)
+            return None
+    print("result=<redacted receiver ID>", file=sys.stderr)
+    return receiver_id
 
 
 def cmd_transfer(args) -> int:
     """Continue a task inside an existing git worktree (standalone transfer CLI).
 
     Thin wrapper delegating to _cmd_transfer_impl.
-    Parameters: args.
+    Parameters: args - parsed transfer command.
     Returns: the _cmd_transfer_impl result.
     """
-    print(f"args={args}", file=sys.stderr)
+    print("args=<redacted transfer>", file=sys.stderr)
     _result = _cmd_transfer_impl(args)
     print(_result, file=sys.stderr)
     return _result
@@ -297,7 +373,7 @@ def _cmd_transfer_impl(args) -> int:
     Parameters: args - parsed transfer command with worktree, source, prompt, harness, model, effort, linkage and preview options.
     Returns: 0 on success, 2 on validation failure, or the launch/finalization status.
     """
-    print(f"args={args}", file=sys.stderr)
+    print("args=<redacted transfer>", file=sys.stderr)
     worktree = getattr(args, "worktree", "") or ""
     session_id = getattr(args, "session_id", "") or ""
     source_reference = getattr(args, "source_session", "") or ""
@@ -392,20 +468,7 @@ def _cmd_transfer_impl(args) -> int:
         return 0
     # Launch from the chosen worktree so the agent inherits that cwd.
     os.chdir(plan.worktree)
-    if detach_missing_notes_bridge:
-        os.environ.pop(KBW_IN_PROGRESS_NOTE_ID_ENV, None)
-        os.environ.pop(KBW_NOTES_FILE_ENV, None)
-    if plan.note_id:
-        os.environ[KBW_IN_PROGRESS_NOTE_ID_ENV] = plan.note_id
-    if plan.notes_file:
-        os.environ[KBW_NOTES_FILE_ENV] = plan.notes_file
-    if session_id:
-        os.environ[ACC_TRANSFER_SOURCE_TMUX_ENV] = session_id
-    else:
-        os.environ.pop(ACC_TRANSFER_SOURCE_TMUX_ENV, None)
-    if requested_instance:
-        os.environ[ACC_CODEX_INSTANCE_ENV] = str(requested_instance)
-    _clear_inherited_transfer_identity()
+    _apply_transfer_environment(plan, detach_missing_notes_bridge, session_id, requested_instance)
     prompt = plan.prompt
     set_launch_prompt_title(plan.kind, plan.prompt, plan.worktree)
     effort = _normalize_transfer_effort(plan.effort)
@@ -434,29 +497,10 @@ def _cmd_transfer_impl(args) -> int:
         wrapped_exit = True
     receiver_id = ""
     if wrapped_exit and session_id:
-        receiver = next(
-            (row for row in list_sessions()
-             if str(row.get("id") or "") not in known_receiver_ids
-             and str((row.get("launch_env") or {}).get(ACC_TRANSFER_SOURCE_TMUX_ENV) or "") == session_id),
-            None,
-        )
-        if receiver is None and launch_status == 0:
-            append_log(f"transfer receiver missing source={session_id}")
-            print("Transfer failed: receiving session was not registered.", file=sys.stderr)
+        receiver_id = _recover_transfer(known_receiver_ids, session_id, launch_status)
+        if receiver_id is None:
             print(1, file=sys.stderr)
             return 1
-        if receiver is not None:
-            receiver_id = str(receiver.get("id") or "")
-            if launch_status != 0:
-                restore_failed_transfer_source(receiver_id)
-            else:
-                health = transfer_receiver_health(receiver_id)
-                if health != "ready":
-                    restore_failed_transfer_source(receiver_id)
-                    append_log(f"transfer receiver unusable source={session_id} receiver={receiver_id} reason={health}")
-                    print(f"Transfer failed: receiving session is {health.replace('_', ' ')}; source remains available.", file=sys.stderr)
-                    print(1, file=sys.stderr)
-                    return 1
     if launch_status == 0 and plan.note_id and plan.notes_file:
         receiver_instance = requested_instance or None
         if plan.kind == "codex" and receiver_instance is None:

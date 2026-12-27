@@ -13,6 +13,8 @@ mod composer;
 mod interrupt;
 mod clients;
 mod commands;
+mod handoff;
+mod transfer_plan;
 pub mod retarget;
 pub mod launch;
 pub mod lifecycle;
