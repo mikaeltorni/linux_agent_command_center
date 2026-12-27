@@ -176,7 +176,7 @@ def test_source_transfer_exports_receiver_close_authorization(tmp_path, monkeypa
         Parameters: _args - launcher operands; _kwargs - launcher settings.
         Returns: None, exits through SystemExit as a wrapped launcher does.
         """
-        print(f"_args={_args}, _kwargs={_kwargs}")
+        print("_args=<private launch>, _kwargs=<private launch>")
         seen["note"] = os.environ.get(tracker.KBW_IN_PROGRESS_NOTE_ID_ENV)
         seen["notes_file"] = os.environ.get(tracker.KBW_NOTES_FILE_ENV)
         seen["source"] = os.environ[tracker.ACC_TRANSFER_SOURCE_TMUX_ENV]
