@@ -405,20 +405,8 @@ def _launch_agent_impl(
 def _build_parser():
     """Build the command-line argument parser.
 
-    Thin wrapper delegating to __build_parser_impl.
     Parameters: none.
-    Returns: the __build_parser_impl result.
-    """
-    print("parameters=none", file=sys.stderr)
-    _result = __build_parser_impl()
-    print(_result, file=sys.stderr)
-    return _result
-
-def __build_parser_impl():
-    """Build the command-line argument parser.
-
-    Parameters: none.
-    Returns: the root dispatcher argument parser.
+    Returns: the root dispatcher parser with the current runtime defaults.
     """
     print("parameters=none", file=sys.stderr)
     parser = argparse.ArgumentParser(description="Track Codex and Local sessions and optionally shut down when they finish.")
@@ -426,116 +414,16 @@ def __build_parser_impl():
     # instead of an argparse usage error (see the ``help`` subcommand below).
     sub = parser.add_subparsers(dest="command", required=False)
     parser.set_defaults(func=cmd_help, topic=None)
-    start = _register_start_parser(sub, parser)
-    finish = _register_finish_parser(sub, parser)
-
     from acc_project_commands import add_project_parsers
-    add_project_parsers(sub)
-    from portable_cli import transfer
-    EnvironmentCommands(sub).add("save", "save encrypted consoles to a mounted USB stick", transfer)
-    EnvironmentCommands(sub).add("load", "load consoles from a mounted USB stick", transfer)
 
-    sub.add_parser("status").set_defaults(func=cmd_status)
-    window_wait = _register_window_wait_parser(sub, parser)
-    shutdown = _register_shutdown_parser(sub, parser)
-    sub.add_parser("cancel-shutdown").set_defaults(func=native_command("cancel-shutdown"))
-    sub.add_parser("reset").set_defaults(func=native_command("reset"))
-    sub.add_parser("watch-sessions-once").set_defaults(func=cmd_watch_sessions_once)
-    sub.add_parser("monitor").set_defaults(func=cmd_monitor)
-    model_status = _register_model_status_parser(sub, parser)
-    voice = _register_voice_parser(sub, parser)
-    announce = _register_announce_parser(sub, parser)
-    clarify = _register_clarify_parser(sub, parser)
-    title = _register_title_parser(sub, parser)
-
-    sub.add_parser("lmstudio-log").set_defaults(func=native_command("lmstudio-log"))
-    sub.add_parser("lmstudio-status").set_defaults(func=native_command("lmstudio-status"))
-
-    afk_time = EnvironmentCommands(sub).add("afk-time", "read or set the AFK display standby delay in seconds, with an optional muted override", native_command("afk-time", values=("seconds",), flags=("clear", "muted")), aliases=("at",))
-    afk_time.add_argument("--muted", action="store_true", help="select the override for muted system audio (inherits the base delay if unset)")
-    afk_group = afk_time.add_mutually_exclusive_group()
-    afk_group.add_argument("seconds", nargs="?", type=int, help="positive idle time in seconds")
-    afk_group.add_argument("--clear", action="store_true", help="restore the 300-second default, or remove the selected muted override")
-
-    weekly_floor = EnvironmentCommands(sub).add(
-        "cx-weekly-floor", "read or set the Codex weekly remaining quota floor", native_command("cx-weekly-floor", values=("percent",), flags=("clear",)),
-    )
-    floor_group = weekly_floor.add_mutually_exclusive_group()
-    floor_group.add_argument("percent", nargs="?", type=float, help="remaining percentage from 0 to 100; 0 disables the floor")
-    floor_group.add_argument("--clear", action="store_true", help="remove the saved floor (off by default)")
-
-    goal_default = EnvironmentCommands(sub).add("goal-default", "read or set automatic goal prefixing", native_command("goal-default", values=("action",)), aliases=("gd",))
-    goal_default.add_argument(
-        "action",
-        nargs="?",
-        choices=["on", "off", "toggle", "status"],
-        default="status",
-    )
-    programming_prompts = _register_programming_prompts_parser(sub, parser)
-    session_exec = _register_session_exec_parser(sub, parser)
-    raw_launch = _register_raw_launch_parser(sub, parser)
-    capture_runtime = _register_capture_runtime_parser(sub, parser)
-    reassert_title = _register_reassert_title_parser(sub, parser)
-    sessions = _register_sessions_parser(sub, parser)
-    transfer = _register_transfer_parser(sub, parser)
-    transfer_menu = _register_transfer_menu_parser(sub, parser)
-    transfer_window = _register_transfer_window_parser(sub, parser)
-
-    sub.add_parser(
-        "transfer-stopped",
-        help="transfer live STOPPED Codex windows on secondary accounts to one chosen CX account",
-    ).set_defaults(func=cmd_transfer_stopped)
-    copy_window = _register_copy_window_parser(sub, parser)
-    prompt_history = _register_prompt_history_parser(sub, parser)
-    parser_ca = _register_parser_ca_parser(sub, parser)
-    parser_aa = _register_parser_aa_parser(sub, parser)
-    parser_va = _register_parser_va_parser(sub, parser)
-    parser_cap = _register_parser_cap_parser(sub, parser)
-    parser_codex_select = _register_parser_codex_select_parser(sub, parser)
-    rate_limit_start = _register_rate_limit_start_parser(sub, parser)
-    parser_oa = _register_parser_oa_parser(sub, parser)
-    parser_na = _register_parser_na_parser(sub, parser)
-    parser_nr = _register_parser_nr_parser(sub, parser)
-    parser_cca = _register_parser_cca_parser(sub, parser)
-    parser_cla = _register_parser_cla_parser(sub, parser)
-    parser_clr = _register_parser_clr_parser(sub, parser)
-
-    for name in ("ga", "gr", "gra"):
-        _register_tracker_command(name, sub, parser)
-    parser_cr = _register_parser_cr_parser(sub, parser)
-    parser_ccr = _register_parser_ccr_parser(sub, parser)
-    parser_cra = _register_parser_cra_parser(sub, parser)
-    parser_clra = _register_parser_clra_parser(sub, parser)
-    parser_ccra = _register_parser_ccra_parser(sub, parser)
-    parser_qa = _register_parser_qa_parser(sub, parser)
-    parser_qr = _register_parser_qr_parser(sub, parser)
-    parser_qra = _register_parser_qra_parser(sub, parser)
-    parser_commit_codex = _register_parser_commit_codex_parser(sub, parser)
-    parser_commit_claude = _register_parser_commit_claude_parser(sub, parser)
-    parser_commit_cline = _register_parser_commit_cline_parser(sub, parser)
-
-    for name in ("gac", "oca", "ocr", "ocac"):
-        _register_tracker_command(name, sub, parser)
-    parser_qac = _register_parser_qac_parser(sub, parser)
-
-    sub.add_parser("vibe-login", help="sign in to Mistral for Vibe token usage").set_defaults(func=cmd_vibe_login)
-    parser_help = _register_parser_help_parser(sub, parser)
-    parser_kitty_guide = _register_parser_kitty_guide_parser(sub, parser)
-    sg = _register_sg_parser(sub, parser)
-
-    sub.add_parser("queue-worker").set_defaults(func=cmd_queue_worker)
-    process_pending = _register_process_pending_parser(sub, parser)
-    turn_start = _register_turn_start_parser(sub, parser)
-    _register_vibe_resumed_turn_parser(sub, parser)
-    turn_input = _register_turn_input_parser(sub, parser)
-    turn_complete = _register_turn_complete_parser(sub, parser)
-    child_pid = _register_child_pid_parser(sub, parser)
-    latest = _register_latest_parser(sub, parser)
-    queue = _register_queue_parser(sub, parser)
-    _selector_result = parser
-    print(_selector_result, file=sys.stderr)
-    return _selector_result
-
+    for name, spec in _tracker_commands().items():
+        if spec.get("external") == "projects":
+            add_project_parsers(sub)
+        else:
+            _register_tracker_command(name, sub, spec)
+    _complete_harness_selector_parsers(sub)
+    print(parser, file=sys.stderr)
+    return parser
 
 
 def split_trailing_title_override(prompt_parts: list[str]) -> tuple[list[str], str]:

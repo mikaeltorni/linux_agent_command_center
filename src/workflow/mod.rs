@@ -3,6 +3,7 @@
 //! The agent writes the Markdown plan. ACC records prompts in
 //! `<plan>.request.json` and turn ends in `<plan>.completion.json`, both under
 //! the lock `<plan>.request.lock`.
+pub mod activity;
 pub mod checkpoint;
 mod display;
 pub mod plan;
