@@ -29,9 +29,12 @@ pub fn settle(tracker: &Tracker, state: &mut Object) -> bool {
 /// Parameters: state - agent table.
 /// Returns: text such as `queued 1, running 0, done 2, failed 0, cancelled 0`.
 pub fn counts(state: &Object) -> String {
+    eprintln!("state=<tracker>");
     let items: Vec<&Value> = state.get("qwen_queue").and_then(Value::as_array).into_iter().flatten().collect();
     let count = |status: &&str| format!("{status} {}", items.iter().filter(|item| item["status"] == **status).count());
-    ["queued", "running", "done", "failed", "cancelled"].iter().map(count).collect::<Vec<_>>().join(", ")
+    let result = ["queued", "running", "done", "failed", "cancelled"].iter().map(count).collect::<Vec<_>>().join(", ");
+    eprintln!("{result}");
+    result
 }
 
 /// Edit every item of the queue.
@@ -122,6 +125,7 @@ pub(crate) fn cancel_orphans(tracker: &Tracker, state: &mut Object) -> Vec<Strin
 /// Parameters: tracker - files and log; state - agent table.
 /// Returns: whether an item changed.
 fn finish_ended_items(tracker: &Tracker, state: &mut Object) -> bool {
+    eprintln!("tracker=<tracker> state=<private>");
     let active: Vec<String> = rows(state, "agents").map(|(_, agent)| text(agent, "queue_id").to_string()).filter(|id| !id.is_empty()).collect();
     let time = clock::now_micros();
     let changed = edit_items(state, |item| {
@@ -137,18 +141,22 @@ fn finish_ended_items(tracker: &Tracker, state: &mut Object) -> bool {
         tracker.log.add(&format!("queue orphan done {id} age={:.0}s", age as f64 / 1e6));
         true
     });
-    changed > 0
+    let result = changed > 0;
+    eprintln!("{result}");
+    result
 }
 
 /// Record when the queue became empty.
 /// Parameters: state - agent table.
 /// Returns: whether the record changed.
 fn mark_all_done(state: &mut Object) -> bool {
+    eprintln!("state=<tracker>");
     let items = state.get("qwen_queue").and_then(Value::as_array);
     let busy = items.into_iter().flatten().any(|item| matches!(item["status"].as_str(), Some("queued" | "running")));
     let since = if busy {
         Value::Null
     } else if flag(state, "all_done_since") {
+        eprintln!("false");
         return false;
     } else {
         now().into()
@@ -156,5 +164,7 @@ fn mark_all_done(state: &mut Object) -> bool {
     let unchanged = state.get("all_done_since") == Some(&since) && state.get("all_done_announced") == Some(&Value::Bool(false));
     state.insert("all_done_since".into(), since);
     state.insert("all_done_announced".into(), false.into());
-    !unchanged
+    let result = !unchanged;
+    eprintln!("{result}");
+    result
 }
