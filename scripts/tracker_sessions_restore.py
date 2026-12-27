@@ -48,21 +48,21 @@ def restore_session(
         retry_queued_turn - re-arm the interrupted Codex wait after account retargeting.
     Returns: whether the requested session is available or was restored.
     """
-    print(f"session_id={session_id} root={root} runtime_session_id={runtime_session_id} "
+    print(f"session_id={session_id} root={root} runtime_session_id=<redacted> "
           f"runtime_id_resolver={runtime_id_resolver} runtime_id_validator={runtime_id_validator} "
           f"replace_live={replace_live} boot_restore={boot_restore} retry_queued_turn={retry_queued_turn}", file=sys.stderr)
     entry = get_session(session_id, root=root)
     if not entry:
-        print(False)
+        print(False, file=sys.stderr)
         return False
     tmux_name = str(entry.get("tmux_name") or "")
     live = tmux_has_session(tmux_name)
     if live and not replace_live and not retry_queued_turn:
-        print(True)
+        print(True, file=sys.stderr)
         return True
     if not session_has_launch_metadata(entry):
         logger.warning("session restore missing launch metadata id=%s", session_id)
-        print(False)
+        print(False, file=sys.stderr)
         return False
     kind = str(entry.get("kind") or "")
     automatic_restore = not replace_live and (boot_restore or _notes_startup_restore_requested())
@@ -137,7 +137,7 @@ def _restore_pane(request: _RestoreRequest, identity: _RestoreIdentity, retry_qu
     )
     if not restore_command:
         logger.warning("session restore could not build resume command id=%s", session_id)
-        print(False)
+        print(False, file=sys.stderr)
         return False
     tracker_executable = str(entry.get("tracker_executable") or "").strip() or "agent-command-center"
     inner = session_exec_argv(
@@ -232,11 +232,17 @@ def restore_all_sessions(
 
 
 def _normalize_project_path(project_path: str) -> str:
-    """Return a resolved project path string for registry comparisons."""
+    """Resolve a project directory for registry comparisons.
+    Parameters: project_path - saved project location.
+    Returns: the resolved directory or trimmed location on filesystem errors.
+    """
+    print(f"project_path={project_path}", file=sys.stderr)
     try:
-        return str(Path(project_path).resolve())
+        result = str(Path(project_path).resolve())
     except OSError:
-        return str(project_path or "").strip()
+        result = str(project_path or "").strip()
+    print(result, file=sys.stderr)
+    return result
 
 
 @log_call(logger)
@@ -281,7 +287,7 @@ def _explicit_resume_id(kind: str, command: list[str]) -> str:
         _, result = restore_options(command)
     else:
         _, result = claude_resume_options(command)
-    print(result, file=sys.stderr)
+    print("result=<redacted conversation>", file=sys.stderr)
     return result
 
 
@@ -292,7 +298,7 @@ def _explicit_resume_owns_login_restore(entry: dict[str, Any], runtime_id: str, 
         root - optional ACC state directory.
     Returns: whether this bookmark owns the missing pane.
     """
-    print(f"entry={object.__repr__(entry)} runtime_id={runtime_id} root={root}", file=sys.stderr)
+    print(f"entry={object.__repr__(entry)} runtime_id=<redacted> root={root}", file=sys.stderr)
     eligible, competitors = acc_native.call(
         logger, "sessions", action="ownership", runtime=runtime_id,
         scope=dict(root=str(root or state_dir()), project=str(entry.get("project_path") or ""),
@@ -349,7 +355,7 @@ def persist_runtime_session_id_for_entry(
         validator - optional on-disk check; root - optional ACC state directory.
     Returns: the updated session or None if the capture was rejected.
     """
-    print(f"entry={object.__repr__(entry)} candidate_id={candidate_id} validator={validator} root={root}", file=sys.stderr)
+    print(f"entry={object.__repr__(entry)} candidate_id=<redacted> validator={validator} root={root}", file=sys.stderr)
     runtime_id = str(candidate_id or "").strip()
     if not should_accept_runtime_session_id(entry, runtime_id, root=root):
         print(None, file=sys.stderr)
