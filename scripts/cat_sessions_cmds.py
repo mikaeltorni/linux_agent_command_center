@@ -269,19 +269,18 @@ def cmd_sessions_browse(_args) -> int:
     )
 
 
-def _transfer_agent_options() -> list[tuple[str, str]]:
-    """Return supported transfer receivers from the shared harness catalog.
+def _transfer_receivers():
+    """Bind the live harness catalog to native receiver planning.
     Parameters: none.
-    Returns: ordered pairs of display titles and harness names.
+    Returns: ordered title, harness and runtime triples.
     """
     print("parameters=none", file=sys.stderr)
-    result = [
-        (spec.title, spec.name)
-        for spec in HARNESS_SPECS
-        if spec.name in HARNESS_TO_KIND
-    ]
-    print(result, file=sys.stderr)
-    return result
+    rows = acc_native.call(
+        None, "session_lifecycle", action="command", command_action="receivers",
+        catalog=[(spec.title, spec.name) for spec in HARNESS_SPECS], kinds=HARNESS_TO_KIND,
+    )
+    print(rows, file=sys.stderr)
+    return rows
 
 
 def _transfer_codex_instance_options(*, logged_in_only: bool = False) -> list[tuple[str, int, bool]]:
@@ -311,8 +310,7 @@ def _transfer_model_options() -> dict[str, list[tuple[str, str, bool]]]:
     """
     print("parameters=none", file=sys.stderr)
     options: dict[str, list[tuple[str, str, bool]]] = {}
-    for _label, harness in _transfer_agent_options():
-        runtime_kind = HARNESS_TO_KIND[harness]
+    for _label, harness, runtime_kind in _transfer_receivers():
         catalog_kind = MODEL_FLAG_COMMAND_KINDS.get(harness, runtime_kind)
         specs = model_specs(catalog_kind)
         if not specs:
@@ -328,18 +326,6 @@ def _transfer_model_options() -> dict[str, list[tuple[str, str, bool]]]:
         options[harness] = list(map(tuple, choices))
     print(options, file=sys.stderr)
     return options
-
-
-_TRANSFER_DEFAULT_EFFORTS = {
-    "aa": "medium",
-    "ca": DEFAULT_EFFORTS.get("codex", "medium"),
-    "qa": "low",
-    "oa": "high",
-    "na": "high",
-    "cca": "low",
-    "cla": "medium",
-    "ga": DEFAULT_EFFORTS.get("grok", "medium"),
-}
 
 
 def _transfer_effort_options(
@@ -359,7 +345,7 @@ def _transfer_effort_options(
         None, "session_lifecycle", action="command", command_action="efforts",
         catalog=[(level.title(), level) for level in catalog_efforts],
         runtime=supported_efforts(runtime_kind, model or "") if catalog_kind != runtime_kind else None,
-        selected=_TRANSFER_DEFAULT_EFFORTS.get(harness, ""),
+        harness=harness, defaults=DEFAULT_EFFORTS,
     )
     rows = list(map(tuple, choices))
     print(rows, file=sys.stderr)
@@ -386,24 +372,12 @@ def _launch_transfer_selection(
           f"codex_instance={codex_instance} model={model} effort={effort} image_paths=<private>", file=sys.stderr)
     if HARNESS_TO_KIND.get(harness) == "antigravity":
         model, effort = antigravity_selection(model, effort)
-    status = cmd_transfer(
-        argparse.Namespace(
-            worktree="",
-            prompt=prompt,
-            source_session=session_id,
-            session_id="",
-            compact=False,
-            harness=harness,
-            codex_instance=codex_instance or 0,
-            model=model or "",
-            effort=effort or "",
-            note_id="",
-            notes_file="",
-            note_text="",
-            dry_run=False,
-            images=image_paths or [],
-        )
+    fields = acc_native.call(
+        None, "session_lifecycle", action="command", command_action="selection",
+        selection=dict(source_session=session_id, harness=harness, prompt=prompt,
+                       codex_instance=codex_instance, model=model, effort=effort, images=image_paths),
     )
+    status = cmd_transfer(argparse.Namespace(**fields))
     print(status, file=sys.stderr)
     return status
 
@@ -416,7 +390,7 @@ def _transfer_session_with_menu(session_id: str) -> int:
     print("session_id=<private>", file=sys.stderr)
     status = select_transfer_agent_interactive(
         session_id,
-        _transfer_agent_options(),
+        [(label, name) for label, name, _kind in _transfer_receivers()],
         _launch_transfer_selection,
         codex_instances=_transfer_codex_instance_options(),
         models_by_harness=_transfer_model_options(),
@@ -447,21 +421,17 @@ def _focused_transfer_destinations(
     """
     print(f"source_kind={source_kind}", file=sys.stderr)
     snapshot = read_current_harness_status() or {}
-    available = set(available_cli_instances(snapshot).values())
+    request = dict(action="command", command_action="destinations", source=source_kind,
+                   receivers=_transfer_receivers(), available=list(available_cli_instances(snapshot).values()))
     now = time.time()
-    destinations = []
-    for label, harness in _transfer_agent_options():
-        kind = HARNESS_TO_KIND[harness]
-        if kind == source_kind:
-            continue
-        if kind == "codex" and any(candidate == kind for candidate, _account in available):
-            destinations.extend(
-                (label, harness, account, remaining_usage_windows(snapshot, kind, account, now))
-                for label, account, _selected in _transfer_codex_instance_options(logged_in_only=True)
-                if (kind, account) in available
-            )
-        elif (kind, 1) in available:
-            destinations.append((label, harness, None, remaining_usage_windows(snapshot, kind, None, now)))
+    rows = acc_native.call(None, "session_lifecycle", **request)
+    if rows is None:
+        accounts = _transfer_codex_instance_options(logged_in_only=True)
+        rows = acc_native.call(None, "session_lifecycle", accounts=accounts, **request)
+    destinations = [
+        (label, harness, account, remaining_usage_windows(snapshot, kind, account, now))
+        for label, harness, kind, account in rows
+    ]
     print("destinations=<private accounts>", file=sys.stderr)
     return destinations
 
