@@ -9,6 +9,7 @@ mod forecast;
 mod observe;
 mod pace;
 mod store;
+pub(crate) mod inputs;
 
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};

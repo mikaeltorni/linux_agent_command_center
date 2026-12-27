@@ -6,6 +6,7 @@
 pub mod activity;
 pub mod checkpoint;
 mod display;
+pub(crate) use display::timing;
 pub mod plan;
 pub mod progress;
 pub mod row;
