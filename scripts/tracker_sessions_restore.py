@@ -93,7 +93,12 @@ def _restore_pane(request: _RestoreRequest, identity: _RestoreIdentity, retry_qu
     print(f"request=<redacted> identity=<redacted> retry_queued_turn={retry_queued_turn}", file=sys.stderr)
     kind, session_id = request.kind, request.session_id
     entry, runtime_id = identity.entry, identity.runtime_id
-    if request.automatic and kind == "codex":
+    prepare_account, confirm_retry = _lifecycle_call(
+        None, "session_lifecycle", action="restore_runtime", task="recovery", kind=kind,
+        runtime=runtime_id, login=request.login_recovery, replace=request.replace_live,
+        automatic=request.automatic,
+    )
+    if prepare_account:
         entry = _prepare_codex_startup_account(entry, runtime_id, request.root)
         if entry is None:
             print(False, file=sys.stderr)
@@ -107,42 +112,29 @@ def _restore_pane(request: _RestoreRequest, identity: _RestoreIdentity, retry_qu
             print(False, file=sys.stderr)
             return False
     retry_command: list[str] = []
-    if kind == "vibe" and not runtime_id and not request.login_recovery and not request.replace_live:
+    if confirm_retry:
         retry_command, finished = _confirmed_vibe_retry(request, entry)
         if finished is not None:
             print(finished, file=sys.stderr)
             return finished
-    if kind == "vibe":
-        if runtime_id or retry_command:
-            restore_env["ACC_VIBE_SESSION_ID"] = session_id
-        else:
-            # A native picker may open any Vibe conversation. Its selection
-            # cannot establish the identity of this ACC bookmark.
-            restore_env["ACC_VIBE_SESSION_ID"] = ""
+    launch_kind = str(entry.get("kind") or "")
+    vibe_id, tracker_executable, resume_path, prompt = _lifecycle_call(
+        None, "session_lifecycle", action="restore_runtime", task="pane", kind=kind,
+        session=session_id, bound=bool(runtime_id or retry_command),
+        tracker=str(entry.get("tracker_executable") or ""), project=restore_path,
+        style=launch_kind in CODEX_STYLE_RESUME_KINDS, retry=retry_queued_turn,
+        prompt=continuation.prompt,
+    )
+    if vibe_id is not None:
+        restore_env["ACC_VIBE_SESSION_ID"] = vibe_id
     restore_command = retry_command or build_restore_command(
-        entry,
-        runtime_session_id=runtime_id,
-        resume_path=(
-            restore_path
-            if str(entry.get("kind") or "") in CODEX_STYLE_RESUME_KINDS
-            else ""
-        ),
-        continuation_prompt=(
-            "Continue the interrupted turn from where it stopped." if retry_queued_turn else continuation.prompt
-        ),
+        entry, runtime_session_id=runtime_id, resume_path=resume_path, continuation_prompt=prompt,
     )
     if not restore_command:
         logger.warning("session restore could not build resume command id=%s", session_id)
         print(False, file=sys.stderr)
         return False
-    tracker_executable = str(entry.get("tracker_executable") or "").strip() or "agent-command-center"
-    inner = session_exec_argv(
-        tracker_executable,
-        str(entry.get("kind") or ""),
-        restore_path,
-        restore_env,
-        restore_command,
-    )
+    inner = session_exec_argv(tracker_executable, launch_kind, restore_path, restore_env, restore_command)
     reopened_at_ns = time.time_ns() if continuation.vibe_turn else 0
     rc, finished = _open_restored_pane(request, restore_path, inner)
     if finished is not None:
@@ -170,13 +162,11 @@ def reload_session(
     runtime_id_validator: Callable[[dict[str, Any], str], bool] | None = None,
 ) -> bool:
     """Recreate a session pane in its default project checkout.
-
-    This is an explicit user-requested interruption of the existing pane. It
-    preserves the registry row and resumes Codex-style conversations with an
-    explicit ``--cd`` option so saved task-worktree cwd data cannot reopen the
-    chooser or repin the pane.
+    Parameters: session_id - ACC session ID, root - registry directory, runtime_session_id - native conversation ID, runtime_id_resolver - conversation lookup, runtime_id_validator - conversation check
+    Returns: whether the pane was restored.
     """
-    return restore_session(
+    print(f"session_id={session_id} root={root} runtime_session_id=<redacted> runtime_id_resolver={runtime_id_resolver} runtime_id_validator={runtime_id_validator}", file=sys.stderr)
+    result = restore_session(
         session_id,
         root=root,
         runtime_session_id=runtime_session_id,
@@ -184,6 +174,8 @@ def reload_session(
         runtime_id_validator=runtime_id_validator,
         replace_live=True,
     )
+    print(result, file=sys.stderr)
+    return result
 
 
 @log_call(logger)
@@ -369,33 +361,35 @@ def spawn_detached_runtime_session_id_capture(
     attempts: int = 12,
     interval_seconds: float = 5.0,
 ) -> None:
-    """Spawn a detached tracker poll loop that survives short ``start`` subprocesses."""
-    if not tracker_executable or not tmux_name:
-        return
-    argv = [
-        tracker_executable,
-        "capture-runtime-session-id",
-        "--kind",
-        kind,
-        "--project",
-        project_path,
-        "--tmux-name",
-        tmux_name,
-        "--attempts",
-        str(attempts),
-        "--interval",
-        str(interval_seconds),
-    ]
-    try:
-        subprocess.Popen(
-            argv,
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-            start_new_session=True,
-        )
-    except OSError as exc:
-        logger.warning("detached runtime id capture spawn failed: %s", exc)
+    """Spawn a detached tracker poll loop that survives short ``start`` subprocesses.
+    Parameters: tracker_executable - tracker path, kind - harness, project_path - launch directory, tmux_name - pane session, attempts - poll count, interval_seconds - poll delay
+    Returns: None.
+    """
+    print(f"tracker_executable={tracker_executable} kind={kind} project_path={project_path} tmux_name={tmux_name} attempts={attempts} interval_seconds={interval_seconds}", file=sys.stderr)
+    argv = _lifecycle_call(
+        None, "session_lifecycle", action="restore_runtime", task="capture",
+        tracker=tracker_executable or "", kind=kind, project=project_path, name=tmux_name or "",
+        attempts=str(attempts), interval=str(interval_seconds),
+    )
+    _spawn_restore_worker(argv)
+    print(None, file=sys.stderr)
+
+
+def _spawn_restore_worker(argv: list[str] | None) -> None:
+    """Detach a planned tracker worker from the launching terminal.
+    Parameters: argv - worker arguments or None for a skipped launch.
+    Returns: None.
+    """
+    print("argv=<redacted command>" if argv else "argv=None", file=sys.stderr)
+    if argv:
+        try:
+            subprocess.Popen(
+                argv, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL, start_new_session=True,
+            )
+        except OSError as exc:
+            logger.warning("detached tracker worker spawn failed: %s", exc)
+    print(None, file=sys.stderr)
 
 
 def boot_restore_selection() -> frozenset[str]:
@@ -435,9 +429,14 @@ def ensure_session_live(
     runtime_id_resolver: Callable[[dict[str, Any]], str] | None = None,
     runtime_id_validator: Callable[[dict[str, Any], str], bool] | None = None,
 ) -> dict[str, Any] | None:
-    """Return the registry row, recreating its tmux pane first when possible."""
+    """Return the registry row, recreating its tmux pane first when possible.
+    Parameters: session_id - ACC session ID, root - registry directory, runtime_id_resolver - conversation lookup, runtime_id_validator - conversation check
+    Returns: live row or None.
+    """
+    print(f"session_id={session_id} root={root} runtime_id_resolver={runtime_id_resolver} runtime_id_validator={runtime_id_validator}", file=sys.stderr)
     entry = get_session(session_id, root=root)
     if not entry:
+        print(None, file=sys.stderr)
         return None
     if session_status(entry) != "live":
         if not restore_session(
@@ -446,8 +445,10 @@ def ensure_session_live(
             runtime_id_resolver=runtime_id_resolver,
             runtime_id_validator=runtime_id_validator,
         ):
+            print(None, file=sys.stderr)
             return None
         entry = get_session(session_id, root=root)
+    print("result=<redacted session>", file=sys.stderr)
     return entry
 
 
@@ -506,76 +507,47 @@ def spawn_detached_title_reassert(
     tracker_executable: str | None = None,
 ) -> None:
     """Re-apply the full title after a new Kitty window attaches.
-
-    Fresh launches initialize the title with OSC, then the agent TUI can
-    overwrite it within the first second. Reopen/reboot work
-    because Super+S / monitor rescan reassert later; brand-new windows need an
-    early reassert once the tmux client (and KITTY_WINDOW_ID) exist.
+    Parameters: session_id - ACC session ID, delays_seconds - title retry delays, tracker_executable - tracker path
+    Returns: None.
     """
-    sid = str(session_id or "").strip()
-    if not sid:
-        return
+    print(f"session_id={session_id} delays_seconds={delays_seconds} tracker_executable={tracker_executable}", file=sys.stderr)
     exe = (
         (tracker_executable or "").strip()
         or shutil.which("agent-command-center")
         or shutil.which("codex-agent-tracker")
         or ""
     )
-    if not exe:
-        return
-    # One detached process sleeps then reasserts so the launching process can
-    # exit immediately after spawning Kitty.
-    delay_args = " ".join(str(d) for d in delays_seconds)
-    script = (
-        "import time, subprocess, sys\n"
-        f"exe={exe!r}; sid={sid!r}; delays=[{', '.join(repr(float(d)) for d in delays_seconds)}]\n"
-        "for delay in delays:\n"
-        "    time.sleep(delay)\n"
-        "    subprocess.run([exe, 'reassert-session-title', sid], check=False,\n"
-        "                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)\n"
+    argv = _lifecycle_call(
+        None, "session_lifecycle", action="restore_runtime", task="reassert",
+        session=str(session_id or ""), tracker=exe, delays=[str(float(d)) for d in delays_seconds],
     )
-    try:
-        subprocess.Popen(
-            [sys.executable, "-c", script],
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-            start_new_session=True,
-        )
-        logger.info(
-            "spawned detached title reassert session=%s delays=%s",
-            sid,
-            delay_args,
-        )
-    except OSError as exc:
-        logger.warning("detached title reassert spawn failed session=%s: %s", sid, exc)
+    _spawn_restore_worker(argv)
+    print(None, file=sys.stderr)
 
 
 @log_call(logger)
 def reassert_session_title(session_id: str, root: Path | None = None) -> int:
     """Re-apply tmux + outer Kitty title for one registry session.
-
-    Args:
-        session_id: ACC registry session id.
-        root: Optional registry root.
-
-    Returns:
-        0 when the session was found and titled; 1 when missing.
+    Parameters: session_id - ACC session ID, root - registry directory
+    Returns: zero on success, one when unavailable.
     """
+    print(f"session_id={session_id} root={root}", file=sys.stderr)
     entry = get_session(session_id, root=root)
     if not entry:
+        print(1, file=sys.stderr)
         return 1
     tmux_name = str(entry.get("tmux_name") or "").strip()
     if not tmux_name or not tmux_has_session(tmux_name):
+        print(1, file=sys.stderr)
         return 1
     title = session_window_title(entry)
     apply_session_window_title(tmux_name, title)
     logger.info(
-        "reasserted session title id=%s tmux=%s title=%r",
+        "reasserted session title id=%s tmux=%s title=<redacted>",
         session_id,
         tmux_name,
-        title,
     )
+    print(0, file=sys.stderr)
     return 0
 
 
@@ -611,23 +583,14 @@ def attach_session_in_new_terminal(
     touch_last_opened(session_id, root=root)
     tmux_name = str(entry.get("tmux_name") or "")
     title = session_window_title(entry)
-    print("spawning terminal attach session=%s tmux=%s title=%s" % (session_id, tmux_name, title,), file=sys.stderr)
-    # OSC-2 in the new Kitty *before* attach so the OS title matches even if
-    # tmux set-titles is off; rename keeps the tmux window name in sync.
-    attach_cmd = (
-        f"tmux set-option -t {shlex.quote(tmux_name)} automatic-rename off 2>/dev/null || true; "
-        f"tmux rename-window -t {shlex.quote(tmux_name)} {shlex.quote(title)} 2>/dev/null || true; "
-        f"printf '\\033]2;%s\\007' {shlex.quote(title)}; "
-        f"exec tmux attach -t {shlex.quote(tmux_name)}"
+    print("spawning terminal attach session=%s tmux=%s title=<redacted>" % (session_id, tmux_name,), file=sys.stderr)
+    startup = _notes_startup_restore_requested()
+    attach_cmd, spawn_kwargs = _lifecycle_call(
+        None, "session_lifecycle", action="restore_runtime", task="attach", name=tmux_name,
+        title=title, kind=str(entry.get("kind") or ""),
+        hidden=session_id if startup and _startup_session_is_hidden(session_id, root) else "",
+        positioned=bool(startup and has_saved_position(tmux_name, root)),
     )
-    spawn_kwargs: dict[str, Any] = {
-        "title": title,
-        "kind": str(entry.get("kind") or ""),
-    }
-    if _notes_startup_restore_requested() and _startup_session_is_hidden(session_id, root):
-        spawn_kwargs["hidden_startup_session_id"] = session_id
-    if _notes_startup_restore_requested() and has_saved_position(tmux_name, root):
-        spawn_kwargs["saved_position"] = True
     if entry.get('terminal_monitor'):
         ensure_gui_session_env()
         saved_monitor = saved_monitor_target(entry.get('terminal_monitor'))
@@ -650,23 +613,16 @@ def attach_session_in_new_terminal(
 @log_call(logger)
 def focus_attached_session_window(session_id: str, root: Path | None = None) -> bool:
     """Raise the terminal attached to a newly transferred ACC session.
-
-    The batch picker launches receivers on their project workspaces. Read the
-    attached tmux client's own WINDOWID so focus cannot land on the picker or
-    on another agent's terminal. A short wait covers asynchronous Kitty attach.
-
-    Args:
-        session_id: Registry id of the receiving ACC session.
-        root: Optional registry root for isolated tests.
-
-    Returns:
-        Whether a receiving terminal was found and activated.
+    Parameters: session_id - ACC session ID, root - registry directory
+    Returns: whether the terminal was activated.
     """
+    print(f"session_id={session_id} root={root}", file=sys.stderr)
     entry = get_session(session_id, root=root)
     tmux_name = str((entry or {}).get("tmux_name") or "").strip()
     xdotool = shutil.which("xdotool")
     if not tmux_name or not xdotool:
         logger.warning("receiver focus unavailable session=%s tmux=%s", session_id, tmux_name)
+        print(False, file=sys.stderr)
         return False
     for attempt in range(20):
         for pid, _tty in _tmux_clients_for_session(tmux_name):
@@ -683,11 +639,14 @@ def focus_attached_session_window(session_id: str, root: Path | None = None) -> 
                 )
             except (OSError, subprocess.SubprocessError) as exc:
                 logger.warning("receiver focus failed session=%s window=%s error=%s", session_id, window_id, exc)
+                print(False, file=sys.stderr)
                 return False
             if result.returncode == 0:
                 logger.info("receiver focused session=%s tmux=%s window=%s", session_id, tmux_name, window_id)
+                print(True, file=sys.stderr)
                 return True
         if attempt < 19:
             time.sleep(0.1)
     logger.warning("receiver focus timed out session=%s tmux=%s", session_id, tmux_name)
+    print(False, file=sys.stderr)
     return False
