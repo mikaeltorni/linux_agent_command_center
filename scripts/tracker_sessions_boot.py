@@ -6,28 +6,21 @@ import os
 import sys
 import time
 from pathlib import Path
-from typing import Any, Callable, Mapping, Sequence
+from typing import Any
 
-from acc_logging_utils import get_logger, log_call
-from acc_workspace_placement import (
-    current_window_id,
-    current_window_wm_class,
-    default_placement_monitor,
-    place_terminal_process,
-    resolve_project_placement,
-    schedule_terminal_placement,
-    schedule_window_placement,
-)
-from acc_window_icons import ensure_provider_window_icon, window_can_attach_in_place
-from tracker_project_context import (
-    build_window_title,
-    clean_title_prompt,
-    default_project_root,
-    prompt_title_with_git_context,
-    window_title_description,
-)
+from acc_logging_utils import log_call
+from acc_native import call as _context_call
 
 
+def _session_context(step: str, **fields):
+    """Request a display or restore decision without passing full session state.
+    Parameters: step - decision name; fields - selected inputs.
+    Returns: native decision for this operation.
+    """
+    print(f"step={step} fields=<private>", file=sys.stderr)
+    result = _context_call(None, "session_lifecycle", action="context", step=step, **fields)
+    print("result=<private>", file=sys.stderr)
+    return result
 
 
 def vibe_home_at_project(home: str, project_path: str) -> str:
@@ -138,31 +131,16 @@ def session_restore_context(
     Resuming from the primary checkout and passing it explicitly keeps an old
     task branch from becoming the next session's working root.
 
-    Parameters: entry - saved session, runtime_session_id - optional conversation for diagnostics.
+    Parameters: entry - saved session, runtime_session_id - retained for caller compatibility.
     Returns: launch directory and child environment.
     """
     print("entry=<private> runtime_session_id=<private>", file=sys.stderr)
-    project_path = str(entry.get("project_path") or "").strip()
-    launch_env = {
-        str(key): str(value)
-        for key, value in dict(entry.get("launch_env") or {}).items()
-    }
-    kind = str(entry.get("kind") or "").strip()
-    runtime_id = str(runtime_session_id or entry.get("runtime_session_id") or "").strip()
-    restore_path = (
-        default_project_root(project_path)
-        if kind in CODEX_STYLE_RESUME_KINDS and project_path
-        else project_path
+    path, overrides = _session_context(
+        "restore", project=str(entry.get("project_path") or ""), kind=str(entry.get("kind") or ""),
+        codex=sorted(CODEX_STYLE_RESUME_KINDS),
     )
-    if restore_path and kind in CODEX_STYLE_RESUME_KINDS:
-        launch_env["ACC_PROJECT_PATH"] = restore_path
-        launch_env["ACC_AGENT_PROJECT_NAME"] = Path(restore_path).name
-        logger.info(
-            "session restore pinned to default project session=%s project=%s",
-            runtime_id or "(latest)",
-            restore_path,
-        )
-    result = (restore_path, launch_env)
+    env = {str(k): str(v) for k, v in dict(entry.get("launch_env") or {}).items()}
+    result = path, {**env, **overrides}
     print("result=<private>", file=sys.stderr)
     return result
 
@@ -184,16 +162,8 @@ def session_status(entry: dict[str, Any]) -> str:
     Returns: live, reopen or gone.
     """
     print("entry=<private>", file=sys.stderr)
-    tmux_name = str(entry.get("tmux_name") or "")
-    if tmux_has_session(tmux_name):
-        result = 'live'
-        print(result, file=sys.stderr)
-        return result
-    if session_has_launch_metadata(entry):
-        result = 'reopen'
-        print(result, file=sys.stderr)
-        return result
-    result = 'gone'
+    live = bool(tmux_has_session(str(entry.get("tmux_name") or "")))
+    result = _session_context("status", live=live, restorable=not live and session_has_launch_metadata(entry))
     print(result, file=sys.stderr)
     return result
 
@@ -213,12 +183,12 @@ def live_wrapped_sessions(
     """
     print(f"root={root} exclude_tmux_name={exclude_tmux_name}", file=sys.stderr)
     names = live_tmux_session_names()
-    if exclude_tmux_name:
-        names = names - {exclude_tmux_name}
-    live = [
-        entry for entry in list_sessions(root=root)
-        if str(entry.get("tmux_name") or "") in names
-    ] if names else []
+    rows = list_sessions(root=root) if names and names != {exclude_tmux_name} else []
+    indices = _session_context(
+        "inventory", names=sorted(names), exclude=exclude_tmux_name,
+        rows=[str(row.get("tmux_name") or "") for row in rows],
+    )
+    live = [rows[i] for i in indices]
     print(f"live={len(live)}", file=sys.stderr)
     return live
 
@@ -233,48 +203,21 @@ def should_attach_in_new_terminal(
 ) -> bool:
     """Return whether post-wrap attach should open a separate terminal.
 
-    Notes-originated launches already arrive inside a provider-branded Kitty
-    window owned by Phrase Automation, so they continue attaching in place.
-    A transfer picker window is branded for the source rather than the selected
-    receiver, so transfer receivers always open their own provider terminal.
-    All raw command-line launches need a new OS window because an existing
-    Kitty window's application class cannot be changed reliably after mapping.
-    Nested tmux callers also keep spawning separately so their monitor remains.
-
-    A command-line launch in a Phrase-tagged project still inherits notes env
-    vars. That used to look like a notes-originated launch and attach inside
-    generic Kitty, so Grok (and the other providers) showed as Kitty. Only a
-    window that already carries a Phrase or ACC provider class may attach in
-    place.
+    Only notes windows with a compatible provider class can attach in place.
+    Nested tmux launches and transfer receivers always open a separate window.
 
     Parameters: launch_env - launch settings, root - optional state directory, exclude_tmux_name - ignored session, kind - provider, window_class - caller class.
     Returns: whether a separate terminal is needed.
     """
     print(f"launch_env=<private> root={root} exclude_tmux_name={exclude_tmux_name} kind={kind} window_class={window_class}", file=sys.stderr)
-    _ = (root, exclude_tmux_name)
-    transfer_receiver = bool(
-        str((launch_env or {}).get(ACC_TRANSFER_SOURCE_TMUX_ENV) or "").strip()
+    env = launch_env or {}
+    result = _session_context(
+        "attach", source=str(env.get(ACC_TRANSFER_SOURCE_TMUX_ENV) or ""),
+        nested=bool(os.environ.get("TMUX")),
+        notes=bool(env.get(KBW_NOTES_FILE_ENV) or env.get(KBW_IN_PROGRESS_NOTE_ID_ENV)),
     )
-    if transfer_receiver or bool(os.environ.get("TMUX")):
-        result = True
-        print(result, file=sys.stderr)
-        return result
-    linked_to_notes = bool(
-        (launch_env or {}).get(KBW_NOTES_FILE_ENV)
-        or (launch_env or {}).get(KBW_IN_PROGRESS_NOTE_ID_ENV)
-    )
-    if not linked_to_notes:
-        result = True
-        print(result, file=sys.stderr)
-        return result
-    cls = window_class if window_class is not None else current_window_wm_class()
-    in_place = window_can_attach_in_place(kind, cls)
-    logger.info(
-        "notes-linked attach class=%s kind=%s in_place=%s",
-        cls or "(none)",
-        kind or "(none)",
-        in_place,
-    )
-    result = not in_place
+    if not result:
+        cls = window_class if window_class is not None else current_window_wm_class()
+        result = not window_can_attach_in_place(kind, cls)
     print(result, file=sys.stderr)
     return result
