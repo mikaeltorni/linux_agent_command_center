@@ -4,6 +4,7 @@ use serde::Deserialize;
 use serde_json::{json, Map, Number, Value};
 use std::collections::{BTreeMap, BTreeSet};
 
+mod grid;
 mod ledger;
 type Object = Map<String, Value>;
 type Durations = BTreeMap<String, f64>;
@@ -13,6 +14,12 @@ pub(super) type Tokens = BTreeMap<String, u64>;
 #[derive(Deserialize)]
 #[serde(tag = "action", rename_all = "snake_case")]
 pub enum Operation {
+    Grid {
+        daily: Value,
+        today: String,
+        time_tint: [i64; 3],
+        token_tint: [i64; 3],
+    },
     Slices {
         start: Number,
         end: Number,
@@ -309,6 +316,12 @@ fn cells(measured: &Daily, tokens: &Value, harnesses: &Value, today: &str) -> Va
 pub fn answer(operation: Operation) -> Result<Value, serde_json::Error> {
     eprintln!("operation=<calendar>");
     let result = match operation {
+        Operation::Grid {
+            daily,
+            today,
+            time_tint,
+            token_tint,
+        } => grid::build(daily, today, time_tint, token_tint),
         Operation::Slices { start, end } => json!(ledger::slices(
             serde_json::from_value(start.into())?,
             serde_json::from_value(end.into())?
