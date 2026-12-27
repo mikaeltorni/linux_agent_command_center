@@ -2,6 +2,7 @@
 
 use crate::state::registry::text;
 use serde_json::{Map, Value};
+use std::collections::BTreeSet;
 
 type Row = Map<String, Value>;
 
@@ -42,28 +43,55 @@ pub fn launch_text<'a>(row: &'a Row, name: &str) -> &'a str {
     row.get("launch_env").and_then(Value::as_object).map_or("", |env| text(env, name))
 }
 
+/// Resolve legacy aliases without receiving any environment values.
+/// Parameters: keys - original names with eligibility and nonempty flags.
+/// Returns: new names paired with their source keys in assignment order.
+pub(super) fn aliases(keys: Vec<(String, bool, bool)>) -> Vec<(String, String)> {
+    eprintln!("keys=<redacted environment metadata>");
+    let mut occupied: BTreeSet<_> = keys
+        .iter()
+        .filter(|(_, _, full)| *full)
+        .map(|(key, _, _)| key.clone())
+        .collect();
+    let mut result = Vec::new();
+    for (key, eligible, full) in keys {
+        if !eligible {
+            continue;
+        }
+        let suffix = match key.as_str() {
+            "CODEX_AGENT_PROJECT_NAME" => Some("AGENT_PROJECT_NAME"),
+            _ => key.strip_prefix("CODEX_AGENT_").or_else(|| key.strip_prefix("AGENT_COMMAND_CENTER_")),
+        };
+        let Some(suffix) = suffix else { continue };
+        let target = format!("ACC_{suffix}");
+        if !occupied.contains(&target) {
+            if full {
+                occupied.insert(target.clone());
+            }
+            result.push((target, key));
+        }
+    }
+    eprintln!("result=<redacted aliases>");
+    result
+}
+
 /// Add current names for launch variables saved under older names.
 ///
 /// Parameters: row - registry row, updated in place.
 /// Returns: None.
 pub fn normalize(row: &mut Row) {
-    let Some(env) = row.get_mut("launch_env").and_then(Value::as_object_mut) else { return };
-    let renamed: Vec<(String, Value)> = env
-        .iter()
-        .filter(|(_, value)| !value.is_null() && value.as_str() != Some(""))
-        .filter_map(|(key, value)| {
-            let name = match key.as_str() {
-                "CODEX_AGENT_PROJECT_NAME" => "AGENT_PROJECT_NAME",
-                _ => key.strip_prefix("CODEX_AGENT_").or_else(|| key.strip_prefix("AGENT_COMMAND_CENTER_"))?,
-            };
-            Some((format!("ACC_{name}"), value.clone()))
-        })
-        .collect();
-    for (name, value) in renamed {
-        if is_empty(env.get(&name)) {
-            env.insert(name, value);
-        }
+    eprintln!("row=<redacted>");
+    let Some(env) = row.get_mut("launch_env").and_then(Value::as_object_mut) else {
+        eprintln!("None");
+        return;
+    };
+    let keys = env.iter().map(|(key, value)| {
+        (key.clone(), !value.is_null() && value.as_str() != Some(""), !is_empty(Some(value)))
+    }).collect();
+    for (name, source) in aliases(keys) {
+        env.insert(name, env[&source].clone());
     }
+    eprintln!("None");
 }
 
 /// Copy the history fields of a transfer source.

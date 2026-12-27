@@ -5,8 +5,11 @@
 
 pub mod edit;
 pub mod launch;
+pub mod lifecycle;
+pub mod recovery;
 pub mod restore;
 pub mod rows;
+pub mod titles;
 
 use crate::clock;
 use crate::state::registry::{self, text};
@@ -24,6 +27,8 @@ type Row = Map<String, Value>;
 pub enum Operation {
     Get { root: PathBuf, id: String },
     List { root: PathBuf },
+    Claims(recovery::Scope),
+    Ownership { scope: recovery::Scope, runtime: String },
     Record { root: PathBuf, entry: Row },
     Touch { root: PathBuf, id: String },
     MarkSource { root: PathBuf, tmux: String },
@@ -38,9 +43,12 @@ pub enum Operation {
 /// Parameters: operation - decoded request.
 /// Returns: the JSON result, or a file error that left the registry unchanged.
 pub fn run(operation: Operation) -> io::Result<Value> {
-    Ok(match operation {
+    eprintln!("operation=<redacted session>");
+    let result = match operation {
         Operation::Get { root, id } => get(&root, &id)?.map_or(Value::Null, Value::Object),
         Operation::List { root } => list(&root)?.into(),
+        Operation::Claims(scope) => recovery::claims(scope)?,
+        Operation::Ownership { scope, runtime } => recovery::ownership(scope, runtime)?,
         Operation::Record { root, entry } => {
             let (entry, displaced) = record(&root, entry)?;
             json!({"entry": entry, "displaced": displaced})
@@ -65,7 +73,9 @@ pub fn run(operation: Operation) -> io::Result<Value> {
                 (removed, removed)
             })?.into()
         }
-    })
+    };
+    eprintln!("result=<redacted session>");
+    Ok(result)
 }
 
 /// Change the rows under the registry lock.

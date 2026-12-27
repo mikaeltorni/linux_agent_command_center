@@ -103,17 +103,22 @@ fn claimed(rows: &Row, id: &str, own: &Row, wanted: &str) -> bool {
 ///
 /// Parameters: row - session row.
 /// Returns: the conversation ID, empty when unknown.
-fn conversation(row: &Row) -> String {
+pub(super) fn conversation(row: &Row) -> String {
+    eprintln!("row=<redacted>");
     let saved = text(row, "runtime_session_id");
     if !saved.is_empty() || text(row, "kind") != "opencode" {
+        eprintln!("result=<redacted conversation>");
         return saved.to_owned();
     }
     let hooked = text(row, "opencode_hook_session_id");
     if !hooked.is_empty() {
+        eprintln!("result=<redacted conversation>");
         return hooked.to_owned();
     }
     let command = row.get("launch_command").and_then(Value::as_array);
-    requested(command.into_iter().flatten().filter_map(Value::as_str))
+    let result = requested(command.into_iter().flatten().filter_map(Value::as_str));
+    eprintln!("result=<redacted conversation>");
+    result
 }
 
 /// Read the conversation named in an OpenCode command.

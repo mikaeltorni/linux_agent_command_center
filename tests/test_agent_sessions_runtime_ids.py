@@ -348,3 +348,36 @@ def test_codex_runtime_lookup_matches_parallel_launch_prompts(tmp_path, monkeypa
     assert tracker.lookup_runtime_session_id(
         "codex", "/repo", entries["seagate"]["launch_env"], entry=entries["seagate"]
     ) == ""
+
+
+@pytest.mark.parametrize("kind,selector", [("cline", "--id"), ("claude", "--resume")])
+def test_restore_duplicate_explicit_conversation(tmp_path, monkeypatch, kind, selector):
+    """Only the newest explicit bookmark may resume unless a peer is already live.
+    Parameters: tmp_path - isolated registry; monkeypatch - stub pane operations;
+        kind - provider; selector - provider's resume flag.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path} monkeypatch={monkeypatch} kind={kind} selector={selector}")
+    native = "4e2e5649-d6b0-4c36-ab62-9daabc0423a5"
+    link = tmp_path / "alias"
+    link.symlink_to(tmp_path, target_is_directory=True)
+    for name, project in (("older", link), ("recent", tmp_path)):
+        tracker_sessions.record_session(
+            kind=kind, project_path=str(project), project_name="repo", summary=name,
+            tmux_name=name, session_id=name, root=tmp_path,
+            launch_command=[kind, selector, native], runtime_session_id=native,
+        )
+    opened = []
+    live = set()
+    monkeypatch.setattr(tracker_sessions, "tmux_has_session", lambda name: name in live)
+    monkeypatch.setattr(tracker_sessions, "_boot_continuation", lambda *args: ("", ""))
+    monkeypatch.setattr(tracker_sessions, "create_tmux_agent_session",
+                        lambda name, path, argv: opened.append(name) or 0)
+    options = dict(root=tmp_path, boot_restore=True, runtime_id_validator=lambda row, value: value == native)
+    assert not tracker_sessions.restore_session("older", **options)
+    live.add("older")
+    assert not tracker_sessions.restore_session("recent", **options)
+    live.clear()
+    assert tracker_sessions.restore_session("recent", **options)
+    assert opened == ["recent"]
+    print(None)

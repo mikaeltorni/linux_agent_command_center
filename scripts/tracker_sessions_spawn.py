@@ -43,11 +43,15 @@ def spawn_terminal_with_command(
 ) -> int:
     """Open a provider terminal on its assigned project workspace.
 
-    Thin wrapper delegating to _spawn_terminal_with_command_impl.
-    Parameters: shell_command, title, kind, project_path, launch_env, close_on_child_exit, saved_monitor, hidden_startup_session_id.
-    Returns: the _spawn_terminal_with_command_impl result.
+    Parameters: shell_command - shell script; title - initial title; kind - provider;
+        project_path - working directory; launch_env - saved launch settings;
+        close_on_child_exit - close temporary terminal; saved_monitor - remembered screen;
+        hidden_startup_session_id - login identity; saved_position - whether to restore geometry.
+    Returns: 0 if a terminal stayed open or 1 on failure.
     """
-    print(f"shell_command={shell_command}, title={title}, kind={kind}, project_path={project_path}, launch_env={launch_env}, close_on_child_exit={close_on_child_exit}, saved_monitor={saved_monitor}, hidden_startup_session_id={hidden_startup_session_id}", file=sys.stderr)
+    print(f"shell_command=<redacted> title=<redacted> kind={kind} project_path={project_path} "
+          f"launch_env=<redacted> close_on_child_exit={close_on_child_exit} saved_monitor={saved_monitor} "
+          f"hidden_startup_session_id={hidden_startup_session_id} saved_position={saved_position}", file=sys.stderr)
     _result = _spawn_terminal_with_command_impl(shell_command, title=title, kind=kind, project_path=project_path, launch_env=launch_env, close_on_child_exit=close_on_child_exit, saved_monitor=saved_monitor, hidden_startup_session_id=hidden_startup_session_id, saved_position=saved_position)
     print(_result, file=sys.stderr)
     return _result
@@ -120,39 +124,19 @@ def _build_terminal_launchers(
     Returns: ordered list of candidate terminal argv lists.
     """
     print(
-        f"script={script} window_title={window_title} kind={kind} "
+        f"script=<redacted> window_title=<redacted> kind={kind} "
         f"close_on_child_exit={close_on_child_exit} hidden_startup_session_id={hidden_startup_session_id}",
         file=sys.stderr,
     )
-    launchers: list[list[str]] = []
-    if shutil.which("kitty"):
-        wm_class = ensure_provider_window_icon(kind)
-        class_args = ["--class", wm_class] if wm_class else []
-        hidden_args = (
-            ["--start-as=minimized", "--name", f"acc-hidden-startup:{hidden_startup_session_id}"]
-            if hidden_startup_session_id
-            else []
-        )
-        close_args = ["--override", "close_on_child_death=yes"] if close_on_child_exit else []
-        launchers.append(
-            [
-                "kitty",
-                *class_args,
-                *hidden_args,
-                *close_args,
-                "bash",
-                "-lc",
-                # Initialize without --title, which freezes the OS title.
-                f"printf '\\033]2;%s\\007' {shlex.quote(window_title)}; {script}",
-            ]
-        )
-    if not hidden_startup_session_id:
-        if shutil.which("gnome-terminal"):
-            launchers.append(["gnome-terminal", f"--title={window_title}", "--", "bash", "-lc", script])
-        if shutil.which("konsole"):
-            launchers.append(["konsole", "-p", f"tabtitle={window_title}", "-e", "bash", "-lc", script])
-        if shutil.which("xterm"):
-            launchers.append(["xterm", "-title", window_title, "-e", "bash", "-lc", script])
+    kitty = bool(shutil.which("kitty"))
+    wm_class = ensure_provider_window_icon(kind) if kitty else ""
+    launchers = _lifecycle_call(
+        None, "session_lifecycle", action="terminals", script=script,
+        title=window_title, quoted_title=shlex.quote(window_title), wm_class=wm_class or "",
+        close=close_on_child_exit, hidden=hidden_startup_session_id, kitty=kitty,
+        gnome=bool(shutil.which("gnome-terminal")), konsole=bool(shutil.which("konsole")),
+        xterm=bool(shutil.which("xterm")),
+    )
     print(f"launchers={len(launchers)}", file=sys.stderr)
     return launchers
 
@@ -248,7 +232,7 @@ def _resolve_spawn_placement(
     Returns: (workspace, monitor, tile, ok) where ok is False when startup restore has no valid monitor.
     """
     print(
-        f"project_path={project_path} launch_env={launch_env} "
+        f"project_path={project_path} launch_env=<redacted> "
         f"saved_monitor={saved_monitor} startup_restore={startup_restore}",
         file=sys.stderr,
     )
@@ -296,8 +280,8 @@ def _spawn_terminal_with_command_impl(
     Returns: 0 when a terminal process stayed up, otherwise 1.
     """
     print(
-        f"shell_command={shell_command} title={title} kind={kind} "
-        f"project_path={project_path} launch_env={launch_env} "
+        f"shell_command=<redacted> title=<redacted> kind={kind} "
+        f"project_path={project_path} launch_env=<redacted> "
         f"close_on_child_exit={close_on_child_exit} saved_monitor={saved_monitor} "
         f"hidden_startup_session_id={hidden_startup_session_id} saved_position={saved_position}"
     )
@@ -471,20 +455,4 @@ def _prepare_codex_startup_account(
         print(f"Could not restore Codex session {session_id} on CX{preferred}: {exc}", file=sys.stderr)
         result = None
     print(object.__repr__(result), file=sys.stderr)
-    return result
-
-
-def _can_retry_queued_turn(
-    live: bool, replace_live: bool, kind: str, override_id: str, stored_id: str,
-) -> bool:
-    """Require a live Codex pane and its exact recorded thread for an automatic retry.
-
-    Parameters: live - pane exists; replace_live - respawn requested; kind - provider;
-        override_id - validated retarget thread; stored_id - current registry thread.
-    Returns: whether this restore can safely continue a pending turn.
-    """
-    print(f"live={live} replace_live={replace_live} kind={kind} override_id={override_id} "
-          f"stored_id={stored_id}", file=sys.stderr)
-    result = bool(live and replace_live and kind == "codex" and override_id and override_id == stored_id)
-    print(result, file=sys.stderr)
     return result
