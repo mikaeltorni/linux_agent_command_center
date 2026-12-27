@@ -15,7 +15,13 @@ except ModuleNotFoundError:
     from scripts.acc_native import call
     from scripts.codex_model_definitions import CODEX_ACCOUNT_MODEL_COUNT, CODEX_MODELS, PERSISTENT_EFFORT, PERSISTENT_MODEL
 
-OPENCODE_DEEPSEEK_FLASH_FREE_MODEL = "opencode/deepseek-v4.1-flash-free"
+# Rust assembles the provider tables. Keep the public Python records mutable
+# at the registry boundary so installed extensions can supply additional models.
+_REGISTRY = call(
+    None, "model_catalog", action="definitions", kind="", value="",
+    models=[], provider_catalog=False, tiers=[],
+    codex=dict(rows=CODEX_MODELS, accounts=CODEX_ACCOUNT_MODEL_COUNT, default_model=PERSISTENT_MODEL),
+)
 
 
 def _launch_options(model, effort, continuing):
@@ -81,10 +87,8 @@ def is_public_repo_only_model(model_id: str | None) -> bool:
 
 # No-flag defaults when the runtime's model env var is unset. Kinds not listed
 # here keep an empty fallback so the native CLI can apply its own config.
-DEFAULT_MODELS = {
-    "codex": PERSISTENT_MODEL,
-    "grok": "grok-4.6",
-}
+DEFAULT_MODELS = _REGISTRY["default_models"]
+
 
 @dataclass(frozen=True)
 class ReasoningEffort:
@@ -107,33 +111,14 @@ class ReasoningEffort:
         return result
 
 
-# Weakest first: consumers derive ordering and syntax from these definitions.
-REASONING_EFFORTS = (
-    ReasoningEffort("low", "l", "fastest, least reasoning"),
-    ReasoningEffort("medium", "m", "balanced speed and depth"),
-    ReasoningEffort("high", "h", "deeper reasoning"),
-    ReasoningEffort("xhigh", "xh", "very deep reasoning"),
-    ReasoningEffort("max", "max", "maximum reasoning tier"),
-    ReasoningEffort("ultra", "ultra", "strongest reasoning tier"),
+REASONING_EFFORTS = tuple(ReasoningEffort(*tier) for tier in _REGISTRY["tiers"])
+EFFORT_LADDER = tuple(_REGISTRY["ladder"])
+VIBE_MODELS = tuple(
+    (flag, label, alias, provider, tuple(levels), vision)
+    for flag, label, alias, provider, levels, vision in _REGISTRY["presets"]
 )
-EFFORT_LADDER = tuple(effort.name for effort in REASONING_EFFORTS)
-
-# Vibe's interactive picker aliases can differ from the provider's model ids.
-# The last field is the model's vision capability from Mistral's model catalog:
-# without it the env overlay leaves supports_images unset and Vibe offers the
-# active model no images.
-VIBE_MODELS = (
-    ("-m5f", "Mistral 5 Flash", "mistral-5-0-flash", "mistral-5-0-flash", ("low", "high", "max"), True),
-    ("-m5n", "Mistral 5 Nano", "mistral-5-0-nano", "mistral-5-0-nano", ("low", "high", "max"), True),
-    ("-ml4", "Mistral Large 4", "mistral-large-4-0-3", "mistral-large-4-0", ("low", "medium", "high"), True),
-    ("-53", "GLM-5.3", "glm-5-3", "zai-glm-5-3", ("low", "high", "max"), False),
-    ("-53f", "GLM-5.3 Flash", "zai-glm-5-3-flash", "zai-glm-5-3-flash", ("low", "high", "max"), True),
-)
-
-# Vibe's default active model is the first catalog row (Mistral 5 Flash), so a
-# thinking flag without a model flag applies to it instead of failing.
 VIBE_DEFAULT_MODEL = VIBE_MODELS[0]
-VIBE_DEFAULT_EFFORT = "high"
+VIBE_DEFAULT_EFFORT = _REGISTRY["vibe_default_effort"]
 
 
 def vibe_model_preset(model: str | None) -> tuple | None:
@@ -215,29 +200,14 @@ class HarnessSelectors:
 CODEX_COMPAT_CATALOG = "codex_compat"
 
 HARNESS_SELECTORS = {
-    "antigravity": HarnessSelectors("antigravity", ("aa", "ag"), ("low", "medium", "high", "xhigh"), "--model", "--effort"),
-    "codex": HarnessSelectors("codex", ("ca", "cx", "cr", "cra", "cac"), EFFORT_LADDER[:4]),
-    "claude": HarnessSelectors("claude", ("cca", "ccr", "ccra", "ccc"), EFFORT_LADDER[:5], "--model", "--effort"),
-    "grok": HarnessSelectors("grok", ("ga", "gr", "gra", "gac"), EFFORT_LADDER[:4], effort_flag="--reasoning-effort"),
-    "openrouter": HarnessSelectors(
-        CODEX_COMPAT_CATALOG, ("oa", "ora", "oac"), EFFORT_LADDER[:4]
-    ),
-    "nvidia": HarnessSelectors(
-        CODEX_COMPAT_CATALOG, ("na", "nr", "nra", "nac"), EFFORT_LADDER
-    ),
-    "qwen": HarnessSelectors("qwen", ("qa", "qr", "qra", "qac"), EFFORT_LADDER[:4]),
-    "cline": HarnessSelectors("cline", ("cla", "clr", "clra", "clac"), EFFORT_LADDER[:4], "--model", "--thinking"),
-    "opencode": HarnessSelectors(
-        "opencode",
-        ("oca", "ocr", "ocac"),
-        ("low", "high", "max"),
-        "--model",
-        "--variant",
-        "opencode_variant",
-        (("medium", "max"), ("xhigh", "max"), ("ultra", "max")),
-    ),
+    kind: HarnessSelectors(
+        catalog, tuple(commands), tuple(levels), model_flag, effort_flag, destination,
+        tuple(map(tuple, aliases)),
+    )
+    for kind, (catalog, commands, levels, model_flag, effort_flag, destination, aliases)
+    in _REGISTRY["profiles"].items()
 }
-KIND_EFFORTS = {kind: spec.efforts for kind, spec in HARNESS_SELECTORS.items()}
+KIND_EFFORTS = {kind: tuple(levels) for kind, levels in _REGISTRY["efforts"].items()}
 
 
 def effort_specs() -> tuple[ReasoningEffort, ...]:
@@ -269,10 +239,7 @@ def normalize_reasoning_effort(value: str | None) -> str | None:
     return result
 
 # Effort applied when the user passes no -l/-m/-h/-xh flag at all.
-DEFAULT_EFFORTS: dict[str, str] = {
-    "codex": "medium",
-    "grok": "medium",
-}
+DEFAULT_EFFORTS: dict[str, str] = _REGISTRY["default_efforts"]
 
 
 def supported_efforts(kind: str, model: str) -> tuple[str, ...]:
@@ -337,136 +304,27 @@ class ModelSpec:
         return result
 
 
-# Catalog data is independent of selector and effort parsing mechanics.
-_CODEX_MODEL_SPECS = tuple(
-    ModelSpec(model, model, label, note, aliases, EFFORT_LADDER[:effort_count])
-    for model, label, note, aliases, effort_count in CODEX_MODELS
-)
-
-# Native model slugs from agy models. The medium variant is the plain alias.
-ANTIGRAVITY_MODELS = (
-    ModelSpec("neon", "gemini-4-neon-medium", "Gemini 4 Neon", efforts=EFFORT_LADDER[:4]),
-    ModelSpec("carb", "gemini-4-carbon-medium", "Gemini 4 Carbon", efforts=EFFORT_LADDER[:3]),
-    ModelSpec("hydo", "gemini-4-hydrogen-medium", "Gemini 4 Hydrogen", efforts=EFFORT_LADDER[:4]),
-    ModelSpec("opus", "claude-opus-5-5-medium", "Claude Opus 5.5", aliases=("opus55", "55", "opus-5-5", "claude-opus-5-5"), efforts=EFFORT_LADDER[:3]),
-    ModelSpec("sonnet", "claude-sonnet-5-5-medium", "Claude Sonnet 5.5", efforts=EFFORT_LADDER[:3]),
-    ModelSpec("orchn", "gemini-pro-orchestrator-neon", "Orchestrator (Neon)", efforts=()),
-    ModelSpec("orchestrator", "gemini-pro-orchestrator", "Orchestrator (Carbon)", efforts=()),
-    ModelSpec("orcha", "gemini-pro-orchestrator-argon", "Orchestrator (Argon)", efforts=()),
-)
-
-MODEL_CATALOGS: dict[str, tuple[ModelSpec, ...]] = {
-    "antigravity": ANTIGRAVITY_MODELS,
-    "vibe": tuple(
-        ModelSpec(flag.lstrip("-"), alias, label, efforts=levels)
-        for flag, label, alias, _provider, levels, _vision in VIBE_MODELS
-    ),
-    "qwen": (ModelSpec("local", "", "Configured Local model", aliases=("qwen",), model_env="QWEN_CODEX_LMSTUDIO_MODEL"),),
-    "cline": (ModelSpec("cline", "", "Configured Cline model", model_env="CLINE_MODEL"),),
-    "opencode": (
-        ModelSpec(
-            "deepseek-flash",
-            OPENCODE_DEEPSEEK_FLASH_FREE_MODEL,
-            "DeepSeek V4.1 Flash",
-            "free; public repositories only",
-            aliases=("dsf", "ds-flash", "deepseek-v4.1-flash", "deepseek-v4.1-flash-free", "flash"),
-        ),
-        ModelSpec("opencode", "", "Configured OpenCode model", model_env="OPENCODE_MODEL"),
-    ),
-    "codex": _CODEX_MODEL_SPECS[:CODEX_ACCOUNT_MODEL_COUNT],
-    "claude": (
-        ModelSpec(
-            "fable-5",
-            "fable[1m]",
-            "Claude Fable 5",
-            "1M context",
-            aliases=("fable", "fable5", "claude-fable-5"),
-        ),
-        ModelSpec(
-            "mythos-5",
-            "claude-mythos-5",
-            "Claude Mythos 5",
-            "Project Glasswing limited availability",
-        ),
-        ModelSpec(
-            "mythos-preview",
-            "claude-mythos-preview",
-            "Claude Mythos Preview",
-            "Project Glasswing invitation only",
-        ),
-        ModelSpec("opus-5.6", "claude-opus-5-6", "Claude Opus 5.6", aliases=("opus",)),
-        ModelSpec(
-            "opus-5",
-            "opus[1m]",
-            "Claude Opus 5",
-            "1M context",
-            aliases=("opus5", "claude-opus-5"),
-        ),
-        ModelSpec("sonnet-5.6", "claude-sonnet-5-6", "Claude Sonnet 5.6", aliases=("sonnet",)),
-        ModelSpec(
-            "sonnet-5",
-            "sonnet-5[1m]",
-            "Claude Sonnet 5",
-            "1M context",
-            aliases=("sonnet5", "claude-sonnet-5"),
-        ),
-        ModelSpec(
-            "sonnet-4.6",
-            "sonnet-4-6[1m]",
-            "Claude Sonnet 4.6",
-            "1M context",
-            aliases=("sonnet4.6", "claude-sonnet-4-6"),
-        ),
-        ModelSpec(
-            "haiku-4.5",
-            "claude-haiku-4-5-20251001",
-            "Claude Haiku 4.5",
-            aliases=("haiku",),
-        ),
-    ),
-    "grok": (
-        ModelSpec(
-            "comp",
-            "grok-composer-2.5-fast",
-            "Grok Composer 2.5",
-            "Fast coding model",
-            efforts=(),
-        ),
-        ModelSpec(
-            "grok",
-            "grok-4.7",
-            "Grok 4.7",
-            "xAI API coding model",
-            aliases=("grok47", "grok-4.7", "grok-47"),
-            efforts=EFFORT_LADDER[:4],
-        ),
-        ModelSpec(
-            "grok46",
-            "grok-4.6",
-            "Grok 4.6",
-            "default xAI API coding model",
-            aliases=("grok-4.6", "grok-46"),
-            efforts=EFFORT_LADDER[:4],
-        ),
-        ModelSpec(
-            "grok45",
-            "grok-4.5",
-            "Grok 4.5",
-            aliases=("grok-4.5", "grok-45"),
-            efforts=EFFORT_LADDER[:3],
-        ),
-    ),
-}
+def _model_records(rows):
+    """Restore immutable launcher records from native provider rows.
+    Parameters: rows - ordered model specifications from the provider registry.
+    Returns: model records preserving inherited and disabled effort settings.
+    """
+    print("rows=<provider definitions>", file=sys.stderr)
+    result = tuple(
+        ModelSpec(flag, model, label, note, tuple(aliases), None if levels is None else tuple(levels), env)
+        for flag, model, label, note, aliases, levels, env in rows
+    )
+    print(f"result={len(result)} model records", file=sys.stderr)
+    return result
 
 
-# Which model catalog a launcher front-end accepts single-dash flags from. This
-# is the single source of truth shared by the dispatcher's argv normalization and
-# the ``acc help`` reference, so both always agree.
-MODEL_FLAG_COMMAND_KINDS = {
-    command: spec.catalog
-    for spec in HARNESS_SELECTORS.values()
-    for command in spec.commands
-}
+_CODEX_MODEL_SPECS = _model_records(_REGISTRY["compatible"])
+MODEL_CATALOGS = {kind: _model_records(rows) for kind, rows in _REGISTRY["models"].items()}
+ANTIGRAVITY_MODELS = MODEL_CATALOGS["antigravity"]
+OPENCODE_DEEPSEEK_FLASH_FREE_MODEL = MODEL_CATALOGS["opencode"][0].model
+MODEL_FLAG_COMMAND_KINDS = _REGISTRY["commands"]
+del _REGISTRY
+
 
 def model_specs(kind: str) -> tuple[ModelSpec, ...]:
     """Return the model specifications accepted by one runtime or selector catalog.
