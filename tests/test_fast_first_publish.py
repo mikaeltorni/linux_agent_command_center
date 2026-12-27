@@ -134,18 +134,21 @@ def test_unchanged_registry_is_normalized_once(monkeypatch, tmp_path):
         print(None)
 
     calls = []
-    real = registry_ops.normalize_session_entry
-    monkeypatch.setattr(registry_ops, "normalize_session_entry", lambda row: calls.append(1) or real(row))
+    real = registry_ops.acc_native.call
+    monkeypatch.setattr(
+        registry_ops.acc_native, "call",
+        lambda *args, **kwargs: calls.append(kwargs.get("action")) or real(*args, **kwargs),
+    )
     save("one")
     first = registry_ops.list_sessions(tmp_path)
     assert first[0]["launch_env"]["ACC_AGENT_PROJECT_NAME"] == "one"
     first[0]["launch_env"]["ACC_AGENT_PROJECT_NAME"] = "mutated"
     first.clear()
     assert registry_ops.list_sessions(tmp_path)[0]["launch_env"]["ACC_AGENT_PROJECT_NAME"] == "one"
-    assert len(calls) == 1
+    assert calls == ["list"]
     save("two")
     assert registry_ops.list_sessions(tmp_path)[0]["launch_env"]["ACC_AGENT_PROJECT_NAME"] == "two"
-    assert len(calls) == 2
+    assert calls == ["list", "list"]
     path.unlink()
     assert registry_ops.list_sessions(tmp_path) == []
     print(None)

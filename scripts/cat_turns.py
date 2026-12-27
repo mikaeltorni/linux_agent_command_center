@@ -3,7 +3,7 @@
 import sys
 import hashlib
 import json
-import re
+
 from pathlib import Path
 
 
@@ -99,187 +99,111 @@ def restart_agent_workflow(agent: dict, submitted_at: float, prompt: str = "", d
     return False
 
 
+def _start_live_turn(state, path, context, decision):
+    """Bind the native launch before deciding whether to announce immediately.
+    Parameters: state - tracker state; path - rollout; context - updated turn; decision - native start.
+    Returns: whether the start was announced.
+    """
+    print("state=<tracker> path=%s context=<turn> decision=<start>" % path, file=sys.stderr)
+    context.pop("workflow_new_goal", None)
+    agent = best_agent_for_session(state, path, context.get("cwd"))
+    if not agent.get("token") and decision["bind"] and bind_native_turn_to_launch(state, path, decision["bind"]):
+        agent = best_agent_for_session(state, path, context.get("cwd"))
+    started = parse_time(context["task_started_at"])
+    if agent.get("token") and started is not None:
+        restart_agent_workflow(agent, started.timestamp(), continuation=context["workflow_continuation"],
+                               turn_id=context["turn_id"], new_plan=not context["workflow_continuation"])
+    ready = decision["ready"] or bool(decision["identified"] and agent.get("token"))
+    context["pending_task_started"] = not ready
+    if ready:
+        announce_prompt_started(state, path, context)
+    print(ready, file=sys.stderr)
+    return ready
+
+
+def _live_prompt_title(state, path, context, message):
+    """Apply a new user message to linked notes and the terminal title.
+    Parameters: state - tracker state; path - rollout; context - current turn; message - user text.
+    Returns: None.
+    """
+    print("state=<tracker> path=%s context=<turn> message=<redacted>" % path, file=sys.stderr)
+    agent = best_agent_for_session(state, path, context.get("cwd"))
+    maybe_mark_phrase_automation_note_done(agent, message, log=append_log)
+    agent["task_description"] = normalize_task_description(message)
+    window = agent.get("kitty_window_id", "")
+    device = agent.get("terminal_device", "")
+    if session_kind(path) == "codex" and message and (window or device):
+        project = agent.get("project_path") or agent.get("cwd", "")
+        title = build_window_title(message, project, worktree_path=context.get("cwd") or agent.get("cwd", ""))
+        set_terminal_prompt_title(title, kitty_window_id=window, terminal_device=device)
+    print(None, file=sys.stderr)
+
+
 def process_session_line(state: dict, path: Path, line: str) -> bool:
-    """Process one JSONL session event through its owning lifecycle helpers.
-
+    """Apply the native transition for one rollout event to the running tracker.
     Parameters: state - mutable tracker state; path - owning rollout; line - raw JSON event.
-    Returns: True when a prompt-start announcement was handled, otherwise False.
+    Returns: whether a prompt-start announcement was handled.
     """
-    print(f"state={object.__repr__(state)}, path={path}, line=<redacted event>", file=sys.stderr)
-    _result = _process_session_line_impl(state, path, line)
-    print(_result, file=sys.stderr)
-    return _result
-
-def _process_session_line_impl(state: dict, path: Path, line: str) -> bool:
-    """Process one JSONL session event through its owning lifecycle helpers.
-
-    Parameters: state - mutable tracker state; path - owning rollout; line - raw JSON event.
-    Returns: True when a prompt-start announcement was handled, otherwise False.
-    """
-    print(f"state={object.__repr__(state)} path={path} line=<redacted event>")
+    print(f"state=<tracker> path={path} line=<redacted event>", file=sys.stderr)
+    from agent_workflow_status import _native_event_time
     try:
         item = json.loads(line)
-    except Exception:
-        print(False)
-        return False
-    payload = item.get("payload")
-    if not isinstance(payload, dict):
-        print(False)
+    except (ValueError, RecursionError, TypeError):
+        item = None
+    if not isinstance(item, dict) or not isinstance(item.get("payload"), dict):
+        print(False, file=sys.stderr)
         return False
 
-    path_key = str(path)
-    context_by_path = state.setdefault("session_context", {})
-    context = context_by_path.setdefault(path_key, {})
+    context = state.setdefault("session_context", {}).setdefault(str(path), {})
+    stamp = _native_event_time(item)
+    fields = ("turn_id", "cwd", "session_id", "last_completed_turn_id", "turn_context_turn_id",
+              "workflow_new_goal", "last_user_message_timestamp")
+    decision = acc_native.call(None, "workflow_activity", action="live", input={
+        "item": item, "filename": path.name, "epoch": int(stamp) if stamp is not None else None,
+        "context": {key: context[key] for key in fields if key in context},
+    })
+    turn = context.get("turn_id", "")
+    if decision.get("prompt"):
+        mode, text = decision["prompt"]
+        agent = best_agent_for_session(state, path, context.get("cwd"))
+        context["workflow_mode"] = mode
+        if agent.get("token"):
+            active = not decision["closed"] and bool(turn or agent.get("active_turn"))
+            restart_agent_workflow(agent, stamp, text, turn_id=turn if active else "",
+                                   new_plan=not active, steering=active, mode=mode)
 
-    turn_id = context.get('turn_id', '')
-    native_prompt = parse_native_workflow_prompt(item, turn_id)
-    if native_prompt:
-        closed_turn = bool(turn_id and context.get('last_completed_turn_id') == turn_id)
-        if closed_turn and item.get('type') == 'response_item':
-            print(False)
-            return False
-        agent = best_agent_for_session(state, path, context.get('cwd'))
-        context['workflow_mode'] = native_prompt[0]
-        if agent.get('token'):
-            active = not closed_turn and bool(turn_id or agent.get('active_turn'))
-            restart_agent_workflow(agent, native_prompt[1], native_prompt[2], turn_id=turn_id if active else '',
-                                   new_plan=not active, steering=active, mode=native_prompt[0])
-        if item.get('type') == 'response_item':
-            print(False)
-            return False
-
-    if item.get("type") == "session_meta":
-        context["session_id"] = payload.get("id") or ""
-        context["cwd"] = payload.get("cwd") or context.get("cwd", "")
-        print(False)
-        return False
-
-    if item.get("type") == "turn_context":
-        previous_cwd = context.get("cwd", "")
-        context["cwd"] = payload.get("cwd") or context.get("cwd", "")
-        context["turn_id"] = payload.get("turn_id") or context.get("turn_id", "")
-        context["turn_context_turn_id"] = context["turn_id"]
-        if context["cwd"] and context["cwd"] != previous_cwd:
+    announced = False
+    context.update(decision.get("patch", {}))
+    action = decision["action"]
+    if action == "context":
+        if decision["refresh"]:
             refresh_agent_window_title(state, path, context)
         if context.pop("pending_task_started", False):
             announce_prompt_started(state, path, context)
-            print(True)
-            return True
-        print(False)
-        return False
-
-    if not isinstance(payload, dict):
-        print(False)
-        return False
-
-    payload_type = payload.get("type")
-    if payload_type == "thread_goal_updated":
-        goal = parse_native_goal_creation(item)
-        if goal is not None:
-            goal_at, objective = goal
-            agent = best_agent_for_session(state, path, context.get("cwd"))
-            if agent.get("active_turn") and agent.get("token"):
-                restart_agent_workflow(agent, goal_at, objective, turn_id=turn_id, steering=True)
-            else:
-                context["workflow_new_goal"] = True
-        print(False)
-        return False
-
-    if payload_type == "token_count":
-        kind = session_kind(path)
-        if kind in {"openrouter", "nvidia"}:
-            print(False)
-            return False
-        info = payload.get("info") or {}
-        state.setdefault("usage", {})[kind] = {
-            "updated_at": now(),
-            "total_token_usage": info.get("total_token_usage", {}),
-            "last_token_usage": info.get("last_token_usage", {}),
-            "model_context_window": info.get("model_context_window"),
-            "rate_limits": payload.get("rate_limits", {}),
-        }
-        print(False)
-        return False
-
-    if payload_type == "task_started":
-        context["task_started_at"] = item.get("timestamp", "")
-        context["turn_id"] = payload.get("turn_id") or context.get("turn_id", "")
-        new_goal = context.pop("workflow_new_goal", False)
-        context["workflow_continuation"] = native_workflow_continuation(payload) and not new_goal
-        context['workflow_mode'] = 'continue' if context['workflow_continuation'] else 'task'
+            announced = True
+    elif action == "goal" and decision["objective"]:
         agent = best_agent_for_session(state, path, context.get("cwd"))
-        native_id = re.search(r"([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})\.jsonl$", path.name)
-        if (not agent.get("token") and native_id and context.get("session_id") == native_id.group(1)
-                and bind_native_turn_to_launch(state, path, native_id.group(1))):
-            agent = best_agent_for_session(state, path, context.get("cwd"))
-        started = parse_time(context["task_started_at"])
-        if agent.get("token") and started is not None:
-            restart_agent_workflow(agent, started.timestamp(),
-                                   continuation=context["workflow_continuation"], turn_id=context['turn_id'],
-                                   new_plan=not context["workflow_continuation"])
-        context["pending_task_started"] = True
-        # Native task_started precedes turn_context, sometimes by minutes
-        # while the first response waits. Registry identity already proves
-        # ownership without cwd; start its clock before pane heuristics can
-        # mistake the previous turn's footer for the new turn's completion.
-        if (context.get("session_id") or native_id) and agent.get("token"):
-            context["pending_task_started"] = False
-            announce_prompt_started(state, path, context)
-            print(True)
-            return True
-        if context.get("cwd") and context.get("turn_context_turn_id") == context.get("turn_id"):
-            context["pending_task_started"] = False
-            announce_prompt_started(state, path, context)
-            print(True)
-            return True
-        print(False)
-        return False
-
-    if payload_type in {"task_complete", "turn_aborted"}:
-        if payload.get("turn_id") and context.get("turn_id") and payload["turn_id"] != context["turn_id"]:
-            append_log(f"stale session end ignored path={path} turn_id={payload['turn_id']}")
-            print(False)
-            return False
-        if payload.get("turn_id") and payload.get("turn_id") == context.get("last_completed_turn_id"):
-            print(False)
-            return False
-        context["last_completed_turn_id"] = payload.get("turn_id") or context.get("turn_id", "")
-        context['task_completed_at'] = item.get('timestamp') or now()
-        context['workflow_outcome'] = 'Interrupted' if payload_type == 'turn_aborted' else 'Complete'
+        if agent.get("active_turn") and agent.get("token"):
+            restart_agent_workflow(agent, stamp, decision["objective"], turn_id=turn, steering=True)
+        else:
+            context["workflow_new_goal"] = True
+    elif action == "usage":
+        kind = session_kind(path)
+        if kind not in {"openrouter", "nvidia"}:
+            state.setdefault("usage", {})[kind] = {"updated_at": now(), **decision["usage"]}
+    elif action == "start":
+        announced = _start_live_turn(state, path, context, decision)
+    elif action == "stale":
+        append_log(f"stale session end ignored path={path} turn_id={item['payload']['turn_id']}")
+    elif action == "finish":
+        if not context["task_completed_at"]:
+            context["task_completed_at"] = now()
         complete_agent_turn_from_session(state, path, context)
         update_all_finished_announcement(state)
-        print(False)
-        return False
-
-    if payload_type == "user_message":
-        last_timestamp = context.get("last_user_message_timestamp")
-        timestamp = item.get("timestamp", "")
-        if timestamp and timestamp == last_timestamp:
-            print(False)
-            return False
-        context["last_user_message_timestamp"] = timestamp
-        message = payload.get("message") or ""
-        agent = best_agent_for_session(state, path, context.get("cwd"))
-        maybe_mark_phrase_automation_note_done(agent, message, log=append_log)
-        agent["task_description"] = normalize_task_description(message)
-        kitty_window_id = agent.get("kitty_window_id", "")
-        terminal_device = agent.get("terminal_device", "")
-        if session_kind(path) == "codex" and message and (kitty_window_id or terminal_device):
-            project_path = agent.get("project_path") or agent.get("cwd", "")
-            set_terminal_prompt_title(
-                build_window_title(
-                    message,
-                    project_path,
-                    worktree_path=context.get("cwd") or agent.get("cwd", ""),
-                ),
-                kitty_window_id=kitty_window_id,
-                terminal_device=terminal_device,
-            )
-        print(False)
-        return False
-
-    print(False)
-    return False
+    elif action == "message":
+        _live_prompt_title(state, path, context, item["payload"].get("message") or "")
+    print(announced, file=sys.stderr)
+    return announced
 
 
 def recover_registered_session_turns(state: dict, files: list[Path]) -> None:
