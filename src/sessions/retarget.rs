@@ -164,3 +164,63 @@ pub(super) fn run(request: Request) -> io::Result<Value> {
     eprintln!("result=<redacted bookmark>");
     Ok(result)
 }
+
+/// Check that a later switch has not taken ownership of the account fields.
+/// Parameters: current - locked registry row; switched - row returned by the attempted switch.
+/// Returns: true while this attempt still owns the login.
+fn owns_login(current: &Row, switched: &Row) -> bool {
+    eprintln!("current=<redacted> switched=<redacted>");
+    let result = current.get("kind") == switched.get("kind")
+        && current.get("created_at") == switched.get("created_at")
+        && ["CODEX_HOME", "ACC_CODEX_INSTANCE"].iter().all(|key| {
+            current.get("launch_env").and_then(|env| env.get(key))
+                == switched.get("launch_env").and_then(|env| env.get(key))
+        });
+    eprintln!("{result}");
+    result
+}
+
+/// Undo a failed pane reload without replacing concurrent observations or newer account routes.
+/// Parameters: rows - locked session map; id - bookmark; original - previous session;
+/// switched - attempted switch; route_fields - account-specific metadata cleared during a switch.
+/// Returns: whether the registry changed, and a null response.
+pub(super) fn rollback(
+    rows: &mut Row,
+    id: &str,
+    original: &Row,
+    switched: &Row,
+    route_fields: &[String],
+) -> (bool, Value) {
+    eprintln!("rows=<redacted> id={id} original=<redacted> switched=<redacted> route_fields={route_fields:?}");
+    let Some(row) = rows
+        .get_mut(id)
+        .and_then(Value::as_object_mut)
+        .filter(|row| owns_login(row, switched))
+    else {
+        eprintln!("(false, null)");
+        return (false, Value::Null);
+    };
+    let before = row.clone();
+    if let Some(env) = row.get_mut("launch_env").and_then(Value::as_object_mut) {
+        for key in ["CODEX_HOME", "ACC_CODEX_INSTANCE"] {
+            if let Some(value) = original.get("launch_env").and_then(|env| env.get(key)) {
+                env.insert(key.into(), value.clone());
+            } else {
+                env.remove(key);
+            }
+        }
+        if env.is_empty() && !original.contains_key("launch_env") {
+            row.remove("launch_env");
+        }
+    }
+    if !route_fields.iter().any(|key| row.contains_key(key)) {
+        for key in route_fields {
+            if let Some(value) = original.get(key) {
+                row.insert(key.clone(), value.clone());
+            }
+        }
+    }
+    let changed = *row != before;
+    eprintln!("({changed}, null)");
+    (changed, Value::Null)
+}

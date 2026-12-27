@@ -242,3 +242,35 @@ def test_legacy_environment_precedence():
     assert "ACC_NOTE" not in env and env["ACC_MODEL"] is None
     assert sessions.normalize_legacy_launch_env(None) == {}
     print(None)
+
+
+def test_opencode_binding_requires_exact_feature_and_runtime(tmp_path, monkeypatch):
+    """Only the corresponding wrapped OpenCode process may publish its native ID.
+
+    Parameters: tmp_path - registry root; monkeypatch - isolate the default state directory.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path} monkeypatch={monkeypatch}")
+    monkeypatch.setenv("ACC_TRACKER_STATE_DIR", str(tmp_path))
+    for kind in ("codex", "opencode"):
+        entry = sessions.record_session(
+            kind=kind, session_id=kind, project_path="/repo", project_name="repo",
+            summary="test", tmux_name=kind, launch_env={"CODEX_AGENT_FEATURE_KEY": "owner"},
+            runtime_session_id="  old  ", pre_launch_runtime_session_id="\tbefore\n",
+        )
+        assert (entry["runtime_session_id"], entry["pre_launch_runtime_session_id"]) == ("old", "before")
+    path = sessions.registry_path(tmp_path)
+    before = path.read_bytes()
+    for attempt in [
+        ("codex", "owner", "ses_A1"), ("opencode", "other", "ses_A1"),
+        ("opencode", "", "ses_A1"), ("opencode", "owner", "ses_"),
+        ("opencode", "owner", "ses_ä"), ("opencode", "owner", "ses_A1\n"),
+    ]:
+        assert sessions.bind_opencode_runtime_session(*attempt) is None, attempt
+        assert path.read_bytes() == before, attempt
+    sessions.bind_opencode_runtime_session("opencode", "owner", "ses_A1")
+    row = sessions.get_session("opencode")
+    assert row["runtime_session_id"] == row["opencode_hook_session_id"] == "ses_A1"
+    assert sessions.update_runtime_session_id("opencode", "ses_B2") is None
+    assert sessions.get_session("opencode") == row
+    print(None)

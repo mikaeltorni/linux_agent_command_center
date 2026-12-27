@@ -200,7 +200,7 @@ def _retarget(order: dict[str, Any], reload_session_fn: Callable[[str], bool] | 
         from tracker_sessions import (
             get_session,
             get_session_by_tmux_name,
-            locked_registry,
+            state_dir,
             update_session_codex_home,
         )
 
@@ -239,21 +239,14 @@ def _retarget(order: dict[str, Any], reload_session_fn: Callable[[str], bool] | 
                 logger.warning("retarget reload failed session=%s: %s", session_id, exc)
                 reloaded = False
             if not reloaded:
-                # Restore only the fields this operation changed; keep
-                # concurrent tracker updates to all other row fields.
                 from codex_failover import ACCOUNT_ROUTE_FIELDS
 
-                with locked_registry() as registry:
-                    current = registry.get("sessions", {}).get(session_id)
-                    if current is not None and original is not None:
-                        restore = ["launch_env", "runtime_session_id"]
-                        if not any(key in current for key in ACCOUNT_ROUTE_FIELDS):
-                            restore.extend(ACCOUNT_ROUTE_FIELDS)
-                        for key in restore:
-                            if key in original:
-                                current[key] = original[key]
-                            else:
-                                current.pop(key, None)
+                if original is not None:
+                    acc_native.call(
+                        logger, "sessions", action="rollback", root=str(state_dir()),
+                        id=session_id, original=original, switched=updated,
+                        route_fields=ACCOUNT_ROUTE_FIELDS,
+                    )
                 raise CodexInstanceError(
                     f"could not reload session {session_id} on instance {instance_id}"
                 )
