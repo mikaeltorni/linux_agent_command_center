@@ -12,6 +12,7 @@ pub mod names;
 pub mod nested;
 pub mod ownership;
 pub mod queue;
+pub mod quota;
 pub mod scan;
 mod sessions;
 mod settings;
