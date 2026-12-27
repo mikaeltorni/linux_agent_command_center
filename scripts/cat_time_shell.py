@@ -16,23 +16,42 @@ from pathlib import Path
 
 
 def parse_time(value: str | None) -> datetime | None:
-    """Parse an ISO timestamp into a datetime."""
+    """Parse an ISO timestamp into a datetime.
+    Parameters: value - ISO time or empty input.
+    Returns: parsed datetime or None.
+    """
+    print(f"value={value}", file=sys.stderr)
     if not value:
+        print(None, file=sys.stderr)
         return None
     try:
-        return datetime.fromisoformat(value)
+        output = datetime.fromisoformat(value)
+        print(output, file=sys.stderr)
+        return output
     except Exception:
+        print(None, file=sys.stderr)
         return None
 
 
 def shell_join(command: list[str]) -> str:
-    """Render command arguments for shell display."""
-    return " ".join(shlex.quote(part) for part in command)
+    """Render command arguments for shell display.
+    Parameters: command - literal arguments.
+    Returns: shell-safe command text.
+    """
+    print("command=<private>", file=sys.stderr)
+    output = " ".join(shlex.quote(part) for part in command)
+    print("result=<private>", file=sys.stderr)
+    return output
 
 
 def pxpipe_proxy_available() -> bool:
-    """Return whether an ACC-owned, global, or npx-cached pxpipe package exists."""
+    """Return whether an ACC-owned, global, or npx-cached pxpipe package exists.
+    Parameters: none.
+    Returns: whether detection succeeded.
+    """
+    print("parameters=none", file=sys.stderr)
     if not PXPIPE_PROXY_HELPER.is_file():
+        print(False, file=sys.stderr)
         return False
     try:
         result = subprocess.run(
@@ -44,21 +63,35 @@ def pxpipe_proxy_available() -> bool:
         )
     except (OSError, subprocess.TimeoutExpired) as exc:
         append_log(f"pxpipe detection failed: {exc}")
+        print(False, file=sys.stderr)
         return False
-    return result.returncode == 0
+    output = result.returncode == 0
+    print(output, file=sys.stderr)
+    return output
 
 
 def ensure_pxpipe_proxy_running() -> bool:
-    """Start the pxpipe user service and wait briefly for its loopback socket."""
+    """Start the pxpipe user service and wait briefly for its loopback socket.
+    Parameters: none.
+    Returns: whether the local service is ready.
+    """
+    print("parameters=none", file=sys.stderr)
     def listening() -> bool:
-        """Return whether a process accepts TCP connections on pxpipe's port."""
+        """Return whether a process accepts TCP connections on pxpipe's port.
+        Parameters: none.
+        Returns: whether the port accepts connections.
+        """
+        print("parameters=none", file=sys.stderr)
         try:
             with socket.create_connection(("127.0.0.1", 47821), timeout=0.1):
+                print(True, file=sys.stderr)
                 return True
         except OSError:
+            print(False, file=sys.stderr)
             return False
 
     if listening():
+        print(True, file=sys.stderr)
         return True
     try:
         result = subprocess.run(
@@ -70,21 +103,29 @@ def ensure_pxpipe_proxy_running() -> bool:
         )
     except (OSError, subprocess.TimeoutExpired) as exc:
         append_log(f"pxpipe service start failed: {exc}")
+        print(False, file=sys.stderr)
         return False
     if result.returncode != 0:
         append_log(f"pxpipe service start failed rc={result.returncode}")
+        print(False, file=sys.stderr)
         return False
     for _ in range(20):
         if listening():
             append_log("pxpipe proxy ready on 127.0.0.1:47821")
+            print(True, file=sys.stderr)
             return True
         time.sleep(0.1)
     append_log("pxpipe service started but port 47821 did not become ready")
+    print(False, file=sys.stderr)
     return False
 
 
 def _prompt_from_agent_command(command: list[str]) -> str:
-    """Best-effort extraction of the user prompt from a launch command argv."""
+    """Best-effort extraction of the user prompt from a launch command argv.
+    Parameters: command - agent arguments.
+    Returns: probable prompt or empty text.
+    """
+    print("command=<private>", file=sys.stderr)
     skip = {
         "resume",
         "continue",
@@ -108,18 +149,30 @@ def _prompt_from_agent_command(command: list[str]) -> str:
         # (['/path/codex']) reports no prompt rather than the binary path.
         if index == 0:
             continue
-        return part
-    return ""
+        output = part
+        print("result=<private>", file=sys.stderr)
+        return output
+    output = ""
+    print("result=<private>", file=sys.stderr)
+    return output
 
 
 def _tracker_executable_path() -> str:
-    """Return the tracker executable path for in-tmux relaunch."""
+    """Return the tracker executable path for in-tmux relaunch.
+    Parameters: none.
+    Returns: resolved launcher or fallback name.
+    """
+    print("parameters=none", file=sys.stderr)
     if sys.argv and sys.argv[0]:
         candidate = Path(sys.argv[0])
         if candidate.exists():
-            return str(candidate)
+            output = str(candidate)
+            print(output, file=sys.stderr)
+            return output
     resolved = shutil.which("codex-agent-tracker") or shutil.which("agent-command-center")
-    return resolved or "codex-agent-tracker"
+    output = resolved or "codex-agent-tracker"
+    print(output, file=sys.stderr)
+    return output
 
 
 def apply_opencode_theme(env: dict[str, str]) -> None:
@@ -158,7 +211,7 @@ def terminal_history_command(
     Parameters: kind - runtime kind; command - runtime argv; env - mutable child environment mapping.
     Returns: argv after applying native terminal defaults.
     """
-    print(f"kind={kind} command=<redacted argv, {len(command)} items> env_keys={sorted(env.keys())}", file=sys.stderr)
+    print(f"kind={kind} command=<redacted argv, {len(command)} items> env=<private>", file=sys.stderr)
     if not command or _is_informational_agent_command(command):
         print(f"<redacted argv, {len(command)} items>", file=sys.stderr)
         return command
@@ -212,7 +265,7 @@ def _exec_agent_command_impl(
         env - launch metadata and environment overrides; command - runtime argv.
     Returns: None; replaces the process or exits with the native child's status.
     """
-    print(f"kind={kind} project_path={project_path} env=<redacted> command=<redacted>", file=sys.stderr)
+    print(f"kind={kind} project_path=<private> env=<private> command=<private>", file=sys.stderr)
     merged_env = os.environ.copy()
     merged_env.update(env)
     command = terminal_history_command(kind, command, merged_env)
@@ -289,7 +342,7 @@ def _exec_agent_command_impl(
                 result = subprocess.run(command, env=merged_env, check=False)
                 status = result.returncode if result.returncode >= 0 else 128 - result.returncode
         except OSError as exc:
-            append_log(f"tracked child launch failed kind={kind} command={command[0]} error={exc}")
+            append_log(f"tracked child launch failed kind={kind} error={type(exc).__name__}")
         finally:
             if kind == "antigravity":
                 from antigravity_status import launch_status_path
@@ -308,7 +361,7 @@ def exec_agent_runner(kind: str, token: str, command: list[str], env: dict[str, 
     Parameters: kind - runtime key; token - registered run; command - agent argv; env - its environment.
     Returns: None only when the runner is not installed beside the tracker, as in a source checkout.
     """
-    print(f"kind={kind} token={token} command={command[:1]}", file=sys.stderr)
+    print(f"kind={kind} token=<private> command=<private> env=<private>", file=sys.stderr)
     runner = Path(__file__).resolve().with_name("acc-agent-run")
     if os.access(runner, os.X_OK):
         marker = ""
@@ -338,10 +391,10 @@ def exec_agent_command(kind: str, project_path: str, env: dict[str, str], comman
     """Run or replace the current process with an agent command.
 
     Thin wrapper delegating to _exec_agent_command_body.
-    Parameters: kind, project_path, env, command.
+    Parameters: kind - runtime; project_path - working directory; env - launch settings; command - literal arguments.
     Returns: the _exec_agent_command_body result.
     """
-    print(f"kind={kind}, project_path={project_path}, env={env}, command={command}", file=sys.stderr)
+    print(f"kind={kind} project_path=<private> env=<private> command=<private>", file=sys.stderr)
     _result = _exec_agent_command_body(kind, project_path, env, command)
     print(_result, file=sys.stderr)
     return _result
@@ -350,10 +403,10 @@ def _exec_agent_command_body(kind: str, project_path: str, env: dict[str, str], 
     """Run or replace the current process with an agent command.
 
     Thin wrapper delegating to __exec_agent_command_body_impl.
-    Parameters: kind, project_path, env, command.
+    Parameters: kind - runtime; project_path - working directory; env - launch settings; command - literal arguments.
     Returns: the __exec_agent_command_body_impl result.
     """
-    print(f"kind={kind}, project_path={project_path}, env={env}, command={command}", file=sys.stderr)
+    print(f"kind={kind} project_path=<private> env=<private> command=<private>", file=sys.stderr)
     _result = __exec_agent_command_body_impl(kind, project_path, env, command)
     print(_result, file=sys.stderr)
     return _result
@@ -391,7 +444,7 @@ def __exec_agent_command_body_impl(kind: str, project_path: str, env: dict[str, 
     Parameters: kind - runtime kind; project_path - project directory; env - launch metadata; command - runtime arguments.
     Returns: None when the process is replaced or the child returns.
     """
-    print(f"kind={kind} project_path={project_path} env={ {k: '<redacted>' if any(t in k.upper() for t in ('KEY', 'TOKEN', 'SECRET', 'PASSWORD', 'CREDENTIAL', 'AUTH')) else v for k, v in env.items()} } command={command}", file=sys.stderr)
+    print(f"kind={kind} project_path=<private> env=<private> command=<private>", file=sys.stderr)
     transfer_receiver = bool(
         str(env.get(ACC_TRANSFER_SOURCE_TMUX_ENV) or "").strip()
     )
@@ -451,10 +504,16 @@ def _is_informational_agent_command(command: list[str]) -> bool:
     sessions and must never allocate ACC state, enter tmux, or emit lifecycle
     speech. Stop at ``--`` so a literal prompt containing one of these strings
     is not mistaken for a probe.
+
+    Parameters: command - agent arguments.
+    Returns: whether a probe precedes the option boundary.
     """
+    print("command=<private>", file=sys.stderr)
     for argument in command[1:]:
         if argument == "--":
             break
         if argument in {"--help", "-h", "--version", "-V"}:
+            print(True, file=sys.stderr)
             return True
+    print(False, file=sys.stderr)
     return False
