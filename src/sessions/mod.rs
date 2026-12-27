@@ -12,6 +12,7 @@ mod pane;
 mod composer;
 mod interrupt;
 mod clients;
+mod commands;
 pub mod retarget;
 pub mod launch;
 pub mod lifecycle;

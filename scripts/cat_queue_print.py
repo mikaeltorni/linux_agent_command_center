@@ -12,23 +12,54 @@ from pathlib import Path
 
 
 
+def _agent_projection(agent: dict) -> dict:
+    """Limit native timer and selection requests to fields used by the tracker.
+    Parameters: agent - original tracked record.
+    Returns: fields without messages, commands or credentials.
+    """
+    print("agent=<record>", file=sys.stderr)
+    result = {key: agent.get(key) for key in (
+        "started_at", "active_started_at", "active_turn", "show_until", "active_turn_id",
+        "feature_key", "kind", "cwd", "discovered",
+    )}
+    print("result=<projection>", file=sys.stderr)
+    return result
+
+
+def _ordered_agents(state: dict, active: bool) -> list[dict]:
+    """Apply console ordering without replacing references to mutable records.
+    Parameters: state - tracker state, active - show only visible timers.
+    Returns: selected live records in display order.
+    """
+    print(f"state=<tracker> active={active}", file=sys.stderr)
+    agents = list(state.get("agents", {}).values())
+    indices = acc_native.call(None, "session_owner", action="order", active=active,
+                              agents=[_agent_projection(agent) for agent in agents])
+    result = [agents[i] for i in indices]
+    print("result=<agents>", file=sys.stderr)
+    return result
+
+
 def tracked_agents(state: dict) -> list[dict]:
-    """Return all tracked agent records."""
-    return sorted(state.get("agents", {}).values(), key=lambda item: item.get("started_at") or "")
+    """Return all tracked agent records.
+    Parameters: state - tracker snapshot.
+    Returns: ordered references to matching agents.
+    """
+    print("state=<tracker>", file=sys.stderr)
+    result = _ordered_agents(state, False)
+    print("result=<agents>", file=sys.stderr)
+    return result
 
 
 def active_agents(state: dict) -> list[dict]:
-    """Return agent records that are currently active."""
-    visible = []
-    current = datetime.now(timezone.utc)
-    for agent in state.get("agents", {}).values():
-        if agent.get("active_turn"):
-            visible.append(agent)
-            continue
-        show_until = parse_time(agent.get("show_until"))
-        if show_until and (current - show_until).total_seconds() < 3:
-            visible.append(agent)
-    return sorted(visible, key=lambda item: item.get("active_started_at") or item.get("started_at") or "")
+    """Return agent records that are currently active.
+    Parameters: state - tracker snapshot.
+    Returns: ordered references to matching agents.
+    """
+    print("state=<tracker>", file=sys.stderr)
+    result = _ordered_agents(state, True)
+    print("result=<agents>", file=sys.stderr)
+    return result
 
 
 def print_agents(agents: list[dict], state: dict, *, output=None) -> None:

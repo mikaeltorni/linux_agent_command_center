@@ -2,7 +2,6 @@
 """
 import json
 import os
-import re
 import signal
 import subprocess
 import sys
@@ -77,77 +76,60 @@ def best_agent_for_session(state: dict, path: Path, cwd: str | None) -> dict:
     """Match native conversations by thread and selected account, never cwd.
 
     Non-native legacy log paths retain explicit-token and cwd compatibility.
+    Parameters: state - tracker state, path - rollout, cwd - legacy working directory.
+    Returns: original agent, display defaults or an empty foreign match.
     """
-    kind = session_kind(path)
-    context = state.get("session_context", {}).get(str(path), {})
-    native_id = re.search(r"([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})\.jsonl$", path.name)
-    session_id = context.get("session_id") or (native_id.group(1) if native_id else "")
-    if session_id:
-        # Retargeted rollout copies can share an inode across account homes.
-        # Validate the selected account path, not its resolved inode or cwd,
-        # even when an older watcher already cached a binding for this copy.
-        feature_keys = set()
+    print("state=<tracker> path=<rollout> cwd=<project>", file=sys.stderr)
+    key = str(path)
+    context = state.get("session_context", {}).get(key, {})
+    thread = context.get("session_id") or acc_native.call(
+        None, "session_owner", action="thread", filename=path.name)
+    launches = []
+    if thread:
         for row in list_sessions():
             env = row.get("launch_env") or {}
-            home = env.get("CODEX_HOME") or ""
-            if (row.get("runtime_session_id") == session_id and home
-                    and path.is_relative_to(Path(home).expanduser() / "sessions")):
-                feature_keys.add(env.get("ACC_FEATURE_KEY") or "")
-        candidates = [a for a in tracked_agents(state)
-                      if a.get("feature_key") and a.get("feature_key") in feature_keys]
-        if candidates:
-            return next((a for a in candidates if not a.get("discovered")), candidates[-1])
-        stale = state.get("session_agent_tokens", {}).pop(str(path), None)
-        if stale:
-            append_log(f"foreign session binding discarded token={stale} path={path}")
-        return {}
-    bound_token = state.get("session_agent_tokens", {}).get(str(path), "")
-    bound = state.get("agents", {}).get(bound_token) if bound_token else None
-    if isinstance(bound, dict) and bound.get("kind") == kind:
-        return bound
-    agents = [
-        agent
-        for agent in tracked_agents(state)
-        if agent.get("kind") == kind
-    ]
-    turn_id = state.get("session_context", {}).get(str(path), {}).get("turn_id", "")
-    if turn_id:
-        for agent in reversed(agents):
-            if agent.get("active_turn") and agent.get("active_turn_id") == turn_id:
-                return agent
-    if cwd:
-        exact = [agent for agent in agents if agent.get("cwd") == cwd]
-        if exact:
-            return exact[-1]
-    if agents:
-        return agents[-1]
-    if kind == "qwen":
-        return {
-            "label": "Local",
-            "voice": "af_heart",
-            "codex_home": str(Path.home() / ".codex-qwen"),
-        }
-    if kind == "api":
-        return {
-            "label": "API",
-            "voice": "af_aoede",
-            "codex_home": str(Path.home() / ".codex-api"),
-        }
-    return {
-        "label": "Codex",
-        "voice": "af_aoede",
-        "codex_home": str(Path.home() / ".codex"),
-    }
+            if env.get("CODEX_HOME"):
+                launches.append((row.get("runtime_session_id") or "",
+                                 str(Path(env["CODEX_HOME"]).expanduser()), env.get("ACC_FEATURE_KEY") or ""))
+    agents = state.get("agents", {})
+    bindings = state.get("session_agent_tokens", {})
+    token = bindings.get(key)
+    bound = next((i for i, name in enumerate(agents) if token and name == token), None)
+    selected = acc_native.call(
+        None, "session_owner", action="select",
+        agents=[_agent_projection(agent) for agent in agents.values()],
+        query=dict(path=key, thread=thread or "", kind=session_kind(path), cwd=cwd,
+                   turn=context.get("turn_id") or "", bound=bound, launches=launches, home=str(Path.home())))
+    if selected is None:
+        if bindings.pop(key, None):
+            append_log(f"foreign session binding discarded token={token} path={path}")
+        result = {}
+    elif isinstance(selected, int):
+        result = list(agents.values())[selected]
+    else:
+        result = selected
+    print("result=<agent>", file=sys.stderr)
+    return result
 
 
 def queue_item_status(state: dict, queue_id: str) -> str:
-    """Return the current status of a queue item."""
+    """Return the current status of a queue item.
+    Parameters: state - tracker snapshot, queue_id - job identifier.
+    Returns: recorded status or an empty string.
+    """
+    print("state=<tracker> queue_id=<job>", file=sys.stderr)
     if not queue_id:
-        return ""
+        result = ""
+        print(result, file=sys.stderr)
+        return result
     for item in state.get("qwen_queue", []):
         if item.get("id") == queue_id:
-            return item.get("status", "")
-    return ""
+            result = item.get("status", "")
+            print(result, file=sys.stderr)
+            return result
+    result = ""
+    print(result, file=sys.stderr)
+    return result
 
 
 def rearm_finish_announcement(state: dict, *keys: str) -> None:
@@ -161,14 +143,59 @@ def rearm_finish_announcement(state: dict, *keys: str) -> None:
     duplicate notifications for one turn stay silent while the next prompt's
     completion speaks again.
 
-    Args:
-        state: The current tracker state dictionary.
-        keys: Dedupe keys to drop; empty and unknown keys are ignored.
+    Parameters: state - tracker state, keys - announcement identifiers to drop.
+    Returns: None.
     """
+    print("state=<tracker> keys=<identifiers>", file=sys.stderr)
     announcements = state.get("finish_announcements") or {}
     for key in keys:
         if key and announcements.pop(key, None) is not None:
             append_log(f"finish announce rearmed key={key}")
+    print(None, file=sys.stderr)
+
+
+def _apply_turn(state: dict, agent: dict, path: Path, context: dict, ending: bool) -> bool:
+    """Apply one native lifecycle patch and run callbacks under the caller's lock.
+    Parameters: state - tracker state, agent - matched record, path - rollout,
+        context - observed event, ending - whether the turn closed.
+    Returns: whether a timer opened or closed.
+    """
+    print(f"state=<tracker> agent=<agent> path=<rollout> context=<turn> ending={ending}", file=sys.stderr)
+    token = agent.get("token")
+    if ending and not token:
+        token = state.setdefault("session_agent_tokens", {}).get(str(path))
+    stored = next((row for row in state.get("agents", {}).values()
+                   if row is agent or (token and row.get("token") == token)), None)
+    change = None
+    turn = context.get("turn_id") or ""
+    if stored is not None:
+        change = acc_native.call(
+            None, "session_owner", action="turn", agent=_agent_projection(stored),
+            turn=turn, completed=context.get("last_completed_turn_id") or "", ending=ending,
+            interrupted=context.get("workflow_outcome") == "Interrupted",
+            family=stored.get("kind") in CODEX_FAMILY_KINDS,
+            status="" if ending else queue_item_status(state, stored.get("queue_id", "")) or "")
+    result = False
+    if change:
+        action, patch = change
+        stored.update(patch)
+        result = action != "bind"
+        if ending:
+            stored["active_completed_at"] = now()
+            stored["show_until"] = now()
+        else:
+            state.setdefault("session_agent_tokens", {})[str(path)] = stored.get("token", "")
+            if action == "bind":
+                append_log(f"Codex session turn bound to hook token={stored.get('token', '')} turn_id={turn or '-'}")
+            else:
+                started = parse_time(context.get("task_started_at"))
+                stored["active_started_at"] = started.isoformat() if started else now()
+                stored.pop("session_completion_pending_hook", None)
+                stored.pop("session_completion_turn_id", None)
+                rearm_finish_announcement(state, stored.get("queue_id", ""), stored.get("token", ""))
+                claim_all_agents_finished(hook_running_snapshot(state, state_dir=STATE_DIR), state_dir=STATE_DIR)
+    print(result, file=sys.stderr)
+    return result
 
 
 def mark_agent_turn_started(state: dict, agent: dict, path: Path, context: dict) -> bool:
@@ -177,50 +204,10 @@ def mark_agent_turn_started(state: dict, agent: dict, path: Path, context: dict)
     Parameters: state - mutable tracker state; agent - matched tracked agent; path - native transcript; context - parsed session lifecycle metadata.
     Returns: True when a new active turn was accepted, False for duplicate or historical starts.
     """
-    print(f"state={state} agent={agent} path={path} context={context}")
-    token = agent.get("token", "")
-    turn_id = context.get("turn_id") or ""
-    for stored in state.get("agents", {}).values():
-        if stored is agent or (token and stored.get("token") == token):
-            if turn_id and stored.get("active_turn") and stored.get("active_turn_id") == turn_id:
-                print(False)
-                return False
-            if turn_id and context.get("last_completed_turn_id") == turn_id:
-                print(False)
-                return False
-            if (
-                stored.get("kind") in CODEX_FAMILY_KINDS
-                and stored.get("active_turn")
-                and not stored.get("active_turn_id")
-            ):
-                # UserPromptSubmit arrived first; bind its existing timer to
-                # the JSONL turn without replacing the hook's start instant.
-                stored["active_turn_id"] = turn_id
-                state.setdefault("session_agent_tokens", {})[str(path)] = stored.get(
-                    "token", ""
-                )
-                append_log(
-                    f"Codex session turn bound to hook token={stored.get('token', '')} "
-                    f"turn_id={turn_id or '-'}"
-                )
-                print(False)
-                return False
-            if queue_item_status(state, stored.get("queue_id", "")) in {"done", "failed", "cancelled"}:
-                stored["queue_id"] = ""
-            stored["active_turn"] = True
-            started = parse_time(context.get("task_started_at"))
-            stored["active_started_at"] = started.isoformat() if started else now()
-            stored["active_turn_id"] = turn_id
-            stored.pop("session_completion_pending_hook", None)
-            stored.pop("session_completion_turn_id", None)
-            stored["show_until"] = None
-            state.setdefault("session_agent_tokens", {})[str(path)] = stored.get("token", "")
-            rearm_finish_announcement(state, stored.get("queue_id", ""), stored.get("token", ""))
-            claim_all_agents_finished(hook_running_snapshot(state, state_dir=STATE_DIR), state_dir=STATE_DIR)
-            print(True)
-            return True
-    print(False)
-    return False
+    print("state=<tracker> agent=<agent> path=<rollout> context=<turn>", file=sys.stderr)
+    result = _apply_turn(state, agent, path, context, False)
+    print(result, file=sys.stderr)
+    return result
 
 
 def mark_agent_turn_completed(state: dict, agent: dict, path: Path, context: dict) -> bool:
@@ -230,26 +217,10 @@ def mark_agent_turn_completed(state: dict, agent: dict, path: Path, context: dic
         path - native rollout; context - parsed turn metadata and outcome.
     Returns: whether the native completion closed a tracked turn.
     """
-    print(f"state={object.__repr__(state)} agent={object.__repr__(agent)} path={path} context={object.__repr__(context)}")
-    token = agent.get("token") or state.setdefault("session_agent_tokens", {}).get(str(path), "")
-    for stored in state.get("agents", {}).values():
-        if stored is agent or (token and stored.get("token") == token):
-            if not stored.get("active_turn") and not stored.get("active_turn_id"):
-                print(False)
-                return False
-            stored["active_turn"] = False
-            stored["active_completed_at"] = now()
-            # The session watcher may reach task_complete before the Stop hook.
-            # Preserve that turn for the hook without speaking from JSONL.
-            stored["session_completion_pending_hook"] = True
-            stored["session_completion_turn_id"] = stored.get("active_turn_id") or context.get("turn_id") or ""
-            stored["active_turn_id"] = ""
-            stored["show_until"] = now()
-            stored["session_completion_status"] = int(context.get("workflow_outcome") == "Interrupted")
-            print(True)
-            return True
-    print(False)
-    return False
+    print("state=<tracker> agent=<agent> path=<rollout> context=<turn>", file=sys.stderr)
+    result = _apply_turn(state, agent, path, context, True)
+    print(result, file=sys.stderr)
+    return result
 
 
 def stop_rate_limited_turns(
@@ -642,12 +613,12 @@ def complete_agent_turn_from_session(state: dict, path: Path, context: dict) -> 
     completed = mark_agent_turn_completed(state, agent, path, context)
     queue_id = agent.get("queue_id", "")
     if queue_id:
-        for item in state.get("qwen_queue", []):
-            if item.get("id") == queue_id and item.get("status") in {"queued", "running"}:
-                item["status"] = "done"
-                item["finished_at"] = now()
-                append_log(f"queue complete {queue_id} status=0 source=session")
-                break
+        jobs = state.get("qwen_queue", [])
+        index = acc_native.call(None, "session_owner", action="finish", id=queue_id,
+                                jobs=[(job.get("id") or "", job.get("status") or "") for job in jobs])
+        if index is not None:
+            jobs[index].update(status="done", finished_at=now())
+            append_log(f"queue complete {queue_id} status=0 source=session")
     if completed:
         finish_agent_workflow(agent, context.get('task_completed_at') or now(),
                               context.get('workflow_outcome', 'Complete'))

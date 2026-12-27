@@ -3,7 +3,7 @@ use super::{continuation, goal, prompt, truthy, LazyLock, Regex};
 use serde::Deserialize;
 use serde_json::{json, Value};
 
-static NATIVE: LazyLock<Regex> =
+pub(crate) static NATIVE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})\.jsonl$").unwrap());
 
 #[derive(Deserialize)]
