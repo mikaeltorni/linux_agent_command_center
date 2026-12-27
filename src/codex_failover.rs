@@ -56,7 +56,7 @@ fn nearby(first: i64, second: i64, tolerance: i64) -> bool {
 /// Returns: selected tag, or empty to keep the launch default.
 fn launch(current: &str, preferred: &str, accounts: &[Account], tolerance: i64) -> String {
     eprintln!(
-        "current={current} preferred={preferred} accounts={} tolerance={tolerance}",
+        "current=<redacted> preferred=<redacted> accounts={} tolerance={tolerance}",
         accounts.len()
     );
     let priority = accounts.iter().find(|a| a.tag == preferred);
@@ -80,7 +80,7 @@ fn launch(current: &str, preferred: &str, accounts: &[Account], tolerance: i64) 
         .filter(|a| a.tag != current)
         .map(|a| a.tag.clone())
         .unwrap_or_default();
-    eprintln!("{result}");
+    eprintln!("selected={}", !result.is_empty());
     result
 }
 
@@ -148,6 +148,6 @@ pub fn answer(query: Query) -> String {
             .map(|a| a.0)
             .unwrap_or_default(),
     };
-    eprintln!("{result}");
+    eprintln!("selected={}", !result.is_empty());
     result
 }
