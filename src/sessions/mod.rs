@@ -3,6 +3,7 @@
 //! Reads never take the lock and never write. Changes run under the lock that
 //! the Python code shares, and an unchanged registry is not rewritten.
 
+pub mod boot;
 pub mod edit;
 mod goals;
 pub mod observations;

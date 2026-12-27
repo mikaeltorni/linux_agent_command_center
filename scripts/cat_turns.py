@@ -289,22 +289,6 @@ def recover_registered_session_turns(state: dict, files: list[Path]) -> None:
     Returns: None.
     """
     print(f"state={object.__repr__(state)}, files={object.__repr__(files)}", file=sys.stderr)
-    _result = _recover_registered_session_turns_impl(state, files)
-    print(_result, file=sys.stderr)
-    return _result
-
-def _recover_registered_session_turns_impl(state: dict, files: list[Path]) -> None:
-    """Recover exact live conversations once per launcher token, without replay.
-
-    Registry thread ids and account homes identify the rollout; cwd alone is
-    ambiguous when several agents share a project. Only lifecycle records are
-    read during recovery, so old prompts, titles, queue work, and speech are
-    never replayed. Vibe uses its native reboot receipt and current projection.
-
-    Parameters: state - mutable tracker state; files - available rollout paths.
-    Returns: None.
-    """
-    print(f"state={object.__repr__(state)} files={files}")
     agents = tracked_agents(state)
     contexts = state.setdefault("session_context", {})
     bindings = state.setdefault("session_agent_tokens", {})
@@ -341,111 +325,76 @@ def _recover_registered_session_turns_impl(state: dict, files: list[Path]) -> No
             if (context.get("lifecycle_agent_token") == agent.get("token")
                     and context.get("lifecycle_binding_version") == 6):
                 continue
-            latest_start = None
-            latest_end = None
-            latest_outcome = "Complete"
-            latest_mode = ''
-            plan_requested_ns = 0
-            latest_prompt_at = 0.0
-            latest_prompt_text = ''
-            new_goal = False
-            cwd = ""
-            try:
-                with path.open(encoding="utf-8") as stream:
-                    for line in stream:
-                        try:
-                            item = json.loads(line)
-                        except ValueError:
-                            continue
-                        payload = item.get("payload") or {}
-                        if not isinstance(payload, dict):
-                            continue
-                        if item.get("type") in {"session_meta", "turn_context"}:
-                            cwd = payload.get("cwd") or cwd
-                        prompt = parse_native_workflow_prompt(item, latest_start[0] if latest_start else '')
-                        if prompt and latest_start and latest_end is None:
-                            latest_mode, latest_prompt_at, latest_prompt_text = prompt
-                        if item.get("type") != "event_msg":
-                            continue
-                        if payload.get("type") == "thread_goal_updated":
-                            goal = parse_native_goal_creation(item)
-                            if goal is not None:
-                                if latest_start and latest_end is None:
-                                    latest_mode = 'task'
-                                    latest_prompt_at, latest_prompt_text = goal
-                                else:
-                                    new_goal = True
-                        if payload.get("type") == "task_started":
-                            latest_start = (payload.get("turn_id") or "", item.get("timestamp", ""),
-                                            native_workflow_continuation(payload) and not new_goal)
-                            new_goal = False
-                            latest_mode = 'continue' if latest_start[2] else 'task'
-                            latest_prompt_at = 0.0
-                            latest_prompt_text = ''
-                            if latest_mode == 'task':
-                                started_at = parse_time(latest_start[1])
-                                if started_at:
-                                    plan_requested_ns = int(started_at.timestamp() * 1_000_000_000)
-                            latest_end = None
-                        elif payload.get("type") in {"task_complete", "turn_aborted"}:
-                            if latest_start and payload.get("turn_id") in {None, "", latest_start[0]}:
-                                latest_end = item.get("timestamp", "")
-                                latest_outcome = "Interrupted" if payload.get("type") == "turn_aborted" else "Complete"
-                    offset = stream.tell()
-            except OSError as exc:
-                append_log(f"session lifecycle recovery failed path={path}: {exc}")
+            history = acc_native.call(None, "workflow_activity", action="recover", path=key)
+            if "error" in history:
+                append_log(f"session lifecycle recovery failed path={path}: {history['error']}")
                 continue
             bindings[key] = agent.get("token", "")
-            context.update({"session_id": runtime_id, "cwd": cwd,
+            context.update({"session_id": runtime_id, "cwd": history["cwd"],
                             "lifecycle_agent_token": agent.get("token", ""),
                             "lifecycle_binding_version": 6})
-            if latest_start:
-                started = parse_time(latest_start[1])
-                registered = parse_time(agent.get("started_at"))
-                if (latest_end is None and started and registered
-                        and (registered - started).total_seconds() > 3
-                        and agent.get("active_turn_id") != latest_start[0]):
-                    # A newly restored terminal may replay a turn interrupted
-                    # before its wrapper existed. That is historical work,
-                    # not proof that the reopened CLI resumed execution.
-                    append_log(f"historical open turn ignored token={agent.get('token', '')} "
-                               f"turn_id={latest_start[0]}")
-                    offsets[key] = offset
-                    continue
-                context.update({"turn_id": latest_start[0], "task_started_at": latest_start[1],
-                                "turn_context_turn_id": latest_start[0],
-                                "workflow_continuation": latest_start[2], 'workflow_mode': latest_mode})
-                if started:
-                    if latest_end is None and not latest_start[2] and latest_prompt_at:
-                        restart_registered_workflow(row, started.timestamp(), STATE_DIR,
-                            turn_id=latest_start[0], new_plan=True)
-                    restart_registered_workflow(row, max(started.timestamp(), latest_prompt_at), STATE_DIR,
-                        mode=latest_mode, turn_id=latest_start[0], recovered_plan_ns=plan_requested_ns,
-                        new_plan=latest_end is None and not latest_start[2] and not latest_prompt_at,
-                        steering=bool(latest_prompt_at), prompt=latest_prompt_text if latest_end is None else '')
-                if latest_end is None:
-                    # Version 2 could synthesize an end from quota polling
-                    # while this exact native turn remained open. Re-read it
-                    # once on upgrade and discard that synthetic end.
-                    agent.pop("active_completed_at", None)
-                    mark_agent_turn_started(state, agent, path, context)
-                else:
-                    context["last_completed_turn_id"] = latest_start[0]
-                    context["task_completed_at"] = latest_end
-                    context["workflow_outcome"] = latest_outcome
-                    agent["active_turn"] = False
-                    agent["active_turn_id"] = ""
-                    started = parse_time(latest_start[1])
-                    ended = parse_time(latest_end)
-                    if started:
-                        agent["active_started_at"] = started.isoformat()
-                    if ended:
-                        agent["active_completed_at"] = ended.isoformat()
-                        finish_registered_workflow(row, ended.timestamp(), STATE_DIR, latest_outcome)
-                append_log(f"session lifecycle recovered token={agent.get('token', '')} "
-                           f"turn_id={latest_start[0]} active={latest_end is None}")
-            offsets[key] = offset
-    print(None)
+            if history["start"]:
+                _apply_recovered_turn(state, agent, row, path, context, history)
+            offsets[key] = history["offset"]
+    print(None, file=sys.stderr)
+
+
+def _apply_recovered_turn(state, agent, row, path, context, history):
+    """Update the bound agent and workflow without replaying notifications.
+    Parameters: state - tracker state; agent - bound process; row - registry entry;
+        path - rollout; context - mutable session metadata; history - native turn summary.
+    Returns: None.
+    """
+    print("state=<tracker> agent=<process> row=<session> path=<rollout> "
+          "context=<session> history=<private summary>", file=sys.stderr)
+    latest_start = history["start"]
+    latest_end = history["end"]
+    latest_outcome = history["outcome"]
+    latest_prompt_at = history["prompt_at"]
+    started = parse_time(latest_start[1])
+    registered = parse_time(agent.get("started_at"))
+    if (latest_end is None and started and registered
+            and (registered - started).total_seconds() > 3
+            and agent.get("active_turn_id") != latest_start[0]):
+        # A newly restored terminal may replay a turn interrupted
+        # before its wrapper existed. That is historical work,
+        # not proof that the reopened CLI resumed execution.
+        append_log(f"historical open turn ignored token={agent.get('token', '')} "
+                   f"turn_id={latest_start[0]}")
+        print(None, file=sys.stderr)
+        return
+    context.update({"turn_id": latest_start[0], "task_started_at": latest_start[1],
+                    "turn_context_turn_id": latest_start[0],
+                    "workflow_continuation": latest_start[2], 'workflow_mode': history["mode"]})
+    if started:
+        if latest_end is None and not latest_start[2] and latest_prompt_at:
+            restart_registered_workflow(row, started.timestamp(), STATE_DIR,
+                turn_id=latest_start[0], new_plan=True)
+        restart_registered_workflow(row, max(started.timestamp(), latest_prompt_at), STATE_DIR,
+            mode=history["mode"], turn_id=latest_start[0], recovered_plan_ns=history["requested_ns"],
+            new_plan=latest_end is None and not latest_start[2] and not latest_prompt_at,
+            steering=bool(latest_prompt_at), prompt=history["text"] if latest_end is None else '')
+    if latest_end is None:
+        # Version 2 could synthesize an end from quota polling
+        # while this exact native turn remained open. Re-read it
+        # once on upgrade and discard that synthetic end.
+        agent.pop("active_completed_at", None)
+        mark_agent_turn_started(state, agent, path, context)
+    else:
+        context["last_completed_turn_id"] = latest_start[0]
+        context["task_completed_at"] = latest_end
+        context["workflow_outcome"] = latest_outcome
+        agent["active_turn"] = False
+        agent["active_turn_id"] = ""
+        ended = parse_time(latest_end)
+        if started:
+            agent["active_started_at"] = started.isoformat()
+        if ended:
+            agent["active_completed_at"] = ended.isoformat()
+            finish_registered_workflow(row, ended.timestamp(), STATE_DIR, latest_outcome)
+    append_log(f"session lifecycle recovered token={agent.get('token', '')} "
+               f"turn_id={latest_start[0]} active={latest_end is None}")
+    print(None, file=sys.stderr)
 
 
 def watch_session_logs_once(state: dict) -> int:

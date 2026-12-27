@@ -1,4 +1,5 @@
 //! Interpret native workflow activity without retaining private messages.
+mod history;
 use crate::pytext::{strip, truthy};
 use regex::Regex;
 use serde::Deserialize;
@@ -8,6 +9,7 @@ use std::sync::LazyLock;
 #[derive(Deserialize)]
 #[serde(tag = "action", rename_all = "snake_case")]
 pub enum Operation {
+    Recover { path: std::path::PathBuf },
     Mode { prompt: String },
     Prompt { item: Value, started_turn: String },
     Continuation { payload: Value },
@@ -208,6 +210,7 @@ fn interaction(mode: &str, state: &str) -> Value {
 pub fn answer(operation: Operation) -> Value {
     eprintln!("operation=<redacted workflow>");
     let result = match operation {
+        Operation::Recover { path } => history::recover(&path),
         Operation::Mode { prompt } => json!(mode(&prompt)),
         Operation::Prompt { item, started_turn } => prompt(&item, &started_turn),
         Operation::Goal { item, epoch } => goal(&item, epoch),
