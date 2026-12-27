@@ -282,7 +282,7 @@ def _transfer_receiver(known, source, destination=None):
     Parameters: known - prior session IDs; source - source tmux name; destination - optional account.
     Returns: the first matching registry row or None.
     """
-    print(f"known=<redacted> source=<redacted> destination={destination}", file=sys.stderr)
+    print("known=<redacted> source=<redacted> destination=<redacted>", file=sys.stderr)
     snapshot = list_sessions()
     rows = []
     for row in snapshot:
@@ -304,7 +304,7 @@ def _apply_transfer_environment(plan, detach, source, instance):
     Parameters: plan - prepared transfer; detach - drop inherited notes; source - tmux name; instance - requested account.
     Returns: None.
     """
-    print(f"plan=<redacted> detach={detach} source=<redacted> instance={instance}", file=sys.stderr)
+    print(f"plan=<redacted> detach={detach} source=<redacted> instance=<redacted>", file=sys.stderr)
     patch = acc_native.call(
         None, "session_lifecycle", action="handoff", step="environment",
         detach=detach, note=plan.note_id or "", file=plan.notes_file or "",

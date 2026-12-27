@@ -85,7 +85,7 @@ fn environment(
     instance: String,
 ) -> Value {
     eprintln!(
-        "detach={detach} note=<redacted> file=<redacted> source=<redacted> instance={instance}"
+        "detach={detach} note=<redacted> file=<redacted> source=<redacted> instance=<redacted>"
     );
     let mut patch = BTreeMap::new();
     for (key, value, clear) in [
@@ -111,7 +111,7 @@ fn receivers(
     destination: Option<String>,
     rows: Vec<Candidate>,
 ) -> Value {
-    eprintln!("known=<redacted> source=<redacted> destination={destination:?} rows=<redacted>");
+    eprintln!("known=<redacted> source=<redacted> destination=<redacted> rows=<redacted>");
     let result: Vec<_> = rows
         .into_iter()
         .enumerate()

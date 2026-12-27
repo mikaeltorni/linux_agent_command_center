@@ -149,18 +149,12 @@ def build_transfer_prompt(
 ) -> str:
     """Compose the prompt for an agent continuing inside ``worktree_path``.
 
-    Args:
-        worktree_path: Absolute path of the existing worktree.
-        user_prompt: Optional free-text continue instructions.
-        transcript_path: Optional markdown path for full/compacted chat.
-        compact: When True, label the transcript as compacted instructions.
-        note_text: Original task note text when known.
-        close_source: Include the receiver-only source closure tool contract.
-
-    Returns:
-        Prompt string including worktree mandate and free-text or
-        read-history fallback.
+    Parameters: worktree_path - target; user_prompt - instructions; transcript_path - history file;
+        compact - summary label; note_text - task; close_source - include closure instructions.
+    Returns: the assembled handoff prompt.
     """
+    print(f"worktree_path=<redacted> user_prompt=<redacted> transcript_path=<redacted> "
+          f"compact={compact} note_text=<redacted> close_source={close_source}", file=sys.stderr)
     path = str(worktree_path).strip()
     parts: list[str] = [
         TRANSFER_WORKTREE_INSTRUCTION_TEMPLATE.format(path=path),
@@ -185,6 +179,7 @@ def build_transfer_prompt(
         parts.append(f"Original task note: {note}")
     if close_source:
         parts.append(TRANSFER_CLOSE_SOURCE_INSTRUCTION)
+    print("result=<redacted prompt>", file=sys.stderr)
     return "\n\n".join(parts)
 
 
@@ -197,24 +192,26 @@ def transfer_launch_allowed(
 ) -> tuple[bool, str]:
     """Return whether transfer launch may proceed.
 
-    Args:
-        user_prompt: Free-text from the caller.
-        compact: Whether compact mode is requested.
-        transcript_available: Whether a source transcript exists.
-        compact_text: Compaction body when compact mode produced one.
-
-    Returns:
-        ``(True, "")`` or ``(False, reason)``.
+    Parameters: user_prompt - instructions; compact - require summary when no instructions;
+        transcript_available - history exists; compact_text - generated summary.
+    Returns: approval and an empty string or refusal and its reason.
     """
+    print(f"user_prompt=<redacted> compact={compact} transcript_available={transcript_available} "
+          "compact_text=<redacted>", file=sys.stderr)
     free = (user_prompt or "").strip()
     if free:
+        print((True, ""), file=sys.stderr)
         return True, ""
     if compact:
         if compact_text and str(compact_text).strip():
+            print((True, ""), file=sys.stderr)
             return True, ""
+        print((False, "compact_unavailable_without_prompt"), file=sys.stderr)
         return False, "compact_unavailable_without_prompt"
     if transcript_available:
+        print((True, ""), file=sys.stderr)
         return True, ""
+    print((False, "empty_prompt_without_transcript"), file=sys.stderr)
     return False, "empty_prompt_without_transcript"
 
 
@@ -350,14 +347,14 @@ def write_transfer_transcript(
 def harness_kind(harness: str | None) -> str:
     """Map a launcher executable name to an ACC agent kind.
 
-    Args:
-        harness: Launcher name such as ``ca`` / ``cca`` / ``ga``.
-
-    Returns:
-        Kind string used by ACC launch wrappers (default ``codex``).
+    Parameters: harness - launcher name.
+    Returns: ACC agent kind, defaulting to codex.
     """
+    print(f"harness={harness}", file=sys.stderr)
     key = (harness or "ca").strip().lower()
-    return HARNESS_TO_KIND.get(key, key or "codex")
+    result = HARNESS_TO_KIND.get(key, key or "codex")
+    print(result, file=sys.stderr)
+    return result
 
 
 def _openrouter_api_key() -> str:
@@ -515,12 +512,18 @@ def prepare_transfer_plan(
     """Validate inputs, package transcript, and build a :class:`TransferPlan`.
 
     Thin wrapper delegating to _prepare_transfer_plan_impl.
-    Parameters: worktree, prompt, session_id, compact, harness, model, effort, note_id, notes_file, note_text, dry_run, close_source, capturer, compactor.
-    Returns: the _prepare_transfer_plan_impl result.
+    Parameters: worktree - target path; prompt - instructions; session_id - source tmux name;
+        compact - request summary; harness - launcher; model - model choice; effort - reasoning level;
+        note_id - linked note; notes_file - notes path; note_text - original task; dry_run - preview;
+        close_source - authorize closure; capturer - history reader; compactor - summary provider.
+    Returns: plan and empty reason, or None and a refusal reason.
     """
-    print(f"worktree={worktree}, prompt={prompt}, session_id={session_id}, compact={compact}, harness={harness}, model={model}, effort={effort}, note_id={note_id}, notes_file={notes_file}, note_text={note_text}, dry_run={dry_run}, close_source={close_source}, capturer={capturer}, compactor={compactor}", file=sys.stderr)
+    print(f"worktree=<redacted> prompt=<redacted> session_id=<redacted> compact={compact} "
+          f"harness={harness} model={model} effort={effort} note_id=<redacted> notes_file=<redacted> "
+          f"note_text=<redacted> dry_run={dry_run} close_source={close_source} "
+          "capturer=<redacted> compactor=<redacted>", file=sys.stderr)
     _result = _prepare_transfer_plan_impl(worktree=worktree, prompt=prompt, session_id=session_id, compact=compact, harness=harness, model=model, effort=effort, note_id=note_id, notes_file=notes_file, note_text=note_text, dry_run=dry_run, close_source=close_source, capturer=capturer, compactor=compactor)
-    print(_result, file=sys.stderr)
+    print("result=<redacted plan>", _result[1], file=sys.stderr)
     return _result
 
 def _prepare_transfer_plan_impl(
@@ -542,28 +545,19 @@ def _prepare_transfer_plan_impl(
 ) -> tuple[TransferPlan | None, str]:
     """Validate inputs, package transcript, and build a :class:`TransferPlan`.
 
-    Args:
-        worktree: Existing worktree directory (must exist).
-        prompt: Free-text continue instructions.
-        session_id: Optional source tmux session for transcript capture.
-        compact: Request compaction of the captured transcript.
-        harness: Launcher executable (default ``ca``).
-        model: Optional model flag.
-        effort: Optional effort flag.
-        note_id: Optional note linkage id.
-        notes_file: Optional notes file path for linkage.
-        note_text: Original task text.
-        dry_run: Skip launch when True.
-        close_source: Include receiver-only source closure instructions. Clipboard
-            exports disable this while retaining the same transcript and context.
-        capturer: Injectable transcript capturer.
-        compactor: Injectable compaction function.
-
-    Returns:
-        ``(plan, "")`` on success, or ``(None, reason)`` on failure.
+    Parameters: worktree - target path; prompt - instructions; session_id - source tmux name;
+        compact - request summary; harness - launcher; model - model choice; effort - reasoning level;
+        note_id - linked note; notes_file - notes path; note_text - original task; dry_run - preview;
+        close_source - authorize closure; capturer - history reader; compactor - summary provider.
+    Returns: plan and empty reason, or None and a refusal reason.
     """
+    print(f"worktree=<redacted> prompt=<redacted> session_id=<redacted> compact={compact} "
+          f"harness={harness} model={model} effort={effort} note_id=<redacted> notes_file=<redacted> "
+          f"note_text=<redacted> dry_run={dry_run} close_source={close_source} "
+          "capturer=<redacted> compactor=<redacted>", file=sys.stderr)
     wt = str(Path(worktree).expanduser().resolve()) if worktree else ""
     if not wt or not Path(wt).is_dir():
+        print(None, "worktree_missing", file=sys.stderr)
         return None, "worktree_missing"
     transcript: str | None = None
     compact_body: str | None = None
@@ -583,6 +577,7 @@ def _prepare_transfer_plan_impl(
         compact_text=compact_body,
     )
     if not allowed:
+        print(None, reason, file=sys.stderr)
         return None, reason
     transcript_path: str | None = None
     if transcript:
@@ -595,6 +590,7 @@ def _prepare_transfer_plan_impl(
             wt, body, compact=use_compact
         )
         if transcript_path is None:
+            print(None, "transcript_write_failed", file=sys.stderr)
             return None, "transcript_write_failed"
     composed = build_transfer_prompt(
         worktree_path=wt,
@@ -624,6 +620,7 @@ def _prepare_transfer_plan_impl(
         compact,
         dry_run,
     )
+    print("<redacted plan>", "", file=sys.stderr)
     return plan, ""
 
 
