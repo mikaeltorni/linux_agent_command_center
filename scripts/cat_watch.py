@@ -77,7 +77,10 @@ def best_agent_for_session(state: dict, path: Path, cwd: str | None) -> dict:
     """Match native conversations by thread and selected account, never cwd.
 
     Non-native legacy log paths retain explicit-token and cwd compatibility.
+    Parameters: state - tracker snapshot; path - rollout; cwd - legacy project filter.
+    Returns: matching agent or fallback metadata.
     """
+    print("state=<private> path=<private> cwd=<private>", file=sys.stderr)
     kind = session_kind(path)
     context = state.get("session_context", {}).get(str(path), {})
     native_id = re.search(r"([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})\.jsonl$", path.name)
@@ -96,14 +99,17 @@ def best_agent_for_session(state: dict, path: Path, cwd: str | None) -> dict:
         candidates = [a for a in tracked_agents(state)
                       if a.get("feature_key") and a.get("feature_key") in feature_keys]
         if candidates:
+            print("result=<private>", file=sys.stderr)
             return next((a for a in candidates if not a.get("discovered")), candidates[-1])
         stale = state.get("session_agent_tokens", {}).pop(str(path), None)
         if stale:
             append_log(f"foreign session binding discarded token={stale} path={path}")
+        print("result=<private>", file=sys.stderr)
         return {}
     bound_token = state.get("session_agent_tokens", {}).get(str(path), "")
     bound = state.get("agents", {}).get(bound_token) if bound_token else None
     if isinstance(bound, dict) and bound.get("kind") == kind:
+        print("result=<private>", file=sys.stderr)
         return bound
     agents = [
         agent
@@ -114,25 +120,31 @@ def best_agent_for_session(state: dict, path: Path, cwd: str | None) -> dict:
     if turn_id:
         for agent in reversed(agents):
             if agent.get("active_turn") and agent.get("active_turn_id") == turn_id:
+                print("result=<private>", file=sys.stderr)
                 return agent
     if cwd:
         exact = [agent for agent in agents if agent.get("cwd") == cwd]
         if exact:
+            print("result=<private>", file=sys.stderr)
             return exact[-1]
     if agents:
+        print("result=<private>", file=sys.stderr)
         return agents[-1]
     if kind == "qwen":
+        print("result=<private>", file=sys.stderr)
         return {
             "label": "Local",
             "voice": "af_heart",
             "codex_home": str(Path.home() / ".codex-qwen"),
         }
     if kind == "api":
+        print("result=<private>", file=sys.stderr)
         return {
             "label": "API",
             "voice": "af_aoede",
             "codex_home": str(Path.home() / ".codex-api"),
         }
+    print("result=<private>", file=sys.stderr)
     return {
         "label": "Codex",
         "voice": "af_aoede",
@@ -141,12 +153,19 @@ def best_agent_for_session(state: dict, path: Path, cwd: str | None) -> dict:
 
 
 def queue_item_status(state: dict, queue_id: str) -> str:
-    """Return the current status of a queue item."""
+    """Return the current status of a queue item.
+    Parameters: state - tracker snapshot; queue_id - job identifier.
+    Returns: status text or empty string.
+    """
+    print("state=<private> queue_id=<private>", file=sys.stderr)
     if not queue_id:
+        print("result=<private>", file=sys.stderr)
         return ""
     for item in state.get("qwen_queue", []):
         if item.get("id") == queue_id:
+            print("result=<private>", file=sys.stderr)
             return item.get("status", "")
+    print("result=<private>", file=sys.stderr)
     return ""
 
 
@@ -161,14 +180,15 @@ def rearm_finish_announcement(state: dict, *keys: str) -> None:
     duplicate notifications for one turn stay silent while the next prompt's
     completion speaks again.
 
-    Args:
-        state: The current tracker state dictionary.
-        keys: Dedupe keys to drop; empty and unknown keys are ignored.
+    Parameters: state - tracker snapshot; keys - deduplication keys to remove.
+    Returns: None.
     """
+    print("state=<private> keys=<private>", file=sys.stderr)
     announcements = state.get("finish_announcements") or {}
     for key in keys:
         if key and announcements.pop(key, None) is not None:
             append_log(f"finish announce rearmed key={key}")
+    print(None, file=sys.stderr)
 
 
 def mark_agent_turn_started(state: dict, agent: dict, path: Path, context: dict) -> bool:
@@ -177,16 +197,16 @@ def mark_agent_turn_started(state: dict, agent: dict, path: Path, context: dict)
     Parameters: state - mutable tracker state; agent - matched tracked agent; path - native transcript; context - parsed session lifecycle metadata.
     Returns: True when a new active turn was accepted, False for duplicate or historical starts.
     """
-    print(f"state={state} agent={agent} path={path} context={context}")
+    print("state=<private> agent=<private> path=<private> context=<private>", file=sys.stderr)
     token = agent.get("token", "")
     turn_id = context.get("turn_id") or ""
     for stored in state.get("agents", {}).values():
         if stored is agent or (token and stored.get("token") == token):
             if turn_id and stored.get("active_turn") and stored.get("active_turn_id") == turn_id:
-                print(False)
+                print(False, file=sys.stderr)
                 return False
             if turn_id and context.get("last_completed_turn_id") == turn_id:
-                print(False)
+                print(False, file=sys.stderr)
                 return False
             if (
                 stored.get("kind") in CODEX_FAMILY_KINDS
@@ -203,7 +223,7 @@ def mark_agent_turn_started(state: dict, agent: dict, path: Path, context: dict)
                     f"Codex session turn bound to hook token={stored.get('token', '')} "
                     f"turn_id={turn_id or '-'}"
                 )
-                print(False)
+                print(False, file=sys.stderr)
                 return False
             if queue_item_status(state, stored.get("queue_id", "")) in {"done", "failed", "cancelled"}:
                 stored["queue_id"] = ""
@@ -217,9 +237,9 @@ def mark_agent_turn_started(state: dict, agent: dict, path: Path, context: dict)
             state.setdefault("session_agent_tokens", {})[str(path)] = stored.get("token", "")
             rearm_finish_announcement(state, stored.get("queue_id", ""), stored.get("token", ""))
             claim_all_agents_finished(hook_running_snapshot(state, state_dir=STATE_DIR), state_dir=STATE_DIR)
-            print(True)
+            print(True, file=sys.stderr)
             return True
-    print(False)
+    print(False, file=sys.stderr)
     return False
 
 
@@ -230,12 +250,12 @@ def mark_agent_turn_completed(state: dict, agent: dict, path: Path, context: dic
         path - native rollout; context - parsed turn metadata and outcome.
     Returns: whether the native completion closed a tracked turn.
     """
-    print(f"state={object.__repr__(state)} agent={object.__repr__(agent)} path={path} context={object.__repr__(context)}")
+    print("state=<private> agent=<private> path=<private> context=<private>", file=sys.stderr)
     token = agent.get("token") or state.setdefault("session_agent_tokens", {}).get(str(path), "")
     for stored in state.get("agents", {}).values():
         if stored is agent or (token and stored.get("token") == token):
             if not stored.get("active_turn") and not stored.get("active_turn_id"):
-                print(False)
+                print(False, file=sys.stderr)
                 return False
             stored["active_turn"] = False
             stored["active_completed_at"] = now()
@@ -246,9 +266,9 @@ def mark_agent_turn_completed(state: dict, agent: dict, path: Path, context: dic
             stored["active_turn_id"] = ""
             stored["show_until"] = now()
             stored["session_completion_status"] = int(context.get("workflow_outcome") == "Interrupted")
-            print(True)
+            print(True, file=sys.stderr)
             return True
-    print(False)
+    print(False, file=sys.stderr)
     return False
 
 
@@ -543,7 +563,11 @@ def process_pending_qwen_interrupts(state: dict) -> None:
 
 
 def spawn_pending_qwen_interrupt_processor(delay: float = 0.4) -> None:
-    """Start a detached pending-interrupt processor."""
+    """Start a detached pending-interrupt processor.
+    Parameters: delay - seconds before processing.
+    Returns: None.
+    """
+    print(f"delay={delay}", file=sys.stderr)
     try:
         subprocess.Popen(
             [
@@ -561,6 +585,7 @@ def spawn_pending_qwen_interrupt_processor(delay: float = 0.4) -> None:
         append_log("queued pending qwen interrupt processor")
     except Exception as exc:
         append_log(f"queue pending qwen interrupt processor failed: {exc}")
+    print(None, file=sys.stderr)
 
 
 def announce_prompt_start_async(agent: dict) -> None:
