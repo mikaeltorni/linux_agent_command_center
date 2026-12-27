@@ -63,16 +63,26 @@ pub(super) fn quote(word: &str) -> String {
     result
 }
 
-/// Leave a login shell in the pane after the agent exits.
-/// Parameters: command - literal program arguments.
-/// Returns: shell script displaying the exit status and reopening Bash.
-pub(super) fn persistent(command: &[String]) -> String {
-    eprintln!("command=<redacted>");
+/// Render literal arguments for tracked commands and persistent terminal panes.
+/// Parameters: command - executable and its arguments.
+/// Returns: quoted shell command.
+pub(super) fn join(command: &[String]) -> String {
+    eprintln!("command=<private>");
     let inner = command
         .iter()
         .map(|arg| quote(arg))
         .collect::<Vec<_>>()
         .join(" ");
+    eprintln!("inner=<private command>");
+    inner
+}
+
+/// Leave a login shell in the pane after the agent exits.
+/// Parameters: command - literal program arguments.
+/// Returns: shell script displaying the exit status and reopening Bash.
+pub(super) fn persistent(command: &[String]) -> String {
+    eprintln!("command=<redacted>");
+    let inner = join(command);
     let result = format!(
         r#"{inner}; acc_status=$?; printf '\n[acc] Agent exited (%s). Session kept open — pick it again in Super+S or press Ctrl-d to close.\n' "$acc_status"; exec bash -l"#
     );

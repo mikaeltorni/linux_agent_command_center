@@ -3,7 +3,7 @@
 #!/usr/bin/python3
 import argparse
 import os
-import shlex
+import acc_native
 import shutil
 import subprocess
 import sys
@@ -33,13 +33,24 @@ def parse_time(value: str | None) -> datetime | None:
         return None
 
 
+def _shell_request(step: str, **fields):
+    """Ask the native session planner for a shell decision.
+    Parameters: step - launch operation; fields - private runtime inputs.
+    Returns: decoded decision for this operation.
+    """
+    print(f"step={step} fields=<private>", file=sys.stderr)
+    result = acc_native.call(None, "session_lifecycle", action="shell", step=step, **fields)
+    print("result=<private>", file=sys.stderr)
+    return result
+
+
 def shell_join(command: list[str]) -> str:
     """Render command arguments for shell display.
     Parameters: command - literal arguments.
     Returns: shell-safe command text.
     """
     print("command=<private>", file=sys.stderr)
-    output = " ".join(shlex.quote(part) for part in command)
+    output = _shell_request("join", command=command)
     print("result=<private>", file=sys.stderr)
     return output
 
@@ -126,33 +137,7 @@ def _prompt_from_agent_command(command: list[str]) -> str:
     Returns: probable prompt or empty text.
     """
     print("command=<private>", file=sys.stderr)
-    skip = {
-        "resume",
-        "continue",
-        "--continue",
-        "--resume",
-        "--single",
-        "-i",
-        "--id",
-        "--all",
-        "--yolo",
-        "--permission-mode",
-        "bypassPermissions",
-    }
-    for index in range(len(command) - 1, -1, -1):
-        part = command[index]
-        if not part or part.startswith("-") or part in skip:
-            continue
-        if index > 0 and command[index - 1] in {"--model", "-m", "--effort", "--thinking", "-c", "--id"}:
-            continue
-        # Index 0 is the executable, not a user prompt; skip it so a bare launch
-        # (['/path/codex']) reports no prompt rather than the binary path.
-        if index == 0:
-            continue
-        output = part
-        print("result=<private>", file=sys.stderr)
-        return output
-    output = ""
+    output = _shell_request("prompt", command=command)
     print("result=<private>", file=sys.stderr)
     return output
 
@@ -212,28 +197,12 @@ def terminal_history_command(
     Returns: argv after applying native terminal defaults.
     """
     print(f"kind={kind} command=<redacted argv, {len(command)} items> env=<private>", file=sys.stderr)
-    if not command or _is_informational_agent_command(command):
-        print(f"<redacted argv, {len(command)} items>", file=sys.stderr)
-        return command
-    args = command[1:]
-    options = args[:args.index("--")] if "--" in args else args
-    defaults: list[str] = []
-    if kind in {"qwen", "api", "openrouter", "nvidia"}:
-        defaults = ["-c", "tui.terminal_resize_reflow_max_rows=2147483647"]
-    elif kind == "grok" and not any(arg in options for arg in ("-p", "--print")):
-        if not any(arg in options for arg in ("--minimal", "--fullscreen")):
-            defaults.append("--minimal")
-        if "--no-alt-screen" not in options:
-            defaults.append("--no-alt-screen")
-    elif kind == "claude":
-        env.setdefault("CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN", "1")
-        env.setdefault("CLAUDE_CODE_DISABLE_VIRTUAL_SCROLL", "1")
-    elif kind == "opencode":
-        if options[:1] == ["--standalone"]:
-            apply_opencode_theme(env)
-        print(f"<redacted argv, {len(command)} items>", file=sys.stderr)
-        return command
-    result = [command[0], *defaults, *args]
+    replacement, defaults, theme = _shell_request("history", kind=kind, command=command)
+    for name, value in defaults.items():
+        env.setdefault(name, value)
+    if theme:
+        apply_opencode_theme(env)
+    result = command if replacement is None else replacement
     print(f"<redacted argv, {len(result)} items>", file=sys.stderr)
     return result
 
@@ -251,6 +220,40 @@ def record_run(step, arguments) -> None:
         append_log(f"{step.__name__} skipped: {exc}")
         print(f"acc: {exc}", file=sys.stderr)
     print(None, file=sys.stderr)
+
+
+def _registration_args(kind, project_path, env, merged_env, plan, token):
+    """Prepare tracker metadata separately from child process execution.
+    Parameters: kind - runtime key; project_path - working directory; env - explicit launch settings;
+        merged_env - child environment; plan - native launch decisions; token - run identifier.
+    Returns: arguments for the start event.
+    """
+    print(f"kind={kind} project_path=<private> env=<private> merged_env=<private> plan=<private> token=<private>", file=sys.stderr)
+    start_args = argparse.Namespace(
+        token=token,
+        label=env.get("ACC_LABEL", AGENT_TYPES[kind]["display"]),
+        kind=kind,
+        pid=plan["pid"],
+        cwd=project_path,
+        command=plan["command"],
+        voice=env.get("CODEX__TTS_VOICE", ""),
+        codex_home=env.get("CODEX_HOME", AGENT_TYPES[kind]["codex_home"]),
+        lmstudio_model=env.get("ACC_LMSTUDIO_MODEL", ""),
+        model_name=env.get("ACC_MODEL_NAME", ""),
+        project_path=env.get("ACC_PROJECT_PATH", project_path),
+        project_name=env.get("ACC_AGENT_PROJECT_NAME", ""),
+        completion_message=env.get("ACC_COMPLETION_MESSAGE", ""),
+        feature_key=merged_env.get("ACC_FEATURE_KEY", ""),
+        instance_number=env.get("ACC_INSTANCE", ""),
+        agent_display=env.get("ACC_DISPLAY", AGENT_TYPES[kind]["display"]),
+        queue_id="",
+        followup_chain="",
+        kitty_window_id=merged_env.get("KITTY_WINDOW_ID", ""),
+        terminal_device=merged_env.get("ACC_TERMINAL_DEVICE", ""),
+        quiet=True,
+    )
+    print("start_args=<private>", file=sys.stderr)
+    return start_args
 
 
 def _exec_agent_command_impl(
@@ -291,60 +294,36 @@ def _exec_agent_command_impl(
         if not ensure_pxpipe_proxy_running():
             merged_env.pop("ANTHROPIC_BASE_URL", None)
             append_log("Claude launch falling back to the direct Anthropic endpoint")
-    if kind == "cline":
+    plan = _shell_request(
+        "child", kind=kind, command=command, pid=os.getpid(), timestamp=time.time_ns(),
+        image_option=INITIAL_IMAGES_OPTION, has_session=bool(env.get("ACC_ANTIGRAVITY_SESSION_ID")),
+        probe=merged_env.get(RATE_LIMIT_PROBE_ENV, ""), truthy=list(TRUTHY),
+    )
+    if plan["clean_hub"]:
         for var in CLINE_HUB_ENV_VARS:
             merged_env.pop(var, None)
-    if not (kind == "codex" and merged_env.get(RATE_LIMIT_PROBE_ENV, "").strip().lower() in TRUTHY):
+    if plan["require_root"]:
         require_git_project_root(project_path)
     os.chdir(project_path)
-    if kind in {"claude", "cline", "grok", "opencode", "vibe", "antigravity"}:
-        token = f"{kind}-{os.getpid()}-{time.time_ns()}"
-        merged_env["ACC_RUN_ID"] = token
-        if kind == "antigravity" and not env.get("ACC_ANTIGRAVITY_SESSION_ID"):
+    token = plan["env"].get("ACC_RUN_ID")
+    if token:
+        merged_env.update(plan["env"])
+        if plan["clear_session"]:
             merged_env.pop("ACC_ANTIGRAVITY_SESSION_ID", None)
-        if kind == "grok":
-            # The generated wrapper consumes this before invoking native Grok,
-            # distinguishing ACC's child from a nested agent with inherited env.
-            merged_env["ACC_GROK_WRAPPER_RUN_ID"] = token
-        # Native hooks still own titles and attention prompts. This marker only
-        # suppresses their lifecycle speech because the tracker brackets it.
-        merged_env["ATTS_LIFECYCLE_TRACKED"] = "1"
-        start_args = argparse.Namespace(
-            token=token,
-            label=env.get("ACC_LABEL", AGENT_TYPES[kind]["display"]),
-            kind=kind,
-            pid=os.getpid(),
-            cwd=project_path,
-            command=shell_join(command),
-            voice=env.get("CODEX__TTS_VOICE", ""),
-            codex_home=env.get("CODEX_HOME", AGENT_TYPES[kind]["codex_home"]),
-            lmstudio_model=env.get("ACC_LMSTUDIO_MODEL", ""),
-            model_name=env.get("ACC_MODEL_NAME", ""),
-            project_path=env.get("ACC_PROJECT_PATH", project_path),
-            project_name=env.get("ACC_AGENT_PROJECT_NAME", ""),
-            completion_message=env.get("ACC_COMPLETION_MESSAGE", ""),
-            feature_key=merged_env.get("ACC_FEATURE_KEY", ""),
-            instance_number=env.get("ACC_INSTANCE", ""),
-            agent_display=env.get("ACC_DISPLAY", AGENT_TYPES[kind]["display"]),
-            queue_id="",
-            followup_chain="",
-            kitty_window_id=merged_env.get("KITTY_WINDOW_ID", ""),
-            terminal_device=merged_env.get("ACC_TERMINAL_DEVICE", ""),
-            quiet=True,
-        )
+        start_args = _registration_args(kind, project_path, env, merged_env, plan, token)
         record_run(cmd_start, start_args)
         status = 127
         try:
-            if kind == "antigravity" and len(command) > 1 and command[1].startswith(INITIAL_IMAGES_OPTION):
+            if plan["images"]:
                 status = run_with_initial_images(command, merged_env)
             else:
                 exec_agent_runner(kind, token, command, merged_env)
                 result = subprocess.run(command, env=merged_env, check=False)
-                status = result.returncode if result.returncode >= 0 else 128 - result.returncode
+                status = _shell_request("status", code=result.returncode)
         except OSError as exc:
             append_log(f"tracked child launch failed kind={kind} error={type(exc).__name__}")
         finally:
-            if kind == "antigravity":
+            if plan["marker"]:
                 from antigravity_status import launch_status_path
 
                 launch_status_path(STATE_DIR, token).unlink(missing_ok=True)
@@ -369,7 +348,11 @@ def exec_agent_runner(kind: str, token: str, command: list[str], env: dict[str, 
             from antigravity_status import launch_status_path
 
             marker = str(launch_status_path(STATE_DIR, token))
-        os.execve(runner, [str(runner), str(runner.with_name("codex-agent-tracker")), token, marker, *command], env)
+        args = _shell_request(
+            "runner", runner=str(runner), tracker=str(runner.with_name("codex-agent-tracker")),
+            token=token, marker=marker, command=command,
+        )
+        os.execve(runner, args, env)
     print(None, file=sys.stderr)
 
 
@@ -380,8 +363,9 @@ def should_wrap_agent_launch(kind: str, transfer_receiver: bool) -> bool:
     Returns: whether to attempt a new tracked tmux session.
     """
     print(f"kind={kind} transfer_receiver={transfer_receiver}", file=sys.stderr)
-    result = kind in TMUX_WRAP_KINDS and (
-        transfer_receiver or (sessions_enabled() and not session_run_active())
+    result = _shell_request(
+        "wrap", kind=kind, kinds=list(TMUX_WRAP_KINDS), receiver=transfer_receiver,
+        enabled=sessions_enabled(), active=session_run_active(),
     )
     print(result, file=sys.stderr)
     return result
@@ -410,6 +394,38 @@ def _exec_agent_command_body(kind: str, project_path: str, env: dict[str, str], 
     _result = __exec_agent_command_body_impl(kind, project_path, env, command)
     print(_result, file=sys.stderr)
     return _result
+
+def _wrap_command(kind, project_path, env, command):
+    """Prepare a fresh tmux launch with one prompt lookup.
+    Parameters: kind - runtime key; project_path - working directory; env - launch settings; command - arguments.
+    Returns: the terminal wrapper exit status.
+    """
+    print(f"kind={kind} project_path=<private> env=<private> command=<private>", file=sys.stderr)
+    prompt = _prompt_from_agent_command(command)
+    summary = resolve_summary_label(
+        project_path,
+        kind,
+        feature_key=env.get("ACC_FEATURE_KEY", ""),
+        raw_prompt=prompt,
+    )
+    status = wrap_launch_in_tmux(
+        kind=kind,
+        project_path=project_path,
+        project_name=env.get("ACC_AGENT_PROJECT_NAME", ""),
+        env=env,
+        command=command,
+        summary=summary,
+        tracker_executable=_tracker_executable_path(),
+        copy_prompt=str(
+            getattr(command, "copy_prompt", "")
+            or prompt
+        ),
+        pre_launch_runtime_session_id=lookup_runtime_session_id(kind, project_path, env),
+        log_fn=append_log,
+    )
+    print(status, file=sys.stderr)
+    return status
+
 
 def __exec_agent_command_body_impl(kind: str, project_path: str, env: dict[str, str], command: list[str]) -> None:
     """Run or replace the current process with an agent command.
@@ -458,27 +474,7 @@ def __exec_agent_command_body_impl(kind: str, project_path: str, env: dict[str, 
                 f"sessions_enabled={sessions_enabled()} "
                 f"inherited_session_run={session_run_active()}"
             )
-        summary = resolve_summary_label(
-            project_path,
-            kind,
-            feature_key=env.get("ACC_FEATURE_KEY", ""),
-            raw_prompt=_prompt_from_agent_command(command),
-        )
-        status = wrap_launch_in_tmux(
-            kind=kind,
-            project_path=project_path,
-            project_name=env.get("ACC_AGENT_PROJECT_NAME", ""),
-            env=env,
-            command=command,
-            summary=summary,
-            tracker_executable=_tracker_executable_path(),
-            copy_prompt=str(
-                getattr(command, "copy_prompt", "")
-                or _prompt_from_agent_command(command)
-            ),
-            pre_launch_runtime_session_id=lookup_runtime_session_id(kind, project_path, env),
-            log_fn=append_log,
-        )
+        status = _wrap_command(kind, project_path, env, command)
         if status != 2:
             raise SystemExit(status)
         append_log("session tmux wrap unavailable; falling back to direct exec")
@@ -487,11 +483,9 @@ def __exec_agent_command_body_impl(kind: str, project_path: str, env: dict[str, 
     # executable instead of re-dispatching through raw-launch (which would
     # recurse). tmux-wrapped kinds reach session-exec with SESSION_RUN set and
     # never hit this direct branch.
-    if kind in {"claude", "cline", "grok", "opencode", "vibe", "antigravity"}:
-        env = dict(env)
-        env["ACC_RAW_LAUNCH"] = "1"
-        if kind == "vibe":
-            env["ACC_VIBE_SESSION_ID"] = ""
+    overrides = _shell_request("direct", kind=kind)
+    if overrides:
+        env = {**env, **overrides}
     _exec_agent_command_impl(kind, project_path, env, command)
     print(None, file=sys.stderr)
 
@@ -509,11 +503,6 @@ def _is_informational_agent_command(command: list[str]) -> bool:
     Returns: whether a probe precedes the option boundary.
     """
     print("command=<private>", file=sys.stderr)
-    for argument in command[1:]:
-        if argument == "--":
-            break
-        if argument in {"--help", "-h", "--version", "-V"}:
-            print(True, file=sys.stderr)
-            return True
-    print(False, file=sys.stderr)
-    return False
+    result = _shell_request("probe", command=command)
+    print(result, file=sys.stderr)
+    return result
