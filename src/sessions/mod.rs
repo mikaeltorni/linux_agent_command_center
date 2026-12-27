@@ -23,6 +23,7 @@ pub mod recovery;
 mod registration;
 mod registry_ops;
 pub mod restore;
+mod restore_runtime;
 pub mod rows;
 pub mod titles;
 
