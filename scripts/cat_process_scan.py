@@ -488,35 +488,8 @@ def _runtime_session_id_exists_impl(entry: dict, session_id: str) -> bool:
         print(result, file=sys.stderr)
         return result
     if kind == "cline":
-        from acc_runtime_history import cline_local_session_exists
-
         cline_env = cline_history_env(project_path, launch_env, options)
-        cwd = Path(project_path).absolute()
-        if (cline_env.get("CLINE_SESSION_BACKEND_MODE", "").strip() in {"", "auto", "local"}
-                and not cline_env.get("CLINE_HUB_ADDRESS", "").strip()):
-            home = cwd / (cline_env.get("CLINE_DIR", "").strip() or Path.home() / ".cline")
-            data = cwd / (cline_env.get("CLINE_DATA_DIR", "").strip() or home / "data")
-            database = cwd / (cline_env.get("CLINE_DB_DATA_DIR", "").strip() or data / "db") / "sessions.db"
-            sessions = cwd / (cline_env.get("CLINE_SESSION_DATA_DIR", "").strip() or data / "sessions")
-            if cline_local_session_exists(runtime_id, database, sessions):
-                print(True, file=sys.stderr)
-                return True
-        try:
-            result = subprocess.run(
-                [AGENT_TYPES["cline"]["command"], "history", "--json"],
-                cwd=project_path,
-                env=cline_env,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.DEVNULL,
-                text=True,
-                timeout=10,
-                check=False,
-            )
-            entries = json.loads(result.stdout or "[]") if result.returncode == 0 else []
-        except (OSError, ValueError, subprocess.TimeoutExpired):
-            print(False, file=sys.stderr)
-            return False
-        result = any(str(item.get("sessionId") or "") == runtime_id for item in entries if isinstance(item, dict))
+        result = _cline_restore_exists(project_path, cline_env, runtime_id)
         print(result, file=sys.stderr)
         return result
     if kind in {"codex", "qwen", "openrouter", "nvidia", "api"}:
