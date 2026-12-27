@@ -68,7 +68,7 @@ def rate_limit_announcement_deadline(row: dict, status: dict, at: datetime, *, c
         model - session model scoping provider quota pools such as Antigravity's.
     Returns: reset epoch, zero for a limit without timing, or None without evidence.
     """
-    print(f"row={row} status={object.__repr__(status)} at={at} capture={capture} model={model}", file=sys.stderr)
+    print(f"row=<session> status={object.__repr__(status)} at={at} capture={capture} model={model}", file=sys.stderr)
     result = None
     if row.get("phase") == "RATE" and "rate_speech_deadline" in row:
         deadline = row["rate_speech_deadline"]
@@ -106,11 +106,11 @@ def rate_limit_instance_key(row: dict) -> str:
     Parameters: row - lifecycle identity containing kind and optional CX account.
     Returns: stable harness/account key matching the terminal's instance identity.
     """
-    print(f"row={row}", file=sys.stderr)
+    print("row=<session>", file=sys.stderr)
     kind = str(row.get("kind") or "")
     instance = str(row.get("codex_instance") or "1") if kind == "codex" else "1"
     result = f"{kind}:{instance}"
-    print(result, file=sys.stderr)
+    print("result=<account>", file=sys.stderr)
     return result
 
 
@@ -121,7 +121,7 @@ def rate_limit_announcement_text(row: dict, deadline: float, at: datetime) -> st
         deadline - reset epoch or zero when unknown; at - reference UTC instant.
     Returns: complete spoken rate-limit message.
     """
-    print(f"row={row} deadline={deadline} at={at}", file=sys.stderr)
+    print(f"row=<session> deadline={deadline} at={at}", file=sys.stderr)
     kind = str(row.get("kind") or "")
     names = {"codex": "Codex", "claude": "Claude", "grok": "Grok", "openrouter": "OpenRouter",
              "nvidia": "NVIDIA", "qwen": "Local", "opencode": "OpenCode", "antigravity": "Antigravity", "cline": "Cline", "api": "API"}
@@ -136,7 +136,7 @@ def rate_limit_announcement_text(row: dict, deadline: float, at: datetime) -> st
                  ((days, "day"), (hours, "hour"), (minutes, "minute")) if value]
         clock = datetime.fromtimestamp(deadline).strftime("%H:%M")
         result += f" Reset in {' and '.join(parts)} at {clock}."
-    print(result, file=sys.stderr)
+    print("result=<alert>", file=sys.stderr)
     return result
 
 
@@ -169,12 +169,12 @@ def rate_limit_speech_text(message: str, deadline: float, at: datetime) -> str:
     Parameters: message - alert containing a digital clock if timed; deadline - reset epoch or zero; at - reference UTC instant.
     Returns: spoken rate-limit alert.
     """
-    print(f"message={message} deadline={deadline} at={at}", file=sys.stderr)
+    print(f"message=<alert> deadline={deadline} at={at}", file=sys.stderr)
     result = message
     if deadline and deadline > at.timestamp():
         digital_clock = datetime.fromtimestamp(deadline).strftime("%H:%M")
         result = message.removesuffix(f"at {digital_clock}.") + f"at {rate_limit_clock_speech(deadline)}."
-    print(result, file=sys.stderr)
+    print("result=<alert>", file=sys.stderr)
     return result
 
 

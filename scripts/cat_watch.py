@@ -236,7 +236,7 @@ def stop_rate_limited_turns(
         at - optional reference epoch seconds.
     Returns: number of unbound turns ended by account quota.
     """
-    print(f"state={object.__repr__(state)} status={status} at={at}")
+    print(f"state=<tracker> status=<quota> at={at}", file=sys.stderr)
     document = read_rate_limit_status() if status is None else status
     moment = time.time() if at is None else float(at)
     stopped = 0
@@ -262,8 +262,7 @@ def stop_rate_limited_turns(
         agent["rate_limited_turn_deadline"] = limited.deadline
         stopped += 1
         append_log(
-            f"rate limit ended turn token={agent.get('token', '')} "
-            f"kind={agent.get('kind', '')} instance={agent.get('codex_instance', '')}"
+            f"rate limit ended turn kind={agent.get('kind', '')}"
         )
     print(stopped)
     return stopped
@@ -275,7 +274,7 @@ def migrate_rate_limit_announcements(announcements: dict) -> None:
     Parameters: announcements - persistent mutable speech deduplication ledger.
     Returns: None.
     """
-    print(f"announcements={announcements}")
+    print("announcements=<ledger>", file=sys.stderr)
     for old_key, timestamp in list(announcements.items()):
         parts = old_key.rsplit(":", 2)
         if len(parts) != 3:
@@ -296,7 +295,7 @@ def recovered_rate_limit_instance(rows: list[dict], status: dict, at: datetime, 
         at - reference UTC instant; announcement - saved episode and observed blockers.
     Returns: True only when every session proves recovery and the account is unblocked.
     """
-    print(f"rows={rows} status={object.__repr__(status)} at={at} announcement={announcement}")
+    print(f"rows=<sessions> status=<quota> at={at} announcement=<episode>", file=sys.stderr)
     blockers = set(announcement.get("sessions") or []) if isinstance(announcement, dict) else set()
     observed = {str(row.get("tmux_name") or "") for row in rows}
     result = bool(rows) and blockers.issubset(observed)
@@ -417,7 +416,7 @@ def _announce_rate_limits_once_impl(state: dict, registry_rows: list[dict]) -> i
             "sessions": sorted({str(item.get("tmux_name") or "") for item, _ in blocked}),
         }
         announced += 1
-        append_log(f"queued rate limit announce key={key} deadline={deadline} text={message}")
+        append_log(f"queued rate limit announce deadline={deadline}")
     print(announced)
     return announced
 

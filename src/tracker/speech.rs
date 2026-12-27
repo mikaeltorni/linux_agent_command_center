@@ -27,19 +27,23 @@ pub fn all_finished(root: &Path, message: &str, voice: &str) {
 /// Parameters: root - tracker state directory; row - status row of the agent; now - current time; voice - its voice, or empty.
 /// Returns: None.
 pub fn rate_limited(root: &Path, row: &Object, now: i64, voice: &str) {
+    eprintln!("root=<state> row=<session> now={now} voice={voice}");
     start(root, &format!("All agents finished. {}", limit_text(row, now)), voice);
+    eprintln!("None");
 }
 
 /// Identify the account that a rate limit belongs to.
 /// Parameters: row - status row.
 /// Returns: the agent kind and the account number.
 pub fn limited_account(row: &Object) -> (&str, String) {
+    eprintln!("row=<session>");
     let kind = super::text(row, "kind");
     let instance = match row.get("codex_instance") {
         Some(Value::String(name)) if kind == "codex" && !name.is_empty() => name.clone(),
         Some(Value::Number(number)) if kind == "codex" && flag(row, "codex_instance") => number.to_string(),
         _ => "1".into(),
     };
+    eprintln!("result=<account>");
     (kind, instance)
 }
 
@@ -47,6 +51,7 @@ pub fn limited_account(row: &Object) -> (&str, String) {
 /// Parameters: row - status row with a deadline; now - current time.
 /// Returns: the sentences to speak.
 fn limit_text(row: &Object, now: i64) -> String {
+    eprintln!("row=<session> now={now}");
     let (kind, instance) = limited_account(row);
     let name = match kind {
         "codex" => "Codex",
@@ -73,6 +78,7 @@ fn limit_text(row: &Object, now: i64) -> String {
             .collect();
         result += &format!(" Reset in {} at {}.", parts.join(" and "), spoken_clock(clock::local_clock(deadline)));
     }
+    eprintln!("result=<alert>");
     result
 }
 
@@ -80,14 +86,17 @@ fn limit_text(row: &Object, now: i64) -> String {
 /// Parameters: clock - hour and minute.
 /// Returns: the words.
 fn spoken_clock(clock: (i32, i32)) -> String {
-    match clock {
+    eprintln!("clock={clock:?}");
+    let result: String = match clock {
         (0, 0) => "midnight".into(),
         (12, 0) => "noon".into(),
         (hour @ 0..12, 0) => format!("{hour} o'clock"),
         (hour, 0) => format!("{hour} hundred"),
         (hour, minute @ 0..10) => format!("{hour} oh {minute}"),
         (hour, minute) => format!("{hour} {minute}"),
-    }
+    };
+    eprintln!("result={result}");
+    result
 }
 
 /// Read a setting from the environment.
