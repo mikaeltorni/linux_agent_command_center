@@ -23,7 +23,7 @@ import acc_native
 from codex_accounts import preferred_codex_instance, selected_instance_id
 from rate_limit_timer import (
     KIND_IDENTITY_TAGS, KIND_TO_CLI, available_cli_instances, instance_entry,
-    codex_quota_account_id, codex_weekly_quota, codex_weekly_restrictions, credit_blocked, cx_priority_fallback, read_status, select_window,
+    codex_quota_account_id, codex_weekly_quota, codex_weekly_restrictions, credit_blocked, read_status, select_window,
     provider_handoff_quota_exhausted, target_cli_tag, timer_for_kind,
 )
 
@@ -223,77 +223,63 @@ def failover_targets_by_outline_id(
     }
     preferred = target_cli_tag(preferred_codex_instance())
     preferred = preferred if preferred in eligible else ""
-    codex_cli = (document.get("clis") or {}).get("codex") if isinstance(document, Mapping) else None
+    accounts = _route_accounts(candidates, blocked, set(), document, moment, preferred, None)
     result: dict[str, int | str] = {}
     for row in registry_rows:
         if not isinstance(row, Mapping):
             continue
         current = current_cli_tag(row)
-        target, allow_5h, _ = _taskbar_schedule(row, current, document, eligible)
+        target, allow_5h, legacy = _taskbar_schedule(row, current, document, eligible)
         if target and current:
-            target_tag = target_cli_tag(target)
-            if target_tag in candidates and candidates[target_tag][0] == "codex" and isinstance(codex_cli, Mapping):
-                receiver = instance_entry(codex_cli, candidates[target_tag][1])
-                low_route = allow_5h and current.startswith("CX")
-                if (low_route or receiver.get("failover_on_5h") is True) and low_five_hour(
-                    receiver, moment, incoming=True
-                ):
-                    redirect = _redirect_from_5h_limited_target(
-                        current, target_tag, low_route, candidates, eligible - blocked,
-                        preferred, document, moment,
-                    )
-                    if not redirect:
-                        continue
-                    target = candidates[redirect][1] if current.startswith("CX") else redirect
+            selected = acc_native.call(
+                None, "codex_failover", action="route", current=current, preferred=preferred,
+                accounts=accounts, scheduled=target, allow_5h=allow_5h, legacy=legacy,
+                badge=True, restricted=False, source_blocked=False, source_reset=0,
+                queued_until=0, tolerance=CX_PRIORITY_RESET_SECONDS, now=moment,
+            )
             outline_id = outline_id_for_row(row)
-            if outline_id:
-                result[outline_id] = target
-    print(result)
+            if selected and outline_id:
+                result[outline_id] = selected
+    print(f"targets={len(result)}")
     return result
 
 
-def _redirect_from_5h_limited_target(
-    current: str,
-    target_tag: str,
-    low_route: bool,
-    candidates: Mapping[str, tuple[str, int]],
-    ready: set[str],
-    preferred: str,
-    quota: Mapping[str, Any],
-    now: float,
-) -> str:
-    """Choose another available Codex instance when the scheduled target hits its 5h failover limit.
-
-    Parameters: current - source badge; target_tag - 5h-limited scheduled Codex badge;
-        low_route - whether the source enables 5h routing; candidates - verified logins;
-        ready - eligible non-blocked badges; preferred - preferred Codex badge or empty;
-        quota - poller snapshot; now - reference epoch.
-    Returns: the redirected Codex badge, or an empty string when no peer is available.
+def _reserve_windows(account: Mapping[str, Any]) -> list[dict]:
+    """Project only numeric quota inputs needed for reserve decisions.
+    Parameters: account - quota snapshot.
+    Returns: relevant window fields without account metadata.
     """
-    print(
-        f"current={current} target_tag={target_tag} low_route={low_route} "
-        f"candidates={candidates} ready={ready} preferred={preferred} "
-        f"quota={object.__repr__(quota)} now={now}"
-    )
-    codex_cli = (quota.get("clis") or {}).get("codex") or {}
-    peers = []
-    for tag in ready:
-        if tag in {current, target_tag}:
-            continue
-        kind, instance = candidates[tag]
-        if kind != "codex":
-            continue
-        peer = instance_entry(codex_cli, instance)
-        if (low_route or peer.get("failover_on_5h") is True) and low_five_hour(peer, now, incoming=True):
-            continue
-        peers.append((instance, tag))
-    result = ""
-    if peers:
-        if preferred and any(tag == preferred for _, tag in peers):
-            result = preferred
-        else:
-            result = min(peers)[1]
-    print(result)
+    print("account=<redacted>", file=sys.stderr)
+    result = [{key: window.get(key) for key in ("label", "used_percent", "resets_at")}
+              for window in account.get("windows") or () if isinstance(window, Mapping)]
+    print(f"windows={len(result)}", file=sys.stderr)
+    return result
+
+
+def _route_accounts(candidates, blocked, restricted, quota, now, preferred, root):
+    """Project verified readings once for all sessions in a tick.
+    Parameters: candidates - logins; blocked - exhausted tags; restricted - weekly exclusions;
+        quota - poller snapshot; now - epoch; preferred - priority tag; root - state path or None for badges.
+    Returns: routing inputs without session or authentication data.
+    """
+    print(f"candidates=<redacted> blocked=<redacted> restricted=<redacted> quota=<redacted> "
+          f"now={now} preferred=<redacted> root={root}", file=sys.stderr)
+    cli = (quota.get("clis") or {}).get("codex") or {}
+    balances = _weekly_floor_candidates(candidates, quota, now) if restricted else {}
+    result = []
+    for tag, (kind, instance) in candidates.items():
+        codex = kind == "codex"
+        account = instance_entry(cli, instance) if codex else {}
+        resets = codex and root is not None
+        result.append(dict(
+            tag=tag, instance=instance, codex=codex, restricted=tag in restricted,
+            blocked=tag in blocked, balance=balances.get(tag), windows=_reserve_windows(account),
+            protect=account.get("failover_on_5h") is True,
+            reset=_cx_reset_at(tag, candidates, quota, now) if resets else 0,
+            previous_reset=_cx_reset_at(tag, candidates, quota, now - CX_PRIORITY_RESET_SECONDS)
+            if resets and preferred else 0, remembered=_priority_waits.get((root, preferred, tag)),
+        ))
+    print(f"accounts={len(result)}", file=sys.stderr)
     return result
 
 
@@ -302,14 +288,9 @@ def low_five_hour(account: Mapping[str, Any], now: float, *, incoming: bool = Fa
     Parameters: account - exact poller snapshot; now - epoch seconds; incoming - check a new transfer.
     Returns: whether the reserve applies.
     """
-    print(f"account={object.__repr__(account)} now={now} incoming={incoming}")
-    result = any(
-        isinstance(window, Mapping) and window.get("label") in ("5h", "rolling")
-        and type(window.get("used_percent")) in (float, int)
-        and (95 < window["used_percent"] <= 100 or (incoming and window["used_percent"] == 95))
-        and type(window.get("resets_at")) in (float, int) and window["resets_at"] > now
-        for window in account.get("windows") or ()
-    )
+    print(f"account=<redacted> now={now} incoming={incoming}")
+    result = acc_native.call(None, "codex_failover", action="reserve",
+                             windows=_reserve_windows(account), now=now, incoming=incoming)
     print(result)
     return result
 
@@ -451,34 +432,6 @@ def preferred_cx_launch() -> int:
     return result
 
 
-def _cx_priority_destination(
-    current: str, destination: str, preferred: str, candidates: Mapping[str, tuple[str, int]],
-    blocked: set[str], quota: Mapping[str, Any], now: float, root: Path,
-) -> str:
-    """Resolve competing CX destinations and hold briefly for a nearby preferred reset.
-
-    Parameters: current - blocked source badge; destination - runnable alternate;
-        preferred - verified preferred badge; candidates - verified accounts; blocked - blocked badges;
-        quota - poller snapshot; now - reference epoch; root - tracker state root.
-    Returns: the selected destination, or empty to wait for the preferred reset.
-    """
-    print(f"current={current} destination={destination} preferred={preferred} candidates={candidates} "
-          f"blocked={blocked} quota={object.__repr__(quota)} now={now} root={root}", file=sys.stderr)
-    if not preferred or not current.startswith("CX") or not destination.startswith("CX") or destination == preferred:
-        print(destination, file=sys.stderr)
-        return destination
-    priority_reset = _cx_reset_at(preferred, candidates, quota, now)
-    other_reset = _cx_reset_at(destination, candidates, quota, now - CX_PRIORITY_RESET_SECONDS)
-    result = acc_native.call(
-        None, "codex_failover", action="priority", preferred=preferred, destination=destination,
-        blocked=preferred in blocked, reset=priority_reset, other=other_reset,
-        remembered=_priority_waits.get((root, preferred, destination)),
-        now=now, tolerance=CX_PRIORITY_RESET_SECONDS,
-    )
-    print(result, file=sys.stderr)
-    return result
-
-
 def _observe_cx_resets(
     preferred: str, candidates: Mapping[str, tuple[str, int]], blocked: set[str],
     quota: Mapping[str, Any], now: float, root: Path,
@@ -573,18 +526,6 @@ def _transfer_to_cli(session_id: str, kind: str, instance: int, root: Path) -> i
     return result
 
 
-def _scheduled_destination(current: str, target: str, ready: set[str]) -> str:
-    """Select only a verified, runnable alternative to the source.
-
-    Parameters: current - source badge; target - scheduled badge; ready - available destinations.
-    Returns: the scheduled badge or an empty string while waiting.
-    """
-    print(f"current={current} target={target} ready={ready}")
-    result = target if target != current and target in ready else ""
-    print(result)
-    return result
-
-
 def _live_failover_source(tmux_name: str, current: str) -> bool:
     """Verify the exact source pane and its live Codex account before handoff.
 
@@ -630,33 +571,6 @@ def _live_failover_source(tmux_name: str, current: str) -> bool:
             continue
     print(False)
     return False
-
-
-def _earlier_reset_destination(
-    current: str, scheduled: str, rotate: bool, candidates: Mapping[str, tuple[str, int]],
-    blocked: set[str], eligible: set[str], quota: Mapping[str, Any], now: float, queued_until: float,
-) -> str:
-    """Find a permitted Codex reset strictly before both source wait deadlines.
-
-    Parameters: current - source badge; scheduled - authorized target; rotate - allow other accounts;
-        candidates - verified logins; blocked - exhausted badges; eligible - unrestricted badges;
-        quota - poller snapshot; now - tick epoch; queued_until - pending pane deadline or zero.
-    Returns: earliest eligible badge or an empty string to keep waiting.
-    """
-    print(f"current={current} scheduled={scheduled} rotate={rotate} candidates={candidates} "
-          f"blocked={blocked} eligible={eligible} quota={object.__repr__(quota)} now={now} queued_until={queued_until}")
-    result = ""
-    if current.startswith("CX") and current in blocked:
-        result = acc_native.call(
-            None, "codex_failover", action="earlier", scheduled=scheduled, rotate=rotate,
-            now=now, deadline=min(queued_until, _cx_reset_at(current, candidates, quota, now)),
-            accounts=[
-                {"tag": tag, "reset": _cx_reset_at(tag, candidates, quota, now), "blocked": tag in blocked}
-                for tag in candidates if tag != current and tag in eligible and tag.startswith("CX")
-            ],
-        )
-    print(result)
-    return result
 
 
 def auto_failover_once(
@@ -709,7 +623,7 @@ def _auto_failover_once_impl(
     print(
         f"registry_rows={object.__repr__(registry_rows)} quota={object.__repr__(quota)} now={now} "
         f"root={root} tmux_has_session={tmux_has_session} retarget_fn={retarget_fn} "
-        f"queued_resets={queued_resets} still_queued={still_queued}"
+        f"queued_resets=<redacted> still_queued={still_queued}"
     )
     from tracker_sessions import TRANSFERRED_SOURCE_SESSION_TAG, get_session
 
@@ -740,10 +654,7 @@ def _auto_failover_once_impl(
         if instance_blocked(instance, document, now=moment, kind=kind)
     }
     _observe_cx_resets(preferred, candidates, blocked, document, moment, registry_root)
-    floor_destination = (
-        _weekly_floor_destination(candidates, blocked | restricted, document, moment)
-        if restricted else ""
-    )
+    accounts = _route_accounts(candidates, blocked, restricted, document, moment, preferred, registry_root)
     if tmux_has_session is None:
         # Skip closed bookmarks in bulk before checking the exact process binding.
         from stale_pane_monitor import list_live_acc_tmux_names
@@ -761,60 +672,27 @@ def _auto_failover_once_impl(
         scheduled, allow_5h, legacy = _taskbar_schedule(row, current, document, eligible)
         if not scheduled:
             continue
-        target_tag = target_cli_tag(scheduled)
-        priority_fallback = bool(preferred and legacy and target_tag == current)
-        low_route = allow_5h and current.startswith("CX") and target_tag.startswith("CX")
-        destination = _scheduled_destination(current, target_tag, eligible - blocked)
-        if not low_route and current in restricted:
-            destination = floor_destination
-        elif not low_route and legacy:
-            if priority_fallback:
-                destination = cx_priority_fallback(current, preferred, candidates, blocked | restricted)
-            destination = _cx_priority_destination(
-                current, destination, preferred, candidates, blocked | restricted, document, moment, registry_root
-            )
-        # Check the final runnable target even if the sender only switches on exhaustion.
-        # A queued move below waits for a new window before resuming.
-        if destination and candidates[destination][0] == "codex":
-            receiver = instance_entry(document["clis"]["codex"], candidates[destination][1])
-            if (low_route or receiver.get("failover_on_5h") is True) and low_five_hour(
-                receiver, moment, incoming=True
-            ):
-                destination = _redirect_from_5h_limited_target(
-                    current, destination, low_route, candidates, eligible - blocked,
-                    preferred, document, moment,
-                )
-                if not destination:
-                    continue
         queued_until = (queued_resets or {}).get(tmux_name, 0)
-        if not low_route and not destination and queued_until > moment:
-            sources = candidates
-            exhausted = blocked
-            allowed = eligible
-            if current in restricted:
-                # The weekly floor removes even the source from the destination catalog.
-                if not instance_blocked(source_account, document, now=moment):
-                    continue
-                sources = {**candidates, current: (source_kind, source_account)}
-                exhausted = blocked | {current}
-                allowed = eligible.intersection(_weekly_floor_candidates(candidates, document, moment))
-            destination = _earlier_reset_destination(
-                current, target_tag, priority_fallback,
-                sources, exhausted, allowed, document, moment, queued_until,
-            )
+        source_blocked = current in blocked or (
+            current not in candidates and source_kind == "codex"
+            and instance_blocked(source_account, document, now=moment)
+        )
+        source_reset = 0
+        if source_blocked and queued_until > moment and source_kind == "codex":
+            sources = {**candidates, current: (source_kind, source_account)}
+            source_reset = _cx_reset_at(current, sources, document, moment)
+        destination = acc_native.call(
+            None, "codex_failover", action="route", current=current, preferred=preferred,
+            accounts=accounts, scheduled=scheduled, allow_5h=allow_5h, legacy=legacy,
+            badge=False, restricted=current in restricted, source_blocked=source_blocked,
+            source_reset=source_reset, queued_until=queued_until, tolerance=CX_PRIORITY_RESET_SECONDS,
+            now=moment,
+        )
         if not destination:
             continue
         kind, instance = candidates[destination]
         native = current.startswith("CX") and kind == "codex"
-        if native:
-            early = low_route and current in candidates and low_five_hour(
-                instance_entry(document["clis"]["codex"], source_account), moment,
-            )
-            if not early and current not in blocked and current not in restricted and (
-                current in candidates or not instance_blocked(source_account, document, now=moment)
-            ):
-                continue
-        else:
+        if not native:
             env = row.get("launch_env") or {}
             model = str(row.get("observed_model") or env.get("ACC_MODEL_NAME") or "")
             if not provider_handoff_quota_exhausted(

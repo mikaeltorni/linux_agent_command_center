@@ -1,9 +1,10 @@
 //! Account selection from verified quota readings, in registry order.
 
 use serde::Deserialize;
-use serde_json::Number;
+use serde_json::{json, Number, Value};
+mod route;
 
-#[derive(Deserialize, Debug)]
+#[derive(Deserialize)]
 #[serde(tag = "action", rename_all = "snake_case")]
 pub enum Query {
     Launch {
@@ -12,33 +13,36 @@ pub enum Query {
         accounts: Vec<Account>,
         tolerance: i64,
     },
-    Priority {
-        preferred: String,
-        destination: String,
-        blocked: bool,
-        reset: i64,
-        other: i64,
-        remembered: Option<i64>,
+    Route(route::Route),
+    Reserve {
+        windows: Value,
         now: Number,
-        tolerance: i64,
-    },
-    Earlier {
-        scheduled: String,
-        rotate: bool,
-        accounts: Vec<Account>,
-        now: Number,
-        deadline: Number,
+        incoming: bool,
     },
     Weekly {
         balances: Vec<(String, Number, i64)>,
     },
 }
 
-#[derive(Deserialize, Debug)]
+#[derive(Deserialize)]
 pub struct Account {
     tag: String,
     reset: i64,
     blocked: bool,
+    #[serde(default)]
+    codex: bool,
+    #[serde(default)]
+    instance: i64,
+    #[serde(default)]
+    restricted: bool,
+    #[serde(default)]
+    windows: Value,
+    #[serde(default)]
+    protect: bool,
+    #[serde(default)]
+    previous_reset: i64,
+    remembered: Option<i64>,
+    balance: Option<Number>,
 }
 
 /// Compare two known deadlines within the preferred account's grace period.
@@ -84,10 +88,23 @@ fn launch(current: &str, preferred: &str, accounts: &[Account], tolerance: i64) 
     result
 }
 
-/// Resolve the requested routing policy without opening or moving sessions.
+/// Rank measured weekly balances, favoring the lower instance on a tie.
+/// Parameters: balances - verified tag, remaining quota and account number.
+/// Returns: best measured tag when available.
+fn weekly<'a>(balances: impl Iterator<Item = (&'a str, &'a Number, i64)>) -> Option<&'a str> {
+    eprintln!("balances=<redacted>");
+    let result = balances
+        .filter_map(|(tag, value, id)| Some((tag, value.as_f64()?, id)))
+        .max_by(|a, b| a.1.total_cmp(&b.1).then(b.2.cmp(&a.2)).then(a.0.cmp(b.0)))
+        .map(|a| a.0);
+    eprintln!("selected={}", result.is_some());
+    result
+}
+
+/// Resolve routing without opening or moving sessions.
 /// Parameters: query - typed account readings and routing options.
-/// Returns: selected badge or an empty string when no move should be made.
-pub fn answer(query: Query) -> String {
+/// Returns: reserve verdict, selected badge or absent destination.
+pub fn answer(query: Query) -> Value {
     eprintln!("query=<redacted routing data>");
     let result = match query {
         Query::Launch {
@@ -95,59 +112,22 @@ pub fn answer(query: Query) -> String {
             preferred,
             accounts,
             tolerance,
-        } => launch(&current, &preferred, &accounts, tolerance),
-        Query::Priority {
-            preferred,
-            destination,
-            blocked,
-            reset,
-            other,
-            remembered,
+        } => json!(launch(&current, &preferred, &accounts, tolerance)),
+        Query::Route(route) => json!(route.resolve()),
+        Query::Reserve {
+            windows,
             now,
-            tolerance,
-        } => {
-            let now = now.as_f64().unwrap();
-            let near = nearby(reset, other, tolerance);
-            if !blocked && near {
-                preferred
-            } else if blocked
-                && reset as f64 > now
-                && ((near && other as f64 <= now) || remembered == Some(reset))
-            {
-                String::new()
-            } else {
-                destination
-            }
+            incoming,
+        } => json!(now
+            .as_f64()
+            .is_some_and(|epoch| route::low(&windows, epoch, incoming))),
+        Query::Weekly { balances } => {
+            json!(
+                weekly(balances.iter().map(|(tag, n, id)| (tag.as_str(), n, *id)))
+                    .unwrap_or_default()
+            )
         }
-        Query::Earlier {
-            scheduled,
-            rotate,
-            accounts,
-            now,
-            deadline,
-        } => accounts
-            .into_iter()
-            .filter(|a| {
-                a.blocked
-                    && (rotate || a.tag == scheduled)
-                    && now.as_f64().unwrap() < a.reset as f64
-                    && (a.reset as f64) < deadline.as_f64().unwrap()
-            })
-            .min_by_key(|a| (a.reset, a.tag != scheduled))
-            .map(|a| a.tag)
-            .unwrap_or_default(),
-        Query::Weekly { balances } => balances
-            .into_iter()
-            .max_by(|a, b| {
-                a.1.as_f64()
-                    .partial_cmp(&b.1.as_f64())
-                    .unwrap()
-                    .then(b.2.cmp(&a.2))
-                    .then(a.0.cmp(&b.0))
-            })
-            .map(|a| a.0)
-            .unwrap_or_default(),
     };
-    eprintln!("selected={}", !result.is_empty());
+    eprintln!("result=<redacted routing decision>");
     result
 }
