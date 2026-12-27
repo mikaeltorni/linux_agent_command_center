@@ -7,6 +7,7 @@ pub mod boot;
 pub mod edit;
 mod goals;
 pub mod observations;
+pub mod picker;
 pub mod retarget;
 pub mod launch;
 pub mod lifecycle;
@@ -33,6 +34,7 @@ pub enum Operation {
     List { root: PathBuf },
     Claims(recovery::Scope),
     Observe(observations::Sample),
+    Picker(picker::Input),
     Canonical(observations::Label),
     Efforts(observations::Efforts),
     Retarget(retarget::Request),
@@ -56,6 +58,7 @@ pub fn run(operation: Operation) -> io::Result<Value> {
         Operation::Get { root, id } => get(&root, &id)?.map_or(Value::Null, Value::Object),
         Operation::List { root } => list(&root)?.into(),
         Operation::Observe(sample) => observations::record(sample)?,
+        Operation::Picker(input) => picker::advance(input)?,
         Operation::Canonical(label) => label.canonical().into(),
         Operation::Efforts(batch) => observations::save(batch)?,
         Operation::Claims(scope) => recovery::claims(scope)?,
