@@ -12,6 +12,16 @@ use std::process::{Command, Stdio};
 /// Parameters: root - tracker state directory; message - what the last agent did, or empty; voice - its voice, or empty.
 /// Returns: None.
 pub fn all_finished(root: &Path, message: &str, voice: &str) {
+    eprintln!("root=<state> message=<alert> voice={voice}");
+    start(root, &completion_text(message), voice);
+    eprintln!("None");
+}
+
+/// Punctuate a combined completion once for all announcement paths.
+/// Parameters: message - final agent's completion text.
+/// Returns: a complete sentence for the speech engine.
+pub(super) fn completion_text(message: &str) -> String {
+    eprintln!("message=<alert>");
     let message = crate::pytext::strip(message);
     let mut text = "All agents finished".to_string();
     if !message.is_empty() {
@@ -20,7 +30,8 @@ pub fn all_finished(root: &Path, message: &str, voice: &str) {
     if !text.ends_with(['.', '!', '?']) {
         text.push('.');
     }
-    start(root, &text, voice);
+    eprintln!("result=<alert>");
+    text
 }
 
 /// Announce that the last agent stopped at its rate limit.

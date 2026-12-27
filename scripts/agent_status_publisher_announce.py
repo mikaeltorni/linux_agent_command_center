@@ -4,15 +4,13 @@ from __future__ import annotations
 import sys
 
 import fcntl
-import json
 import acc_native
 import os
 import re
 import shutil
 import subprocess
-import time
 from contextlib import closing, contextmanager, nullcontext
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Mapping
 from agent_phase_resolve import (
@@ -166,39 +164,10 @@ def completion_running_tokens(
         previous_tokens - session identities from the last running observation.
     Returns: active work identities and turns held by model capacity or a pending answer.
     """
-    print(f"entries={entries} was_running={was_running} previous_tokens={previous_tokens}", file=sys.stderr)
-    inferred_reasons = {REASON_RECENT_PANE_ACTIVITY, "empty-prompt-grace", "inactive-shell-grace"}
-    # STOPPED/INTERRUPTED are deliberate endings and a RATE wait is announced
-    # through the combined rate path, so an in-flight turn flag does not
-    # sustain a cycle in those phases.
-    terminal_phases = {PHASE_STOPPED, PHASE_INTERRUPTED, "RATE"}
-    running = set()
-    for row in entries:
-        token = row.get("run_token") or row.get("key") or row.get("tmux_name") or ""
-        phase = row.get("phase")
-        reason = row.get("phase_reason")
-        if row.get("model_at_capacity") is True:
-            running.add(token)
-        elif row.get("active_turn") and phase not in terminal_phases:
-            # A hook-confirmed in-flight turn is direct evidence for every
-            # harness, including Vibe: its pane can briefly show a completion
-            # footer while the turn is still active, and its goal flag stays
-            # set after that prompt completes.
-            running.add(token)
-        elif phase == PHASE_RUNNING and (
-            reason not in inferred_reasons
-            or (was_running and token in previous_tokens)
-        ):
-            running.add(token)
-        elif reason == AWAITING_USER_ANSWER and was_running and token in previous_tokens:
-            # A parked question can outlive a turn and reappear during restore
-            # or redraw. It extends an observed turn but cannot start one.
-            running.add(token)
-        elif was_running and phase == PHASE_DONE and row.get("goal_active") and row.get("kind") != "vibe":
-            # Native goals can resume between turns. Vibe's goal flag comes
-            # from its last prompt and stays set after that prompt completes.
-            running.add(token)
-    print(running, file=sys.stderr)
+    print(f"entries=<status> was_running={was_running} previous_tokens=<tokens>", file=sys.stderr)
+    running = set(acc_native.call(None, "completion", action="tokens", entries=entries,
+                                  running=was_running, previous=previous_tokens))
+    print("result=<tokens>", file=sys.stderr)
     return running
 
 
@@ -211,96 +180,16 @@ def claim_all_agents_finished(
 ) -> bool | str | dict | None:
     """Claim the end of an observed work cycle once, allowing time for a native end hook.
 
-    Thin wrapper delegating to _claim_all_agents_finished_impl.
-    Parameters: snapshot, state_dir, awaiting_hooks, completed_hook.
-    Returns: the _claim_all_agents_finished_impl result.
-    """
-    print(f"snapshot={snapshot}, state_dir={state_dir}, awaiting_hooks={awaiting_hooks}, completed_hook={completed_hook}", file=sys.stderr)
-    _result = _claim_all_agents_finished_impl(snapshot, state_dir=state_dir, awaiting_hooks=awaiting_hooks, completed_hook=completed_hook)
-    print(_result, file=sys.stderr)
-    return _result
-
-def _claim_all_agents_finished_impl(
-    snapshot: dict[str, Any],
-    *,
-    state_dir: Path | None = None,
-    awaiting_hooks: dict[str, str] | None = None,
-    completed_hook: tuple[str, str] | None = None,
-) -> bool | str | dict | None:
-    """Claim the end of an observed work cycle once, allowing time for a native end hook.
-
     Parameters: snapshot - timestamped lifecycle rows; state_dir - isolated tracker directory; awaiting_hooks - voiced turns awaiting end hooks; completed_hook - token and start time of the delivered end hook.
     Returns: True for a generic claim, a rate-limited row or timed-out hook token for a combined claim, False without a claim, or None when this hook was already covered.
     """
-    print(f"snapshot={snapshot} state_dir={state_dir} awaiting_hooks={awaiting_hooks} completed_hook={completed_hook}", file=sys.stderr)
-    base = state_dir or default_state_dir()
-    base.mkdir(parents=True, exist_ok=True)
+    print(f"snapshot=<status> state_dir={state_dir} awaiting_hooks=<hooks> completed_hook=<hook>", file=sys.stderr)
     stamp = parse_iso_timestamp(snapshot.get("updated_at")) or datetime.now(timezone.utc)
-    boot = Path("/proc/sys/kernel/random/boot_id").read_text().strip()
-    path = base / "all-finished-transition.json"
-    result = False
-    with (base / "all-finished-transition.lock").open("a+") as lock:
-        fcntl.flock(lock.fileno(), fcntl.LOCK_EX)
-        try:
-            previous = json.loads(path.read_text())
-        except (OSError, ValueError):
-            previous = {}
-        if previous.get("boot_id") != boot:
-            previous = {}
-        prior_stamp = parse_iso_timestamp(previous.get("updated_at"))
-        covered = previous.get("covered_hooks", {})
-        already_covered = completed_hook is not None and covered.get(completed_hook[0]) == completed_hook[1]
-        if already_covered:
-            result = None
-        elif prior_stamp is None or stamp > prior_stamp:
-            was_running = bool(previous.get("running"))
-            previous_tokens = previous.get("running_tokens", [])
-            running = completion_running_tokens(
-                snapshot.get("entries", []), was_running=was_running, previous_tokens=previous_tokens,
-            )
-            result = was_running and not running
-            record = {"updated_at": stamp.isoformat(), "running": bool(running),
-                      "running_tokens": sorted(running) if running else previous_tokens,
-                      "boot_id": boot}
-            combined_rates = previous.get("combined_rates", {})
-            rate_row = next(
-                (row for row in snapshot.get("entries", [])
-                 if row.get("phase") == "RATE" and row.get("rate_speech_deadline") is not None
-                 and (row.get("run_token") or row.get("key") or row.get("tmux_name")) in record["running_tokens"]),
-                None,
-            )
-            pending = next(
-                ((token, started_at) for token, started_at in (awaiting_hooks or {}).items()
-                 if covered.get(token) != started_at),
-                None,
-            )
-            if result and rate_row and not completed_hook:
-                key = rate_limit_instance_key(rate_row)
-                token = rate_row.get("run_token")
-                if token and "turn_started_at" in rate_row:
-                    covered[token] = rate_row["turn_started_at"]
-                combined_rates[key] = {
-                    "announced_at": stamp.isoformat(), "reset_at": rate_row["rate_speech_deadline"],
-                    "sessions": [rate_row["tmux_name"]] if rate_row.get("tmux_name") else [],
-                }
-                result = rate_row
-            elif result and pending:
-                waiting_since = parse_iso_timestamp(previous.get("waiting_since")) or stamp
-                if stamp - waiting_since < timedelta(seconds=10):
-                    result = False
-                    record.update(running=True, waiting_since=waiting_since.isoformat())
-                else:
-                    token, started_at = pending
-                    covered[token] = started_at
-                    result = token
-            if combined_rates:
-                record["combined_rates"] = combined_rates
-            if covered:
-                record["covered_hooks"] = covered
-            temporary = path.with_suffix(".tmp")
-            temporary.write_text(json.dumps(record))
-            temporary.replace(path)
-    print(result, file=sys.stderr)
+    result = acc_native.call(
+        None, "completion", action="claim", root=str(state_dir or default_state_dir()),
+        entries=snapshot.get("entries", []), hooks=list((awaiting_hooks or {}).items()),
+        completed=completed_hook, now=round(stamp.timestamp() * 1_000_000))
+    print("result=<claim>", file=sys.stderr)
     return result
 
 
@@ -310,58 +199,13 @@ def hook_running_snapshot(state: dict[str, Any], *, state_dir: Path | None = Non
     Parameters: state - locked tracker state after a hook; state_dir - tracker directory.
     Returns: timestamped running rows, preserving untracked sessions, blocked statuses and current goal deferrals.
     """
-    print(f"state={object.__repr__(state)} state_dir={state_dir}", file=sys.stderr)
+    print(f"state=<tracker> state_dir={state_dir}", file=sys.stderr)
     snapshot = read_status_snapshot(snapshot_path(state_dir or default_state_dir()))
-    observed_at = parse_iso_timestamp(snapshot.get("updated_at"))
-    boot_at = time.time() - time.clock_gettime(time.CLOCK_BOOTTIME)
-    if observed_at is not None and observed_at.timestamp() < boot_at:
-        # The first wrapper can register before the new monitor publishes.
-        snapshot = {}
-        observed_at = None
-    agents = state.get("agents", {})
-    rows = [dict(row) for row in snapshot.get("entries", []) if row.get("run_token") not in agents]
-    published = {row.get("run_token"): row for row in snapshot.get("entries", []) if row.get("run_token")}
-    for token, agent in agents.items():
-        row = published.get(token) or {}
-        started = parse_iso_timestamp(agent.get("active_started_at"))
-        ended = parse_iso_timestamp(agent.get("active_completed_at"))
-        # A new prompt overrides an older blocked/idle snapshot. For the same
-        # turn, preserve the publisher's blocked presentation.
-        newer_turn = started is not None and (observed_at is None or started > observed_at)
-        newer_end = ended is not None and (observed_at is None or ended > observed_at)
-        running = bool(agent.get("active_turn")) and (not row or newer_turn or row.get("phase") == PHASE_RUNNING)
-        goal_active = bool(agent.get("goal_completion_deferred"))
-        checked_at = parse_iso_timestamp(agent.get("goal_completion_checked_at"))
-        # A newer native observation may see a paused/deleted goal even when
-        # no further Stop hook arrives. Do not keep an old hook deferral alive.
-        if row and observed_at is not None and checked_at is not None and observed_at > checked_at:
-            goal_active = bool(row.get("goal_active"))
-        stopped_by_limit = started is not None and agent.get("rate_limited_turn_at") == agent.get("active_started_at")
-        if (row.get("kind") == "vibe" and not newer_turn and not newer_end
-                and (row.get("phase_reason") == AWAITING_USER_ANSWER
-                     or (row.get("phase") == PHASE_RUNNING and row.get("phase_reason") == "in-flight-footer"))):
-            # A native Vibe replay can run before ACC observes its start.
-            # The live spinner or question is evidence even on an idle hook record.
-            rows.append(row)
-        elif row.get("model_at_capacity") is True and not newer_turn and not newer_end:
-            rows.append(row)
-        elif not newer_turn and ((row.get("phase") == "RATE" and row.get("model_at_capacity") is not True) or (
-                agent.get("active_turn") and row.get("phase_reason") == AWAITING_USER_ANSWER)):
-            rows.append(row)
-        elif not running and stopped_by_limit:
-            rows.append({**row, "run_token": token, "phase": "RATE", "kind": agent.get("kind"),
-                         "codex_instance": agent.get("codex_instance"), "turn_started_at": agent["active_started_at"],
-                         "rate_speech_deadline": agent["rate_limited_turn_deadline"]})
-        else:
-            rows.append({"run_token": token, "phase": PHASE_RUNNING if running else PHASE_DONE,
-                         "kind": agent.get("kind") or row.get("kind"),
-                         "active_turn": bool(agent.get("active_turn")),
-                         "phase_reason": "" if newer_turn or row.get("phase_reason") == AWAITING_USER_ANSWER
-                         else row.get("phase_reason", ""),
-                         "ready_completed_at": "" if newer_turn else row.get("ready_completed_at", ""),
-                         "goal_active": goal_active})
+    rows = acc_native.call(None, "completion", action="snapshot", state=_completion_agents(state),
+                           snapshot={"updated_at": snapshot.get("updated_at"), "entries": snapshot.get("entries", [])},
+                           now=round(datetime.now(timezone.utc).timestamp() * 1_000_000))
     result = {"updated_at": datetime.now(timezone.utc).isoformat(), "entries": rows}
-    print(result, file=sys.stderr)
+    print("result=<snapshot>", file=sys.stderr)
     return result
 
 
@@ -371,12 +215,9 @@ def all_agents_finished_message(completion_message: str) -> str:
     Parameters: completion_message - final agent's spoken completion text.
     Returns: punctuated text for a single announcement.
     """
-    print(f"completion_message={completion_message}", file=sys.stderr)
-    text = completion_message.strip()
-    result = f"All agents finished with {text}" if text else "All agents finished"
-    if not result.endswith((".", "!", "?")):
-        result += "."
-    print(result, file=sys.stderr)
+    print("completion_message=<message>", file=sys.stderr)
+    result = acc_native.call(None, "completion", action="message", message=completion_message)
+    print("result=<message>", file=sys.stderr)
     return result
 
 
