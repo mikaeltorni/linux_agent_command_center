@@ -4,6 +4,7 @@ use serde::Deserialize;
 use serde_json::{json, Map, Number, Value};
 use std::collections::{BTreeMap, BTreeSet};
 
+mod ledger;
 type Object = Map<String, Value>;
 type Durations = BTreeMap<String, f64>;
 type Daily = BTreeMap<String, Durations>;
@@ -12,6 +13,22 @@ pub(super) type Tokens = BTreeMap<String, u64>;
 #[derive(Deserialize)]
 #[serde(tag = "action", rename_all = "snake_case")]
 pub enum Operation {
+    Slices {
+        start: Number,
+        end: Number,
+    },
+    Windows {
+        raw: Vec<Value>,
+    },
+    Fill {
+        days: Value,
+        coverage: Value,
+        spans: Value,
+        now: Number,
+    },
+    Observe {
+        sample: Value,
+    },
     Cell {
         seconds: Number,
         estimated: bool,
@@ -292,6 +309,23 @@ fn cells(measured: &Daily, tokens: &Value, harnesses: &Value, today: &str) -> Va
 pub fn answer(operation: Operation) -> Result<Value, serde_json::Error> {
     eprintln!("operation=<calendar>");
     let result = match operation {
+        Operation::Slices { start, end } => json!(ledger::slices(
+            serde_json::from_value(start.into())?,
+            serde_json::from_value(end.into())?
+        )),
+        Operation::Windows { raw } => json!(ledger::windows(raw)),
+        Operation::Fill {
+            days,
+            coverage,
+            spans,
+            now,
+        } => json!(ledger::fill(
+            serde_json::from_value(days)?,
+            serde_json::from_value(coverage)?,
+            serde_json::from_value(spans)?,
+            serde_json::from_value(now.into())?
+        )),
+        Operation::Observe { sample } => ledger::observe(serde_json::from_value(sample)?),
         Operation::Cell { seconds, estimated } => {
             cell(seconds.as_f64().unwrap_or_default(), estimated)
         }
