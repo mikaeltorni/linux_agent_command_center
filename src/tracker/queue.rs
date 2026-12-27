@@ -80,6 +80,23 @@ pub(crate) fn deliver_interrupts(_tracker: &Tracker, state: &mut Object) -> bool
     cleared
 }
 
+/// Resolve an orphaned queue entry without modifying live or finished jobs.
+/// Parameters: status - current queue state; owner - waiting process identifier.
+/// Returns: replacement fields for an abandoned item, otherwise None.
+pub(super) fn orphan_patch(status: &str, owner: i32) -> Option<Object> {
+    eprintln!("status={status} owner={owner}");
+    let result = match status {
+        "queued" | "running" if owner > 0 && !alive(owner) => Some(Object::from_iter([
+            ("status".into(), if status == "queued" { "cancelled" } else { "failed" }.into()),
+            ("finished_at".into(), now().into()),
+            ("stale_reason".into(), "owner process exited".into()),
+        ])),
+        _ => None,
+    };
+    eprintln!("result={result:?}");
+    result
+}
+
 /// Close queue items whose waiting command is gone.
 /// Parameters: tracker - files and log; state - agent table.
 /// Returns: identifiers of the items whose status changed.
@@ -87,18 +104,10 @@ pub(crate) fn cancel_orphans(tracker: &Tracker, state: &mut Object) -> Vec<Strin
     eprintln!("tracker=<redacted> state=<redacted>");
     let mut removed = Vec::new();
     edit_items(state, |item| {
-        let status = match text(item, "status") {
-            "queued" => "cancelled",
-            "running" => "failed",
-            _ => return false,
-        };
-        let owner = pid(item, "owner_pid");
-        if owner <= 0 || alive(owner) {
+        let Some(patch) = orphan_patch(text(item, "status"), pid(item, "owner_pid")) else {
             return false;
-        }
-        item.insert("status".into(), status.into());
-        item.insert("finished_at".into(), now().into());
-        item.insert("stale_reason".into(), "owner process exited".into());
+        };
+        item.extend(patch);
         removed.push(item.get("id").and_then(Value::as_str).unwrap_or("unknown").to_string());
         true
     });

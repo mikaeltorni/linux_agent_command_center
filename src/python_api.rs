@@ -165,6 +165,7 @@ enum Request {
     // The same applies to the numbers inside `work` and `pass`.
     RunRecords { pass: Value },
     WorkflowPayload { source: Option<PathBuf>, now: i64 },
+    SessionWatch(crate::tracker::watch::Operation),
     WorkflowActivity(workflow::activity::Operation),
     WorkflowRows { rows: Vec<workflow::row::Row>, observed: String, now: i64 },
     TaskTime { path: PathBuf, timeout: Number, work: Value },
@@ -374,6 +375,7 @@ fn answer(request: Request) -> Value {
         Request::PaneFacts { text } => json!({"result": pane::facts(&text), "events": []}),
         Request::PanePlain { styled } => json!({"result": pane::without_suggestion(&styled), "events": []}),
         Request::Lifecycle { terminal } => finish(lifecycle::read(terminal), json!([])),
+        Request::SessionWatch(operation) => crate::tracker::watch::answer(operation),
         Request::WorkflowActivity(operation) => workflow::activity::answer(operation),
         Request::WorkflowRows { rows, observed, now } => {
             let rows: Vec<Value> = rows.iter().map(|row| workflow::row::present(row, &observed, now)).collect();

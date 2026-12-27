@@ -35,11 +35,9 @@ def initialize_session_watch(state: dict) -> None:
         print(None, file=sys.stderr)
         return
     offsets = state.setdefault("session_offsets", {})
-    for path in list_session_files():
-        try:
-            offsets[str(path)] = path.stat().st_size
-        except Exception:
-            continue
+    paths = [str(path) for path in list_session_files()]
+    sizes = acc_native.call(None, "session_watch", action="inspect", files=[(path, None) for path in paths])
+    offsets.update((paths[index], size) for index, _, size in sizes)
     state["session_watch_initialized"] = True
     append_log(f"session watch initialized files={len(offsets)}")
     print(None, file=sys.stderr)

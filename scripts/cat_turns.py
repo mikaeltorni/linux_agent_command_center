@@ -332,24 +332,20 @@ def watch_session_logs_once(state: dict) -> int:
     announced = 0
     files = list_session_files()
     recover_registered_session_turns(state, files)
-    for path in files:
+    cursors = [(str(path), int(offsets.get(str(path)) or 0)) for path in files]
+    changes = acc_native.call(None, "session_watch", action="inspect", files=cursors)
+    for index, offset, size in changes:
+        path = files[index]
         path_key = str(path)
         try:
-            size = path.stat().st_size
-        except Exception:
-            continue
-        offset = int(offsets.get(path_key, 0) or 0)
-        if size < offset:
-            offset = 0
-        if size == offset:
-            continue
-        try:
-            with path.open("r", encoding="utf-8") as f:
-                f.seek(offset)
-                for line in f:
+            more = True
+            while more:
+                offset, lines, more = acc_native.call(
+                    None, "session_watch", action="read", path=path_key, offset=offset)
+                for line in lines:
                     if process_session_line(state, path, line):
                         announced += 1
-                offsets[path_key] = f.tell()
+            offsets[path_key] = offset
         except Exception as exc:
             append_log(f"session watch failed {path}: {exc}")
             offsets[path_key] = size
@@ -364,11 +360,12 @@ def clean_stale_agents(state: dict) -> list[str]:
     """
     print("state=<tracker>", file=sys.stderr)
     removed = []
-    for token, agent in list(state.get("agents", {}).items()):
-        pid = int(agent.get("pid") or 0)
-        if not pid_alive(pid):
-            removed.append(agent.get("label") or token)
-            del state["agents"][token]
+    agents = state.get("agents", {})
+    tokens = list(agents)
+    pids = [int(agents[token].get("pid") or 0) for token in tokens]
+    for index in acc_native.call(None, "session_watch", action="agents", pids=pids):
+        token = tokens[index]
+        removed.append(agents.pop(token).get("label") or token)
     if removed:
         append_log("stale removed: " + ", ".join(removed))
     print("removed=<redacted identifiers>", file=sys.stderr)
@@ -382,15 +379,12 @@ def clean_stale_queue_items(state: dict) -> list[str]:
     """
     print("state=<tracker>", file=sys.stderr)
     removed = []
-    for item in state.get("qwen_queue", []):
-        if item.get("status") not in {"queued", "running"}:
-            continue
-        owner_pid = int(item.get("owner_pid") or 0)
-        if owner_pid > 0 and not pid_alive(owner_pid):
-            item["status"] = "cancelled" if item.get("status") == "queued" else "failed"
-            item["finished_at"] = now()
-            item["stale_reason"] = "owner process exited"
-            removed.append(item.get("id", "unknown"))
+    items = [item for item in state.get("qwen_queue", []) if item.get("status") in {"queued", "running"}]
+    jobs = [(item["status"], int(item.get("owner_pid") or 0)) for item in items]
+    for index, patch in acc_native.call(None, "session_watch", action="queue", jobs=jobs):
+        item = items[index]
+        item.update(patch)
+        removed.append(item.get("id", "unknown"))
     if removed:
         append_log("stale queue removed: " + ", ".join(removed))
     print("removed=<redacted identifiers>", file=sys.stderr)
