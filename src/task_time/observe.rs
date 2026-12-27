@@ -137,7 +137,7 @@ pub fn observe(db: &Connection, task: &Task, sight: &Sight) -> rusqlite::Result<
         return Ok(result);
     }
     let identity = |scope: &str| {
-        format!("history:{}:{scope}", if sight.sample.is_empty() { &sight.session } else { &sight.sample })
+        super::history::key(if sight.sample.is_empty() { &sight.session } else { &sight.sample }, scope)
     };
     let key = identity(&plan.scope);
     let clock = match before(db, &sight.session)? {

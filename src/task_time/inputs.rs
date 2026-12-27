@@ -32,7 +32,7 @@ pub enum Query {
 /// Merge and clip intervals in integer microseconds relative to request start.
 /// Parameters: intervals - native spans; cutoff - final plan edit relative to request.
 /// Returns: non-overlapping active seconds.
-fn seconds(mut intervals: Vec<(i64, i64)>, cutoff: i64) -> f64 {
+pub(super) fn seconds(mut intervals: Vec<(i64, i64)>, cutoff: i64) -> f64 {
     eprintln!("intervals={intervals:?} cutoff={cutoff}");
     intervals.sort_unstable();
     let mut cursor = 0;
