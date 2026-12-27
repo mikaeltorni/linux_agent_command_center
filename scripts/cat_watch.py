@@ -26,8 +26,13 @@ def latest_session_id(kind: str, cwd: str | None = None, codex_home: str | None 
 
 
 def initialize_session_watch(state: dict) -> None:
-    """Initialize offsets for existing session logs."""
+    """Initialize offsets for existing session logs.
+    Parameters: state - mutable tracker state.
+    Returns: None.
+    """
+    print("state=<tracker>", file=sys.stderr)
     if state.get("session_watch_initialized"):
+        print(None, file=sys.stderr)
         return
     offsets = state.setdefault("session_offsets", {})
     for path in list_session_files():
@@ -37,6 +42,7 @@ def initialize_session_watch(state: dict) -> None:
             continue
     state["session_watch_initialized"] = True
     append_log(f"session watch initialized files={len(offsets)}")
+    print(None, file=sys.stderr)
 
 
 def bind_native_turn_to_launch(state: dict, path: Path, runtime_id: str) -> bool:

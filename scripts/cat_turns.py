@@ -322,7 +322,11 @@ def _apply_recovered_turn(state, agent, row, path, context, history):
 
 
 def watch_session_logs_once(state: dict) -> int:
-    """Consume newly appended events from session logs."""
+    """Consume newly appended events from session logs.
+    Parameters: state - mutable tracker state.
+    Returns: number of announced starts.
+    """
+    print("state=<tracker>", file=sys.stderr)
     initialize_session_watch(state)
     offsets = state.setdefault("session_offsets", {})
     announced = 0
@@ -349,11 +353,16 @@ def watch_session_logs_once(state: dict) -> int:
         except Exception as exc:
             append_log(f"session watch failed {path}: {exc}")
             offsets[path_key] = size
+    print(announced, file=sys.stderr)
     return announced
 
 
 def clean_stale_agents(state: dict) -> list[str]:
-    """Remove tracker entries for exited agents."""
+    """Remove tracker entries for exited agents.
+    Parameters: state - mutable tracker state.
+    Returns: removed labels or tokens.
+    """
+    print("state=<tracker>", file=sys.stderr)
     removed = []
     for token, agent in list(state.get("agents", {}).items()):
         pid = int(agent.get("pid") or 0)
@@ -362,11 +371,16 @@ def clean_stale_agents(state: dict) -> list[str]:
             del state["agents"][token]
     if removed:
         append_log("stale removed: " + ", ".join(removed))
+    print("removed=<redacted identifiers>", file=sys.stderr)
     return removed
 
 
 def clean_stale_queue_items(state: dict) -> list[str]:
-    """Remove stale running entries from the Local queue."""
+    """Remove stale running entries from the Local queue.
+    Parameters: state - mutable tracker state.
+    Returns: affected queue identifiers.
+    """
+    print("state=<tracker>", file=sys.stderr)
     removed = []
     for item in state.get("qwen_queue", []):
         if item.get("status") not in {"queued", "running"}:
@@ -379,4 +393,5 @@ def clean_stale_queue_items(state: dict) -> list[str]:
             removed.append(item.get("id", "unknown"))
     if removed:
         append_log("stale queue removed: " + ", ".join(removed))
+    print("removed=<redacted identifiers>", file=sys.stderr)
     return removed
