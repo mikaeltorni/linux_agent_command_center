@@ -1,16 +1,145 @@
-//! Plan wrapped launches and transfer menus from non-secret provider facts.
+//! Plan wrapped launches and transfer menus from provider facts and private selections.
 use crate::pytext::strip;
 use serde::Deserialize;
 use serde_json::{json, Value};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 type Account = (i64, String, bool, bool);
 type Model = (String, String, String);
 type Source = (String, String, String, bool);
 
+type Receiver = (String, String, String);
+type Availability = BTreeSet<(String, i64)>;
+type Choice = (String, i64, bool);
+
+#[derive(Deserialize)]
+pub struct Selection {
+    source_session: String,
+    harness: String,
+    prompt: String,
+    codex_instance: Option<i64>,
+    model: Option<String>,
+    effort: Option<String>,
+    images: Option<Vec<String>>,
+}
+
+/// Construct the same transfer command for both interactive pickers.
+/// Parameters: selection - source, receiver overrides and private prompt inputs.
+/// Returns: complete transfer namespace fields.
+fn selection_args(selection: Selection) -> Value {
+    eprintln!("selection=<private transfer>");
+    let result = json!({
+        "worktree":"", "prompt":selection.prompt, "source_session":selection.source_session,
+        "session_id":"", "compact":false, "harness":selection.harness,
+        "codex_instance":selection.codex_instance.unwrap_or_default(),
+        "model":selection.model.unwrap_or_default(), "effort":selection.effort.unwrap_or_default(),
+        "note_id":"", "notes_file":"", "note_text":"", "dry_run":false,
+        "images":selection.images.unwrap_or_default()
+    });
+    eprintln!("result=<private transfer>");
+    result
+}
+
+/// Select the initial transfer tier from the live provider defaults.
+/// Parameters: harness - receiver command; defaults - configured runtime effort levels.
+/// Returns: preferred level or an empty string for no preference.
+fn preferred<'a>(harness: &str, defaults: &'a BTreeMap<String, String>) -> &'a str {
+    eprintln!("harness={harness} defaults={defaults:?}");
+    let result = match harness {
+        "ca" => defaults.get("codex").map_or("medium", String::as_str),
+        "ga" => defaults.get("grok").map_or("medium", String::as_str),
+        "aa" | "cla" => "medium",
+        "qa" | "cca" => "low",
+        "oa" | "na" => "high",
+        _ => "",
+    };
+    eprintln!("{result}");
+    result
+}
+
+/// Match the shared catalog to registered transfer runtimes.
+/// Parameters: catalog - titles and harness names; kinds - runtime names by harness.
+/// Returns: supported receivers in catalog order.
+fn receivers(catalog: Vec<(String, String)>, kinds: BTreeMap<String, String>) -> Value {
+    eprintln!("catalog={catalog:?} kinds={kinds:?}");
+    let rows: Vec<_> = catalog
+        .into_iter()
+        .filter_map(|(title, name)| {
+            let kind = kinds.get(&name)?;
+            Some((title, name, kind))
+        })
+        .collect();
+    eprintln!("{rows:?}");
+    json!(rows)
+}
+
+/// Validate a verified CLI instance against the focused source.
+/// Parameters: source - focused runtime; kind - target runtime; account - required instance or any if absent; available - verified instances.
+/// Returns: whether the receiver can be offered.
+fn available_receiver(
+    source: &str,
+    kind: &str,
+    account: Option<i64>,
+    available: &Availability,
+) -> bool {
+    eprintln!("source={source} kind={kind} account={account:?} available={available:?}");
+    let result = source != kind
+        && available
+            .iter()
+            .any(|(runtime, id)| runtime == kind && account.is_none_or(|pin| pin == *id));
+    eprintln!("{result}");
+    result
+}
+
+/// Order focused destinations and request account discovery only when needed.
+/// Parameters: source - focused runtime; receivers - supported harnesses; available - verified instances; accounts - eligible registered Codex choices when loaded.
+/// Returns: destination labels, commands, runtime and optional account, or null to request accounts.
+fn destinations(
+    source: &str,
+    receivers: Vec<Receiver>,
+    available: Availability,
+    accounts: Option<Vec<Choice>>,
+) -> Value {
+    eprintln!("source={source} receivers={receivers:?} available={available:?} accounts=<private>");
+    let mut result = Vec::new();
+    for (title, name, kind) in receivers {
+        if kind == "codex" {
+            if !available_receiver(source, &kind, None, &available) {
+                continue;
+            }
+            let Some(rows) = &accounts else {
+                eprintln!("null");
+                return Value::Null;
+            };
+            for (label, id, _) in rows {
+                if available_receiver(source, &kind, Some(*id), &available) {
+                    result.push((label.clone(), name.clone(), kind.clone(), Some(*id)));
+                }
+            }
+        } else if available_receiver(source, &kind, Some(1), &available) {
+            result.push((title, name, kind, None));
+        }
+    }
+    eprintln!("result=<private destinations>");
+    json!(result)
+}
+
 #[derive(Deserialize)]
 #[serde(tag = "command_action", rename_all = "snake_case")]
 pub enum Command {
+    Receivers {
+        catalog: Vec<(String, String)>,
+        kinds: BTreeMap<String, String>,
+    },
+    Destinations {
+        source: String,
+        receivers: Vec<Receiver>,
+        available: Availability,
+        accounts: Option<Vec<Choice>>,
+    },
+    Selection {
+        selection: Selection,
+    },
     Launch {
         argv: Vec<String>,
         kind: String,
@@ -31,7 +160,8 @@ pub enum Command {
     Efforts {
         catalog: Vec<(String, String)>,
         runtime: Option<BTreeSet<String>>,
-        selected: String,
+        harness: String,
+        defaults: BTreeMap<String, String>,
     },
     Stopped {
         phases: Value,
@@ -45,6 +175,14 @@ pub enum Command {
 pub(super) fn run(command: Command) -> Value {
     eprintln!("command=<redacted>");
     let result = match command {
+        Command::Receivers { catalog, kinds } => receivers(catalog, kinds),
+        Command::Destinations {
+            source,
+            receivers,
+            available,
+            accounts,
+        } => destinations(&source, receivers, available, accounts),
+        Command::Selection { selection } => selection_args(selection),
         Command::Launch {
             argv,
             kind,
@@ -65,8 +203,9 @@ pub(super) fn run(command: Command) -> Value {
         Command::Efforts {
             catalog,
             runtime,
-            selected,
-        } => efforts(catalog, runtime, &selected),
+            harness,
+            defaults,
+        } => efforts(catalog, runtime, preferred(&harness, &defaults)),
         Command::Stopped { phases, rows } => stopped(&phases, rows),
     };
     eprintln!("result=<redacted command response>");
