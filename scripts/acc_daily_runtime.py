@@ -63,7 +63,7 @@ def read_runtime(state_dir: Path) -> dict:
     except (OSError, ValueError):
         raw = None
     result = raw if isinstance(raw, dict) else {}
-    print(result)
+    print("result=<ledger>")
     return result
 
 
@@ -111,7 +111,7 @@ def _observed_windows(ledger: dict, path: Path) -> list[tuple[float, float]]:
     Parameters: ledger - decoded monitor state; path - ledger file location.
     Returns: ordered, non-overlapping coverage intervals.
     """
-    print(f"ledger={ledger} path={path}")
+    print(f"ledger=<runtime> path={path}")
     coverage = ledger.get("coverage")
     if not isinstance(coverage, list):
         first = ledger.get("first_observed_at")
@@ -172,7 +172,7 @@ class RuntimeLedger:
             active_models - optional count of running agents by (model, kind, effort).
         Returns: None.
         """
-        print(f"self={self} at={at} active_counts={active_counts} active_models={active_models}")
+        print(f"self={self} at={at} active_counts={active_counts} active_models=<models>")
         previous = self.previous_at
         normalized_models = dict(active_models) if active_models else {}
         if self.first_observed_at is None:
