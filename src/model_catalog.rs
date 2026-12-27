@@ -1,6 +1,7 @@
 //! Runtime selectors use the launcher's live model definitions, including local overrides.
 mod argv;
 mod labels;
+mod timing;
 mod vibe;
 
 use crate::pytext::strip;
@@ -30,6 +31,7 @@ struct Tier {
 enum Action {
     Account,
     Selectors,
+    Timing,
     Goals,
     Repository,
     Normalize,
@@ -226,6 +228,7 @@ pub(super) fn answer(query: Query) -> Value {
         Action::Combined => json!(combined(&query, value)),
         Action::Account => json!(argv::account(&query.words, value)),
         Action::Selectors => json!(argv::selectors(&query)),
+        Action::Timing => json!(timing::dimensions(&query)),
         Action::Goals => json!(argv::goals(&query.words, value, query.enabled)),
         Action::Repository => json!(argv::repository(value)),
         Action::Split => json!(labels::split(&query, value)),

@@ -171,6 +171,7 @@ enum Request {
     SessionWatch(crate::tracker::watch::Operation),
     WorkflowActivity(workflow::activity::Operation),
     WorkflowRows { rows: Vec<workflow::row::Row>, observed: String, now: i64 },
+    TaskInputs(task_time::inputs::Query),
     TaskTime { path: PathBuf, timeout: Number, work: Value },
     TurnSpans { turn: String, start: Number, end: Number, journals: Vec<PathBuf> },
 }
@@ -425,6 +426,7 @@ fn answer(request: Request) -> Value {
         Request::ModelRead { path, now } => json!({"result": crate::tracker::model_status::read(&path,now), "events":[]}),
         Request::ModelText { payload, now } => json!({"result": crate::tracker::model_status::render(&payload,now), "events":[]}),
         Request::ModelPhase { agent, now } => json!({"result": crate::tracker::model_status::phase(&agent,now), "events":[]}),
+        Request::TaskInputs(query) => json!({"result": task_time::inputs::answer(query), "events": []}),
         Request::TaskTime { path, timeout, work } => {
             let timeout = Duration::from_secs_f64(timeout.as_f64().unwrap_or_default().clamp(0.0, 60.0));
             let result = serde_json::from_value(work).map_err(|error| error.to_string())

@@ -9,23 +9,21 @@ from __future__ import annotations
 import sys
 
 import hashlib
-import json
 import logging
 import math
 import os
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Callable
 
 import acc_native
-from agent_workflow_status import (WorkflowProgress, assigned_workflow_path, read_workflow_progress, read_workflow_request,
-                                   workflow_current_code_step, workflow_code_roles, is_code_stage)
-from agent_model_catalog import split_model_effort, vibe_model_preset
+from agent_workflow_status import (WorkflowProgress, assigned_workflow_path, read_workflow_progress, read_workflow_request)
+from agent_model_catalog import _catalog, split_model_effort, vibe_model_preset
 
 logger = logging.getLogger(__name__)
 
-# Saved samples used these IDs before the cycle gained testing and debugging.
-HISTORY_STAGES = {'tests': '3.1', 'code': '3.2', 'commit': '3.3'}
+_MICROSECOND = timedelta(microseconds=1)
+_EPOCH = datetime(1970, 1, 1, tzinfo=timezone.utc)
 # Do not keep this open with Python's sqlite3 in a process that calls the library: the two
 # SQLite copies would drop each other's file locks.
 HISTORY_FILENAME = 'task_time_history.sqlite3'
@@ -62,20 +60,6 @@ def _identity(progress: WorkflowProgress) -> str:
     return result
 
 
-def _finished(progress: WorkflowProgress) -> bool:
-    """Require all enabled phase and action rows to be complete.
-
-    Parameters: progress - parsed plan with phase and action states.
-    Returns: whether all required work is complete.
-    """
-    print("progress=<private workflow>")
-    done, total = progress.counts
-    result = bool(total and done == total and progress.tasks
-                  and all(status in {'complete', 'skipped'} for _, status in progress.tasks))
-    print(result)
-    return result
-
-
 def task_time_dimensions(row: dict[str, Any]) -> tuple[str, str]:
     """Read explicit raw launch selectors; never infer them from prompt text.
 
@@ -90,46 +74,15 @@ def task_time_dimensions(row: dict[str, Any]) -> tuple[str, str]:
     kind = str(row.get('kind') or '')
     env = row.get('launch_env')
     env = env if isinstance(env, dict) else {}
-    model = str(row.get('observed_model') or env.get('ACC_MODEL_NAME') or '').strip()
-    effort = str(row.get('reasoning_effort') or env.get('ACC_REASONING_EFFORT') or '').strip().lower()
     command = row.get('launch_command')
-    command_effort = ''
-    if not isinstance(command, list):
-        if not effort and model:
-            _, effort = split_model_effort(kind, model)
-        print(f"model={model} effort={effort}")
-        return model, effort
-    values = {'-m', '--model', '-c', '--config', '--effort', '--thinking', '--reasoning-effort', '--variant',
-              '--id', '--session-id', '--session', '--permission-mode'}
-    index = 1
-    while index < len(command):
-        token = command[index]
-        if not isinstance(token, str) or token == '--' or token == '--prompt':
-            break
-        flag, separator, value = token.partition('=')
-        if flag in values:
-            if not separator:
-                index += 1
-                if index >= len(command) or not isinstance(command[index], str) or command[index].startswith('-'):
-                    break
-                value = command[index]
-            if flag in {'-m', '--model'}:
-                if not row.get('observed_model'):
-                    model = value.strip()
-                _, command_effort = split_model_effort(kind, value)
-            elif flag in {'--effort', '--thinking', '--reasoning-effort', '--variant'}:
-                effort = value.strip().lower()
-            elif flag in {'-c', '--config'}:
-                key, equals, setting = value.partition('=')
-                if key.strip() == 'model_reasoning_effort' and equals:
-                    effort = setting.strip().strip('"\'').lower()
-        elif not token.startswith('-'):
-            break
-        index += 1
-    if not effort:
-        effort = command_effort or split_model_effort(kind, model)[1]
-    print(f"model={model} effort={effort}")
-    return model, effort
+    words = [token if isinstance(token, str) else '--' for token in command] if isinstance(command, list) else []
+    result = tuple(_catalog(
+        'timing', kind.lower(), row.get('observed_model') or env.get('ACC_MODEL_NAME'),
+        effort=str(row.get('reasoning_effort') or env.get('ACC_REASONING_EFFORT') or ''),
+        enabled=bool(row.get('observed_model')), words=words,
+    ))
+    print("result=<model and effort>", file=sys.stderr)
+    return result
 
 
 def _historical_dimensions(row: dict[str, Any], started: datetime,
@@ -139,22 +92,12 @@ def _historical_dimensions(row: dict[str, Any], started: datetime,
     Returns: one model and effort pair or None for mixed tasks.
     """
     print(f"row=<private> started={started} cutoff={cutoff}", file=sys.stderr)
-    from session_prompt_history import _records, _transcript_files
-    recorded = set()
-    for record in _records(_transcript_files(row)):
-        if record.get('type') != 'turn_context' or not isinstance(record.get('payload'), dict):
-            continue
-        try:
-            at = datetime.fromisoformat(str(record.get('timestamp') or '').replace('Z', '+00:00'))
-            at = at if at.tzinfo else at.replace(tzinfo=timezone.utc)
-        except ValueError:
-            continue
-        if not started <= at <= cutoff:
-            continue
-        payload = record['payload']
-        if isinstance(payload.get('model'), str) and isinstance(payload.get('effort'), str):
-            recorded.add((payload['model'].strip(), payload['effort'].strip().lower()))
-    result = None if len(recorded) > 1 else next(iter(recorded)) if recorded else task_time_dimensions(row)
+    from session_prompt_history import _transcript_files
+    pair = acc_native.call(
+        logger, 'task_inputs', action='contexts', files=[str(path) for path in _transcript_files(row)],
+        started=(started - _EPOCH) // _MICROSECOND, cutoff=(cutoff - _EPOCH) // _MICROSECOND,
+    )
+    result = None if pair is None else tuple(pair) if pair else task_time_dimensions(row)
     print(result, file=sys.stderr)
     return result
 
@@ -195,22 +138,8 @@ def _timing_actions(progress: WorkflowProgress) -> list[dict[str, Any]]:
     Returns: actionable timing owners and statuses, including unexpanded outer phases.
     """
     print(f"progress=<private workflow>")
-    result = []
-    roles = workflow_code_roles([s for s in progress.microsteps
-                                 if s.phase == 'Write code' and is_code_stage(s.stage)])
-    for phase, status in progress.tasks:
-        if status == 'skipped' and phase not in progress.unreported:
-            continue
-        steps = [step for step in progress.microsteps if step.phase == phase]
-        for step in steps:
-            if step.status != 'skipped':
-                role = roles.get(step.step)
-                owner = f'{phase}/{HISTORY_STAGES.get(role, role)}' if role else phase
-                result.append({'step': step.step, 'owner': owner, 'feature': step.feature,
-                               'status': step.status})
-        if not steps and status != 'skipped':
-            result.append({'step': None, 'owner': phase, 'feature': '', 'status': status})
-    print(result)
+    result = _plan_facts(progress)['actions']
+    print("result=<workflow actions>", file=sys.stderr)
     return result
 
 
@@ -222,13 +151,11 @@ def measured_seconds(intervals, started: datetime, cutoff: datetime) -> float:
     Returns: non-overlapping active seconds in the workflow window.
     """
     print(f"intervals={intervals} started={started} cutoff={cutoff}", file=sys.stderr)
-    seconds = 0.0
-    cursor = started
-    for start, end in sorted(intervals):
-        start, end = max(start, cursor), min(end, cutoff)
-        if end > start:
-            seconds += (end - start).total_seconds()
-            cursor = end
+    seconds = acc_native.call(
+        logger, 'task_inputs', action='seconds', cutoff=(cutoff - started) // _MICROSECOND,
+        intervals=[((start - started) // _MICROSECOND, (end - started) // _MICROSECOND)
+                   for start, end in intervals],
+    )
     print(seconds, file=sys.stderr)
     return seconds
 
@@ -240,17 +167,12 @@ def _plan_facts(progress: WorkflowProgress) -> dict[str, Any]:
     Returns: counts, timed actions and the current feature, without action text.
     """
     print("progress=<private workflow>", file=sys.stderr)
-    done, total = progress.counts
-    actions = _timing_actions(progress)
-    cycles = [step for step in progress.microsteps
-              if step.phase == 'Write code' and is_code_stage(step.stage)]
-    current = workflow_current_code_step(cycles) if progress.stage == 'Write code' else None
-    feature = current and {'name': current.feature, 'remaining': sum(
-        step.feature == current.feature and step.status in {'pending', 'in_progress'} for step in cycles)}
-    result = {'scope': _identity(progress), 'done': done, 'total': total, 'finished': _finished(progress),
-              'has_steps': bool(progress.microsteps), 'actions': actions, 'feature': feature,
-              'layout': json.dumps([(action['step'], action['owner'], action['feature']) for action in actions])}
-    print(f"done={done} total={total}", file=sys.stderr)
+    result = acc_native.call(
+        logger, 'task_inputs', action='plan', scope=_identity(progress), tasks=progress.tasks,
+        steps=[(s.step, s.phase, s.status, s.feature, s.stage) for s in progress.microsteps],
+        ended=progress.ended, unreported=progress.unreported,
+    )
+    print("result=<plan facts>", file=sys.stderr)
     return result
 
 
@@ -331,7 +253,7 @@ class TaskTimeHistory:
               f"observed_active_seconds={observed_active_seconds} "
               f"observed_completed_steps={observed_completed_steps}", file=sys.stderr)
         task = self.task(progress, project=project, kind=kind, model=model, effort=effort)
-        completed = progress.counts[0] if observed_completed_steps is None else observed_completed_steps
+        completed = task['plan']['done'] if observed_completed_steps is None else observed_completed_steps
         task['seen'] = {'step': current_step_seconds, 'active': observed_active_seconds, 'completed': completed}
         result = self.estimate_all([task])[0]
         print(result, file=sys.stderr)
@@ -441,11 +363,12 @@ class TaskTimeHistory:
             if source is None or source.name == 'workflow.md':
                 continue
             progress = read_workflow_progress(source)
-            if not _finished(progress):
+            plan = _plan_facts(progress)
+            if not plan['finished']:
                 continue
             if row.get('kind') not in {'vibe', 'claude', 'antigravity', *CODEX_TRANSCRIPT_KINDS}:
                 continue
-            key = f"history:{row.get('runtime_session_id') or row.get('id')}:{_identity(progress)}"
+            key = f"history:{row.get('runtime_session_id') or row.get('id')}:{plan['scope']}"
             known_effort = self._native(effort=key)  # None without a sample, empty when unknown.
             if known_effort:
                 continue
@@ -471,8 +394,8 @@ class TaskTimeHistory:
                 seconds = measured_seconds(intervals, started, cutoff)
                 if seconds <= 0:
                     continue
-                imported += self.record_completed(key, seconds=seconds, units=progress.counts[1] if progress.microsteps else 1,
-                           per_task=not bool(progress.microsteps),
+                imported += self.record_completed(key, seconds=seconds, units=plan['total'] if plan['has_steps'] else 1,
+                           per_task=not plan['has_steps'],
                            project=str(row.get('project_path') or ''), kind=str(row.get('kind') or ''),
                            model=model, effort=effort)
             except (OSError, ValueError, TypeError):
@@ -489,15 +412,10 @@ def read_plan_estimate(source: str | Path) -> dict[str, Any]:
     print(f"source={source}", file=sys.stderr)
     state = Path(os.environ.get('ACC_TRACKER_STATE_DIR',
                                 Path.home() / '.local/state/codex-agent-tracker'))
-    try:
-        raw = json.loads((state / 'agent_status_snapshot.json').read_text(encoding='utf-8'))
-        estimates = raw.get('workflow_estimates') if isinstance(raw, dict) else None
-        path = Path(source)
-        path = path if path.suffix == '.md' else path / 'tmp/workflow.md'
-        result = estimates.get(str(path)) if isinstance(estimates, dict) else None
-        result = result if isinstance(result, dict) else {}
-    except (OSError, ValueError):
-        result = {}
+    result = acc_native.call(
+        logger, 'task_inputs', action='published', snapshot=str(state / 'agent_status_snapshot.json'),
+        source=str(Path(source)),
+    )
     print("result=<published estimate>", file=sys.stderr)
     return result
 

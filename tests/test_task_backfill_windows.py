@@ -105,3 +105,19 @@ def test_crossing_interval_counts_only_after_request_and_preserves_existing_samp
     assert result['remaining_seconds'] == 60  # 40 seconds / 2 * 3
     assert result['sample_count'] == 3
     print(None)
+
+
+def test_measured_seconds_clips_unsorted_evidence():
+    """Merge overlapping intervals without losing subsecond boundaries.
+    Parameters: none.
+    Returns: None.
+    """
+    print("parameters=none")
+    from agent_task_estimation import measured_seconds
+
+    cutoff = NOW + timedelta(seconds=5)
+    intervals = [(NOW + timedelta(microseconds=a), NOW + timedelta(microseconds=b))
+                 for a, b in [(4000001, 6000000), (500000, 2000000), (-1, 1000000), (5, 2)]]
+    assert measured_seconds(iter(intervals), NOW, cutoff) == pytest.approx(2.999999, abs=1e-10)
+    assert measured_seconds([], NOW, cutoff) == 0
+    print(None)
