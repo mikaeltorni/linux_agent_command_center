@@ -21,7 +21,7 @@ const READERS: usize = 4;
 /// Inspect independent filesystem entries while preserving their original order.
 /// Parameters: items - paths or metadata; inspect - read-only operation for each item.
 /// Returns: successful observations in discovery order.
-fn collect<T: Sync, R: Send>(items: &[T], inspect: impl Fn(&T) -> Option<R> + Sync) -> Vec<R> {
+pub(crate) fn collect<T: Sync, R: Send>(items: &[T], inspect: impl Fn(&T) -> Option<R> + Sync) -> Vec<R> {
     eprintln!("items=<paths> inspect=<callback>");
     let result = thread::scope(|scope| {
         let workers: Vec<_> = items

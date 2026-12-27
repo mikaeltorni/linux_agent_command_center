@@ -21,6 +21,7 @@ pub mod launch;
 pub mod lifecycle;
 pub mod recovery;
 mod registration;
+mod registry_ops;
 pub mod restore;
 pub mod rows;
 pub mod titles;
@@ -39,6 +40,7 @@ type Row = Map<String, Value>;
 #[derive(Deserialize)]
 #[serde(tag = "action", rename_all = "snake_case")]
 pub enum Operation {
+    RegistryProbe(registry_ops::Probe),
     Get { root: PathBuf, id: String },
     List { root: PathBuf },
     Claims(recovery::Scope),
@@ -67,6 +69,7 @@ pub enum Operation {
 pub fn run(operation: Operation) -> io::Result<Value> {
     eprintln!("operation=<redacted session>");
     let result = match operation {
+        Operation::RegistryProbe(probe) => registry_ops::run(probe)?,
         Operation::Get { root, id } => get(&root, &id)?.map_or(Value::Null, Value::Object),
         Operation::List { root } => list(&root)?.into(),
         Operation::Observe(sample) => observations::record(sample)?,

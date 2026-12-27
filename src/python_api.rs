@@ -53,6 +53,7 @@ static RESOLVER: LazyLock<Mutex<Resolver>> = LazyLock::new(Mutex::default);
 #[serde(tag = "op", rename_all = "snake_case")]
 enum Request {
     TrackerCommands,
+    ScanSnapshot(crate::tracker::scan::snapshot::Query),
     ScanCandidate { words: Vec<String>, home: std::path::PathBuf },
     ScanIdentity { launch: crate::tracker::scan::Candidate, codex_home: String, digits: String },
     TrackerHelp(crate::tracker_help::Operation),
@@ -214,6 +215,7 @@ fn number_windows(windows: Vec<(String, Option<i64>, [i64; 4])>, monitors: Vec<[
 fn answer(request: Request) -> Value {
     eprintln!("request=<redacted>");
     let reply = match request {
+        Request::ScanSnapshot(query) => json!({"result":crate::tracker::scan::snapshot::answer(query),"events":[]}),
         Request::ScanCandidate { words, home } => {
             json!({"result": crate::tracker::scan::candidate(&words, &home, ".local/bin"), "events": []})
         }
