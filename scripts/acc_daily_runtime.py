@@ -4,7 +4,6 @@ from __future__ import annotations
 import json
 import math
 import os
-import re
 import sqlite3
 import subprocess
 import tempfile
@@ -47,8 +46,7 @@ def github_slug(repo, runner):
     """
     print(f"repo={repo} runner={runner}")
     remote = git_output(repo, ["remote", "get-url", "origin"], runner)
-    match = re.search(r"(?:github\.com[:/])([^/\s]+)/([^/\s]+?)(?:\.git)?/?$", remote, re.IGNORECASE)
-    result = f"{match.group(1)}/{match.group(2)}".casefold() if match else ""
+    result = acc_native.call(None, "activity", action="origin", remote=remote).casefold()
     print("result=<repository>")
     return result
 

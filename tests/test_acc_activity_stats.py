@@ -307,3 +307,58 @@ def test_vibe_refresh_reaches_hover_before_next_token_scan(tmp_path, monkeypatch
         assert activity["daily"]["tokens"][day] == 800 + expected
         assert json.loads(tokens.read_text())["daily"][day] == 800 + previous
     print(None)
+
+
+def test_parallel_origins_and_workspace_totals(tmp_path, monkeypatch):
+    """Check isolated origin failures, cross-project netting and nested usage.
+    Parameters: tmp_path - isolated workspace; monkeypatch - environment overrides.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path} monkeypatch={monkeypatch}")
+    from threading import Barrier
+
+    monkeypatch.delenv("KBW_NOTES_FILE", raising=False)
+    projects = [tmp_path / name for name in ("left", "right", "offline")]
+    for path in projects:
+        (path / ".git").mkdir(parents=True)
+    ready = Barrier(len(projects), timeout=3)
+
+    def runner(args, **kwargs):
+        """Require concurrent origin reads and simulate a missing remote.
+        Parameters: args - Git arguments; kwargs - subprocess options.
+        Returns: simulated Git output.
+        """
+        print(f"args={args} kwargs={kwargs}")
+        value = ""
+        if args[1] == "remote":
+            ready.wait()
+            name = Path(kwargs["cwd"]).name
+            if name == "offline":
+                raise OSError("no origin")
+            value = f"git@github.com:Owner/{name}.git"
+        result = subprocess.CompletedProcess(args, 0, stdout=value, stderr="")
+        print(result)
+        return result
+
+    instant = "2026-03-01T12:00:00+00:00"
+    day = datetime.fromisoformat(instant).astimezone().date().isoformat()
+    notes = tmp_path / "notes.json"
+    notes.write_text(json.dumps({"github_activity": [
+        dict(kind=kind, repository=f"owner/{name}", username=user, occurred_at=instant, detected_at=instant)
+        for kind, name, user in [("starred", "left", "Alex"), ("unstarred", "right", "alex")]
+    ]}))
+    registry = tmp_path / "registry"
+    registry.write_text(json.dumps({"projects": [{"path": str(p)} for p in projects], "notes_source": str(notes)}))
+    tokens = tmp_path / "tokens"
+    left = str(projects[0])
+    tokens.write_text(json.dumps({"by_project": {
+        left: {day: 7}, left + "/src": {day: 4}, left + "over": {day: 5}, "invalid": {day: True},
+    }}))
+    result = publish_activity_snapshot(registry, tmp_path / "config", tokens, tmp_path / "out", runner, history_home=tmp_path)
+    assert result["daily"]["tokens"] == {day: 16}
+    assert result["daily"]["star_actors"] == {}
+    assert result["projects"][left]["tokens"] == {day: 11}
+    assert result["projects"][left]["stars"] == {day: 1}
+    assert result["projects"][str(projects[1])]["minus_stars"] == {day: 1}
+    assert result["projects"][str(projects[2])]["slug"] == ""
+    print(None)

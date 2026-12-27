@@ -23,7 +23,7 @@ pub fn snapshot(project: &Path) -> Option<Snapshot> {
 ///
 /// Parameters: remote - address of the origin.
 /// Returns: lower-case `owner/repository`, or None for another host.
-fn slug(remote: &str) -> Option<String> {
+pub(crate) fn slug(remote: &str) -> Option<String> {
     eprintln!("remote=<origin>");
     let pattern = Regex::new(r"(?i)github\.com[:/]([^/\s]+)/([^/\s]+?)(?:\.git)?/?$").expect("valid pattern");
     let result = pattern.captures(remote.trim())

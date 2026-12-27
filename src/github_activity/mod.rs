@@ -5,6 +5,7 @@
 
 mod events;
 mod fetch;
+pub(crate) use fetch::slug;
 mod sources;
 
 pub use sources::Settings;
