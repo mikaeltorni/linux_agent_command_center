@@ -7,6 +7,7 @@ use std::collections::BTreeSet;
 #[derive(Deserialize)]
 #[serde(tag = "action", rename_all = "snake_case")]
 pub enum Operation {
+    TransferUi(super::transfer_ui::Request),
     TransferPlan(super::transfer_plan::Request),
     Handoff(super::handoff::Request),
     Command(super::commands::Command),
@@ -199,6 +200,7 @@ fn terminals(options: Terminals) -> Vec<Vec<String>> {
 pub fn answer(operation: Operation) -> Value {
     eprintln!("operation=<redacted>");
     let result = match operation {
+        Operation::TransferUi(request) => super::transfer_ui::answer(request),
         Operation::TransferPlan(request) => super::transfer_plan::answer(request),
         Operation::Handoff(request) => super::handoff::answer(request),
         Operation::Command(command) => super::commands::run(command),
