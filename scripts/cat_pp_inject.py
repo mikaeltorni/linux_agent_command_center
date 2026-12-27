@@ -34,15 +34,13 @@ def inject_programming_instructions(
 def existing_image_path(value: str) -> str:
     """Validate and canonicalize one ``--image`` argument.
 
-    Args:
-        value: User-supplied local image path.
-
-    Returns:
-        Absolute, symlink-resolved path to a regular file.
+    Parameters: value - user-supplied local image path.
+    Returns: absolute, symlink-resolved path to a regular file.
 
     Raises:
         argparse.ArgumentTypeError: If the path is missing or is not a file.
     """
+    print("value=<private path>", file=sys.stderr)
     candidate = Path(value).expanduser()
     try:
         resolved = candidate.resolve(strict=True)
@@ -54,6 +52,7 @@ def existing_image_path(value: str) -> str:
     if not resolved.is_file():
         append_log("image input rejected reason=not_file")
         raise argparse.ArgumentTypeError(f"image path is not a file: {value}")
+    print("result=<private path>", file=sys.stderr)
     return str(resolved)
 
 
@@ -63,7 +62,10 @@ def capture_clipboard_image() -> str:
     The image lives in private tracker state so a queued agent can read it even
     after the user copies something else. Returns its absolute path, or raises
     ``ValueError`` with a user-facing reason before any agent starts.
+    Parameters: none.
+    Returns: the private image file path.
     """
+    print("parameters=none", file=sys.stderr)
     if os.environ.get("WAYLAND_DISPLAY"):
         backends = (
             ("wl-paste", ("--list-types",), ("--no-newline", "--type")),
@@ -136,6 +138,7 @@ def capture_clipboard_image() -> str:
     except OSError as exc:
         raise ValueError("could not save the clipboard image") from exc
     append_log(f"clipboard image saved mime={image_type} bytes={len(payload)}")
+    print("result=<private path>", file=sys.stderr)
     return str(image_path)
 
 
@@ -149,9 +152,9 @@ def _vibe_image_mention(path: str) -> str:
     Parameters: path - validated absolute image path.
     Returns: the @-mention token for the prompt.
     """
-    print(f"path={path}", file=sys.stderr)
+    print("path=<private>", file=sys.stderr)
     result = f"@'{path}'" if any(char.isspace() for char in path) else f"@{path}"
-    print(result, file=sys.stderr)
+    print("result=<private mention>", file=sys.stderr)
     return result
 
 
@@ -174,22 +177,22 @@ def apply_image_inputs(
     Parameters: kind - ACC runtime kind; command - command prefix before the prompt or resume subcommand; prompt - enriched agent prompt; image_paths - validated absolute image paths in user-selected order.
     Returns: a new ``(command, prompt)`` pair containing the image inputs.
     """
-    print(f"kind={kind} command={command} prompt={prompt} image_paths={image_paths}", file=sys.stderr)
+    print(f"kind={kind} command=<private> prompt=<private> image_paths=<private>", file=sys.stderr)
     updated_command = list(command)
     if not image_paths:
-        print((updated_command, prompt), file=sys.stderr)
+        print("result=<private launch>", file=sys.stderr)
         return updated_command, prompt
     if kind in NATIVE_IMAGE_INPUT_KINDS:
         for image_path in image_paths:
             updated_command.extend(["--image", image_path])
         updated_command.append("--")
         append_log(f"image inputs attached kind={kind} count={len(image_paths)} mode=native")
-        print((updated_command, prompt), file=sys.stderr)
+        print("result=<private launch>", file=sys.stderr)
         return updated_command, prompt
     if kind == "antigravity":
         updated_command.insert(1, INITIAL_IMAGES_OPTION + json.dumps(image_paths))
         append_log(f"image inputs prepared kind={kind} count={len(image_paths)} mode=terminal")
-        print((updated_command, prompt), file=sys.stderr)
+        print("result=<private launch>", file=sys.stderr)
         return updated_command, prompt
     if kind == "vibe":
         rendered_paths = "\n".join(f"- {_vibe_image_mention(path)}" for path in image_paths)
@@ -198,7 +201,7 @@ def apply_image_inputs(
         rendered_paths = "\n".join(f"- {json.dumps(path)}" for path in image_paths)
         append_log(f"image inputs attached kind={kind} count={len(image_paths)} mode=prompt")
     updated_prompt = f"{prompt}\n\n{IMAGE_CONTEXT_HEADER}\n{rendered_paths}"
-    print((updated_command, updated_prompt), file=sys.stderr)
+    print("result=<private launch>", file=sys.stderr)
     return updated_command, updated_prompt
 
 
@@ -293,15 +296,17 @@ def _add_grok_reasoning_flags(parser) -> None:
     other launchers and clamped later by :func:`resolve_effort` rather than
     rejected at parse time.
 
-    Args:
-        parser: Grok subparser receiving the mutually exclusive flag group.
+    Parameters: parser - Grok subparser receiving the exclusive flag group.
+    Returns: None.
     """
+    print(f"parser={parser}", file=sys.stderr)
     _add_reasoning_effort_flags(
         parser,
         default=DEFAULT_EFFORTS.get("grok", "medium"),
         include_max=True,
         include_ultra=True,
     )
+    print(None, file=sys.stderr)
 
 
 def _add_opencode_variant_flags(parser) -> None:
@@ -416,7 +421,7 @@ def launch_note_text(
         commit_mode - commit flow indicator; resume - conversation continuation indicator.
     Returns: the raw prompt or None when note creation is suppressed.
     """
-    print(f"args={args} raw_prompt={raw_prompt} commit_mode={commit_mode} resume={resume}", file=sys.stderr)
+    print(f"args=<private> raw_prompt=<private> commit_mode={commit_mode} resume={resume}", file=sys.stderr)
     if commit_mode or resume:
         print(None, file=sys.stderr)
         return None
@@ -424,7 +429,7 @@ def launch_note_text(
         append_log("phrase-automation linkage skipped: -nn requested")
         print(None, file=sys.stderr)
         return None
-    print(raw_prompt, file=sys.stderr)
+    print("result=<private prompt>", file=sys.stderr)
     return raw_prompt
 
 
