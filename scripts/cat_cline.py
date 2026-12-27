@@ -1,13 +1,60 @@
 """codex-agent-tracker — cline session resume commands.
 """
-import json
-import re
 import subprocess
 import sys
 import time
 from pathlib import Path
 
 
+
+
+def _cline_history_request(mode, **fields):
+    """Send only the fields for one native history operation.
+    Parameters: mode - operation name; fields - typed arguments for that operation.
+    Returns: native result for the selected operation.
+    """
+    print(f"mode={mode} fields=<private>", file=sys.stderr)
+    result = acc_native.call(None, "runtime_recovery", action="cline_history",
+                             request={"mode": mode, **fields})
+    print("result=<private>", file=sys.stderr)
+    return result
+
+
+def _cline_history_output(project_path, env, *, menu=False):
+    """Run the provider with a bounded wait and its prepared environment.
+    Parameters: project_path - working directory; env - private launch settings; menu - request 200 entries.
+    Returns: native history JSON or an empty list on provider failure.
+    """
+    print(f"project_path={project_path} env=<private> menu={menu}", file=sys.stderr)
+    command = [AGENT_TYPES["cline"]["command"], "history", "--json"]
+    if menu:
+        command.extend(["--limit", "200"])
+    try:
+        process = subprocess.run(command, cwd=project_path, env=env, stdout=subprocess.PIPE,
+                                 stderr=subprocess.DEVNULL, text=True, timeout=10, check=False)
+        history = (process.stdout or "[]") if process.returncode == 0 else "[]"
+    except (OSError, ValueError, subprocess.TimeoutExpired) as exc:
+        append_log(f"Cline history lookup failed: {exc}")
+        history = "[]"
+    print("history=<private>", file=sys.stderr)
+    return history
+
+
+def _cline_restore_exists(project_path, env, runtime_id):
+    """Check local storage first and fall back to the provider's history.
+    Parameters: project_path - workspace; env - prepared Cline environment; runtime_id - conversation ID.
+    Returns: whether the requested session exists.
+    """
+    print(f"project_path={project_path} env=<private> runtime_id=<private>", file=sys.stderr)
+    settings = {key: env[key] for key in CLINE_STORAGE_ENV_VARS if key in env}
+    settings["hub"] = bool(env.get("CLINE_HUB_ADDRESS", "").strip())
+    result = _cline_history_request("local", project=str(Path(project_path).absolute()),
+                                    home=str(Path.home()), settings=settings, id=runtime_id)
+    if not result:
+        result = _cline_history_request("contains", history=_cline_history_output(project_path, env),
+                                        id=runtime_id)
+    print(result, file=sys.stderr)
+    return result
 
 
 def latest_cline_session_id(project_path: str, *, env: dict[str, str] | None = None) -> str:
@@ -18,46 +65,10 @@ def latest_cline_session_id(project_path: str, *, env: dict[str, str] | None = N
     Returns: the newest matching native id, or an empty string when unavailable.
     """
     print(f"project_path={project_path} env={object.__repr__(env)}", file=sys.stderr)
-    try:
-        result = subprocess.run(
-            [AGENT_TYPES["cline"]["command"], "history", "--json"],
-            cwd=project_path,
-            env=env if env is not None else cline_clean_env(),
-            stdout=subprocess.PIPE,
-            stderr=subprocess.DEVNULL,
-            text=True,
-            timeout=10,
-            check=False,
-        )
-        entries = json.loads(result.stdout or "[]") if result.returncode == 0 else []
-    except (OSError, ValueError, subprocess.TimeoutExpired) as exc:
-        append_log(f"Cline history lookup failed: {exc}")
-        print("", file=sys.stderr)
-        return ""
-    wanted = str(Path(project_path).resolve())
-    for entry in entries if isinstance(entries, list) else []:
-        if not isinstance(entry, dict):
-            continue
-        root = entry.get("workspaceRoot") or entry.get("cwd") or ""
-        try:
-            matches = str(Path(str(root)).resolve()) == wanted
-        except OSError:
-            matches = str(root) == project_path
-        session_id = str(entry.get("sessionId") or "")
-        if matches and session_id:
-            print(session_id, file=sys.stderr)
-            return session_id
-    print("", file=sys.stderr)
-    return ""
-
-
-def _strip_cline_prompt(text: str) -> str:
-    """Strip Cline's ``<user_input>`` wrapper from a stored first prompt."""
-    text = (text or "").strip()
-    match = re.match(r"<user_input[^>]*>(.*)</user_input>", text, re.DOTALL)
-    if match:
-        text = match.group(1).strip()
-    return " ".join(text.split())
+    history = _cline_history_output(project_path, env if env is not None else cline_clean_env())
+    result = _cline_history_request("project", project=str(project_path), history=history, latest=True)
+    print("result=<private>", file=sys.stderr)
+    return result
 
 
 def cline_project_sessions(project_path: str) -> list[dict]:
@@ -65,67 +76,41 @@ def cline_project_sessions(project_path: str) -> list[dict]:
 
     ``cline history`` lists every workspace with no cwd filter, so the
     repo-scoped ``clr`` menu filters the JSON output by ``workspaceRoot``.
+
+    Parameters: project_path - current project directory.
+    Returns: matching history rows in descending update order.
     """
-    try:
-        result = subprocess.run(
-            [AGENT_TYPES["cline"]["command"], "history", "--json", "--limit", "200"],
-            cwd=project_path,
-            env=cline_clean_env(),
-            stdout=subprocess.PIPE,
-            stderr=subprocess.DEVNULL,
-            text=True,
-            timeout=10,
-            check=False,
-        )
-        entries = json.loads(result.stdout or "[]") if result.returncode == 0 else []
-    except (OSError, ValueError, subprocess.TimeoutExpired) as exc:
-        append_log(f"Cline history lookup failed: {exc}")
-        return []
-    wanted = str(Path(project_path).resolve())
-    matched = []
-    for entry in entries if isinstance(entries, list) else []:
-        if not isinstance(entry, dict) or not entry.get("sessionId"):
-            continue
-        root = entry.get("workspaceRoot") or entry.get("cwd") or ""
-        try:
-            same = str(Path(str(root)).resolve()) == wanted
-        except OSError:
-            same = str(root) == project_path
-        if same:
-            matched.append(entry)
-    matched.sort(key=lambda item: str(item.get("updatedAt") or ""), reverse=True)
-    return matched
+    print(f"project_path={project_path}", file=sys.stderr)
+    history = _cline_history_output(project_path, cline_clean_env(), menu=True)
+    result = _cline_history_request("project", project=str(project_path), history=history, latest=False)
+    print("result=<private>", file=sys.stderr)
+    return result
 
 
 def pick_from_menu(title: str, rows: list[tuple[str, str]]) -> str:
     """Print a numbered menu to stderr and return the selected key.
 
-    Args:
-        title: Heading shown above the menu.
-        rows: ``(key, label)`` pairs; the label is displayed, the key returned.
 
-    Returns:
-        The chosen key, or ``""`` when the user cancels with empty input or EOF.
+    Parameters: title - heading; rows - keys and displayed labels.
+    Returns: selected key or empty text on cancellation.
     """
+    print("title=<heading> rows=<private>", file=sys.stderr)
     if not rows:
+        print("result=<private>", file=sys.stderr)
         return ""
     print(title, file=sys.stderr)
     for index, (_key, label) in enumerate(rows, start=1):
         print(f"  {index}. {label}", file=sys.stderr)
     print("Select a number (Enter to cancel): ", end="", file=sys.stderr, flush=True)
     try:
-        choice = sys.stdin.readline().strip()
-    except (EOFError, KeyboardInterrupt):
-        return ""
-    if not choice:
-        return ""
-    try:
-        position = int(choice)
-    except ValueError:
-        return ""
-    if 1 <= position <= len(rows):
-        return rows[position - 1][0]
-    return ""
+        number = int(sys.stdin.readline().strip())
+    except (ValueError, EOFError, KeyboardInterrupt):
+        number = None
+    index = _cline_history_request("position", number=number if number is not None and
+                                   0 <= number <= sys.maxsize else None, count=len(rows))
+    result = rows[index][0] if index is not None else ""
+    print("result=<private>", file=sys.stderr)
+    return result
 
 
 def cmd_resume_cline(args) -> int:
@@ -135,13 +120,19 @@ def cmd_resume_cline(args) -> int:
     no prompt/``--id`` on a TTY ``clr`` shows a numbered menu of this repo's
     sessions and resumes the chosen one with ``cline --id``. An explicit
     ``--id`` or prompt bypasses the menu. Use ``clra`` for the all-repos picker.
+
+    Parameters: args - parsed resume options.
+    Returns: launch status or cancellation code.
     """
+    print("args=<resume options>", file=sys.stderr)
     project_path = resolve_project_root()
     prompt = "" if not args.prompt and sys.stdin.isatty() else (prompt_from_args_or_stdin(args.prompt) or "")
     supergoal_repo, supergoal_requested = _supergoal_args(args)
     if not prompt and supergoal_requested:
         print(fetch_supergoal_research(supergoal_repo))
-        return 0
+        status = 0
+        print(status, file=sys.stderr)
+        return status
     if prompt:
         if (getattr(args, "goal", False) or supergoal_requested) and not getattr(args, "no_goal", False):
             prompt = prefix_goal(prompt)
@@ -157,24 +148,26 @@ def cmd_resume_cline(args) -> int:
                 "clr found no Cline session for this repo; pass --id <session-id> or use clra for all repos.",
                 file=sys.stderr,
             )
-            return 2
-        rows = []
-        for entry in sessions:
-            label = _strip_cline_prompt(entry.get("prompt", "")) or "(no prompt)"
-            stamp = str(entry.get("updatedAt") or "")[:16].replace("T", " ")
-            rows.append((str(entry["sessionId"]), f"{stamp}  {label[:70]}"))
+            status = 2
+            print(status, file=sys.stderr)
+            return status
+        rows = [tuple(row) for row in _cline_history_request("rows", entries=sessions)]
         session_id = pick_from_menu(
             f"Cline sessions for {human_project_name(project_path)}:", rows
         )
         if not session_id:
-            return 0
+            status = 0
+            print(status, file=sys.stderr)
+            return status
     elif not session_id:
         session_id = latest_cline_session_id(project_path)
     if not session_id:
         print("clr found no Cline session for this repo; pass --id <session-id>.", file=sys.stderr)
-        return 2
+        status = 2
+        print(status, file=sys.stderr)
+        return status
     prompt = apply_night_mode_prompt(prompt, getattr(args, "night_mode", False))
-    return launch_agent(
+    status = launch_agent(
         "cline",
         prompt,
         resume=True,
@@ -183,6 +176,8 @@ def cmd_resume_cline(args) -> int:
         session_id=session_id,
         no_skills=getattr(args, "no_skills", False),
     )
+    print(status, file=sys.stderr)
+    return status
 
 
 def cmd_resume_cline_all(args) -> int:
