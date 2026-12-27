@@ -2,13 +2,14 @@
 """
 tracker_research.py — Supergoal repository-context research helpers.
 
-Self-contained network/parse helpers (standard library only) used to gather a
+Network and parsing helpers used to gather a
 repository's "supergoal" context for prompt injection: GitHub slug normalization,
 local git remote resolution, GitHub API/README fetches, README goal-line
 extraction, and a DuckDuckGo fallback search.
 """
 
 import html as html_module
+import sys
 import json
 import re
 from pathlib import Path
@@ -42,11 +43,18 @@ def normalize_github_slug(value: str | None) -> str | None:
 
 
 def _looks_like_repo_arg(value: str) -> bool:
-    """Return whether a value resembles a repository argument."""
-    if not value.strip() or value.startswith("-"):
-        return False
-    candidate = value.strip()
-    return "/" in candidate and all(not char.isspace() for char in candidate)
+    """Return whether a value resembles a repository argument.
+    Parameters: value - possible supergoal operand.
+    Returns: whether the token resembles a repository slug.
+    """
+    print("value=<private operand>", file=sys.stderr)
+    try:
+        from agent_model_catalog import _catalog
+    except ModuleNotFoundError:
+        from scripts.agent_model_catalog import _catalog
+    result = _catalog("repository", value=value)
+    print(result, file=sys.stderr)
+    return result
 
 
 def _read_git_config_value(key: str) -> str | None:
