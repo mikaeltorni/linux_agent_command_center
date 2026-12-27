@@ -1,4 +1,5 @@
 //! Runtime selectors use the launcher's live model definitions, including local overrides.
+mod argv;
 mod labels;
 mod vibe;
 
@@ -27,6 +28,10 @@ struct Tier {
 #[derive(Deserialize, Debug)]
 #[serde(rename_all = "snake_case")]
 enum Action {
+    Account,
+    Selectors,
+    Goals,
+    Repository,
     Normalize,
     Supported,
     Resolve,
@@ -47,6 +52,11 @@ enum Action {
 #[derive(Deserialize)]
 pub(super) struct Query {
     action: Action,
+    #[serde(default)]
+    words: Vec<String>,
+    #[serde(default)]
+    options: std::collections::HashMap<String, bool>,
+    enabled: Option<bool>,
     kind: String,
     value: String,
     models: Vec<Model>,
@@ -79,11 +89,11 @@ fn flag<'a>(models: &'a [Model], value: &str) -> Option<&'a str> {
 }
 
 /// Parse a model and tier together, giving whole names priority.
-/// Parameters: query - selector and catalog.
+/// Parameters: query - model and tier catalog; token - candidate selector.
 /// Returns: resolved id and tier when both are present.
-fn combined(query: &Query) -> Option<(&str, &str)> {
-    eprintln!("query=<selector>");
-    let value = query.value.strip_prefix('-').unwrap_or(&query.value);
+fn combined<'a>(query: &'a Query, token: &str) -> Option<(&'a str, &'a str)> {
+    eprintln!("query=<catalog> token=<private selector>");
+    let value = token.strip_prefix('-').unwrap_or(token);
     let mut result = None;
     if flag(&query.models, value).is_none() {
         let mut suffixes: Vec<_> = query
@@ -213,7 +223,11 @@ pub(super) fn answer(query: Query) -> Value {
         Action::Supported => json!(supported(&query)),
         Action::Resolve => json!(resolve(&query)),
         Action::Flag => json!(flag(&query.models, value)),
-        Action::Combined => json!(combined(&query)),
+        Action::Combined => json!(combined(&query, value)),
+        Action::Account => json!(argv::account(&query.words, value)),
+        Action::Selectors => json!(argv::selectors(&query)),
+        Action::Goals => json!(argv::goals(&query.words, value, query.enabled)),
+        Action::Repository => json!(argv::repository(value)),
         Action::Split => json!(labels::split(&query, value)),
         Action::List => json!(list(&query)),
         Action::PublicOnly => json!(public_only(value)),
