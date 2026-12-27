@@ -11,7 +11,11 @@ from pathlib import Path
 
 
 def all_processes() -> dict[int, dict]:
-    """Collect process metadata used for agent discovery."""
+    """Collect process metadata used for agent discovery.
+    Parameters: none
+    Returns: process records by PID.
+    """
+    print("parameters=none", file=sys.stderr)
     uid = os.getuid()
     processes = {}
     for entry in Path("/proc").iterdir():
@@ -31,18 +35,25 @@ def all_processes() -> dict[int, dict]:
             "cmdline": cmdline,
             "env": None,
         }
+    print("processes=<redacted>", file=sys.stderr)
     return processes
 
 
 def has_ancestor(pid: int, ancestor_pids: set[int], parent_by_pid: dict[int, int]) -> bool:
-    """Return whether a process descends from a target PID."""
+    """Return whether a process descends from a target PID.
+    Parameters: pid - child PID; ancestor_pids - target PIDs; parent_by_pid - parent map.
+    Returns: whether a target occurs on the parent chain.
+    """
+    print(f"pid={pid} ancestor_pids={ancestor_pids} parent_by_pid={parent_by_pid}", file=sys.stderr)
     seen = set()
     current = parent_by_pid.get(pid, 0)
     while current and current not in seen:
         if current in ancestor_pids:
+            print(True, file=sys.stderr)
             return True
         seen.add(current)
         current = parent_by_pid.get(current, 0)
+    print(False, file=sys.stderr)
     return False
 
 
@@ -98,7 +109,11 @@ def classify_process(proc: dict) -> dict | None:
 
 
 def scan_live_agents(state: dict) -> list[str]:
-    """Discover live agent processes and update tracker state."""
+    """Discover live agent processes and update tracker state.
+    Parameters: state - mutable tracker state.
+    Returns: newly discovered labels.
+    """
+    print("state=<redacted>", file=sys.stderr)
     processes = all_processes()
     parent_by_pid = {pid: proc["ppid"] for pid, proc in processes.items()}
     candidates = {}
@@ -146,6 +161,7 @@ def scan_live_agents(state: dict) -> list[str]:
         added.append(info["label"])
     if added:
         append_log("discovered: " + ", ".join(added))
+    print("added=<redacted>", file=sys.stderr)
     return added
 
 
@@ -228,7 +244,7 @@ def latest_grok_session_id(
         since_epoch - earliest launch time; exclude_ids - already claimed identifiers.
     Returns: selected conversation identifier or an empty string.
     """
-    print(f"project_path={project_path} codex_home={codex_home} since_epoch={since_epoch} exclude_ids={exclude_ids}", file=sys.stderr)
+    print(f"project_path={project_path} codex_home={codex_home} since_epoch={since_epoch} exclude_ids=<redacted>", file=sys.stderr)
     from urllib.parse import quote
 
     root = Path(codex_home or AGENT_TYPES["grok"]["codex_home"]) / "sessions"
@@ -245,7 +261,7 @@ def latest_grok_session_id(
     except RuntimeError as exc:
         append_log(f"grok session lookup failed project={project_path} error={exc}")
         result = ""
-    print(result, file=sys.stderr)
+    print("session=<redacted>", file=sys.stderr)
     return result
 
 
@@ -369,7 +385,7 @@ def lookup_runtime_session_id(
         result = latest_session_id(kind, project_path, codex_home)
     else:
         result = ""
-    print(result, file=sys.stderr)
+    print("session=<redacted>", file=sys.stderr)
     return result
 
 
@@ -412,7 +428,7 @@ def runtime_session_id_exists(entry: dict, session_id: str) -> bool:
     Parameters: entry - saved launch; session_id - candidate identifier.
     Returns: whether this conversation can be restored.
     """
-    print(f"entry=<redacted launch>, session_id={session_id}", file=sys.stderr)
+    print(f"entry=<redacted launch>, session_id=<redacted>", file=sys.stderr)
     _result = _runtime_session_id_exists_impl(entry, session_id)
     print(_result, file=sys.stderr)
     return _result
@@ -423,7 +439,7 @@ def _runtime_session_id_exists_impl(entry: dict, session_id: str) -> bool:
     Parameters: entry - session registry row; session_id - upstream identifier.
     Returns: whether the exact session can be safely selected for restore.
     """
-    print(f"entry={object.__repr__(entry)} session_id={session_id}", file=sys.stderr)
+    print(f"entry={object.__repr__(entry)} session_id=<redacted>", file=sys.stderr)
     runtime_id = str(session_id or "").strip()
     if not runtime_id:
         print(False, file=sys.stderr)
@@ -549,14 +565,21 @@ def resolve_runtime_session_id_for_restore(entry: dict) -> str:
 
 
 def maybe_capture_wrapped_runtime_session_id(kind: str, project_path: str, env: dict | None = None) -> None:
-    """Persist a validated upstream runtime session id for the active wrapped tmux session."""
+    """Persist a validated upstream runtime session id for the active wrapped tmux session.
+    Parameters: kind - harness; project_path - working directory; env - launch environment.
+    Returns: None.
+    """
+    print(f"kind={kind} project_path={project_path} env=<redacted>", file=sys.stderr)
     if not session_run_active():
+        print(None, file=sys.stderr)
         return
     tmux_name = current_tmux_session_name()
     if not tmux_name or not tmux_name.startswith("acc-"):
+        print(None, file=sys.stderr)
         return
     entry = get_session_by_tmux_name(tmux_name)
     if not entry:
+        print(None, file=sys.stderr)
         return
     candidate = lookup_runtime_session_id(kind, project_path, env, entry=entry)
     persist_runtime_session_id_for_entry(
@@ -564,3 +587,4 @@ def maybe_capture_wrapped_runtime_session_id(kind: str, project_path: str, env: 
         candidate,
         validator=runtime_session_id_exists,
     )
+    print(None, file=sys.stderr)
