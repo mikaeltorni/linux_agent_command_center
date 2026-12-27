@@ -185,9 +185,8 @@ _register_reassert_title_parser = _bind_partial(_register_tracker_command, 'reas
 def _register_sessions_parser(sub, parser):
     """Register the 'sessions' subparser, nested subparsers, options and defaults.
 
-    Thin wrapper delegating to __register_sessions_parser_impl.
-    Parameters: sub, parser.
-    Returns: the __register_sessions_parser_impl result.
+    Parameters: sub - dispatcher subparser action; parser - root parser.
+    Returns: the configured sessions parser.
     """
     print(f"sub={sub}, parser={parser}", file=sys.stderr)
     _result = __register_sessions_parser_impl(sub, parser)
@@ -200,9 +199,8 @@ __register_sessions_parser_impl = _bind_partial(_register_tracker_command, 'sess
 def _register_transfer_parser(sub, parser):
     """Register the 'transfer' subparser, nested subparsers, options and defaults.
 
-    Thin wrapper delegating to __register_transfer_parser_impl.
-    Parameters: sub, parser.
-    Returns: the __register_transfer_parser_impl result.
+    Parameters: sub - dispatcher subparser action; parser - root parser.
+    Returns: the configured transfer parser.
     """
     print(f"sub={sub}, parser={parser}", file=sys.stderr)
     _result = __register_transfer_parser_impl(sub, parser)
