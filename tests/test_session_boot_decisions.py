@@ -101,3 +101,63 @@ def restore(tmp_path, monkeypatch, kind, request_fields, completion):
     assert "native" in argv
     print("result=<redacted pane arguments>")
     return argv
+
+
+@pytest.mark.parametrize("screens,expected", [
+    (["%5 12 0 1\n──\n > \n\n──"], True),
+    (["%5 12 1 1\n──\n>\n──"], False),
+    (["%5 12 0 1\n──\n> draft\n──", "%5 13 0 1\n──\n>\n──"], False),
+    (["%5 12 0 0\n──\n>\n──", "invalid"], False),
+])
+def test_restore_vibe_composer(tmp_path, monkeypatch, screens, expected):
+    """Send only to the same detached empty Vibe editor after recovery.
+    Parameters: tmp_path - isolated tracker; monkeypatch - process mocks;
+        screens - synthetic pane snapshots; expected - whether input should be sent.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path} monkeypatch={monkeypatch} screens=<fixture> expected={expected}")
+    from types import SimpleNamespace
+    from unittest.mock import patch
+
+    monkeypatch.setattr(sessions, "vibe_projection_checkpoint", lambda *args, **kwargs: None)
+    lookup = lambda *args, **kwargs: ("prompt" if "reopened_at_ns" in kwargs else "open", 3 * 10**9)
+    monkeypatch.setattr(session_worktree, "vibe_turn_recovery_state", lookup)
+    outputs = [*screens, "submitted"]
+    run = Mock(side_effect=[SimpleNamespace(stdout=text, returncode=0) for text in outputs])
+    with patch.object(sessions, "subprocess", SimpleNamespace(run=run, TimeoutExpired=TimeoutError)):
+        restore(tmp_path, monkeypatch, "vibe", {}, {})
+    calls = [call.args[0] for call in run.call_args_list]
+    assert len(calls) == len(screens) + int(expected)
+    assert all(cmd[:2] == ["tmux", "display-message"] for cmd in calls[:len(screens)])
+    if expected:
+        assert calls[-1][:5] == ["tmux", "if-shell", "-F", "-t", "%5"]
+        assert "#{==:#{pane_pid},12}" in calls[-1][5]
+        assert "#{alternate_on}" in calls[-1][5]
+        assert sessions.BOOT_CONTINUATION_PROMPT in calls[-1][6]
+    print(None)
+
+
+@pytest.mark.parametrize("placeholder", ["Ask anything...", "Plan something..."])
+def test_cline_composer_input(monkeypatch, placeholder):
+    """Check both Cline placeholders and preserve shell punctuation in literal input.
+    Parameters: monkeypatch - isolated tmux; placeholder - empty editor label.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch} placeholder={placeholder}")
+    from types import SimpleNamespace
+    import shlex
+
+    run = Mock(side_effect=[
+        SimpleNamespace(stdout=f"%10 3 0 0\n{placeholder}", returncode=0),
+        SimpleNamespace(stdout="submitted", returncode=0),
+    ])
+    monkeypatch.setattr(sessions.subprocess, "run", run)
+    prompt = "continue 'saved' task"
+    assert sessions._submit_boot_prompt("pane", prompt)
+    argv = run.call_args.args[0]
+    assert argv[:5] == ["tmux", "if-shell", "-F", "-t", "%10"]
+    assert argv[5] == ("#{&&:#{==:#{session_attached},0},#{&&:#{==:#{pane_pid},3},"
+                       "#{&&:#{==:#{pane_dead},0},#{==:#{pane_in_mode},0}}}}")
+    assert argv[6] == (f"send-keys -t %10 -l {shlex.quote(prompt)} ; "
+                       "send-keys -t %10 Enter ; display-message -p submitted")
+    print(None)
