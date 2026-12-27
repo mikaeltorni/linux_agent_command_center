@@ -95,7 +95,7 @@ def workflow_prompt_mode(prompt: str) -> str:
     Parameters: prompt - submitted user text.
     Returns: continue, question, or task for unclassified implementation requests.
     """
-    print(f'prompt={prompt}')
+    print('prompt=<redacted text>')
     text = prompt.strip().lower()
     if re.match(r'^/?(?:cont(?:inue)?|resume)(?:[.!\s]|$)', text):
         result = 'continue'

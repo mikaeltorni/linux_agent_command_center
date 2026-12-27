@@ -13,7 +13,7 @@ def workflow_interaction(progress: WorkflowProgress) -> dict:
     Parameters: progress - parsed plan and observed turn state.
     Returns: activity mode, state and display label, or an empty mapping.
     """
-    print(f'progress={progress}')
+    print('progress=<redacted workflow>')
     result = {}
     if progress.interaction_mode:
         mode, state = progress.interaction_mode, progress.interaction_state
@@ -32,7 +32,7 @@ def parse_native_workflow_prompt(item: dict, started_turn: str = '') -> tuple[st
     Parameters: item - decoded native rollout record; started_turn - observed native turn id.
     Returns: activity, UTC epoch and text for genuine user input, or None for other records.
     """
-    print(f'item={item} started_turn={started_turn}')
+    print(f'item=<redacted event> started_turn={started_turn}')
     result = None
     payload = item.get('payload') or {}
     if not isinstance(payload, dict):
@@ -69,7 +69,7 @@ def parse_native_workflow_prompt(item: dict, started_turn: str = '') -> tuple[st
                 result = mode, stamp.timestamp(), text.strip() or '[Image attachment]'
         except (KeyError, ValueError, TypeError, AttributeError):
             pass
-    print(result)
+    print('result=<redacted text>' if result else None)
     return result
 
 
@@ -79,7 +79,7 @@ def native_workflow_continuation(payload: dict) -> bool:
     Parameters: payload - decoded native lifecycle payload.
     Returns: True only for a goal-triggered task start.
     """
-    print(f'payload={payload}')
+    print('payload=<redacted event>')
     attribution = payload.get('turn_attribution')
     result = (payload.get('type') == 'task_started' and isinstance(attribution, dict)
               and attribution.get('turn_trigger') == 'goal')
@@ -93,7 +93,7 @@ def parse_native_goal_creation(item: dict) -> tuple[float, str] | None:
     Parameters: item - decoded native rollout record.
     Returns: creation event time and goal text, or None for other records.
     """
-    print(f'item={item}')
+    print('item=<redacted event>')
     result = None
     payload = item.get('payload')
     if (item.get('type') == 'event_msg' and isinstance(payload, dict)
@@ -109,7 +109,7 @@ def parse_native_goal_creation(item: dict) -> tuple[float, str] | None:
                     result = stamp.timestamp(), goal['objective']
             except (AttributeError, KeyError, TypeError, ValueError, OverflowError):
                 pass
-    print(result)
+    print('result=<redacted text>' if result else None)
     return result
 
 
@@ -119,7 +119,7 @@ def parse_native_workflow_event(item: dict) -> tuple[str, str, float, bool] | No
     Parameters: item - decoded native rollout record.
     Returns: event selector, turn id, epoch and continuation flag, or None for unrelated/bad records.
     """
-    print(f'item={item}')
+    print('item=<redacted event>')
     result = None
     try:
         payload = item.get('payload')
