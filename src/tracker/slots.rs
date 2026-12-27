@@ -9,6 +9,8 @@ const STATUSES: [&str; 5] = ["queued", "running", "done", "failed", "cancelled"]
 #[serde(tag = "action", rename_all = "snake_case")]
 pub enum Operation {
     Counts {
+        #[serde(default)]
+        line: bool,
         statuses: Vec<String>,
     },
     Running {
@@ -76,6 +78,16 @@ fn totals<'a>(statuses: impl Iterator<Item = &'a str>) -> Object {
 pub(super) fn display(items: &[Value]) -> String {
     eprintln!("items=<queue>");
     let counts = totals(items.iter().filter_map(|row| row["status"].as_str()));
+    let result = summary(&counts);
+    eprintln!("result={result}");
+    result
+}
+
+/// Format known states in monitor order.
+/// Parameters: counts - totals by status.
+/// Returns: public queue summary.
+fn summary(counts: &Object) -> String {
+    eprintln!("counts={counts:?}");
     let result = STATUSES
         .map(|name| format!("{name} {}", counts[name]))
         .join(", ");
@@ -172,8 +184,9 @@ fn arguments(
 pub fn answer(operation: Operation) -> Value {
     eprintln!("operation=<queue>");
     let result = match operation {
-        Operation::Counts { statuses } => {
-            Value::Object(totals(statuses.iter().map(String::as_str)))
+        Operation::Counts { statuses, line } => {
+            let counts = totals(statuses.iter().map(String::as_str));
+            if line { json!(summary(&counts)) } else { Value::Object(counts) }
         }
         Operation::Running { statuses, agents } => json!(occupied(&statuses, &agents)),
         Operation::Slot {
