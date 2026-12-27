@@ -299,7 +299,7 @@ def _transfer_codex_instance_options(*, logged_in_only: bool = False) -> list[tu
                bool(row.get("logged_in")), bool(row.get("selected"))) for row in list_instances()],
     )
     rows = list(map(tuple, choices))
-    print(rows, file=sys.stderr)
+    print("rows=<private accounts>", file=sys.stderr)
     return rows
 
 
@@ -383,7 +383,7 @@ def _launch_transfer_selection(
     Returns: transfer status.
     """
     print(f"session_id={session_id} harness={harness} prompt=<redacted> "
-          f"codex_instance={codex_instance} model={model} effort={effort} image_paths={image_paths}", file=sys.stderr)
+          f"codex_instance={codex_instance} model={model} effort={effort} image_paths=<private>", file=sys.stderr)
     if HARNESS_TO_KIND.get(harness) == "antigravity":
         model, effort = antigravity_selection(model, effort)
     status = cmd_transfer(
@@ -409,8 +409,12 @@ def _launch_transfer_selection(
 
 
 def _transfer_session_with_menu(session_id: str) -> int:
-    """Open the reusable receiver picker for a browser-selected source."""
-    return select_transfer_agent_interactive(
+    """Open the reusable receiver picker for a browser-selected source.
+    Parameters: session_id - source identifier.
+    Returns: transfer status.
+    """
+    print("session_id=<private>", file=sys.stderr)
+    status = select_transfer_agent_interactive(
         session_id,
         _transfer_agent_options(),
         _launch_transfer_selection,
@@ -418,11 +422,19 @@ def _transfer_session_with_menu(session_id: str) -> int:
         models_by_harness=_transfer_model_options(),
         efforts_for_selection=_transfer_effort_options,
     )
+    print(status, file=sys.stderr)
+    return status
 
 
 def cmd_transfer_menu(args) -> int:
-    """Open the reusable receiver picker for an explicitly supplied source."""
-    return _transfer_session_with_menu(str(args.source_session or "").strip())
+    """Open the reusable receiver picker for an explicitly supplied source.
+    Parameters: args - parsed transfer menu arguments.
+    Returns: transfer status.
+    """
+    print("args=<private source>", file=sys.stderr)
+    status = _transfer_session_with_menu(str(args.source_session or "").strip())
+    print(status, file=sys.stderr)
+    return status
 
 
 def _focused_transfer_destinations(
@@ -450,7 +462,7 @@ def _focused_transfer_destinations(
             )
         elif (kind, 1) in available:
             destinations.append((label, harness, None, remaining_usage_windows(snapshot, kind, None, now)))
-    print(destinations, file=sys.stderr)
+    print("destinations=<private accounts>", file=sys.stderr)
     return destinations
 
 
