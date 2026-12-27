@@ -132,6 +132,7 @@ pub(crate) fn cancel_orphans(tracker: &Tracker, state: &mut Object) -> Vec<Strin
 /// Parameters: tracker - files and log; state - agent table.
 /// Returns: whether an item changed.
 fn finish_ended_items(tracker: &Tracker, state: &mut Object) -> bool {
+    eprintln!("tracker=<private> state=<private>");
     let active: Vec<String> = rows(state, "agents").map(|(_, agent)| text(agent, "queue_id").to_string()).filter(|id| !id.is_empty()).collect();
     let time = clock::now_micros();
     let changed = edit_items(state, |item| {
@@ -147,6 +148,7 @@ fn finish_ended_items(tracker: &Tracker, state: &mut Object) -> bool {
         tracker.log.add(&format!("queue orphan done {id} age={:.0}s", age as f64 / 1e6));
         true
     });
+    eprintln!("{}", changed > 0);
     changed > 0
 }
 

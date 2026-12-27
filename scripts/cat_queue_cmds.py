@@ -31,7 +31,7 @@ def queue_qwen_turn(
     Parameters: prompt - task prompt; resume - whether to continue a session; session_id - conversation identifier; resume_all - whether to browse all repositories; completion_message - completion announcement; reasoning_effort - requested reasoning tier; note_text - original note prompt; image_paths - validated attached images; no_skills - whether to bypass the launch-time skill filter; model - explicit model identifier.
     Returns: runtime status code, including validation or cancellation results.
     """
-    print(f"prompt={prompt} resume={resume} session_id={session_id} resume_all={resume_all} completion_message={completion_message} reasoning_effort={reasoning_effort} note_text={note_text} image_paths={image_paths} no_skills={no_skills} model={model}", file=sys.stderr)
+    print(f"prompt=<private> resume={resume} session_id=<private> resume_all={resume_all} completion_message=<private> reasoning_effort={reasoning_effort} note_text=<private> image_paths=<private> no_skills={no_skills} model={model}", file=sys.stderr)
     if not prompt and not resume:
         print("qa requires a prompt.", file=sys.stderr)
         _selector_result = 2
@@ -104,7 +104,7 @@ def cmd_queue_qwen(args) -> int:
     Parameters: args - parsed frontend options.
     Returns: runtime status code, including validation or cancellation results.
     """
-    print(f"args={args}", file=sys.stderr)
+    print("args=<private>", file=sys.stderr)
     project_path = resolve_project_root()
     raw_prompt = prompt_from_args_or_stdin(args.prompt, allow_empty=getattr(args, "commit_mode", False))
     supergoal_repo, supergoal_requested = _supergoal_args(args)
@@ -160,10 +160,10 @@ def cmd_resume_qwen(args) -> int:
     """Resume a qwen session.
 
     Thin wrapper delegating to _cmd_resume_qwen_impl.
-    Parameters: args.
+    Parameters: args - parsed resume options.
     Returns: the _cmd_resume_qwen_impl result.
     """
-    print(f"args={args}", file=sys.stderr)
+    print("args=<private>", file=sys.stderr)
     _result = _cmd_resume_qwen_impl(args)
     print(_result, file=sys.stderr)
     return _result
@@ -180,7 +180,7 @@ def _cmd_resume_qwen_impl(args) -> int:
     Parameters: args - parsed frontend options.
     Returns: runtime status code, including validation or cancellation results.
     """
-    print(f"args={args}", file=sys.stderr)
+    print("args=<private>", file=sys.stderr)
     resume_all = getattr(args, "resume_all", False)
     project_path = (
         resolve_project_root() if resume_all else resolve_resume_project_root()
@@ -269,21 +269,27 @@ def _cmd_resume_qwen_impl(args) -> int:
 
 
 def running_qwen_count(state: dict) -> int:
-    """Count queued and directly tracked Qwen turns."""
+    """Count queued and directly tracked Qwen turns.
+    Parameters: state - locked tracker snapshot.
+    Returns: the larger of the active and running counts.
+    """
+    print("state=<private>", file=sys.stderr)
     queue_running = sum(1 for item in state.get("qwen_queue", []) if item.get("status") == "running")
     active_qwen_turns = sum(
         1
         for agent in state.get("agents", {}).values()
         if agent.get("kind") == "qwen" and agent.get("active_turn")
     )
-    return max(queue_running, active_qwen_turns)
+    count = max(queue_running, active_qwen_turns)
+    print(count, file=sys.stderr)
+    return count
 
 
 def wait_for_qwen_slot_and_exec(item_id: str) -> int:
     """Wait for Qwen capacity, then execute the queued item.
 
     Thin wrapper delegating to _wait_for_qwen_slot_and_exec_impl.
-    Parameters: item_id.
+    Parameters: item_id - queue entry identifier.
     Returns: the _wait_for_qwen_slot_and_exec_impl result.
     """
     print(f"item_id={item_id}", file=sys.stderr)
@@ -390,7 +396,11 @@ def _wait_for_qwen_slot_and_exec_impl(item_id: str) -> int:
 
 
 def mark_running_queue_done(state: dict) -> None:
-    """Finish queue entries that no active agent owns."""
+    """Finish queue entries that no active agent owns.
+    Parameters: state - locked tracker snapshot.
+    Returns: None.
+    """
+    print("state=<private>", file=sys.stderr)
     active_queue_ids = {
         agent.get("queue_id")
         for agent in state.get("agents", {}).values()
@@ -408,6 +418,7 @@ def mark_running_queue_done(state: dict) -> None:
             item["status"] = "done"
             item["finished_at"] = item.get("finished_at") or now()
             append_log(f"queue orphan done {item.get('id', '')} age={age:.0f}s")
+    print(None, file=sys.stderr)
 
 
 def cmd_queue_worker(_args) -> int:
