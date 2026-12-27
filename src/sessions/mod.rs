@@ -126,6 +126,7 @@ pub fn get(root: &Path, id: &str) -> io::Result<Option<Row>> {
 /// Parameters: root - tracker state directory.
 /// Returns: the rows, or the read error.
 pub fn list(root: &Path) -> io::Result<Vec<Value>> {
+    eprintln!("root={}", root.display());
     let mut found: Vec<Row> = registry::sessions(root)?
         .into_iter()
         .filter_map(|(_, row)| match row {
@@ -136,7 +137,9 @@ pub fn list(root: &Path) -> io::Result<Vec<Value>> {
     found.iter_mut().for_each(rows::normalize);
     // A stable sort on the reversed order keeps the tie order of Python's reverse sort.
     found.sort_by(|a, b| opened(b).cmp(opened(a)));
-    Ok(found.into_iter().map(Value::Object).collect())
+    let result = found.into_iter().map(Value::Object).collect();
+    eprintln!("result=<redacted sessions>");
+    Ok(result)
 }
 
 /// Read when a session was last opened.

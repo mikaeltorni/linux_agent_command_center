@@ -446,15 +446,15 @@ def select_codex_transfer_destination(
 ) -> int | None:
     """Pick one registered destination account for a STOPPED Codex batch.
 
-    Args:
-        options: Transfer-picker account rows (label, id, selected).
+    Parameters: options - Transfer-picker account rows (label, id, selected).
         source_count: Number of eligible source terminals shown for confirmation.
 
-    Returns:
-        The selected account id, or ``None`` when cancelled or unavailable.
+    Returns: the selected account id, or ``None`` when cancelled or unavailable.
     """
+    print(f"options=<redacted> source_count={source_count}", file=sys.stderr)
     if not sys.stdin.isatty() or not options:
         logger.warning("batch transfer picker unavailable tty=%s options=%s", sys.stdin.isatty(), len(options))
+        print(None, file=sys.stderr)
         return None
     _prepare_terminal_menu()
     selected = next((index for index, row in enumerate(options) if row[2]), 0)
@@ -468,11 +468,14 @@ def select_codex_transfer_destination(
         try:
             key = _read_key()
         except KeyboardInterrupt:
+            print(None, file=sys.stderr)
             return None
         if not key:
             logger.warning("batch transfer picker input closed")
+            print(None, file=sys.stderr)
             return None
         if key == "\x1b":
+            print(None, file=sys.stderr)
             return None
         if key == "\x1b[A":
             selected = (selected - 1) % len(options)
@@ -481,6 +484,7 @@ def select_codex_transfer_destination(
         elif key in {"\n", "\r"}:
             destination = options[selected][1]
             logger.info("batch transfer destination selected instance=%s sources=%s", destination, source_count)
+            print(destination, file=sys.stderr)
             return destination
 
 
@@ -503,10 +507,11 @@ def select_transfer_agent_interactive(
     """Pick a receiver/account/model/effort and edit guidance in one menu.
 
     Thin wrapper delegating to _select_transfer_agent_interactive_impl.
-    Parameters: source_session, options, transfer_fn, codex_instances, models_by_harness, efforts_for_selection.
+    Parameters: source_session - source ID; options - agents; transfer_fn - launch callback;
+        codex_instances - accounts; models_by_harness - model choices; efforts_for_selection - effort callback.
     Returns: the _select_transfer_agent_interactive_impl result.
     """
-    print(f"source_session={source_session}, options={options}, transfer_fn={transfer_fn}, codex_instances={codex_instances}, models_by_harness={models_by_harness}, efforts_for_selection={efforts_for_selection}", file=sys.stderr)
+    print("source_session=<redacted> options=<redacted> transfer_fn=<callback> codex_instances=<redacted> models_by_harness=<redacted> efforts_for_selection=<callback>", file=sys.stderr)
     _result = _select_transfer_agent_interactive_impl(source_session, options, transfer_fn, codex_instances=codex_instances, models_by_harness=models_by_harness, efforts_for_selection=efforts_for_selection)
     print(_result, file=sys.stderr)
     return _result
@@ -536,26 +541,18 @@ def _select_transfer_agent_interactive_impl(
     the agent stage. Keeping navigation vertical prevents provider, account,
     model, or effort shortcuts from stealing receiver-prompt characters.
 
-    Args:
-        source_session: Stable registry id or tmux name of the source.
-        options: ``(label, harness)`` rows from ACC's shared harness catalog.
-        transfer_fn: Callback receiving source, harness, edited prompt, the
-            selected Codex instance id, model id, and reasoning effort.
-        codex_instances: ``(label, id, selected)`` registered account rows.
-        models_by_harness: Harness-keyed ``(label, model, selected)`` rows from
-            ACC's shared provider model catalogs.
-        efforts_for_selection: Callback returning valid ``(label, effort,
-            selected)`` rows for the active provider/model pair.
-
-    Returns:
-        Callback status, or zero when cancelled / unavailable.
+    Parameters: source_session - source ID; options - agents; transfer_fn - launch callback;
+        codex_instances - accounts; models_by_harness - model choices; efforts_for_selection - effort callback.
+    Returns: callback status or zero on cancellation or unavailable input.
     """
+    print("source_session=<redacted> options=<redacted> transfer_fn=<callback> codex_instances=<redacted> models_by_harness=<redacted> efforts_for_selection=<callback>", file=sys.stderr)
     if not sys.stdin.isatty() or not options:
         logger.warning(
             "transfer agent menu unavailable tty=%s options=%s",
             sys.stdin.isatty(),
             len(options),
         )
+        print(0, file=sys.stderr)
         return 0
     _prepare_terminal_menu()
     model_rows_by_harness = models_by_harness or {}
@@ -618,9 +615,11 @@ def _select_transfer_agent_interactive_impl(
             key = _read_key()
         except KeyboardInterrupt:
             print()
+            print(0, file=sys.stderr)
             return 0
         if not key:
             logger.warning("transfer agent picker input closed source=%s", source_session)
+            print(0, file=sys.stderr)
             return 0
         if key == "\x1b":
             if stage == "effort":
@@ -642,6 +641,7 @@ def _select_transfer_agent_interactive_impl(
                 stage = "agent"
                 continue
             print()
+            print(0, file=sys.stderr)
             return 0
         if key in {"\x1b[A"}:
             if stage == "effort":
@@ -713,7 +713,7 @@ def _select_transfer_agent_interactive_impl(
                 effort or "",
                 len(text),
             )
-            return transfer_fn(
+            result = transfer_fn(
                 source_session,
                 harness,
                 text,
@@ -721,6 +721,8 @@ def _select_transfer_agent_interactive_impl(
                 selected_model,
                 effort,
             )
+            print(result, file=sys.stderr)
+            return result
         elif key and key.isprintable():
             text = text[:caret] + key + text[caret:]
             caret += len(key)
