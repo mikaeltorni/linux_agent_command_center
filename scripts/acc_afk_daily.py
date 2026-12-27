@@ -41,7 +41,7 @@ def draw_daily_activity(canvas, activity, top, width, scale, presence=None):
     Parameters: canvas, activity, top, width, scale, presence.
     Returns: the _draw_daily_activity_impl result.
     """
-    print(f"canvas={canvas}, activity={activity}, top={top}, width={width}, scale={scale}, presence={presence}", file=sys.stderr)
+    print(f"canvas={canvas}, activity=<redacted>, top={top}, width={width}, scale={scale}, presence=<redacted>", file=sys.stderr)
     _result = _draw_daily_activity_impl(canvas, activity, top, width, scale, presence)
     print(_result, file=sys.stderr)
     return _result
@@ -52,7 +52,7 @@ def _draw_daily_activity_impl(canvas, activity, top, width, scale, presence=None
     Parameters: canvas - Tk drawing surface; activity - published activity document; top - vertical position; width - canvas width; scale - display scale; presence - optional overlay-format 24h summary line, falling back to the rolling commit count when absent.
     Returns: the bottom edge of the grid.
     """
-    print(f"canvas={canvas} activity={activity} top={top} width={width} scale={scale} presence={presence}")
+    print(f"canvas={canvas} activity=<redacted> top={top} width={width} scale={scale} presence=<redacted>")
     daily = activity.get("daily", {}) if isinstance(activity, dict) else {}
     daily = daily if isinstance(daily, dict) else {}
     commits = daily.get("commits", {}) if isinstance(daily.get("commits"), dict) else {}
@@ -358,7 +358,7 @@ def show_day_popup(window, canvas, activity, cell):
     Parameters: window - parent dashboard Tk; canvas - dashboard canvas; activity - published daily activity document; cell - (x0, y0, x1, y1, day) box.
     Returns: the popup Toplevel.
     """
-    print(f"window={window} canvas={canvas} activity={activity} cell={cell}")
+    print(f"window={window} canvas={canvas} activity=<redacted> cell={cell}")
     hide_day_popup(canvas)
     day = cell[4]
     bg = canvas.__dict__.get("_afk_bg", DASHBOARD_BG)
