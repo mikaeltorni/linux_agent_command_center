@@ -7,8 +7,7 @@ import os
 import sqlite3
 import subprocess
 import tempfile
-from bisect import bisect_right
-from datetime import date, datetime, time, timedelta
+from datetime import date, datetime
 from pathlib import Path
 import acc_native
 
@@ -94,13 +93,8 @@ def local_day_slices(start: float, end: float):
     Returns: list of local dates paired with interval seconds.
     """
     print(f"start={start} end={end}")
-    result = []
-    while start < end:
-        day = datetime.fromtimestamp(start).date()
-        midnight = datetime.combine(day + timedelta(days=1), time.min).timestamp()
-        stop = min(midnight, end)
-        result.append((day.isoformat(), stop - start))
-        start = stop
+    rows = acc_native.call(None, "daily_runtime", action="slices", start=start, end=end)
+    result = list(map(tuple, rows))
     print(result)
     return result
 
@@ -120,18 +114,9 @@ def _observed_windows(ledger: dict, path: Path) -> list[tuple[float, float]]:
         except OSError:
             saved = 0
         coverage = [[first, saved]]
-    candidates = [
-        tuple(row) for row in coverage
-        if isinstance(row, list) and len(row) == 2
-        and all(type(value) in (int, float) for value in row)
-        and 0 < row[0] < row[1] < 32_503_680_000
-    ]
-    result: list[tuple[float, float]] = []
-    for start, end in sorted(candidates):
-        if result and start <= result[-1][1]:
-            result[-1] = (result[-1][0], max(end, result[-1][1]))
-        else:
-            result.append((start, end))
+    rows = [[v if type(v) is int or (type(v) is float and math.isfinite(v)) else None for v in row]
+            for row in coverage if isinstance(row, list) and len(row) == 2]
+    result = list(map(tuple, acc_native.call(None, "daily_runtime", action="windows", raw=rows)))
     print(result)
     return result
 
@@ -179,40 +164,26 @@ class RuntimeLedger:
             self.first_observed_at = at
             self.dirty = True
         if previous is None or at > previous:
-            if previous is not None and at - previous <= MAX_SAMPLE_GAP_SECONDS:
-                if self.coverage and self.coverage[-1][1] >= previous:
-                    self.coverage[-1] = (self.coverage[-1][0], max(self.coverage[-1][1], at))
-                else:
-                    self.coverage.append((previous, at))
-                slices = local_day_slices(previous, at) if (self.previous_counts or self.previous_models) else ()
-                for day, seconds in slices:
-                    totals = self.daily.setdefault(day, {})
-                    for kind, count in self.previous_counts.items():
-                        totals[kind] = totals.get(kind, 0) + count * seconds
-                    day_models = self.daily_models.setdefault(day, {})
-                    for (model_name, kind, effort), count in self.previous_models.items():
-                        if not model_name or count <= 0:
-                            continue
-                        entry = day_models.get(model_name)
-                        if entry is None:
-                            entry = {"seconds": 0.0, "kind": kind, "efforts": {}}
-                            day_models[model_name] = entry
-                        entry["seconds"] = entry.get("seconds", 0.0) + count * seconds
-                        if kind and not entry.get("kind"):
-                            entry["kind"] = kind
-                        if effort:
-                            efforts = entry.setdefault("efforts", {})
-                            efforts[effort] = efforts.get(effort, 0.0) + count * seconds
-                    if not day_models:
-                        self.daily_models.pop(day, None)
-                self.dirty = True
-            stopped = any(active_counts.get(kind, 0) < count for kind, count in self.previous_counts.items()) or any(
-                normalized_models.get(key, 0) < count for key, count in self.previous_models.items()
-            )
+            dates = {date.fromtimestamp(t).isoformat() for t in (previous, at) if t is not None}
+            sample = {
+                "at": at, "previous": previous, "saved": self.saved_at, "dirty": self.dirty,
+                "gap": MAX_SAMPLE_GAP_SECONDS, "checkpoint": CHECKPOINT_SECONDS,
+                "tail": self.coverage[-1] if self.coverage else None,
+                "counts": self.previous_counts, "next": active_counts,
+                "models": list(self.previous_models.items()), "incoming": list(normalized_models.items()),
+                "daily": {d: self.daily[d] for d in dates if d in self.daily},
+                "details": {d: self.daily_models[d] for d in dates if d in self.daily_models},
+            }
+            update = acc_native.call(None, "daily_runtime", action="observe", sample=sample)
+            if update["interval"]:
+                self.coverage[len(self.coverage) - int(update["replace"]):] = [tuple(update["interval"])]
+            self.daily.update(update["daily"])
+            self.daily_models.update(update["details"])
+            self.dirty = update["dirty"]
             self.previous_at = at
             self.previous_counts = dict(active_counts)
             self.previous_models = normalized_models
-            if self.dirty and (stopped or self.saved_at is None or at - self.saved_at >= CHECKPOINT_SECONDS):
+            if update["save"]:
                 payload = {
                     "first_observed_at": self.first_observed_at,
                     "coverage": self.coverage,
@@ -301,26 +272,10 @@ def _measured_days(state_dir: Path, history_home: Path | None) -> dict[str, dict
     ledger = read_runtime(state_dir)
     days = validated_runtime_days(ledger.get("daily"))
     coverage = _observed_windows(ledger, state_dir / RUNTIME_FILENAME)
-    coverage_ends = [end for _, end in coverage]
     now = datetime.now().timestamp()
     try:
-        for kind, (_, start, end) in collect_runtime_spans(history_home, state_dir):
-            end = min(end, now)
-            cursor = start
-            # Skip covered prefixes quickly. A retained turn can straddle a
-            # tracker restart, so preserve only the spans outside its samples.
-            index = bisect_right(coverage_ends, cursor)
-            while cursor < end:
-                covered_start, covered_end = coverage[index] if index < len(coverage) else (end, end)
-                uncovered_end = min(end, covered_start)
-                if cursor < uncovered_end:
-                    day = datetime.fromtimestamp(cursor).date()
-                    slices = ((day.isoformat(), uncovered_end - cursor),) if day == datetime.fromtimestamp(uncovered_end).date() else local_day_slices(cursor, uncovered_end)
-                    for day_key, elapsed in slices:
-                        measured = days.setdefault(day_key, {})
-                        measured[kind] = measured.get(kind, 0) + elapsed
-                cursor = covered_end
-                index += 1
+        spans = [(kind, start, end) for kind, (_, start, end) in collect_runtime_spans(history_home, state_dir)]
+        days = acc_native.call(None, "daily_runtime", action="fill", days=days, coverage=coverage, spans=spans, now=now)
     except (OSError, ValueError, TypeError, sqlite3.Error) as exc:
         print(f"runtime history unavailable: {exc}")
 
