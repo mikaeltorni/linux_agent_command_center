@@ -69,12 +69,12 @@ def _boot_continuation(
     """Choose an immediate login continuation or a Vibe turn to watch during reopen.
 
     Thin wrapper delegating to __boot_continuation_impl.
-    Parameters: entry, runtime_id, boot_at, state_root.
-    Returns: the __boot_continuation_impl result.
+    Parameters: entry - saved session; runtime_id - conversation ID; boot_at - boot epoch in ns; state_root - tracker directory.
+    Returns: continuation prompt and watched Vibe turn.
     """
-    print(f"entry={entry}, runtime_id={runtime_id}, boot_at={boot_at}, state_root={state_root}", file=sys.stderr)
+    print(f"entry=<redacted session>, runtime_id=<redacted>, boot_at={boot_at}, state_root={state_root}", file=sys.stderr)
     _result = __boot_continuation_impl(entry, runtime_id, boot_at, state_root)
-    print(_result, file=sys.stderr)
+    print("result=<redacted continuation>", file=sys.stderr)
     return _result
 
 def __boot_continuation_impl(
@@ -86,7 +86,7 @@ def __boot_continuation_impl(
         boot_at - current boot epoch in nanoseconds; state_root - ACC state directory.
     Returns: immediate prompt and Vibe turn id to watch, each empty when unused.
     """
-    print(f"entry={object.__repr__(entry)} runtime_id={runtime_id} boot_at={boot_at} state_root={state_root}", file=sys.stderr)
+    print(f"entry=<redacted session> runtime_id=<redacted> boot_at={boot_at} state_root={state_root}", file=sys.stderr)
     from agent_workflow_status import (
         finish_registered_workflow,
         read_workflow_completion,
@@ -184,7 +184,7 @@ def __boot_continuation_impl(
 
             if not claude_turn_can_continue(runtime_id, env.get("CLAUDE_CONFIG_DIR") or "", requested_at, boot_at):
                 result = ""
-    print((result, vibe_turn_to_watch), file=sys.stderr)
+    print("result=<redacted continuation>", file=sys.stderr)
     return result, vibe_turn_to_watch
 
 
