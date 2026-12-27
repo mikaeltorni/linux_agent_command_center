@@ -164,7 +164,7 @@ pub(super) fn claude(mut command: Args) -> Value {
 /// Preserve only interactive Antigravity options.
 /// Parameters: command - original arguments, images - startup attachment flag.
 /// Returns: reusable prefix and final conversation selector.
-fn antigravity(command: Args, images: &str) -> Value {
+pub(super) fn antigravity(command: Args, images: &str) -> Value {
     eprintln!("command=<redacted> images={images}");
     let mut args = command.into_iter();
     let mut prefix: Args = args.next().into_iter().collect();

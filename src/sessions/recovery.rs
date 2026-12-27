@@ -48,7 +48,7 @@ fn peers(scope: &Scope) -> io::Result<Vec<Row>> {
 /// Find claims using the same OpenCode selector handling as atomic binding.
 /// Parameters: scope - checkout and provider, excluding this bookmark.
 /// Returns: unique conversation IDs or a registry read error.
-pub(super) fn claims(scope: Scope) -> io::Result<Value> {
+pub(super) fn claims(scope: Scope) -> io::Result<BTreeSet<String>> {
     eprintln!("scope=<redacted>");
     let ids: BTreeSet<_> = peers(&scope)?
         .iter()
@@ -57,7 +57,41 @@ pub(super) fn claims(scope: Scope) -> io::Result<Value> {
         .filter(|id| !id.is_empty())
         .collect();
     eprintln!("result=<redacted conversations>");
-    Ok(json!(ids))
+    Ok(ids)
+}
+
+/// Check the proposed conversation before any provider lookup or locked binding.
+/// Parameters: scope - bookmark and checkout; row - captured IDs; candidate - proposed native ID.
+/// Returns: normalized conversation if available, otherwise null, or a registry error.
+pub(super) fn candidate(scope: Scope, row: Row, candidate: String) -> io::Result<Value> {
+    eprintln!("scope=<redacted> row=<redacted> candidate=<redacted>");
+    let id = strip(&candidate);
+    let allowed = registry::accepts(&row, id) && !claims(scope)?.contains(id);
+    let result = if allowed { json!(id) } else { Value::Null };
+    eprintln!("result=<redacted conversation>");
+    Ok(result)
+}
+
+/// Extract only the explicit conversation named by a provider launch.
+/// Parameters: kind - provider; command - saved launch; images - Antigravity startup image option.
+/// Returns: selected conversation, empty for an absent or invalid selector.
+pub(super) fn selector(kind: &str, command: Vec<String>, images: &str) -> String {
+    eprintln!("kind={kind} command=<redacted> images={images}");
+    let selected = match kind {
+        "cline" => restore::cline(command)[1]["--id"].clone(),
+        "antigravity" => restore::antigravity(command, images)[1].clone(),
+        "opencode" => {
+            let row = Row::from_iter([
+                ("kind".to_owned(), json!(kind)),
+                ("launch_command".to_owned(), json!(command)),
+            ]);
+            json!(edit::conversation(&row))
+        }
+        _ => restore::claude(command)[1].clone(),
+    };
+    let result = selected.as_str().unwrap_or("").to_owned();
+    eprintln!("result=<redacted conversation>");
+    result
 }
 
 /// Read the exact launch selector for Cline and Claude login arbitration.
@@ -73,12 +107,12 @@ fn explicit(row: &Row) -> String {
         .filter_map(Value::as_str)
         .map(str::to_owned)
         .collect();
-    let selected = if text(row, "kind") == "cline" {
-        restore::cline(command)[1]["--id"].clone()
+    let kind = if text(row, "kind") == "cline" {
+        "cline"
     } else {
-        restore::claude(command)[1].clone()
+        "claude"
     };
-    let result = selected.as_str().unwrap_or("").to_owned();
+    let result = selector(kind, command, "");
     eprintln!("result=<redacted conversation>");
     result
 }
@@ -117,9 +151,11 @@ pub(super) fn ownership(scope: Scope, runtime: String) -> io::Result<Value> {
 }
 
 #[derive(Deserialize)]
-pub struct Retry {
+pub struct Prepare {
     live: bool,
     replace: bool,
+    retry: bool,
+    startup: bool,
     kind: String,
     chosen: String,
     stored: String,
@@ -128,7 +164,7 @@ pub struct Retry {
 /// Require a live Codex pane and matching thread before retrying an interrupted turn.
 /// Parameters: request - live pane state and the requested and stored threads.
 /// Returns: whether the queued turn can be safely retried.
-pub(super) fn retry(request: Retry) -> Value {
+fn retry(request: &Prepare) -> bool {
     eprintln!("request=<redacted>");
     let allowed = request.live
         && request.replace
@@ -136,7 +172,31 @@ pub(super) fn retry(request: Retry) -> Value {
         && !request.chosen.is_empty()
         && request.chosen == request.stored;
     eprintln!("{allowed}");
-    json!(allowed)
+    allowed
+}
+
+/// Select manual or automatic restore and normalize native conversation IDs.
+/// Parameters: request - current pane, startup flags and requested conversation.
+/// Returns: an immediate success flag or the automatic, login, stored and override facts.
+pub(super) fn prepare(mut request: Prepare) -> Value {
+    eprintln!("request=<redacted>");
+    request.chosen = strip(&request.chosen).to_owned();
+    request.stored = strip(&request.stored).to_owned();
+    let result = if request.live && !request.replace && !request.retry {
+        json!(true)
+    } else if request.retry && !retry(&request) {
+        json!(false)
+    } else {
+        let automatic = !request.replace && request.startup;
+        json!([
+            automatic,
+            automatic && request.kind != "codex",
+            request.stored,
+            request.chosen
+        ])
+    };
+    eprintln!("result=<redacted restore facts>");
+    result
 }
 
 #[derive(Deserialize)]

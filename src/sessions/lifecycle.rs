@@ -1,6 +1,5 @@
 //! Plan terminal startup and decide which saved sessions can be restored.
 use crate::pytext::strip;
-use crate::state::registry::{self, Row};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::collections::BTreeSet;
@@ -16,9 +15,10 @@ pub enum Operation {
         kinds: BTreeSet<String>,
         truthy: BTreeSet<String>,
     },
-    Accept {
-        row: Row,
-        candidate: String,
+    Selector {
+        kind: String,
+        command: Vec<String>,
+        images: String,
     },
     Restore {
         rows: Vec<(Option<String>, String)>,
@@ -50,7 +50,7 @@ pub enum Operation {
     Login(super::boot::Login),
     Continue(super::boot::Evidence),
     Identity(super::recovery::Identity),
-    Retry(super::recovery::Retry),
+    Prepare(super::recovery::Prepare),
 }
 
 #[derive(Deserialize)]
@@ -202,7 +202,11 @@ pub fn answer(operation: Operation) -> Value {
             kinds,
             truthy,
         } => json!(eligible(parse_selection(&selection, truthy), kinds)),
-        Operation::Accept { row, candidate } => json!(registry::accepts(&row, strip(&candidate))),
+        Operation::Selector {
+            kind,
+            command,
+            images,
+        } => json!(super::recovery::selector(&kind, command, &images)),
         Operation::Restore { rows, kinds } => json!(restore(rows, kinds)),
         Operation::Desktop(settings) => super::pane::desktop(settings),
         Operation::Composer(snapshot) => super::composer::plan(snapshot),
@@ -228,7 +232,7 @@ pub fn answer(operation: Operation) -> Value {
         Operation::Login(request) => super::boot::begin(request),
         Operation::Continue(evidence) => super::boot::decide(evidence),
         Operation::Identity(request) => super::recovery::identity(request),
-        Operation::Retry(request) => super::recovery::retry(request),
+        Operation::Prepare(request) => super::recovery::prepare(request),
     };
     eprintln!("result=<redacted session response>");
     json!({"result":result,"events":[]})
