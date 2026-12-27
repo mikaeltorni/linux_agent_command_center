@@ -77,7 +77,10 @@ def best_agent_for_session(state: dict, path: Path, cwd: str | None) -> dict:
     """Match native conversations by thread and selected account, never cwd.
 
     Non-native legacy log paths retain explicit-token and cwd compatibility.
+    Parameters: state - tracker state, path - rollout, cwd - legacy working directory.
+    Returns: original agent, display defaults or an empty foreign match.
     """
+    print("state=<tracker> path=<rollout> cwd=<project>", file=sys.stderr)
     kind = session_kind(path)
     context = state.get("session_context", {}).get(str(path), {})
     native_id = re.search(r"([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})\.jsonl$", path.name)
@@ -96,14 +99,17 @@ def best_agent_for_session(state: dict, path: Path, cwd: str | None) -> dict:
         candidates = [a for a in tracked_agents(state)
                       if a.get("feature_key") and a.get("feature_key") in feature_keys]
         if candidates:
+            print("result=<agent>", file=sys.stderr)
             return next((a for a in candidates if not a.get("discovered")), candidates[-1])
         stale = state.get("session_agent_tokens", {}).pop(str(path), None)
         if stale:
             append_log(f"foreign session binding discarded token={stale} path={path}")
+        print("result=<agent>", file=sys.stderr)
         return {}
     bound_token = state.get("session_agent_tokens", {}).get(str(path), "")
     bound = state.get("agents", {}).get(bound_token) if bound_token else None
     if isinstance(bound, dict) and bound.get("kind") == kind:
+        print("result=<agent>", file=sys.stderr)
         return bound
     agents = [
         agent
@@ -114,25 +120,31 @@ def best_agent_for_session(state: dict, path: Path, cwd: str | None) -> dict:
     if turn_id:
         for agent in reversed(agents):
             if agent.get("active_turn") and agent.get("active_turn_id") == turn_id:
+                print("result=<agent>", file=sys.stderr)
                 return agent
     if cwd:
         exact = [agent for agent in agents if agent.get("cwd") == cwd]
         if exact:
+            print("result=<agent>", file=sys.stderr)
             return exact[-1]
     if agents:
+        print("result=<agent>", file=sys.stderr)
         return agents[-1]
     if kind == "qwen":
+        print("result=<agent>", file=sys.stderr)
         return {
             "label": "Local",
             "voice": "af_heart",
             "codex_home": str(Path.home() / ".codex-qwen"),
         }
     if kind == "api":
+        print("result=<agent>", file=sys.stderr)
         return {
             "label": "API",
             "voice": "af_aoede",
             "codex_home": str(Path.home() / ".codex-api"),
         }
+    print("result=<agent>", file=sys.stderr)
     return {
         "label": "Codex",
         "voice": "af_aoede",
@@ -141,13 +153,23 @@ def best_agent_for_session(state: dict, path: Path, cwd: str | None) -> dict:
 
 
 def queue_item_status(state: dict, queue_id: str) -> str:
-    """Return the current status of a queue item."""
+    """Return the current status of a queue item.
+    Parameters: state - tracker snapshot, queue_id - job identifier.
+    Returns: recorded status or an empty string.
+    """
+    print("state=<tracker> queue_id=<job>", file=sys.stderr)
     if not queue_id:
-        return ""
+        result = ""
+        print(result, file=sys.stderr)
+        return result
     for item in state.get("qwen_queue", []):
         if item.get("id") == queue_id:
-            return item.get("status", "")
-    return ""
+            result = item.get("status", "")
+            print(result, file=sys.stderr)
+            return result
+    result = ""
+    print(result, file=sys.stderr)
+    return result
 
 
 def rearm_finish_announcement(state: dict, *keys: str) -> None:
@@ -161,14 +183,15 @@ def rearm_finish_announcement(state: dict, *keys: str) -> None:
     duplicate notifications for one turn stay silent while the next prompt's
     completion speaks again.
 
-    Args:
-        state: The current tracker state dictionary.
-        keys: Dedupe keys to drop; empty and unknown keys are ignored.
+    Parameters: state - tracker state, keys - announcement identifiers to drop.
+    Returns: None.
     """
+    print("state=<tracker> keys=<identifiers>", file=sys.stderr)
     announcements = state.get("finish_announcements") or {}
     for key in keys:
         if key and announcements.pop(key, None) is not None:
             append_log(f"finish announce rearmed key={key}")
+    print(None, file=sys.stderr)
 
 
 def mark_agent_turn_started(state: dict, agent: dict, path: Path, context: dict) -> bool:
@@ -177,7 +200,7 @@ def mark_agent_turn_started(state: dict, agent: dict, path: Path, context: dict)
     Parameters: state - mutable tracker state; agent - matched tracked agent; path - native transcript; context - parsed session lifecycle metadata.
     Returns: True when a new active turn was accepted, False for duplicate or historical starts.
     """
-    print(f"state={state} agent={agent} path={path} context={context}")
+    print("state=<tracker> agent=<agent> path=<rollout> context=<turn>", file=sys.stderr)
     token = agent.get("token", "")
     turn_id = context.get("turn_id") or ""
     for stored in state.get("agents", {}).values():
