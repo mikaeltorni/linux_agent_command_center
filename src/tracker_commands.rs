@@ -232,7 +232,9 @@ fn turns() -> Value {
 /// Returns: native API reply containing the command registry.
 pub(crate) fn registry() -> Value {
     eprintln!("parameters=none");
-    let mut commands = serde_json::Map::new();
+    let mut root: Value = serde_json::from_str(include_str!("tracker_commands/root.json"))
+        .expect("dispatcher command descriptions");
+    let mut commands = root["commands"].take().as_object().expect("root commands").clone();
     for family in [
         lifecycle(),
         announcements(),
@@ -246,7 +248,16 @@ pub(crate) fn registry() -> Value {
             commands.extend(entries);
         }
     }
-    let reply = json!({"result": commands, "events": []});
+    // Keep the project owner's shared parser group in its original help position.
+    commands.insert("@projects".into(), json!({"external": "projects"}));
+    let mut ordered = serde_json::Map::new();
+    for entry in root["order"].as_array().expect("command order") {
+        let name = entry.as_str().expect("command name");
+        let spec = commands.remove(name).expect("one definition per command");
+        ordered.insert(name.to_owned(), spec);
+    }
+    assert!(commands.is_empty(), "unregistered dispatcher command");
+    let reply = json!({"result": ordered, "events": []});
     eprintln!("reply=<command metadata>");
     reply
 }
