@@ -340,30 +340,6 @@ def cmd_resume_claude(args) -> int:
     return _selector_result
 
 
-def _claude_user_text(obj: dict) -> str:
-    """Extract a plain first-prompt label from a Claude transcript ``user`` line.
-    Parameters: obj - decoded user event.
-    Returns: normalized first text or empty text for command wrappers.
-    """
-    print("obj=<event>", file=sys.stderr)
-    message = obj.get("message") or {}
-    content = message.get("content")
-    text = ""
-    if isinstance(content, str):
-        text = content
-    elif isinstance(content, list):
-        for part in content:
-            if isinstance(part, dict) and part.get("type") == "text":
-                text = part.get("text", "")
-                break
-    text = text.strip()
-    if text.startswith("<"):  # skip slash-command / caveat wrappers
-        print("text=<redacted>", file=sys.stderr)
-        return ""
-    print("text=<redacted>", file=sys.stderr)
-    return " ".join(text.split())
-
-
 def claude_all_sessions(limit: int = 40) -> list[dict]:
     """Scan ``~/.claude/projects`` for the most recent sessions across all repos.
 
@@ -376,46 +352,8 @@ def claude_all_sessions(limit: int = 40) -> list[dict]:
     Returns: newest first session summaries across projects.
     """
     print(f"limit={limit}", file=sys.stderr)
-    root = Path.home() / ".claude" / "projects"
-    files = []
-    for path in root.glob("*/*.jsonl"):
-        try:
-            files.append((path.stat().st_mtime, path))
-        except OSError:
-            continue
-    files.sort(reverse=True)
-    sessions = []
-    for mtime, path in files[:limit]:
-        cwd = ""
-        label = ""
-        session_id = path.stem
-        try:
-            with path.open() as handle:
-                for _ in range(80):
-                    line = handle.readline()
-                    if not line:
-                        break
-                    try:
-                        obj = json.loads(line)
-                    except ValueError:
-                        continue
-                    cwd = cwd or obj.get("cwd") or ""
-                    if obj.get("type") == "summary" and not label:
-                        label = str(obj.get("summary") or "")
-                    if obj.get("type") == "user" and not label:
-                        label = _claude_user_text(obj)
-                    if cwd and label:
-                        break
-        except OSError:
-            continue
-        sessions.append(
-            {
-                "session_id": session_id,
-                "cwd": cwd or str(Path.home()),
-                "label": label or "(no summary)",
-                "mtime": mtime,
-            }
-        )
+    sessions = acc_native.call(None, "runtime_recovery", action="claude_sessions",
+                               home=str(Path.home()), limit=limit)
     print("sessions=<redacted>", file=sys.stderr)
     return sessions
 
