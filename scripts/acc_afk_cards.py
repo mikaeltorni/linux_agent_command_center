@@ -203,7 +203,6 @@ def _draw_dashboard_impl(canvas, snapshot, viewport=None):
     width, height = viewport or (max(canvas.winfo_width(), 1), max(canvas.winfo_height(), 1))
     now = datetime.now(timezone.utc)
     rows = dashboard_entries(snapshot, now)
-    scale = max(0.1, min(2.0, max(1.0, width / 1600), width / 800, height / 600))
     codex_status = snapshot.get("codex_status", {})
     status_clis = codex_status.get("clis", {}) if isinstance(codex_status, dict) else {}
     codex = status_clis.get("codex", {}) if isinstance(status_clis, dict) else {}
@@ -221,17 +220,16 @@ def _draw_dashboard_impl(canvas, snapshot, viewport=None):
     limit_lines = codex_limit_lines(codex_status, instance_count, active_instances)
     other_limit_lines = dashboard_provider_lines(codex_status, rows, time.time())
     limit_lines.extend(other_limit_lines)
-    row_stride = 26
-    limit_rows = sum(max(1, (len(windows) + 1) // 2) for _, _, windows in limit_lines)
     activity = snapshot.get("daily_activity") or {}
     daily = activity.get("daily") if isinstance(activity, dict) else None
     runtime = daily.get("runtime") if isinstance(daily, dict) else None
-    footer_height = 300 if isinstance(runtime, dict) and runtime else 230
+    panel = acc_native.call(
+        dashboard_logger, "afk_card_geometry", action="panel", width=width, height=height,
+        windows=[len(windows) for _, _, windows in limit_lines],
+        runtime=isinstance(runtime, dict) and bool(runtime),
+    )
     sections = dashboard_sections(rows)
-    header_height = 162 + row_stride * limit_rows
-    # Reserve room for cards even on short displays with many quota lines.
-    scale = min(scale, height / (header_height + footer_height + CARD_HEIGHT))
-    panel_scale = scale
+    scale = panel_scale = panel["scale"]
     palette = {"RUNNING": "#42e68b", "DONE": "#58d9aa", "WAITING": "#f5c451", "STOPPED": "#ff7185", "ERROR": "#ff7185", "DRAFT": "#a78bfa"}
     canvas.create_rectangle(0, 0, width, 7, fill="#5ee5af", outline="")
     title = snapshot.get("spotify_title")
@@ -244,36 +242,11 @@ def _draw_dashboard_impl(canvas, snapshot, viewport=None):
     canvas.create_line(48 * scale, 80 * scale, width - 48 * scale, 80 * scale, fill="#2b4053", width=2)
     if not rows:
         canvas.create_text(width // 2, height // 2, text="No agents to display", fill="#95a8bd", font=("Sans", 24))
-    rate_top = 97 * scale
-    rate_bottom = (134 + row_stride * limit_rows) * scale
-    canvas.create_rectangle(48 * scale, rate_top, width - 48 * scale, rate_bottom, fill="#101f2d", outline="#294455", width=2)
-    canvas.create_rectangle(48 * scale, rate_top, 53 * scale, rate_bottom, fill="#5ee5af", outline="")
-    canvas.create_text(68 * scale, (107) * scale, anchor="nw", text="AGENT USAGE  /  CODEX OBSERVED RATE" if other_limit_lines else "CODEX USAGE  /  OBSERVED RATE", fill="#7d9aab", font=("Sans", int(10 * scale), "bold"))
-    limit_row = 0
-    detail_start = 200 * scale
-    detail_width = max(1, (width - 48 * scale - detail_start - 16 * scale) / 2)
-    for account, account_color, windows in limit_lines:
-        y = (128 + row_stride * limit_row) * scale
-        canvas.create_text(68 * scale, y, anchor="nw", text=account, fill=account_color, font=("Sans", int(11 * scale), "bold"))
-        for index, (summary, detail, line_color) in enumerate(windows):
-            x = detail_start + (index % 2) * (detail_width + 16 * scale)
-            window_y = y + (index // 2) * row_stride * scale
-            summary_size = int(11 * scale)
-            detail_size = int(10 * scale)
-            rate_gap = 8 * scale
-            fitted_detail = fit_card_text(canvas, detail, detail_width, detail_size) if detail is not None else None
-            rate_reserve = measure_card_text(canvas, fitted_detail, detail_size) + rate_gap if fitted_detail else 0
-            fitted_summary = fit_card_text(canvas, summary, max(1, detail_width - rate_reserve), summary_size, True)
-            canvas.create_text(x, window_y, anchor="nw", text=fitted_summary, fill="#c0e1d6", font=("Sans", summary_size, "bold"), width=detail_width)
-            if fitted_detail is not None:
-                rate_x = x + measure_card_text(canvas, fitted_summary, summary_size, True) + rate_gap
-                rate_room = max(1, x + detail_width - rate_x)
-                canvas.create_text(rate_x, window_y, anchor="nw", text=fit_card_text(canvas, fitted_detail, rate_room, detail_size), fill=line_color, font=("Sans", detail_size), width=rate_room)
-        limit_row += max(1, (len(windows) + 1) // 2)
-    top = int(header_height * scale)
+    _draw_limits(canvas, panel, limit_lines, bool(other_limit_lines), width)
+    top = panel["top"]
     header_background = canvas.create_rectangle(0, 0, width, top, fill=bg, outline="")
     canvas.tag_lower(header_background)
-    footer_top = height - footer_height * panel_scale
+    footer_top = panel["footer"]
     scale, columns = dashboard_grid(width, panel_scale, sections, top, footer_top)
     margin, gap = int(48 * scale), int(CARD_GAP * scale)
     card_height = int(CARD_HEIGHT * scale)
@@ -319,16 +292,14 @@ def _draw_dashboard_impl(canvas, snapshot, viewport=None):
         canvas.create_rectangle(x + 4 * scale, y + 5 * scale, x + card_width + 4 * scale, y + card_height + 5 * scale, fill="#071019", outline="")
         canvas.create_rectangle(x, y, x + card_width, y + card_height, fill="#142235", outline="#344d63", width=2)
         blocks = workflow_segments(row.get("workflow"), card_width)
-        field_colors = {"#5ca8ff": "#1b344e", "#ae81ff": "#322b4a", "#37d3be": "#173d3c", "#eeab57": "#443524", "#ffc64f": "#453b27", "#484d59": "#242c39", "#303440": "#192534"}
-        if blocks:
-            for start, end, block_color in blocks:
-                canvas.create_rectangle(x + start, y, x + end, y + card_height, fill=field_colors.get(block_color, "#192534"), outline="", tags="progress-field")
-                canvas.create_rectangle(x + start, y + card_height - 9 * scale, x + end, y + card_height, fill=block_color, outline="")
-        else:
-            canvas.create_rectangle(x, y + card_height - 9 * scale, x + card_width, y + card_height, fill="#303440", outline="")
-            if fraction is not None and fraction > 0:
-                canvas.create_rectangle(x, y, x + card_width * fraction, y + card_height, fill="#453b27", outline="", tags="progress-field")
-                canvas.create_rectangle(x, y + card_height - 9 * scale, x + card_width * fraction, y + card_height, fill="#ffc64f", outline="")
+        layers = acc_native.call(
+            dashboard_logger, "afk_card_geometry", action="layers",
+            blocks=blocks, fraction=fraction, width=card_width,
+        )
+        for start, end, field, bar in layers:
+            if field:
+                canvas.create_rectangle(x + start, y, x + end, y + card_height, fill=field, outline="", tags="progress-field")
+            canvas.create_rectangle(x + start, y + card_height - 9 * scale, x + end, y + card_height, fill=bar, outline="")
         canvas.create_rectangle(x, y, x + card_width, y + card_height, fill="", outline="#344d63", width=2)
         canvas.create_rectangle(x, y, x + card_width, y + 6, fill=color, outline=color)
         icon = provider_icon(canvas, row.get("kind"), scale)
@@ -425,3 +396,32 @@ def _draw_dashboard_impl(canvas, snapshot, viewport=None):
     canvas._afk_card_regions = regions
     print(f"regions=<redacted> count={len(regions)}")
     return regions
+
+
+def _draw_limits(canvas, panel, limit_lines, other, width):
+    """Fit provider text using the canvas font measurements and native panel bounds.
+    Parameters: canvas - drawing surface; panel - geometry; limit_lines - account rows; other - include other providers; width - viewport pixels.
+    Returns: None.
+    """
+    print(f"canvas={canvas} panel=<geometry> limit_lines=<private> other={other} width={width}")
+    scale = panel["scale"]
+    rate_top, rate_bottom = panel["rate_top"], panel["rate_bottom"]
+    canvas.create_rectangle(48 * scale, rate_top, width - 48 * scale, rate_bottom, fill="#101f2d", outline="#294455", width=2)
+    canvas.create_rectangle(48 * scale, rate_top, 53 * scale, rate_bottom, fill="#5ee5af", outline="")
+    canvas.create_text(68 * scale, (107) * scale, anchor="nw", text="AGENT USAGE  /  CODEX OBSERVED RATE" if other else "CODEX USAGE  /  OBSERVED RATE", fill="#7d9aab", font=("Sans", int(10 * scale), "bold"))
+    detail_width = panel["column"]
+    for (account, account_color, windows), (y, points) in zip(limit_lines, panel["lines"], strict=True):
+        canvas.create_text(68 * scale, y, anchor="nw", text=account, fill=account_color, font=("Sans", int(11 * scale), "bold"))
+        for (summary, detail, line_color), (x, window_y) in zip(windows, points, strict=True):
+            summary_size = int(11 * scale)
+            detail_size = int(10 * scale)
+            rate_gap = 8 * scale
+            fitted_detail = fit_card_text(canvas, detail, detail_width, detail_size) if detail is not None else None
+            rate_reserve = measure_card_text(canvas, fitted_detail, detail_size) + rate_gap if fitted_detail else 0
+            fitted_summary = fit_card_text(canvas, summary, max(1, detail_width - rate_reserve), summary_size, True)
+            canvas.create_text(x, window_y, anchor="nw", text=fitted_summary, fill="#c0e1d6", font=("Sans", summary_size, "bold"), width=detail_width)
+            if fitted_detail is not None:
+                rate_x = x + measure_card_text(canvas, fitted_summary, summary_size, True) + rate_gap
+                rate_room = max(1, x + detail_width - rate_x)
+                canvas.create_text(rate_x, window_y, anchor="nw", text=fit_card_text(canvas, fitted_detail, rate_room, detail_size), fill=line_color, font=("Sans", detail_size), width=rate_room)
+    print(None)

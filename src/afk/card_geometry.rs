@@ -1,5 +1,6 @@
 //! Scale, position and hit-test AFK dashboard cards without owning session rows.
 
+mod panel;
 use serde::Deserialize;
 use serde_json::{json, Number, Value};
 
@@ -18,6 +19,17 @@ pub struct Section {
 #[derive(Debug, Deserialize)]
 #[serde(tag = "action", rename_all = "snake_case")]
 pub enum Operation {
+    Panel {
+        width: Number,
+        height: Number,
+        windows: Vec<usize>,
+        runtime: bool,
+    },
+    Layers {
+        blocks: Vec<(Number, Number, String)>,
+        fraction: Option<Number>,
+        width: Number,
+    },
     /// Choose card scale and column count.
     Grid {
         width: Number,
@@ -43,15 +55,16 @@ pub enum Operation {
 
 /// Answer one card-geometry request.
 /// Parameters: operation - decoded action and geometry.
-/// Returns: fitted scale, indexed positions, or a hit index.
+/// Returns: panel bounds, progress layers, fitted scale, indexed positions, or a hit index.
 pub fn answer(operation: Operation) -> Value {
-    let action = match &operation {
-        Operation::Grid { .. } => "grid",
-        Operation::Positions { .. } => "positions",
-        Operation::CardAt { .. } => "card_at",
-    };
-    eprintln!("afk::card_geometry::answer action={action}");
+    eprintln!("operation={operation:?}");
     let result = match operation {
+        Operation::Panel { width, height, windows, runtime } => panel::layout(
+            width.as_f64().unwrap_or_default(), height.as_f64().unwrap_or_default(), &windows, runtime,
+        ),
+        Operation::Layers { blocks, fraction, width } => panel::layers(
+            &blocks, fraction.and_then(|n| n.as_f64()), width.as_f64().unwrap_or_default(),
+        ),
         Operation::Grid {
             width,
             scale,
@@ -72,7 +85,9 @@ pub fn answer(operation: Operation) -> Value {
             columns,
         } => {
             if columns == 0 {
-                return json!({"error": "columns must be positive"});
+                let error = json!({"error": "columns must be positive"});
+                eprintln!("{error}");
+                return error;
             }
             json!(positions(
                 &sections,
@@ -88,7 +103,7 @@ pub fn answer(operation: Operation) -> Value {
         )),
     };
     let reply = json!({"result": result, "events": []});
-    eprintln!("afk::card_geometry::answer replied=true");
+    eprintln!("reply={reply}");
     reply
 }
 
