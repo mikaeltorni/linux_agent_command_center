@@ -12,6 +12,7 @@ pub mod retarget;
 pub mod launch;
 pub mod lifecycle;
 pub mod recovery;
+mod registration;
 pub mod restore;
 pub mod rows;
 pub mod titles;
@@ -38,6 +39,8 @@ pub enum Operation {
     Canonical(observations::Label),
     Efforts(observations::Efforts),
     Retarget(retarget::Request),
+    Rollback { root: PathBuf, id: String, original: Row, switched: Row, route_fields: Vec<String> },
+    Hook { root: PathBuf, id: String, feature: String, runtime: String },
     Ownership { scope: recovery::Scope, runtime: String },
     Record { root: PathBuf, entry: Row },
     Touch { root: PathBuf, id: String },
@@ -63,6 +66,10 @@ pub fn run(operation: Operation) -> io::Result<Value> {
         Operation::Efforts(batch) => observations::save(batch)?,
         Operation::Claims(scope) => recovery::claims(scope)?,
         Operation::Retarget(request) => retarget::run(request)?,
+        Operation::Rollback { root, id, original, switched, route_fields } => {
+            change(&root, |rows| retarget::rollback(rows, &id, &original, &switched, &route_fields))?
+        }
+        Operation::Hook { root, id, feature, runtime } => registration::hook(&root, id, feature, runtime)?,
         Operation::Ownership { scope, runtime } => recovery::ownership(scope, runtime)?,
         Operation::Record { root, entry } => {
             let (entry, displaced) = record(&root, entry)?;
@@ -161,6 +168,8 @@ fn opened(row: &Row) -> &str {
 /// Parameters: root - tracker state directory; entry - launch fields, with an optional ID.
 /// Returns: the saved row and the sessions that lost the note.
 pub fn record(root: &Path, mut entry: Row) -> io::Result<(Row, Vec<String>)> {
+    eprintln!("root={} entry=<redacted>", root.display());
+    registration::normalize(&mut entry);
     if text(&entry, "id").is_empty() {
         let id = std::fs::read_to_string("/proc/sys/kernel/random/uuid")?;
         entry.insert("id".into(), id.trim().replace('-', "").into());
@@ -179,7 +188,7 @@ pub fn record(root: &Path, mut entry: Row) -> io::Result<(Row, Vec<String>)> {
         all.insert(id.clone(), entry.clone().into());
         (true, displaced)
     })?;
-    eprintln!("sessions::record displaced={}", displaced.len());
+    eprintln!("entry=<redacted> displaced={displaced:?}");
     Ok((entry, displaced))
 }
 

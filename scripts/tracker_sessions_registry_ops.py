@@ -53,14 +53,17 @@ def record_session(
         root - tracker state directory.
     Returns: the saved row. A linked note moves here from any older session.
     """
-    print(f"kind={kind} session_id={session_id} tmux_name={tmux_name} root={root}", file=sys.stderr)
+    print(f"kind={kind} project_path={project_path} project_name={project_name} summary=<redacted> "
+          f"tmux_name={tmux_name} session_id={session_id} launch_env=<redacted> launch_command=<redacted> "
+          f"copy_prompt=<redacted> tracker_executable={tracker_executable} runtime_session_id={runtime_session_id} "
+          f"pre_launch_runtime_session_id={pre_launch_runtime_session_id} root={root}", file=sys.stderr)
     saved = acc_native.call(logger, "sessions", action="record", root=str(root or state_dir()), entry={
         "id": session_id or "", "kind": kind, "summary": summary, "project_path": project_path,
         "project_name": project_name, "tmux_name": tmux_name, "launch_env": dict(launch_env or {}),
         "launch_command": list(launch_command or []), "copy_prompt": str(copy_prompt or ""),
         "tracker_executable": tracker_executable,
-        "runtime_session_id": str(runtime_session_id or "").strip(),
-        "pre_launch_runtime_session_id": str(pre_launch_runtime_session_id or "").strip(),
+        "runtime_session_id": str(runtime_session_id or ""),
+        "pre_launch_runtime_session_id": str(pre_launch_runtime_session_id or ""),
     })
     entry = saved["entry"]
     if saved["displaced"]:
@@ -439,12 +442,11 @@ def bind_opencode_runtime_session(acc_id: str, feature_key: str, runtime_id: str
         runtime_id - OpenCode session id witnessed by the native plugin.
     Returns: None.
     """
-    print(f'acc_id={acc_id} feature_key={feature_key} runtime_id={runtime_id}', file=sys.stderr)
-    if acc_id and feature_key and re.fullmatch(r"ses_[a-zA-Z0-9]+", runtime_id):
-        patch_sessions([{
-            "id": acc_id, "expected": {"kind": "opencode"}, "expected_env": {"ACC_FEATURE_KEY": feature_key},
-            "set": {"runtime_session_id": runtime_id, "opencode_hook_session_id": runtime_id},
-        }])
+    print(f"acc_id={acc_id} feature_key=<redacted> runtime_id=<redacted>", file=sys.stderr)
+    acc_native.call(
+        logger, "sessions", action="hook", root=str(state_dir()),
+        id=acc_id or "", feature=feature_key or "", runtime=runtime_id,
+    )
     print(None, file=sys.stderr)
 
 

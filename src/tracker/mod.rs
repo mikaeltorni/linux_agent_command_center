@@ -19,6 +19,7 @@ pub mod start;
 pub mod status;
 mod vibe;
 pub mod windows;
+pub mod watch;
 pub mod worker;
 
 use crate::nvidia_proxy::translate::truthy;
