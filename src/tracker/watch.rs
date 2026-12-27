@@ -1,5 +1,6 @@
 //! Poll rollout files in discovery order without carrying tracker state across the ABI.
-use super::{alive, queue};
+mod turn;
+use super::{alive, queue, Object};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::fs::File;
@@ -13,10 +14,28 @@ const BATCH_BYTES: usize = 256 * 1024;
 #[derive(Deserialize)]
 #[serde(tag = "action", rename_all = "snake_case")]
 pub enum Operation {
-    Inspect { files: Vec<(PathBuf, Option<u64>)> },
-    Read { path: PathBuf, offset: u64 },
-    Agents { pids: Vec<i64> },
-    Queue { jobs: Vec<(String, i64)> },
+    Select(turn::Selection),
+    Change(turn::Change),
+    Finish {
+        job: String,
+        jobs: Vec<(String, String)>,
+    },
+    Interrupts {
+        pending: Object,
+    },
+    Inspect {
+        files: Vec<(PathBuf, Option<u64>)>,
+    },
+    Read {
+        path: PathBuf,
+        offset: u64,
+    },
+    Agents {
+        pids: Vec<i64>,
+    },
+    Queue {
+        jobs: Vec<(String, i64)>,
+    },
 }
 
 /// Locate changed files and rewind truncated rollouts.
@@ -80,6 +99,10 @@ fn read(path: &Path, offset: u64) -> io::Result<Value> {
 pub fn answer(operation: Operation) -> Value {
     eprintln!("operation=<watch request>");
     let result = match operation {
+        Operation::Select(query) => query.select(),
+        Operation::Change(query) => query.plan(),
+        Operation::Finish { job, jobs } => turn::finish(job, jobs),
+        Operation::Interrupts { mut pending } => json!(queue::clear_interrupts(&mut pending)),
         Operation::Inspect { files } => json!(inspect(&files)),
         Operation::Read { path, offset } => match read(&path, offset) {
             Ok(batch) => batch,
