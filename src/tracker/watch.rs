@@ -1,4 +1,5 @@
 //! Poll rollout files in discovery order without carrying tracker state across the ABI.
+mod hooks;
 mod turn;
 use super::{alive, queue, Object};
 use serde::Deserialize;
@@ -14,6 +15,9 @@ const BATCH_BYTES: usize = 256 * 1024;
 #[derive(Deserialize)]
 #[serde(tag = "action", rename_all = "snake_case")]
 pub enum Operation {
+    Complete(hooks::Completion),
+    Input(hooks::Input),
+    Outcome(hooks::Outcome),
     Select(turn::Selection),
     Change(turn::Change),
     Finish {
@@ -99,6 +103,9 @@ fn read(path: &Path, offset: u64) -> io::Result<Value> {
 pub fn answer(operation: Operation) -> Value {
     eprintln!("operation=<watch request>");
     let result = match operation {
+        Operation::Complete(query) => query.resolve(),
+        Operation::Input(query) => query.resolve(),
+        Operation::Outcome(query) => query.resolve(),
         Operation::Select(query) => query.select(),
         Operation::Change(query) => query.plan(),
         Operation::Finish { job, jobs } => turn::finish(job, jobs),

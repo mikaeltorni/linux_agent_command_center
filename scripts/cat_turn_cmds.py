@@ -231,13 +231,17 @@ def cmd_turn_input(args) -> int:
     print("args=<private>", file=sys.stderr)
     with locked_state() as state:
         agent = state.get("agents", {}).get(args.token)
-        if (agent and agent.get("kind") == "opencode" and agent.get("active_turn")
-                and agent.get("active_turn_id") == args.turn_id):
-            requests = agent.setdefault("opencode_input_requests", {})
-            if args.event == "waiting":
-                requests[args.request_id] = True
-            else:
-                requests.pop(args.request_id, None)
+        row = agent or {}
+        requests = acc_native.call(
+            None, "session_watch", action="input", kind=row.get("kind") or "",
+            active=bool(row.get("active_turn")), current=row.get("active_turn_id"),
+            turn=args.turn_id, request=args.request_id, event=args.event,
+            requests=row.get("opencode_input_requests") or {},
+        )
+        if requests is not None:
+            pending = agent.setdefault("opencode_input_requests", {})
+            pending.clear()
+            pending.update(requests)
             entry = get_session(os.environ.get("ACC_OPENCODE_SESSION_ID", ""))
             if entry and (entry.get("launch_env") or {}).get("ACC_FEATURE_KEY") == agent.get("feature_key"):
                 plan = workflow_request_source(entry)
@@ -261,31 +265,43 @@ def cmd_turn_complete(args) -> int:
     return 0
 
 
-def complete_tracked_turn(
-    queue_id: str,
-    token: str,
-    turn_id: str,
-    status: int,
-    *,
-    feature_key: str | None = None,
-    completion_message: str = "",
-    native_fallback: bool = False,
-) -> bool:
-    """Finish a tracked turn and queue its speech under the shared lifecycle lock.
-
-    Thin wrapper delegating to _complete_tracked_turn_impl.
-    Parameters: queue_id - job; token - launcher; turn_id - native turn; status - exit code;
-        feature_key - optional launch selector; completion_message - explicit announcement;
-        native_fallback - restrict to a pending completion.
-    Returns: the _complete_tracked_turn_impl result.
+def _publish_hook_completion(state, agent, key, message, failed, fallback):
+    """Apply the workflow decision before sending any finish announcement.
+    Parameters: state - locked tracker; agent - completed launcher; key - speech identity;
+        message - explicit wording; failed - nonzero status; fallback - native rollout source.
+    Returns: None.
     """
-    print(f"queue_id=<private> token=<private> turn_id=<private> status={status} "
-          f"feature_key=<private> completion_message=<private> native_fallback={native_fallback}", file=sys.stderr)
-    _result = _complete_tracked_turn_impl(queue_id, token, turn_id, status, feature_key=feature_key, completion_message=completion_message, native_fallback=native_fallback)
-    print(_result, file=sys.stderr)
-    return _result
+    print(f"state=<private> agent=<private> key=<private> message=<private> failed={failed} "
+          f"fallback={fallback}", file=sys.stderr)
+    token = agent.get("token", "")
+    runtime = os.environ.get("CODEX_THREAD_ID", "") if os.environ.get("ACC_RUN_ID") == token else ""
+    goal = completion_has_active_goal(agent.get("feature_key", ""), agent.get("codex_home", ""), runtime)
+    agent.update(goal_completion_deferred=goal, goal_completion_checked_at=now())
+    aborted = native_interruption_times(state).get(token)
+    started = parse_time(agent.get("active_started_at"))
+    decision = acc_native.call(
+        None, "session_watch", action="outcome", fallback=fallback, failed=failed, goal=goal,
+        started=started.isoformat() if started else None, aborted=aborted.isoformat() if aborted else None,
+    )
+    if decision.get("outcome"):
+        finish_agent_workflow(agent, agent.get("active_completed_at") or now(), decision["outcome"])
+    if decision.get("suppress"):
+        append_log(f"finish speech suppressed for {decision['suppress']} token={token}")
+    else:
+        speech_agent = {**agent, "completion_message": message} if message else agent
+        text = final_turn_completion_message(state, speech_agent)
+        if text is not None:
+            announce_finish_once(
+                state, key, voice_label(agent.get("agent_display", ""), agent.get("label", ""), agent.get("kind", "")),
+                agent.get("voice", ""), agent.get("codex_home", ""), agent.get("project_name", ""),
+                agent.get("project_path") or agent.get("cwd", ""), agent.get("task_description", ""),
+                text, agent.get("model_name", ""), agent.get("feature_key", ""),
+                int(agent.get("child_pid") or agent.get("pid") or 0),
+            )
+    print(None, file=sys.stderr)
 
-def _complete_tracked_turn_impl(
+
+def complete_tracked_turn(
     queue_id: str,
     token: str,
     turn_id: str,
@@ -309,113 +325,43 @@ def _complete_tracked_turn_impl(
     if not queue_id and not token:
         print(False, file=sys.stderr)
         return False
-    matched = False
-    should_spawn_interrupt_processor = False
     with locked_state() as state:
         prune_retired_end_hook_agents(state)
-        completed_agent = None
-        if queue_id:
-            for item in state.get("qwen_queue", []):
-                if item.get("id") == queue_id and item.get("status") in {"queued", "running"}:
-                    item["status"] = "done" if status == 0 else "failed"
-                    item["finished_at"] = now()
-                    append_log(f"queue complete {queue_id} status={status}")
-                    break
-        candidates = list(state.get("agents", {}).values()) + list(
-            state.get("retired_end_hook_agents", {}).values()
+        retired = state.get("retired_end_hook_agents", {})
+        candidates = [*state.get("agents", {}).values(), *retired.values()]
+        fields = ("queue_id", "token", "feature_key", "active_turn", "active_turn_id",
+                  "session_completion_pending_hook", "session_completion_turn_id")
+        patch = acc_native.call(
+            None, "session_watch", action="complete", job=queue_id or "", token=token or "",
+            turn=turn_id or "", feature=feature_key, fallback=native_fallback, failed=status != 0,
+            jobs=_watch_jobs(state), agents=[{key: row.get(key) for key in fields} for row in candidates],
         )
-        for agent in candidates:
-            if (queue_id and agent.get("queue_id") == queue_id) or (token and agent.get("token") == token):
-                launch_key = agent.get("feature_key")
-                if feature_key is not None and launch_key and feature_key != launch_key:
-                    continue
-                matched = True
-                pending_hook = bool(agent.get("session_completion_pending_hook"))
-                active_turn_id = agent.get("active_turn_id", "") or (
-                    agent.get("session_completion_turn_id", "") if pending_hook else ""
-                )
-                if native_fallback and (not pending_hook or turn_id != active_turn_id):
-                    break
-                if not agent.get("active_turn") and not pending_hook:
-                    append_log(
-                        f"turn complete ignored inactive token={token or agent.get('token', '')} "
-                        f"turn_id={turn_id or '-'}"
-                    )
-                    break
-                if turn_id and active_turn_id and turn_id != active_turn_id:
-                    append_log(
-                        f"turn complete ignored stale token={token or agent.get('token', '')} "
-                        f"turn_id={turn_id} active_turn_id={active_turn_id}"
-                    )
-                    break
-                completed_agent = agent
-                agent["active_turn"] = False
-                if not pending_hook:
+        if patch["job"] is not None:
+            state["qwen_queue"][patch["job"]].update(status=patch["status"], finished_at=now())
+            append_log(f"queue complete {queue_id} status={status}")
+        matched = patch["index"] is not None
+        if matched:
+            agent = candidates[patch["index"]]
+            owner = agent.get("token", "")
+            if patch.get("ignore") in ("inactive", "stale"):
+                suffix = f" active_turn_id={patch['current']}" if "current" in patch else ""
+                append_log(f"turn complete ignored {patch['ignore']} token={token or owner} "
+                           f"turn_id={turn_id or '-'}{suffix}")
+            if "set" in patch:
+                agent.update(patch["set"])
+                if patch["stamp"]:
                     agent["active_completed_at"] = now()
-                agent["active_turn_id"] = ""
-                agent.pop("opencode_input_requests", None)
-                agent["last_completed_hook_turn_id"] = turn_id or active_turn_id
-                agent.pop("session_completion_pending_hook", None)
-                agent.pop("session_completion_turn_id", None)
-                agent.pop("session_completion_status", None)
+                for field in patch["remove"]:
+                    agent.pop(field, None)
                 agent["show_until"] = now()
-                retired = state.get("retired_end_hook_agents", {})
-                if retired.get(agent.get("token", "")) is agent:
-                    retired.pop(agent.get("token", ""), None)
-                    append_log(f"retired end hook consumed token={agent.get('token', '')}")
-                append_log(
-                    f"turn complete {agent.get('kind')} {agent.get('label')} "
-                    f"source={'rollout' if native_fallback else 'hook'} turn_id={turn_id or active_turn_id or '-'} status={status}"
-                )
-                break
-        if completed_agent:
-            # Stop ends a native turn, including intermediate goal turns. The
-            # selected registry account is authoritative after a CX retarget.
-            runtime_id = (os.environ.get("CODEX_THREAD_ID", "")
-                          if os.environ.get("ACC_RUN_ID") == completed_agent.get("token") else "")
-            goal_active = completion_has_active_goal(
-                completed_agent.get("feature_key", ""),
-                completed_agent.get("codex_home", ""), runtime_id,
-            )
-            completed_agent["goal_completion_deferred"] = goal_active
-            completed_agent["goal_completion_checked_at"] = now()
-            native_abort = native_interruption_times(state).get(completed_agent.get("token", ""))
-            started_at = parse_time(completed_agent.get("active_started_at"))
-            interrupted = (native_fallback and status != 0) or (
-                native_abort is not None and (started_at is None or started_at <= native_abort)
-            )
-            if not goal_active:
-                finish_agent_workflow(completed_agent, completed_agent.get('active_completed_at') or now(),
-                                      'Interrupted' if interrupted or status != 0 else 'Complete')
-            if goal_active:
-                append_log(f"finish speech suppressed for active goal token={completed_agent.get('token', '')}")
-            elif not interrupted:
-                finish_key = queue_id or completed_agent.get("token", "") or token
-                speech_agent = completed_agent
-                if completion_message:
-                    speech_agent = {**completed_agent, "completion_message": completion_message}
-                speech_text = final_turn_completion_message(state, speech_agent)
-                if speech_text is not None:
-                    announce_finish_once(
-                        state,
-                        finish_key,
-                        voice_label(
-                            completed_agent.get("agent_display", ""),
-                            completed_agent.get("label", ""),
-                            completed_agent.get("kind", ""),
-                        ),
-                        completed_agent.get("voice", ""),
-                        completed_agent.get("codex_home", ""),
-                        completed_agent.get("project_name", ""),
-                        completed_agent.get("project_path") or completed_agent.get("cwd", ""),
-                        completed_agent.get("task_description", ""),
-                        speech_text,
-                        completed_agent.get("model_name", ""),
-                        completed_agent.get("feature_key", ""),
-                        int(completed_agent.get("child_pid") or completed_agent.get("pid") or 0),
-                    )
-            else:
-                append_log(f"finish speech suppressed for interrupted turn token={completed_agent.get('token', '')}")
+                if retired.get(owner) is agent:
+                    retired.pop(owner)
+                    append_log(f"retired end hook consumed token={owner}")
+                append_log(f"turn complete {agent.get('kind')} {agent.get('label')} "
+                           f"source={'rollout' if native_fallback else 'hook'} "
+                           f"turn_id={agent['last_completed_hook_turn_id'] or '-'} status={status}")
+                _publish_hook_completion(state, agent, queue_id or owner or token, completion_message,
+                                         status != 0, native_fallback)
         update_all_finished_announcement(state)
     print(matched, file=sys.stderr)
     return matched
