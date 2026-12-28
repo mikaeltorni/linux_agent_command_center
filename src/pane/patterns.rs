@@ -84,8 +84,11 @@ pub static BANNER_CHROME: LazyLock<Regex> = LazyLock::new(|| compile(r"(?:Contex
 pub static BANNER_NOTICE: LazyLock<Regex> = LazyLock::new(|| compile(r"^\s*(?:•\s+You have \d+ usage limit resets? available\.|(?:⚠\s*)?Heads up, you have less than \d+% of your (?:weekly|5h) limit left\.)", true, false));
 /// Banner for a model at capacity.
 pub static CAPACITY: LazyLock<Regex> = LazyLock::new(|| compile(r"^(?:(?:the )?selected model is at capacity\b)", true, false));
+/// Claude's option to stop instead of scheduling a retry.
+pub static CLAUDE_LIMIT_OPTION: LazyLock<Regex> =
+    LazyLock::new(|| compile(r"stop and wait for limit to reset", true, false));
 /// Banners that stop a run.
-pub static STOPPED: LazyLock<Vec<Regex>> = LazyLock::new(|| vec![compile(r"(?:the )?selected model is at capacity\b", true, false), compile(r"stop and wait for limit to reset", true, false)]);
+pub static STOPPED: LazyLock<Vec<Regex>> = LazyLock::new(|| vec![compile(r"(?:the )?selected model is at capacity\b", true, false), CLAUDE_LIMIT_OPTION.clone()]);
 /// Banners of an interrupted run.
 pub static INTERRUPTED: LazyLock<Vec<Regex>> = LazyLock::new(|| vec![compile(r"conversation interrupted", true, false)]);
 /// Numbered source or log row.
