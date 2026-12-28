@@ -76,7 +76,7 @@ impl Turn {
 pub fn turns(kind: &str, files: &[PathBuf], launch: &str) -> (Vec<Turn>, Vec<Value>) {
     let mut events = Vec::new();
     let turns = match kind {
-        "antigravity" => antigravity::turns(files, &mut events),
+        "antigravity" => antigravity::turns(files, launch, &mut events),
         "claude" => claude::turns(files, &mut events),
         "cline" => cline::turns(files, &mut events),
         "grok" => grok::turns(files, &mut events),

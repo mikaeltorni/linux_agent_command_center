@@ -504,6 +504,98 @@ def test_history_json_uses_antigravity_launch_images_before_transcript(tmp_path)
     print(None)
 
 
+@pytest.mark.parametrize(
+    ("launch_prompt", "recorded_request", "follow_up", "expected"),
+    [
+        (
+            "/goal Fix duplicate Antigravity prompt history",
+            "Fix duplicate Antigravity prompt history",
+            None,
+            ["/goal Fix duplicate Antigravity prompt history"],
+        ),
+        (
+            "/goal Describe this screenshot",
+            "Describe this screenshot",
+            "follow up question",
+            ["/goal Describe this screenshot", "follow up question"],
+        ),
+        (
+            "/plan Refactor the parser",
+            "Refactor the parser",
+            None,
+            ["/plan Refactor the parser"],
+        ),
+    ],
+)
+def test_history_json_deduplicates_antigravity_launch_slash_command(
+    tmp_path, launch_prompt, recorded_request, follow_up, expected,
+):
+    """Avoid duplicating the first Antigravity prompt when the CLI strips a launch slash command.
+
+    Parameters: tmp_path - isolated tracker state and Antigravity home;
+        launch_prompt - saved ACC copy_prompt with leading slash command;
+        recorded_request - user request recorded without the slash command;
+        follow_up - optional second user prompt; expected - deduplicated prompt list.
+    Returns: None.
+    """
+    print(
+        f"tmp_path={tmp_path} launch_prompt={launch_prompt!r} "
+        f"recorded_request={recorded_request!r} follow_up={follow_up!r} expected={expected!r}"
+    )
+    state = tmp_path / "state"
+    registry = state / "sessions/registry.json"
+    registry.parent.mkdir(parents=True)
+    home = tmp_path / "antigravity"
+    runtime_id = "2a9a44b1-9207-4a00-b485-479dfe943fd6"
+    transcript = home / "brain" / runtime_id / ".system_generated/logs/transcript.jsonl"
+    transcript.parent.mkdir(parents=True)
+    records = [
+        {
+            "type": "USER_INPUT",
+            "source": "USER_EXPLICIT",
+            "step_index": 0,
+            "content": (
+                f"<USER_REQUEST>\n {recorded_request}\n</USER_REQUEST>\n"
+                "<ADDITIONAL_METADATA>\nThe current local time is: 2026-12-28T15:46:10+02:00.\n"
+                "</ADDITIONAL_METADATA>"
+            ),
+        },
+        {
+            "type": "PLANNER_RESPONSE",
+            "source": "MODEL",
+            "step_index": 1,
+            "content": "Working on it.",
+        },
+    ]
+    if follow_up is not None:
+        records.append({
+            "type": "USER_INPUT",
+            "source": "USER_EXPLICIT",
+            "step_index": 2,
+            "content": f"<USER_REQUEST>\n{follow_up}\n</USER_REQUEST>",
+        })
+    transcript.write_text("".join(json.dumps(record) + "\n" for record in records))
+    entry = {
+        "id": "antigravity-slash-launch",
+        "kind": "antigravity",
+        "runtime_session_id": runtime_id,
+        "copy_prompt": launch_prompt,
+        "launch_command": ["/home/mk/.local/bin/antigravity-acc", "-i", launch_prompt],
+        "launch_env": {"ANTIGRAVITY_HOME": str(home)},
+    }
+    registry.write_text(json.dumps({"sessions": {"antigravity-slash-launch": entry}}))
+    executable = Path(__file__).resolve().parents[1] / "scripts/codex-agent-tracker"
+    response = subprocess.run(
+        [sys.executable, str(executable), "prompt-history", "--session-id", "antigravity-slash-launch", "--json"],
+        env={**os.environ, "ACC_TRACKER_STATE_DIR": str(state)},
+        capture_output=True, text=True, check=True,
+    )
+    data = json.loads(response.stdout)
+    assert data["prompts"] == expected
+    assert [turn["text"] for turn in data["turns"] if turn["role"] == "user"] == expected
+    print(None)
+
+
 @pytest.mark.parametrize("launch", ["omitted", "plain", "images"])
 def test_codex_history_recovers_user_goal_updates(tmp_path, launch):
     """Show explicit goal objectives alongside ordinary prompts in both history surfaces.
