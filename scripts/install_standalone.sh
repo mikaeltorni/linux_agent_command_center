@@ -249,7 +249,7 @@ refresh_installed_agent_tracker_runtime() {
 # disabling the repair for the one file that needs it, while still shadowing the
 # real CLI on PATH.
 # Parameters: none.
-# Returns: 0 after regenerating installed launchers.
+# Returns: zero after refresh, or the speech installer failure status.
 refresh_installed_agent_wrappers() {
   printf 'parameters=none\n'
   local refreshed=0
@@ -284,12 +284,21 @@ refresh_installed_agent_wrappers() {
   if (( refreshed == 1 )); then
     msg "Refreshed installed Agent Command Center provider wrappers"
   fi
-  if [[ -x "$TARGET_HOME/.local/bin/tts-reconcile" ]]; then
-    run_as_target "$TARGET_HOME/.local/bin/tts-reconcile" || \
-      msg "WARN: TTS hooks could not be refreshed; run tts-reconcile to retry"
+  local status=0
+  if [[ -f "$TARGET_HOME/.config/agent-tts/harness-hooks.enabled" ]]; then
+    if detect_tts_announcements; then
+      run_as_target "$TARGET_HOME/.local/bin/tts-reconcile" || \
+        msg "WARN: TTS hooks could not be refreshed; run tts-reconcile to retry"
+    elif [[ "${ACC_HARNESS_REFRESH_ONLY:-0}" == 1 ]]; then
+      msg "WARN: TTS programs are missing; run bash install.sh --select tts_announcements"
+    elif [[ " ${ISC_SELECTED_APPLY:-} " != *" tts_announcements "* ]]; then
+      # The owner restores the programs and syncs hooks in one pass.
+      msg "Restoring missing TTS programs for enabled harnesses"
+      configure_tts_announcements || status=$?
+    fi
   fi
-  printf '0\n'
-  return 0
+  printf '%s\n' "$status"
+  return "$status"
 }
 
 # Refresh the generated ACC runtime at login/reboot without re-running the

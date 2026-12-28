@@ -375,7 +375,9 @@ Replace the path above with your primary ACC checkout path if cloned elsewhere.
 As soon as `OPENROUTER_API_KEY` is present in `.env`, the next window-naming
 attempt picks it up automatically.
 
-TTS can be selected in the installer menu or installed explicitly:
+## Optional speech announcements
+
+Select speech in the installer menu or install it explicitly.
 
 ```bash
 bash install.sh --select tts_announcements
@@ -402,14 +404,21 @@ same `agent-tts` engine directly. An installed tracker failure does not replay
 speech through that fallback. The fast `tts-reconcile` path continues to reuse
 the prepared runtime without builds or downloads.
 
-Once TTS integration is enabled, every `acc ca instance create` and installed
-harness refresh runs `tts-reconcile`. This replaces duplicate managed entries
+With speech enabled, a normal ACC install restores a missing `agent-tts`,
+`tts-reconcile` or `notify-agent`. The login refresh skips downloads and
+reports the [repair command](announcements.md#restore-speech) if any of
+these programs are missing. Removing speech hooks disables automatic repair.
+
+With the tools installed and speech enabled, `acc ca instance create` and
+harness refreshes run `tts-reconcile`. This replaces duplicate managed entries
 and preserves user hooks, saved voices and event settings. Existing Codex
 accounts, Local/Qwen, API, OpenRouter and NVIDIA homes receive start, finish
 and attention hooks. Claude Code, Cline and Grok use their own configuration.
 Removing the optional component disables reconciliation and removes managed
 TTS hooks. ACC installs a separate OpenCode lifecycle plugin as part of the
 tracker so tracked OpenCode turns also use the shared speech engine.
+
+## Provider setup
 
 The standalone installer delegates Codex and Claude Code to their standalone
 setup repository. LM Studio serving and Local/Qwen remain separate ACC

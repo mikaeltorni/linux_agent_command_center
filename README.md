@@ -171,6 +171,7 @@ Never commit API keys. `.env` is ignored by git. The [ACC environment variable r
 - **The monitor or terminal frames are missing.** At login, ACC starts the installed monitor while it updates launchers in the background. If window status stays blank, run `systemctl --user restart agent-command-center-tmux.service`, then attach again.
 - **`acc` is not found.** Open a new shell, or run `~/.local/bin/agent-command-center help`.
 - **A terminal prints stray `;...u` text after an agent exits.** Run `reset` or open a new shell.
+- **Speech stopped across all agents or a hook exited with code 127.** Run `bash install.sh --select tts_announcements` from the ACC checkout to [restore speech](docs/announcements.md#restore-speech). Your saved voices and mute setting stay in place.
 - **You need logs.** Look at `.log/events.log` and `.log/voice.log` in this repository.
 
 See [Troubleshoot Agent Command Center](docs/troubleshooting.md) for more fixes.

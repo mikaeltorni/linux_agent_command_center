@@ -4,11 +4,30 @@ Optional text-to-speech (TTS) announcements and how to mute or tune them.
 
 [Back to the README](../README.md)
 
+- [Restore speech](#restore-speech)
 - [Rate-limit announcements](#rate-limit-announcements)
 - [Finish announcements](#finish-announcements)
 - [Silent mode](#silent-mode)
 - [TTS speed](#tts-speed)
 - [TTS volume](#tts-volume)
+
+## Restore speech
+
+If all agents go quiet, run `acc silent status`. If it prints `on`, run
+`acc silent off` to unmute them.
+
+If the command gives no answer or the terminal reports a missing speech
+hook with exit code 127, run these commands from the ACC checkout.
+
+```bash
+bash install.sh --select tts_announcements
+bash install.sh --detect | grep tts_announcements
+acc silent status
+```
+
+Look for `installed` and check the mute setting again. If just one type of
+announcement is missing, check `~/.config/agent-tts/announcements.env`
+for disabled start, finish or attention announcements.
 
 ## Rate-limit announcements
 

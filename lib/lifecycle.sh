@@ -120,13 +120,19 @@ detect_git_identity() {
   return 1
 }
 
-# detect_tts_announcements - true when the linked agent-tts engine is installed.
+# Check both Rust launchers and the notifier beside the resolved reconciler.
 # Parameters: none.
-# Returns: zero when installed hooks are enabled; one otherwise.
+# Returns: zero for enabled, runnable speech tools; one otherwise.
 detect_tts_announcements() {
   printf 'parameters=none\n' >&2
-  local status=1
-  if [[ -x "$TARGET_HOME/.local/bin/tts-reconcile" && -f "$TARGET_HOME/.config/agent-tts/harness-hooks.enabled" ]]; then status=0; fi
+  local status=1 bin="$TARGET_HOME/.local/bin" reconciler
+  if [[ -f "$TARGET_HOME/.config/agent-tts/harness-hooks.enabled" &&
+        -f "$bin/agent-tts" && -x "$bin/agent-tts" &&
+        -f "$bin/tts-reconcile" && -x "$bin/tts-reconcile" ]] &&
+      reconciler="$(readlink -e -- "$bin/tts-reconcile")" &&
+      [[ -f "${reconciler%/*}/notify-agent" && -x "${reconciler%/*}/notify-agent" ]]; then
+    status=0
+  fi
   printf '%s\n' "$status" >&2
   return "$status"
 }
