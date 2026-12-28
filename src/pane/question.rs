@@ -74,6 +74,7 @@ pub struct Questions {
 /// Parameters: text - plain terminal capture.
 /// Returns: the controls found.
 pub fn read(text: &str) -> Questions {
+    eprintln!("text=<redacted>");
     let rows: Vec<&str> =
         split_lines(text).into_iter().filter(|line| !strip(line).is_empty()).collect();
     let tail = last(&rows, 8).join("\n");
@@ -84,14 +85,16 @@ pub fn read(text: &str) -> Questions {
     let ended = split_lines(text.trim_end_matches(crate::pytext::is_space));
     // An answered question can stay above a newer status row in the same capture.
     let live = VIBE_ANSWERED.find_iter(text).last().map_or(text, |row| &text[row.end()..]);
-    Questions {
+    let result = Questions {
         antigravity: ANTIGRAVITY.is_match(text)
             && ANTIGRAVITY_KEYS.is_match(&last(&ended, 4).join("\n")),
         vibe: VIBE_INPUT.is_match(live) && VIBE_BOX.is_match(live),
         codex: CODEX.is_match(&tail),
         claude: CLAUDE.is_match(&tail) || permission,
         other: WAITING.is_match(&tail),
-    }
+    };
+    eprintln!("result={result:?}");
+    result
 }
 
 /// Take the last rows.
