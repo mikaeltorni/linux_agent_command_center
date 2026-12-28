@@ -59,8 +59,12 @@ def test_command_center_runner_reloads_monitor_after_restart():
     print(None)
 
 
-def test_harness_refresh_is_ordered_before_the_monitor_on_boot():
-    """Login refresh must rebuild generated harnesses before tmux imports them."""
+def test_login_builds_do_not_hold_monitor_or_session_restore():
+    """Check the login refresh contract with the monitor.
+    Parameters: none.
+    Returns: None.
+    """
+    print("parameters=none")
     tracker = (ROOT_DIR / "lib" / "codex_agent_tracker.sh").read_text(encoding="utf-8")
     installer = (ROOT_DIR / "scripts" / "install_standalone.sh").read_text(encoding="utf-8")
 
@@ -70,8 +74,15 @@ def test_harness_refresh_is_ordered_before_the_monitor_on_boot():
     assert 'refresh_installed_agent_wrappers' in installer
     assert 'refresh_installed_agent_tracker_runtime' in installer
     assert 'ExecStart=/bin/bash ${acc_dir}/scripts/install_standalone.sh --refresh-harnesses' in tracker
-    assert 'Before=${ACC_SERVICE_NAME}' in tracker
+    # A oneshot ordered before default.target blocks even an unrelated
+    # monitor ordered after that target. Restore also waits for unit startup.
+    refresh = tracker.split('tee "$harness_refresh_service_file" >/dev/null <<EOF', 1)[1].split("\nEOF", 1)[0]
+    assert "Before=" not in refresh
+    assert "After=default.target ${ACC_SERVICE_NAME}" in refresh
+    assert "Type=exec" in refresh
+    assert "WantedBy=default.target" in refresh
     assert 'ACC_SKIP_SERVICE_START-0' in tracker
+    print(None)
 
 
 def test_login_refresh_skips_native_provider_builds(tmp_path):

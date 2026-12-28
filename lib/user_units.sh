@@ -2,8 +2,8 @@
 # user_units.sh - Cheap systemd user-unit handling for the login refresh.
 #
 # Every `systemctl --user enable` and `daemon-reload` makes the user manager
-# re-read all units (about 0.3 s each). The login refresh blocks the monitor, so
-# it skips units that are already in place and reloads once at the end. Full
+# re-read all units (about 0.3 s each). To limit login work, the refresh
+# skips units that are already in place and reloads once at the end. Full
 # installs keep reloading and enabling immediately.
 
 # user_unit_is_current - tell whether the login refresh may skip enabling a unit.
