@@ -1,6 +1,7 @@
 """agent_status_publisher.py - apply provider quota and user-input waits to a terminal's phase."""
 from __future__ import annotations
 
+import sys
 from dataclasses import dataclass, replace
 from datetime import datetime
 from typing import Any
@@ -55,6 +56,10 @@ def _quota_wait(
         evidence - settled phase; model - displayed model; codex_instance - account; reset_at - queued reset.
     Returns: the phase with its rate-limit wait and quota facts.
     """
+    print(
+        f"poll=<private> reg=<private> pane=<private> turn=<private> evidence=<private> "
+        f"model={model} codex_instance={codex_instance} reset_at={reset_at}", file=sys.stderr,
+    )
     decision = evidence.decision
     quota_model = model or _session_model_for_quota(turn.agent if isinstance(turn.agent, dict) else None, reg)
     limit_timer = (
@@ -101,10 +106,12 @@ def _quota_wait(
         ).phase
         reset_at = None
         poll.pane_store[pane.tmux_name].pop("queued_reset_at", None)
-    return _WaitView(
+    result = _WaitView(
         decision=decision, limited=limited, reset_at=reset_at, provider_exhausted=provider_exhausted,
         running_before_quota=running_before_quota, idle_phase=idle_phase,
     )
+    print(result, file=sys.stderr)
+    return result
 
 
 def _user_input_wait(poll: _EntryPoll, pane: _PaneSample, turn: _TurnView, wait: _WaitView) -> _WaitView:
