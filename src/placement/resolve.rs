@@ -68,7 +68,7 @@ pub fn physical(path: &Path) -> PathBuf {
 ///
 /// Parameters: path - worktree or repository path.
 /// Returns: the repository path, or the path itself outside a store.
-fn canonical(path: &str) -> String {
+pub(crate) fn canonical(path: &str) -> String {
     eprintln!("path=<private>");
     let cleaned = strip(path).trim_end_matches('/');
     let parts: Vec<Component> = Path::new(cleaned).components().collect();

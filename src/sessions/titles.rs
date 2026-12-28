@@ -58,7 +58,7 @@ pub enum Operation {
 /// Collapse Python whitespace in a summary or title.
 /// Parameters: text - private display text.
 /// Returns: single-spaced text.
-pub(super) fn collapse(text: &str) -> String {
+pub(crate) fn collapse(text: &str) -> String {
     eprintln!("text=<redacted>");
     let result = text
         .split(is_space)

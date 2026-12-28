@@ -45,35 +45,9 @@ def git_branch(worktree: str) -> str:
     Returns: branch, detached hash or empty text.
     """
     print(f"worktree=<private>", file=sys.stderr)
-    path = (worktree or "").strip()
-    if not path:
-        print("result=<private metadata>", file=sys.stderr)
-        return ""
-    try:
-        git_path = Path(path) / ".git"
-        if git_path.is_file():
-            pointer = git_path.read_text(encoding="utf-8").strip()
-            if not pointer.startswith("gitdir:"):
-                print("result=<private metadata>", file=sys.stderr)
-                return ""
-            git_dir = Path(pointer.split(":", 1)[1].strip())
-            if not git_dir.is_absolute():
-                git_dir = (Path(path) / git_dir).resolve()
-        elif git_path.is_dir():
-            git_dir = git_path
-        else:
-            print("result=<private metadata>", file=sys.stderr)
-            return ""
-        head = (git_dir / "HEAD").read_text(encoding="utf-8").strip()
-    except OSError as exc:
-        logger.debug("git branch read failed worktree=%s: %s", path, exc)
-        print("result=<private metadata>", file=sys.stderr)
-        return ""
-    if head.startswith("ref:"):
-        print("result=<private metadata>", file=sys.stderr)
-        return head.split("/", 2)[-1].strip()
+    result = acc_native.call(logger, "status_metadata", action="branch", worktree=worktree or "")
     print("result=<private metadata>", file=sys.stderr)
-    return head[:10]
+    return result
 
 
 def _project_maps(notes_file: str) -> tuple[dict[str, int], dict[str, str]]:
@@ -82,7 +56,7 @@ def _project_maps(notes_file: str) -> tuple[dict[str, int], dict[str, str]]:
     Returns: workspace and tag maps.
     """
     print(f"notes_file=<private>", file=sys.stderr)
-    from acc_project_registry import project_rows, registry_path
+    from acc_project_registry import registry_path
 
     path = (notes_file or "").strip()
     shared_path = registry_path()
@@ -104,26 +78,10 @@ def _project_maps(notes_file: str) -> tuple[dict[str, int], dict[str, str]]:
         document = json.loads(Path(path).read_text(encoding="utf-8")) if path else {}
     except (OSError, ValueError):
         document = {}
-    legacy = document.get("projects", []) if isinstance(document, dict) else []
-    if not isinstance(legacy, list):
-        legacy = []
-    legacy = [project for project in legacy if isinstance(project, dict)]
-    try:
-        projects = project_rows(legacy)
-    except (OSError, ValueError):
-        projects = legacy
-    workspaces: dict[str, int] = {}
-    tags: dict[str, str] = {}
-    for project in projects:
-        workspace = project.get("workspace")
-        tag = str(project.get("label") or "").strip()
-        project_path = str(project.get("path") or "").strip().rstrip("/")
-        if not project_path:
-            continue
-        if isinstance(workspace, int) and not isinstance(workspace, bool):
-            workspaces[project_path] = workspace
-        if tag:
-            tags[project_path] = tag
+    projects = document.get("projects") if isinstance(document, dict) else None
+    workspaces, tags = acc_native.call(
+        logger, "status_metadata", action="projects", document={"projects": projects},
+    )
     _PROJECT_CACHE[key] = (token, workspaces, tags)
     result = (workspaces, tags)
     print("result=<private metadata>", file=sys.stderr)
@@ -146,24 +104,9 @@ def canonical_repo_path(path: str) -> str:
     Returns: canonical checkout path.
     """
     print(f"path=<private>", file=sys.stderr)
-    cleaned = (path or "").strip().rstrip("/")
-    if not cleaned:
-        print("result=<private metadata>", file=sys.stderr)
-        return ""
-    parts = Path(cleaned).parts
-    if WORKTREE_STORE_DIR not in parts:
-        print("result=<private metadata>", file=sys.stderr)
-        return cleaned
-    index = parts.index(WORKTREE_STORE_DIR)
-    if index + 1 >= len(parts):
-        print("result=<private metadata>", file=sys.stderr)
-        return cleaned
-    repo = parts[index + 1].split(WORKTREE_NAME_SEPARATOR, 1)[0]
-    if not repo:
-        print("result=<private metadata>", file=sys.stderr)
-        return cleaned
+    result = acc_native.call(logger, "status_metadata", action="canonical", path=path or "")
     print("result=<private metadata>", file=sys.stderr)
-    return str(Path(*parts[:index], repo))
+    return result
 
 
 def resolve_workspace(path: str, mapping: dict[str, int]) -> int | None:
@@ -172,21 +115,9 @@ def resolve_workspace(path: str, mapping: dict[str, int]) -> int | None:
     Returns: workspace number or None.
     """
     print(f"path=<private> mapping=<private>", file=sys.stderr)
-    cleaned = (path or "").strip().rstrip("/")
-    if not cleaned or not mapping:
-        print("result=<private metadata>", file=sys.stderr)
-        return None
-    for candidate in (cleaned, canonical_repo_path(cleaned)):
-        if not candidate:
-            continue
-        current = Path(candidate)
-        for ancestor in (current, *current.parents):
-            workspace = mapping.get(str(ancestor))
-            if workspace is not None:
-                print("result=<private metadata>", file=sys.stderr)
-                return workspace
+    result = acc_native.call(logger, "status_metadata", action="lookup", path=path or "", mapping=mapping or {}, tag=False)
     print("result=<private metadata>", file=sys.stderr)
-    return None
+    return result
 
 
 def resolve_project_tag(path: str, mapping: dict[str, str]) -> str:
@@ -195,21 +126,9 @@ def resolve_project_tag(path: str, mapping: dict[str, str]) -> str:
     Returns: project label or empty text.
     """
     print(f"path=<private> mapping=<private>", file=sys.stderr)
-    cleaned = (path or "").strip().rstrip("/")
-    if not cleaned or not mapping:
-        print("result=<private metadata>", file=sys.stderr)
-        return ""
-    for candidate in (cleaned, canonical_repo_path(cleaned)):
-        if not candidate:
-            continue
-        current = Path(candidate)
-        for ancestor in (current, *current.parents):
-            tag = mapping.get(str(ancestor))
-            if tag:
-                print("result=<private metadata>", file=sys.stderr)
-                return tag
+    result = acc_native.call(logger, "status_metadata", action="lookup", path=path or "", mapping=mapping or {}, tag=True) or ""
     print("result=<private metadata>", file=sys.stderr)
-    return ""
+    return result
 
 
 def project_maps_for_registry(
@@ -220,33 +139,16 @@ def project_maps_for_registry(
     Returns: combined workspace and tag maps.
     """
     print(f"registry_rows=<private>", file=sys.stderr)
-    merged_workspaces: dict[str, int] = {}
-    merged_tags: dict[str, str] = {}
-    seen: set[str] = set()
-    candidates: list[str] = [""]
-    ambient = (os.environ.get(NOTES_FILE_ENV) or "").strip()
-    if ambient:
-        candidates.append(ambient)
-    for row in registry_rows or []:
-        if not isinstance(row, dict):
-            continue
-        env = row.get("launch_env")
-        if not isinstance(env, dict):
-            continue
-        notes_file = str(env.get(NOTES_FILE_ENV) or "").strip()
-        if notes_file:
-            candidates.append(notes_file)
-    for notes_file in candidates:
-        if notes_file in seen:
-            continue
-        seen.add(notes_file)
-        workspaces, tags = _project_maps(notes_file)
-        for project_path, workspace in workspaces.items():
-            merged_workspaces.setdefault(project_path, workspace)
-        for project_path, tag in tags.items():
-            merged_tags.setdefault(project_path, tag)
+    candidates = ["", os.environ.get(NOTES_FILE_ENV, "")]
+    candidates.extend(
+        str(row["launch_env"].get(NOTES_FILE_ENV) or "")
+        for row in registry_rows or []
+        if isinstance(row, dict) and isinstance(row.get("launch_env"), dict)
+    )
+    catalogs = [_project_maps(path) for path in dict.fromkeys(path.strip() for path in candidates)]
+    spaces, tags = acc_native.call(logger, "status_metadata", action="merge", catalogs=catalogs)
     print("result=<private metadata>", file=sys.stderr)
-    return merged_workspaces, merged_tags
+    return spaces, tags
 
 
 def workspace_map_for_registry(registry_rows: Iterable[dict[str, Any]]) -> dict[str, int]:
@@ -293,20 +195,6 @@ def _registry_by_tmux(registry_rows: Iterable[dict[str, Any]]) -> dict[str, dict
     return indexed
 
 
-def _clean_title(text: str) -> str:
-    """Collapse whitespace and clip a title to the menu-safe length.
-    Parameters: text - display text.
-    Returns: single clipped line.
-    """
-    print(f"text=<private>", file=sys.stderr)
-    collapsed = " ".join((text or "").split())
-    if len(collapsed) > MAX_TITLE_CHARS:
-        print("result=<private metadata>", file=sys.stderr)
-        return collapsed[: MAX_TITLE_CHARS - 1].rstrip() + "…"
-    print("result=<private metadata>", file=sys.stderr)
-    return collapsed
-
-
 def agent_title(registry_entry: dict[str, Any], kind: str) -> str:
     """Return the human-facing title for one agent row.
     Parameters: registry_entry - session record; kind - agent kind.
@@ -314,20 +202,12 @@ def agent_title(registry_entry: dict[str, Any], kind: str) -> str:
     """
     print(f"registry_entry=<private> kind={kind}", file=sys.stderr)
     entry = registry_entry or {}
-    summary = str(entry.get("summary") or "").strip()
-    if summary and summary != f"({kind})":
-        result = window_title_description(summary)
-        print("result=<private metadata>", file=sys.stderr)
-        return result
     env = entry.get("launch_env") if isinstance(entry.get("launch_env"), dict) else {}
-    label = _clean_title(str(env.get("ACC_LABEL") or ""))
-    if label:
-        print("result=<private metadata>", file=sys.stderr)
-        return label
-    project = _clean_title(str(entry.get("project_name") or ""))
-    if project:
-        print("result=<private metadata>", file=sys.stderr)
-        return project
-    result = f"({kind or 'agent'})"
+    describe, title = acc_native.call(
+        logger, "status_metadata", action="title", kind=kind or "",
+        summary=str(entry.get("summary") or ""), label=str(env.get("ACC_LABEL") or ""),
+        project=str(entry.get("project_name") or ""), limit=MAX_TITLE_CHARS,
+    )
+    result = window_title_description(title) if describe else title
     print("result=<private metadata>", file=sys.stderr)
     return result
