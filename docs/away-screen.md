@@ -290,10 +290,10 @@ from the ACC checkout and restart the poller with
 `systemctl --user restart agentic-cli-status.service`. The AFK display uses
 the same status file as the taskbar. No browser cookie is required.
 
-When the taskbar poller has Antigravity monitoring enabled, `acc-afk-status`
-and the automatic AFK dashboard show an `Antigravity` row. At login it says
-`Waiting for quota refresh` until the poller has fresh usage, or
-`Quota unavailable · retrying` after an unsuccessful read. With a current
+When the taskbar poller has a current, available Antigravity reading,
+`acc-afk-status` and the automatic AFK dashboard show an `Antigravity` row.
+Providers whose session is signed out, expired, stale, or otherwise
+unavailable are hidden, matching the taskbar. With a current
 reading it displays the five-hour and weekly windows for both Gemini and
 Claude/GPT, including remaining percentage, countdown and local reset time.
 The quota row also appears with no Antigravity session running. While a

@@ -98,20 +98,21 @@ fn pieces(account: &Value, provider: &str, now: Option<f64>, active: &Value) -> 
     result
 }
 
-/// Reject stale or incomplete publications before showing provider totals.
+/// Reject signed-out, stale or incomplete publications before showing provider totals.
 /// Parameters: account - provider snapshot.
-/// Returns: true for current enabled readings.
+/// Returns: true for current enabled authenticated readings.
 fn current(account: &Value) -> bool {
     eprintln!("account=<quota>");
     let result = account["enabled"] != false
         && account["available"] == true
+        && account["authenticated"] != false
         && !truthy(&account["stale"])
         && !truthy(&account["error"]);
     eprintln!("result={result}");
     result
 }
 
-/// Format one shared provider row, including retry state when enabled.
+/// Format one shared provider row when current quota readings are available.
 /// Parameters: fields - provider key, account, time and activity.
 /// Returns: optional display row.
 pub fn provider(fields: &Value) -> Option<Row> {
@@ -127,19 +128,11 @@ pub fn provider(fields: &Value) -> Option<Row> {
         }
     };
     let account = &fields["account"];
-    let mut rows = if current(account) {
+    let rows = if current(account) {
         pieces(account, provider, fields["now"].as_f64(), &fields["active"])
     } else {
         Vec::new()
     };
-    if rows.is_empty() && provider != "vibe" && account["enabled"] == true {
-        let message = if truthy(&account["error"]) {
-            "Quota unavailable · retrying"
-        } else {
-            "Waiting for quota refresh"
-        };
-        rows.push((message.into(), None, NEUTRAL));
-    }
     let result = (!rows.is_empty()).then(|| (name.into(), color.into(), rows));
     eprintln!("result={result:?}");
     result
