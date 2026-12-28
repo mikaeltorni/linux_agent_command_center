@@ -455,17 +455,16 @@ KillMode=process
 WantedBy=default.target
 EOF
 
-  # Generated harnesses are source-controlled build artifacts. Rebuild them
-  # from the current checkout on every user-manager boot before the monitor
-  # starts, while leaving provider state and user sessions untouched.
+  # Start the installed monitor first. It reloads changed runtime sources
+  # in place. Type=exec also lets session restore proceed while Cargo runs.
   run_as_target tee "$harness_refresh_service_file" >/dev/null <<EOF
 [Unit]
 Description=Refresh Agent Command Center harnesses after login
-After=basic.target
-Before=${ACC_SERVICE_NAME}
+After=default.target ${ACC_SERVICE_NAME}
 
 [Service]
-Type=oneshot
+Type=exec
+Nice=10
 Environment=HOME=${TARGET_HOME}
 ExecStart=/bin/bash ${acc_dir}/scripts/install_standalone.sh --refresh-harnesses
 
@@ -709,8 +708,7 @@ fi
 EOF
   fi
 
-  # Enable systemd services. Boot refresh is ordered before the monitor, and
-  # the refresh-only invocation must not recursively start either service.
+  # The refresh-only invocation must not recursively start either service.
   reload_systemd_daemon
   if [ "${ACC_HARNESS_REFRESH_ONLY:-0}" != 1 ] || user_unit_is_current "$ACC_TRACKER_SERVICE_NAME"; then
     run_as_target systemctl --user disable "$ACC_TRACKER_SERVICE_NAME" >/dev/null 2>&1 || true

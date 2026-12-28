@@ -298,14 +298,13 @@ refresh_installed_agent_wrappers() {
 # machine starts, otherwise a source update (especially an oa model/template
 # change) can leave ~/.local/bin running an older copy indefinitely.
 # Parameters: none.
-# Returns: 0 after refreshing installed harness files without native builds.
+# Returns: 0 after refreshing installed harness files and ACC tools.
 refresh_harnesses_from_source() {
   printf 'parameters=none\n'
   msg "Refreshing Agent Command Center harnesses from $SCRIPT_DIR"
 
-  # The refresh service runs before the monitor service is started. Avoid
-  # trying to start that service from inside the refresh transaction; systemd
-  # will start it after this oneshot completes.
+  # The installed monitor handles runtime updates in place. Leave service
+  # startup to systemd even when this refresh is invoked manually.
   export ACC_SKIP_SERVICE_START=1
   export ACC_HARNESS_REFRESH_ONLY=1
   preinstall_agent_command_center_runtime

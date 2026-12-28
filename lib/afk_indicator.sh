@@ -240,7 +240,7 @@ refresh_installed_afk_indicator() {
 
   local status=0
   install_afk_indicator_program || status=$?
-  # Login refresh runs before the tracker, which the AFK service waits for.
+  # Leave AFK startup to the graphical session during login refresh.
   if [[ "$status" == "0" && "${ACC_SKIP_SERVICE_START:-0}" != "1" ]]; then
     msg "Applying AFK display update with systemctl --user try-restart acc-afk-indicator.service"
     run_as_target systemctl --user try-restart acc-afk-indicator.service || status=$?
