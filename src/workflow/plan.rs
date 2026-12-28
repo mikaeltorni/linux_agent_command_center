@@ -50,6 +50,7 @@ pub fn is_open(status: &str) -> bool {
 /// Parameters: content - Markdown text.
 /// Returns: the accepted rows in file order.
 pub fn parse(content: &str) -> Tables {
+    eprintln!("content=<private plan>");
     let mut section = "";
     let mut tables = Tables::default();
     let mut seen = HashSet::new();

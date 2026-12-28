@@ -182,7 +182,7 @@ def _parse_microstep(cells: list[str], seen: set[int]) -> WorkflowMicrostep | No
     Parameters: cells - decoded Markdown cells; seen - previously accepted step IDs.
     Returns: a measured microstep, or None for a malformed or duplicate row.
     """
-    print(f'cells={cells} seen={seen}')
+    print(f"cells=<private row> seen={seen}")
     result = None
     if len(cells) in {5, 7}:
         try:
@@ -202,7 +202,7 @@ def _parse_microstep(cells: list[str], seen: set[int]) -> WorkflowMicrostep | No
                 and action and status in STATUSES and valid_cycle):
             seen.add(step)
             result = WorkflowMicrostep(step, phase, action, status, evidence, feature, stage)
-    print(result)
+    print("result=<plan row>" if result else None)
     return result
 
 
@@ -213,7 +213,7 @@ def _parse_workflow_content(content: str) -> WorkflowProgress:
     Parameters: content - agent-authored Markdown plan.
     Returns: accepted phase rows and measured actions.
     """
-    print(f'content={content}')
+    print("content=<private plan>")
     section = ''
     tasks: list[WorkflowTask] = []
     microsteps: list[WorkflowMicrostep] = []
@@ -235,5 +235,5 @@ def _parse_workflow_content(content: str) -> WorkflowProgress:
             if step is not None:
                 microsteps.append(step)
     result = WorkflowProgress(tuple(tasks), tuple(microsteps))
-    print(result)
+    print("result=<private plan>")
     return result
