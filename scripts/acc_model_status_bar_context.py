@@ -30,21 +30,12 @@ def _session_context_visible(
     """
     print(f"row={object.__repr__(row)} observed_at={observed_at}")
     phase = str(row.get("phase") or "").strip().upper()
-    if phase in RUNNING_PHASES:
-        result = True
-    elif row.get("model_at_capacity") is True:
-        result = True
-    elif taskbar_question(row):
-        result = True
-    else:
-        reset_at = parse_iso_instant(row.get("queued_reset_at"))
-        if reset_at is not None:
-            reference = observed_at or datetime.now(timezone.utc)
-            if reference.tzinfo is None:
-                reference = reference.replace(tzinfo=timezone.utc)
-            result = reset_at > reference
-        else:
-            result = False
+    reset = parse_iso_instant(row.get("queued_reset_at"))
+    result = acc_native.call(
+        logger, "status_rows", action="visible", running=phase in RUNNING_PHASES,
+        capacity=row.get("model_at_capacity") is True, question=taskbar_question(row),
+        reset=_model_clock(reset) if reset is not None else None, now=_model_clock(observed_at),
+    )
     print(result)
     return result
 
@@ -56,19 +47,8 @@ def _latest_prompts(prompts: list[str]) -> tuple[str, bool, str]:
     Returns: preview of the newest prompt, whether it sets a goal, and preview of the newest goal.
     """
     print(f"prompts=<redacted count={len(prompts)}>", file=sys.stderr)
-    from session_prompt_history import compact_context_preview
-    latest = goal = ""
-    for item in reversed(prompts):
-        text = item.strip()
-        if not text or text.startswith(("<codex_internal_context", "<environment_context", "<INSTRUCTIONS>")):
-            continue
-        latest = latest or text
-        if text.startswith("/goal "):
-            goal = text[6:]
-            break
-    result = (compact_context_preview(latest) if latest else "", latest.startswith("/goal "),
-              compact_context_preview(goal) if goal else "")
-    print(f"found={bool(latest)} goal={bool(goal)}", file=sys.stderr)
+    result = tuple(acc_native.call(logger, "status_rows", action="latest", prompts=prompts))
+    print("result=<private previews>", file=sys.stderr)
     return result
 
 
@@ -77,25 +57,11 @@ def _session_context_presentation(
 ) -> dict[str, Any]:
     """Read the exact session's goal state and current display text.
 
-    Thin wrapper delegating to __session_context_presentation_impl.
-    Parameters: registry_entry, goal_active, refresh_prompt.
-    Returns: the __session_context_presentation_impl result.
-    """
-    print(f"session_id={registry_entry.get('id')} kind={registry_entry.get('kind')} goal_active={goal_active} refresh_prompt={refresh_prompt}", file=sys.stderr)
-    _result = __session_context_presentation_impl(registry_entry, goal_active, refresh_prompt=refresh_prompt)
-    print(f"goal_active={_result.get('goal_active')} context={'yes' if _result.get('session_context') else 'no'}", file=sys.stderr)
-    return _result
-
-def __session_context_presentation_impl(
-    registry_entry: dict[str, Any], goal_active: bool, *, refresh_prompt: bool = False,
-) -> dict[str, Any]:
-    """Read the exact session's goal state and current display text.
-
     Parameters: registry_entry - session identity and account environment; goal_active - fallback goal observation;
         refresh_prompt - bypass the cached prompt list after a workflow notification.
     Returns: the published goal flag and bounded display context.
     """
-    print(f"session_id={registry_entry.get('id')} kind={registry_entry.get('kind')} goal_active={goal_active} refresh_prompt={refresh_prompt}")
+    print(f"registry_entry=<private> goal_active={goal_active} refresh_prompt={refresh_prompt}")
     kind = str(registry_entry.get("kind") or "").lower()
     runtime_id = str(registry_entry.get("runtime_session_id") or "").strip()
     env = registry_entry.get("launch_env") or {}
@@ -112,20 +78,14 @@ def __session_context_presentation_impl(
             thread=runtime_id, active=bool(goal_active),
         )
         goal_known, goal_active, objective = goal["known"], goal["active"], goal["objective"]
+    vibe = None
+    prompts = ("", False, "")
     if kind == "vibe":
-        from session_prompt_history import compact_context_preview, vibe_prompt_context
+        from session_prompt_history import vibe_prompt_context
 
         is_goal, prompt, _images = vibe_prompt_context(registry_entry)
-        preview = compact_context_preview(prompt)
-        context = {"kind": "goal" if is_goal else "prompt", "text": preview} if preview else None
-        result = {"goal_active": is_goal or (context is None and goal_active), "session_context": context}
-        print(f"goal_active={result['goal_active']} context={'yes' if context else 'no'} preview=<redacted length={len(preview)}>")
-        return result
-    from session_prompt_history import compact_context_preview
-    context = None
-    if objective.strip():
-        context = {"kind": "goal", "text": compact_context_preview(objective)}
-    else:
+        vibe = (is_goal, prompt)
+    elif not objective.strip():
         from session_prompt_history import prompts_for_session
         cache_key = (kind, runtime_id, home or str(env.get("GROK_HOME") or ""), str(registry_entry.get("copy_prompt") or ""))
         cached = _CONTEXT_PROMPT_CACHE.get(cache_key)
@@ -137,14 +97,11 @@ def __session_context_presentation_impl(
             _CONTEXT_PROMPT_CACHE[cache_key] = (now, requested_at, prompts)
         else:
             prompts = cached[2]
-        latest, latest_is_goal, goal_prompt = prompts
-        if goal_active and goal_prompt:
-            context = {"kind": "goal", "text": goal_prompt}
-        elif latest and not (latest_is_goal and goal_known):
-            context = {"kind": "prompt", "text": latest}
-    result = {"goal_active": goal_active, "session_context": context}
-    preview_length = len(context["text"]) if context else 0
-    print(f"goal_active={goal_active} context={'yes' if context else 'no'} preview=<redacted length={preview_length}>")
+    result = acc_native.call(
+        logger, "status_rows", action="context", active=bool(goal_active), known=goal_known,
+        objective=objective, vibe=vibe, prompts=prompts,
+    )
+    print("result=<private context>", file=sys.stderr)
     return result
 
 
@@ -171,26 +128,22 @@ def _display_worktree(
         launch checkout; codex_home - Codex/Vibe home override.
     Returns: the worktree path to display, or the fallback path.
     """
-    print(f"pane_cwd={pane_cwd} kind={kind} runtime_id={runtime_id} project_path={project_path} codex_home={codex_home}")
+    print(f"pane_cwd=<private> kind={kind} runtime_id=<private> project_path=<private> codex_home=<private>")
     if linked_worktree_root(pane_cwd):
         result = pane_cwd
-        print(result)
+        print("result=<private checkout>", file=sys.stderr)
         return result
+    resolved = ""
     if runtime_id and project_path and kind in WORKTREE_TRANSCRIPT_KINDS:
         try:
             resolved = latest_worktree_for_kind(kind, runtime_id, project_path, codex_home)
-        except Exception as exc:  # noqa: BLE001 - display stays best effort
+        except Exception:  # noqa: BLE001 - display stays best effort
             logger.warning(
-                "display worktree resolution failed kind=%s session=%s: %s",
-                kind,
-                runtime_id,
-                exc,
+                "display worktree resolution failed kind=%s", kind,
             )
             resolved = ""
-        if resolved and (resolved != project_path or linked_worktree_root(resolved)):
-            result = resolved
-            print(result)
-            return result
-    result = pane_cwd or project_path
-    print(result)
+    result = acc_native.call(
+        logger, "status_rows", action="worktree", pane=pane_cwd, project=project_path, resolved=resolved or "",
+    )
+    print("result=<private checkout>", file=sys.stderr)
     return result
