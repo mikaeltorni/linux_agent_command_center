@@ -69,6 +69,7 @@ class AgentStatusEntry:
     provider_exhausted: bool | None = None
     idle_phase: str = ""
     has_draft: bool = False
+    active_subagents: int = 0
 
     def as_dict(self, *, now: datetime | None = None) -> dict[str, Any]:
         """Serialize display state, task clocks, the selected model and reasoning label.
@@ -151,6 +152,8 @@ class AgentStatusEntry:
             payload["category"] = self.category
         if self.project_color is not None:
             payload["project_color"] = list(self.project_color)
+        if run_phase_is_active(self.phase) and self.active_subagents > 0:
+            payload["active_subagents"] = self.active_subagents
         print(payload)
         return payload
 

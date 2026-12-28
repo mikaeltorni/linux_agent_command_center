@@ -36,6 +36,7 @@ def _agent_row(
     env = registry_entry.get("launch_env") if isinstance(registry_entry.get("launch_env"), dict) else {}
     account = str(row.get("codex_instance") or env.get("ACC_CODEX_INSTANCE") or "").strip()
     elapsed = row.get("paused_elapsed_seconds")
+    subagents = row.get("active_subagents")
     pane = (worktree_for(tmux_name) or "").strip() if worktree_for is not None and tmux_name else ""
     runtime_id = str(registry_entry.get("runtime_session_id") or "").strip()
     project_path = str(registry_entry.get("project_path") or "").strip()
@@ -79,6 +80,7 @@ def _agent_row(
         draft=bool(row.get("has_draft")), capacity=row.get("model_at_capacity") is True,
         elapsed=elapsed if type(elapsed) is int else None, category=str(row.get("category") or ""),
         colors=TASK_COLORS, effort=effort or "",
+        active_subagents=subagents if type(subagents) is int and subagents > 0 else None,
     )
     result["loaded_skills"] = (session_skill_reads([registry_entry])[0] if row.get("loaded_skills") is None
                                else row["loaded_skills"])

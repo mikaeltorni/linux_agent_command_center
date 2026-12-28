@@ -692,3 +692,27 @@ def test_day_cell_click_shows_popup_without_closing_dashboard(monkeypatch, tmp_p
     assert not window.destroyed
     assert shown == [(window, canvas, cell, "3840x2160+0+2160")]
     print(None)
+
+
+def test_afk_presence_counts_active_subagents_without_explicit_mention(tmp_path):
+    """Count active subagents on running agents in the AFK presence running total without mentioning subagents.
+
+    Parameters: tmp_path - isolated tracker state directory.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path}")
+    import importlib.util
+    import time
+    spec = importlib.util.spec_from_file_location("afk_presence_subagents", SCRIPT)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    now = time.time()
+    status = {"by_note_id": {
+        "a": {"phase": "RUNNING", "active_turn": True, "active_subagents": 2},
+        "b": {"phase": "RUNNING", "run_active": True},
+        "c": {"phase": "DONE", "active_subagents": 5},
+    }}
+    line = module.activity_presence_line(tmp_path, status, {}, {}, now)
+    assert line.startswith("4 running | "), line
+    assert "subagent" not in line.lower(), line
+    print(None)

@@ -2,12 +2,14 @@
 """
 from __future__ import annotations
 import sys
+import time
 from dataclasses import dataclass, replace
 
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Mapping
-from agent_task_estimation import TaskTimeHistory, attach_task_estimates, task_time_dimensions
+from agent_task_estimation import TaskTimeHistory, attach_task_estimates, task_time_dimensions, workflow_source
+from antigravity_status import antigravity_footer_subagents
 from tracker_sessions import read_task_category, save_observed_reasoning_efforts
 from agent_phase_resolve import (
     DEFAULT_IDLE_DONE_THRESHOLD_SECONDS,
@@ -211,6 +213,28 @@ def _entry_identity(agent: dict[str, Any] | None) -> dict[str, str]:
     return result
 
 
+def _terminal_active_subagents(reg: dict[str, Any], pane: _PaneSample, phase: str) -> int:
+    """Count active subagents for a running terminal without double counting workflow and pane reports.
+
+    Parameters: reg - terminal registry row; pane - sampled pane; phase - settled lifecycle phase.
+    Returns: non-negative active subagent count, or 0 when the terminal is not running.
+    """
+    print(f"reg=<private> pane={object.__repr__(pane)} phase={phase}", file=sys.stderr)
+    if not run_phase_is_active(phase):
+        print(0, file=sys.stderr)
+        return 0
+    pane_subagents = antigravity_footer_subagents(pane.text) if pane.kind == "antigravity" else 0
+    workflow_subagents = 0
+    source = workflow_source(reg)
+    if source is not None:
+        payload = acc_native.call(logger, "workflow_payload", source=str(source), now=time.time_ns())
+        raw = payload.get("active_subagents") if isinstance(payload, dict) else 0
+        workflow_subagents = raw if isinstance(raw, int) and raw > 0 else 0
+    result = max(workflow_subagents, pane_subagents)
+    print(result, file=sys.stderr)
+    return result
+
+
 def _terminal_entry(poll: _EntryPoll, terminal: _SettledTerminal, run: dict[str, Any]) -> AgentStatusEntry:
     """Build one live terminal's status row.
 
@@ -267,6 +291,7 @@ def _terminal_entry(poll: _EntryPoll, terminal: _SettledTerminal, run: dict[str,
         running_before_quota=wait.running_before_quota,
         provider_exhausted=wait.provider_exhausted,
         idle_phase=wait.idle_phase,
+        active_subagents=_terminal_active_subagents(reg, pane, wait.decision.phase),
     )
     print(object.__repr__(entry), file=sys.stderr)
     return entry

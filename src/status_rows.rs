@@ -30,6 +30,8 @@ pub struct Row {
     category: String,
     colors: BTreeMap<String, Value>,
     effort: String,
+    #[serde(default)]
+    active_subagents: Option<i64>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -202,6 +204,11 @@ fn assemble(row: Row) -> Value {
         fields["model_at_capacity"] = json!(true);
         if let Some(elapsed) = duration(row.elapsed) {
             fields["paused_elapsed_seconds"] = json!(elapsed);
+        }
+    }
+    if row.running {
+        if let Some(count) = row.active_subagents.filter(|&n| n > 0) {
+            fields["active_subagents"] = json!(count);
         }
     }
     if !row.effort.is_empty() {

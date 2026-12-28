@@ -288,6 +288,23 @@ pub fn active_owner(rows: &[&Step]) -> String {
     result
 }
 
+/// Count distinct subagent owners currently working on an in-progress step.
+///
+/// Parameters: tables - merged workflow plan tables.
+/// Returns: number of distinct non-parent owners with an in_progress step.
+pub fn active_subagents(tables: &Tables) -> usize {
+    eprintln!("tables=<workflow>");
+    let owners: HashSet<&str> = tables
+        .steps
+        .iter()
+        .filter(|step| step.owner != "A1" && step.status == "in_progress")
+        .map(|step| step.owner.as_str())
+        .collect();
+    let result = owners.len();
+    eprintln!("result={result}");
+    result
+}
+
 /// Read the compact tables written by Antigravity when the full template was cut off.
 /// Parameters: phases - three-cell Tasks rows; actions - three-cell Microsteps rows.
 /// Returns: outer phases and flat actions without invented feature or stage numbers.
@@ -325,4 +342,108 @@ pub(super) fn compact(phases: &[Vec<String>], actions: &[Vec<String>]) -> Tables
     }
     eprintln!("result=<{} phases, {} actions>", tables.tasks.len(), tables.steps.len());
     tables
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Count distinct active subagent owners across merged plans and Resolver takeover.
+    ///
+    /// Parameters: none.
+    /// Returns: None.
+    #[test]
+    fn counts_distinct_active_subagents_in_merged_plan() {
+        eprintln!("parameters=none");
+        let dir = std::env::temp_dir().join(format!(
+            "acc-plan-subagents-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_nanos()
+        ));
+        let agents = dir.join("plan.agents");
+        fs::create_dir_all(&agents).unwrap();
+        let plan = dir.join("plan.md");
+        let parent_pending = "\
+## Tasks
+| Order | Task | Status | Details |
+| --- | --- | --- | --- |
+| 1 | Investigate | complete | done |
+| 2 | Plan | complete | done |
+| 3 | Write code | in_progress | delegating |
+
+## Microsteps
+| Step | Phase | Feature | Stage | Action | Status | Evidence |
+| --- | --- | --- | --- | --- | --- | --- |
+| 1 | Investigate | - | - | Inspect | complete | ok |
+| 2 | Write code | repo/a | 3.6 | Resolver for a | pending | - |
+| 3 | Write code | repo/b | 3.6 | Resolver for b | pending | - |
+";
+        fs::write(&plan, parent_pending).unwrap();
+        fs::write(
+            agents.join("S1-a.md"),
+            "\
+## Microsteps
+| Step | Phase | Feature | Stage | Action | Status | Evidence |
+| --- | --- | --- | --- | --- | --- | --- |
+| 1 | Write code | repo/a | 3.1 | Tests | in_progress | - |
+| 2 | Write code | repo/a | 3.2 | Code | in_progress | - |
+| 3 | Write code | repo/a | 3.6 | Resolver | skipped | parent |
+",
+        )
+        .unwrap();
+        fs::write(
+            agents.join("S2-b.md"),
+            "\
+## Microsteps
+| Step | Phase | Feature | Stage | Action | Status | Evidence |
+| --- | --- | --- | --- | --- | --- | --- |
+| 1 | Write code | repo/b | 3.2 | Code | in_progress | - |
+| 2 | Write code | repo/b | 3.6 | Resolver | skipped | parent |
+",
+        )
+        .unwrap();
+        fs::write(
+            agents.join("S3-c.md"),
+            "\
+## Microsteps
+| Step | Phase | Feature | Stage | Action | Status | Evidence |
+| --- | --- | --- | --- | --- | --- | --- |
+| 1 | Write code | repo/c | 3.2 | Code | complete | ok |
+| 2 | Write code | repo/c | 3.6 | Resolver | skipped | parent |
+",
+        )
+        .unwrap();
+        let mut tables = parse(parent_pending);
+        merge_agents(&plan, &mut tables);
+        assert_eq!(active_subagents(&tables), 2);
+
+        // Parent A1 working on its own step is not counted as a subagent.
+        tables.steps.push(Step {
+            owner: "A1".into(),
+            number: 99,
+            phase: "Write code".into(),
+            action: "Coordinate".into(),
+            status: "in_progress".into(),
+            evidence: "-".into(),
+            feature: "repo/parent".into(),
+            stage: "3.2".into(),
+        });
+        assert_eq!(active_subagents(&tables), 2);
+
+        // Once parent Resolver takes over repo/a, S1 is dropped and only S2 remains active.
+        let parent_resolving = parent_pending.replace(
+            "| 2 | Write code | repo/a | 3.6 | Resolver for a | pending | - |",
+            "| 2 | Write code | repo/a | 3.6 | Resolver for a | in_progress | - |",
+        );
+        fs::write(&plan, &parent_resolving).unwrap();
+        let mut tables_after = parse(&parent_resolving);
+        merge_agents(&plan, &mut tables_after);
+        assert_eq!(active_subagents(&tables_after), 1);
+
+        let _ = fs::remove_dir_all(&dir);
+        eprintln!("None");
+    }
 }

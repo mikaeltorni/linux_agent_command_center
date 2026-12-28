@@ -293,3 +293,24 @@ def test_provider_groups_keep_stable_order_and_valid_capacity_clocks():
         ("b", None), ("a", None), ("c", 0),
     ]
     print(None)
+
+
+def test_payload_propagates_active_subagents_without_changing_tile_running_counts():
+    """Propagate positive active_subagents on running agent rows while keeping tile counts unchanged.
+
+    Parameters: none.
+    Returns: None.
+    """
+    print("parameters=none")
+    rows = [
+        {"key": "a", "phase": "RUNNING", "kind": "antigravity", "active_turn": True, "active_subagents": 2, "loaded_skills": []},
+        {"key": "b", "phase": "DONE", "kind": "antigravity", "active_subagents": 3, "loaded_skills": []},
+    ]
+    payload = build_model_status_payload(rows, [], now=NOW)
+    assert payload["total_running"] == 1
+    provider = payload["providers"][0]
+    assert provider["running"] == 1
+    by_key = {agent["key"]: agent for agent in provider["agents"]}
+    assert by_key["a"]["active_subagents"] == 2
+    assert "active_subagents" not in by_key["b"]
+    print(None)

@@ -255,18 +255,34 @@ fn works(agent: &Map<String, Value>) -> bool {
     result
 }
 
-/// Count the agents at work.
+/// Read the positive active subagent count of one running agent.
+///
+/// Parameters: agent - published status of one agent.
+/// Returns: positive subagent count, or 0 when absent or non-positive.
+fn active_subagents(agent: &Map<String, Value>) -> i64 {
+    eprintln!("agent=<redacted>");
+    let result = agent
+        .get("active_subagents")
+        .and_then(Value::as_i64)
+        .filter(|n| *n > 0)
+        .unwrap_or(0);
+    eprintln!("result={result}");
+    result
+}
+
+/// Count the agents and their active subagents at work.
 ///
 /// Parameters: status - agent snapshot; bar - model status.
 /// Returns: the number, or None when neither document tells.
 fn running(status: &Value, bar: &Value) -> Option<i64> {
     eprintln!("status=<redacted> bar=<redacted>");
     let total = bar["total_running"].as_i64();
-    let count = |agents: &mut dyn Iterator<Item = &Value>| {
+    let count = |agents: &mut dyn Iterator<Item = &Value>| -> i64 {
         agents
             .filter_map(Value::as_object)
             .filter(|agent| works(agent))
-            .count() as i64
+            .map(|agent| 1 + active_subagents(agent))
+            .sum()
     };
     let result = match (
         status["entries"].as_array(),
@@ -901,6 +917,40 @@ mod tests {
             text.ends_with("| GPT-6.2 Sol (high) as favourite model"),
             "{text}"
         );
+        eprintln!("None");
+    }
+
+    /// Active subagents on running agents add to the running total without explicit mention.
+    ///
+    /// Parameters: none.
+    /// Returns: None.
+    #[test]
+    fn counts_active_subagents_on_running_agents() {
+        eprintln!("parameters=none");
+        let dir = temp_state("subagent-running-count");
+        let now = from_local((days("2026-12-26").unwrap() * DAY + 12 * 3600) as f64);
+        let status = json!({ "by_note_id": {
+            "a": { "phase": "RUNNING", "active_turn": true, "active_subagents": 2 },
+            "b": { "phase": "RUNNING", "run_active": true, "active_subagents": 0 },
+            "c": { "phase": "RUNNING", "active_turn": true, "active_subagents": -3 },
+            "d": { "phase": "RUNNING", "active_turn": true, "active_subagents": "2" },
+            "idle": { "phase": "DONE", "active_subagents": 4 },
+            "rate": { "phase": "RATE", "active_turn": true, "active_subagents": 5 },
+            "unproven": { "phase": "RUNNING", "active_subagents": 3 },
+        } });
+        assert_eq!(running(&status, &json!({})), Some(6));
+        let req: Request = serde_json::from_value(json!({
+            "state": dir,
+            "status": status,
+            "bar": {},
+            "activity": {},
+            "now": now
+        }))
+        .unwrap();
+        let text = line(&req).unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(text.starts_with("6 running | "), "{text}");
+        assert!(!text.to_lowercase().contains("subagent"), "{text}");
         eprintln!("None");
     }
 }
