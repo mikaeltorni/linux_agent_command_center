@@ -41,6 +41,7 @@ pub enum Operation {
     Candidates {
         title: String,
         summaries: Vec<String>,
+        targets: Vec<String>,
         version: UnicodeVersion,
     },
     Live {
@@ -170,17 +171,47 @@ fn published(title: &str, composed: &str, version: UnicodeVersion) -> bool {
     result
 }
 
-/// Collect exact live matches so the caller can reject ambiguity.
+/// Build exact tmux targets for plausible rows only.
+/// Parameters: title - focused title; summaries - descriptions; targets - registry tmux names; version - Unicode data.
+/// Returns: candidate indices paired with exact tmux targets.
+fn queries(
+    title: &str,
+    summaries: Vec<String>,
+    targets: Vec<String>,
+    version: UnicodeVersion,
+) -> Value {
+    eprintln!("title=<redacted> summaries=<redacted> targets=<redacted> version={version:?}");
+    let result = candidates(title, summaries, version)
+        .into_iter()
+        .map(|index| {
+            let name = targets.get(index).map_or("", |name| strip(name));
+            let target = if name.is_empty() {
+                String::new()
+            } else {
+                format!("={name}:")
+            };
+            json!([index, target])
+        })
+        .collect();
+    eprintln!("result=<redacted targets>");
+    result
+}
+
+/// Classify exact live matches before any transcript reconstruction.
 /// Parameters: title - focused title; names - current tmux titles.
-/// Returns: indices of matching windows.
-fn live(title: &str, names: Vec<String>) -> Vec<usize> {
+/// Returns: lookup action and matching index when unique.
+fn live(title: &str, names: Vec<String>) -> Value {
     eprintln!("title=<redacted> names=<redacted>");
     let wanted = identity(title);
-    let result = names
+    let mut matches = names
         .iter()
         .enumerate()
-        .filter_map(|(i, name)| (identity(name) == wanted).then_some(i))
-        .collect();
+        .filter_map(|(i, name)| (identity(name) == wanted).then_some(i));
+    let result = match (matches.next(), matches.next()) {
+        (None, _) => json!(["compose", null]),
+        (Some(index), None) => json!(["found", index]),
+        _ => json!(["ambiguous", null]),
+    };
     eprintln!("{result:?}");
     result
 }
@@ -210,8 +241,9 @@ pub fn answer(operation: Operation) -> Value {
         Operation::Candidates {
             title,
             summaries,
+            targets,
             version,
-        } => json!(candidates(&title, summaries, version)),
+        } => queries(&title, summaries, targets, version),
         Operation::Live { title, names } => json!(live(&title, names)),
         Operation::Published {
             title,

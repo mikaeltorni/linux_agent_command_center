@@ -281,39 +281,28 @@ def resolve_transfer_session_by_window_title(
         print(None, file=sys.stderr)
         return None
     rows = list_sessions(root=root)
-    indices = _title_call(
+    candidates = _title_call(
         None, "session_title", action="candidates", title=wanted,
         summaries=[str(entry.get("summary") or "(no summary)") for entry in rows],
+        targets=[str(entry.get("tmux_name") or "") for entry in rows],
         version=unicodedata.unidata_version,
     )
-    candidates = [rows[index] for index in indices]
-    names = []
-    for entry in candidates:
-        tmux_name = str(entry.get("tmux_name") or "").strip()
-        # Exact targets also rule out tmux prefix matching.
-        names.append(current_tmux_window_name(f"={tmux_name}:") if tmux_name else "")
-    live = _title_call(None, "session_title", action="live", title=wanted, names=names)
-    matches = [candidates[index] for index in live]
-    if len(matches) > 1:
+    names = [current_tmux_window_name(target) if target else "" for _, target in candidates]
+    action, index = _title_call(None, "session_title", action="live", title=wanted, names=names)
+    if action == "ambiguous":
         logger.warning("focused transfer title matched multiple live sessions")
         print(None, file=sys.stderr)
         return None
-
-    if not matches:
-        for entry in candidates:
-            composed = session_window_title(entry).strip()
-            if _title_call(
-                None, "session_title", action="published", title=wanted,
-                composed=composed, version=unicodedata.unidata_version,
-            ):
-                matches.append(entry)
-                break
-
-    if not matches:
+    if action == "compose":
+        index = next((i for i, (row, _) in enumerate(candidates) if _title_call(
+            None, "session_title", action="published", title=wanted,
+            composed=session_window_title(rows[row]).strip(), version=unicodedata.unidata_version,
+        )), None)
+    if index is None:
         logger.warning("focused transfer title did not match a registered session")
         print(None, file=sys.stderr)
         return None
-    entry = matches[0]
+    entry = rows[candidates[index][0]]
     resolved = dict(entry)
     resolved["transfer_worktree"] = _session_worktree_path(entry)
     logger.info(
@@ -376,42 +365,25 @@ def focused_kitty_window_title() -> str:
     Parameters: none
     Returns: Kitty title or empty text.
     """
-    print(f"parameters=none", file=sys.stderr)
-    try:
-        root = subprocess.run(
-            ["xprop", "-root", "_NET_ACTIVE_WINDOW"],
-            capture_output=True,
-            text=True,
-            timeout=2,
-            check=False,
+    print("parameters=none", file=sys.stderr)
+    arguments = ["-root", "_NET_ACTIVE_WINDOW"]
+    result = ""
+    for probe in ("active_window", "kitty_title"):
+        try:
+            response = subprocess.run(
+                ["xprop", *arguments], capture_output=True, text=True, timeout=2, check=False,
+            )
+        except OSError:
+            break
+        value = acc_native.call(
+            None, "sessions", action="registry_probe", probe=probe, output=response.stdout or "",
         )
-    except OSError:
-        result = ""
-        print(result, file=sys.stderr)
-        return result
-    window_id = acc_native.call(
-        None, "sessions", action="registry_probe", probe="active_window", output=root.stdout or "",
-    )
-    if not window_id:
-        result = ""
-        print(result, file=sys.stderr)
-        return result
-    try:
-        window = subprocess.run(
-            ["xprop", "-id", window_id, "WM_CLASS", "_NET_WM_NAME"],
-            capture_output=True,
-            text=True,
-            timeout=2,
-            check=False,
-        )
-    except OSError:
-        result = ""
-        print(result, file=sys.stderr)
-        return result
-    escaped = acc_native.call(
-        None, "sessions", action="registry_probe", probe="kitty_title", output=window.stdout or "",
-    )
-    result = escaped.encode().decode("unicode_escape", errors="ignore").strip()
+        if not value:
+            break
+        if probe == "active_window":
+            arguments = ["-id", value, "WM_CLASS", "_NET_WM_NAME"]
+        else:
+            result = value.encode().decode("unicode_escape", errors="ignore").strip()
     print("result=<redacted>", file=sys.stderr)
     return result
 
@@ -423,18 +395,15 @@ def worktree_list_text_for_title(title: str, root: Path | None = None) -> str:
     """
     print(f"title=<redacted> root={root}", file=sys.stderr)
     entry = resolve_session_by_window_title(title, root=root)
-    if entry is None:
-        result = "No ACC session matches the focused window."
-        print(result, file=sys.stderr)
-        return result
     try:
-        body = worktree_list_text_for_entry(entry)
+        body = worktree_list_text_for_entry(entry) if entry is not None else None
     except OSError as exc:
         logger.warning("focused worktree list failed title=<redacted>: %s", type(exc).__name__)
-        result = "Could not list worktrees."
-        print(result, file=sys.stderr)
-        return result
-    result = body.strip() or "No linked worktrees."
+        body = None
+    result = acc_native.call(
+        None, "sessions", action="registry_probe", probe="worktree_text",
+        found=entry is not None, body=body,
+    )
     print("result=<redacted>", file=sys.stderr)
     return result
 
@@ -461,7 +430,7 @@ def recover_vibe_resumed_turn(entry: dict, runtime_id: str, transcript: Path, ro
         transcript - native conversation directory; root - tracker state directory.
     Returns: the open resumed turn ID, or an empty string after a finish or no match.
     """
-    print(f"entry={object.__repr__(entry)} runtime_id={runtime_id} transcript={transcript} root={root}", file=sys.stderr)
+    print(f"entry=<redacted> runtime_id=<redacted> transcript=<redacted> root={root}", file=sys.stderr)
     from agent_workflow_status import (
         finish_registered_workflow,
         read_workflow_completion,
@@ -473,37 +442,36 @@ def recover_vibe_resumed_turn(entry: dict, runtime_id: str, transcript: Path, ro
     from session_worktree import vibe_turn_recovery_state
 
     plan = workflow_request_source(entry)
-    if (plan is None or entry.get("runtime_session_id") != runtime_id
-            or not transcript.is_absolute() or transcript.name != runtime_id):
+    if plan is None:
         print("", file=sys.stderr)
         return ""
     request = read_workflow_request(plan)
+    completion = read_workflow_completion(plan)
     turn_id = request.get("turn_id")
     requested_at = request.get("requested_at_ns", 0)
     boot_at = time.time_ns() - time.clock_gettime_ns(time.CLOCK_BOOTTIME)
-    if not turn_id or not 0 < requested_at < boot_at:
-        print("", file=sys.stderr)
-        return ""
-    try:
-        receipt = transcript / "recovery-attempts.json"
-        attempt = json.loads(receipt.read_bytes()) if receipt.stat().st_mtime_ns >= boot_at else None
-        attempted = isinstance(attempt, dict) and attempt.get("turnId") == turn_id
-    except (OSError, ValueError):
-        attempted = False
-    completion = read_workflow_completion(plan)
-    has_saved_end = completion.get("requested_at_ns") == requested_at
-    if not attempted or (has_saved_end and not workflow_ended_during_shutdown(completion, requested_at, boot_at)):
+    saved = acc_native.call(
+        None, "sessions", action="registry_probe", probe="replay",
+        runtime=runtime_id, bound=entry.get("runtime_session_id"), transcript=str(transcript),
+        turn=turn_id, requested=requested_at, boot=boot_at, saved=completion.get("requested_at_ns"),
+    )
+    if saved is None or (saved and not workflow_ended_during_shutdown(completion, requested_at, boot_at)):
         print("", file=sys.stderr)
         return ""
     state, completed_ns = vibe_turn_recovery_state(
         runtime_id, turn_id, "", boot_ns=boot_at, transcript_path=str(transcript),
     )
-    if state == "complete" and boot_at <= completed_ns <= time.time_ns():
-        finish_registered_workflow(entry, completed_ns / 1_000_000_000, root)
-    elif state == "open":
-        if not has_saved_end or reopen_vibe_workflow(entry, requested_at, turn_id, completion, root):
-            print(turn_id, file=sys.stderr)
-            return turn_id
+    action, finished = acc_native.call(
+        None, "sessions", action="registry_probe", probe="outcome",
+        state=state, completed=completed_ns, boot=boot_at, now=time.time_ns(), saved=saved,
+    )
+    if action == "finish":
+        finish_registered_workflow(entry, finished, root)
+    if action == "resume" or (action == "reopen" and reopen_vibe_workflow(
+        entry, requested_at, turn_id, completion, root,
+    )):
+        print("turn_id=<redacted>", file=sys.stderr)
+        return turn_id
     print("", file=sys.stderr)
     return ""
 

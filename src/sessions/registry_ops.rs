@@ -10,6 +10,26 @@ use std::path::PathBuf;
 #[derive(Deserialize)]
 #[serde(tag = "probe", rename_all = "snake_case")]
 pub enum Probe {
+    Replay {
+        runtime: String,
+        bound: Option<String>,
+        transcript: PathBuf,
+        turn: Option<String>,
+        requested: i64,
+        boot: i64,
+        saved: Option<i64>,
+    },
+    Outcome {
+        state: String,
+        completed: i64,
+        boot: i64,
+        now: i64,
+        saved: bool,
+    },
+    WorktreeText {
+        found: bool,
+        body: Option<String>,
+    },
     Lookup {
         root: PathBuf,
         reference: String,
@@ -95,6 +115,31 @@ fn property(output: &str, active: bool) -> String {
 pub fn run(probe: Probe) -> io::Result<Value> {
     eprintln!("probe=<redacted session>");
     let result = match probe {
+        Probe::Replay {
+            runtime,
+            bound,
+            transcript,
+            turn,
+            requested,
+            boot,
+            saved,
+        } => replay(
+            &runtime,
+            bound.as_deref(),
+            transcript,
+            turn.as_deref(),
+            requested,
+            boot,
+            saved,
+        ),
+        Probe::Outcome {
+            state,
+            completed,
+            boot,
+            now,
+            saved,
+        } => outcome(&state, completed, boot, now, saved),
+        Probe::WorktreeText { found, body } => worktree_text(found, body),
         Probe::Lookup {
             root,
             reference,
@@ -138,4 +183,73 @@ pub fn run(probe: Probe) -> io::Result<Value> {
     };
     eprintln!("result=<redacted probe>");
     Ok(result)
+}
+
+/// Check a preboot turn against the native replay receipt for this conversation.
+/// Parameters: runtime - reported ID; bound - registry ID; transcript - native folder; turn - requested turn;
+/// requested - request timestamp; boot - boot boundary; saved - request timestamp of the last completion.
+/// Returns: null for unrelated evidence or whether the recorded end needs shutdown verification.
+fn replay(
+    runtime: &str,
+    bound: Option<&str>,
+    transcript: PathBuf,
+    turn: Option<&str>,
+    requested: i64,
+    boot: i64,
+    saved: Option<i64>,
+) -> Value {
+    eprintln!("runtime=<redacted> bound=<redacted> transcript=<redacted> turn=<redacted> requested={requested} boot={boot} saved={saved:?}");
+    let eligible = bound == Some(runtime)
+        && transcript.is_absolute()
+        && transcript.file_name().and_then(|name| name.to_str()) == Some(runtime)
+        && turn.is_some_and(|id| !id.is_empty())
+        && (1..boot).contains(&requested);
+    let result = eligible
+        .then(|| transcript.join("recovery-attempts.json"))
+        .and_then(|path| std::fs::File::open(path).ok())
+        .filter(|file| {
+            file.metadata()
+                .and_then(|meta| meta.modified())
+                .ok()
+                .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
+                .is_some_and(|age| age.as_nanos() >= boot as u128)
+        })
+        .and_then(|file| serde_json::from_reader::<_, Value>(file).ok())
+        .filter(|receipt| receipt["turnId"].as_str() == turn)
+        .map_or(Value::Null, |_| Value::Bool(saved == Some(requested)));
+    eprintln!("{result}");
+    result
+}
+
+/// Select the side effect for a verified native replay.
+/// Parameters: state - observed turn state; completed - finish epoch; boot - boot epoch; now - observation epoch;
+/// saved - whether a shutdown checkpoint must be reopened.
+/// Returns: action and optional finish time in seconds.
+fn outcome(state: &str, completed: i64, boot: i64, now: i64, saved: bool) -> Value {
+    eprintln!("state={state} completed={completed} boot={boot} now={now} saved={saved}");
+    let result = match state {
+        "complete" if (boot..=now).contains(&completed) => {
+            json!(["finish", completed as f64 / 1e9])
+        }
+        "open" if saved => json!(["reopen", null]),
+        "open" => json!(["resume", null]),
+        _ => json!(["ignore", null]),
+    };
+    eprintln!("{result}");
+    result
+}
+
+/// Distinguish a missing session, failed query and empty worktree list.
+/// Parameters: found - whether a session matched; body - query text or absent on I/O error.
+/// Returns: trimmed worktree rows or a status message.
+fn worktree_text(found: bool, body: Option<String>) -> Value {
+    eprintln!("found={found} body=<redacted>");
+    let result = match (found, body.as_deref().map(crate::pytext::strip)) {
+        (false, _) => "No ACC session matches the focused window.",
+        (_, None) => "Could not list worktrees.",
+        (_, Some("")) => "No linked worktrees.",
+        (_, Some(text)) => text,
+    };
+    eprintln!("result=<redacted worktrees>");
+    result.into()
 }
