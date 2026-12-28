@@ -22,7 +22,8 @@ this is a rough forecast rather than a promised finish time.
 
 Stage history separates tests (`Write code/3.1`), implementation
 (`Write code/3.2`), test runs (`Write code/test`), debugging
-(`Write code/debug`), commit/delivery (`Write code/3.3`) and documentation.
+(`Write code/debug`), docs (`Write code/docs`), commit (`Write code/3.3`),
+integration (`Write code/resolver`) and standalone documentation.
 Commits keep the `3.3` key so samples saved before the testing step still count.
 Each owner needs three independently completed workflows on matching
 harness/model/effort selectors; project matching follows the existing fallback.
@@ -260,12 +261,12 @@ The optional ACC taskbar menu uses the same plan to put colored segments
 behind each task's text, matching the terminal workflow bar. Completed
 phases retain their color, the active phase flashes toward white, and
 pending phases appear dimmed. Legacy plans keep their original phase order.
-`agent-command-center model-status --json` exposes one entry per phase in
+`agent-command-center model-status --json` exposes one entry per phase or feature in
 `workflow.segments` with `phase`, `status`, `label` and `description`. The
 code description includes the individual step markers for numbered plans.
 Its optional `steps` object maps each measured step ID to its status,
-for example `{"3.1":"complete","3.2":"in_progress","3.3":"pending","3.4":"pending"}`.
-A debug loop adds `3.5` and later IDs; order them by number, not as text.
+for example `{"3.0":"complete","3.1":"complete","3.2":"complete","3.3":"complete","3.4":"in_progress","3.5":"pending","3.6":"pending"}`.
+A debug loop adds `3.7` and later IDs. order them by number, not as text.
 Read `workflow.label` for the live caption and `workflow.completed`,
 `workflow.total` and `workflow.fraction` for action progress.
 The task badge shows a compact count before its live timer, for example `[1/4] 2:05`,

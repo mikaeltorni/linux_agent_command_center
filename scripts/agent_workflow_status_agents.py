@@ -44,7 +44,7 @@ def merge_agent_plans(plan: Path, progress: WorkflowProgress) -> WorkflowProgres
 
     A subagent's rows replace parent rows for the same Feature because the
     subagent reports them first, even when the parent filed them under another
-    phase. Running subagents keep the phase they work in active.
+    phase. When the parent starts integration, its rows own subsequent retries.
 
     Parameters: plan - parent Markdown plan; progress - its parsed rows.
     Returns: parent progress with the subagent cycles added.
@@ -53,14 +53,22 @@ def merge_agent_plans(plan: Path, progress: WorkflowProgress) -> WorkflowProgres
     delegated = [step for path in workflow_agent_plans(plan) for step in _agent_cycle_steps(path)]
     result = progress
     if delegated:
+        positions = {s.feature: i for i, s in enumerate(progress.microsteps) if is_resolver_step(s)}
+        integrating = {s.feature for s in progress.microsteps if s.status != 'pending' and is_resolver_step(s)}
+        delegated = [replace(s, status='pending')
+                     if s.feature in positions and s.status == 'skipped' and is_resolver_step(s) else s
+                     for s in delegated if s.feature not in integrating]
         features = {step.feature for step in delegated}
         own = [s for s in progress.microsteps if s.feature not in features]
         first = max((s.step for s in own), default=0) + 1
         running = {s.phase for s in delegated if s.status == 'in_progress'}
         tasks = tuple((name, 'in_progress' if name in running else status)
                       for name, status in progress.tasks)
-        result = replace(progress, tasks=tasks, microsteps=tuple(own) + tuple(
-            replace(step, step=number) for number, step in enumerate(delegated, first)))
+        own.extend(replace(step, step=number) for number, step in enumerate(delegated, first))
+        if positions:
+            order = {s.step: i for i, s in enumerate(progress.microsteps)}
+            own.sort(key=lambda s: positions.get(s.feature, order.get(s.step, len(order))))
+        result = replace(progress, tasks=tasks, microsteps=tuple(own))
     print("result=<private workflow>")
     return result
 

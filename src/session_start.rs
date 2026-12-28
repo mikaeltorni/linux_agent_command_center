@@ -15,12 +15,14 @@ const GLOBAL_END: &str = "<!-- programming-prompts:global-instructions:end -->";
 const WORKFLOW_RULE: &str = concat!(
     r#"- Workflow (`v2:workflow`): selection is the invocation — {WORKFLOW_FILE} is a required deliverable "#,
     r#"on every turn, including read-only questions and brief answers. On turn 1, read {WORKFLOW_FILE}; if "#,
-    r#"empty, write and read back the exact 4-row `## Tasks` table (`Order | Task | Status | Details` with "#,
-    r#"`Investigate`, `Plan`, `Write code`, `Write documentation` and statuses "#,
+    r#"empty, write and read back the initial 3-row `## Tasks` table (`Order | Task | Status | Details` with "#,
+    r#"`Investigate`, `Plan`, `Write code` and statuses "#,
     r#"`pending`/`in_progress`/`complete`/`skipped`) and 7-column `## Microsteps` table (`Step | Phase | "#,
     r#"Feature | Stage | Action | Status | Evidence`) with `Investigate` `in_progress` and `Plan` `pending` "#,
     r#"before project work or answering. In `Plan`, decide which features are independent and give those to "#,
     r#"subagents, one per repository or feature. Start each edited feature with a `3.0` worktree row. "#,
+    r#"After testing, write and verify docs before committing. End each group with Resolver to merge and "#,
+    r#"test the combined changes. Keep retries under the failed feature key. "#,
     r#"Update and read back on each phase change and before the final reply (marking inapplicable phases "#,
     r#"`skipped`)."#,
 );

@@ -97,9 +97,9 @@ def _stage_counts(steps: tuple[WorkflowMicrostep, ...]) -> tuple[int, int]:
 
 
 CODE_STEP_LABELS = {'worktree': 'Worktree', 'tests': 'Tests', 'code': 'Implementation', 'test': 'Testing',
-                    'debug': 'Debugging', 'commit': 'Commit'}
+                    'debug': 'Debugging', 'docs': 'Docs', 'commit': 'Commit', 'resolver': 'Resolver'}
 DOCUMENTATION_STEP_LABELS = {'worktree': 'Worktree', 'tests': 'Checks', 'code': 'Writing', 'test': 'Verification',
-                             'debug': 'Corrections', 'commit': 'Commit'}
+                             'debug': 'Corrections', 'docs': 'Docs', 'commit': 'Commit', 'resolver': 'Resolver'}
 
 
 def _code_steps(phase_status: str, steps: tuple[WorkflowMicrostep, ...],
@@ -128,7 +128,7 @@ def _code_steps(phase_status: str, steps: tuple[WorkflowMicrostep, ...],
     parts, names = [], []
     for index, (key, role, group) in enumerate(groups):
         status = _stage_status(phase_status, group, unreported)
-        repaired = single and role == 'test' and status == 'complete' and index + 1 < len(groups)
+        repaired = single and role in {'test', 'resolver'} and status == 'complete' and index + 1 < len(groups)
         failed = repaired and groups[index + 1][1] == 'debug'
         parts.append((key, status))
         names.append(f'{FAILED_RUN_MARKER if failed else STAGE_STATUS_MARKERS[status]} {labels[role]}')

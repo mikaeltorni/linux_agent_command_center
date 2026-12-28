@@ -5,6 +5,7 @@
 //! the lock `<plan>.request.lock`.
 pub mod activity;
 pub mod checkpoint;
+pub mod cycle;
 mod display;
 pub(crate) use display::timing;
 pub mod plan;

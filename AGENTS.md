@@ -12,7 +12,7 @@ when the task calls for codebase edits and the selected worktree policy applies.
 ACC launches provide an absolute `ACC_WORKFLOW_FILE` in the tracker state
 directory outside the launch repository. Retain that exact path before entering
 the task worktree and use it for every phase, microstep and ledger update.
-Create its parent directory if needed. Keep the selected workflow's four-row
+Create its parent directory if needed. Keep the selected workflow's three-row initial
 `## Tasks` table and concrete `## Microsteps` table; do not create a substitute
 plan in the linked worktree. Without a valid assigned path, follow the selected
 workflow's launch-project fallback. Read back the same plan after each update

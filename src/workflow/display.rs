@@ -1,6 +1,6 @@
 //! Plan progress as the taskbar shows it: one label and the blocks of the bar.
 pub(crate) mod timing;
-use super::plan::{Step, PHASES};
+use super::plan::{Step, LEGACY_PHASES};
 use super::progress::Progress;
 use serde_json::{json, Map, Value};
 use std::collections::{HashMap, HashSet};
@@ -10,66 +10,10 @@ const INVESTIGATE: &str = "Investigate";
 pub const AWAITING: &str = "Investigate · Awaiting plan";
 const WRITE_CODE: &str = "Write code";
 const DOCUMENTATION: &str = "Write documentation";
-/// Phase order of plans saved before the Investigate phase existed.
-const LEGACY_ORDER: [&str; 4] = ["Establish worktree", "Plan", WRITE_CODE, DOCUMENTATION];
-/// Phase order of plans with one worktree for all features.
-const SETUP_ORDER: [&str; 5] = [INVESTIGATE, "Plan", "Establish worktree", WRITE_CODE, DOCUMENTATION];
 /// Skipped actions named before the rest are only counted.
 const SKIPPED_LIMIT: usize = 3;
 
-/// Kind of a step in a feature cycle, in display order.
-#[derive(Clone, Copy, Debug, PartialEq)]
-enum Role {
-    Worktree,
-    Tests,
-    Code,
-    Test,
-    Debug,
-    Commit,
-}
-
-const ROLES: [Role; 6] = [Role::Worktree, Role::Tests, Role::Code, Role::Test, Role::Debug, Role::Commit];
-
-impl Role {
-    /// Name a step by its place in the test, debug and commit loop.
-    /// Parameters: number - part after `3.`; total - last number of the cycle.
-    /// Returns: its role.
-    fn of(number: u32, total: u32) -> Self {
-        match number {
-            0 => Role::Worktree,
-            1 => Role::Tests,
-            2 => Role::Code,
-            // Plans saved before the testing step commit at 3.3.
-            _ if number == total && (total == 3 || total % 3 == 1) => Role::Commit,
-            _ => [Role::Debug, Role::Code, Role::Test][(number as usize - 1) % 3],
-        }
-    }
-
-    /// Parameters: none.
-    /// Returns: the action name in the plan label.
-    fn action(self) -> &'static str {
-        ["Establish worktree", "Write tests", WRITE_CODE, "Run tests", "Debug", "Commit"][self as usize]
-    }
-
-    /// Parameters: phase - Write code or Write documentation.
-    /// Returns: the name below the bar.
-    fn name(self, phase: &str) -> &'static str {
-        if phase == WRITE_CODE {
-            ["Worktree", "Tests", "Implementation", "Testing", "Debugging", "Commit"][self as usize]
-        } else {
-            ["Worktree", "Checks", "Writing", "Verification", "Corrections", "Commit"][self as usize]
-        }
-    }
-}
-
-/// Read the step number after `3.`.
-/// Parameters: step - plan row.
-/// Returns: the number, or None for a row outside a feature cycle.
-fn cycle_number(step: &Step) -> Option<u32> {
-    let digits = step.stage.strip_prefix("3.")?;
-    let valid = digits == "0" || !digits.starts_with('0') && digits.bytes().all(|byte| byte.is_ascii_digit());
-    if valid { digits.parse().ok() } else { None }
-}
+use super::cycle::{self, cycles, stage_number as cycle_number, Role, ROLES};
 
 /// List the different features of some steps.
 /// Parameters: steps - plan rows.
@@ -79,33 +23,12 @@ fn features<'a>(steps: &[&'a Step]) -> Vec<&'a str> {
     steps.iter().map(|step| step.feature.as_str()).filter(|feature| seen.insert(*feature)).collect()
 }
 
-/// Split steps into cycles, each starting again at a lower or equal number.
-/// Parameters: steps - feature-cycle rows in plan order.
-/// Returns: the cycles.
-fn cycles<'a>(steps: &[&'a Step]) -> Vec<Vec<&'a Step>> {
-    let mut result: Vec<Vec<&Step>> = Vec::new();
-    for step in steps {
-        match result.last_mut() {
-            Some(cycle) if cycle.last().is_some_and(|last| cycle_number(step) > cycle_number(last)) => cycle.push(step),
-            _ => result.push(vec![step]),
-        }
-    }
-    result
-}
-
 /// Name every step of the feature cycles.
 /// Parameters: steps - feature-cycle rows of all features.
 /// Returns: roles by row number.
 fn roles(steps: &[&Step]) -> HashMap<u64, Role> {
     eprintln!("steps=<workflow>");
-    let mut result = HashMap::new();
-    for feature in features(steps) {
-        let own: Vec<&Step> = steps.iter().copied().filter(|step| step.feature == feature).collect();
-        for cycle in cycles(&own) {
-            let total = cycle.last().and_then(|step| cycle_number(step)).unwrap_or(0);
-            result.extend(cycle.iter().map(|step| (step.number, Role::of(cycle_number(step).unwrap_or(0), total))));
-        }
-    }
+    let result = steps.iter().map(|step| step.number).zip(cycle::roles(steps)).collect();
     eprintln!("result=<workflow roles>");
     result
 }
@@ -167,7 +90,7 @@ fn describe(phase: &str, status: &str, steps: &[&Step], unreported: bool) -> (Ma
     for (index, (key, role, rows)) in groups.iter().enumerate() {
         let state = combined(status, rows, unreported);
         // A completed test run followed by a debug step found a failure.
-        let failed = single && *role == Role::Test && state == "complete"
+        let failed = single && matches!(role, Role::Test | Role::Resolver) && state == "complete"
             && groups.get(index + 1).is_some_and(|next| next.1 == Role::Debug);
         let marker = match state {
             _ if failed => '✗',
@@ -177,7 +100,7 @@ fn describe(phase: &str, status: &str, steps: &[&Step], unreported: bool) -> (Ma
             _ => '○',
         };
         parts.insert(key.clone(), state.into());
-        names.push(format!("{marker} {}", role.name(phase)));
+        names.push(format!("{marker} {}", role.label(phase)));
     }
     let result = (parts, names.join(" · "));
     eprintln!("{result:?}");
@@ -218,12 +141,7 @@ impl Progress {
     /// Returns: the display order of the plan's phases.
     fn order(&self) -> &'static [&'static str] {
         eprintln!("self=<workflow>");
-        let has = |name: &str| self.tables.tasks.iter().any(|task| task.name == name);
-        let result: &[&str] = match (has(INVESTIGATE), has("Establish worktree")) {
-            (false, _) => &LEGACY_ORDER,
-            (true, true) => &SETUP_ORDER,
-            (true, false) => &PHASES,
-        };
+        let result = super::plan::phase_order(&self.tables).0;
         eprintln!("{result:?}");
         result
     }
@@ -319,7 +237,7 @@ impl Progress {
         let (completed, total) = self.phase_counts(phase);
         let code = self.code_steps();
         let order = self.order();
-        let numbered = !code.is_empty() || order != LEGACY_ORDER;
+        let numbered = !code.is_empty() || order != LEGACY_PHASES;
         let mut docs = self.steps(DOCUMENTATION);
         docs.sort_by_key(|step| cycle_number(step).is_none());
         let place = order.iter().position(|name| *name == phase);
@@ -327,7 +245,7 @@ impl Progress {
             (Some(step), Some(place)) if phase == WRITE_CODE => {
                 let feature = features(&code).iter().position(|name| *name == step.feature).unwrap_or(0);
                 let number = cycle_number(step).unwrap_or(0);
-                format!("{}.{number} {}", place + 1 + feature, roles(&code)[&step.number].action())
+                format!("{}.{number} {}", place + 1 + feature, roles(&code)[&step.number].title())
             }
             (_, Some(place)) if numbered && phase == DOCUMENTATION => {
                 let mut major = place + 1 + features(&code).len().saturating_sub(1);
@@ -377,7 +295,7 @@ impl Progress {
         }
         let first = self.order().iter().position(|name| *name == WRITE_CODE).unwrap_or(0) + 1;
         for (role, action, steps) in groups.iter().take(SKIPPED_LIMIT) {
-            let label = role.map_or(*action, |role| role.action());
+            let label = role.map_or(*action, |role| role.title());
             names.push(if steps.len() > 1 {
                 format!("{label} ×{}", steps.len())
             } else if role.is_some() {

@@ -31,9 +31,11 @@ def workflow_phase_order(tasks: tuple[WorkflowTask, ...]) -> tuple[str, ...]:
     names = {phase for phase, _ in tasks}
     if INVESTIGATE_PHASE not in names:
         result = LEGACY_PHASE_NAMES
+    elif 'Establish worktree' not in names and 'Write documentation' not in names:
+        result = PHASE_NAMES[:3]
     else:
         result = SETUP_PHASE_NAMES if 'Establish worktree' in names else PHASE_NAMES
-    print(f"count={len(result)}")
+    print(result)
     return result
 
 
@@ -105,15 +107,30 @@ def workflow_code_cycles(steps: list[WorkflowMicrostep]) -> list[list[WorkflowMi
     return result
 
 
-def _code_role(number: int, total: int) -> str:
+def is_resolver_step(step: WorkflowMicrostep) -> bool:
+    """Identify a final integration attempt by stage and the first Action word.
+    Parameters: step - parsed plan row.
+    Returns: whether the row ends a Docs, Commit and Resolver group.
+    """
+    print("step=<workflow row>")
+    words = step.action.split(maxsplit=1)
+    number = _code_step_number(step) if is_code_stage(step.stage) else 0
+    result = number >= 6 and number % 3 == 0 and bool(words) and words[0].rstrip(':').lower() == 'resolver'
+    print(result)
+    return result
+
+
+def _code_role(number: int, total: int, resolvers: set[int]) -> str:
     """Name a step by its place in the test, debug and commit loop.
 
-    Parameters: number - step number within the cycle; total - the cycle's last step number.
-    Returns: worktree, tests, code, test, debug or commit.
+    Parameters: number - stage index; total - last index; resolvers - integration attempt indices.
+    Returns: the role for the caption, including docs and resolver.
     """
-    print(f'number={number} total={total}')
+    print(f'number={number} total={total} resolvers={resolvers}')
     if number <= 2:
         result = ('worktree', 'tests', 'code')[number]
+    elif number + (-number % 3) in resolvers:
+        result = ('resolver', 'docs', 'commit')[number % 3]
     elif number == total and (total == 3 or total % 3 == 1):
         # Plans saved before the testing step commit at 3.3.
         result = 'commit'
@@ -127,7 +144,7 @@ def workflow_code_roles(cycles: list[WorkflowMicrostep]) -> dict[int, str]:
     """Name every code row, including repairs after a failed test run.
 
     Parameters: cycles - accepted code-cycle rows of all features in plan order.
-    Returns: microstep IDs mapped to worktree, tests, code, test, debug or commit.
+    Returns: microstep IDs mapped to their display roles, including repeated integration attempts.
     """
     print(f'cycles={len(cycles)}')
     features: dict[str, list[WorkflowMicrostep]] = {}
@@ -137,8 +154,9 @@ def workflow_code_roles(cycles: list[WorkflowMicrostep]) -> dict[int, str]:
     for steps in features.values():
         for cycle in workflow_code_cycles(steps):
             total = _code_step_number(cycle[-1])
-            result.update({step.step: _code_role(_code_step_number(step), total) for step in cycle})
-    print(f"count={len(result)}")
+            resolvers = {_code_step_number(step) for step in cycle if is_resolver_step(step)}
+            result.update({step.step: _code_role(_code_step_number(step), total, resolvers) for step in cycle})
+    print(result)
     return result
 
 

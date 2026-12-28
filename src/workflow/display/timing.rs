@@ -10,6 +10,8 @@ pub struct Outline {
     scope: String,
     tasks: Vec<(String, String)>,
     steps: Vec<(u64, String, String, String, String)>,
+    #[serde(default)]
+    resolvers: Vec<u64>,
     ended: String,
     unreported: Vec<String>,
 }
@@ -33,7 +35,7 @@ fn progress(outline: Outline) -> Progress {
             status,
             feature,
             stage,
-            action: String::new(),
+            action: if outline.resolvers.contains(&number) { "Resolver".into() } else { String::new() },
             evidence: String::new(),
         })
         .collect();
@@ -76,6 +78,8 @@ fn actions(plan: &Progress, cycles: &[&Step]) -> Vec<Action> {
                     Role::Code => "/3.2",
                     Role::Test => "/test",
                     Role::Debug => "/debug",
+                    Role::Docs => "/docs",
+                    Role::Resolver => "/resolver",
                     Role::Commit => "/3.3",
                 });
             }

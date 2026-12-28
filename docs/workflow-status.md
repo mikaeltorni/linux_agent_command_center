@@ -14,7 +14,7 @@ V2 `commits`, `worktree`, `workflow`, `docs`, and `testing` are enabled by
 default after installation. Installer postflight disables the retired generic
 programming prompt across all harnesses and registered Codex accounts. Selecting
 `workflow` in the generated global instructions explicitly enables its ordered
-workflow; `docs` supplies its documentation phase.
+workflow; `docs` guides the documentation step in each feature.
 For ACC agent terminals using X11 (including XWayland), a slim segmented
 progress bar sits beneath the window controls at the upper right, with the
 current phase below it. Completed blocks use green, blue, teal and amber
@@ -22,43 +22,44 @@ phase colors in every state: the current action keeps its phase color and only
 flashes toward white on the three-second cycle, and remaining actions show the
 same phase hue dimmed toward the bar background.
 Wider gaps separate phases, medium gaps separate features, and each feature's
-3.0 worktree, 3.1 tests, 3.2 code, 3.3 testing and 3.4 commit actions get separate cells.
-When a test run fails, the commit step becomes debugging and three steps
-follow it: 3.4 debug, 3.5 code, 3.6 testing, 3.7 commit. Each further failure
-adds three more, and the bar gains matching cells. The panel marks the failed
-run `✗ Testing`. Step names come from their position, so plans saved with only
-three steps still show 3.3 as the commit. The caption
+seven actions get separate cells. They are 3.0 worktree, 3.1 tests, 3.2 code,
+3.3 testing, 3.4 docs, 3.5 commit and 3.6 Resolver. The agent checks the
+README and affected guides before committing. Resolver merges the changes,
+resolves conflicts and tests the combined result, including interactions
+between modules.
+
+A failed test adds Debug, Code and Testing before Docs. A failed Resolver
+adds those three steps followed by Docs, Commit and another Resolver.
+Retries extend the same teal block. The panel marks failed attempts
+`✗ Testing` or `✗ Resolver`. Use consecutive numeric stages and begin
+each Docs, Debug or Resolver action with that word so ACC can tell a
+repair from an integration attempt. The caption
 identifies the current numbered substep, for example
 `3.2 Write code · 2 out of 10`. Internal feature identifiers such as `F1`
 stay in the plan. Feature numbers advance after the startup phases.
 The second feature uses `4.0`, `4.1`, and so on. Numbers follow each feature's
-first appearance in the plan, including skipped features, and documentation
+first appearance in the plan, including skipped features, and standalone documentation
 uses the next number after the last feature. Counts measure completed code
 actions across the planned features; skipped actions are excluded.
 ACC gives each wrapped session its own workflow plan under
 `~/.local/state/codex-agent-tracker/workflow/`, or the configured tracker
 state directory. Request, lock and completion files stay beside that plan. The initial
-plan has a four-row `## Tasks` table and `## Microsteps` with
+plan has a three-row `## Tasks` table and `## Microsteps` with
 `Step`, `Phase`, `Feature`, `Stage`, `Action`, `Status`, and `Evidence`.
-The outer order is 1 Investigate, 2 Plan, 3 Write code,
-and 4 Write documentation. Within Write code, each feature establishes its own
-worktree in 3.0, then finishes 3.1 saved
-checks and baseline, 3.2 implementation, 3.3 cumulative checks, then 3.4 commit
-and required delivery. Independent features can run at the same time in subagents.
-Plans saved with a separate `Establish worktree` phase keep their five blocks and
-its purple color. Documentation follows
-all feature cycles, with separate `Write documentation` microsteps for
-writing/verifying the README and committing/delivering it. Both use `-` for
-Feature and Stage. The panel lists these actions in Todo/Completed and names
-the current docs action in its caption, including `Commit documentation`.
-The documentation phase stays unfinished until the docs commit is delivered;
-explicit skipped steps keep their skip explanation. These stored outer phase and `3.0`, `3.1`, ... stage IDs
+The order is Investigate, Plan and Write code. Add a fourth task,
+Write documentation, for separately requested documentation features.
+Independent features can run in parallel. While a worker reports progress,
+its parent's Resolver stays pending. When the parent starts integration,
+its rows show the result and any retries under the same key.
+Older plans keep their separate worktree and closing documentation rows
+where present, including their original captions and skip explanations.
+The `3.0`, `3.1`, ... stage IDs
 stay the same for every feature; the UI derives sequential display numbers
 without rewriting the plan. Other rows use `-` for Feature and Stage; a feature
 label on such a row is accepted and ignored, so the step stays visible.
 
 When the requested work is documentation, its features use the same `3.0` to
-`3.4` rows with `Write documentation` as Phase, in the parent plan or in subagent
+`3.6` rows with `Write documentation` as Phase, in the parent plan or in subagent
 plans. They stay in the documentation phase, and the caption numbers them, for
 example `5.2 Write documentation · Rewrite README.md · 5 out of 12`. Agents update
 this same file at every transition. Retained four-phase plans, legacy five-column
@@ -109,18 +110,17 @@ independent. Claude prompts reach ACC only through the installed prompt hook.
 If a Claude plan has no `.request.json` after a new prompt, refresh the hooks
 with `bash install.sh --sync-harnesses` in `linux_codex_claude_code_tts_announcements`.
 Regression checks:
-`python3 -m pytest tests/test_workflow_turn_plans.py tests/test_native_workflow_start.py tests/test_workflow_feature_cycle.py tests/test_workflow_debug_loop.py -q`.
+`python3 -m pytest tests/test_workflow_turn_plans.py tests/test_native_workflow_start.py tests/test_workflow_feature_cycle.py tests/test_workflow_debug_loop.py tests/test_workflow_resolver.py -q`.
 The progress strip uses equal-width blocks: one for each phase, and one teal
-Write code block for each requested feature. A plan with one feature has four
-blocks; a plan with two features has five, two of them teal. Repeated setup
-rows do not add blocks. The worktree (`3.0`), tests (`3.1`), implementation (`3.2`), testing
-(`3.3`), commit (`3.4`) and any debug loop share their feature's teal block.
+Write code block for each requested feature. A new code plan with one feature has
+three blocks. Two features give four blocks, two of them teal. All steps
+and repair attempts share their feature's block.
 Kitty divides that block into one small section per listed step. The gaps fit inside
 the block width. Each section follows its feature's own step status, and only
 the active section pulses. Plans without numbered steps keep a solid
 block. Skipped actions appear dimmed and do not count toward progress.
 Documentation features get the same treatment in amber: one block per feature,
-divided by step, plus one closing block for README rows without a feature.
+divided by step, plus a closing block for legacy README rows without a feature.
 
 While a stage is `in_progress`, its phase-colored segment flashes toward
 white on a three-second wave. The overlay animates it automatically; the
@@ -138,22 +138,22 @@ does, for example:
 Stages:
 ✓ Investigate · Inspect code and logs; reproduce the issue
 ✓ Plan · Choose the change, scope and verification checks
-▶ Write code · ✓ Worktree · ✓ Tests · ▶ Implementation · ○ Commit
-○ Write documentation · Update, verify and commit the README
+▶ Write code · ✓ Worktree · ✓ Tests · ▶ Implementation · ○ Testing · ○ Docs · ○ Commit · ○ Resolver
 ```
 
 Each marker on the Write code line summarizes that step across all
-features. The numbered headline still identifies the current feature
-and step, for example `3.2 Write code · 2 out of 5`.
+features. During retries, the panel lists each feature separately so you can
+see every failed test or Resolver attempt. The numbered headline still identifies the current feature
+and step, for example `3.2 Write code · 2 out of 7`.
 Stage lines wrap to the panel width with a hanging indent for continuation
 lines, while the compact collapsed box shows only the live headline.
 
 Once the agent has finished writing its plan (the outer `Plan` phase is
-`complete` and each feature has its test, code and commit rows), the panel
+`complete` and each feature has its full set of rows), the panel
 adds a short description for every code step. It uses the same
 `kitty-terminal-description describe` service and model as the whole-goal
 title summary, including its existing `OPENROUTER_SUMMARY_MODEL` setting.
-Requests run in the background. Test (`.1`) and commit (`.3`) rows do not
+Requests run in the background. Test and commit rows do not
 receive separate descriptions. The current feature's code description
 appears directly below the status caption, including while its tests run.
 For work spanning repositories, use `repository/feature` in each Feature
@@ -164,8 +164,8 @@ plan is ready and wrap to fit narrow terminals.
 Description rows use whole feature numbers (`3`, `4`, etc.); the status
 caption keeps its substep number (`3.1`, `3.2`, and so on). When timing history
 is available, the running description has its own `~3m left` suffix to the
-right. This approximates remaining active work through that feature's commit
-and delivery, excluding later features and final documentation. It sums
+right. This approximates remaining active work through that feature's Resolver,
+excluding later features. It sums
 measured stage costs when enough history exists, otherwise apportions the
 workflow forecast using measured pace and the current-action residual.
 Feature timing uses this shared workflow model. The heading retains the whole
@@ -178,7 +178,7 @@ populated `Completed:` list replaces the redundant `Complete` caption;
 without available descriptions, that status caption remains. For example:
 
 ```text
-3.1 Write tests · 0 out of 6 · ~7m left
+3.1 Write tests · 1 out of 14 · ~7m left
 3 · linux_agent_command_center · Update scripts/kitty_outline_helper.py · ~3m left
 
 Todo:

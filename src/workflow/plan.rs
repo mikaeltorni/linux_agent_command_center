@@ -1,13 +1,13 @@
 //! Parse the Tasks and Microsteps tables of a workflow plan.
 use super::agent_plans;
 use crate::pytext;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::Path;
 
 pub const SIZE_LIMIT: u64 = 64_000;
 pub const PHASES: [&str; 4] = ["Investigate", "Plan", "Write code", "Write documentation"];
-const LEGACY_PHASES: [&str; 4] = ["Establish worktree", "Plan", "Write code", "Write documentation"];
+pub(crate) const LEGACY_PHASES: [&str; 4] = ["Establish worktree", "Plan", "Write code", "Write documentation"];
 const SETUP_PHASES: [&str; 5] = ["Investigate", "Plan", "Establish worktree", "Write code", "Write documentation"];
 const CYCLE_PHASES: [&str; 2] = ["Write code", "Write documentation"];
 const STATUSES: [&str; 4] = ["pending", "in_progress", "complete", "skipped"];
@@ -142,16 +142,35 @@ pub fn agent_steps(path: &Path) -> Vec<Step> {
     steps
 }
 
-/// Show each subagent's steps in place of the parent's rows for the same feature.
+/// Show delegated steps until the parent takes over integration.
 /// Parameters: plan - parent plan path; tables - its parsed rows, changed in place.
 /// Returns: None.
 pub fn merge_agents(plan: &Path, tables: &mut Tables) {
     eprintln!("plan=<path> tables=<workflow>");
-    let delegated: Vec<Step> = agent_plans(plan).iter().flat_map(|path| agent_steps(path)).collect();
+    let mut delegated: Vec<Step> = agent_plans(plan).iter().flat_map(|path| agent_steps(path)).collect();
     if delegated.is_empty() {
         eprintln!("None");
         return;
     }
+    // A worker skips integration. Keep that slot pending at the worker's
+    // shifted stage number until the parent's own Resolver takes over.
+    let mut positions = HashMap::new();
+    let mut integrating = HashSet::new();
+    for (index, step) in tables.steps.iter().enumerate() {
+        if super::cycle::resolver(step) {
+            positions.insert(step.feature.clone(), index);
+            if step.status != "pending" {
+                integrating.insert(step.feature.clone());
+            }
+        }
+    }
+    delegated.retain(|step| !integrating.contains(&step.feature));
+    for step in &mut delegated {
+        if positions.contains_key(&step.feature) && step.status == "skipped" && super::cycle::resolver(step) {
+            step.status = "pending".into();
+        }
+    }
+    let order: HashMap<_, _> = tables.steps.iter().enumerate().map(|(i, s)| (s.number, i)).collect();
     tables.steps.retain(|step| !delegated.iter().any(|other| other.feature == step.feature));
     let first = tables.steps.iter().map(|step| step.number).max().unwrap_or(0) + 1;
     for task in &mut tables.tasks {
@@ -160,19 +179,35 @@ pub fn merge_agents(plan: &Path, tables: &mut Tables) {
         }
     }
     tables.steps.extend(delegated.into_iter().zip(first..).map(|(step, number)| Step { number, ..step }));
+    if !positions.is_empty() {
+        tables.steps.sort_by_key(|s| positions.get(&s.feature).or_else(|| order.get(&s.number)).copied().unwrap_or(usize::MAX));
+    }
     eprintln!("None");
+}
+
+/// Choose the phase names of a plan's format.
+///
+/// Parameters: tables - plan.
+/// Returns: the names in order, and whether this is the oldest format.
+pub fn phase_order(tables: &Tables) -> (&'static [&'static str], bool) {
+    eprintln!("tables=<workflow>");
+    let has = |name: &str| tables.tasks.iter().any(|task| task.name == name);
+    let result: (&[&str], bool) = match (has("Investigate"), has("Establish worktree")) {
+        (false, _) => (&LEGACY_PHASES, true),
+        (true, true) => (&SETUP_PHASES, false),
+        (true, false) if !has("Write documentation") => (&PHASES[..3], false),
+        (true, false) => (&PHASES, false),
+    };
+    eprintln!("{result:?}");
+    result
 }
 
 /// Correct phase rows the agent left behind its microsteps.
 /// Parameters: tables - parsed rows, changed in place.
 /// Returns: None; completed and skipped phases are never reopened.
 pub fn reconcile(tables: &mut Tables) {
-    let has = |name: &str| tables.tasks.iter().any(|task| task.name == name);
-    let order: &[&str] = match (has("Investigate"), has("Establish worktree")) {
-        (false, _) => &LEGACY_PHASES,
-        (true, true) => &SETUP_PHASES,
-        (true, false) => &PHASES,
-    };
+    eprintln!("tables=<workflow>");
+    let order = phase_order(tables).0;
     let rank = |name: &str| order.iter().position(|phase| *phase == name);
     let steps: Vec<&Step> = tables.steps.iter().filter(|step| step.status != "skipped").collect();
     let mut later_started = false;
@@ -192,4 +227,5 @@ pub fn reconcile(tables: &mut Tables) {
         later_started |= steps.iter().any(|step| step.status != "pending" && rank(&step.phase) > rank(&task.name));
         task.status = status.to_string();
     }
+    eprintln!("None");
 }
