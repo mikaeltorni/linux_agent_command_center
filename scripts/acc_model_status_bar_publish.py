@@ -10,6 +10,29 @@ from agent_activity_age import TASK_COLORS, format_run_timer, task_estimate_labe
 
 
 
+def _publication(operation, **fields):
+    """Send projected fields to the native taskbar publisher.
+    Parameters: operation - publication decision; fields - private row projections.
+    Returns: native result for the selected operation.
+    """
+    print(f"operation={operation} fields=<private>", file=sys.stderr)
+    result = acc_native.call(logger, "status_rows", action="publication", operation=operation, **fields)
+    print("result=<private publication>", file=sys.stderr)
+    return result
+
+
+def _rename_targets(agents, identity, category):
+    """Project session keys for the native rename operation.
+    Parameters: agents - published tiles; identity - target identifiers; category - requested category.
+    Returns: matching indices and category fields.
+    """
+    print(f"agents=<private> identity=<private> category={category}", file=sys.stderr)
+    rows = [[str(agent.get(key) or "") for key in ("session_id", "tmux_name", "note_id")] for agent in agents]
+    result = _publication("rename", identity=identity, rows=rows, category=category, colors=TASK_COLORS)
+    print(result, file=sys.stderr)
+    return result
+
+
 def publish_workflow_request(registry_entry: dict[str, Any], *, state_dir: Path | None = None) -> bool:
     """Push one prompt's UI fields without waiting for a full publisher tick.
 
@@ -17,7 +40,7 @@ def publish_workflow_request(registry_entry: dict[str, Any], *, state_dir: Path 
         optional tracker directory containing an existing taskbar payload.
     Returns: True when an existing owning display row was updated.
     """
-    print(f"registry_entry={registry_entry} state_dir={state_dir}")
+    print(f"registry_entry=<private> state_dir={state_dir}")
     target = payload_path(state_dir)
     if not target.exists():
         print(False)
@@ -39,12 +62,8 @@ def _rename_row_matches(agent: dict[str, Any], session_id: str, tmux_name: str, 
         ACC id; tmux_name - wrapped tmux session name; note_id - outline id.
     Returns: True when any known identity matches the row.
     """
-    print(f"agent={object.__repr__(agent)} session_id={session_id} tmux_name={tmux_name} note_id={note_id}")
-    result = (
-        (session_id and str(agent.get("session_id") or "") == session_id)
-        or (tmux_name and str(agent.get("tmux_name") or "") == tmux_name)
-        or (note_id and str(agent.get("note_id") or "") == note_id)
-    )
+    print(f"agent={object.__repr__(agent)} session_id=<private> tmux_name=<private> note_id=<private>")
+    result = bool(_rename_targets([agent], [session_id, tmux_name, note_id], "")[0])
     print(result)
     return result
 
@@ -67,7 +86,7 @@ def publish_task_rename(
         containing an existing taskbar payload.
     Returns: True when an existing owning display row was updated.
     """
-    print(f"registry_entry={registry_entry} category={category} state_dir={state_dir}")
+    print(f"registry_entry=<private> category={category} state_dir={state_dir}")
     target = payload_path(state_dir)
     if not target.exists():
         print(False)
@@ -80,24 +99,16 @@ def publish_task_rename(
         return False
     kind = str(registry_entry.get("kind") or "").strip()
     title = agent_title(registry_entry, kind)
-    normalized = str(category or "").strip().lower()
-    color = TASK_COLORS.get(normalized)
     with _model_payload_lock(target):
         payload = read_model_status_payload(target)
-        changed = False
-        for provider in payload.get("providers") or []:
-            if not isinstance(provider, dict):
-                continue
-            for agent in provider.get("agents") or []:
-                if not isinstance(agent, dict) or not _rename_row_matches(
-                    agent, session_id, tmux_name, note_id
-                ):
-                    continue
-                agent["title"] = title
-                if color:
-                    agent["category"] = normalized
-                    agent["category_color"] = color
-                changed = True
+        agents = [
+            agent for provider in payload.get("providers") or [] if isinstance(provider, dict)
+            for agent in provider.get("agents") or [] if isinstance(agent, dict)
+        ]
+        indices, fields = _rename_targets(agents, [session_id, tmux_name, note_id], str(category or ""))
+        for index in indices:
+            agents[index].update(title=title, **fields)
+        changed = bool(indices)
         if changed:
             payload["updated_at"] = datetime.now(timezone.utc).isoformat()
             _write_model_document(payload, target)
@@ -111,8 +122,7 @@ def taskbar_question(agent: dict[str, Any]) -> bool:
     Returns: whether the terminal is in Awaiting answers.
     """
     print("agent=<taskbar row>")
-    result = (str(agent.get("phase") or "").strip().upper() == "ATTN"
-              and str(agent.get("phase_reason") or "").strip() == "awaiting-user-answer")
+    result = _publication("question", phase=str(agent.get("phase") or ""), reason=str(agent.get("phase_reason") or ""))
     print(result)
     return result
 
@@ -122,26 +132,23 @@ def _apply_question_updates(payload, updates):
     Parameters: payload - taskbar document; updates - wait flags and times by session and terminal.
     Returns: whether a tile changed.
     """
-    print(f"payload=<taskbar> updates={updates}")
-    changed = False
-    for provider in payload.get("providers", []):
-        for agent in provider.get("agents", []):
-            update = updates.get((agent.get("session_id"), agent.get("tmux_name")))
-            if update is None:
-                continue
-            waiting, observed = update
-            if waiting == taskbar_question(agent):
-                continue
-            was_running = agent.get("phase") in RUNNING_PHASES
-            if waiting:
-                agent.update(phase="ATTN", phase_reason="awaiting-user-answer", run_active=False)
-            else:
-                agent.update(phase="RUNNING", phase_reason="question-answered", run_active=True)
-            agent["question_observed_at"] = observed
-            delta = int(not waiting) - int(was_running)
-            provider["running"] += delta
-            payload["total_running"] += delta
-            changed = True
+    print(f"payload=<taskbar> updates=<private>")
+    tiles = [(provider, agent) for provider in payload.get("providers", []) for agent in provider.get("agents", [])]
+    rows = [
+        ((agent.get("session_id"), agent.get("tmux_name")), str(agent.get("phase") or ""),
+         str(agent.get("phase_reason") or ""))
+        for _, agent in tiles
+    ]
+    patches = _publication(
+        "updates", rows=rows, running=list(RUNNING_PHASES),
+        updates=[(key, *value) for key, value in updates.items() if value is not None],
+    )
+    for index, fields, delta in patches:
+        provider, agent = tiles[index]
+        agent.update(fields)
+        provider["running"] += delta
+        payload["total_running"] += delta
+    changed = bool(patches)
     print(changed)
     return changed
 
@@ -151,7 +158,7 @@ def publish_question_updates(target: Path, updates: dict) -> None:
     Parameters: target - published taskbar file; updates - observations by session and terminal.
     Returns: None.
     """
-    print(f"target={target} updates={updates}")
+    print(f"target={target} updates=<private>")
     with _model_payload_lock(target):
         payload = read_model_status_payload(target)
         if _apply_question_updates(payload, updates):
