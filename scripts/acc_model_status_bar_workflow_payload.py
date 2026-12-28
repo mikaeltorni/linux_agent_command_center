@@ -94,16 +94,21 @@ def _refresh_payload_workflows(
     Returns: True when a matched session's display fields changed.
     """
     print(f"payload={object.__repr__(payload)} registry_rows={object.__repr__(registry_rows)} refresh_prompt={refresh_prompt}")
-    registry = {str(row.get("id") or ""): row for row in registry_rows if row.get("id")}
+    registry = list(registry_rows)
     observed_at = parse_iso_instant(payload.get("lifecycle_observed_at") or payload.get("updated_at"))
-    pairs = [
-        (agent, registry[str(agent.get("session_id") or "")])
-        for provider in payload.get("providers") or [] for agent in provider.get("agents") or []
-        if str(agent.get("session_id") or "") in registry
-    ]
+    providers = payload.get("providers") or []
+    agents = [agent for provider in providers for agent in provider.get("agents") or []]
+    matches = _publication(
+        "owners", registry=[str(row.get("id") or "") for row in registry],
+        sessions=[str(agent.get("session_id") or "") for agent in agents],
+    )
+    pairs = [(agents[index], registry[owner]) for index, owner in matches]
     changed = _present_rows(pairs, observed_at, refresh_prompt=refresh_prompt)
-    for provider in payload.get("providers") or []:
-        provider["running"] = sum(agent.get("phase") in RUNNING_PHASES for agent in provider.get("agents") or [])
-    payload["total_running"] = sum(provider.get("running", 0) for provider in payload.get("providers") or [])
+    counts, payload["total_running"] = _publication(
+        "counts", running=list(RUNNING_PHASES),
+        phases=[[str(agent.get("phase") or "") for agent in provider.get("agents") or []] for provider in providers],
+    )
+    for provider, count in zip(providers, counts):
+        provider["running"] = count
     print(changed)
     return changed

@@ -1,4 +1,5 @@
 //! Taskbar row and session presentation decisions. Keep opaque desktop records in Python.
+mod publication;
 use crate::{prompt_history::attachments::preview, pytext::strip, worktree};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -52,6 +53,7 @@ pub struct Groups {
 #[derive(Debug, Deserialize)]
 #[serde(tag = "action", rename_all = "snake_case")]
 pub enum Query {
+    Publication(publication::Publication),
     Visible {
         running: bool,
         capacity: bool,
@@ -269,6 +271,7 @@ fn visible(running: bool, capacity: bool, question: bool, reset: Option<i64>, no
 pub fn answer(query: Query) -> Value {
     eprintln!("query=<private>");
     let result = match query {
+        Query::Publication(request) => publication::answer(request),
         Query::Visible {
             running,
             capacity,
