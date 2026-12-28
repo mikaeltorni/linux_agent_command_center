@@ -117,7 +117,7 @@ def publish_model_status(
 
     Returns: The payload document that was written.
     """
-    print(f"entries={object.__repr__(entries)} registry_rows={object.__repr__(registry_rows)} now={now} state_dir={state_dir} worktree_for={worktree_for} home={home} harness_rates={harness_rates}")
+    print(f"entries={object.__repr__(entries)} registry_rows={object.__repr__(registry_rows)} now={now} state_dir={state_dir} worktree_for={worktree_for} home={home} harness_rates=<private>")
     registry_rows = list(registry_rows)
     reference = now or datetime.now(timezone.utc)
     rates = (build_published_harness_rates(home=home, now=reference, state_dir=state_dir)
@@ -132,7 +132,7 @@ def publish_model_status(
     )
     payload["announcements_muted"] = announcements_muted(state_dir)
     write_model_status_payload(payload, path=payload_path(state_dir), registry_rows=registry_rows)
-    print(payload)
+    print("result=<private publication>")
     return payload
 
 

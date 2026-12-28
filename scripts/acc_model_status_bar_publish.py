@@ -17,7 +17,7 @@ def publish_workflow_request(registry_entry: dict[str, Any], *, state_dir: Path 
         optional tracker directory containing an existing taskbar payload.
     Returns: True when an existing owning display row was updated.
     """
-    print(f"registry_entry={registry_entry} state_dir={state_dir}")
+    print(f"registry_entry=<private> state_dir={state_dir}")
     target = payload_path(state_dir)
     if not target.exists():
         print(False)
@@ -39,7 +39,7 @@ def _rename_row_matches(agent: dict[str, Any], session_id: str, tmux_name: str, 
         ACC id; tmux_name - wrapped tmux session name; note_id - outline id.
     Returns: True when any known identity matches the row.
     """
-    print(f"agent={object.__repr__(agent)} session_id={session_id} tmux_name={tmux_name} note_id={note_id}")
+    print(f"agent={object.__repr__(agent)} session_id=<private> tmux_name=<private> note_id=<private>")
     result = (
         (session_id and str(agent.get("session_id") or "") == session_id)
         or (tmux_name and str(agent.get("tmux_name") or "") == tmux_name)
@@ -67,7 +67,7 @@ def publish_task_rename(
         containing an existing taskbar payload.
     Returns: True when an existing owning display row was updated.
     """
-    print(f"registry_entry={registry_entry} category={category} state_dir={state_dir}")
+    print(f"registry_entry=<private> category={category} state_dir={state_dir}")
     target = payload_path(state_dir)
     if not target.exists():
         print(False)
@@ -122,7 +122,7 @@ def _apply_question_updates(payload, updates):
     Parameters: payload - taskbar document; updates - wait flags and times by session and terminal.
     Returns: whether a tile changed.
     """
-    print(f"payload=<taskbar> updates={updates}")
+    print(f"payload=<taskbar> updates=<private>")
     changed = False
     for provider in payload.get("providers", []):
         for agent in provider.get("agents", []):
@@ -151,7 +151,7 @@ def publish_question_updates(target: Path, updates: dict) -> None:
     Parameters: target - published taskbar file; updates - observations by session and terminal.
     Returns: None.
     """
-    print(f"target={target} updates={updates}")
+    print(f"target={target} updates=<private>")
     with _model_payload_lock(target):
         payload = read_model_status_payload(target)
         if _apply_question_updates(payload, updates):

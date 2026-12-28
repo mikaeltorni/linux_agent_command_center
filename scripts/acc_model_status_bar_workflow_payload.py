@@ -23,7 +23,7 @@ def agent_workflow_payload(registry_entry: dict[str, Any]) -> dict[str, Any]:
     source = workflow_source(registry_entry)
     result = acc_native.call(logger, "workflow_payload", source=str(source) if source is not None else None,
                              now=time.time_ns())
-    print(result, file=sys.stderr)
+    print("result=<private workflow>", file=sys.stderr)
     return result
 
 
