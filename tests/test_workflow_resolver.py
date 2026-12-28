@@ -170,3 +170,48 @@ def test_parallel_owners(plan, monkeypatch):
     assert displays(plan)[1]["segments"][-1]["owner"] == "S1"
     assert afk.owner_color("#37d3be", 0) != afk.owner_color("#37d3be", 1.5)
     print(None)
+
+
+def test_dotted_antigravity_steps(plan):
+    """Show each saved stage when Antigravity puts its number in Step.
+    Parameters: plan - isolated tracked session.
+    Returns: None.
+    """
+    print(f'plan={plan}')
+    header = HEADER + """| Step | Phase | Feature | Stage | Action | Status | Evidence |
+| --- | --- | --- | --- | --- | --- | --- |
+| 1.1 | Investigate | issue | Investigate | Inspect | complete | - |
+| 1.2 | Investigate | issue | Investigate | Reproduce | complete | - |
+| 2.1 | Plan | patch | Plan | Scope | complete | - |
+"""
+    stages = ['Worktree', 'Checks', 'Code', 'Testing', 'Docs', 'Commit', 'Resolver']
+    actions = ['Create branch', 'Reproduce', 'Implement', 'Run tests', 'Review docs', 'Commit', 'Merge and verify']
+    host = PanelHost()
+    for active, title in [(3, 'Run tests'), (6, 'Resolver')]:
+        rows = []
+        for index, (stage, action) in enumerate(zip(stages, actions)):
+            state = 'complete' if index < active else 'in_progress' if index == active else 'pending'
+            rows.append(f'| 3.{index} | Write code | patch | {stage} | {action} | {state} | - |')
+        content = header + '\n'.join(rows) + '\n'
+        plan.write_text(content)
+        progress, payload = displays(plan)
+        host.set_workflow_project(str(plan))
+        caption = f'3.{active} {title} · {active} out of 7'
+        assert host.workflow.spec.text(False) == payload['label'] == progress.label == caption, active
+        assert [s.step for s in progress.microsteps] == list(range(1, 11))
+        assert progress.microsteps[-1].evidence == '-'
+        block = payload['segments'][-1]
+        assert progress.microsteps[-1].feature == 'patch' and block['owner'] == 'A1'
+        assert len(block['steps']) == 7 and block['steps'][f'3.{active}'] == 'in_progress'
+        assert plan.read_text() == content
+    plan.write_text(content + rows[-1] + '\n' + rows[1].replace('3.1', '3.01') + '\n'
+                    + rows[1].replace('3.1', '3.8').replace('Checks', 'Unknown') + '\n')
+    assert len(displays(plan)[0].microsteps) == 10
+    # A handover can leave integer IDs and a second feature using the same stage.
+    plan.write_text(content + '| 1 | Write code | peer | 3.0 | Prepare | pending | - |\n'
+                    + '| 3.1 | Write code | peer | Checks | Inspect | pending | - |\n')
+    progress, payload = displays(plan)
+    assert len(set(s.step for s in progress.microsteps)) == len(progress.microsteps) == 12
+    assert progress.microsteps[-2].step == 1
+    assert payload['segments'][-1]['steps'] == {'3.0': 'pending', '3.1': 'pending'}
+    print(None)

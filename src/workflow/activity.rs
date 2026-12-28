@@ -10,7 +10,7 @@ use std::sync::LazyLock;
 #[derive(Deserialize)]
 #[serde(tag = "action", rename_all = "snake_case")]
 pub enum Operation {
-    CompactPlan { phases: Vec<Vec<String>>, actions: Vec<Vec<String>> },
+    ParsePlan { content: String },
     Live { input: live::Input },
     Recover { path: std::path::PathBuf },
     Mode { prompt: String },
@@ -213,11 +213,11 @@ fn interaction(mode: &str, state: &str) -> Value {
 pub fn answer(operation: Operation) -> Value {
     eprintln!("operation=<redacted workflow>");
     let result = match operation {
-        Operation::CompactPlan { phases, actions } => {
-            let tables = super::plan::compact(&phases, &actions);
+        Operation::ParsePlan { content } => {
+            let tables = super::plan::parse(&content);
             let tasks: Vec<_> = tables.tasks.iter().map(|t| (&t.name, &t.status)).collect();
             let steps: Vec<_> = tables.steps.iter()
-                .map(|s| (s.number, &s.phase, &s.action, &s.status, &s.evidence)).collect();
+                .map(|s| (s.number, &s.phase, &s.action, &s.status, &s.evidence, &s.feature, &s.stage)).collect();
             json!([tasks, steps])
         }
         Operation::Live { input } => live::decide(input),
