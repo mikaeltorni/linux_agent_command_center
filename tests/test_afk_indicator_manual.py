@@ -21,7 +21,7 @@ from test_afk_indicator_common import (
 
 
 def test_manual_show_opens_without_idle_until_clicked_away(monkeypatch, tmp_path):
-    """Open the status window immediately in manual mode and close it on focus loss.
+    """Open the status window immediately without stealing focus and close it on an outside click.
 
     Parameters: monkeypatch - isolated test patches; tmp_path - isolated tracker state.
     Returns: None.
@@ -31,11 +31,13 @@ def test_manual_show_opens_without_idle_until_clicked_away(monkeypatch, tmp_path
     module = _load_afk_module("acc_afk_manual_show")
     window = _ManualWindow()
     canvas = _ManualCanvas()
+    outside_callbacks = []
     monkeypatch.setattr(module, "tk", SimpleNamespace(Tk=lambda: window, Canvas=lambda *a, **k: canvas))
     monkeypatch.setattr(module, "primary_geometry", lambda: "1920x1080+0+0")
     monkeypatch.setattr(module, "idle_milliseconds", lambda: 0)
     monkeypatch.setattr(module, "activity_socket", lambda: None)
     monkeypatch.setattr(module, "start_desktop_media_monitor", lambda: None)
+    monkeypatch.setattr(module, "watch_outside_click", lambda win, cnv, dismiss: outside_callbacks.append(dismiss) or (lambda: None), raising=False)
     monkeypatch.setattr(module, "spotify_playback_title", lambda *args, **kwargs: None)
     monkeypatch.setattr(module, "draw_dashboard", lambda *args: [])
     monkeypatch.setenv("ACC_TRACKER_STATE_DIR", str(tmp_path))
@@ -46,10 +48,12 @@ def test_manual_show_opens_without_idle_until_clicked_away(monkeypatch, tmp_path
     module.watch(manual=True)
     assert "show" in window.events, window.events
     assert ("-alpha", 0.95) in window.events, window.events
-    assert window.focused and "focus_force" in window.events
-    assert "<FocusOut>" in window.handlers and "<Button-1>" in canvas.handlers
+    assert not window.focused and "focus_force" not in window.events, window.events
+    assert ("overrideredirect", False) not in window.events, window.events
+    assert "<FocusOut>" not in window.handlers and "<Button-1>" in canvas.handlers
     assert not window.destroyed
-    window.handlers["<FocusOut>"](SimpleNamespace())
+    assert len(outside_callbacks) == 1
+    outside_callbacks[0]()
     assert window.destroyed and "destroy" in window.events
     print(None)
 

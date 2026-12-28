@@ -108,6 +108,7 @@ def _watch_impl(manual=False):
     canvas._afk_bg = dashboard_bg(requested)
     hotkey = None
     cancel_input = None
+    cancel_outside_click = None
     pending_input = set()
 
     def close_window():
@@ -117,13 +118,16 @@ def _watch_impl(manual=False):
         Returns: None.
         """
         print("parameters=none")
-        nonlocal closed, visible, requested, cancel_input
+        nonlocal closed, visible, requested, cancel_input, cancel_outside_click
         if visible and not closed:
             requested = False
             visible = False
             if cancel_input is not None:
                 cancel_input()
                 cancel_input = None
+            if cancel_outside_click is not None:
+                cancel_outside_click()
+                cancel_outside_click = None
             hide_day_popup(canvas)
             if manual:
                 closed = True
@@ -157,10 +161,6 @@ def _watch_impl(manual=False):
     canvas.bind("<Leave>", lambda _event: hide_day_popup(canvas))
     if not manual and isinstance(canvas, TkCanvas) and hasattr(window, "createfilehandler"):
         hotkey = activity_socket("acc-afk-toggle-")
-    if manual or hotkey is not None:
-        window.bind("<FocusOut>", lambda _event: (
-            close_window() if requested and not dashboard_has_focus(window) else None
-        ))
     receiver = None if manual else activity_socket()
     media_monitor = None if manual else start_desktop_media_monitor()
 
@@ -200,41 +200,25 @@ def _watch_impl(manual=False):
             window.after(16, finish_refresh)
         print(None)
 
-    def focus_dashboard():
-        """Give the mapped dashboard X11 focus so click-away produces FocusOut.
-
-        Parameters: none.
-        Returns: None.
-        """
-        print("parameters=none")
-        # Tk 9 skips the X focus request for override-redirect windows.
-        # Keep the window unmanaged during mapping and restore that flag immediately.
-        window.overrideredirect(False)
-        try:
-            window.focus_force()
-        finally:
-            window.overrideredirect(True)
-        print(None)
-
     def show_dashboard():
-        """Map the prepared canvas and focus it for an explicit request.
+        """Map the prepared canvas without stealing focus from the current window.
 
         Parameters: none.
         Returns: None.
         """
         print("parameters=none")
-        nonlocal visible, cancel_input
+        nonlocal visible, cancel_input, cancel_outside_click
         bg = dashboard_bg(requested)
         canvas.configure(bg=bg)
         canvas._afk_bg = bg
         if not visible:
             if not requested and isinstance(canvas, TkCanvas) and hasattr(window, "winfo_pointerxy"):
                 cancel_input = watch_first_input(window, receiver, media_monitor, pending_input, close_window)
+            elif requested:
+                cancel_outside_click = watch_outside_click(window, canvas, close_window)
             window.deiconify()
             window.update_idletasks()
             window.attributes("-alpha", 0.95 if requested else 0.8)
-            if requested:
-                focus_dashboard()
         window.lift()
         visible = True
         print(None)
@@ -357,6 +341,8 @@ def _watch_impl(manual=False):
     finally:
         if cancel_input is not None:
             cancel_input()
+        if cancel_outside_click is not None:
+            cancel_outside_click()
         if standby is not None and standby.saved:
             set_x11_display_power(awake=True)
         if hotkey is not None:
