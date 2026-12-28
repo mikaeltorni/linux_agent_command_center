@@ -105,12 +105,10 @@ The standalone installer:
   `bash install.sh --select agent_tracker,rate_limit_startup` to install and
   enable `acc-rate-limit-startup.service`; it runs the account and harness
   refresh from the ACC checkout after the graphical session starts.
-- Enables `acc-harness-refresh.service`, a non-destructive boot refresh that
-  regenerates every installed ACC front-end and provider launcher from the
-  current checkout before the monitor starts. This keeps generated commands
-  such as `oa` synchronized after updates and reboots. The monitor waits for
-  this refresh, so it copies sibling modules in one step, reloads systemd at
-  most once, and leaves units that are already enabled and running alone.
+- Enables `acc-harness-refresh.service` at login. The installed monitor starts
+  first so restored terminals can show frames and session details while ACC
+  builds its tools and updates installed launchers in the background.
+  Commands such as `oa` use the installed version until the update reaches them.
   NVIDIA's login refresh regenerates configuration and launchers using the
   installed runtime; native Codex builds remain part of explicit installation.
   Run `bash install.sh --refresh-harnesses` to apply this refresh manually,
