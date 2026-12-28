@@ -143,6 +143,7 @@ acc_env_notices() {
   return 0
 }
 
+# Install the tracker runtime, launchers and user services.
 # Parameters: none. Returns: successful runtime configuration, or failure.
 configure_codex_agent_tracker() {
   printf 'parameters=none\n'

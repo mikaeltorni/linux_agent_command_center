@@ -60,7 +60,11 @@ def test_command_center_runner_reloads_monitor_after_restart():
 
 
 def test_harness_refresh_is_ordered_before_the_monitor_on_boot():
-    """Login refresh must rebuild generated harnesses before tmux imports them."""
+    """Check the login refresh contract with the monitor.
+    Parameters: none.
+    Returns: None.
+    """
+    print("parameters=none")
     tracker = (ROOT_DIR / "lib" / "codex_agent_tracker.sh").read_text(encoding="utf-8")
     installer = (ROOT_DIR / "scripts" / "install_standalone.sh").read_text(encoding="utf-8")
 
@@ -72,6 +76,7 @@ def test_harness_refresh_is_ordered_before_the_monitor_on_boot():
     assert 'ExecStart=/bin/bash ${acc_dir}/scripts/install_standalone.sh --refresh-harnesses' in tracker
     assert 'Before=${ACC_SERVICE_NAME}' in tracker
     assert 'ACC_SKIP_SERVICE_START-0' in tracker
+    print(None)
 
 
 def test_login_refresh_skips_native_provider_builds(tmp_path):
