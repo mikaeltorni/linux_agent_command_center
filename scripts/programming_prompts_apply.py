@@ -27,6 +27,33 @@ def _instruction_builder(root: Path):
     return module
 
 
+def _add_linux_reload_startup(instructions, owned_keys, builder):
+    """Place the audible GNOME Shell reload rule ahead of skill bodies that CLIs may truncate.
+
+    Parameters: instructions - ordered rules; owned_keys - managed markers;
+        builder - global instruction assembler module.
+    Returns: None.
+    """
+    print(f"instructions=<rules> owned_keys={owned_keys} builder={builder}", file=sys.stderr)
+    reload_key = "linux-shell-reload"
+    owned_keys.append(reload_key)
+    if any(item.key == LINUX_SKILL_NAME for item in instructions):
+        instructions.insert(0, builder.Instruction(
+            reload_key,
+            "After deploying edited GNOME Shell extension files (`extension.js`, etc.) on X11, "
+            "you must reload GNOME Shell before finishing — never stop after copying or installing files. "
+            'Always run `"$HOME/.local/bin/gnome-shell-reload"` as the desktop user (two short warning '
+            "beeps, one long beep, then in-place restart; pre-approved without asking). "
+            "Never skip, mute, or bypass it, call `org.mtkstack.GnomeShellRestart` directly, use "
+            "`Alt+F2 r` / `gnome-shell --replace`, or kill Shell. "
+            "Verify Shell's D-Bus owner changes, the extension is `ACTIVE`, and `org.gnome.shell "
+            "disable-user-extensions` is `false`. "
+            "Read full `linux-configuration` on disk for Wayland, silent `gsettings`/`systemctl --user restart`, "
+            "and installer rules.",
+        ))
+    print(None, file=sys.stderr)
+
+
 def _add_workflow_startup(name, workflow_enabled, instructions, owned_keys, builder):
     """Put launch guidance before the skill bodies that a CLI may truncate.
     Parameters: name - harness ID; workflow_enabled - selected workflow state;
@@ -47,8 +74,9 @@ def _add_workflow_startup(name, workflow_enabled, instructions, owned_keys, buil
             template = ""
             if name == "aa":
                 template = (
-                    "The CLI can truncate these rules. Read the full selected instructions from "
-                    "`~/.gemini/config/AGENTS.md` on disk, including the workflow examples. "
+                    "The CLI can truncate these rules. Read truncated policies (such as "
+                    "`linux-configuration` and `v2:workflow`, including workflow examples) from "
+                    "`~/.gemini/config/AGENTS.md` or their `SKILL.md` on disk. "
                     "Use exactly these Markdown headings and columns: "
                     "`## Tasks` with `Order | Task | Status | Details` (1 Investigate, 2 Plan, 3 Write code), "
                     "and `## Microsteps` with `Step | Phase | Feature | Stage | Action | Status | Evidence`. "
@@ -103,6 +131,7 @@ def save_instruction_snapshot(
             if _effective_skill_status(home, settings, {}, harness, skill):
                 source = _skill_source_path(skill, root)
                 instructions.append(builder.Instruction(key, _source_body(source), str(source.resolve())))
+    _add_linux_reload_startup(instructions, owned_keys, builder)
     review_key = "session-review-edits"
     owned_keys.append(review_key)
     workflow_enabled = any(item.key in {"workflow", "v2:workflow"} for item in instructions)

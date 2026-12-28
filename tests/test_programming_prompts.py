@@ -1027,3 +1027,69 @@ def test_isolated_home_ignores_inherited_real_home_overrides(tmp_path, monkeypat
     )
     assert (custom_dir / "CLAUDE.md").is_file()
     print(None)
+
+
+def test_linux_shell_reload_precedes_skill_bodies_and_tracks_selection(tmp_path: Path):
+    """Place linux-shell-reload after startup/review blocks and ahead of truncated skills.
+
+    Parameters: tmp_path - isolated harness homes and prompt catalog.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path}")
+    prompts = tmp_path / "prompts"
+    _write_dynamic_v2_sources(prompts, ("commenting", "workflow"))
+    _write_linux_source(prompts)
+    home = tmp_path / "home"
+    options = {
+        "home": home,
+        "settings_path": home / "settings.json",
+        "selectors": ["aa", "ca", "cca"],
+        "environ": {"PROGRAMMING_PROMPTS_DIR": str(prompts)},
+    }
+    files = {
+        "aa": home / ".gemini/config/AGENTS.md",
+        "ca": home / ".codex/AGENTS.md",
+        "cca": home / ".claude/CLAUDE.md",
+    }
+
+    pp.apply_action("enable", version="v2", skill_selectors=["workflow", "commenting"], **options)
+    for target in files.values():
+        assert "## Policy: linux-shell-reload" not in target.read_text(encoding="utf-8")
+
+    pp.apply_action("enable", version="linux", **options)
+    for harness_name, target in files.items():
+        text = target.read_text(encoding="utf-8")
+        assert text.count("## Policy: linux-shell-reload") == 1
+        review_pos = text.index("## Policy: session-review-edits")
+        reload_pos = text.index("## Policy: linux-shell-reload")
+        commenting_pos = text.index("## Policy: v2:commenting")
+        if harness_name == "aa":
+            startup_pos = text.index("## Policy: antigravity-workflow-startup")
+            assert startup_pos < review_pos < reload_pos < commenting_pos
+            startup_block = text[startup_pos:review_pos]
+            assert "linux-configuration" in startup_block
+            assert "v2:workflow" in startup_block
+        elif harness_name == "cca":
+            startup_pos = text.index("## Policy: claude-workflow-startup")
+            assert startup_pos < review_pos < reload_pos < commenting_pos
+        else:
+            assert review_pos < reload_pos < commenting_pos
+        assert len(text[:commenting_pos].encode("utf-8")) < 24_000
+        reload_block = text[reload_pos:commenting_pos]
+        assert '"$HOME/.local/bin/gnome-shell-reload"' in reload_block
+        assert "beep" in reload_block.lower()
+        assert "org.mtkstack.GnomeShellRestart" in reload_block
+        assert "ACTIVE" in reload_block
+        assert "disable-user-extensions" in reload_block
+
+    pp.apply_action("rebuild", **options)
+    for target in files.values():
+        assert target.read_text(encoding="utf-8").count("## Policy: linux-shell-reload") == 1
+
+    pp.apply_action("disable", version="linux", **options)
+    for target in files.values():
+        text = target.read_text(encoding="utf-8")
+        assert "## Policy: linux-shell-reload" not in text
+        assert "## Policy: v2:commenting" in text
+        assert "## Policy: session-review-edits" in text
+    print(None)
