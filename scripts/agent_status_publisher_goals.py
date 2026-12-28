@@ -163,6 +163,18 @@ def claude_queued_reset_at(
     return result
 
 
+def _footer_hidden(pane_text: str) -> bool:
+    """Check whether the capture can confirm that a wait ended.
+
+    Parameters: pane_text - current terminal capture.
+    Returns: whether scrolling or a missing composer hides the live footer.
+    """
+    print("pane_text=<redacted>", file=sys.stderr)
+    hidden = pane_in_history(pane_text) or not live_text_box_present(pane_text)
+    print(hidden, file=sys.stderr)
+    return hidden
+
+
 def retained_scrolled_reset(
     pane_text: str, *, previous_pane: Mapping[str, Any], now: datetime,
 ) -> datetime | None:
@@ -180,7 +192,7 @@ def retained_scrolled_reset(
             result = prior_reset
         elif (
             previous_pane.get("pane_reset_active")
-            and (pane_in_history(pane_text) or not live_text_box_present(pane_text))
+            and _footer_hidden(pane_text)
             and not pane_turn_in_progress(pane_text)
         ):
             result = prior_reset
