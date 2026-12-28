@@ -30,7 +30,7 @@ def _agent_row(
         project_tags - project label map.
     Returns: published taskbar row, including a capacity wait's elapsed time when known.
     """
-    print(f"row={object.__repr__(row)} registry_entry={object.__repr__(registry_entry)} worktree_for={worktree_for} workspaces={workspaces} project_tags={project_tags}")
+    print(f"row={object.__repr__(row)} registry_entry={object.__repr__(registry_entry)} worktree_for=<callback> workspaces=<private> project_tags=<private>", file=sys.stderr)
     kind = str(row.get("kind") or registry_entry.get("kind") or "").strip().lower()
     tmux_name = str(row.get("tmux_name") or "").strip()
     env = registry_entry.get("launch_env") if isinstance(registry_entry.get("launch_env"), dict) else {}
@@ -141,11 +141,18 @@ def _agent_row(
 
 
 def _published_timestamp(value: Any) -> str:
-    """Return a published ISO instant, or ``""`` when unknown."""
+    """Return a published ISO instant, or ``""`` when unknown.
+    Parameters: value - datetime or existing timestamp text.
+    Returns: UTC text for datetimes or trimmed text.
+    """
+    print("value=<timestamp>", file=sys.stderr)
     if isinstance(value, datetime):
         moment = value if value.tzinfo else value.replace(tzinfo=timezone.utc)
-        return moment.astimezone(timezone.utc).isoformat()
-    return str(value or "").strip()
+        result = moment.astimezone(timezone.utc).isoformat()
+    else:
+        result = str(value or "").strip()
+    print("result=<timestamp>", file=sys.stderr)
+    return result
 
 
 def _model_clock(now: datetime | None) -> int:

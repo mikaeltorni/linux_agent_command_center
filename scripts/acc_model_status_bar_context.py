@@ -81,7 +81,7 @@ def _session_context_presentation(
     Parameters: registry_entry, goal_active, refresh_prompt.
     Returns: the __session_context_presentation_impl result.
     """
-    print(f"session_id={registry_entry.get('id')} kind={registry_entry.get('kind')} goal_active={goal_active} refresh_prompt={refresh_prompt}", file=sys.stderr)
+    print(f"registry_entry=<private> goal_active={goal_active} refresh_prompt={refresh_prompt}", file=sys.stderr)
     _result = __session_context_presentation_impl(registry_entry, goal_active, refresh_prompt=refresh_prompt)
     print(f"goal_active={_result.get('goal_active')} context={'yes' if _result.get('session_context') else 'no'}", file=sys.stderr)
     return _result
@@ -95,7 +95,7 @@ def __session_context_presentation_impl(
         refresh_prompt - bypass the cached prompt list after a workflow notification.
     Returns: the published goal flag and bounded display context.
     """
-    print(f"session_id={registry_entry.get('id')} kind={registry_entry.get('kind')} goal_active={goal_active} refresh_prompt={refresh_prompt}")
+    print(f"registry_entry=<private> goal_active={goal_active} refresh_prompt={refresh_prompt}")
     kind = str(registry_entry.get("kind") or "").lower()
     runtime_id = str(registry_entry.get("runtime_session_id") or "").strip()
     env = registry_entry.get("launch_env") or {}
@@ -171,26 +171,23 @@ def _display_worktree(
         launch checkout; codex_home - Codex/Vibe home override.
     Returns: the worktree path to display, or the fallback path.
     """
-    print(f"pane_cwd={pane_cwd} kind={kind} runtime_id={runtime_id} project_path={project_path} codex_home={codex_home}")
+    print(f"pane_cwd=<private> kind={kind} runtime_id=<private> project_path=<private> codex_home=<private>")
     if linked_worktree_root(pane_cwd):
         result = pane_cwd
-        print(result)
+        print("result=<private checkout>", file=sys.stderr)
         return result
     if runtime_id and project_path and kind in WORKTREE_TRANSCRIPT_KINDS:
         try:
             resolved = latest_worktree_for_kind(kind, runtime_id, project_path, codex_home)
-        except Exception as exc:  # noqa: BLE001 - display stays best effort
+        except Exception:  # noqa: BLE001 - display stays best effort
             logger.warning(
-                "display worktree resolution failed kind=%s session=%s: %s",
-                kind,
-                runtime_id,
-                exc,
+                "display worktree resolution failed kind=%s", kind,
             )
             resolved = ""
         if resolved and (resolved != project_path or linked_worktree_root(resolved)):
             result = resolved
-            print(result)
+            print("result=<private checkout>", file=sys.stderr)
             return result
     result = pane_cwd or project_path
-    print(result)
+    print("result=<private checkout>", file=sys.stderr)
     return result

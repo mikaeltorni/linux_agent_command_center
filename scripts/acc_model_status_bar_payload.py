@@ -39,7 +39,7 @@ def build_model_status_payload(
     """
     print(
         f"entries={object.__repr__(entries)} registry_rows={object.__repr__(registry_rows)} now={now} "
-        f"worktree_for={worktree_for} harness_rates={object.__repr__(harness_rates)} "
+        f"worktree_for=<callback> harness_rates={object.__repr__(harness_rates)} "
         f"codex_instance_count={codex_instance_count}",
         file=sys.stderr,
     )
@@ -66,7 +66,7 @@ def _build_model_status_payload_impl(
     Returns: A JSON-ready document with ``providers`` (each holding ``agents``),
         ``harness_rates``, ``total_live``, ``total_running``, and the lifecycle observation time.
     """
-    print(f"entries={object.__repr__(entries)} registry_rows={object.__repr__(registry_rows)} now={now} worktree_for={worktree_for} harness_rates={harness_rates} codex_instance_count={codex_instance_count}")
+    print(f"entries={object.__repr__(entries)} registry_rows={object.__repr__(registry_rows)} now={now} worktree_for=<callback> harness_rates=<private> codex_instance_count={codex_instance_count}")
     reference = now or datetime.now(timezone.utc)
     if reference.tzinfo is None:
         reference = reference.replace(tzinfo=timezone.utc)
@@ -147,9 +147,13 @@ def _build_model_status_payload_impl(
 
 
 def empty_payload(now: datetime | None = None) -> dict[str, Any]:
-    """Return a well-formed payload with no providers (nothing running)."""
+    """Return a well-formed payload with no providers (nothing running).
+    Parameters: now - optional observation time.
+    Returns: an empty taskbar document.
+    """
+    print(f"now={now}", file=sys.stderr)
     reference = (now or datetime.now(timezone.utc)).astimezone(timezone.utc)
-    return {
+    result = {
         "updated_at": reference.isoformat(),
         "providers": [],
         "harness_rates": [],
@@ -157,6 +161,8 @@ def empty_payload(now: datetime | None = None) -> dict[str, Any]:
         "total_live": 0,
         "total_running": 0,
     }
+    print(result, file=sys.stderr)
+    return result
 
 
 
