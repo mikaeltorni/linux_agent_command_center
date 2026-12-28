@@ -34,58 +34,21 @@ def _agent_row(
     kind = str(row.get("kind") or registry_entry.get("kind") or "").strip().lower()
     tmux_name = str(row.get("tmux_name") or "").strip()
     env = registry_entry.get("launch_env") if isinstance(registry_entry.get("launch_env"), dict) else {}
-    codex_instance = None
-    if kind == "codex":
-        raw_instance = str(row.get("codex_instance") or env.get("ACC_CODEX_INSTANCE") or "").strip()
-        if raw_instance.isdecimal() and int(raw_instance) > 0:
-            codex_instance = int(raw_instance)
-    pane_cwd = ""
-    if worktree_for is not None and tmux_name:
-        pane_cwd = (worktree_for(tmux_name) or "").strip()
+    account = str(row.get("codex_instance") or env.get("ACC_CODEX_INSTANCE") or "").strip()
+    elapsed = row.get("paused_elapsed_seconds")
+    pane = (worktree_for(tmux_name) or "").strip() if worktree_for is not None and tmux_name else ""
     runtime_id = str(registry_entry.get("runtime_session_id") or "").strip()
     project_path = str(registry_entry.get("project_path") or "").strip()
-    worktree = _display_worktree(
-        pane_cwd,
-        kind,
-        runtime_id,
-        project_path,
-        str(env.get("CODEX_HOME") or ""),
-    )
-    linked_roots = (
-        linked_worktrees_for_kind(
-            kind,
-            runtime_id,
-            project_path,
-            str(env.get("CODEX_HOME") or ""),
-        )
-        if runtime_id and kind in WORKTREE_TRANSCRIPT_KINDS
-        else []
-    )
-    active_root = linked_worktree_root(worktree)
-    if active_root and active_root not in linked_roots:
-        linked_roots.append(active_root)
-    linked_roots.sort()
-    run_started_at = _published_timestamp(row.get("run_started_at"))
+    home = str(env.get("CODEX_HOME") or "")
+    worktree = _display_worktree(pane, kind, runtime_id, project_path, home)
+    roots = (linked_worktrees_for_kind(kind, runtime_id, project_path, home)
+             if runtime_id and kind in WORKTREE_TRANSCRIPT_KINDS else [])
     phase = window_phase(
         str(row.get("phase") or "").strip().upper(),
         row.get("provider_exhausted"), str(row.get("idle_phase") or ""),
     )
-    if "run_active" in row:
-        run_active = bool(row.get("run_active"))
-    else:
-        run_active = phase in RUNNING_PHASES and bool(run_started_at)
-    # A model picked in the TUI after launch is recorded live as
-    # ``observed_model`` (and repaired into ``launch_command``), so it wins
-    # over the launch-time env snapshot; Vibe records no observed model.
-    model_source = (
-        str(registry_entry.get("observed_model") or "").strip()
-        or str(env.get("ACC_MODEL_NAME") or "").strip()
-    )
-    if not model_source and kind == "vibe":
-        from session_prompt_history import vibe_session_model
-
-        model_source = vibe_session_model(registry_entry)
-    result = {
+    model, effort = _row_model(kind, registry_entry, env, row.get("reasoning_effort"))
+    fields = {
         "key": str(row.get("key") or ""),
         "kind": kind,
         "phase": phase,
@@ -94,12 +57,9 @@ def _agent_row(
         "title": agent_title(registry_entry, kind),
         "project": str(registry_entry.get("project_name") or "").strip(),
         "worktree": worktree,
-        "worktrees": linked_roots,
-        "worktree_count": len(linked_roots),
         "branch": git_branch(worktree),
-        "model": display_model(kind, model_source),
+        "model": model,
         "instance": str(env.get("ACC_INSTANCE") or "").strip(),
-        "codex_instance": codex_instance,
         "tmux_name": tmux_name,
         "note_id": str(row.get("note_id") or tmux_name or row.get("key") or "").strip(),
         "session_id": str(registry_entry.get("id") or ""),
@@ -108,35 +68,40 @@ def _agent_row(
         "last_activity_at": str(row.get("last_activity_at") or ""),
         "last_worked_at": _published_timestamp(row.get("last_worked_at")),
         "ready_completed_at": _published_timestamp(row.get("ready_completed_at")),
-        "run_started_at": run_started_at,
-        "run_active": run_active,
-        "workflow": None,
-        "loaded_skills": (session_skill_reads([registry_entry])[0] if row.get("loaded_skills") is None
-                          else row["loaded_skills"]),
-        "task_time_estimate": row.get("task_time_estimate"),
+        "run_started_at": _published_timestamp(row.get("run_started_at")),
         "goal_active": bool(row.get("goal_active")),
-        "has_draft": bool(row.get("has_draft") or phase == "DRAFT"),
         "queued_reset_at": str(row.get("queued_reset_at") or "").strip(),
     }
-    if row.get("model_at_capacity") is True:
-        result["model_at_capacity"] = True
-        elapsed = row.get("paused_elapsed_seconds")
-        if type(elapsed) is int and elapsed >= 0:
-            result["paused_elapsed_seconds"] = elapsed
-    effort_source = str(row.get("reasoning_effort") or "").strip()
-    if not effort_source and kind == "vibe":
-        from session_prompt_history import vibe_session_effort
+    result = acc_native.call(
+        logger, "status_rows", action="row", fields=fields, roots=roots,
+        active_root=linked_worktree_root(worktree), account=int(account) if account.isdecimal() else None,
+        running=phase in RUNNING_PHASES, run_active=bool(row["run_active"]) if "run_active" in row else None,
+        draft=bool(row.get("has_draft")), capacity=row.get("model_at_capacity") is True,
+        elapsed=elapsed if type(elapsed) is int else None, category=str(row.get("category") or ""),
+        colors=TASK_COLORS, effort=effort or "",
+    )
+    result["loaded_skills"] = (session_skill_reads([registry_entry])[0] if row.get("loaded_skills") is None
+                               else row["loaded_skills"])
+    result["task_time_estimate"] = row.get("task_time_estimate")
+    print("result=<private row>", file=sys.stderr)
+    return result
 
-        effort_source = vibe_session_effort(registry_entry)
-    if not effort_source:
-        # Antigravity folds the effort tier into the model slug (gemini-4-neon-high).
-        _, effort_source = split_model_effort(kind, model_source)
-    if effort_source:
-        result["reasoning_effort"] = effort_source
-    category = str(row.get("category") or "")
-    if category in TASK_COLORS:
-        result.update(category=category, category_color=TASK_COLORS[category])
-    print(object.__repr__(result))
+
+def _row_model(kind, registry_entry, env, effort):
+    """Read model and effort labels from the catalog and provider when needed.
+    Parameters: kind - provider; registry_entry - session; env - launch settings; effort - observed tier.
+    Returns: display label and reasoning tier.
+    """
+    print(f"kind={kind} registry_entry=<private> env=<private> effort=<private>", file=sys.stderr)
+    model = str(registry_entry.get("observed_model") or "").strip() or str(env.get("ACC_MODEL_NAME") or "").strip()
+    effort = str(effort or "").strip()
+    if kind == "vibe":
+        from session_prompt_history import vibe_session_effort, vibe_session_model
+
+        model = model or vibe_session_model(registry_entry)
+        effort = effort or vibe_session_effort(registry_entry)
+    result = display_model(kind, model), effort or split_model_effort(kind, model)[1]
+    print("result=<private model>", file=sys.stderr)
     return result
 
 

@@ -171,6 +171,7 @@ enum Request {
     RunRecords { pass: Value },
     StatusEntries(crate::status_entries::Query),
     StatusMetadata(crate::status_metadata::Query),
+    StatusRows(crate::status_rows::Query),
     WorkflowPayload { source: Option<PathBuf>, now: i64 },
     QueueDecision(crate::tracker::slots::Operation),
     Completion(crate::tracker::finish::publisher::Operation),
@@ -412,6 +413,7 @@ fn answer(request: Request) -> Value {
         }
         Request::StatusEntries(query) => json!({"result": crate::status_entries::answer(query), "events": []}),
         Request::StatusMetadata(query) => json!({"result": crate::status_metadata::answer(query), "events": []}),
+        Request::StatusRows(query) => json!({"result": crate::status_rows::answer(query), "events": []}),
         Request::RunRecords { pass } => {
             let mut events = Vec::new();
             let result = serde_json::from_value(pass).map_err(|error| error.to_string())

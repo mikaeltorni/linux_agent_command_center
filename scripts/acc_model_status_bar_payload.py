@@ -42,30 +42,6 @@ def build_model_status_payload(
         f"codex_instance_count={codex_instance_count}",
         file=sys.stderr,
     )
-    _result = _build_model_status_payload_impl(entries, registry_rows, now=now, worktree_for=worktree_for, harness_rates=harness_rates, codex_instance_count=codex_instance_count)
-    print(object.__repr__(_result), file=sys.stderr)
-    return _result
-
-def _build_model_status_payload_impl(
-    entries: Iterable[Any],
-    registry_rows: Iterable[dict[str, Any]],
-    *,
-    now: datetime | None = None,
-    worktree_for: Callable[[str], str] | None = None,
-    harness_rates: list[dict[str, Any]] | None = None,
-    codex_instance_count: int = 1,
-) -> dict[str, Any]:
-    """Group live agent status rows by provider for the dock indicator.
-
-    Parameters: entries - lifecycle objects or published snapshot rows;
-        registry_rows - ACC sessions owning display metadata; now - reference
-        clock; worktree_for - optional live pane cwd probe (defaults to the
-        registered project path); harness_rates - optional per-harness token
-        rates; codex_instance_count - registered ChatGPT accounts for CX colors.
-    Returns: A JSON-ready document with ``providers`` (each holding ``agents``),
-        ``harness_rates``, ``total_live``, ``total_running``, and the lifecycle observation time.
-    """
-    print(f"entries={object.__repr__(entries)} registry_rows={object.__repr__(registry_rows)} now={now} worktree_for=<callback> harness_rates=<private> codex_instance_count={codex_instance_count}")
     reference = now or datetime.now(timezone.utc)
     if reference.tzinfo is None:
         reference = reference.replace(tzinfo=timezone.utc)
@@ -89,59 +65,21 @@ def _build_model_status_payload_impl(
         if agent["kind"]:
             pairs.append((agent, registry_entry))
     _present_rows(pairs, reference)
-    grouped: dict[str, list[dict[str, Any]]] = {}
-    for agent, _ in pairs:
-        grouped.setdefault(agent["kind"], []).append(agent)
-
-    providers: list[dict[str, Any]] = []
-    total_live = 0
-    total_running = 0
-    for kind in sorted(grouped, key=lambda item: (_PROVIDER_ORDER.get(item, len(PROVIDERS)), item)):
-        agents = sorted(
-            grouped[kind],
-            key=lambda agent: (agent["phase"] not in RUNNING_PHASES, agent["title"].lower()),
-        )
-        running = sum(1 for agent in agents if agent["phase"] in RUNNING_PHASES)
-        attention = sum(1 for agent in agents if agent["phase"] in ATTENTION_PHASES)
-        meta = provider_meta(kind)
-        providers.append(
-            {
-                "kind": kind,
-                "label": meta["label"],
-                "icon": meta["icon"],
-                "live": len(agents),
-                "running": running,
-                "attention": attention,
-                "worktree_count": len({root for agent in agents for root in agent["worktrees"]}),
-                "agents": agents,
-            }
-        )
-        total_live += len(agents)
-        total_running += running
-    observed_at = reference.astimezone(timezone.utc).isoformat()
-    payload = {
-        "updated_at": observed_at,
-        "lifecycle_observed_at": observed_at,
-        "providers": providers,
-        "harness_rates": list(harness_rates or []),
-        "codex_instance_count": max(1, codex_instance_count),
-        "total_live": total_live,
-        "total_running": total_running,
-    }
-    live_clocks = sum(
-        1
-        for provider in providers
-        for agent in provider.get("agents") or []
-        if agent.get("run_active") and agent.get("run_started_at")
+    tiles = [
+        {"kind": agent["kind"], "phase": agent["phase"], "title": agent["title"].lower(),
+         "roots": agent["worktrees"]}
+        for agent, _ in pairs
+    ]
+    payload = acc_native.call(
+        logger, "status_rows", action="groups", tiles=tiles, order=_PROVIDER_ORDER,
+        running=list(RUNNING_PHASES), attention=list(ATTENTION_PHASES), instances=codex_instance_count,
+        observed=reference.astimezone(timezone.utc).isoformat(),
     )
-    logger.debug(
-        "model status payload built providers=%s live=%s running=%s live_clocks=%s",
-        len(providers),
-        total_live,
-        total_running,
-        live_clocks,
-    )
-    print(object.__repr__(payload))
+    for provider in payload["providers"]:
+        provider.update(provider_meta(provider["kind"]))
+        provider["agents"] = [pairs[index][0] for index in provider["agents"]]
+    payload["harness_rates"] = list(harness_rates or [])
+    print("result=<private taskbar>", file=sys.stderr)
     return payload
 
 
