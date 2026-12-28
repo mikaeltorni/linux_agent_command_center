@@ -119,8 +119,10 @@ acc status
 ```
 
 With workflow enabled, Antigravity starts it automatically. ACC puts the
-plan format near the start of `~/.gemini/config/AGENTS.md` because the CLI
-can shorten long instructions. Start a new session to pick up changed
+plan format—and, when `linux-configuration` is enabled, the concise GNOME Shell
+reload rule (`"$HOME/.local/bin/gnome-shell-reload"`)—near the start of
+`~/.gemini/config/AGENTS.md` (and other harness global instruction files) so CLI
+truncation cannot hide them. Start a new session to pick up changed
 instructions. [Workflow progress](workflow-status.md) explains how ACC
 displays existing plans.
 
