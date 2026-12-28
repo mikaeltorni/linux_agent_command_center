@@ -46,6 +46,27 @@ def _terminal_model(poll: _EntryPoll, reg: dict[str, Any], pane: _PaneSample) ->
     return model
 
 
+def _idle_account_wait(
+    pane: _PaneSample, provider_exhausted: bool, running: bool, previous_reset: str | None, now: datetime,
+) -> bool:
+    """Identify account deadlines that have no session work to count down.
+
+    Parameters: pane - current terminal sample; provider_exhausted - provider-wide block;
+        running - submitted turn or live work before quota was applied;
+        previous_reset - saved deadline before the poll; now - poll time.
+    Returns: whether to suppress a poller-only deadline.
+    """
+    print(f"pane=<private> provider_exhausted={provider_exhausted} running={running} "
+          f"previous_reset={previous_reset} now={now}", file=sys.stderr)
+    idle = not running and not provider_exhausted
+    if pane.kind == "claude" and not running:
+        # Scrolling can hide a working footer. Only carry a previously observed wait.
+        previous = parse_iso_timestamp(previous_reset)
+        idle = previous is None or previous <= now or not _footer_hidden(pane.text)
+    print(idle, file=sys.stderr)
+    return idle
+
+
 def _quota_wait(
     poll: _EntryPoll, reg: dict[str, Any], pane: _PaneSample, turn: _TurnView, evidence: _PhaseEvidence,
     model: str, codex_instance: str, reset_at: datetime | None,
@@ -82,6 +103,8 @@ def _quota_wait(
         )
     running_before_quota = running_for_handoff(decision, pane.kind, turn.active)
     provider_exhausted = poll.provider_limits.get(pool, False)
+    # The resolver writes the account deadline into the same mutable pane record.
+    previous_reset = pane.previous.get("queued_reset_at")
     ordinary = decision
     task_seen = bool(evidence.hook_start or evidence.hook_end or pane.previous.get("ready_run_seen")
                      or evidence.confirmed_completion or pane.previous.get("display_run_started_at"))
@@ -100,7 +123,9 @@ def _quota_wait(
     # Keep the account event for speech, without displaying a countdown
     # on a pane that has no work waiting for that account.
     idle_phase = ""
-    if decision.reason == "rate-limit-poller" and not provider_exhausted and not running_before_quota:
+    if decision.reason == "rate-limit-poller" and _idle_account_wait(
+        pane, provider_exhausted, running_before_quota, previous_reset, poll.reference,
+    ):
         idle_phase = require_task_start(
             ordinary, kind=pane.kind, active_turn=turn.active, task_seen=task_seen,
         ).phase

@@ -568,6 +568,9 @@ def test_scrolled_every_harness_keeps_poller_reset_countdown(kind, cli_key, scro
             "────────────────────────────────────────────────────────────────────────────────\n"
             "? for shortcuts                                accept-edits · Claude Opus 5.5 · high · 1 subagent(s)\n"
         )
+    elif kind == "claude":
+        from test_agent_status_publisher_common import _claude_working_pane
+        at_bottom = _claude_working_pane("✻ Working… (52s · ↓ 1.0k tokens)")
     else:
         at_bottom = "• Rate limit reached\n› \n"
     scrolled_with_old_finish = (
