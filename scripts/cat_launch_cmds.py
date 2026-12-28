@@ -659,7 +659,7 @@ def _execute_opencode(args, project_path, raw_prompt, prompt, effective_model, c
         model=model,
         image_paths=getattr(args, "images", []),
     )
-    # The native goal plugin can pick a disabled provider before config loads.
+    # OpenCode v2 TUI can pick a disabled provider before config loads unless pinned.
     if acc_native.call(None, "provider_launch", action="pin_goal", prompt=prompt, resume=resume):
         try:
             session_id = create_opencode_goal_session(
@@ -669,8 +669,11 @@ def _execute_opencode(args, project_path, raw_prompt, prompt, effective_model, c
             print(f"Cannot initialize OpenCode goal session: {exc}", file=sys.stderr)
             print(2, file=sys.stderr)
             return 2
-        prompt_index = command.index("--prompt")
-        command[prompt_index:prompt_index] = ["--session", session_id]
+        if "--prompt" in command:
+            prompt_index = command.index("--prompt")
+            command[prompt_index:prompt_index] = ["--session", session_id]
+        else:
+            command.extend(["--session", session_id])
     exec_agent_command(
         "opencode",
         project_path,
