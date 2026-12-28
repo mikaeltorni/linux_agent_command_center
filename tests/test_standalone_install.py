@@ -107,7 +107,7 @@ from test_standalone_install_privileges import (
 from test_standalone_install_services import (
     test_command_center_service_keeps_tmux_session_alive,
     test_command_center_runner_reloads_monitor_after_restart,
-    test_harness_refresh_is_ordered_before_the_monitor_on_boot,
+    test_login_builds_do_not_hold_monitor_or_session_restore,
     test_login_refresh_skips_native_provider_builds,
     test_installer_refreshes_only_existing_afk_indicators,
     test_graphify_component_keeps_claude_and_removes_codex_registration,
