@@ -267,6 +267,9 @@ and the automatic dashboard show a `CC` row after the Codex accounts. It shows
 the remaining percentage, countdown and local reset time for the five-hour
 and weekly limits, even with no Claude Code session running. While waiting
 for fresh data, the row shows a refresh or retry message.
+An exhausted account leaves idle Claude sessions off the dashboard. A session
+shows a countdown when the limit blocks a running prompt or Claude schedules
+an automatic retry.
 While Claude Code is running, each window also shows its projected limit time
 once two usage readings show an increase, and `Observed rate · estimating`
 until then.
