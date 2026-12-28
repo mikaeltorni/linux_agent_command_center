@@ -118,6 +118,12 @@ acc pp status --aa --skill v2:workflow --check
 acc status
 ```
 
+With workflow enabled, Antigravity starts it automatically. ACC puts the
+plan format near the start of `~/.gemini/config/AGENTS.md` because the CLI
+can shorten long instructions. Start a new session to pick up changed
+instructions. [Workflow progress](workflow-status.md) explains how ACC
+displays existing plans.
+
 When you launch `aa "PROMPT"` or `ag "PROMPT"` in a terminal, ACC links the
 original prompt to an In Progress note. Launches from Notes keep their existing
 link. At login, Linux Keyboard Workflows uses that link to reopen the saved

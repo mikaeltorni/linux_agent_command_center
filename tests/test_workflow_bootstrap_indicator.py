@@ -81,3 +81,58 @@ def test_unknown_project_retains_awaiting_indicator():
         assert progress["label"] == "Awaiting plan"
         assert progress["available"] is False
     print(None)
+
+
+def test_antigravity_compact_progress(tmp_path):
+    """Read the three-column plan seen during a tracked Antigravity run.
+    Parameters: tmp_path - isolated tracker and project.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path}")
+    from agent_workflow_status import read_workflow_progress
+
+    plan = tmp_path / "tmp/workflow/session.md"
+    plan.parent.mkdir(parents=True)
+    entry = {"id": "session", "kind": "antigravity", "project_path": str(tmp_path),
+             "launch_env": {"ACC_WORKFLOW_FILE": str(plan)}}
+    plan.with_suffix(".request.json").write_text('{"requested_at_ns":1,"plan_requested_at_ns":1,"mode":"task"}')
+    plan.write_text("")
+    assert agent_workflow_payload(entry)["label"] == "Investigate · Awaiting plan"
+    compact = """# Workflow Plan
+
+## Tasks
+| Task | Status | Evidence |
+| --- | --- | --- |
+| Investigate | done | inspected |
+| Plan | done | scoped |
+| Execute | in_progress | |
+
+## Feature Queue
+1. Change the display
+
+## Microsteps
+| Step | Status | Evidence |
+| --- | --- | --- |
+| Inspect existing behavior | done | checked |
+| Plan change | done | recorded |
+| Test behavior | in_progress | |
+| Deliver | pending | |
+"""
+    planning = compact.replace("Execute | in_progress", "Execute | pending").replace("Plan | done", "Plan | in_progress")
+    plan.write_text(planning)
+    assert agent_workflow_payload(entry)["label"] == read_workflow_progress(plan).label == "2 Plan"
+    assert not read_workflow_progress(plan).microsteps
+    plan.write_text(compact)
+    payload = agent_workflow_payload(entry)
+    progress = read_workflow_progress(plan)
+    assert payload["label"] == progress.label == "3 Write code · 2 out of 4"
+    assert payload["segments"][-1]["owner"] == "A1"
+    assert progress.tasks == (("Investigate", "complete"), ("Plan", "complete"), ("Write code", "in_progress"))
+    assert progress.microsteps[2].action == "Test behavior"
+    assert plan.read_text() == compact
+    plan.write_text(compact.replace("in_progress", "done").replace("pending", "done"))
+    assert agent_workflow_payload(entry)["label"] == read_workflow_progress(plan).label == "Complete"
+    plan.write_text(compact.replace("Task | Status | Evidence", "Topic | Status | Evidence"))
+    assert not agent_workflow_payload(entry)["available"]
+    assert not read_workflow_progress(plan).tasks
+    print(None)

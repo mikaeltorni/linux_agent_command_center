@@ -27,6 +27,52 @@ def _instruction_builder(root: Path):
     return module
 
 
+def _add_workflow_startup(name, workflow_enabled, instructions, owned_keys, builder):
+    """Put launch guidance before the skill bodies that a CLI may truncate.
+    Parameters: name - harness ID; workflow_enabled - selected workflow state;
+        instructions - ordered rules; owned_keys - managed markers; builder - rule assembler.
+    Returns: None.
+    """
+    print(f"name={name} workflow_enabled={workflow_enabled} instructions=<rules> "
+          f"owned_keys={owned_keys} builder={builder}", file=sys.stderr)
+    if name in {"va", "aa", "cca"}:
+        startup_key = {
+            "va": "vibe-workflow-startup",
+            "aa": "antigravity-workflow-startup",
+            "cca": "claude-workflow-startup",
+        }[name]
+        owned_keys.append(startup_key)
+        if workflow_enabled:
+            # Antigravity can cut off global rules before the workflow examples.
+            template = ""
+            if name == "aa":
+                template = (
+                    "The CLI can truncate these rules. Read the full selected instructions from "
+                    "`~/.gemini/config/AGENTS.md` on disk, including the workflow examples. "
+                    "Use exactly these Markdown headings and columns: "
+                    "`## Tasks` with `Order | Task | Status | Details` (1 Investigate, 2 Plan, 3 Write code), "
+                    "and `## Microsteps` with `Step | Phase | Feature | Stage | Action | Status | Evidence`. "
+                    "Use only pending, in_progress, complete or skipped. Keep each feature's 3.0 through "
+                    "3.6 rows, including Docs before Commit and Resolver last, and update the active row as you work. "
+                )
+            instructions.insert(0, builder.Instruction(
+                startup_key,
+                "Start the selected workflow on every task turn. "
+                "Selection is the invocation. Read the launch directory and the assigned "
+                "`ACC_WORKFLOW_FILE` at startup. Follow the selected workflow's startup order. "
+                "If the file is empty, even on a follow-up, write and read back Tasks and "
+                "Microsteps with Investigate in_progress and Plan pending before project work. "
+                f"{template}Update them at each phase change. "
+                "During the turn, "
+                "when ACC reports an overdue workflow checkpoint, update and read back your "
+                "assigned plan before continuing. Record observed evidence for the action it "
+                "verifies. Leave unverified steps pending, even if later work has started. "
+                "A subagent maintains only the plan file its parent assigned, never `ACC_WORKFLOW_FILE`. "
+                "For a continuation, read the same plan and resume its first unfinished action.",
+            ))
+    print(None, file=sys.stderr)
+
+
 def save_instruction_snapshot(
     harness: HarnessSpec,
     home: Path,
@@ -75,29 +121,7 @@ def save_instruction_snapshot(
             "Keep this section empty or absent for read-only work. "
             "A subagent records its checkouts in the plan file its parent assigned instead.",
         ))
-    if harness.name in {"va", "aa", "cca"}:
-        startup_key = {
-            "va": "vibe-workflow-startup",
-            "aa": "antigravity-workflow-startup",
-            "cca": "claude-workflow-startup",
-        }[harness.name]
-        owned_keys.append(startup_key)
-        if workflow_enabled:
-            instructions.insert(0, builder.Instruction(
-                startup_key,
-                "Start the selected workflow on every task turn. "
-                "Selection is the invocation. Read the launch directory and the assigned "
-                "`ACC_WORKFLOW_FILE` at startup. Follow the selected workflow's startup order. "
-                "If the file is empty, even on a follow-up, write and read back Tasks and "
-                "Microsteps with Investigate in_progress and Plan pending before project work. "
-                "Update them at each phase change. "
-                "During the turn, "
-                "when ACC reports an overdue workflow checkpoint, update and read back your "
-                "assigned plan before continuing. Record observed evidence for the action it "
-                "verifies. Leave unverified steps pending, even if later work has started. "
-                "A subagent maintains only the plan file its parent assigned, never `ACC_WORKFLOW_FILE`. "
-                "For a continuation, read the same plan and resume its first unfinished action.",
-            ))
+    _add_workflow_startup(harness.name, workflow_enabled, instructions, owned_keys, builder)
     changed = []
     for path in harness.instruction_paths(home):
         if instructions and path.suffix == ".mdc" and not path.exists():

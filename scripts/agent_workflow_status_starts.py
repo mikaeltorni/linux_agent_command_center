@@ -218,6 +218,7 @@ def _parse_workflow_content(content: str) -> WorkflowProgress:
     tasks: list[WorkflowTask] = []
     microsteps: list[WorkflowMicrostep] = []
     seen: set[int] = set()
+    compact = {'## Tasks': [], '## Microsteps': []}
     for line in content.splitlines():
         stripped = line.strip()
         if stripped.startswith('## '):
@@ -226,7 +227,9 @@ def _parse_workflow_content(content: str) -> WorkflowProgress:
         if not stripped.startswith('|'):
             continue
         cells = [c.strip().replace(r'\|', '|') for c in re.split(r'(?<!\\)\|', stripped.strip('|'))]
-        if section == '## Tasks' and len(cells) == 4 and cells[0].isdigit():
+        if len(cells) == 3 and section in compact:
+            compact[section].append(cells)
+        elif section == '## Tasks' and len(cells) == 4 and cells[0].isdigit():
             task, status = cells[1][:60], cells[2]
             if task and status in STATUSES and len(tasks) < len(SETUP_PHASE_NAMES):
                 tasks.append((task, status))
@@ -234,6 +237,11 @@ def _parse_workflow_content(content: str) -> WorkflowProgress:
             step = _parse_microstep(cells, seen)
             if step is not None:
                 microsteps.append(step)
+    if not tasks and not microsteps and compact['## Tasks']:
+        phases, actions = _workflow_call(None, "workflow_activity", action="compact_plan",
+                                         phases=compact['## Tasks'], actions=compact['## Microsteps'])
+        tasks = [(name, status) for name, status in phases]
+        microsteps = [WorkflowMicrostep(*action) for action in actions]
     result = WorkflowProgress(tuple(tasks), tuple(microsteps))
     print("result=<private plan>")
     return result
