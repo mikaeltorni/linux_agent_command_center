@@ -27,6 +27,7 @@ fn list<T>(value: &Value, read: impl Fn(&Value) -> T) -> Vec<T> {
 /// Parameters: case - table entry.
 /// Returns: long text, title and bar.
 fn panel(case: &Value) -> Value {
+    eprintln!("case=<panel fixture>");
     let step = |row: &Value| plan::Step {
         number: row[0].as_u64().expect("number"),
         phase: text(&row[1]),
@@ -63,7 +64,9 @@ fn panel(case: &Value) -> Value {
         forecasts: case["fore"].as_object().expect("forecasts").iter().map(|(name, value)| (name.clone(), text(value))).collect(),
         skills: list(&case["skills"], text),
     };
-    json!([panel.text(true), panel.text(false), panel.bar(case["w"].as_i64().expect("width") as i32, number(&case["now"]))])
+    let result = json!([panel.text(true), panel.text(false), panel.bar(case["w"].as_i64().expect("width") as i32, number(&case["now"]))]);
+    eprintln!("result=<panel>");
+    result
 }
 
 /// Read a number.
@@ -109,7 +112,9 @@ fn matches_the_known_results() {
                     launch: String::new(),
                     native_start: 0,
                 };
-                json!([age.text(number(&case["now"]))])
+                json!([age.text(number(&case["now"]))]);
+    eprintln!("result=<panel>");
+    result
             }
             _ => json!([glow::profile(number(&case["o"]), 4), glow::typing_dots(number(&case["o"]) * 50.0)]),
         };
