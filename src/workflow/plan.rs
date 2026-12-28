@@ -96,12 +96,13 @@ fn task(cells: &[String]) -> Option<Task> {
 /// Parameters: cells - row cells.
 /// Returns: the action, or None for a heading or malformed row.
 fn step(cells: &[String]) -> Option<Step> {
+    eprintln!("cells=<private>");
     let (number, phase, feature, stage, rest) = match cells {
         [number, phase, rest @ ..] if rest.len() == 3 => (number, phase, "", "", rest),
         [number, phase, feature, stage, rest @ ..] if rest.len() == 3 => (number, phase, feature.as_str(), stage.as_str(), rest),
-        _ => return None,
+        _ => { eprintln!("None"); return None },
     };
-    let number: u64 = number.parse().ok()?;
+    let Ok(number) = number.parse::<u64>() else { eprintln!("None"); return None };
     let numbered = CYCLE_PHASES.contains(&phase.as_str()) && !matches!(feature, "" | "-") && is_code_stage(stage);
     let short = cells.len() == 5;
     let valid_cycle = short || numbered || (phase != "Write code" && stage == "-");
@@ -111,7 +112,7 @@ fn step(cells: &[String]) -> Option<Step> {
         && !action.is_empty()
         && STATUSES.contains(&status.as_str())
         && valid_cycle;
-    accepted.then(|| Step {
+    let result = accepted.then(|| Step {
         number,
         phase: phase.clone(),
         action: action.clone(),
@@ -119,7 +120,9 @@ fn step(cells: &[String]) -> Option<Step> {
         evidence: evidence.clone(),
         feature: if short || numbered { feature } else { "-" }.into(),
         stage: stage.into(),
-    })
+    });
+    eprintln!("result=<workflow step>");
+    result
 }
 
 /// Recognize a numbered step of a feature cycle.

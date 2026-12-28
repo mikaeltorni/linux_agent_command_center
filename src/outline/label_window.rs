@@ -162,7 +162,8 @@ impl LabelWindow {
     /// Parameters: self - label; scene - terminal; room - largest panel size.
     /// Returns: the label width, 0 when it is hidden.
     pub fn place(&mut self, scene: &Scene, room: Option<(i32, i32)>) -> i32 {
-        let Some(content) = &self.content else { return self.hide(scene.display) };
+        eprintln!("self=<label> scene=<terminal> room={room:?}");
+        let Some(content) = &self.content else { let hidden = self.hide(scene.display); eprintln!("{hidden}"); return hidden };
         let (full, title) = match content {
             Content::Banner(banner) => (banner.text(scene.now), String::new()),
             Content::Age(age) => (age.text(scene.now), String::new()),
@@ -172,7 +173,7 @@ impl LabelWindow {
         let panel = if let Content::Panel(panel) = content { Some(panel) } else { None };
         let skills = panel.map_or(&[][..], |panel| &panel.skills);
         if full.is_empty() && skills.is_empty() {
-            return self.hide(scene.display);
+            let hidden = self.hide(scene.display); eprintln!("{hidden}"); return hidden;
         }
         let foldable = panel.is_some_and(|panel| !panel.awaits_plan()) && !title.is_empty() && (full != title || !skills.is_empty());
         let clickable = foldable || matches!(content, Content::Age(age) if age.unpushed > 0);
@@ -180,7 +181,7 @@ impl LabelWindow {
         let text = if self.collapsed { title } else { full };
         let measure = |line: &str| scene.display.extent(line);
         let Some(sizes) = text.split('\n').map(measure).collect::<Option<Vec<_>>>() else {
-            return self.hide(scene.display);
+            let hidden = self.hide(scene.display); eprintln!("{hidden}"); return hidden;
         };
         let widest = sizes.iter().map(|size| size.width).max().unwrap_or(0);
         let (line_height, ascent) = (sizes[0].height, sizes[0].ascent);
@@ -192,7 +193,7 @@ impl LabelWindow {
             padding += BAR_SPACE;
             let (widest_room, tallest) = room.unwrap_or((inner, i32::MAX));
             if widest_room < 1 || tallest < padding {
-                return self.hide(scene.display);
+                let hidden = self.hide(scene.display); eprintln!("{hidden}"); return hidden;
             }
             width = inner.min(widest_room).min(PANEL_WIDTH.max(widest + 2 * PAD_X));
             let area = (width - 2 * PAD_X).max(1);
@@ -226,6 +227,7 @@ impl LabelWindow {
                 self.bar = bar;
             }
             self.grab(scene.display, clickable);
+            eprintln!("{width}");
             return width;
         }
         if !alive {
@@ -236,6 +238,7 @@ impl LabelWindow {
         self.painted_at = scene.now;
         self.bar = bar;
         self.shown = Some(wanted);
+        eprintln!("{width}");
         width
     }
 
@@ -259,6 +262,7 @@ impl LabelWindow {
     /// line_height, ascent - font size; wanted - position and color.
     /// Returns: None.
     fn paint(&self, scene: &Scene, lines: &[String], bar: &[(i32, i32, Rgb)], line_height: i32, ascent: i32, wanted: &Shown) {
+        eprintln!("self=<label> scene=<terminal> lines=<private> bar={bar:?} line_height={line_height} ascent={ascent} wanted=<label>");
         let display = scene.display;
         let Area { width, height, .. } = wanted.area;
         if matches!(self.content, Some(Content::Panel(_))) {
@@ -277,6 +281,7 @@ impl LabelWindow {
                 display.fill(picture, &arrow.map(line));
             }
             display.place(self.window, wanted.inside, wanted.parent, BACKGROUND, OPACITY, Some(picture));
+            eprintln!("None");
             return;
         }
         let banner = if let Some(Content::Banner(banner)) = &self.content { Some(banner) } else { None };
@@ -297,6 +302,7 @@ impl LabelWindow {
         if banner.is_some_and(|banner| banner.preferred) {
             display.fill(self.window, &[(Area { x: 0, y: height - 2, width, height: 2 }, PREFERRED_COLOR)]);
         }
+        eprintln!("None");
     }
 
     /// Split a line into colored runs; commit counts have their own colors.
