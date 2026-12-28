@@ -1,10 +1,25 @@
 // Agent Command Center provider lifecycle integration for OpenCode v1 and v2.
-import { execFile } from "node:child_process"
+import { spawn } from "node:child_process"
+import { once } from "node:events"
 import { homedir } from "node:os"
 import { join } from "node:path"
-import { promisify } from "node:util"
 
-const run = promisify(execFile)
+/**
+ * Wait for tracker status without buffering its potentially large diagnostics.
+ * Parameters: tracker - installed command path; args - tracker arguments including private text;
+ *   options - timeout and optional per-turn environment.
+ * Returns: a promise that resolves on success or rejects with the failure code.
+ */
+async function run(tracker, args, options) {
+  console.error("ACC OpenCode tracker=%s args=<redacted> options=timeout:%s env:<redacted>", tracker, options.timeout)
+  const child = spawn(tracker, args, { ...options, stdio: "ignore" })
+  const [code, signal] = await once(child, "close")
+  if (code !== 0) {
+    throw Object.assign(new Error("Tracker command failed"), { code: signal ?? code })
+  }
+  console.error("ACC OpenCode tracker complete result=undefined")
+}
+
 const attentionEvents = new Set(["question.asked", "permission.asked", "permission.v2.asked"])
 const answeredEvents = new Set(["question.replied", "question.rejected", "permission.replied", "permission.v2.replied"])
 

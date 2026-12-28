@@ -29,6 +29,9 @@ Look for `installed` and check the mute setting again. If just one type of
 announcement is missing, check `~/.config/agent-tts/announcements.env`
 for disabled start, finish or attention announcements.
 
+If only OpenCode is silent after an update, start a fresh `oca` session
+to load the updated plugin. You can leave existing sessions open.
+
 ## Rate-limit announcements
 
 `agent-command-center monitor` automatically queues one spoken announcement
