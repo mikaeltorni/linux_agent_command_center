@@ -123,3 +123,23 @@ def test_note_tags_for_entries_omit_unlinked_and_empty_notes(tmp_path: Path):
     assert list(banners) == ["note-1"]
     assert banners["note-1"].names == ("urgent",)
     assert banners["note-1"].text() == "urgent"
+
+
+def test_tag_index_preserves_first_note_and_last_valid_catalog_name(tmp_path: Path):
+    """Check collection precedence and duplicate tags across the file cache.
+    Parameters: tmp_path - isolated notes directory.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path}")
+    document = _document(tag_ids=[])
+    document["tags"].extend([{"id": "tag-a", "name": " new "}, {"id": "tag-a", "name": ""}])
+    document["done_notes"] = [
+        {"id": "note-1", "tags": ["tag-a"]},
+        {"id": "other", "tags": ["tag-b", "tag-a", " tag-b "]},
+    ]
+    path = tmp_path / "synthetic.json"
+    path.write_text(json.dumps(document), encoding="utf-8")
+    for note_id, expected in [("note-1", []), ("other", ["review", "new"])]:
+        assert note_tag_display_names(document, note_id) == expected, note_id
+        assert tag_names_from_notes_file(str(path), note_id) == expected, note_id
+    print(None)
