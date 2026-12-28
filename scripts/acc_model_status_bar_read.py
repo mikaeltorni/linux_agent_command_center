@@ -39,14 +39,8 @@ def registered_codex_instance_ids(state_dir: Path | None = None) -> frozenset[in
     """
     print(f"state_dir={state_dir}")
     path = (state_dir or payload_path().parent) / REGISTRY_NAME
-    try:
-        rows = json.loads(path.read_text(encoding="utf-8")).get("instances")
-    except (OSError, ValueError, AttributeError):
-        rows = None
-    result = frozenset(
-        int(row["id"]) for row in rows
-        if isinstance(row, dict) and str(row.get("id") or "").isdecimal()
-    ) if isinstance(rows, list) else frozenset()
+    candidates = _publication("accounts", path=str(path))
+    result = frozenset(int(value) for value in candidates if value.isdecimal())
     print(result)
     return result
 
@@ -70,27 +64,15 @@ def announcements_muted(state_dir: Path | None = None) -> bool:
     Returns: whether the TTS environment or persisted settings mute announcements.
     """
     print(f"state_dir={state_dir}")
-    truthy = {"1", "true", "yes", "y", "on", "shutdown", "poweroff"}
-    for name in ("ATTS_SILENT", "ACC_SILENT"):
-        value = os.environ.get(name, "").strip()
-        if value:
-            result = value.lower() in truthy
-            print(result)
-            return result
     configured = os.environ.get("ATTS_STATE_DIR", "").strip()
     primary = Path(configured) if configured else (state_dir or payload_path().parent)
     legacy = Path.home() / ".local/state/codex-agent-tracker"
-    for directory in (primary, legacy):
-        try:
-            value = (directory / "silent").read_text(encoding="utf-8").strip()
-        except OSError:
-            continue
-        if value:
-            result = value.lower() in truthy
-            print(result)
-            return result
-    print(False)
-    return False
+    result = _publication(
+        "mute", flags=[os.environ.get(name, "") for name in ("ATTS_SILENT", "ACC_SILENT")],
+        directories=[str(primary), str(legacy)],
+    )
+    print(result)
+    return result
 
 
 @log_call(logger)
@@ -117,7 +99,7 @@ def publish_model_status(
 
     Returns: The payload document that was written.
     """
-    print(f"entries={object.__repr__(entries)} registry_rows={object.__repr__(registry_rows)} now={now} state_dir={state_dir} worktree_for={worktree_for} home={home} harness_rates={harness_rates}")
+    print(f"entries={object.__repr__(entries)} registry_rows={object.__repr__(registry_rows)} now={now} state_dir={state_dir} worktree_for={worktree_for} home={home} harness_rates=<private>")
     registry_rows = list(registry_rows)
     reference = now or datetime.now(timezone.utc)
     rates = (build_published_harness_rates(home=home, now=reference, state_dir=state_dir)
@@ -132,7 +114,7 @@ def publish_model_status(
     )
     payload["announcements_muted"] = announcements_muted(state_dir)
     write_model_status_payload(payload, path=payload_path(state_dir), registry_rows=registry_rows)
-    print(payload)
+    print("result=<private publication>")
     return payload
 
 
