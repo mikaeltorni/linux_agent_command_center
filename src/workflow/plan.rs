@@ -50,17 +50,32 @@ pub fn is_open(status: &str) -> bool {
 /// Parameters: content - Markdown text.
 /// Returns: the accepted rows in file order.
 pub fn parse(content: &str) -> Tables {
+    eprintln!("content=<private plan>");
     let mut section = "";
     let mut tables = Tables::default();
     let mut seen = HashSet::new();
+    let (mut phases, mut actions) = (Vec::new(), Vec::new());
     for line in pytext::lines(content).map(pytext::strip) {
         if line.starts_with("## ") {
             section = line;
         } else if line.starts_with('|') && section == "## Tasks" {
-            tables.tasks.extend(task(&cells(line)).filter(|_| tables.tasks.len() < SETUP_PHASES.len()));
+            let row = cells(line);
+            if row.len() == 3 {
+                phases.push(row);
+            } else {
+                tables.tasks.extend(task(&row).filter(|_| tables.tasks.len() < SETUP_PHASES.len()));
+            }
         } else if line.starts_with('|') && section == "## Microsteps" {
-            tables.steps.extend(step(&cells(line)).filter(|step| seen.insert(step.number)));
+            let row = cells(line);
+            if row.len() == 3 {
+                actions.push(row);
+            } else {
+                tables.steps.extend(step(&row).filter(|step| seen.insert(step.number)));
+            }
         }
+    }
+    if tables.tasks.is_empty() && tables.steps.is_empty() && !phases.is_empty() {
+        tables = compact(&phases, &actions);
     }
     eprintln!("plan::parse tasks={} steps={}", tables.tasks.len(), tables.steps.len());
     tables
@@ -271,4 +286,43 @@ pub fn active_owner(rows: &[&Step]) -> String {
         .map_or_else(|| "A1".into(), |row| row.owner.clone());
     eprintln!("{result}");
     result
+}
+
+/// Read the compact tables written by Antigravity when the full template was cut off.
+/// Parameters: phases - three-cell Tasks rows; actions - three-cell Microsteps rows.
+/// Returns: outer phases and flat actions without invented feature or stage numbers.
+pub(super) fn compact(phases: &[Vec<String>], actions: &[Vec<String>]) -> Tables {
+    eprintln!("phases=<private> actions=<private>");
+    let mut tables = Tables::default();
+    let header = |rows: &[Vec<String>], name: &str| {
+        rows.first().is_some_and(|row| row == &[name, "Status", "Evidence"])
+    };
+    let status = |value: &str| if value == "done" { "complete".into() } else { value.to_owned() };
+    if header(phases, "Task") {
+        for row in phases.iter().skip(1) {
+            let [name, state, detail] = row.as_slice() else { continue };
+            let phase = match name.as_str() {
+                "Execute" => "Write code",
+                "Investigate" | "Plan" | "Write code" | "Write documentation" => name,
+                _ => continue,
+            };
+            let index = tables.tasks.len();
+            if PHASES.get(index) == Some(&phase) {
+                tables.tasks.extend(task(&[index.to_string(), phase.into(), status(state), detail.clone()]));
+            }
+        }
+    }
+    // A compact list has no per-action phase. Only attach it after execution
+    // starts so an early checklist cannot advance a pending phase.
+    if header(actions, "Step") && tables.tasks.get(2).is_some_and(|task| {
+        matches!(task.status.as_str(), "in_progress" | "complete")
+    }) {
+        for row in actions.iter().skip(1) {
+            let [action, state, evidence] = row.as_slice() else { continue };
+            let id = (tables.steps.len() + 1).to_string();
+            tables.steps.extend(step(&[id, "Write code".into(), action.clone(), status(state), evidence.clone()]));
+        }
+    }
+    eprintln!("result=<{} phases, {} actions>", tables.tasks.len(), tables.steps.len());
+    tables
 }

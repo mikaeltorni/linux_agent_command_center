@@ -93,6 +93,13 @@ original clock and skips the repeated “started” announcement. After a
 confirmed finish with a completed plan, the next invocation archives
 that plan and resets the count even if no prompt text arrived.
 
+Some Antigravity sessions save a shorter plan with three columns per table.
+ACC reads `done` as complete and shows `Execute` as `Write code`. During
+execution the count covers the entire checklist, including any planning
+steps the agent listed there. The bar shows the active phase without
+inventing feature numbers. Progress reflects the last saved rows, so it
+can lag behind commands in the terminal.
+
 Submitting a follow-up during active work keeps the current file and
 displays `Updating plan` with the existing task counts. ACC records the
 incoming text in the existing file, and the agent updates the relevant rows.
