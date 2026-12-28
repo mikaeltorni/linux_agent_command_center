@@ -222,3 +222,53 @@ def test_claude_prompt_speaks_only_during_a_turn(tmp_path, monkeypatch, active, 
     assert snapshot["by_tmux"][name]["phase_reason"] == "awaiting-user-answer"
     assert speak.call_count == spoken
     print(None)
+
+
+def test_claude_limit_options_clear_input_on_dashboard_and_taskbar(tmp_path, monkeypatch):
+    """Distinguish quota choices from a real question using the same confirmation keys.
+
+    Parameters: tmp_path - isolated publications; monkeypatch - silence speech and isolate state.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path} monkeypatch={monkeypatch}")
+    from acc_afk_format import dashboard_entries
+
+    monkeypatch.setenv("ACC_TRACKER_STATE_DIR", str(tmp_path))
+    monkeypatch.setattr(publisher, "announce_terminal_question", MagicMock())
+    now = _now()
+    name = "acc-claude-quota"
+    registry = [{"id": name, "kind": "claude", "tmux_name": name}]
+    quota = {"clis": {"claude_code": {"enabled": True, "available": True, "windows": [
+        {"label": "week", "used_percent": 100, "resets_at": now.timestamp() + 7200},
+    ]}}}
+    keys = "  enter to confirm · esc to cancel\n"
+    menu = (
+        "❯ /rate-limit-options\n\n"
+        "  What do you want to do?\n\n"
+        "  ❯ 1. Stop and wait for limit to reset\n"
+        "    2. Wait here, then continue automatically at Dec 31, 5pm\n"
+        "    3. Switch to usage credits\n"
+        "    4. Upgrade your plan\n\n"
+    )
+    question = "Proceed?\n  ❯ 1. Yes\n    2. No\n" + keys
+    moved = menu.split("\n", 2)[2].replace("❯ 1.", "  1.").replace("  2.", "❯ 2.")
+    activity = {}
+    for seconds, (pane, expected) in enumerate([
+        (question, True), (menu + keys, False), (None, False),
+        (moved + keys, False), (menu + question, True),
+    ]):
+        at = now + timedelta(seconds=seconds)
+        snapshot = publish_agent_status_tick(
+            {"agents": {}}, registry, now=at, capture_pane=lambda _: pane,
+            tmux_has_session=lambda _: True, state_dir=tmp_path, apply_outlines=False,
+            activity_state=activity, rate_limit_status=quota,
+        )
+        row = snapshot["by_tmux"][name]
+        bar = json.loads((tmp_path / "model_status_bar.json").read_text())
+        tile, = [a for group in bar["providers"] for a in group["agents"] if a["tmux_name"] == name]
+        visible = [r["tmux_name"] for r, _ in dashboard_entries(snapshot, at)]
+        assert (row["phase"] == PHASE_ATTN, tile["phase"] == PHASE_ATTN, name in visible) == (
+            expected, expected, expected,
+        ), seconds
+        assert not row["queued_reset_at"]
+    print(None)

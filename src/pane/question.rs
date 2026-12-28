@@ -1,6 +1,6 @@
 //! Find questions on the screen that wait for the user's answer.
 
-use super::patterns::compile;
+use super::patterns::{compile, CLAUDE_LIMIT_OPTION};
 use crate::pytext::split_lines;
 use crate::pytext::strip;
 use regex::Regex;
@@ -31,6 +31,9 @@ static CLAUDE: LazyLock<Regex> = LazyLock::new(|| {
 });
 /// Selected option of Claude's permission dialog.
 static CLAUDE_OPTION: LazyLock<Regex> = LazyLock::new(|| compile(r"^\s*❯\s*\d+\.\s", false, true));
+/// The first option identifies a menu even after the selection moves.
+static CLAUDE_FIRST_OPTION: LazyLock<Regex> =
+    LazyLock::new(|| compile(r"^\s*❯?\s*1\.\s", false, false));
 /// Shortcut that ends Claude's permission dialog.
 static CLAUDE_CANCEL: LazyLock<Regex> =
     LazyLock::new(|| compile(r"\besc to cancel\b", true, false));
@@ -74,24 +77,34 @@ pub struct Questions {
 /// Parameters: text - plain terminal capture.
 /// Returns: the controls found.
 pub fn read(text: &str) -> Questions {
+    eprintln!("text=<redacted>");
     let rows: Vec<&str> =
         split_lines(text).into_iter().filter(|line| !strip(line).is_empty()).collect();
     let tail = last(&rows, 8).join("\n");
     // Only the last rows count, so a quoted dialog above the text box is ignored.
     let closing: Vec<&str> = last(&rows, 3).iter().map(|row| strip(row)).collect();
+    let options = last(&rows, 12);
     let permission = CLAUDE_CANCEL.is_match(&closing.join(" "))
-        && CLAUDE_OPTION.is_match(&last(&rows, 12).join("\n"));
+        && CLAUDE_OPTION.is_match(&options.join("\n"));
+    // The quota picker uses the same keys as a question. Older menus can
+    // remain above a real permission request, so check only the latest list.
+    let claude = (CLAUDE.is_match(&tail) || permission)
+        && !options.iter().rev()
+            .find(|row| CLAUDE_FIRST_OPTION.is_match(row))
+            .is_some_and(|row| CLAUDE_LIMIT_OPTION.is_match(row));
     let ended = split_lines(text.trim_end_matches(crate::pytext::is_space));
     // An answered question can stay above a newer status row in the same capture.
     let live = VIBE_ANSWERED.find_iter(text).last().map_or(text, |row| &text[row.end()..]);
-    Questions {
+    let result = Questions {
         antigravity: ANTIGRAVITY.is_match(text)
             && ANTIGRAVITY_KEYS.is_match(&last(&ended, 4).join("\n")),
         vibe: VIBE_INPUT.is_match(live) && VIBE_BOX.is_match(live),
         codex: CODEX.is_match(&tail),
-        claude: CLAUDE.is_match(&tail) || permission,
+        claude,
         other: WAITING.is_match(&tail),
-    }
+    };
+    eprintln!("result={result:?}");
+    result
 }
 
 /// Take the last rows.
