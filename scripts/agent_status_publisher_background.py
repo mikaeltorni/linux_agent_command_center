@@ -62,8 +62,42 @@ PUBLISH_INTERVAL_SECONDS = 0.2
 MAX_PUBLISH_REST_SECONDS = 1.0
 
 
+def _active_agent_weight(row: Mapping[str, Any]) -> int:
+    """Count one running session plus any active subagents reported on it.
+
+    Parameters: row - published status or model-bar agent row.
+    Returns: positive agent weight (1 plus valid positive integer active_subagents).
+    """
+    print(f"row={object.__repr__(row)}")
+    subagents = row.get("active_subagents")
+    extra = subagents if type(subagents) is int and subagents > 0 else 0
+    result = 1 + extra
+    print(result)
+    return result
+
+
+def active_counts_from_snapshot(snapshot: Mapping[str, Any] | None) -> dict[str, int]:
+    """Count actively running agents and their active subagents by harness.
+
+    Parameters: snapshot - published agent_status_snapshot document or None.
+    Returns: mapping of harness kind to concurrent running agent count.
+    """
+    print(f"snapshot={object.__repr__(snapshot)}")
+    result: dict[str, int] = {}
+    if isinstance(snapshot, Mapping):
+        for entry in snapshot.get("entries") or ():
+            if not isinstance(entry, Mapping) or not entry.get("run_active"):
+                continue
+            kind = entry.get("kind")
+            if not isinstance(kind, str) or not kind:
+                continue
+            result[kind] = result.get(kind, 0) + _active_agent_weight(entry)
+    print(result)
+    return result
+
+
 def active_models_from_bar(payload: Mapping[str, Any] | None) -> dict[tuple[str, str, str], int]:
-    """Count actively running agents by (model, kind, effort) from a published bar payload.
+    """Count actively running agents and their active subagents by (model, kind, effort).
 
     Parameters: payload - published model_status_bar document or None.
     Returns: mapping of (model_name, kind, effort) tuples to running agent counts.
@@ -84,7 +118,7 @@ def active_models_from_bar(payload: Mapping[str, Any] | None) -> dict[tuple[str,
                     continue
                 effort = str(agent.get("reasoning_effort") or "").strip().lower()
                 key = (model_name, kind, effort)
-                result[key] = result.get(key, 0) + 1
+                result[key] = result.get(key, 0) + _active_agent_weight(agent)
     print(result)
     return result
 
@@ -251,11 +285,7 @@ def _background_status_publisher_impl(
                     harness_rates=rate_state["rows"], completion_text=completion_text,
                     persist_effort=False, guard_tracker_write=True,
                 )
-                active_counts: dict[str, int] = {}
-                for entry in snapshot["entries"]:
-                    if entry["run_active"]:
-                        kind = entry["kind"]
-                        active_counts[kind] = active_counts.get(kind, 0) + 1
+                active_counts = active_counts_from_snapshot(snapshot)
                 active_models = active_models_from_bar(_last_model_status_payload)
                 ledger.observe(reference.timestamp(), active_counts, active_models)
             except Exception as exc:  # best-effort display boundary
