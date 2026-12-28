@@ -366,9 +366,10 @@ impl Progress {
     }
 
     /// Build the plan part of a taskbar row.
-    /// Parameters: none.
+    /// Parameters: self - measured progress.
     /// Returns: label, counts and blocks; `available` is false without a plan.
     pub fn payload(&self) -> Value {
+        eprintln!("self=<workflow>");
         let (completed, total) = self.counts();
         let available = total > 0 || !self.tables.tasks.is_empty();
         let mut result = if available {
@@ -387,6 +388,12 @@ impl Progress {
                 "segments": [{"phase": INVESTIGATE, "status": status}],
             })
         };
+        if available {
+            let subagents = super::plan::active_subagents(&self.tables);
+            if subagents > 0 {
+                result["active_subagents"] = subagents.into();
+            }
+        }
         if !self.mode.is_empty() {
             let finished = |status: &str| matches!(status, "complete" | "skipped");
             result["interaction"] = json!({"mode": self.mode, "state": self.state, "label": self.turn_label()});
@@ -396,6 +403,7 @@ impl Progress {
         if !skipped.is_empty() {
             result["skipped_text"] = skipped.into();
         }
+        eprintln!("result=<workflow payload>");
         result
     }
 }

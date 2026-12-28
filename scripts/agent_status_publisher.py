@@ -49,9 +49,12 @@ from agent_activity_age import (
     activity_ages_for_entries,
 )
 from agent_note_tags import note_tags_for_entries
-from agent_task_estimation import TaskTimeHistory, attach_task_estimates, task_time_dimensions
+from agent_task_estimation import TaskTimeHistory, attach_task_estimates, task_time_dimensions, workflow_source
 from antigravity_status import (
-    ACTIVE as ANTIGRAVITY_WORKING, antigravity_footer_model, read_launch_status,
+    ACTIVE as ANTIGRAVITY_WORKING,
+    antigravity_footer_model,
+    antigravity_footer_subagents,
+    read_launch_status,
 )
 from tracker_sessions import read_task_category, save_observed_reasoning_efforts
 from agent_workflow_status import assigned_workflow_path

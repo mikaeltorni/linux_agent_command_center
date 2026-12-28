@@ -259,3 +259,96 @@ def test_antigravity_live_pool_is_per_session_and_ignores_model_mentions():
         assert {row.tmux_name.removeprefix("acc-antigravity-") for row in entries
                 if row.phase == "RATE"} == expected, step
     print(None)
+
+
+def test_agent_status_entry_as_dict_publishes_active_subagents_only_when_running():
+    """Publish active_subagents in AgentStatusEntry.as_dict only while running and positive.
+
+    Parameters: none.
+    Returns: None.
+    """
+    print("parameters=none")
+    now = _now()
+    running = AgentStatusEntry(key="a", phase=PHASE_RUNNING, last_activity_at=now, active_subagents=2)
+    assert running.as_dict(now=now)["active_subagents"] == 2
+    zero = AgentStatusEntry(key="b", phase=PHASE_RUNNING, last_activity_at=now, active_subagents=0)
+    assert "active_subagents" not in zero.as_dict(now=now)
+    done = AgentStatusEntry(key="c", phase=PHASE_DONE, last_activity_at=now, active_subagents=2)
+    assert "active_subagents" not in done.as_dict(now=now)
+    print(None)
+
+
+def test_terminal_entry_combines_workflow_and_pane_subagents_without_double_counting(tmp_path, monkeypatch):
+    """Combine workflow and Antigravity pane subagents with max() while running and zero when idle.
+
+    Parameters: tmp_path - isolated workflow plan directory; monkeypatch - native status stub.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path} monkeypatch={monkeypatch}")
+    now = _now()
+    plan = tmp_path / "tmp" / "workflow" / "ag-sub.md"
+    agents_dir = plan.with_suffix(".agents")
+    agents_dir.mkdir(parents=True)
+    plan.write_text(
+        "## Tasks\n"
+        "| Order | Task | Status | Details |\n| --- | --- | --- | --- |\n"
+        "| 1 | Investigate | complete | ok |\n| 2 | Plan | complete | ok |\n"
+        "| 3 | Write code | in_progress | delegating |\n\n"
+        "## Microsteps\n"
+        "| Step | Phase | Feature | Stage | Action | Status | Evidence |\n| --- | --- | --- | --- | --- | --- | --- |\n"
+        "| 1 | Write code | repo/a | 3.6 | Resolver for a | pending | - |\n"
+        "| 2 | Write code | repo/b | 3.6 | Resolver for b | pending | - |\n",
+        encoding="utf-8",
+    )
+    (agents_dir / "S1-a.md").write_text(
+        "## Microsteps\n"
+        "| Step | Phase | Feature | Stage | Action | Status | Evidence |\n| --- | --- | --- | --- | --- | --- | --- |\n"
+        "| 1 | Write code | repo/a | 3.2 | Code | in_progress | - |\n"
+        "| 2 | Write code | repo/a | 3.6 | Resolver | skipped | parent |\n",
+        encoding="utf-8",
+    )
+    (agents_dir / "S2-b.md").write_text(
+        "## Microsteps\n"
+        "| Step | Phase | Feature | Stage | Action | Status | Evidence |\n| --- | --- | --- | --- | --- | --- | --- |\n"
+        "| 1 | Write code | repo/b | 3.2 | Code | in_progress | - |\n"
+        "| 2 | Write code | repo/b | 3.6 | Resolver | skipped | parent |\n",
+        encoding="utf-8",
+    )
+    session = {
+        "id": "ag-sub", "kind": "antigravity", "tmux_name": "acc-antigravity-sub",
+        "project_path": str(tmp_path),
+        "launch_env": {"ACC_WORKFLOW_FILE": str(plan), "ACC_FEATURE_KEY": "ag-sub"},
+    }
+    tracker = {"agents": {"ag-sub": {"kind": "antigravity", "token": "ag-sub", "feature_key": "ag-sub"}}}
+    native = MagicMock(return_value={"state": "working"})
+    monkeypatch.setattr(publisher, "read_launch_status", native)
+
+    # 2 workflow subagents vs 1 pane subagent -> max(2, 1) == 2.
+    entry = build_agent_status_entries(
+        tracker, [session], now=now, state_dir=tmp_path, activity_state={},
+        capture_pane=lambda _: "? for shortcuts  accept-edits · Gemini 4 Neon · medium · 1 subagent(s)",
+        tmux_has_session=lambda _: True, tmux_session_starts=lambda: {}, rate_limit_status={},
+    )[0]
+    assert entry.phase == PHASE_RUNNING
+    assert entry.active_subagents == 2
+    assert entry.as_dict(now=now)["active_subagents"] == 2
+
+    # 2 workflow subagents vs 3 pane subagents -> max(2, 3) == 3.
+    entry = build_agent_status_entries(
+        tracker, [session], now=now, state_dir=tmp_path, activity_state={},
+        capture_pane=lambda _: "? for shortcuts  accept-edits · Gemini 4 Neon · medium · 3 subagent(s)",
+        tmux_has_session=lambda _: True, tmux_session_starts=lambda: {}, rate_limit_status={},
+    )[0]
+    assert entry.active_subagents == 3
+
+    # Idle session reports 0 and omits active_subagents.
+    native.return_value = {"state": "idle"}
+    entry = build_agent_status_entries(
+        tracker, [session], now=now, state_dir=tmp_path, activity_state={},
+        capture_pane=lambda _: "? for shortcuts  accept-edits · Gemini 4 Neon · medium · 3 subagent(s)",
+        tmux_has_session=lambda _: True, tmux_session_starts=lambda: {}, rate_limit_status={},
+    )[0]
+    assert entry.phase != PHASE_RUNNING
+    assert entry.active_subagents == 0
+    assert "active_subagents" not in entry.as_dict(now=now)
+    print(None)

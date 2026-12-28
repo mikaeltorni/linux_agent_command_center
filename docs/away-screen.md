@@ -137,6 +137,8 @@ fallbacks) rather than open session count. A `RUNNING` session counts as soon
 as ACC reports an active turn or run clock, even while the card says
 **Awaiting plan** or **Estimating time**. An active workflow or a valid
 time estimate also counts for a `RUNNING` session without active flags.
+Active subagents working under a running session are included in the
+`N running` total without separate wording.
 `acc-afk-status` uses the same session list for cards and the running count.
 It includes taskbar starts while the tracker catches up and respects a
 newer finish. Scheduled retries keep their countdown cards and stay out

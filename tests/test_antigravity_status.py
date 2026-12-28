@@ -485,3 +485,21 @@ def test_statusline_returns_while_journal_locked(tmp_path):
     assert refresh["state"] == "working"
     assert refresh["turn"] == first["turn"] != ""
     print(None)
+
+
+def test_antigravity_footer_subagents_parses_last_nonblank_footer():
+    """Parse active subagent counts only from the last nonblank native Antigravity footer.
+
+    Parameters: none.
+    Returns: None.
+    """
+    print("parameters=none")
+    from antigravity_status import antigravity_footer_subagents
+
+    assert antigravity_footer_subagents("? for shortcuts  accept-edits · Gemini 4 Neon · medium · 2 subagent(s)\n") == 2
+    assert antigravity_footer_subagents("accept-edits · Claude Opus 5.5 · 1 subagent(s)") == 1
+    assert antigravity_footer_subagents("? for shortcuts  accept-edits · Gemini 4 Neon · 0 subagent(s)") == 0
+    assert antigravity_footer_subagents("? for shortcuts  accept-edits · Gemini 4 Neon · medium") == 0
+    assert antigravity_footer_subagents("? for shortcuts  accept-edits · Gemini 4 Neon · 3 subagent(s)\n> draft") == 0
+    assert antigravity_footer_subagents("") == 0
+    print(None)

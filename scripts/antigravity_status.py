@@ -22,6 +22,11 @@ OPEN = ACTIVE | {"reviewing"}
 CONTINUATION_PREFIX = "ag-resume-"
 
 
+_FOOTER_RE = re.compile(
+    r"(?:\? for shortcuts\s+[\w-]+|accept-edits)\s*·\s*([^·]+?)(?:\s*·\s*[\w-]+)?(?:\s*·\s*(\d+)\s+subagent\(s\))?"
+)
+
+
 def antigravity_footer_model(pane_text: str) -> str:
     """Read the selected model only from the last nonblank native status line.
 
@@ -32,12 +37,23 @@ def antigravity_footer_model(pane_text: str) -> str:
     from agent_model_catalog import ANTIGRAVITY_MODELS
 
     footer = pane_text.rstrip().rpartition("\n")[2].strip()
-    match = re.fullmatch(
-        r"(?:\? for shortcuts\s+[\w-]+|accept-edits)\s*·\s*([^·]+?)(?:\s*·\s*[\w-]+)?(?:\s*·\s*\d+\s+subagent\(s\))?",
-        footer,
-    )
+    match = _FOOTER_RE.fullmatch(footer)
     label = match[1].casefold() if match else ""
     result = next((spec.label for spec in ANTIGRAVITY_MODELS if spec.label.casefold() == label), "")
+    print(result, file=sys.stderr)
+    return result
+
+
+def antigravity_footer_subagents(pane_text: str) -> int:
+    """Read the active subagent count from the last nonblank native status line.
+
+    Parameters: pane_text - current Antigravity terminal capture including scrollback.
+    Returns: non-negative subagent count, or 0 when absent or the footer is hidden.
+    """
+    print("pane_text=<redacted>", file=sys.stderr)
+    footer = (pane_text or "").rstrip().rpartition("\n")[2].strip()
+    match = _FOOTER_RE.fullmatch(footer)
+    result = int(match[2]) if match and match[2] else 0
     print(result, file=sys.stderr)
     return result
 
