@@ -49,7 +49,7 @@ def merge_agent_plans(plan: Path, progress: WorkflowProgress) -> WorkflowProgres
     Parameters: plan - parent Markdown plan; progress - its parsed rows.
     Returns: parent progress with the subagent cycles added.
     """
-    print(f'plan={plan} progress={progress}')
+    print('plan=<path> progress=<private workflow>')
     delegated = [step for path in workflow_agent_plans(plan) for step in _agent_cycle_steps(path)]
     result = progress
     if delegated:
@@ -61,7 +61,7 @@ def merge_agent_plans(plan: Path, progress: WorkflowProgress) -> WorkflowProgres
                       for name, status in progress.tasks)
         result = replace(progress, tasks=tasks, microsteps=tuple(own) + tuple(
             replace(step, step=number) for number, step in enumerate(delegated, first)))
-    print(result)
+    print("result=<private workflow>")
     return result
 
 

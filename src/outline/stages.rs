@@ -28,7 +28,10 @@ impl Role {
     /// Parameters: self - role.
     /// Returns: the name.
     pub fn title(self) -> &'static str {
-        ["Establish worktree", "Write tests", "Write code", "Run tests", "Debug", "Commit"][self as usize]
+        eprintln!("self={self:?}");
+        let result = ["Establish worktree", "Write tests", "Write code", "Run tests", "Debug", "Commit"][self as usize];
+        eprintln!("{result}");
+        result
     }
 
     /// Name the role in the stage list.
@@ -36,11 +39,14 @@ impl Role {
     /// Parameters: self - role; phase - its phase.
     /// Returns: the name.
     fn label(self, phase: &str) -> &'static str {
-        if phase == DOCUMENTATION {
+        eprintln!("self={self:?} phase={phase}");
+        let result = if phase == DOCUMENTATION {
             ["Worktree", "Checks", "Writing", "Verification", "Corrections", "Commit"][self as usize]
         } else {
             ["Worktree", "Tests", "Implementation", "Testing", "Debugging", "Commit"][self as usize]
-        }
+        };
+        eprintln!("{result}");
+        result
     }
 }
 
@@ -60,12 +66,15 @@ pub struct Stage {
 /// Parameters: tables - plan.
 /// Returns: the names in order, and whether this is the oldest format.
 pub fn phase_order(tables: &Tables) -> (&'static [&'static str], bool) {
+    eprintln!("tables=<workflow>");
     let has = |name: &str| tables.tasks.iter().any(|task| task.name == name);
-    match (has("Investigate"), has("Establish worktree")) {
+    let result = match (has("Investigate"), has("Establish worktree")) {
         (false, _) => (LEGACY_PHASES, true),
         (true, true) => (SETUP_PHASES, false),
         (true, false) => (PHASES, false),
-    }
+    };
+    eprintln!("{result:?}");
+    result
 }
 
 /// Read the number after `3.` of a numbered row.
@@ -113,6 +122,7 @@ pub fn cycles<'a>(rows: &[&'a Step]) -> Vec<Vec<&'a Step>> {
 /// Parameters: rows - numbered rows of one phase.
 /// Returns: the roles in the order of the rows.
 pub fn roles(rows: &[&Step]) -> Vec<Role> {
+    eprintln!("rows=<workflow>");
     let mut result = vec![Role::Worktree; rows.len()];
     for feature in distinct(rows.iter().map(|row| row.feature.as_str())) {
         let places: Vec<usize> = (0..rows.len()).filter(|at| rows[*at].feature == feature).collect();
@@ -130,6 +140,7 @@ pub fn roles(rows: &[&Step]) -> Vec<Role> {
             }
         }
     }
+    eprintln!("{result:?}");
     result
 }
 
@@ -161,6 +172,7 @@ fn status(phase: &str, rows: &[&Step], unreported: bool) -> String {
 /// Parameters: phase - name; state - phase status; rows - its rows; unreported - as for `status`.
 /// Returns: the status of each part and the description.
 fn parts(phase: &str, state: &str, rows: &[&Step], unreported: bool) -> (Vec<String>, String) {
+    eprintln!("phase={phase} state={state} rows=<workflow> unreported={unreported}");
     let numbered = numbered(rows, phase);
     if phase != WRITE_CODE && numbered.is_empty() {
         let text = match phase {
@@ -169,6 +181,7 @@ fn parts(phase: &str, state: &str, rows: &[&Step], unreported: bool) -> (Vec<Str
             "Establish worktree" => "Create an isolated task checkout",
             _ => "Update, verify and commit the README",
         };
+        eprintln!("([], {text})");
         return (Vec::new(), text.into());
     }
     let roles = roles(&numbered);
@@ -195,7 +208,9 @@ fn parts(phase: &str, state: &str, rows: &[&Step], unreported: bool) -> (Vec<Str
         })
         .collect();
     let text = if names.is_empty() { "Write tests, code, test and commit each feature".into() } else { names.join(" · ") };
-    (groups.into_iter().map(|(_, state)| state).collect(), text)
+    let result = (groups.into_iter().map(|(_, state)| state).collect(), text);
+    eprintln!("{result:?}");
+    result
 }
 
 /// Choose the sign of a status.

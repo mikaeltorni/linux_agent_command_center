@@ -146,8 +146,10 @@ pub fn agent_steps(path: &Path) -> Vec<Step> {
 /// Parameters: plan - parent plan path; tables - its parsed rows, changed in place.
 /// Returns: None.
 pub fn merge_agents(plan: &Path, tables: &mut Tables) {
+    eprintln!("plan=<path> tables=<workflow>");
     let delegated: Vec<Step> = agent_plans(plan).iter().flat_map(|path| agent_steps(path)).collect();
     if delegated.is_empty() {
+        eprintln!("None");
         return;
     }
     tables.steps.retain(|step| !delegated.iter().any(|other| other.feature == step.feature));
@@ -158,6 +160,7 @@ pub fn merge_agents(plan: &Path, tables: &mut Tables) {
         }
     }
     tables.steps.extend(delegated.into_iter().zip(first..).map(|(step, number)| Step { number, ..step }));
+    eprintln!("None");
 }
 
 /// Correct phase rows the agent left behind its microsteps.

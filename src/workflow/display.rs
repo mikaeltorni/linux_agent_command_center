@@ -97,6 +97,7 @@ fn cycles<'a>(steps: &[&'a Step]) -> Vec<Vec<&'a Step>> {
 /// Parameters: steps - feature-cycle rows of all features.
 /// Returns: roles by row number.
 fn roles(steps: &[&Step]) -> HashMap<u64, Role> {
+    eprintln!("steps=<workflow>");
     let mut result = HashMap::new();
     for feature in features(steps) {
         let own: Vec<&Step> = steps.iter().copied().filter(|step| step.feature == feature).collect();
@@ -105,6 +106,7 @@ fn roles(steps: &[&Step]) -> HashMap<u64, Role> {
             result.extend(cycle.iter().map(|step| (step.number, Role::of(cycle_number(step).unwrap_or(0), total))));
         }
     }
+    eprintln!("result=<workflow roles>");
     result
 }
 
@@ -135,6 +137,7 @@ fn combined<'a>(phase: &'a str, steps: &[&Step], unreported: bool) -> &'a str {
 /// Parameters: phase, status - outer phase; steps - its rows; unreported - it lacks a final report.
 /// Returns: step IDs with their status, and the text below the bar.
 fn describe(phase: &str, status: &str, steps: &[&Step], unreported: bool) -> (Map<String, Value>, String) {
+    eprintln!("phase={phase} status={status} steps=<workflow> unreported={unreported}");
     let own: Vec<&Step> = steps.iter().copied().filter(|step| cycle_number(step).is_some()).collect();
     let general = match phase {
         INVESTIGATE => "Inspect code and logs; reproduce the issue",
@@ -144,6 +147,7 @@ fn describe(phase: &str, status: &str, steps: &[&Step], unreported: bool) -> (Ma
         _ => "Update, verify and commit the README",
     };
     if own.is_empty() || phase != WRITE_CODE && phase != DOCUMENTATION {
+        eprintln!("(empty, {general})");
         return (Map::new(), general.into());
     }
     let roles = roles(&own);
@@ -175,7 +179,9 @@ fn describe(phase: &str, status: &str, steps: &[&Step], unreported: bool) -> (Ma
         parts.insert(key.clone(), state.into());
         names.push(format!("{marker} {}", role.name(phase)));
     }
-    (parts, names.join(" · "))
+    let result = (parts, names.join(" · "));
+    eprintln!("{result:?}");
+    result
 }
 
 /// Pick the running step, or else the first pending one.
@@ -207,15 +213,19 @@ impl Progress {
         self.unreported.iter().any(|other| other == phase)
     }
 
-    /// Parameters: none.
+    /// Choose phase numbering for this plan.
+    /// Parameters: self - measured progress.
     /// Returns: the display order of the plan's phases.
     fn order(&self) -> &'static [&'static str] {
+        eprintln!("self=<workflow>");
         let has = |name: &str| self.tables.tasks.iter().any(|task| task.name == name);
-        match (has(INVESTIGATE), has("Establish worktree")) {
+        let result: &[&str] = match (has(INVESTIGATE), has("Establish worktree")) {
             (false, _) => &LEGACY_ORDER,
             (true, true) => &SETUP_ORDER,
             (true, false) => &PHASES,
-        }
+        };
+        eprintln!("{result:?}");
+        result
     }
 
     /// Count one phase.
