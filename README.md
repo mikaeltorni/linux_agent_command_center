@@ -222,7 +222,7 @@ The supported desktop is Ubuntu 24.04 LTS with GNOME. The monitor runs in tmux a
 | [Terminal display](docs/terminal-display.md) | Kitty badges, colors, and outlines |
 | [Desktop configuration](docs/desktop-configuration.md) | Workspaces, monitors, GNOME shortcuts |
 | [Announcements](docs/announcements.md) | Speech, silent mode, speed, volume |
-| [Away screen](docs/away-screen.md) | AFK dashboard and daily agent time |
+| [Away screen](docs/away-screen.md) | Super+F dashboard, session countdowns and daily agent time |
 | [Environment variables](docs/environment-variables.md) | Complete variable list |
 | [Architecture](docs/architecture.md) | Internals, technology, project structure |
 | [Development](docs/development.md) | Tests, logging, release checks |
