@@ -47,18 +47,22 @@ pub fn find(home: &Path, state: &Path) -> Vec<Source> {
     sources
 }
 
-/// Join a saved Vibe session with its journals.
+/// Join a saved Vibe session with its journals, including subagent sessions.
 ///
 /// Parameters: path - saved session in `SESSION/generations/NUMBER`.
-/// Returns: the history, or None elsewhere and for a subagent, whose parent's turn covers its time.
+/// Returns: the history, or None outside `SESSION/generations/NUMBER`.
 fn vibe(path: PathBuf) -> Option<Source> {
+    eprintln!("path={path:?}");
     let generations = path.parent()?.parent()?;
     let session = generations.parent()?;
-    if generations.file_name()? != "generations" || session.file_name()?.to_string_lossy().starts_with("child-") {
+    if generations.file_name()? != "generations" {
+        eprintln!("result=None");
         return None;
     }
     let sidecars = logs(&session.join("journal"));
-    Some(Source { kind: "vibe", path, sidecars })
+    let result = Some(Source { kind: "vibe", path, sidecars });
+    eprintln!("result=Some");
+    result
 }
 
 /// List the JSON Lines files directly in a folder.

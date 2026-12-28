@@ -205,7 +205,7 @@ Both calendars read `daily.runtime` from
 `$ACC_TRACKER_STATE_DIR/daily_activity.json`. Each local date has
 `seconds`, a display `label`, its `color`, and an `estimated` flag.
 The calendars show the most recent twelve weeks where space allows. ACC
-adds the time of concurrent agents together and splits runs at local
+adds the time of concurrent agents and their active subagents together and splits runs at local
 midnight. The duration ranges from soft orange to bright green at eight
 agent-hours. Labels show seconds below a minute (`18s`), minutes and
 seconds below an hour (`59:59`), and total hours and minutes from one

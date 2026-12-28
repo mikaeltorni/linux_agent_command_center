@@ -22,19 +22,18 @@ pub fn projection_is_subagent(data: &Value) -> bool {
     result
 }
 
-/// Read the finished turns of a session.
+/// Read the finished turns of a session, including subagent sessions.
 ///
 /// Parameters: path - saved session; journals - its journals in order.
-/// Returns: the active periods, none for a subagent because its parent's turn covers them.
+/// Returns: the active periods for this session.
 pub fn spans(path: &Path, journals: &[PathBuf]) -> io::Result<Vec<Span>> {
+    eprintln!("path={path:?} journals_len={}", journals.len());
     let data: Value = serde_json::from_slice(&std::fs::read(path)?)?;
     if !data.is_object() {
         return Err(io::Error::new(io::ErrorKind::InvalidData, "the session is not an object"));
     }
-    if truthy(&data["snapshot"]["session"]["parentSessionId"]) {
-        return Ok(Vec::new());
-    }
     let Some(outcomes) = data["session_api"]["turn_outcomes"].as_object().filter(|turns| !turns.is_empty()) else {
+        eprintln!("result=0");
         return Ok(Vec::new());
     };
     let mut waits = waits(journals)?;
@@ -45,6 +44,7 @@ pub fn spans(path: &Path, journals: &[PathBuf]) -> io::Result<Vec<Span>> {
             spans.extend(active_segments(&format!("vibe:{key}"), start, end, waiting));
         }
     }
+    eprintln!("result={}", spans.len());
     Ok(spans)
 }
 

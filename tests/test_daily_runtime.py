@@ -430,13 +430,12 @@ def test_token_meter_blends_over_its_cell(monkeypatch):
     print(None)
 
 
-def test_daily_snapshot_skips_vibe_subagent_sessions(tmp_path):
-    """Exclude Vibe subagent (child) turns from the root session's runtime spans.
+def test_daily_snapshot_includes_vibe_subagent_sessions(tmp_path):
+    """Include Vibe subagent (child) turns in runtime spans alongside the root session.
 
-    A subagent session lives in its own ``child-*`` directory with
-    ``session.parentSessionId`` set; its turn time is already covered by the
-    parent turn that was waiting on it, so counting it again double-counts the
-    agent's runtime.
+    Subagents count towards overall concurrent agent runtime, so both ``child-*``
+    directories and subagent projections with ``session.parentSessionId`` set
+    contribute their active turn spans.
 
     Parameters: tmp_path - isolated tracker state and native history home.
     Returns: None.
@@ -469,8 +468,6 @@ def test_daily_snapshot_skips_vibe_subagent_sessions(tmp_path):
             },
         }},
     }))
-    # A subagent whose directory name does not carry the child- prefix is still
-    # excluded by its parentSessionId when the projection itself is read.
     stealth = home / ".vibe/logs/session/unified/renamed-session/generations/0000000000000001"
     stealth.mkdir(parents=True)
     stealth_projection = stealth / "projection-state.json"
@@ -483,10 +480,72 @@ def test_daily_snapshot_skips_vibe_subagent_sessions(tmp_path):
             },
         }},
     }))
-    spans = [span for kind, span in collect_runtime_spans(home, state) if kind == "vibe"]
-    assert [span[0] for span in spans] == ["vibe:turn-1"]
-    assert spans[0][1] == pytest.approx(start.timestamp(), abs=0.01)
-    assert spans[0][2] == pytest.approx(finish.timestamp(), abs=0.01)
+    spans = {span[0]: (span[1], span[2]) for kind, span in collect_runtime_spans(home, state) if kind == "vibe"}
+    assert set(spans) == {
+        "vibe:turn-1",
+        "vibe:child-0123456789abcdef:turn:1",
+        "vibe:renamed-session:turn:1",
+    }
+    assert spans["vibe:turn-1"][0] == pytest.approx(start.timestamp(), abs=0.01)
+    assert spans["vibe:turn-1"][1] == pytest.approx(finish.timestamp(), abs=0.01)
+    assert spans["vibe:child-0123456789abcdef:turn:1"][1] - spans["vibe:child-0123456789abcdef:turn:1"][0] == pytest.approx(240.0, abs=0.01)
+    assert spans["vibe:renamed-session:turn:1"][1] - spans["vibe:renamed-session:turn:1"][0] == pytest.approx(120.0, abs=0.01)
+    print(None)
+
+
+def test_live_runtime_counts_and_models_include_active_subagents(tmp_path):
+    """Weight live harness and model runtime samples by 1 + active_subagents.
+
+    Parameters: tmp_path - isolated tracker state directory.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path}")
+    from acc_daily_runtime import RuntimeLedger
+    from agent_status_publisher_background import active_counts_from_snapshot, active_models_from_bar
+
+    snapshot = {
+        "entries": [
+            {"kind": "antigravity", "run_active": True, "active_subagents": 2},
+            {"kind": "codex", "run_active": True},
+            {"kind": "codex", "run_active": True, "active_subagents": -3},
+            {"kind": "codex", "run_active": True, "active_subagents": True},
+            {"kind": "claude", "run_active": False, "active_subagents": 4},
+        ],
+    }
+    bar = {
+        "providers": [
+            {
+                "kind": "antigravity",
+                "agents": [
+                    {"kind": "antigravity", "run_active": True, "model": "Gemini Neon", "reasoning_effort": "medium", "active_subagents": 2},
+                    {"kind": "antigravity", "run_active": False, "model": "Gemini Neon", "reasoning_effort": "medium", "active_subagents": 5},
+                ],
+            },
+            {
+                "kind": "codex",
+                "agents": [
+                    {"kind": "codex", "run_active": True, "model": "GPT-6.3 Astra", "reasoning_effort": "high"},
+                    {"kind": "codex", "run_active": True, "model": "GPT-6.3 Astra", "reasoning_effort": "high", "active_subagents": True},
+                ],
+            },
+        ],
+    }
+    counts = active_counts_from_snapshot(snapshot)
+    models = active_models_from_bar(bar)
+    assert counts == {"antigravity": 3, "codex": 3}
+    assert models == {
+        ("Gemini Neon", "antigravity", "medium"): 3,
+        ("GPT-6.3 Astra", "codex", "high"): 2,
+    }
+    ledger = RuntimeLedger(tmp_path)
+    t0 = datetime(2026, 9, 24, 12, 0, 0).timestamp()
+    ledger.observe(t0, counts, models)
+    ledger.observe(t0 + 10.0, {}, {})
+    reloaded = RuntimeLedger(tmp_path)
+    assert reloaded.daily["2026-09-24"]["antigravity"] == 30.0
+    assert reloaded.daily["2026-09-24"]["codex"] == 30.0
+    assert reloaded.daily_models["2026-09-24"]["Gemini Neon"]["seconds"] == 30.0
+    assert reloaded.daily_models["2026-09-24"]["Gemini Neon"]["efforts"] == {"medium": 30.0}
     print(None)
 
 
