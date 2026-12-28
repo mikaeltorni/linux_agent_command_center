@@ -93,6 +93,11 @@ original clock and skips the repeated “started” announcement. After a
 confirmed finish with a completed plan, the next invocation archives
 that plan and resets the count even if no prompt text arrived.
 
+Use a unique whole number for each `Step` and put numbers like `3.6` in
+`Stage`. If Antigravity puts `3.6` in `Step` and `Resolver` in `Stage`,
+ACC still shows the individual steps. It reads the stage name and number
+together and leaves the saved plan unchanged.
+
 Some Antigravity sessions save a shorter plan with three columns per table.
 ACC reads `done` as complete and shows `Execute` as `Write code`. During
 execution the count covers the entire checklist, including any planning
