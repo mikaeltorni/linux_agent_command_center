@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 import acc_native
-from agent_workflow_status import (WorkflowProgress, assigned_workflow_path, read_workflow_progress)
+from agent_workflow_status import (WorkflowProgress, assigned_workflow_path, is_resolver_step, read_workflow_progress)
 from agent_model_catalog import _catalog, split_model_effort, vibe_model_preset
 
 logger = logging.getLogger(__name__)
@@ -179,6 +179,7 @@ def _plan_facts(progress: WorkflowProgress) -> dict[str, Any]:
     result = acc_native.call(
         logger, 'task_inputs', action='plan', scope=_identity(progress), tasks=progress.tasks,
         steps=[(s.step, s.phase, s.status, s.feature, s.stage) for s in progress.microsteps],
+        resolvers=[s.step for s in progress.microsteps if is_resolver_step(s)],
         ended=progress.ended, unreported=progress.unreported,
     )
     print("result=<plan facts>", file=sys.stderr)

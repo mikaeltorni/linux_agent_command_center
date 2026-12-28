@@ -30,7 +30,8 @@ SETUP_PHASE_NAMES = (INVESTIGATE_PHASE, 'Plan', 'Establish worktree', 'Write cod
 # Phases whose rows can follow numbered feature cycles (3.0, 3.1, ...).
 CYCLE_PHASES = ('Write code', 'Write documentation')
 STAGE_LABELS = {'worktree': 'Establish worktree', 'tests': 'Write tests', 'code': 'Write code',
-                'test': 'Run tests', 'debug': 'Debug', 'commit': 'Commit'}
+                'test': 'Run tests', 'debug': 'Debug', 'docs': 'Write documentation',
+                'commit': 'Commit', 'resolver': 'Resolver'}
 SKIPPED_STEP_PREVIEW_LIMIT = 3
 STATUSES = frozenset({'pending', 'in_progress', 'complete', 'skipped'})
 JOURNAL_STOP_MESSAGE_ID = 'd93fb3c9c24d451a97cea615ce59c00b'

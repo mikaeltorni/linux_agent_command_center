@@ -100,11 +100,13 @@ impl Summaries {
 /// Parameters: progress - plan state.
 /// Returns: features with their action as text, none while the plan is unfinished.
 fn ready(progress: &Progress) -> Vec<Summary> {
+    eprintln!("progress=<workflow>");
     let tables = &progress.tables;
     let (phases, _) = phase_order(tables);
     let status = |name: &str| tables.tasks.iter().find(|task| task.name == name).map(|task| task.status.as_str());
     let same_phases = tables.tasks.iter().map(|task| task.name.as_str()).eq(phases.iter().copied());
     if progress.awaiting_update || !same_phases || status("Plan") != Some("complete") || status(WRITE_CODE) == Some("skipped") {
+        eprintln!("[]");
         return Vec::new();
     }
     let steps: Vec<&Step> = tables.steps.iter().collect();
@@ -115,12 +117,13 @@ fn ready(progress: &Progress) -> Vec<Summary> {
         let own: Vec<&Step> = rows.iter().copied().filter(|row| row.feature == feature).collect();
         let repeated = cycles(&own);
         if !repeated.iter().all(|cycle| complete(cycle)) {
+            eprintln!("[]");
             return Vec::new();
         }
         let Some(last) = repeated.last() else { continue };
         let kinds = roles(last);
         let work: Vec<&Step> =
-            last.iter().zip(&kinds).filter(|(_, kind)| matches!(kind, Role::Code | Role::Test | Role::Debug)).map(|(row, _)| *row).collect();
+            last.iter().zip(&kinds).filter(|(_, kind)| matches!(kind, Role::Code | Role::Test | Role::Debug | Role::Docs | Role::Resolver)).map(|(row, _)| *row).collect();
         let Some(main) = work.first().filter(|row| row.status != "skipped") else { continue };
         let open = work.iter().find(|row| !["complete", "skipped"].contains(&row.status.as_str()));
         result.push(Summary {
@@ -130,17 +133,22 @@ fn ready(progress: &Progress) -> Vec<Summary> {
             text: main.action.split_whitespace().collect::<Vec<_>>().join(" "),
         });
     }
+    eprintln!("result=<feature summaries>");
     result
 }
 
 /// Tell whether a feature has all its rows.
 ///
 /// Parameters: cycle - rows of one run through the feature.
-/// Returns: true for 3.1 to 3.4 and any number of repair rounds, or the old three rows.
+/// Returns: true for complete resolver cycles and retained commit-ending cycles.
 fn complete(cycle: &[&Step]) -> bool {
+    eprintln!("cycle=<workflow>");
     let numbers: Vec<u64> = cycle.iter().filter_map(|row| stage_number(row)).filter(|number| *number != 0).collect();
     let total = numbers.len();
-    numbers.iter().copied().eq(1..=total as u64) && (total == 3 || total > 3 && total % 3 == 1)
+    let resolved = cycle.last().is_some_and(|step| crate::workflow::cycle::resolver(step));
+    let result = numbers.iter().copied().eq(1..=total as u64) && (resolved || total == 3 || total > 3 && total % 3 == 1);
+    eprintln!("{result}");
+    result
 }
 
 /// Read a description, or claim and write it.
