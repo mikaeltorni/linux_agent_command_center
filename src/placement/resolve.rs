@@ -69,6 +69,7 @@ pub fn physical(path: &Path) -> PathBuf {
 /// Parameters: path - worktree or repository path.
 /// Returns: the repository path, or the path itself outside a store.
 fn canonical(path: &str) -> String {
+    eprintln!("path=<private>");
     let cleaned = strip(path).trim_end_matches('/');
     let parts: Vec<Component> = Path::new(cleaned).components().collect();
     let store = parts.iter().position(|part| part.as_os_str() == WORKTREE_STORE);
@@ -77,7 +78,9 @@ fn canonical(path: &str) -> String {
         let folder: PathBuf = parts[..store].iter().collect();
         (!name.is_empty()).then(|| folder.join(name).to_string_lossy().into_owned())
     });
-    repository.unwrap_or_else(|| cleaned.to_owned())
+    let result = repository.unwrap_or_else(|| cleaned.to_owned());
+    eprintln!("result=<private checkout>");
+    result
 }
 
 /// Ask Git for the main checkout of a directory.
