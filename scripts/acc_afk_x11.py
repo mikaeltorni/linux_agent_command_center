@@ -1,7 +1,10 @@
-"""acc_afk_indicator.py — X11 display layout read/restore, display power and dashboard focus checks.
+"""acc_afk_indicator.py — X11 display layout read/restore, display power and passive pointer checks.
 """
 import json
+import os
+import re
 import sys
+import tkinter as tk
 from acc_native import native_path
 import subprocess
 from tkinter import Canvas as TkCanvas, TclError
@@ -166,24 +169,201 @@ def set_x11_display_power(awake):
     return result
 
 
-def dashboard_has_focus(window):
-    """Distinguish a temporary shortcut grab from a genuine X11 focus change.
+class DesktopPointerMonitor:
+    """Read XInput raw pointer button presses without grabbing or focusing."""
 
-    Parameters: window - Tk dashboard root receiving FocusOut.
-    Returns: True if X11 still focuses a window owned by this Tk application.
-    """
-    print(f"window={window}")
-    result = False
-    if hasattr(window, "winfo_pathname"):
+    def __init__(self, process):
+        """Retain a non-blocking XInput pointer observer process.
+
+        Parameters: self - monitor; process - XInput pointer subprocess.
+        Returns: None.
+        """
+        print(f"self={object.__repr__(self)} process={process}")
+        self.process = process
+        self.buffer = b""
+        self.raw_button = False
+        os.set_blocking(process.stdout.fileno(), False)
+        print(None)
+
+    def drain(self):
+        """Return whether a primary, middle, or secondary mouse button was pressed.
+
+        Parameters: self - monitor.
+        Returns: True if a button 1, 2, or 3 RawButtonPress arrived; otherwise False.
+        """
+        print(f"self={self}")
         try:
-            # Tk reports NotifyNormal even for a keyboard grab. X11 keeps the
-            # original focus, usually on Tk's wrapper rather than winfo_id().
-            focused = subprocess.check_output(
-                ["xdotool", "getwindowfocus", "-f"], stderr=subprocess.DEVNULL, timeout=0.1,
-            )
-            window.winfo_pathname(int(focused))
-            result = True
-        except (OSError, ValueError, subprocess.SubprocessError, TclError):
+            for _ in range(4):
+                chunk = os.read(self.process.stdout.fileno(), 65536)
+                if not chunk:
+                    break
+                self.buffer += chunk
+        except (BlockingIOError, OSError):
             pass
+        clicked = False
+        lines = self.buffer.split(b"\n")
+        self.buffer = lines.pop()
+        for line in lines:
+            if b"EVENT type" in line:
+                self.raw_button = b"RawButtonPress" in line
+            elif self.raw_button:
+                match = re.match(rb"\s*detail:\s*(\d+)", line)
+                if match:
+                    self.raw_button = False
+                    if int(match.group(1)) in (1, 2, 3):
+                        clicked = True
+        print(clicked)
+        return clicked
+
+    def close(self):
+        """Stop the pointer observer process and close its output pipe.
+
+        Parameters: self - monitor.
+        Returns: None.
+        """
+        print(f"self={self}")
+        self.process.terminate()
+        try:
+            self.process.wait(timeout=1)
+        except subprocess.TimeoutExpired:
+            self.process.kill()
+            self.process.wait()
+        self.process.stdout.close()
+        print(None)
+
+
+def start_desktop_pointer_monitor():
+    """Start a passive XInput pointer observer when X11 tools are available.
+
+    Parameters: none.
+    Returns: DesktopPointerMonitor instance, or None when unavailable.
+    """
+    print("parameters=none")
+    result = None
+    try:
+        process = subprocess.Popen(
+            ["stdbuf", "-oL", "xinput", "test-xi2", "--root", "Virtual core pointer"],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+        )
+        result = DesktopPointerMonitor(process)
+    except (OSError, subprocess.SubprocessError):
+        pass
     print(result)
     return result
+
+
+def pointer_inside_widget(widget, x, y):
+    """Check whether root pointer coordinates fall within a mapped Tk widget.
+
+    Parameters: widget - Tk window or Toplevel; x - root pointer x; y - root pointer y.
+    Returns: True when widget exists and contains (x, y), otherwise False.
+    """
+    print(f"widget={widget} x={x} y={y}")
+    result = False
+    if widget is not None:
+        try:
+            if not hasattr(widget, "winfo_exists") or widget.winfo_exists():
+                left = widget.winfo_rootx()
+                top = widget.winfo_rooty()
+                width = widget.winfo_width()
+                height = widget.winfo_height()
+                result = width > 0 and height > 0 and left <= x < left + width and top <= y < top + height
+        except TclError:
+            result = False
+    print(result)
+    return result
+
+
+def pointer_inside_dashboard(window, canvas, x, y):
+    """Check whether root pointer coordinates fall inside the dashboard or its day popup.
+
+    Parameters: window - Tk dashboard root; canvas - dashboard canvas; x - root pointer x; y - root pointer y.
+    Returns: True if (x, y) is inside the dashboard window or an open day popup.
+    """
+    print(f"window={window} canvas={canvas} x={x} y={y}")
+    popup = getattr(canvas, "_afk_day_popup", None)
+    result = pointer_inside_widget(window, x, y) or pointer_inside_widget(popup, x, y)
+    print(result)
+    return result
+
+
+def watch_outside_click(window, canvas, dismiss):
+    """Watch for mouse clicks outside the dashboard without stealing window focus.
+
+    Parameters: window - Tk dashboard root; canvas - dashboard canvas; dismiss - close callback.
+    Returns: a cancel callback to stop watching, or None if unavailable.
+    """
+    print(f"window={window} canvas={canvas} dismiss={dismiss}")
+    if not hasattr(window, "winfo_pointerxy"):
+        print(None)
+        return None
+    monitor = start_desktop_pointer_monitor()
+    if monitor is None:
+        print(None)
+        return None
+    active = True
+    timer = None
+
+    def handle_pointer(*_args):
+        """Dismiss the dashboard if a mouse button press occurred outside its bounds.
+
+        Parameters: _args - optional Tk file handler arguments.
+        Returns: None.
+        """
+        print(f"_args={_args}")
+        if active and monitor.drain():
+            try:
+                x, y = window.winfo_pointerxy()
+            except TclError:
+                print(None)
+                return
+            if not pointer_inside_dashboard(window, canvas, x, y):
+                dismiss()
+        print(None)
+
+    if hasattr(window, "createfilehandler"):
+        window.createfilehandler(monitor.process.stdout, tk.READABLE, handle_pointer)
+    else:
+        def poll():
+            """Poll the pointer observer when Tk file handlers are unavailable.
+
+            Parameters: none.
+            Returns: None.
+            """
+            print("parameters=none")
+            nonlocal timer
+            timer = None
+            handle_pointer()
+            if active:
+                timer = window.after(16, poll)
+            print(None)
+
+        timer = window.after(16, poll)
+
+    def cancel():
+        """Stop the outside-click observer and clean up its XInput subprocess.
+
+        Parameters: none.
+        Returns: None.
+        """
+        print("parameters=none")
+        nonlocal active, timer
+        if active:
+            active = False
+            if timer is not None:
+                try:
+                    window.after_cancel(timer)
+                except TclError:
+                    pass
+                timer = None
+            if hasattr(window, "deletefilehandler"):
+                try:
+                    window.deletefilehandler(monitor.process.stdout)
+                except TclError:
+                    pass
+            monitor.close()
+        print(None)
+
+    print(cancel)
+    return cancel

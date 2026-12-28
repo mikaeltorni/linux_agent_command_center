@@ -181,5 +181,6 @@ from test_afk_indicator_manual import (
 )
 from test_afk_indicator_hotkey import (
     test_status_hotkey_reuses_preloaded_watcher,
-    test_hotkey_takes_and_releases_real_x11_focus,
+    test_outside_click_watcher_ignores_scroll_and_inside_clicks,
+    test_hotkey_preserves_real_x11_focus,
 )

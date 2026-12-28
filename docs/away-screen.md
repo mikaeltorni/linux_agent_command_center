@@ -76,9 +76,8 @@ countdowns visible until the scheduled time.
 While the automatic dashboard is visible, it checks for pointer movement
 and keyboard input every 16 ms, independently of the one-second data refresh.
 The first movement or ordinary keypress dismisses it. Playback and volume
-keys keep controlling media without closing the dashboard. A dashboard
-opened with **Super+F** stays open through movement and typing. Press
-**Super+F** again to close it immediately.
+keys keep controlling media without closing the dashboard. A dashboard opened with **Super+F** keeps keyboard focus on your current window and stays open through movement and typing. Press
+**Super+F** again or click outside the dashboard to close it immediately.
 On X11, display standby uses DPMS through `xset`, and media-key detection
 uses `xinput` and `xmodmap`. The `xinput` and `x11-xserver-utils` packages
 provide these tools. The installer reports missing packages.
