@@ -265,3 +265,31 @@ def test_git_branch_reads_worktree_pointer(tmp_path):
     assert git_branch(str(repo)) == "feat/x"
     assert git_branch(str(tmp_path / "missing")) == ""
     assert git_branch("") == ""
+
+
+def test_provider_groups_keep_stable_order_and_valid_capacity_clocks():
+    """Publish tied rows in input order and only retain valid paused clocks.
+    Parameters: none.
+    Returns: None.
+    """
+    print("parameters=none")
+    rows = [
+        {"key": key, "phase": phase, "kind": kind, "model_at_capacity": True,
+         "paused_elapsed_seconds": elapsed, "loaded_skills": []}
+        for key, phase, kind, elapsed in [
+            ("a", "WAITING", "custom", -1),
+            ("b", "RUNNING", "custom", True),
+            ("c", "INTERRUPTED", "custom", 0),
+            ("d", "DONE", "codex", 10),
+        ]
+    ]
+    payload = build_model_status_payload(iter(rows), [], now=NOW, codex_instance_count=0)
+    assert payload["codex_instance_count"] == 1
+    assert payload["total_live"] == 4 and payload["total_running"] == 1
+    codex, custom = payload["providers"]
+    assert codex["kind"] == "codex" and codex["agents"][0]["paused_elapsed_seconds"] == 10
+    assert custom["kind"] == "custom" and custom["attention"] == 2
+    assert [(row["key"], row.get("paused_elapsed_seconds")) for row in custom["agents"]] == [
+        ("b", None), ("a", None), ("c", 0),
+    ]
+    print(None)

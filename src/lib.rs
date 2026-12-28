@@ -47,6 +47,7 @@ pub mod skills;
 pub mod state;
 mod status_entries;
 mod status_metadata;
+mod status_rows;
 pub mod task_category;
 pub mod task_time;
 pub mod token_usage;
