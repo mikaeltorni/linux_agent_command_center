@@ -23,6 +23,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+import acc_native
 from acc_workspace_placement import candidate_notes_files
 
 
@@ -57,39 +58,9 @@ def note_tag_display_names(
     if not wanted or not isinstance(document, Mapping):
         print("result=<private>", file=sys.stderr)
         return []
-    catalog: dict[str, str] = {}
-    raw_catalog = document.get("tags")
-    if isinstance(raw_catalog, list):
-        for entry in raw_catalog:
-            if not isinstance(entry, dict):
-                continue
-            tag_id = str(entry.get("id") or "").strip()
-            name = str(entry.get("name") or "").strip()
-            if tag_id and name:
-                catalog[tag_id] = name
-    if not catalog:
-        print("result=<private>", file=sys.stderr)
-        return []
-    note = _note_in_document(document, wanted)
-    if note is None:
-        print("result=<private>", file=sys.stderr)
-        return []
-    assigned = note.get("tags")
-    if not isinstance(assigned, list):
-        print("result=<private>", file=sys.stderr)
-        return []
-    names: list[str] = []
-    seen: set[str] = set()
-    for raw_id in assigned:
-        tag_id = str(raw_id or "").strip()
-        if not tag_id or tag_id in seen:
-            continue
-        seen.add(tag_id)
-        name = catalog.get(tag_id, "")
-        if name:
-            names.append(name)
+    result = list(_tag_index(document).get(wanted, ()))
     print("result=<private>", file=sys.stderr)
-    return names
+    return result
 
 
 def tag_names_from_notes_file(notes_file: str, note_id: str) -> list[str]:
@@ -195,24 +166,30 @@ def _row_mapping(entry: Any) -> Mapping[str, Any] | None:
     return None
 
 
-def _note_in_document(
-    document: Mapping[str, Any], note_id: str
-) -> Mapping[str, Any] | None:
-    """Return the first note dict matching ``note_id`` across collections.
-    Parameters: document - notes document; note_id - linked note identifier.
-    Returns: first linked note or None.
+def _tag_index(document: Mapping[str, Any]) -> dict[str, tuple[str, ...]]:
+    """Project only identifiers and catalog labels for native resolution.
+    Parameters: document - decoded notes snapshot.
+    Returns: ordered names by tagged note identifier.
     """
-    print("document=<private> note_id=<private>", file=sys.stderr)
+    print("document=<private>", file=sys.stderr)
+    tags = document.get("tags")
+    catalog = [
+        (str(tag.get("id") or ""), str(tag.get("name") or ""))
+        for tag in tags if isinstance(tag, dict)
+    ] if isinstance(tags, list) else []
+    notes = []
     for collection in NOTE_COLLECTIONS:
         rows = document.get(collection)
-        if not isinstance(rows, list):
-            continue
-        for note in rows:
-            if isinstance(note, dict) and str(note.get("id") or "").strip() == note_id:
-                print("result=<private>", file=sys.stderr)
-                return note
+        if isinstance(rows, list):
+            for row in rows:
+                if isinstance(row, dict):
+                    assigned = row.get("tags")
+                    ids = [str(key or "") for key in assigned] if isinstance(assigned, list) else []
+                    notes.append((str(row.get("id") or ""), ids))
+    index = acc_native.call(None, "note_tag_index", catalog=catalog, notes=notes)
+    result = {key: tuple(names) for key, names in index.items()}
     print("result=<private>", file=sys.stderr)
-    return None
+    return result
 
 
 def _names_by_note(notes_file: str) -> dict[str, tuple[str, ...]]:
@@ -242,22 +219,7 @@ def _names_by_note(notes_file: str) -> dict[str, tuple[str, ...]]:
     if not isinstance(document, dict):
         print("result=<private>", file=sys.stderr)
         return {}
-    by_note: dict[str, tuple[str, ...]] = {}
-    catalog_ready = isinstance(document.get("tags"), list)
-    if catalog_ready:
-        for collection in NOTE_COLLECTIONS:
-            rows = document.get(collection)
-            if not isinstance(rows, list):
-                continue
-            for note in rows:
-                if not isinstance(note, dict):
-                    continue
-                note_id = str(note.get("id") or "").strip()
-                if not note_id or note_id in by_note:
-                    continue
-                names = tuple(note_tag_display_names(document, note_id))
-                if names:
-                    by_note[note_id] = names
+    by_note = _tag_index(document)
     _NOTES_CACHE[path] = (mtime, by_note)
     print("result=<private>", file=sys.stderr)
     return by_note

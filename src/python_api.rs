@@ -161,6 +161,7 @@ enum Request {
     LmRefresh { models: Value },
     LmSummary { stats: Value },
     LatestSessionId { folder: PathBuf, cwd: String },
+    NoteTagIndex { catalog: Vec<(String, String)>, notes: Vec<(String, Vec<String>)> },
     MonitorMetric(crate::tracker::console::Metric),
     MonitorLines { agents: Vec<Value>, usage: Value, models: Value, displays: Value },
     ModelRead { path: PathBuf, now: i64 },
@@ -441,6 +442,7 @@ fn answer(request: Request) -> Value {
         Request::LmRefresh { models } => json!({"result": crate::tracker::lmstudio::refresh(models), "events":[]}),
         Request::LatestSessionId { folder, cwd } =>
             json!({"result": crate::tracker::latest::lookup(&folder, &cwd), "events":[]}),
+        Request::NoteTagIndex { catalog, notes } => json!({"result":crate::outline::tags::index(catalog, notes),"events":[]}),
         Request::MonitorMetric(metric) => json!({"result": crate::tracker::console::metric(metric), "events":[]}),
         Request::MonitorLines { agents, usage, models, displays } =>
             json!({"result": crate::tracker::console::lines(&agents, &usage, &models, &displays), "events":[]}),
