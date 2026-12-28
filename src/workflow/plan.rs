@@ -22,6 +22,7 @@ pub struct Task {
 /// One concrete action.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Step {
+    pub owner: String,
     pub number: u64,
     pub phase: String,
     pub action: String,
@@ -113,6 +114,7 @@ fn step(cells: &[String]) -> Option<Step> {
         && STATUSES.contains(&status.as_str())
         && valid_cycle;
     let result = accepted.then(|| Step {
+        owner: "A1".into(),
         number,
         phase: phase.clone(),
         action: action.clone(),
@@ -150,7 +152,15 @@ pub fn agent_steps(path: &Path) -> Vec<Step> {
 /// Returns: None.
 pub fn merge_agents(plan: &Path, tables: &mut Tables) {
     eprintln!("plan=<path> tables=<workflow>");
-    let mut delegated: Vec<Step> = agent_plans(plan).iter().flat_map(|path| agent_steps(path)).collect();
+    let paths = agent_plans(plan);
+    let mut delegated = Vec::new();
+    for (path, owner) in paths.iter().zip(worker_names(&paths)) {
+        let mut steps = agent_steps(path);
+        for step in &mut steps {
+            step.owner.clone_from(&owner);
+        }
+        delegated.extend(steps);
+    }
     if delegated.is_empty() {
         eprintln!("None");
         return;
@@ -231,4 +241,34 @@ pub fn reconcile(tables: &mut Tables) {
         task.status = status.to_string();
     }
     eprintln!("None");
+}
+
+/// Keep assigned numbers and fill gaps for older plans in filename order.
+/// Parameters: paths - sorted worker files.
+/// Returns: one safe display ID per file.
+fn worker_names(paths: &[std::path::PathBuf]) -> Vec<String> {
+    eprintln!("paths=<worker plans>");
+    let mut used = HashSet::new();
+    let assigned: Vec<_> = paths.iter().map(|path| {
+        let stem = path.file_stem()?.to_str()?.split('-').next()?;
+        let number = stem.strip_prefix('S')?.parse::<u32>().ok()?;
+        (number > 0 && used.insert(number)).then_some(number)
+    }).collect();
+    let mut free = (1..).filter(|n| !used.contains(n));
+    let result = assigned.into_iter().map(|id| {
+        format!("S{}", id.unwrap_or_else(|| free.next().unwrap()))
+    }).collect();
+    eprintln!("{result:?}");
+    result
+}
+
+/// Identify the agent on the active step, including phase-only parent plans.
+/// Parameters: rows - steps in one displayed block.
+/// Returns: the responsible agent label.
+pub fn active_owner(rows: &[&Step]) -> String {
+    eprintln!("rows=<workflow>");
+    let result = rows.iter().find(|row| row.status == "in_progress")
+        .map_or_else(|| "A1".into(), |row| row.owner.clone());
+    eprintln!("{result}");
+    result
 }

@@ -84,7 +84,8 @@ provide these tools. The installer reports missing packages.
 Each compact card uses its whole background as a segmented workflow progress
 bar, with the phase and progress details on the right. Muted phase colors and
 a brighter lower edge distinguish completed phases, the current step, and
-pending steps. The card shows the same teal block per feature, with the same
+pending steps. The active step flashes every three seconds and shows `A1` for
+the main agent or a worker ID such as `S1`. The card shows the same teal block per feature, with the same
 small sections, as Kitty. An unavailable plan has a neutral background. Cards keep a uniform height without listing individual
 workflow plan lines below their details. Cards show provider logos, the observed or selected
 model, a color-coded reasoning effort beside it, and elapsed running time when

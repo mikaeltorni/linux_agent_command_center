@@ -197,6 +197,7 @@ def _draw_dashboard_impl(canvas, snapshot, viewport=None):
     """
     print(f"canvas={canvas} snapshot=<redacted> viewport={viewport}")
     canvas.delete("all")
+    canvas._workflow_pulses = []
     if "_afk_frame_images" in canvas.__dict__:
         canvas._afk_frame_images.clear()
     bg = canvas.__dict__.get("_afk_bg", DASHBOARD_BG)
@@ -291,15 +292,7 @@ def _draw_dashboard_impl(canvas, snapshot, viewport=None):
         progress_label, fraction, eta = session_progress(row)
         canvas.create_rectangle(x + 4 * scale, y + 5 * scale, x + card_width + 4 * scale, y + card_height + 5 * scale, fill="#071019", outline="")
         canvas.create_rectangle(x, y, x + card_width, y + card_height, fill="#142235", outline="#344d63", width=2)
-        blocks = workflow_segments(row.get("workflow"), card_width)
-        layers = acc_native.call(
-            dashboard_logger, "afk_card_geometry", action="layers",
-            blocks=blocks, fraction=fraction, width=card_width,
-        )
-        for start, end, field, bar in layers:
-            if field:
-                canvas.create_rectangle(x + start, y, x + end, y + card_height, fill=field, outline="", tags="progress-field")
-            canvas.create_rectangle(x + start, y + card_height - 9 * scale, x + end, y + card_height, fill=bar, outline="")
+        draw_workflow_track(canvas, row.get("workflow"), fraction, x, y, card_width, card_height, scale)
         canvas.create_rectangle(x, y, x + card_width, y + card_height, fill="", outline="#344d63", width=2)
         canvas.create_rectangle(x, y, x + card_width, y + 6, fill=color, outline=color)
         icon = provider_icon(canvas, row.get("kind"), scale)
@@ -389,11 +382,13 @@ def _draw_dashboard_impl(canvas, snapshot, viewport=None):
         if isinstance(context, dict) and isinstance(context.get("text"), str) and context["text"].strip():
             is_goal = context.get("kind") == "goal"
             context_text = compact_context_preview(context["text"], max(20, int((card_width - 40 * scale) / (7 * scale))))
-            canvas.create_text(x + 20 * scale, y + 121 * scale, anchor="nw", text=fit_card_text(canvas, context_text, card_width - 40 * scale, int(10 * scale)), fill="#c59af4" if is_goal else "#a9bac8", font=("Sans", int(10 * scale)), width=card_width - 40 * scale)
+            canvas.create_text(x + 20 * scale, y + 116 * scale, anchor="nw", text=fit_card_text(canvas, context_text, card_width - 40 * scale, int(10 * scale)), fill="#c59af4" if is_goal else "#a9bac8", font=("Sans", int(10 * scale)), width=card_width - 40 * scale)
     canvas.create_rectangle(0, footer_top, width, height, fill=bg, outline="")
     draw_daily_activity(canvas, activity, footer_top, width, panel_scale, presence=snapshot.get("presence"))
     canvas.configure(scrollregion=(0, 0, width, height))
     canvas._afk_card_regions = regions
+    if canvas._workflow_pulses and isinstance(TkCanvas, type) and isinstance(canvas, TkCanvas) and not getattr(canvas, "_pulse_timer", None):
+        canvas._pulse_timer = canvas.after(80, pulse_workflow, canvas)
     print(f"regions=<redacted> count={len(regions)}")
     return regions
 

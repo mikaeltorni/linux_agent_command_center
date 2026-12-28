@@ -1,6 +1,8 @@
 """acc_afk_indicator.py — text formatting helpers: clipping, durations, countdowns, progress and awaiting state.
 """
 import math
+import re
+import time
 from datetime import date, datetime, timedelta, timezone
 import sys
 import acc_native
@@ -148,3 +150,73 @@ def dashboard_sources(state):
     result = tuple(acc_native.call(dashboard_logger, "dashboard_sources", state=str(state)))
     print("result=<redacted publications>", file=sys.stderr)
     return result
+
+
+def owner_color(color, now):
+    """Match the terminal's three-second flash toward white.
+    Parameters: color - phase hex color; now - clock seconds.
+    Returns: a hex color for this frame.
+    """
+    print(f"color={color} now={now}")
+    amount = 0.425 * (1 + math.cos(math.tau * (now % 3) / 3))
+    channels = bytes.fromhex(color[1:])
+    result = "#" + bytes(round(v + (255 - v) * amount) for v in channels).hex()
+    print(result)
+    return result
+
+
+def pulse_workflow(canvas):
+    """Animate active rectangles with a single timer per visible dashboard.
+    Parameters: canvas - dashboard canvas.
+    Returns: None.
+    """
+    print(f"canvas={canvas}")
+    canvas._pulse_timer = None
+    if canvas.winfo_ismapped() and canvas._workflow_pulses:
+        now = time.time()
+        for item, color in canvas._workflow_pulses:
+            canvas.itemconfigure(item, fill=owner_color(color, now))
+        canvas._pulse_timer = canvas.after(80, pulse_workflow, canvas)
+    print(None)
+
+
+def draw_workflow_track(canvas, workflow, fraction, x, y, width, height, scale):
+    """Draw the status fields and center the running agents in their steps.
+    Parameters: canvas - card surface; workflow - published plan; fraction - progress fallback;
+        x, y - card origin; width, height - card bounds; scale - display zoom.
+    Returns: None.
+    """
+    print(f"canvas={canvas} workflow=<plan> fraction={fraction} x={x} y={y} width={width} height={height} scale={scale}")
+    blocks = workflow_segments(workflow, width)
+    layers = acc_native.call(dashboard_logger, "afk_card_geometry", action="layers",
+                             blocks=blocks, fraction=fraction, width=width)
+    data = workflow if isinstance(workflow, dict) else {}
+    segments = data.get("segments") or []
+    spans = workflow_bar_spans(workflow_payload_stages(segments), float(width))
+    owners = [s.get("owner") for s in segments if isinstance(s, dict) and s.get("status") == "in_progress"]
+    labels = [v if isinstance(v, str) and re.fullmatch(r"A1|S[1-9][0-9]*", v) else "" for v in owners]
+    size = max(8, round(11 * scale))
+    reserves = [(size * len(label) * 0.8 + 3) if label else 0 for label in labels]
+    ratio = max(0, 1 - sum(reserves) / max(1, width))
+    running = iter(zip(labels, reserves))
+    bottom = y + height
+    top = bottom - 15 * scale
+    offset = x
+    for index, (start, end, field, bar) in enumerate(layers):
+        active = index < len(spans) and spans[index][-1] == "in_progress"
+        label, reserve = next(running, ("", 0)) if active else ("", 0)
+        left = offset + start * ratio
+        offset += reserve
+        right = offset + end * ratio
+        if field:
+            canvas.create_rectangle(left, y, right, bottom, fill=field, outline="", tags="progress-field")
+        if active:
+            item = canvas.create_rectangle(left, top, right, bottom, fill=owner_color(bar, time.time()) if label else bar,
+                                           outline="", tags="workflow-pulse")
+            canvas._workflow_pulses.append((item, bar))
+        else:
+            canvas.create_rectangle(left, top, right, bottom, fill=bar, outline="")
+        if label:
+            canvas.create_text((left + right) / 2, (top + bottom) / 2, text=label,
+                               fill="#091c26", font=("Sans", -size, "bold"), tags="workflow-owner")
+    print(None)

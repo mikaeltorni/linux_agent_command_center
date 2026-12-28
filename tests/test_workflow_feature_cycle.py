@@ -125,7 +125,7 @@ def test_menu_payload_retains_substep_identity(tmp_path):
     assert payload['label'] == '3.2 Write code · 1 out of 6'
     assert (payload['completed'], payload['total'], payload['phase_completed'], payload['phase_total']) == (3, 9, 1, 6)
     assert payload['segments'][2] == {
-        'phase': 'Write code', 'status': 'in_progress', 'feature': 'parser',
+        'phase': 'Write code', 'status': 'in_progress', 'owner': 'A1', 'feature': 'parser',
         'steps': {'3.1': 'complete', '3.2': 'in_progress', '3.3': 'pending'},
         'label': 'Write code', 'description': '✓ Tests · ▶ Implementation · ○ Commit',
     }

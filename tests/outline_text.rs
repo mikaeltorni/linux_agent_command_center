@@ -29,6 +29,7 @@ fn list<T>(value: &Value, read: impl Fn(&Value) -> T) -> Vec<T> {
 fn panel(case: &Value) -> Value {
     eprintln!("case=<panel fixture>");
     let step = |row: &Value| plan::Step {
+        owner: "A1".into(),
         number: row[0].as_u64().expect("number"),
         phase: text(&row[1]),
         action: text(&row[2]),

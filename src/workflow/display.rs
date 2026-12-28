@@ -341,6 +341,9 @@ impl Progress {
                 let mut value = json!({
                     "phase": phase, "status": combined(status, steps, unreported), "label": phase, "description": description,
                 });
+                if value["status"] == "in_progress" {
+                    value["owner"] = super::plan::active_owner(steps).into();
+                }
                 if !parts.is_empty() {
                     value["steps"] = parts.into();
                 }

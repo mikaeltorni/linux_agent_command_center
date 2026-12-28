@@ -16,8 +16,8 @@ const BEHIND_COLOR: Rgb = [255, 184, 92];
 const CYCLE_COLOR: Rgb = [0x9b, 0x59, 0xf0];
 const PREFERRED_COLOR: Rgb = [0x38, 0xd6, 0xc6];
 /// Space for the workflow bar above the text.
-const BAR_SPACE: i32 = 14;
-const BAR_HEIGHT: i32 = 8;
+const BAR_SPACE: i32 = BAR_HEIGHT + 5;
+const BAR_HEIGHT: i32 = 19;
 const PANEL_WIDTH: i32 = 280;
 /// Labels are painted again this often, in case a repaint was lost.
 const REDRAW_SECONDS: f64 = 1.0;
@@ -67,6 +67,7 @@ impl Scene<'_> {
 /// State of the last painting.
 #[derive(PartialEq)]
 struct Shown {
+    owners: Vec<(i32, String)>,
     text: String,
     area: Area,
     inside: Area,
@@ -216,14 +217,18 @@ impl LabelWindow {
             Content::Plain { color, .. } => *color,
             Content::Panel(_) => TEXT_COLOR,
         };
-        let bar = panel.map_or_else(Vec::new, |panel| panel.bar((width - 2 * PAD_X).max(1), scene.now));
-        let same_pieces = bar.len() == self.bar.len() && bar.iter().zip(&self.bar).all(|(a, b)| (a.0, a.1) == (b.0, b.1));
-        let wanted = Shown { text: lines.join("\n"), area, inside: scene.inside(area), parent: scene.parent_window(), color };
+        let (bar, owners) = panel.map_or_else(Default::default, |p| {
+            track(p, (width - 2 * PAD_X).max(1), scene.now, scene.display)
+        });
+        let wanted = Shown { owners, text: lines.join("\n"), area, inside: scene.inside(area), parent: scene.parent_window(), color };
         let alive = scene.display.exists(self.window, scene.siblings);
         let stale = panel.is_none() && scene.now - self.painted_at >= REDRAW_SECONDS;
-        if alive && !stale && same_pieces && self.shown.as_ref() == Some(&wanted) {
+        if alive && !stale && bar.len() == self.bar.len() && self.shown.as_ref() == Some(&wanted) {
             if bar != self.bar {
                 scene.display.fill(self.window, &pieces(&bar));
+                if let Some(canvas) = self.canvas {
+                    paint_owners(scene.display, self.window, canvas, &wanted, &bar);
+                }
                 self.bar = bar;
             }
             self.grab(scene.display, clickable);
@@ -270,6 +275,7 @@ impl LabelWindow {
             let picture = display.picture(width, height);
             display.fill(picture, &pieces(bar));
             if let Some(canvas) = display.canvas(picture) {
+                paint_owners(display, picture, canvas, wanted, bar);
                 for (at, line) in (0..).zip(lines) {
                     display.text(canvas, PAD_X, PAD_Y + ascent + at * line_height + BAR_SPACE, line, TEXT_COLOR);
                 }
@@ -405,4 +411,51 @@ mod tests {
         assert_eq!(fit("äöüß x", 2, measure), ["äö", "üß", "x"]);
         assert_eq!(fit("abc", 0, measure), ["a", "b", "c"]);
     }
+}
+
+/// Repaint labels with the active color on both full and pulse-only frames.
+/// Parameters: display - X connection; target - drawable; canvas - text surface;
+/// wanted - panel dimensions and owners; bar - colored step spans.
+/// Returns: None.
+fn paint_owners(display: &Display, target: Window, canvas: Canvas, wanted: &Shown, bar: &[(i32, i32, Rgb)]) {
+    eprintln!("display=<X> target={target} canvas=<surface> wanted=<panel> bar={bar:?}");
+    let mut next = PAD_X;
+    for (center, label) in &wanted.owners {
+        let Some(size) = display.extent(label) else { continue };
+        let Some((_, _, color)) = bar.iter().find(|(x, w, _)| x <= center && *center < x + w) else { continue };
+        let width = size.width + 4;
+        let x = (PAD_X + center - width / 2).min(wanted.area.width - PAD_X - width).max(next);
+        let y = PAD_Y + (BAR_HEIGHT - size.height) / 2 + size.ascent;
+        display.fill(target, &[(Area { x, y: PAD_Y, width, height: BAR_HEIGHT }, *color)]);
+        display.text(canvas, x + 2, y, label, [9, 28, 38]);
+        next = x + width + 1;
+    }
+    eprintln!("None");
+}
+
+/// Make room for active text by scaling the other spans together.
+/// Parameters: panel - workflow; width - strip pixels; now - frame time; display - font metrics.
+/// Returns: step colors and label centers after reserving text widths.
+fn track(panel: &Panel, width: i32, now: f64, display: &Display) -> (Vec<(i32, i32, Rgb)>, Vec<(i32, String)>) {
+    eprintln!("panel=<workflow> width={width} now={now} display=<X>");
+    let mut bar = panel.bar(width, now);
+    let mut owners = panel.owners(width);
+    let sizes: Vec<_> = owners.iter().map(|(_, label)| display.extent(label).map_or(0, |s| s.width + 4)).collect();
+    let remaining = (width - sizes.iter().sum::<i32>()).max(0);
+    let mut offset = 0;
+    let mut active = owners.iter_mut().zip(sizes).peekable();
+    for (x, length, _) in &mut bar {
+        let start = *x * remaining / width + offset;
+        let mut end = (*x + *length) * remaining / width + offset;
+        if active.peek().is_some_and(|((center, _), _)| *center == *x + *length / 2) {
+            let ((center, _), size) = active.next().unwrap();
+            offset += size;
+            end += size;
+            *center = (start + end) / 2;
+        }
+        *x = start;
+        *length = end - start;
+    }
+    eprintln!("bar={bar:?} owners={owners:?}");
+    (bar, owners)
 }
