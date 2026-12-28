@@ -15,6 +15,7 @@ poll. Notes files are re-read on mtime, matching the project-map cache.
 
 from __future__ import annotations
 
+import sys
 import json
 import os
 from collections.abc import Iterable, Mapping, Sequence
@@ -22,10 +23,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from acc_logging_utils import get_logger
 from acc_workspace_placement import candidate_notes_files
 
-logger = get_logger("agent_note_tags")
 
 # Same collections the notes store owns. Extra or unknown collections are
 # ignored so a newer checkout cannot break this reader.
@@ -50,18 +49,13 @@ def note_tag_display_names(
     document: Mapping[str, Any] | None, note_id: str
 ) -> list[str]:
     """Return catalog display names for one note, in assignment order.
-
-    Args:
-        document: A Phrase Automation notes JSON object, or ``None``.
-        note_id: Stable note id linked to the ACC window. Empty or unknown
-            ids yield no names.
-
-    Returns:
-        Display names for tags assigned to the note. Unknown catalog ids and
-        blank names are skipped. An empty list means the tags box must hide.
+    Parameters: document - notes document; note_id - linked note identifier.
+    Returns: ordered tag names.
     """
+    print("document=<private> note_id=<private>", file=sys.stderr)
     wanted = (note_id or "").strip()
     if not wanted or not isinstance(document, Mapping):
+        print("result=<private>", file=sys.stderr)
         return []
     catalog: dict[str, str] = {}
     raw_catalog = document.get("tags")
@@ -74,12 +68,15 @@ def note_tag_display_names(
             if tag_id and name:
                 catalog[tag_id] = name
     if not catalog:
+        print("result=<private>", file=sys.stderr)
         return []
     note = _note_in_document(document, wanted)
     if note is None:
+        print("result=<private>", file=sys.stderr)
         return []
     assigned = note.get("tags")
     if not isinstance(assigned, list):
+        print("result=<private>", file=sys.stderr)
         return []
     names: list[str] = []
     seen: set[str] = set()
@@ -91,28 +88,22 @@ def note_tag_display_names(
         name = catalog.get(tag_id, "")
         if name:
             names.append(name)
+    print("result=<private>", file=sys.stderr)
     return names
 
 
 def tag_names_from_notes_file(notes_file: str, note_id: str) -> list[str]:
     """Return display names for one note from a notes JSON path.
-
-    The document is cached per path and invalidated by mtime so a Phrase
-    Automation tag edit is visible on the next tracker tick. This function
-    never writes the file.
-
-    Args:
-        notes_file: Absolute path of a notes document.
-        note_id: Stable note id to resolve.
-
-    Returns:
-        Ordered display names, or an empty list when the note is missing,
-        untagged, or the file cannot be read.
+    Parameters: notes_file - notes path; note_id - linked note identifier.
+    Returns: ordered tag names.
     """
+    print("notes_file=<private> note_id=<private>", file=sys.stderr)
     wanted = (note_id or "").strip()
     if not wanted:
+        print("result=<private>", file=sys.stderr)
         return []
     by_note = _names_by_note(notes_file)
+    print("result=<private>", file=sys.stderr)
     return list(by_note.get(wanted, ()))
 
 
@@ -123,22 +114,10 @@ def note_tags_for_entries(
     registry_rows: Iterable[dict[str, Any]] | None = None,
 ) -> dict[str, "NoteTagsBanner"]:
     """Map Phrase Automation-linked outline ids to their tag banners.
-
-    Windows without a note id, and notes whose ``tags`` list is empty, are
-    omitted so the helper hides the box instead of reserving chrome.
-
-    Args:
-        entries: Published status rows (dict-like) with optional ``note_id``
-            and ``project_path``.
-        notes_files: Explicit documents to read (tests). When omitted, the
-            registry, process environment, and project-path candidates are
-            searched — the same discovery used for project maps.
-        registry_rows: ACC session registry rows whose launch env may name a
-            notes file.
-
-    Returns:
-        outline id → banner for every linked note that currently has names.
+    Parameters: entries - status rows; notes_files - explicit paths; registry_rows - session registry.
+    Returns: banners by note identifier.
     """
+    print("entries=<private> notes_files=<private> registry_rows=<private>", file=sys.stderr)
     files = _resolve_notes_files(entries, notes_files, registry_rows)
     banners: dict[str, NoteTagsBanner] = {}
     for entry in entries or ():
@@ -156,7 +135,7 @@ def note_tags_for_entries(
         if not names:
             continue
         banners[note_id] = NoteTagsBanner(names=tuple(names))
-    logger.debug("note tags banners count=%s", len(banners))
+    print("result=<private>", file=sys.stderr)
     return banners
 
 
@@ -173,64 +152,95 @@ class NoteTagsBanner:
     rgb: tuple[int, int, int] = TAGS_RGB
 
     def text(self, now: float | None = None) -> str:
-        """Return the joined label shown in the tags box."""
+        """Return the joined label shown in the tags box.
+        Parameters: self - tag banner; now - unused clock value.
+        Returns: joined names.
+        """
+        print(f"self=<private> now={now}", file=sys.stderr)
         del now
+        print("result=<private>", file=sys.stderr)
         return " · ".join(name for name in self.names if str(name).strip())
 
     def fingerprint(self) -> str:
-        """Return the stable identity used to skip redundant helper writes."""
+        """Return the stable identity used to skip redundant helper writes.
+        Parameters: self - tag banner.
+        Returns: text and color identity.
+        """
+        print("self=<private>", file=sys.stderr)
         r, g, b = self.rgb
+        print("result=<private>", file=sys.stderr)
         return f"{self.text()}|{r:02x}{g:02x}{b:02x}"
 
 
 def _row_mapping(entry: Any) -> Mapping[str, Any] | None:
-    """Normalize a status row or object into a mapping."""
+    """Normalize a status row or object into a mapping.
+    Parameters: entry - status row.
+    Returns: status mapping or None.
+    """
+    print("entry=<private>", file=sys.stderr)
     if isinstance(entry, Mapping):
+        print("result=<private>", file=sys.stderr)
         return entry
     as_dict = getattr(entry, "as_dict", None)
     if callable(as_dict):
         try:
             payload = as_dict()
         except Exception:
+            print("result=<private>", file=sys.stderr)
             return None
         if isinstance(payload, Mapping):
+            print("result=<private>", file=sys.stderr)
             return payload
+    print("result=<private>", file=sys.stderr)
     return None
 
 
 def _note_in_document(
     document: Mapping[str, Any], note_id: str
 ) -> Mapping[str, Any] | None:
-    """Return the first note dict matching ``note_id`` across collections."""
+    """Return the first note dict matching ``note_id`` across collections.
+    Parameters: document - notes document; note_id - linked note identifier.
+    Returns: first linked note or None.
+    """
+    print("document=<private> note_id=<private>", file=sys.stderr)
     for collection in NOTE_COLLECTIONS:
         rows = document.get(collection)
         if not isinstance(rows, list):
             continue
         for note in rows:
             if isinstance(note, dict) and str(note.get("id") or "").strip() == note_id:
+                print("result=<private>", file=sys.stderr)
                 return note
+    print("result=<private>", file=sys.stderr)
     return None
 
 
 def _names_by_note(notes_file: str) -> dict[str, tuple[str, ...]]:
-    """Return the cached note-id → names map for one document."""
+    """Return the cached note-id → names map for one document.
+    Parameters: notes_file - notes path.
+    Returns: names indexed by note identifier.
+    """
+    print("notes_file=<private>", file=sys.stderr)
     path = (notes_file or "").strip()
     if not path:
+        print("result=<private>", file=sys.stderr)
         return {}
     try:
         mtime = os.stat(path).st_mtime
-    except OSError as exc:
-        logger.debug("notes document unavailable path=%s: %s", path, exc)
+    except OSError:
+        print("result=<private>", file=sys.stderr)
         return {}
     cached = _NOTES_CACHE.get(path)
     if cached is not None and cached[0] == mtime:
+        print("result=<private>", file=sys.stderr)
         return cached[1]
     try:
         document = json.loads(Path(path).read_text(encoding="utf-8"))
-    except (OSError, ValueError) as exc:
-        logger.debug("notes document unreadable path=%s: %s", path, exc)
+    except (OSError, ValueError):
+        print("result=<private>", file=sys.stderr)
         return {}
     if not isinstance(document, dict):
+        print("result=<private>", file=sys.stderr)
         return {}
     by_note: dict[str, tuple[str, ...]] = {}
     catalog_ready = isinstance(document.get("tags"), list)
@@ -249,7 +259,7 @@ def _names_by_note(notes_file: str) -> dict[str, tuple[str, ...]]:
                 if names:
                     by_note[note_id] = names
     _NOTES_CACHE[path] = (mtime, by_note)
-    logger.info("notes tags refreshed path=%s tagged=%s", path, len(by_note))
+    print("result=<private>", file=sys.stderr)
     return by_note
 
 
@@ -258,21 +268,32 @@ def _resolve_notes_files(
     notes_files: Sequence[str | Path] | None,
     registry_rows: Iterable[dict[str, Any]] | None,
 ) -> list[str]:
-    """Return unique notes-document paths in discovery order."""
+    """Return unique notes-document paths in discovery order.
+    Parameters: entries - status rows; notes_files - explicit paths; registry_rows - session registry.
+    Returns: ordered unique paths.
+    """
+    print("entries=<private> notes_files=<private> registry_rows=<private>", file=sys.stderr)
     files: list[str] = []
     seen: set[str] = set()
 
     def _add(value: object) -> None:
-        """Append a nonempty notes path once, preserving discovery order."""
+        """Append a nonempty notes path once, preserving discovery order.
+        Parameters: value - path candidate.
+        Returns: None.
+        """
+        print("value=<private>", file=sys.stderr)
         text = str(value or "").strip()
         if not text or text in seen:
+            print("None", file=sys.stderr)
             return
         seen.add(text)
         files.append(text)
+        print(None, file=sys.stderr)
 
     if notes_files:
         for item in notes_files:
             _add(item)
+        print("result=<private>", file=sys.stderr)
         return files
     _add(os.environ.get(NOTES_FILE_ENV))
     for row in registry_rows or ():
@@ -297,4 +318,5 @@ def _resolve_notes_files(
     if not files:
         for candidate in candidate_notes_files("", registry_rows=registry_rows or ()):
             _add(candidate)
+    print("result=<private>", file=sys.stderr)
     return files
