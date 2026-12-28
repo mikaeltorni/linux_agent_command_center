@@ -194,3 +194,22 @@ def test_mixed_transcript_efforts_cannot_train_a_single_effort(tmp_path):
                      interval_reader=lambda entry: [(NOW, NOW+timedelta(seconds=120))]),
                      expected_error=None, rejected_result=0)
     print(None)
+
+
+def test_publication_matches_last_registry_row_without_shifting_statuses(tmp_path):
+    """Match duplicate session names in registry order while ignoring unrelated statuses.
+    Parameters: tmp_path - isolated plan and history directory.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path}")
+    row = registry(tmp_path)
+    source = Path(row["launch_env"]["ACC_WORKFLOW_FILE"])
+    source.write_text("## Tasks\n| 1 | Write code | in_progress | work |\n## Microsteps\n| 1 | Write code | Work | in_progress | |\n")
+    stale = dict(row, project_path="relative")
+    entries = [{"tmux_name": "unregistered"}, {"tmux_name": row["tmux_name"]}]
+    snapshot = {"entries": entries}
+    attach_task_estimates(snapshot, [stale, row], state_dir=tmp_path / "state", now=NOW)
+    assert entries[0] == {"tmux_name": "unregistered"}
+    assert entries[1]["task_time_estimate"]["status"] == "learning"
+    assert snapshot["workflow_estimates"][str(source)] == entries[1]["task_time_estimate"]
+    print(None)

@@ -10,7 +10,6 @@ import sys
 
 import hashlib
 import logging
-import math
 import os
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -39,10 +38,11 @@ def workflow_source(row: dict[str, Any]) -> Path | None:
     """
     print(f'row={object.__repr__(row)}')
     project = Path(str(row.get('project_path') or ''))
-    result = None
-    if project.is_absolute():
-        result = assigned_workflow_path(row) or project / 'tmp' / 'workflow.md'
-    print(result)
+    assigned = assigned_workflow_path(row)
+    path = acc_native.call(logger, 'task_inputs', action='source', project=str(project),
+                           assigned=str(assigned) if assigned else None)
+    result = Path(path) if path else None
+    print("result=<workflow path>", file=sys.stderr)
     return result
 
 
@@ -192,7 +192,8 @@ def _labels(project: str, kind: str, model: str, effort: str) -> dict[str, str]:
     Returns: the labels with a normalized effort.
     """
     print(f"project={project} kind={kind} model={model} effort={effort}", file=sys.stderr)
-    result = {'project': project, 'kind': kind, 'model': model, 'effort': effort.strip().lower()}
+    result = acc_native.call(logger, 'task_inputs', action='labels', project=project,
+                             kind=kind, model=model, effort=effort)
     print(result, file=sys.stderr)
     return result
 
@@ -237,7 +238,8 @@ class TaskTimeHistory:
         """
         print(f"self={object.__repr__(self)} key=<private> seconds={seconds} units={units} project={project} "
               f"kind={kind} model={model} effort={effort} per_task={per_task}", file=sys.stderr)
-        if not key.strip() or not math.isfinite(seconds) or seconds <= 0 or units <= 0:
+        if not acc_native.call(logger, 'task_inputs', action='sample',
+                               key=key, seconds=str(seconds), units=units):
             raise ValueError('A sample needs an id, positive finite seconds and action count')
         result = self._native(record={'key': key, 'seconds': seconds, 'units': units, 'per_task': bool(per_task),
                                       'labels': _labels(project, kind, model, effort)})
@@ -422,33 +424,30 @@ def _live_dimensions(row: dict[str, Any], status: dict[str, Any]) -> tuple[str, 
     Returns: the model as completed work records it, and the effort.
     """
     print("row=<private session> status=<private>", file=sys.stderr)
-    model, effort = task_time_dimensions(row)
-    effort = str(status.get('reasoning_effort') or effort).strip().lower()
-    if row.get('kind') == 'vibe':
+    launch = task_time_dimensions(row)
+    reported = str(status.get('reasoning_effort') or '')
+    native = ('', '')
+    kind = row.get('kind')
+    if kind == 'vibe':
         from session_prompt_history import vibe_session_effort, vibe_session_model
+        model, effort = acc_native.call(logger, 'task_inputs', action='live',
+                                        launch=launch, reported=reported, native=native)
         model = model or vibe_session_model(row)
         preset = vibe_model_preset(model)
-        if preset:
-            model = preset[3]  # Completed turns store the provider id.
-        effort = effort or vibe_session_effort(row)
-    elif row.get('kind') == 'claude':
-        from session_prompt_history_claude_timing import claude_live_selectors
+        native = (preset[3] if preset else model, effort or vibe_session_effort(row))
+    elif kind in ('claude', 'antigravity'):
+        if kind == 'claude':
+            from session_prompt_history_claude_timing import claude_live_selectors as selectors
+        else:
+            from session_prompt_history_antigravity_timing import antigravity_live_selectors as selectors
         try:
-            native_model, native_effort = claude_live_selectors(row)
+            native = selectors(row)
         except OSError:
-            native_model, native_effort = '', ''
-        # Launch aliases such as ``opus`` never match recorded model ids.
-        model, effort = native_model or model, native_effort or effort
-    elif row.get('kind') == 'antigravity':
-        from session_prompt_history_antigravity_timing import antigravity_live_selectors
-        try:
-            native_model, native_effort = antigravity_live_selectors(row)
-        except OSError:
-            native_model, native_effort = '', ''
-        # Bare launches, display labels and mid-session switches resolve from native replies.
-        model, effort = native_model or model, native_effort or effort
-    print((model, effort), file=sys.stderr)
-    return model, effort
+            pass
+    result = tuple(acc_native.call(logger, 'task_inputs', action='live',
+                                   launch=launch, reported=reported, native=native))
+    print("result=<selectors>", file=sys.stderr)
+    return result
 
 
 def attach_task_estimates(snapshot: dict[str, Any], registry: list[dict[str, Any]],
@@ -461,13 +460,14 @@ def attach_task_estimates(snapshot: dict[str, Any], registry: list[dict[str, Any
     """
     print(f"snapshot={object.__repr__(snapshot)} registry={object.__repr__(registry)} state_dir={state_dir} now={now}")
     previous, cache = _ESTIMATE_TICKS.get(state_dir, (None, {}))
-    registry_by_name = {str(row.get('tmux_name') or ''): row for row in registry}
     entries = snapshot.get('entries') or []
+    names = [str(status.get('tmux_name') or '') for status in entries]
+    matches = acc_native.call(logger, 'task_inputs', action='sessions', entries=names,
+                              registry=[str(row.get('tmux_name') or '') for row in registry])
     pending = []
-    for index, status in enumerate(entries):
-        name = str(status.get('tmux_name') or '')
-        row = registry_by_name.get(name)
-        source = workflow_source(row) if row else None
+    for index, registered in matches:
+        status, name, row = entries[index], names[index], registry[registered]
+        source = workflow_source(row)
         if source is None:
             continue
         progress = read_workflow_progress(source)

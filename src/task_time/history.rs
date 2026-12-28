@@ -97,8 +97,7 @@ pub(super) fn apply(db: &rusqlite::Connection, evidence: Evidence) -> rusqlite::
         }
         None => {
             let seconds = inputs::seconds(intervals, cutoff);
-            seconds > 0.
-                && units > 0
+            inputs::valid_sample(&key, seconds, units)
                 && store::record(
                     db,
                     &Completed {
