@@ -112,9 +112,7 @@ fn matches_the_known_results() {
                     launch: String::new(),
                     native_start: 0,
                 };
-                json!([age.text(number(&case["now"]))]);
-    eprintln!("result=<panel>");
-    result
+                json!([age.text(number(&case["now"]))])
             }
             _ => json!([glow::profile(number(&case["o"]), 4), glow::typing_dots(number(&case["o"]) * 50.0)]),
         };
