@@ -804,25 +804,28 @@ def test_afk_dashboard_shows_vibe_monthly_line_like_codex(monkeypatch):
     print(None)
 
 
-@pytest.mark.parametrize("overrides, visible, status_message", [
-    ({"enabled": True}, True, None),
-    ({"stale": True}, False, None),
-    ({"available": False}, False, None),
-    ({"error": "quota request failed"}, False, None),
-    ({"windows": [None, {"used_percent": "invalid"}]}, False, None),
-    ({"windows": {"label": "5h"}}, False, None),
-    ({"enabled": False}, False, None),
-    ({"enabled": True, "stale": True}, True, "Waiting for quota refresh"),
-    ({"enabled": True, "available": False, "windows": []}, True, "Waiting for quota refresh"),
-    ({"enabled": True, "error": "Antigravity quota unavailable"}, True, "Quota unavailable · retrying"),
+@pytest.mark.parametrize("overrides, visible", [
+    ({"enabled": True}, True),
+    ({"stale": True}, False),
+    ({"available": False}, False),
+    ({"authenticated": False}, False),
+    ({"enabled": True, "authenticated": False}, False),
+    ({"error": "quota request failed"}, False),
+    ({"windows": [None, {"used_percent": "invalid"}]}, False),
+    ({"windows": {"label": "5h"}}, False),
+    ({"enabled": False}, False),
+    ({"enabled": True, "stale": True}, False),
+    ({"enabled": True, "available": False, "windows": []}, False),
+    ({"enabled": True, "error": "Antigravity quota unavailable"}, False),
+    ({"enabled": True, "available": False, "stale": True, "error": "HTTP 429"}, False),
 ])
-def test_afk_dashboard_shows_antigravity_quota_windows(monkeypatch, overrides, visible, status_message):
-    """Render CC and Antigravity quotas or startup status alongside an active card.
+def test_afk_dashboard_shows_antigravity_quota_windows(monkeypatch, overrides, visible):
+    """Render CC and Antigravity quotas only when current and available, hiding unavailable or signed-out providers.
 
-    Parameters: monkeypatch - isolated fonts and clock; overrides - status fields for this case; visible - whether the quota row should be present; status_message - expected replacement for unavailable numbers.
+    Parameters: monkeypatch - isolated fonts and clock; overrides - status fields for this case; visible - whether the quota row should be present.
     Returns: None.
     """
-    print(f"monkeypatch={monkeypatch} overrides={overrides} visible={visible} status_message={status_message}")
+    print(f"monkeypatch={monkeypatch} overrides={overrides} visible={visible}")
     import importlib.util
     from datetime import datetime
     from types import SimpleNamespace
@@ -871,10 +874,6 @@ def test_afk_dashboard_shows_antigravity_quota_windows(monkeypatch, overrides, v
     assert ("Antigravity" in positions) is visible, positions
     if visible:
         assert "AGENT USAGE  /  CODEX OBSERVED RATE" in positions
-    if status_message:
-        assert status_message in positions, positions
-        assert not any("% left" in label for label in positions)
-    elif visible:
         short = f"5h 90% left · 1h0m · reset {hourly_label}"
         week = f"week 92% left · 4d0h · reset {weekly_label}"
         assert positions["CC"][1] == positions[short][1] == positions[week][1] < positions["Antigravity"][1]
@@ -888,6 +887,8 @@ def test_afk_dashboard_shows_antigravity_quota_windows(monkeypatch, overrides, v
         assert positions[gemini_week][0] == positions[claude_week][0]
         assert positions[gemini_short][1] == positions[gemini_week][1] < positions[claude_short][1]
         assert positions[claude_short][1] == positions[claude_week][1] < positions["Antigravity session"][1]
+    else:
+        assert not any("Quota unavailable" in label or "Waiting for quota refresh" in label for label in positions), positions
     print(None)
 
 
