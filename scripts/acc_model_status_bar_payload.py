@@ -17,7 +17,6 @@ from acc_logging_utils import get_logger, log_call
 
 
 
-@log_call(logger)
 def build_model_status_payload(
     entries: Iterable[Any],
     registry_rows: Iterable[dict[str, Any]],
