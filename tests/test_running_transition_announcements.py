@@ -63,26 +63,43 @@ def test_published_last_running_transition_announces_once(tmp_path, monkeypatch,
     print(None)
 
 
+@pytest.fixture
+def speech_calls(tmp_path, monkeypatch):
+    """Provide an isolated engine and record its commands without playing audio.
+    Parameters: tmp_path - isolated home; monkeypatch - environment and launch overrides.
+    Returns: command arguments captured during this test.
+    """
+    print(f"tmp_path={tmp_path} monkeypatch={monkeypatch}")
+    monkeypatch.setenv("HOME", str(tmp_path))
+    engine = tmp_path / ".local/bin/agent-tts"
+    engine.parent.mkdir(parents=True)
+    engine.symlink_to("/bin/true")
+    calls = []
+    monkeypatch.setattr(publisher.subprocess, "Popen", lambda argv, **kwargs: calls.append(argv))
+    print(calls)
+    return calls
+
+
 @pytest.mark.parametrize("ending", ["RATE", "INTERRUPTED", "closed"])
-def test_native_stop_without_end_hook_announces(tmp_path, monkeypatch, ending):
+def test_native_stop_without_end_hook_announces(tmp_path, monkeypatch, ending, speech_calls):
     """Exercise actual terminal classification while a native turn remains active.
 
     Parameters: tmp_path - fresh publisher and speech state; monkeypatch - external-effect replacements; ending - actual rate error, interruption or missing terminal.
+        speech_calls - commands captured at the engine boundary.
     Returns: None.
     """
-    print(f"tmp_path={tmp_path} monkeypatch={monkeypatch} ending={ending}")
+    print(f"tmp_path={tmp_path} monkeypatch={monkeypatch} ending={ending} speech_calls={speech_calls}")
     current = datetime.now(timezone.utc) - timedelta(seconds=10)
     agent = {"token": "run", "kind": "codex", "feature_key": "fk", "codex_instance": "2",
              "active_turn": True, "active_turn_id": "native-turn", "active_started_at": (current - timedelta(minutes=5)).isoformat()}
     state = {"agents": {"run": agent}}
     registry = [{"id": "session", "kind": "codex", "tmux_name": "acc-run",
                  "launch_env": {"ACC_FEATURE_KEY": "fk", "ACC_CODEX_INSTANCE": "2"}}]
-    calls = []
+    calls = speech_calls
     monkeypatch.setattr(publisher, "list_acc_tmux_session_starts", lambda: {})
     monkeypatch.setattr(publisher, "publish_model_status_bar", lambda *args, **kwargs: None)
     monkeypatch.setattr(publisher, "remember_finished_cli_windows", lambda *args, **kwargs: None)
     monkeypatch.setattr(publisher, "attach_task_estimates", lambda *args, **kwargs: None)
-    monkeypatch.setattr(publisher.subprocess, "Popen", lambda argv, **kwargs: calls.append(argv))
     activity = {}
     pane = ["• Working (5m · esc to interrupt)\n› \n"]
     alive = [True]
@@ -212,13 +229,14 @@ def test_shared_claim_serializes_pollers_and_ignores_stale_snapshots(tmp_path):
 
 
 @pytest.mark.parametrize("command", ["finish", "turn-complete"])
-def test_public_wrapper_exit_announces_zero_without_waiting_for_poll(tmp_path, monkeypatch, command):
+def test_public_wrapper_exit_announces_zero_without_waiting_for_poll(tmp_path, monkeypatch, command, speech_calls):
     """Cover a short-lived final window that closes between publisher ticks.
 
     Parameters: tmp_path - isolated tracker state; monkeypatch - external-effect replacements; command - wrapper exit or end hook without per-agent speech metadata.
+        speech_calls - commands captured at the engine boundary.
     Returns: None.
     """
-    print(f"tmp_path={tmp_path} monkeypatch={monkeypatch} command={command}")
+    print(f"tmp_path={tmp_path} monkeypatch={monkeypatch} command={command} speech_calls={speech_calls}")
     import json
     from importlib.machinery import SourceFileLoader
     import importlib.util
@@ -231,13 +249,12 @@ def test_public_wrapper_exit_announces_zero_without_waiting_for_poll(tmp_path, m
     loader.exec_module(tracker)
     agent = {"token": "run", "kind": "claude", "pid": 0, "voice": ""}
     tracker.STATE_FILE.write_text(json.dumps({"boot_id": tracker.boot_id(), "agents": {"run": agent}}))
-    calls = []
+    calls = speech_calls
     monkeypatch.setattr(tracker, "append_log", lambda *args: None)
     monkeypatch.setattr(tracker, "reset_prompt_workflow", lambda *args: False)
     monkeypatch.setattr(tracker, "announce_prompt_start_async", lambda *args: None)
     monkeypatch.setattr(tracker, "clean_stale_agents", lambda *args: None)
     monkeypatch.setattr(tracker, "maybe_capture_wrapped_runtime_session_id", lambda *args: None)
-    monkeypatch.setattr(publisher.subprocess, "Popen", lambda argv, **kwargs: calls.append(argv))
     start = tracker.parse_args(["turn-start", "--token", "run", "--turn-id", "one"])
     assert start.func(start) == 0
     assert tracker.load_state()["agents"]["run"]["active_turn"] is True
