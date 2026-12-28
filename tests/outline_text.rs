@@ -27,7 +27,9 @@ fn list<T>(value: &Value, read: impl Fn(&Value) -> T) -> Vec<T> {
 /// Parameters: case - table entry.
 /// Returns: long text, title and bar.
 fn panel(case: &Value) -> Value {
+    eprintln!("case=<panel fixture>");
     let step = |row: &Value| plan::Step {
+        owner: "A1".into(),
         number: row[0].as_u64().expect("number"),
         phase: text(&row[1]),
         action: text(&row[2]),
@@ -63,7 +65,9 @@ fn panel(case: &Value) -> Value {
         forecasts: case["fore"].as_object().expect("forecasts").iter().map(|(name, value)| (name.clone(), text(value))).collect(),
         skills: list(&case["skills"], text),
     };
-    json!([panel.text(true), panel.text(false), panel.bar(case["w"].as_i64().expect("width") as i32, number(&case["now"]))])
+    let result = json!([panel.text(true), panel.text(false), panel.bar(case["w"].as_i64().expect("width") as i32, number(&case["now"]))]);
+    eprintln!("result=<panel>");
+    result
 }
 
 /// Read a number.

@@ -133,3 +133,40 @@ def test_worker_keeps_original_block(plan):
     assert payload['segments'][2]['feature'] == 'api/export'
     assert payload['segments'][2]['steps']['3.9'] == 'pending'
     print(None)
+
+
+def test_parallel_owners(plan, monkeypatch):
+    """Show owners inside active steps and return integration to the parent.
+    Parameters: plan - isolated session plan; monkeypatch - stub desktop resources.
+    Returns: None.
+    """
+    print(f"plan={plan} monkeypatch={monkeypatch}")
+    from unittest.mock import MagicMock
+    from types import SimpleNamespace
+    from test_afk_indicator_common import _load_afk_module
+    afk = _load_afk_module("owner_cards")
+    monkeypatch.setattr(afk, "provider_icon", lambda *args: None)
+    monkeypatch.setattr(afk.tkfont, "Font", lambda **kwargs: SimpleNamespace(measure=lambda text: len(text)*8))
+    agents = plan.with_suffix(".agents")
+    agents.mkdir()
+    actions = START + FINISH
+    plan.write_text(HEADER.replace("Plan | complete", "Plan | in_progress").replace("code | in_progress", "code | pending"))
+    assert displays(plan)[1]["segments"][1]["owner"] == "A1"
+    for name, key, active in [("S2-api", "api/export", 1), ("S1-web", "web/export", 4)]:
+        (agents / (name + ".md")).write_text("## Microsteps\n" + cycle(key, actions, active))
+    for active, expected in [(-1, ["S2", "S1"]), (6, ["A1", "S1"]), (7, ["S1"])]:
+        plan.write_text(HEADER + cycle("api/export", actions, active) + cycle("web/export", actions, -1, 7))
+        payload = displays(plan)[1]
+        assert [s["owner"] for s in payload["segments"] if "owner" in s] == expected
+        canvas = MagicMock()
+        afk.draw_dashboard(canvas, {"entries": [{"phase": "RUNNING", "kind": "codex", "workflow": payload}]}, (1600, 900))
+        labels = [c for c in canvas.create_text.call_args_list if c.kwargs.get("tags") == "workflow-owner"]
+        assert [c.kwargs["text"] for c in labels] == expected
+        for label in labels:
+            x, y = label.args
+            assert any(a < x < b and top < y < bottom for a, top, b, bottom in
+                       (r.args for r in canvas.create_rectangle.call_args_list if r.kwargs.get("tags") == "workflow-pulse"))
+    (agents / "S1-web.md").rename(agents / "legacy.md")
+    assert displays(plan)[1]["segments"][-1]["owner"] == "S1"
+    assert afk.owner_color("#37d3be", 0) != afk.owner_color("#37d3be", 1.5)
+    print(None)

@@ -30,6 +30,7 @@ fn progress(outline: Outline) -> Progress {
         .steps
         .into_iter()
         .map(|(number, phase, status, feature, stage)| Step {
+            owner: "A1".into(),
             number,
             phase,
             status,

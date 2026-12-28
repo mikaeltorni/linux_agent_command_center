@@ -21,6 +21,10 @@ current phase below it. Completed blocks use green, blue, teal and amber
 phase colors in every state: the current action keeps its phase color and only
 flashes toward white on the three-second cycle, and remaining actions show the
 same phase hue dimmed toward the bar background.
+The flashing step shows `A1` for the main agent, including planning and integration.
+Parallel workers show `S1`, `S2` and so on inside their own active steps. ACC
+reads the assigned number from plan names such as `S2-export.md`. Older worker
+plans receive unused numbers in filename order. Finished steps lose their labels.
 Wider gaps separate phases, medium gaps separate features, and each feature's
 seven actions get separate cells. They are 3.0 worktree, 3.1 tests, 3.2 code,
 3.3 testing, 3.4 docs, 3.5 commit and 3.6 Resolver. The agent checks the

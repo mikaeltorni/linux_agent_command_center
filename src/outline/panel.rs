@@ -135,6 +135,25 @@ impl Panel {
         (active, todo, finished(done))
     }
 
+    /// Locate the owner of each pulsing step using the painted bar spans.
+    /// Parameters: self - panel; width - inner strip width in pixels.
+    /// Returns: centers and agent IDs in display order.
+    pub fn owners(&self, width: i32) -> Vec<(i32, String)> {
+        eprintln!("self=<panel> width={width}");
+        let blocks = stages::blocks(&self.progress);
+        let mut result = Vec::new();
+        for (left, right, block, status) in stages::spans(&blocks, width) {
+            if status == "in_progress" {
+                let rows: Vec<_> = self.progress.tables.steps.iter().filter(|row| {
+                    row.phase == block.phase && (block.feature.is_empty() || block.feature == row.feature)
+                }).collect();
+                result.push(((left + right) / 2, plan::active_owner(&rows)));
+            }
+        }
+        eprintln!("{result:?}");
+        result
+    }
+
     /// Color the pieces of the bar.
     ///
     /// Parameters: self - panel; width - bar width; now - Unix time.

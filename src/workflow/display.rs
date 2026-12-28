@@ -320,9 +320,10 @@ impl Progress {
     }
 
     /// Build the blocks of the bar: one per phase, or one per feature of a phase with several.
-    /// Parameters: none.
+    /// Parameters: self - current workflow.
     /// Returns: the blocks in plan order.
     fn segments(&self) -> Vec<Value> {
+        eprintln!("self=<workflow>");
         let mut seen = HashSet::new();
         let mut result = Vec::new();
         for task in self.tables.tasks.iter().filter(|task| seen.insert(task.name.as_str())) {
@@ -340,6 +341,9 @@ impl Progress {
                 let mut value = json!({
                     "phase": phase, "status": combined(status, steps, unreported), "label": phase, "description": description,
                 });
+                if value["status"] == "in_progress" {
+                    value["owner"] = super::plan::active_owner(steps).into();
+                }
                 if !parts.is_empty() {
                     value["steps"] = parts.into();
                 }
@@ -357,6 +361,7 @@ impl Progress {
                 block(name, &task.status, &own);
             }
         }
+        eprintln!("result=<workflow segments>");
         result
     }
 

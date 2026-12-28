@@ -16,8 +16,8 @@ const BEHIND_COLOR: Rgb = [255, 184, 92];
 const CYCLE_COLOR: Rgb = [0x9b, 0x59, 0xf0];
 const PREFERRED_COLOR: Rgb = [0x38, 0xd6, 0xc6];
 /// Space for the workflow bar above the text.
-const BAR_SPACE: i32 = 14;
-const BAR_HEIGHT: i32 = 8;
+const BAR_SPACE: i32 = BAR_HEIGHT + 5;
+const BAR_HEIGHT: i32 = 19;
 const PANEL_WIDTH: i32 = 280;
 /// Labels are painted again this often, in case a repaint was lost.
 const REDRAW_SECONDS: f64 = 1.0;
@@ -67,6 +67,7 @@ impl Scene<'_> {
 /// State of the last painting.
 #[derive(PartialEq)]
 struct Shown {
+    owners: Vec<(i32, String)>,
     text: String,
     area: Area,
     inside: Area,
@@ -162,7 +163,8 @@ impl LabelWindow {
     /// Parameters: self - label; scene - terminal; room - largest panel size.
     /// Returns: the label width, 0 when it is hidden.
     pub fn place(&mut self, scene: &Scene, room: Option<(i32, i32)>) -> i32 {
-        let Some(content) = &self.content else { return self.hide(scene.display) };
+        eprintln!("self=<label> scene=<terminal> room={room:?}");
+        let Some(content) = &self.content else { let hidden = self.hide(scene.display); eprintln!("{hidden}"); return hidden };
         let (full, title) = match content {
             Content::Banner(banner) => (banner.text(scene.now), String::new()),
             Content::Age(age) => (age.text(scene.now), String::new()),
@@ -172,7 +174,7 @@ impl LabelWindow {
         let panel = if let Content::Panel(panel) = content { Some(panel) } else { None };
         let skills = panel.map_or(&[][..], |panel| &panel.skills);
         if full.is_empty() && skills.is_empty() {
-            return self.hide(scene.display);
+            let hidden = self.hide(scene.display); eprintln!("{hidden}"); return hidden;
         }
         let foldable = panel.is_some_and(|panel| !panel.awaits_plan()) && !title.is_empty() && (full != title || !skills.is_empty());
         let clickable = foldable || matches!(content, Content::Age(age) if age.unpushed > 0);
@@ -180,7 +182,7 @@ impl LabelWindow {
         let text = if self.collapsed { title } else { full };
         let measure = |line: &str| scene.display.extent(line);
         let Some(sizes) = text.split('\n').map(measure).collect::<Option<Vec<_>>>() else {
-            return self.hide(scene.display);
+            let hidden = self.hide(scene.display); eprintln!("{hidden}"); return hidden;
         };
         let widest = sizes.iter().map(|size| size.width).max().unwrap_or(0);
         let (line_height, ascent) = (sizes[0].height, sizes[0].ascent);
@@ -192,7 +194,7 @@ impl LabelWindow {
             padding += BAR_SPACE;
             let (widest_room, tallest) = room.unwrap_or((inner, i32::MAX));
             if widest_room < 1 || tallest < padding {
-                return self.hide(scene.display);
+                let hidden = self.hide(scene.display); eprintln!("{hidden}"); return hidden;
             }
             width = inner.min(widest_room).min(PANEL_WIDTH.max(widest + 2 * PAD_X));
             let area = (width - 2 * PAD_X).max(1);
@@ -215,17 +217,22 @@ impl LabelWindow {
             Content::Plain { color, .. } => *color,
             Content::Panel(_) => TEXT_COLOR,
         };
-        let bar = panel.map_or_else(Vec::new, |panel| panel.bar((width - 2 * PAD_X).max(1), scene.now));
-        let same_pieces = bar.len() == self.bar.len() && bar.iter().zip(&self.bar).all(|(a, b)| (a.0, a.1) == (b.0, b.1));
-        let wanted = Shown { text: lines.join("\n"), area, inside: scene.inside(area), parent: scene.parent_window(), color };
+        let (bar, owners) = panel.map_or_else(Default::default, |p| {
+            track(p, (width - 2 * PAD_X).max(1), scene.now, scene.display)
+        });
+        let wanted = Shown { owners, text: lines.join("\n"), area, inside: scene.inside(area), parent: scene.parent_window(), color };
         let alive = scene.display.exists(self.window, scene.siblings);
         let stale = panel.is_none() && scene.now - self.painted_at >= REDRAW_SECONDS;
-        if alive && !stale && same_pieces && self.shown.as_ref() == Some(&wanted) {
+        if alive && !stale && bar.len() == self.bar.len() && self.shown.as_ref() == Some(&wanted) {
             if bar != self.bar {
                 scene.display.fill(self.window, &pieces(&bar));
+                if let Some(canvas) = self.canvas {
+                    paint_owners(scene.display, self.window, canvas, &wanted, &bar);
+                }
                 self.bar = bar;
             }
             self.grab(scene.display, clickable);
+            eprintln!("{width}");
             return width;
         }
         if !alive {
@@ -236,6 +243,7 @@ impl LabelWindow {
         self.painted_at = scene.now;
         self.bar = bar;
         self.shown = Some(wanted);
+        eprintln!("{width}");
         width
     }
 
@@ -259,6 +267,7 @@ impl LabelWindow {
     /// line_height, ascent - font size; wanted - position and color.
     /// Returns: None.
     fn paint(&self, scene: &Scene, lines: &[String], bar: &[(i32, i32, Rgb)], line_height: i32, ascent: i32, wanted: &Shown) {
+        eprintln!("self=<label> scene=<terminal> lines=<private> bar={bar:?} line_height={line_height} ascent={ascent} wanted=<label>");
         let display = scene.display;
         let Area { width, height, .. } = wanted.area;
         if matches!(self.content, Some(Content::Panel(_))) {
@@ -266,6 +275,7 @@ impl LabelWindow {
             let picture = display.picture(width, height);
             display.fill(picture, &pieces(bar));
             if let Some(canvas) = display.canvas(picture) {
+                paint_owners(display, picture, canvas, wanted, bar);
                 for (at, line) in (0..).zip(lines) {
                     display.text(canvas, PAD_X, PAD_Y + ascent + at * line_height + BAR_SPACE, line, TEXT_COLOR);
                 }
@@ -277,6 +287,7 @@ impl LabelWindow {
                 display.fill(picture, &arrow.map(line));
             }
             display.place(self.window, wanted.inside, wanted.parent, BACKGROUND, OPACITY, Some(picture));
+            eprintln!("None");
             return;
         }
         let banner = if let Some(Content::Banner(banner)) = &self.content { Some(banner) } else { None };
@@ -297,6 +308,7 @@ impl LabelWindow {
         if banner.is_some_and(|banner| banner.preferred) {
             display.fill(self.window, &[(Area { x: 0, y: height - 2, width, height: 2 }, PREFERRED_COLOR)]);
         }
+        eprintln!("None");
     }
 
     /// Split a line into colored runs; commit counts have their own colors.
@@ -399,4 +411,51 @@ mod tests {
         assert_eq!(fit("äöüß x", 2, measure), ["äö", "üß", "x"]);
         assert_eq!(fit("abc", 0, measure), ["a", "b", "c"]);
     }
+}
+
+/// Repaint labels with the active color on both full and pulse-only frames.
+/// Parameters: display - X connection; target - drawable; canvas - text surface;
+/// wanted - panel dimensions and owners; bar - colored step spans.
+/// Returns: None.
+fn paint_owners(display: &Display, target: Window, canvas: Canvas, wanted: &Shown, bar: &[(i32, i32, Rgb)]) {
+    eprintln!("display=<X> target={target} canvas=<surface> wanted=<panel> bar={bar:?}");
+    let mut next = PAD_X;
+    for (center, label) in &wanted.owners {
+        let Some(size) = display.extent(label) else { continue };
+        let Some((_, _, color)) = bar.iter().find(|(x, w, _)| x <= center && *center < x + w) else { continue };
+        let width = size.width + 4;
+        let x = (PAD_X + center - width / 2).min(wanted.area.width - PAD_X - width).max(next);
+        let y = PAD_Y + (BAR_HEIGHT - size.height) / 2 + size.ascent;
+        display.fill(target, &[(Area { x, y: PAD_Y, width, height: BAR_HEIGHT }, *color)]);
+        display.text(canvas, x + 2, y, label, [9, 28, 38]);
+        next = x + width + 1;
+    }
+    eprintln!("None");
+}
+
+/// Make room for active text by scaling the other spans together.
+/// Parameters: panel - workflow; width - strip pixels; now - frame time; display - font metrics.
+/// Returns: step colors and label centers after reserving text widths.
+fn track(panel: &Panel, width: i32, now: f64, display: &Display) -> (Vec<(i32, i32, Rgb)>, Vec<(i32, String)>) {
+    eprintln!("panel=<workflow> width={width} now={now} display=<X>");
+    let mut bar = panel.bar(width, now);
+    let mut owners = panel.owners(width);
+    let sizes: Vec<_> = owners.iter().map(|(_, label)| display.extent(label).map_or(0, |s| s.width + 4)).collect();
+    let remaining = (width - sizes.iter().sum::<i32>()).max(0);
+    let mut offset = 0;
+    let mut active = owners.iter_mut().zip(sizes).peekable();
+    for (x, length, _) in &mut bar {
+        let start = *x * remaining / width + offset;
+        let mut end = (*x + *length) * remaining / width + offset;
+        if active.peek().is_some_and(|((center, _), _)| *center == *x + *length / 2) {
+            let ((center, _), size) = active.next().unwrap();
+            offset += size;
+            end += size;
+            *center = (start + end) / 2;
+        }
+        *x = start;
+        *length = end - start;
+    }
+    eprintln!("bar={bar:?} owners={owners:?}");
+    (bar, owners)
 }

@@ -264,6 +264,11 @@ def test_missing_plan_shows_awaiting_track_without_inventing_progress():
 
 
 def test_task_menu_segments_follow_measured_phase_actions(tmp_path):
+    """Check measured and phase-only status metadata.
+    Parameters: tmp_path - isolated project root.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path}")
     from test_workflow_progress import PHASES, MICRO
     from acc_model_status_bar import agent_workflow_payload
     p = tmp_path / 'tmp/workflow.md'
@@ -275,7 +280,7 @@ def test_task_menu_segments_follow_measured_phase_actions(tmp_path):
          'description': 'Choose the change, scope and verification checks'},
         {'phase': 'Establish worktree', 'status': 'complete', 'label': 'Establish worktree',
          'description': 'Create an isolated task checkout'},
-        {'phase': 'Write code', 'status': 'in_progress', 'label': 'Write code',
+        {'phase': 'Write code', 'status': 'in_progress', 'owner': 'A1', 'label': 'Write code',
          'description': 'Write tests, code, test and commit each feature'},
         {'phase': 'Write documentation', 'status': 'pending', 'label': 'Write documentation',
          'description': 'Update, verify and commit the README'},
@@ -286,11 +291,12 @@ def test_task_menu_segments_follow_measured_phase_actions(tmp_path):
          'description': 'Choose the change, scope and verification checks'},
         {'phase': 'Establish worktree', 'status': 'skipped', 'label': 'Establish worktree',
          'description': 'Create an isolated task checkout'},
-        {'phase': 'Write code', 'status': 'in_progress', 'label': 'Write code',
+        {'phase': 'Write code', 'status': 'in_progress', 'owner': 'A1', 'label': 'Write code',
          'description': 'Write tests, code, test and commit each feature'},
         {'phase': 'Write documentation', 'status': 'pending', 'label': 'Write documentation',
          'description': 'Update, verify and commit the README'},
     ]
+    print(None)
 
 
 def test_task_menu_count_matches_phase_caption_without_phase_name(tmp_path):
