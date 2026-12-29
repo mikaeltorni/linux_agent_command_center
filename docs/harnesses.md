@@ -119,12 +119,14 @@ acc status
 ```
 
 With workflow enabled, Antigravity starts it automatically. ACC puts the
-plan format—and, when `linux-configuration` is enabled, the concise GNOME Shell
-reload rule (`"$HOME/.local/bin/gnome-shell-reload"`)—near the start of
-`~/.gemini/config/AGENTS.md` (and other harness global instruction files) so CLI
-truncation cannot hide them. Start a new session to pick up changed
-instructions. [Workflow progress](workflow-status.md) explains how ACC
-displays existing plans.
+plan format—and, when enabled, the concise GNOME Shell reload rule
+(`"$HOME/.local/bin/gnome-shell-reload"` for `linux-configuration`) and the
+harness-specific `cheap-model-delegation` rule (for `v2:cheap-model-delegation`,
+routing simple or already-reasoned subtasks to each harness's cheapest
+low-effort model)—near the start of `~/.gemini/config/AGENTS.md` (and other
+harness global instruction files) so CLI truncation cannot hide them. Start a
+new session to pick up changed instructions. [Workflow progress](workflow-status.md)
+explains how ACC displays existing plans.
 
 When you launch `aa "PROMPT"` or `ag "PROMPT"` in a terminal, ACC links the
 original prompt to an In Progress note. Launches from Notes keep their existing

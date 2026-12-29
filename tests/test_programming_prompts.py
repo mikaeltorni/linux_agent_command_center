@@ -1093,3 +1093,134 @@ def test_linux_shell_reload_precedes_skill_bodies_and_tracks_selection(tmp_path:
         assert "## Policy: v2:commenting" in text
         assert "## Policy: session-review-edits" in text
     print(None)
+
+
+def test_cheap_model_delegation_startup_across_all_harnesses_and_lifecycle(tmp_path: Path):
+    """Place tailored cheap-model-delegation ahead of skill bodies for all 11 harnesses.
+
+    Parameters: tmp_path - isolated harness homes and prompt catalog.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path}")
+    prompts = tmp_path / "prompts"
+    _write_dynamic_v2_sources(prompts, ("commenting", "workflow", "cheap-model-delegation"))
+    _write_linux_source(prompts)
+    home = tmp_path / "home"
+    all_harnesses = list(pp.HARNESS_NAMES)
+    assert set(all_harnesses) == {
+        "ca", "va", "aa", "cca", "cla", "qa", "oa", "na", "oca", "ga", "cu",
+    }
+    options = {
+        "home": home,
+        "settings_path": home / "settings.json",
+        "selectors": all_harnesses,
+        "environ": {"PROGRAMMING_PROMPTS_DIR": str(prompts)},
+    }
+    expected_tokens = {
+        "ca": ("spawn_agent", "gpt-6-luna", 'reasoning_effort="low"', "fork_context=false"),
+        "aa": ("invoke_subagent", 'Model="flash_lite"', 'Model="flash"'),
+        "cca": ("`Agent`", 'model="haiku"', 'effort="low"'),
+        "va": ("`task`", "mistral-5-0-nano", 'thinking="low"', "explore"),
+        "ga": ("spawn_subagent", "grok-composer-2.5-fast", "grok-4.7-build-fast", 'reasoning_effort="low"'),
+        "oca": (
+            "public repositories only",
+            "opencode/deepseek-v4.1-flash-free",
+            "opencode/nemotron-3.5-lightning-free",
+            "private repositories",
+            "never use `opencode/*-free`",
+            "lmstudio/",
+        ),
+        "cu": ("Task()", 'model="fast"', "composer-2-fast", "Explore"),
+        "cla": ("subagents", "low", "directly"),
+        "qa": ("multi_agent", "nvidia/nemotron-3.5-lightning", "spawn_agent", 'reasoning_effort="low"', "directly"),
+        "oa": ("multi_agent", "nvidia/nemotron-3.5-lightning", "spawn_agent", 'reasoning_effort="low"', "directly"),
+        "na": ("multi_agent", "nvidia/nemotron-3.5-lightning", "spawn_agent", 'reasoning_effort="low"', "directly"),
+    }
+    startup_headers = {
+        "aa": "## Policy: antigravity-workflow-startup",
+        "cca": "## Policy: claude-workflow-startup",
+        "va": "## Policy: vibe-workflow-startup",
+    }
+
+    pp.apply_action("enable", version="v2", skill_selectors=["workflow", "commenting"], **options)
+    pp.apply_action("enable", version="linux", **options)
+    for harness_name in all_harnesses:
+        for target in pp.HARNESS_BY_NAME[harness_name].instruction_paths(home):
+            assert "## Policy: cheap-model-delegation" not in target.read_text(encoding="utf-8")
+
+    pp.apply_action("enable", version="v2", skill_selectors=["cheap-model-delegation"], **options)
+    start_marker = "<!-- programming-prompts:cheap-model-delegation:start -->"
+    end_marker = "<!-- programming-prompts:cheap-model-delegation:end -->"
+    for harness_name in all_harnesses:
+        for target in pp.HARNESS_BY_NAME[harness_name].instruction_paths(home):
+            text = target.read_text(encoding="utf-8")
+            assert text.count("## Policy: cheap-model-delegation") == 1
+            review_pos = text.index("## Policy: session-review-edits")
+            reload_pos = text.index("## Policy: linux-shell-reload")
+            delegation_pos = text.index("## Policy: cheap-model-delegation")
+            full_skill_pos = text.index("## Policy: v2:cheap-model-delegation")
+            commenting_pos = text.index("## Policy: v2:commenting")
+            if harness_name in startup_headers:
+                startup_pos = text.index(startup_headers[harness_name])
+                assert startup_pos < review_pos < reload_pos < delegation_pos < full_skill_pos < commenting_pos
+            else:
+                assert review_pos < reload_pos < delegation_pos < full_skill_pos < commenting_pos
+            if harness_name == "aa":
+                assert len(text[:full_skill_pos].encode("utf-8")) < 24_000
+                assert len(text[:commenting_pos].encode("utf-8")) < 24_000
+            block = text.split(start_marker, 1)[1].split(end_marker, 1)[0]
+            assert "v2:cheap-model-delegation" in block
+            for token in expected_tokens[harness_name]:
+                assert token in block, f"missing {token!r} for harness {harness_name}: {block}"
+
+    pp.apply_action("rebuild", **options)
+    for harness_name in all_harnesses:
+        for target in pp.HARNESS_BY_NAME[harness_name].instruction_paths(home):
+            assert target.read_text(encoding="utf-8").count("## Policy: cheap-model-delegation") == 1
+
+    pp.apply_action("disable", version="v2", skill_selectors=["cheap-model-delegation"], **options)
+    for harness_name in all_harnesses:
+        for target in pp.HARNESS_BY_NAME[harness_name].instruction_paths(home):
+            text = target.read_text(encoding="utf-8")
+            assert "## Policy: cheap-model-delegation" not in text
+            assert "## Policy: v2:cheap-model-delegation" not in text
+            assert "## Policy: v2:commenting" in text
+            assert "## Policy: session-review-edits" in text
+            assert "## Policy: linux-shell-reload" in text
+    print(None)
+
+
+def test_cheap_model_delegation_handles_unknown_harness_and_avoids_duplicate_original_key(tmp_path: Path):
+    """Return fallback guidance for unknown harnesses and avoid duplicate keys if original skill exists.
+
+    Parameters: tmp_path - isolated harness home and prompt catalog.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path}")
+    fallback = pp._cheap_model_delegation_rule("unknown-harness")
+    assert "cheapest available subagent model" in fallback
+    assert "low" in fallback
+    assert "directly" in fallback
+
+    prompts = tmp_path / "prompts"
+    orig_skill = prompts / "skills" / "cheap-model-delegation" / "SKILL.md"
+    orig_skill.parent.mkdir(parents=True)
+    orig_skill.write_text(
+        "---\nname: cheap-model-delegation\ndescription: original test skill\n---\n# delegation\n",
+        encoding="utf-8",
+    )
+    _write_dynamic_v2_sources(prompts, ("cheap-model-delegation",))
+    home = tmp_path / "home"
+    pp.apply_action(
+        "enable",
+        versions=["original", "v2"],
+        skill_selectors=["original:cheap-model-delegation", "v2:cheap-model-delegation"],
+        home=home,
+        settings_path=home / "settings.json",
+        selectors=["ca"],
+        environ={"PROGRAMMING_PROMPTS_DIR": str(prompts)},
+    )
+    text = (home / ".codex/AGENTS.md").read_text(encoding="utf-8")
+    assert text.count("## Policy: cheap-model-delegation") == 1
+    assert text.count("## Policy: v2:cheap-model-delegation") == 1
+    print(None)
