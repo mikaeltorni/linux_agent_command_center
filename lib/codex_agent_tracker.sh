@@ -20,6 +20,7 @@ command -v acc_install_window_select_hotkeys >/dev/null 2>&1 \
   || source "$ACC_TRACKER_LIB_DIR/acc_window_select_hotkeys.sh"
 # shellcheck disable=SC1091
 source "$ACC_TRACKER_LIB_DIR/acc_rust_tools.sh"
+ACC_PREINSTALLED_TRACKER_DIR=
 
 # Replace an ACC runtime file atomically for concurrent launches and reloads.
 # Parameters: $1 - source file; $2 - absolute installed path; $3 - optional file mode, default 0755.
@@ -193,7 +194,9 @@ configure_codex_agent_tracker() {
   local harness_refresh_service_file="$systemd_dir/$harness_refresh_service_name"
   local programming_prompts_dir="${PROGRAMMING_PROMPTS_DIR:-$TARGET_HOME/projects/programming_prompts}"
 
-  acc_install_tracker_library "$bin_dir" || return 1
+  if [[ "$ACC_PREINSTALLED_TRACKER_DIR" != "$bin_dir" ]]; then
+    acc_install_tracker_tools "$bin_dir" || return 1
+  fi
   run_as_target mkdir -p "$bin_dir" "$config_dir" "$systemd_dir" "$ACC_STATE_DIR"
   run_as_target install -D -m 0644 "$ACC_TRACKER_LIB_DIR/acc_project_env.sh" "$project_env_helper"
 
@@ -240,7 +243,6 @@ configure_codex_agent_tracker() {
   run_as_target install -D -m 0644 "$scripts_source/../configs/acc-usb-backup.service" "$systemd_dir/acc-usb-backup.service" || return 1
   run_as_target install -D -m 0755 "$scripts_source/acc_help_overlay.py" "$bin_dir/acc-help-overlay"
   run_as_target install -D -m 0755 "$scripts_source/antigravity_status.py" "$bin_dir/antigravity_status.py"
-  acc_install_tracker_tools "$bin_dir" || return 1
   run_as_target install -D -m 0644 "$scripts_source/acc-opencode-lifecycle.js" "$TARGET_HOME/.config/opencode/plugins/acc-opencode-lifecycle.js"
   run_as_target rm -f "$TARGET_HOME/.config/opencode/commands/goal.md"
   acc_install_rate_limit_window_hotkeys "$bin_dir"

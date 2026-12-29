@@ -49,7 +49,7 @@ See the [harness guides](docs/harnesses.md) for sign-in, models, and behavior sp
 
 - **System:** Ubuntu 24.04 LTS with GNOME and a systemd user session. Tested on Ubuntu 24.04.5 LTS (x86_64) with GNOME Shell 46 on X11.
 - **Packages:** tmux and Python 3.12 or newer. The desktop menus also need `python3-gi` and `gir1.2-gtk-3.0`.
-- **Native build:** a C compiler (`build-essential`) and Rust/Cargo. The installer bootstraps pinned rustup when Cargo is absent. It shows Cargo's progress, including waits for other builds in the same checkout.
+- **Native build:** a C compiler (`build-essential`) and Rust/Cargo. The installer bootstraps pinned rustup when Cargo is absent. The tracker library and its 16 tools build together before the installer replaces tracker scripts. It shows Cargo's progress, including waits for other builds in the same checkout.
 - **Node.js 22 and npm** for the default agent CLI setup.
 - **Accounts:** a login for each agent you want to use. Installing downloads packages and sources, so it needs network access.
 - **Optional:** an OpenRouter API key for AI window titles, and Kitty for terminal badges.

@@ -22,6 +22,7 @@ printf '%s\n' "$*" >> "$TMPDIR/builds"
 while (( $# )); do
     case "$1" in
         --target-dir) out="$2/release"; mkdir -p "$out"; shift ;;
+        --lib) printf libacc_tools.so > "$out/libacc_tools.so" ;;
         --bin)
             if [[ "$2" == acc-tracker && -f "$TMPDIR/fail" ]]; then exit 1; fi
             printf '%s' "$2" > "$out/$2"
@@ -58,7 +59,7 @@ def test_tracker_tool_install(tmp_path, failure):
         assert not (target / "acc-tracker").exists()
         assert "ERROR" in result.stdout
     else:
-        assert {file.name for file in target.iterdir()} == TOOLS
+        assert {file.name for file in target.iterdir()} == TOOLS | {"libacc_tools.so"}
         for file in target.iterdir():
             assert os.access(file, os.X_OK)
             expected = "working" if failure == "installed" and file.name == "acc-tracker" else file.name
@@ -66,7 +67,7 @@ def test_tracker_tool_install(tmp_path, failure):
     if failure == "none":
         builds = (tmp_path / "builds").read_text().splitlines()
         assert len(builds) == 1
-        assert {"build", "--release", "--locked"} <= set(builds[0].split())
+        assert {"build", "--release", "--locked", "--lib"} <= set(builds[0].split())
         assert "--quiet" not in builds[0].split()
     print(None)
 
