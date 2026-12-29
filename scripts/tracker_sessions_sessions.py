@@ -188,7 +188,12 @@ def prune_greeting_harness_sessions(
     summary: str = "Greeting user",
     root: Path | None = None,
 ) -> list[str]:
-    """Kill and unregister greeting-harness rows for one project path."""
+    """Kill and unregister greeting-harness rows for one project path.
+
+    Parameters: project_path - project to match, summary - exact greeting label, root - session storage.
+    Returns: identifiers of removed sessions.
+    """
+    print(f"project_path={project_path} summary=<redacted> root={root}", file=sys.stderr)
     wanted = _normalize_project_path(project_path)
     label = str(summary or "").strip()
     pruned = close_and_delete([
@@ -196,12 +201,7 @@ def prune_greeting_harness_sessions(
         if str(row.get("summary") or "").strip() == label
         and _normalize_project_path(str(row.get("project_path") or "")) == wanted
     ], root)
-    logger.info(
-        "pruned greeting harness sessions count=%s project=%s summary=%s",
-        len(pruned),
-        wanted,
-        label,
-    )
+    print(pruned, file=sys.stderr)
     return pruned
 
 

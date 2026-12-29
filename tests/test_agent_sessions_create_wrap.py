@@ -223,6 +223,12 @@ def test_notes_wrap_attaches_in_place(monkeypatch, tmp_path, capsys, existing):
 
 
 def test_prune_greeting_harness_sessions_removes_matching_rows(monkeypatch, tmp_path):
+    """Check targeted greeting removal and preservation of other sessions.
+
+    Parameters: monkeypatch - environment and tmux overrides, tmp_path - isolated state.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch} tmp_path={tmp_path}")
     monkeypatch.setenv("ACC_TRACKER_STATE_DIR", str(tmp_path))
     tracker_sessions.record_session(
         kind="codex",
@@ -254,6 +260,7 @@ def test_prune_greeting_harness_sessions_removes_matching_rows(monkeypatch, tmp_
     rows = tracker_sessions.list_sessions(root=tmp_path)
     assert len(rows) == 1
     assert rows[0]["summary"] == "Persistent tmux session recovery"
+    print(None)
 
 
 def test_wrap_spawn_new_terminal_when_inside_tmux(monkeypatch, tmp_path):
