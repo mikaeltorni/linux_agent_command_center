@@ -179,6 +179,7 @@ def _plan_facts(progress: WorkflowProgress) -> dict[str, Any]:
     result = acc_native.call(
         logger, 'task_inputs', action='plan', scope=_identity(progress), tasks=progress.tasks,
         steps=[(s.step, s.phase, s.status, s.feature, s.stage) for s in progress.microsteps],
+        agents=[s.owner for s in progress.microsteps],
         resolvers=[s.step for s in progress.microsteps if is_resolver_step(s)],
         ended=progress.ended, unreported=progress.unreported,
     )
@@ -294,24 +295,26 @@ class TaskTimeHistory:
     @staticmethod
     def task(progress: WorkflowProgress, *, project: str, kind: str, model: str, effort: str,
              session: str | None = None, working: bool = False, now: datetime | None = None,
-             sample_id: str = '', run_started_at: datetime | None = None) -> dict[str, Any]:
+             sample_id: str = '', run_started_at: datetime | None = None, active_subagents: int = 0) -> dict[str, Any]:
         """Describe one plan for `estimate_all`.
 
         Parameters: progress - workflow; project - project path; kind - harness; model - model id;
             effort - reasoning level; session - observation key, or None to estimate without learning;
             working - active run flag; now - observation time, required with a session;
-            sample_id - native task key; run_started_at - run start or None.
+            sample_id - native task key; run_started_at - run start or None;
+            active_subagents - live subagents reported by the runtime.
         Returns: the native library's task without private action text.
         """
         print(f"progress=<private workflow> project={project} kind={kind} model={model} effort={effort} "
               f"session=<private> working={working} now={now} sample_id=<private> "
-              f"run_started_at={run_started_at}", file=sys.stderr)
+              f"run_started_at={run_started_at} active_subagents={active_subagents}", file=sys.stderr)
         labels = _labels(project, kind, model, effort)
         sight = None if session is None else {
             'session': session, 'sample': sample_id, 'working': working, 'now': now.timestamp(),
             'started': run_started_at.timestamp() if run_started_at else None,
             'dimensions': repr((kind, model, labels['effort']))}
-        result = {'plan': _plan_facts(progress), 'labels': labels, 'sight': sight}
+        plan = dict(_plan_facts(progress), active_subagents=active_subagents if type(active_subagents) is int and active_subagents > 0 else 0)
+        result = {'plan': plan, 'labels': labels, 'sight': sight}
         print("result=<private task>", file=sys.stderr)
         return result
 
@@ -484,7 +487,8 @@ def attach_task_estimates(snapshot: dict[str, Any], registry: list[dict[str, Any
         task = TaskTimeHistory.task(
             progress, project=str(row.get('project_path') or ''), kind=kind, model=model, effort=effort,
             session=name, working=bool(status.get('run_active')), now=now, run_started_at=started,
-            sample_id=str(row.get('runtime_session_id') or row.get('id') or name))
+            sample_id=str(row.get('runtime_session_id') or row.get('id') or name),
+            active_subagents=status.get('active_subagents') if type(status.get('active_subagents')) is int else 0)
         pending.append(dict(index=index, name=name, source=str(source), stage=progress.stage, task=task))
     result = TaskTimeHistory(state_dir)._native(publish=dict(
         now=now.timestamp(), previous=previous, cache=cache, entries=pending))
