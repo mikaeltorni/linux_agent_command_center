@@ -133,3 +133,58 @@ dispose()
         "turn-complete --token opencode-v2-1 --turn-id msg-u1 --status 0",
     ]
     print(None)
+
+
+def test_opencode_v2_execution_events_dispatch_turn_lifecycle(tmp_path):
+    """Verify OpenCode v2 execution and status events under event.data drive turn-start and turn-complete.
+
+    Parameters: tmp_path - isolated tracker commands and call log.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path}")
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("Node is required for the OpenCode plugin contract")
+    scripts = tmp_path / ".local/bin"
+    scripts.mkdir(parents=True)
+    tracker = scripts / "codex-agent-tracker"
+    tracker.write_text('#!/bin/sh\nprintf "%s\\n" "$*" >> "$TTS_TEST_CALLS"\n')
+    tracker.chmod(0o755)
+    calls = tmp_path / "calls"
+    plugin = ROOT / "scripts/acc-opencode-lifecycle.js"
+    module = tmp_path / "plugin.mjs"
+    shutil.copyfile(plugin, module)
+    script = """
+import { pathToFileURL } from 'node:url'
+const mod = await import(pathToFileURL(process.argv[1]))
+process.env.ACC_RUN_ID = 'opencode-v2-exec'
+const events = [
+  { id: 'ev-1', type: 'session.execution.started', data: { sessionID: 'ses-child', parentID: 'ses-root' } },
+  { id: 'ev-2', type: 'session.execution.started', data: { sessionID: 'ses-root', executionID: 'exec-1' } },
+  { id: 'ev-3', type: 'session.execution.succeeded', data: { sessionID: 'ses-root', executionID: 'exec-1' } },
+  { id: 'ev-4', type: 'session.status', data: { sessionID: 'ses-root', status: { type: 'idle' } } },
+  { id: 'ev-5', type: 'session.status', data: { sessionID: 'ses-root', status: { type: 'busy' } } },
+  { id: 'ev-6', type: 'session.execution.interrupted', data: { sessionID: 'ses-root' } },
+]
+const ctx = {
+  event: {
+    async *subscribe() {
+      for (const item of events) yield item
+    },
+  },
+}
+const dispose = await mod.default.setup(ctx)
+await new Promise((resolve) => setTimeout(resolve, 150))
+dispose()
+"""
+    result = subprocess.run([node, "--input-type=module", "-e", script, str(module)],
+                            env={**os.environ, "HOME": str(tmp_path), "TTS_TEST_CALLS": str(calls)},
+                            capture_output=True, text=True, timeout=15)
+    assert result.returncode == 0, result.stderr
+    assert calls.read_text().splitlines() == [
+        "turn-start --token opencode-v2-exec --turn-id exec-1",
+        "turn-complete --token opencode-v2-exec --turn-id exec-1 --status 0",
+        "turn-start --token opencode-v2-exec --turn-id ev-5",
+        "turn-complete --token opencode-v2-exec --turn-id ev-5 --status 1",
+    ]
+    print(None)
