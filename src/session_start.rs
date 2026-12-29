@@ -23,6 +23,7 @@ const WORKFLOW_RULE: &str = concat!(
     r#"subagents, one per repository or feature. Start each edited feature with a `3.0` worktree row. "#,
     r#"After testing, write and verify docs before committing. End each group with Resolver to merge and "#,
     r#"test the combined changes. Keep retries under the failed feature key. "#,
+    r#"A subagent writes only the literal plan path its parent assigned, never {WORKFLOW_FILE}. "#,
     r#"Update and read back on each phase change and before the final reply (marking inapplicable phases "#,
     r#"`skipped`)."#,
 );
