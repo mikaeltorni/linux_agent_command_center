@@ -100,18 +100,20 @@ Independent turns can use identical wording and still play in sequence.
 use the same completion handler for a tracked turn. A direct announcement
 matches the inherited run token and, when recorded, the launch feature key.
 The `finish` command retires a wrapper when its process exits. The OpenCode
-plugin forwards submitted prompt text and the native message ID so the tracker
+plugin forwards submitted prompt text and the native turn ID so the tracker
 can associate workflow progress and speech with that turn. It also records the
 exact OpenCode conversation for reopening from the ACC session picker, even
-when that conversation predates the current wrapper. It reports an
-unsuccessful completion on idle after a matching assistant error. OpenCode
-questions and permission requests use the same project-based clarification
-speech as other tracked harnesses. While an OpenCode request remains
-unanswered, ACC shows `ATTN` with the awaiting-user-answer reason in
-`acc model-status --json` and the session displays. The native plugin uses
-the internal `turn-input waiting|answered --token TOKEN --turn-id ID
---request-id ID` command to update that state. OpenCode subagents and quiet
-probes are excluded. Vibe uses its native agent hooks.
+when that conversation predates the current wrapper. It reports unsuccessful
+completions when execution fails or is interrupted (or on OpenCode v1 idle
+after a matching assistant error), while staying quiet on shutdown reloads.
+OpenCode form prompts, questions and permission requests use the same
+project-based clarification speech as other tracked harnesses. While an
+OpenCode request remains unanswered, ACC shows `ATTN` with the
+awaiting-user-answer reason in `acc model-status --json` and the session
+displays. The native plugin uses the internal `turn-input waiting|answered
+--token TOKEN --turn-id ID --request-id ID` command to update that state.
+OpenCode subagents and quiet probes are excluded. Vibe uses its native agent
+hooks.
 
 An agent CLI that another agent runs, such as `vibe -p` or `claude -p` started
 from a Claude session, stays silent. Its starts, finishes, questions and title
