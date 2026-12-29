@@ -294,6 +294,10 @@ def test_native_antigravity_lifecycle_reaches_working_and_question_cards(tmp_pat
         )
         row = snapshot["by_tmux"]["acc-antigravity-active"]
         assert row["phase"] == phase, (hook, native_state, row)
+        if native_state in ("working", "tool_use"):
+            view = publisher.hook_running_snapshot(state, state_dir=root)
+            active = next(item for item in view["entries"] if item["run_token"] == "antigravity-active")
+            assert active["phase"] == "RUNNING"
         assert snapshot["by_tmux"]["acc-antigravity-neighbor"]["phase"] == "DONE"
         cards = afk.draw_dashboard(canvas, snapshot, (1920, 1080))
         assert [card[4]["tmux_name"] for card in cards] == (

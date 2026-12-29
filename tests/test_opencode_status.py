@@ -273,3 +273,53 @@ def test_free_limit_lifecycle(native, monkeypatch):
     done = sample(reg, 7, "Free limit reached", activity)
     assert done.phase == "DONE" and not done.provider_exhausted and not done.queued_reset_at
     print(None)
+
+
+@pytest.mark.parametrize("restored", [True, False])
+def test_restored_native_turn_completion_speech(native, tmp_path, monkeypatch, restored):
+    """Alternate status polls and idle tracker writes across restore and fresh work.
+    Parameters: native - isolated OpenCode database and launch; tmp_path - tracker state;
+        monkeypatch - isolate external effects; restored - begin with a preboot turn.
+    Returns: None.
+    """
+    print(f"native=<fixture> tmp_path={tmp_path} monkeypatch={monkeypatch} restored={restored}")
+    import time
+    from types import SimpleNamespace
+    import agent_status_publisher as publisher
+
+    db, reg = native
+    reg["launch_env"]["ACC_FEATURE_KEY"] = "resume"
+    state = {"agents": {"run": {"token": "run", "kind": "opencode",
+                                 "feature_key": "resume", "active_turn": False}}}
+    calls = []
+    monkeypatch.setattr(publisher, "list_acc_tmux_session_starts", lambda: {})
+    monkeypatch.setattr(publisher, "publish_model_status_bar", lambda *args, **kwargs: None)
+    monkeypatch.setattr(publisher, "remember_finished_cli_windows", lambda *args, **kwargs: None)
+    monkeypatch.setattr(publisher, "attach_task_estimates", lambda *args, **kwargs: None)
+    monkeypatch.setattr(publisher.shutil, "which", lambda _: "/mock/agent-tts")
+    monkeypatch.setattr(publisher, "subprocess", SimpleNamespace(
+        Popen=lambda argv, **kwargs: calls.append(argv), DEVNULL=publisher.subprocess.DEVNULL,
+    ))
+    now = int(time.time() * 1000)
+    old = now - int(time.clock_gettime(time.CLOCK_BOOTTIME) * 1000) - 60000
+    history = [(old, None, 0), (old, None, 0), (old, old + 1, 0)] if restored else []
+    for start, end, expected in history + [
+        (now - 100, None, 0), (now - 100, None, 0),
+        (now - 100, now, 1), (now - 100, now, 1),
+    ]:
+        db.execute("UPDATE session_v2 SET time_busy=?, time_idle=? WHERE id='ses_main'", (start, end))
+        db.commit()
+        snapshot = publisher.publish_agent_status_tick(
+            state, [reg], capture_pane=lambda _: "", tmux_has_session=lambda _: True,
+            state_dir=tmp_path, activity_state={}, rate_limit_status={}, harness_rates=[],
+            apply_outlines=False, persist_effort=False,
+        )
+        row = snapshot["by_tmux"][reg["tmux_name"]]
+        assert row["run_token"] == "run"
+        if end is None:
+            assert row["phase_reason"] == "opencode-native-turn"
+        hook = publisher.hook_running_snapshot(state, state_dir=tmp_path)
+        publisher.announce_finished_transition(state, hook, tmp_path)
+        assert len(calls) == expected, (start, end, calls)
+    assert "All agents finished." in calls[0]
+    print(None)

@@ -105,10 +105,22 @@ fn uptime_micros() -> i64 {
     time.tv_sec * 1_000_000 + time.tv_nsec / 1000
 }
 
+/// Identify a running turn observed directly by a provider independently of hooks.
+/// Parameters: row - published lifecycle observation.
+/// Returns: whether the provider reports ongoing work.
+fn native_turn(row: &Object) -> bool {
+    eprintln!("row=<status>");
+    let result = text(row, "phase") == "RUNNING"
+        && matches!(text(row, "phase_reason"), "opencode-native-turn" | "antigravity-native-turn");
+    eprintln!("{result}");
+    result
+}
+
 /// Decide the status row of one agent.
 /// Parameters: token - agent token; agent - table row; row - published row, maybe empty; observed - time of the published status.
 /// Returns: the published row while it still holds, otherwise a row built from the table.
 fn agent_entry(token: &str, agent: &Object, row: &Object, observed: Option<i64>) -> Object {
+    eprintln!("token=<token> agent=<agent> row=<status> observed={observed:?}");
     let started = time(agent, "active_started_at");
     let newer = |at: Option<i64>| at.is_some_and(|at| observed.is_none_or(|seen| at > seen));
     let (newer_turn, newer_end) = (newer(started), newer(time(agent, "active_completed_at")));
@@ -117,7 +129,9 @@ fn agent_entry(token: &str, agent: &Object, row: &Object, observed: Option<i64>)
     let at_capacity = row.get("model_at_capacity") == Some(&Value::Bool(true));
     let vibe_waits = text(row, "kind") == "vibe" && (reason == AWAITING_ANSWER || (phase == "RUNNING" && reason == "in-flight-footer"));
     let stopped = (phase == "RATE" && !at_capacity) || (flag(agent, "active_turn") && reason == AWAITING_ANSWER);
-    if !newer_turn && ((!newer_end && (vibe_waits || at_capacity)) || stopped) {
+    // A restored wrapper may have no start hook for a provider-observed turn.
+    if !newer_turn && ((!newer_end && (vibe_waits || at_capacity || native_turn(row))) || stopped) {
+        eprintln!("result=<published status>");
         return row.clone();
     }
     let field = |key: &str| agent.get(key).cloned().unwrap_or(Value::Null);
@@ -134,6 +148,7 @@ fn agent_entry(token: &str, agent: &Object, row: &Object, observed: Option<i64>)
         set("codex_instance", field("codex_instance"));
         set("turn_started_at", field("active_started_at"));
         set("rate_speech_deadline", field("rate_limited_turn_deadline"));
+        eprintln!("result=<rate status>");
         return result;
     }
     let checked = time(agent, "goal_completion_checked_at");
@@ -146,6 +161,7 @@ fn agent_entry(token: &str, agent: &Object, row: &Object, observed: Option<i64>)
     set("phase_reason", if newer_turn || reason == AWAITING_ANSWER { "".into() } else { published("phase_reason") });
     set("ready_completed_at", if newer_turn { "".into() } else { published("ready_completed_at") });
     set("goal_active", if published_goal { flag(row, "goal_active") } else { flag(agent, "goal_completion_deferred") }.into());
+    eprintln!("result=<tracker status>");
     result
 }
 
@@ -189,7 +205,12 @@ fn row_token(row: &Object) -> &str {
 /// Returns: the running tokens.
 pub fn running_tokens(entries: &[Object], was_running: bool, previous: &[&str]) -> BTreeSet<String> {
     eprintln!("entries=<status> was_running={was_running} previous=<tokens>");
+    let boot = clock::now_micros() - uptime_micros();
     let runs = |row: &&Object| {
+        // A persisted busy interval can survive the process that started it.
+        if native_turn(row) && time(row, "run_started_at").is_some_and(|start| start < boot) {
+            return false;
+        }
         let (phase, reason) = (text(row, "phase"), text(row, "phase_reason"));
         let continues = was_running && previous.contains(&row_token(row));
         let inferred = matches!(reason, "recent-pane-activity" | "empty-prompt-grace" | "inactive-shell-grace");

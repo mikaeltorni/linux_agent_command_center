@@ -142,9 +142,14 @@ terminal indicator can arm the next announcement. A pending answer can hold
 the cycle open for the turn that was already running. A parked question, idle
 startup, terminal redraw, or completed goal stays quiet. A hook-confirmed
 in-flight turn stays active through transient completed footers until a turn
-end, stop, interrupt, or rate-limit wait. After reboot, ACC starts the
-announcement count from current activity. While the tracker records a turn
-start, the status display can update and completion speech waits for the
+end, stop, interrupt, or rate-limit wait. After a reboot, a saved OpenCode or
+Antigravity busy status from the previous boot cannot trigger a finish
+announcement. If either provider reports new work before ACC receives a
+start notification, ACC waits for that work to end before announcing that
+all agents finished.
+
+While the tracker records a turn start, the status display can update and
+completion speech waits for the
 saved turn state. A live Vibe spinner or an already tracked question can keep
 that count above zero while the tracker reconnects to the resumed turn. The
 standalone `agent-tts` engine coalesces repeated global playback requests and
