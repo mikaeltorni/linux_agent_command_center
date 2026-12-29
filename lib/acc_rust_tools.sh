@@ -3,7 +3,7 @@
 #
 # Components:
 #   - acc_ensure_cargo(): find the user's cargo, or install the pinned toolchain.
-#   - acc_build_rust_tool(): build one binary for the installer itself.
+#   - acc_build_rust_tool(): build the requested release targets together.
 #   - acc_install_rust_tool(): build one binary and install a copy of it.
 #   - acc_install_tracker_library(): install the library before the scripts that call it.
 #   - acc_install_tracker_tools(): install the programs the tracker runs.
@@ -71,19 +71,26 @@ acc_ensure_cargo() {
   printf '%s\n' "$cargo"
 }
 
-# acc_build_rust_tool - Build one native tool for use from the checkout.
-# Parameters: $1 - binary name, or libacc_tools.so for the shared library.
-# Returns: 0 when target/release holds a current binary, 1 otherwise.
+# Build the requested tools under one Cargo build lock and job limit.
+# Parameters: $@ - binary names or libacc_tools.so for the shared library.
+# Returns: 0 when all requested artifacts are current, 1 otherwise.
 acc_build_rust_tool() {
-  printf 'binary=%s\n' "$1" >&2
-  local binary="$1" cargo
-  local -a product=(--bin "$1")
-  [[ "$binary" != lib*.so ]] || product=(--lib)
-  cargo="$(acc_ensure_cargo)" || return 1
-  run_as_target env PATH="$(dirname "$cargo"):$PATH" "$cargo" build \
-    --quiet --release --locked --manifest-path "$ACC_RUST_TOOLS_DIR/Cargo.toml" \
-    --target-dir "$ACC_RUST_TOOLS_DIR/target" "${product[@]}" >&2 || return 1
-  printf '0\n' >&2
+  printf 'targets=%s\n' "$*" >&2
+  local binary cargo status=1
+  local -a products=()
+  for binary in "$@"; do
+    case "$binary" in
+      lib*.so) products+=(--lib) ;;
+      *) products+=(--bin "$binary") ;;
+    esac
+  done
+  if cargo="$(acc_ensure_cargo)" && run_as_target env PATH="$(dirname "$cargo"):$PATH" \
+      "$cargo" build --release --locked --manifest-path "$ACC_RUST_TOOLS_DIR/Cargo.toml" \
+      --target-dir "$ACC_RUST_TOOLS_DIR/target" "${products[@]}" >&2; then
+    status=0
+  fi
+  printf '%s\n' "$status" >&2
+  return "$status"
 }
 
 # acc_install_rust_tool - Build one native tool and install it.
@@ -125,21 +132,23 @@ acc_install_tracker_library() {
 # Returns: 0 when every program is usable, 1 otherwise.
 acc_install_tracker_tools() {
   printf 'directory=%s\n' "$1" >&2
-  acc_install_rust_tool acc-agent-run "$1/acc-agent-run" || return 1
-  acc_install_rust_tool acc-antigravity-hook "$1/acc-antigravity-hook" || return 1
-  acc_install_rust_tool acc-codex-login "$1/acc-codex-login" || return 1
-  acc_install_rust_tool acc-queue-worker "$1/acc-queue-worker" || return 1
-  acc_install_rust_tool acc-rate-limit-worker "$1/acc-rate-limit-worker" || return 1
-  acc_install_rust_tool acc-github-activity "$1/acc-github-activity" || return 1
-  acc_install_rust_tool acc-opencode-free "$1/acc-opencode-free" || return 1
-  acc_install_rust_tool acc-focus-window "$1/acc-focus-window" || return 1
-  acc_install_rust_tool acc-outline-helper "$1/acc-outline-helper" || return 1
-  acc_install_rust_tool acc-workspace-placement "$1/acc-workspace-placement" || return 1
-  acc_install_rust_tool acc-harness-rates "$1/acc-harness-rates" || return 1
-  acc_install_rust_tool acc-tracker "$1/acc-tracker" || return 1
-  acc_install_rust_tool acc-limited-windows "$1/acc-limited-windows" || return 1
-  acc_install_rust_tool acc-vibe-usage "$1/acc-vibe-usage" || return 1
-  acc_install_rust_tool acc-vibe-hook "$1/acc-vibe-hook" || return 1
-  acc_install_rust_tool acc-window-icons "$1/acc-window-icons" || return 1
-  printf '0\n' >&2
+  local binary status=0
+  local -a tools=(
+    acc-agent-run acc-antigravity-hook acc-codex-login acc-queue-worker
+    acc-rate-limit-worker acc-github-activity acc-opencode-free acc-focus-window
+    acc-outline-helper acc-workspace-placement acc-harness-rates acc-tracker
+    acc-limited-windows acc-vibe-usage acc-vibe-hook acc-window-icons
+  )
+  if acc_build_rust_tool "${tools[@]}"; then
+    run_as_target install -D -m 0755 -t "$1" "${tools[@]/#/"$ACC_RUST_TOOLS_DIR/target/release/"}" || status=1
+  else
+    # Cargo may have left stale outputs. Only a successful individual build
+    # can replace a working tool when another target broke the batch.
+    msg "WARN: Tracker build failed. Checking each tool separately."
+    for binary in "${tools[@]}"; do
+      acc_install_rust_tool "$binary" "$1/$binary" || status=1
+    done
+  fi
+  printf '%s\n' "$status" >&2
+  return "$status"
 }

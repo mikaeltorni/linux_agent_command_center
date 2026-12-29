@@ -122,5 +122,6 @@ x11rb = { version = "0.13", default-features = false }
 zmij = "1.0.23"
 
 [profile.release]
+# Keep Cargo's default per-crate optimization. Cross-crate LTO repeats the
+# shared tracker library's optimization for each installed executable.
 strip = true
-lto = "thin"

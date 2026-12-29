@@ -83,18 +83,21 @@ The standalone installer:
 
 - Reuses the enabled focus outline when available. Otherwise, it delegates
   installation of the `outline` component to the window selection indicator.
-- Clones and runs `linux_codex_claude_code_setup` first, installing Codex,
-  Claude Code, and its other configured components. The general programming
+- Uses `linux_codex_claude_code_setup` to install Codex, Claude Code, and
+  its other default components. For an existing tracker, `--select agent_tracker`
+  and `--reconfigure agent_tracker` reuse this setup when it reports every
+  required component installed. If anything is missing or the check fails,
+  ACC runs setup again. The general programming
   prompt is excluded from this automatic preflight. The standalone installer
   builds the local Codex fork's committed `main` revision and installs the
   same CLI and code-mode host into Qwen, OpenRouter, and NVIDIA prefixes. Build progress
   is shown when the fork revision changes.
 - Installs runtime packages including `tmux`, `ffmpeg`, `xdotool`, and
   `libglib2.0-bin` (which provides `gdbus` for monitor routing).
-- Builds and installs `libacc_tools.so` and native tracker/AFK helpers into
-  `~/.local/bin` before replacing runtime modules. Remaining Python integrations
-  load the matching library through `acc_native.py`; Cargo is bootstrapped with
-  pinned rustup when it is missing.
+- Installs the shared library `libacc_tools.so` in `~/.local/bin` before replacing
+  runtime modules. Cargo builds the tracker helpers together. If another
+  build holds the lock, Cargo shows a waiting message and resumes automatically.
+  The installer sets up Cargo with pinned rustup if needed.
 - Copies `codex-agent-tracker`, `agent-command-center`, `programming_prompts.py`,
   `agent_model_catalog.py`, `acc_help.py`, and tracker helper modules to
   `~/.local/bin`. (OpenRouter summarization is no longer bundled here — it lives

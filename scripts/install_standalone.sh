@@ -334,24 +334,57 @@ refresh_harnesses_from_source() {
   return 0
 }
 
-# Install the standalone Codex/Claude/Cline/Grok setup dependency before ACC.
+# Confirm the setup owner still detects every default needed by an installed tracker.
+# Parameters: $1 - comma-separated component IDs selected from the setup manifest.
+# Returns: 0 for a verified tracker-only refresh, 1 when setup must run.
+acc_tracker_setup_ready() {
+  printf 'selected=%s\n' "$1" >&2
+  local status=1 detected
+  if [[ "${ISC_ARGUMENT_MODE:-}" == select && "${ISC_SELECTED_APPLY:-}" == agent_tracker &&
+        "${INSTALLER_UPDATE_REPOS:-0}" != 1 && -f "$TARGET_HOME/.config/codex-agent-tracker/env" ]] &&
+      detected="$(timeout 15s bash "$CODEX_CLAUDE_SETUP_DIR/install.sh" --detect)" &&
+      awk -F '\t' -v selected="$1" '
+        BEGIN { count = split(selected, ids, ",") }
+        NF == 2 { state[$1] = $2 }
+        END {
+          for (i = 1; i <= count; i++)
+            if (state[ids[i]] != "installed") exit 1
+        }' <<< "$detected"; then
+    status=0
+  fi
+  printf '%s\n' "$status" >&2
+  return "$status"
+}
+
+# Ensure the standalone Codex/Claude/Cline/Grok setup dependency before ACC.
+# Parameters: none. Uses the configured setup checkout and its repository URL.
+# Returns: the setup installer status, or 1 if setup is unavailable.
 install_codex_claude_setup_dependency() {
+  printf 'parameters=none\n' >&2
+  local status=0
   acc_ensure_linked_repository \
     "standalone Codex/Claude/Cline/Grok setup" \
     "$CODEX_CLAUDE_SETUP_DIR" \
-    "$CODEX_CLAUDE_SETUP_REPO_URL" || return 1
+    "$CODEX_CLAUDE_SETUP_REPO_URL" || { printf '1\n' >&2; return 1; }
   if [[ ! -f "$CODEX_CLAUDE_SETUP_DIR/install.sh" ]]; then
     log "error" "Standalone Codex/Claude installer missing: $CODEX_CLAUDE_SETUP_DIR/install.sh"
+    printf '1\n' >&2
     return 1
   fi
-  msg "Installing standalone Codex/Claude/Cline/Grok setup dependency"
   local selected=""
   selected="$(bash "$CODEX_CLAUDE_SETUP_DIR/install.sh" --list-components \
     | awk -F '\t' '$3 == "on" && $4 != "Models" && $1 != "qwen3_8_27b_model" && $1 != "custom_coding_model" && $1 != "skill-general-programming-guidelines" { ids = ids (ids ? "," : "") $1 } END { print ids }')"
   if [[ -z "$selected" ]]; then
     log "error" "Codex/Claude/Cline setup exposed no non-model default components"
+    printf '1\n' >&2
     return 1
   fi
+  if acc_tracker_setup_ready "$selected"; then
+    msg "Reusing installed provider tools and skills for the tracker update."
+    printf '0\n' >&2
+    return 0
+  fi
+  msg "Installing standalone Codex/Claude/Cline/Grok setup dependency"
   # Inherit privilege (plain bash) instead of run_as_target. That installer
   # resolves its target user/home from SUDO_USER; run_as_target's `sudo -u`
   # resets SUDO_USER to root inside, so it would resolve root and install into
@@ -362,7 +395,9 @@ install_codex_claude_setup_dependency() {
   # selection belongs to that repository's own menu and must not be silently
   # re-enabled by this required runtime preflight. The explicit ids preserve
   # that boundary with an older framework that emits only three list columns.
-  bash "$CODEX_CLAUDE_SETUP_DIR/install.sh" --select "$selected"
+  bash "$CODEX_CLAUDE_SETUP_DIR/install.sh" --select "$selected" || status=$?
+  printf '%s\n' "$status" >&2
+  return "$status"
 }
 
 # Reuse the enabled focus outline or install it through its owning repository.
