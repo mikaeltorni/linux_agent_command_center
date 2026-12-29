@@ -7,47 +7,6 @@ from workflow_stage_segments import workflow_stage_segments
 from test_standalone_install_common import installed_tracker_modules
 
 
-STAGE_COPY = {
-    'Investigate': 'Inspect code and logs; reproduce the issue',
-    'Plan': 'Choose the change, scope and verification checks',
-    'Establish worktree': 'Create an isolated task checkout',
-    'Write code': '✓ Tests · ✓ Implementation · ✓ Commit',
-    'Write documentation': 'Update, verify and commit the README',
-}
-STAGE_MARKERS = {
-    'complete': '✓',
-    'in_progress': '▶',
-    'pending': '○',
-    'skipped': '⊘',
-}
-
-
-def expected_stage_section(progress):
-    """Build the expanded panel's stage block from independent expected copy.
-
-    Parameters: progress - measured workflow progress.
-    Returns: blank separator, Stages heading, and one labeled line per stage.
-    """
-    print(f'progress=<{len(progress.microsteps)} actions>')
-    lines = ['', 'Stages:']
-    for stage in workflow_stage_segments(progress):
-        description = STAGE_COPY[stage.phase]
-        if stage.phase == 'Write code':
-            labels = []
-            for key, name in [('3.1', 'Tests'), ('3.2', 'Implementation'), ('3.3', 'Commit')]:
-                statuses = {row.status for row in progress.microsteps if row.stage == key}
-                if statuses:
-                    symbol = next(mark for status, mark in [('in_progress', '▶'), ('pending', '○'),
-                                                            ('complete', '✓'), ('skipped', '⊘')]
-                                  if status in statuses)
-                    labels.append(f'{symbol} {name}')
-            description = ' · '.join(labels) or 'Write tests, code, test and commit each feature'
-        marker = STAGE_MARKERS[stage.status]
-        lines.append(f'{marker} {stage.label} · {description}')
-    print(lines)
-    return lines
-
-
 def multi_repo_plan(tmp_path, skipped_stage=False):
     """Save a two-repository plan with repeated setup and feature cycles.
 

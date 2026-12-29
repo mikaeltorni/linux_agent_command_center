@@ -71,7 +71,7 @@ impl Panel {
         result
     }
 
-    /// Add the stages and lists below the title.
+    /// Add the skipped notes, current feature and lists below the title.
     ///
     /// Parameters: self - panel; title - title without a forecast; caption - with it.
     /// Returns: the text.
@@ -81,11 +81,6 @@ impl Panel {
         let mut lines = vec![if title == "Complete" && !empty { String::new() } else { caption }];
         lines.extend(skipped(&self.progress).iter().flat_map(|line| wrap(line, WRAP, "")));
         lines.extend(active);
-        lines.extend([String::new(), "Stages:".into()]);
-        for stage in stages::stages(&self.progress) {
-            let text = format!("{} {} · {}", stages::marker(&stage.status), stage.phase, stage.description);
-            lines.extend(wrap(&text, WRAP, "  "));
-        }
         for (heading, list) in [("Todo:", todo), ("Completed:", done)] {
             if !list.is_empty() {
                 lines.extend([String::new(), heading.into()]);

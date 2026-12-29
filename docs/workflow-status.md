@@ -114,7 +114,7 @@ incoming text in the existing file, and the agent updates the relevant rows.
 The Kitty overlay and taskbar read those updates as they are saved. Questions
 can also show `Question` or `Question answered` without changing measured
 task counts. Left-click anywhere in a Kitty workflow box with details to
-hide its Stages explanations, Todo and Completed lists, skipped stages, and
+hide its Todo and Completed lists, skipped stages, and
 skill names during
 or after a run. The compact box keeps the live progress strip, current
 headline, any time estimate, and a small down arrow. Click it again to
@@ -147,25 +147,6 @@ caption and other segments stay steady. Completed stages keep the full phase
 hue, and pending or skipped stages keep a dimmed phase hue. Initial
 `Awaiting plan` indicators do not pulse. A follow-up awaiting its plan update
 uses the active pulse.
-
-The expanded Kitty hover panel includes a `Stages:` section listing each
-consolidated stage with a status marker (`✓` complete, `▶` in progress, `○`
-pending, `⊘` skipped), its label, and a short description of what the stage
-does, for example:
-
-```text
-Stages:
-✓ Investigate · Inspect code and logs; reproduce the issue
-✓ Plan · Choose the change, scope and verification checks
-▶ Write code · ✓ Worktree · ✓ Tests · ▶ Implementation · ○ Testing · ○ Docs · ○ Commit · ○ Resolver
-```
-
-Each marker on the Write code line summarizes that step across all
-features. During retries, the panel lists each feature separately so you can
-see every failed test or Resolver attempt. The numbered headline still identifies the current feature
-and step, for example `3.2 Write code · 2 out of 7`.
-Stage lines wrap to the panel width with a hanging indent for continuation
-lines, while the compact collapsed box shows only the live headline.
 
 Once the agent has finished writing its plan (the outer `Plan` phase is
 `complete` and each feature has its full set of rows), the panel

@@ -9,7 +9,6 @@ import pytest
 
 import acc_model_status_bar as model
 from agent_workflow_status import NativeWorkflowStarts, read_workflow_progress
-from test_workflow_stage_segments import expected_stage_section
 from outline_panel import _host_with_mock_display
 from test_native_workflow_start import native_event, native_fixture
 from test_workflow_followup_reset import session, submit_prompt, write_plan
@@ -32,7 +31,7 @@ def test_idle_question_opens_fresh_plan_in_both_displays(session, tmp_path, rout
     host, _ = _host_with_mock_display()
     host.set_workflow_project(str(plan))
     assert host.workflow.spec.text().splitlines() == [
-        'Complete', *expected_stage_section(read_workflow_progress(plan))]
+        'Complete']
     turn = 'idle-follow-up'
     prompt = 'Which components should we build next?'
     start = native_event('task_started', clock['epoch'], turn)
@@ -66,8 +65,7 @@ def test_idle_question_opens_fresh_plan_in_both_displays(session, tmp_path, rout
     clock['poll'] += 1
     host._refresh_workflow()
     assert host.workflow.spec.text().splitlines() == [
-        'Question · 3.2 Write code · 1 out of 3',
-        *expected_stage_section(read_workflow_progress(plan))]
+        'Question · 3.2 Write code · 1 out of 3']
     assert model.agent_workflow_payload(row)['label'] == host.workflow.spec.text().splitlines()[0]
     assert archives[0].read_bytes() == old
     print(None)
