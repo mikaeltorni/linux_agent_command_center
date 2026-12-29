@@ -251,7 +251,9 @@ fn launch(argv: Vec<String>, kind: &str, pane: &str, launcher: bool, continuatio
         None => Value::Null,
         Some(last) => json!([
             command,
-            (launcher || kind == "opencode") && !continuation.is_empty() && last == continuation,
+            (launcher || matches!(kind, "opencode" | "antigravity"))
+                && !continuation.is_empty()
+                && last == continuation,
             watch_goal(kind, pane, &command, continuation)
         ]),
     };
