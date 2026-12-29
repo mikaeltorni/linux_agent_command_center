@@ -813,7 +813,10 @@ configure_kitty_titles() {
 #   keys and any hooks the user added themselves. The bottom status bar is wired
 #   by linux_codex_claude_code_setup from the standalone
 #   claude_code_status_bar rendering asset.
+# Parameters: none.
+# Returns: 0 on success, 1 on setup failure, or the cleanup status.
 configure_claude_notifications() {
+  printf 'parameters=none\n' >&2
   local claude_dir="$TARGET_HOME/.claude"
   local hook="$claude_dir/load-project-agents"
 
@@ -822,7 +825,10 @@ configure_claude_notifications() {
   run_as_target "$ACC_RUST_TOOLS_DIR/target/release/acc-installer-config" \
     configure-claude-notifications "$claude_dir/settings.json" "$hook" || return 1
   # Remove the Python hook that earlier versions installed.
-  run_as_target rm -f "$claude_dir/load_project_agents.py" "$claude_dir/acc_logging_utils.py"
+  local status=0
+  run_as_target rm -f "$claude_dir/load_project_agents.py" "$claude_dir/acc_logging_utils.py" || status=$?
+  printf '%s\n' "$status" >&2
+  return "$status"
 }
 
 # ── TTS voice pre-warming ────────────────────────────────────────────────────
