@@ -8,6 +8,33 @@ How the tracker, launchers, and installer fit together.
 - [Technology stack](#technology-stack)
 - [Project structure](#project-structure)
 
+## Overview
+
+```mermaid
+flowchart TD
+    User[User commands and terminal frontends] --> CLI[scripts/codex-agent-tracker]
+    CLI --> Launch[Shared launch and session operations]
+    Launch --> Provider[Installed agent provider CLIs]
+    Provider --> Logs[Provider session logs]
+    CLI <--> State[ACC state and queue files]
+    Logs --> Watcher[Tracker and session readers]
+    State --> Watcher
+    Watcher --> Monitor[tmux monitor and status publishers]
+    Watcher --> Review[Session review and workflow views]
+
+    Install[Standalone or setup-chain installer] --> Shared[lib/codex_agent_tracker.sh]
+    Shared --> Modules[Installed Python and Rust helpers]
+    Shared --> Units[Shell helpers and user services]
+    Modules --> CLI
+    Units --> Watcher
+    Skills[Programming prompt skill source] --> PromptDeploy[Programming prompt deployment]
+    PromptDeploy --> Provider
+```
+
+The CLI coordinates launches and state. Provider tools keep their own session
+logs, which the tracker reads to update monitor and review views. Installation
+uses the shared shell boundary to deploy runtime modules and user services.
+
 ## Tracker and launcher architecture
 
 `scripts/codex-agent-tracker` is the main CLI. It records live agent state in `~/.local/state/codex-agent-tracker/state.json`, watches Codex session logs, updates queue state, and renders the tmux monitor.
