@@ -174,6 +174,7 @@ Export these before you start an agent.
 | `VIBE_ACTIVE_MODEL` | Vibe's own setting | Vibe model alias. |
 | `OPENCODE_VARIANT` | `high` | OpenCode reasoning level. The installer saves it in the ACC settings file. |
 | `ACC_OPENCODE_FREE_AUTOCONTINUE` | on | `0` stops automatic resuming after an OpenCode free-tier limit. |
+| `ACC_ANTIGRAVITY_QUOTA_AUTOCONTINUE` | on | `0` stops the quota retry countdown and automatic resuming after an Antigravity quota limit. |
 | `OPENCODE_FREE_DAILY_REQUEST_CAP` | `200` | Daily request limit used for the OpenCode free-tier estimate. |
 | `AGY_CLI_HIDE_ACCOUNT_INFO` | `1` | `0` shows your account details in Antigravity. |
 | `ACC_RATE_LIMIT_WATCH_INTERVAL` | `30` | Seconds between refreshes of the rate-limit windows. |

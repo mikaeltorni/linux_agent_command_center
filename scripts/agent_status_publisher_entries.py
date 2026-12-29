@@ -9,6 +9,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Mapping
 from agent_task_estimation import TaskTimeHistory, attach_task_estimates, task_time_dimensions, workflow_source
+from antigravity_quota_continue import antigravity_queued_reset_at
 from antigravity_status import antigravity_footer_subagents
 from tracker_sessions import read_task_category, save_observed_reasoning_efforts
 from agent_phase_resolve import (
@@ -126,6 +127,10 @@ def _settle_terminal(poll: _EntryPoll, reg: dict[str, Any], tmux_name: str) -> _
     else:
         reset_at = None
     turn = _terminal_turn(poll, reg, agent, pane)
+    if kind == "antigravity" and reset_at is None:
+        reset_at = antigravity_queued_reset_at(
+            reg, pane.text, now=poll.reference, state_dir=poll.state_dir, turn_active=turn.active,
+        )
     phase_reset = reset_at or retained_scrolled_reset(
         pane.text, previous_pane=pane.previous, now=poll.reference,
     )

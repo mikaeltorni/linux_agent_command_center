@@ -17,7 +17,7 @@ install_tracker_modules() {
     acc_window_icons
     acc_workspace_placement active_harnesses agent_activity_age
     agent_model_catalog agent_note_tags agent_parameter_catalog agent_phase_resolve
-    agent_status_publisher agent_task_estimation
+    agent_status_publisher agent_task_estimation antigravity_quota_continue
     agent_workflow_status codex_accounts codex_failover codex_model_definitions
     kitty_background_logo kitty_outline kitty_session_title
     opencode_status openrouter_key
