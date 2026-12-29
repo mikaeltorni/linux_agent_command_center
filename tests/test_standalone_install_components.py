@@ -257,10 +257,27 @@ def test_tts_announcements_is_an_optional_acc_component():
     Returns: None.
     """
     print("parameters=none")
-    listing = subprocess.run(["bash", str(ROOT_DIR / "install.sh"), "--list-components"],
-                             capture_output=True, text=True, check=False)
-    assert listing.returncode == 0, listing.stderr
-    entry = next(line for line in listing.stdout.splitlines() if line.startswith("tts_announcements\t"))
+    command = ["bash", str(ROOT_DIR / "install.sh"), "--list-components"]
+    quiet_env = {key: value for key, value in os.environ.items() if key != "MT_STACK_VERBOSE"}
+    verbose_env = {**quiet_env, "MT_STACK_VERBOSE": "1"}
+    quiet = subprocess.run(command, env=quiet_env, capture_output=True, text=True, check=False)
+    verbose = subprocess.run(command, env=verbose_env, capture_output=True, text=True, check=False)
+    assert quiet.returncode == 0, quiet.stderr
+    assert verbose.returncode == 0, verbose.stderr
+    assert quiet.stdout == verbose.stdout
+    assert quiet.stderr == ""
+    assert "override=" in verbose.stderr
+    assert "parameters=none" in verbose.stderr
+    assert "\n0\n" in verbose.stderr
+    invalid_command = ["bash", str(ROOT_DIR / "install.sh"), "--select", "__mt_stack_missing_component__"]
+    quiet_failure = subprocess.run(invalid_command, env=quiet_env, capture_output=True, text=True, check=False)
+    verbose_failure = subprocess.run(invalid_command, env=verbose_env, capture_output=True, text=True, check=False)
+    assert quiet_failure.returncode != 0
+    assert verbose_failure.returncode == quiet_failure.returncode
+    assert quiet_failure.stdout == verbose_failure.stdout
+    assert "malformed component identifier" in quiet_failure.stderr
+    assert "malformed component identifier" in verbose_failure.stderr
+    entry = next(line for line in quiet.stdout.splitlines() if line.startswith("tts_announcements\t"))
     assert entry.split("\t")[2] == "off"
     print(None)
 

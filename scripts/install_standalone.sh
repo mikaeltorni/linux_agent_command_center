@@ -46,7 +46,9 @@ ACC_DIR="${ACC_DIR:-$SCRIPT_DIR}"
 # $3 - file identifying the owner checkout for this integration.
 # Returns: the chosen directory on stdout and a zero exit status.
 acc_install_owner_path() {
-  printf 'override=%s owner=%s marker=%s\n' "$1" "$2" "$3" >&2
+  if [[ "${MT_STACK_VERBOSE:-0}" == "1" ]]; then
+    printf 'override=%s owner=%s marker=%s\n' "$1" "$2" "$3" >&2
+  fi
   local sibling="${SCRIPT_DIR%/*}/$2" result="${1:-$TARGET_HOME/projects/$2}"
   if [[ -z "$1" && -f "$sibling/$3" ]]; then
     result="$sibling"
@@ -131,12 +133,16 @@ acc_ensure_linked_repository() {
 # Parameters: $1 - installed collector path.
 # Returns: zero if the executable provides both Python entrypoints.
 acc_counter_ready() {
-  printf 'installed=%s\n' "$1" >&2
+  if [[ "${MT_STACK_VERBOSE:-0}" == "1" ]]; then
+    printf 'installed=%s\n' "$1" >&2
+  fi
   local status=1
   if [[ -x "$1" ]] && grep -q '^def commit_activity(' "$1" && grep -q '^def read_rollout(' "$1"; then
     status=0
   fi
-  printf '%s\n' "$status" >&2
+  if [[ "${MT_STACK_VERBOSE:-0}" == "1" ]]; then
+    printf '%s\n' "$status" >&2
+  fi
   return "$status"
 }
 
@@ -144,7 +150,9 @@ acc_counter_ready() {
 # Parameters: none; uses the target home and an optional checkout override.
 # Returns: zero when the collector is installed, otherwise failure.
 install_codex_token_counter_dependency() {
-  printf 'parameters=none\n' >&2
+  if [[ "${MT_STACK_VERBOSE:-0}" == "1" ]]; then
+    printf 'parameters=none\n' >&2
+  fi
   local installed="$TARGET_HOME/.local/bin/linux_codex_token_counter.py" checkout status=0
   if ! acc_counter_ready "$installed"; then
     checkout="$(acc_install_owner_path "${CODEX_TOKEN_COUNTER_DIR:-}" linux_codex_token_counter_dep install.sh)"
@@ -157,7 +165,9 @@ install_codex_token_counter_dependency() {
       status=1
     fi
   fi
-  printf '%s\n' "$status" >&2
+  if [[ "${MT_STACK_VERBOSE:-0}" == "1" ]]; then
+    printf '%s\n' "$status" >&2
+  fi
   return "$status"
 }
 
@@ -173,7 +183,9 @@ install_codex_token_counter_dependency() {
 # that omits agent_tracker from shipping wrappers that point at a missing file.
 # Parameters: none. Returns: successful installation status.
 preinstall_agent_command_center_runtime() {
-  printf 'parameters=none\n'
+  if [[ "${MT_STACK_VERBOSE:-0}" == "1" ]]; then
+    printf 'parameters=none\n'
+  fi
   install_codex_token_counter_dependency || return 1
   local bin_dir="$TARGET_HOME/.local/bin"
   run_as_target mkdir -p "$bin_dir"
@@ -204,7 +216,9 @@ preinstall_agent_command_center_runtime() {
   local bg_logo_icon_dir="$TARGET_HOME/.local/share/acc-afk-icons"
   run_as_target mkdir -p "$bg_logo_icon_dir" || return 1
   run_as_target cp "$SCRIPT_DIR/assets/afk-icons"/*.{png,svg} "$bg_logo_icon_dir/" || return 1
-  printf '0\n'
+  if [[ "${MT_STACK_VERBOSE:-0}" == "1" ]]; then
+    printf '0\n'
+  fi
 }
 
 # Rebuild generated tracker files when the tracker was already installed but
@@ -251,7 +265,9 @@ refresh_installed_agent_tracker_runtime() {
 # Parameters: none.
 # Returns: zero after refresh, or the speech installer failure status.
 refresh_installed_agent_wrappers() {
-  printf 'parameters=none\n'
+  if [[ "${MT_STACK_VERBOSE:-0}" == "1" ]]; then
+    printf 'parameters=none\n'
+  fi
   local refreshed=0
   if detect_codex_wrapper ||
       detect_broken_generated_launcher "$TARGET_HOME/.local/bin/codex"; then
@@ -297,7 +313,9 @@ refresh_installed_agent_wrappers() {
       configure_tts_announcements || status=$?
     fi
   fi
-  printf '%s\n' "$status"
+  if [[ "${MT_STACK_VERBOSE:-0}" == "1" ]]; then
+    printf '%s\n' "$status"
+  fi
   return "$status"
 }
 
@@ -309,7 +327,9 @@ refresh_installed_agent_wrappers() {
 # Parameters: none.
 # Returns: 0 after refreshing installed harness files and ACC tools.
 refresh_harnesses_from_source() {
-  printf 'parameters=none\n'
+  if [[ "${MT_STACK_VERBOSE:-0}" == "1" ]]; then
+    printf 'parameters=none\n'
+  fi
   msg "Refreshing Agent Command Center harnesses from $SCRIPT_DIR"
 
   # The installed monitor handles runtime updates in place. Leave service
@@ -330,7 +350,9 @@ refresh_harnesses_from_source() {
   fi
   flush_systemd_reload
   unset ACC_SKIP_SERVICE_START ACC_HARNESS_REFRESH_ONLY
-  printf '0\n'
+  if [[ "${MT_STACK_VERBOSE:-0}" == "1" ]]; then
+    printf '0\n'
+  fi
   return 0
 }
 
@@ -338,7 +360,9 @@ refresh_harnesses_from_source() {
 # Parameters: $1 - comma-separated component IDs selected from the setup manifest.
 # Returns: 0 for a verified tracker-only refresh, 1 when setup must run.
 acc_tracker_setup_ready() {
-  printf 'selected=%s\n' "$1" >&2
+  if [[ "${MT_STACK_VERBOSE:-0}" == "1" ]]; then
+    printf 'selected=%s\n' "$1" >&2
+  fi
   local status=1 detected
   if [[ "${ISC_ARGUMENT_MODE:-}" == select && "${ISC_SELECTED_APPLY:-}" == agent_tracker &&
         "${INSTALLER_UPDATE_REPOS:-0}" != 1 && -f "$TARGET_HOME/.config/codex-agent-tracker/env" ]] &&
@@ -352,7 +376,9 @@ acc_tracker_setup_ready() {
         }' <<< "$detected"; then
     status=0
   fi
-  printf '%s\n' "$status" >&2
+  if [[ "${MT_STACK_VERBOSE:-0}" == "1" ]]; then
+    printf '%s\n' "$status" >&2
+  fi
   return "$status"
 }
 
@@ -360,15 +386,24 @@ acc_tracker_setup_ready() {
 # Parameters: none. Uses the configured setup checkout and its repository URL.
 # Returns: the setup installer status, or 1 if setup is unavailable.
 install_codex_claude_setup_dependency() {
-  printf 'parameters=none\n' >&2
+  if [[ "${MT_STACK_VERBOSE:-0}" == "1" ]]; then
+    printf 'parameters=none\n' >&2
+  fi
   local status=0
   acc_ensure_linked_repository \
     "standalone Codex/Claude/Cline/Grok setup" \
     "$CODEX_CLAUDE_SETUP_DIR" \
-    "$CODEX_CLAUDE_SETUP_REPO_URL" || { printf '1\n' >&2; return 1; }
+    "$CODEX_CLAUDE_SETUP_REPO_URL" || {
+      if [[ "${MT_STACK_VERBOSE:-0}" == "1" ]]; then
+        printf '1\n' >&2
+      fi
+      return 1
+    }
   if [[ ! -f "$CODEX_CLAUDE_SETUP_DIR/install.sh" ]]; then
     log "error" "Standalone Codex/Claude installer missing: $CODEX_CLAUDE_SETUP_DIR/install.sh"
-    printf '1\n' >&2
+    if [[ "${MT_STACK_VERBOSE:-0}" == "1" ]]; then
+      printf '1\n' >&2
+    fi
     return 1
   fi
   local selected=""
@@ -376,12 +411,16 @@ install_codex_claude_setup_dependency() {
     | awk -F '\t' '$3 == "on" && $4 != "Models" && $1 != "qwen3_8_27b_model" && $1 != "custom_coding_model" && $1 != "skill-general-programming-guidelines" { ids = ids (ids ? "," : "") $1 } END { print ids }')"
   if [[ -z "$selected" ]]; then
     log "error" "Codex/Claude/Cline setup exposed no non-model default components"
-    printf '1\n' >&2
+    if [[ "${MT_STACK_VERBOSE:-0}" == "1" ]]; then
+      printf '1\n' >&2
+    fi
     return 1
   fi
   if acc_tracker_setup_ready "$selected"; then
     msg "Reusing installed provider tools and skills for the tracker update."
-    printf '0\n' >&2
+    if [[ "${MT_STACK_VERBOSE:-0}" == "1" ]]; then
+      printf '0\n' >&2
+    fi
     return 0
   fi
   msg "Installing standalone Codex/Claude/Cline/Grok setup dependency"
@@ -396,7 +435,9 @@ install_codex_claude_setup_dependency() {
   # re-enabled by this required runtime preflight. The explicit ids preserve
   # that boundary with an older framework that emits only three list columns.
   bash "$CODEX_CLAUDE_SETUP_DIR/install.sh" --select "$selected" || status=$?
-  printf '%s\n' "$status" >&2
+  if [[ "${MT_STACK_VERBOSE:-0}" == "1" ]]; then
+    printf '%s\n' "$status" >&2
+  fi
   return "$status"
 }
 
@@ -404,18 +445,24 @@ install_codex_claude_setup_dependency() {
 # Parameters: none; uses WINDOW_SELECTION_INDICATOR_DIR and its repository URL.
 # Returns: zero when the focus outline is installed, or a dependency failure.
 install_window_selection_indicator_dependency() {
-  printf 'parameters=none\n' >&2
+  if [[ "${MT_STACK_VERBOSE:-0}" == "1" ]]; then
+    printf 'parameters=none\n' >&2
+  fi
   local status=0
   if ! acc_ensure_linked_repository \
     "window selection indicator" \
     "$WINDOW_SELECTION_INDICATOR_DIR" \
     "$WINDOW_SELECTION_INDICATOR_REPO_URL"; then
-    printf '1\n' >&2
+    if [[ "${MT_STACK_VERBOSE:-0}" == "1" ]]; then
+      printf '1\n' >&2
+    fi
     return 1
   fi
   if [[ ! -f "$WINDOW_SELECTION_INDICATOR_DIR/install.sh" ]]; then
     log "error" "Window selection installer missing: $WINDOW_SELECTION_INDICATOR_DIR/install.sh"
-    printf '1\n' >&2
+    if [[ "${MT_STACK_VERBOSE:-0}" == "1" ]]; then
+      printf '1\n' >&2
+    fi
     return 1
   fi
   if ! bash "$WINDOW_SELECTION_INDICATOR_DIR/install.sh" --detect |
@@ -423,7 +470,9 @@ install_window_selection_indicator_dependency() {
     msg "Installing window selection indicator dependency"
     bash "$WINDOW_SELECTION_INDICATOR_DIR/install.sh" --select outline || status=$?
   fi
-  printf '%s\n' "$status" >&2
+  if [[ "${MT_STACK_VERBOSE:-0}" == "1" ]]; then
+    printf '%s\n' "$status" >&2
+  fi
   return "$status"
 }
 
@@ -497,10 +546,14 @@ install_tts_announcements() {
   # Delegate hook configuration to the standalone TTS owner.
   # Parameters: none.
   # Returns: zero when disabled or after successful installation; failure otherwise.
-  printf 'parameters=none\n' >&2
+  if [[ "${MT_STACK_VERBOSE:-0}" == "1" ]]; then
+    printf 'parameters=none\n' >&2
+  fi
   if [ "$ACC_INSTALL_TTS_ANNOUNCEMENTS" != "1" ]; then
     msg "Skipping optional linked TTS announcements installer (set ACC_INSTALL_TTS_ANNOUNCEMENTS=1 to run it)"
-    printf '0\n' >&2
+    if [[ "${MT_STACK_VERBOSE:-0}" == "1" ]]; then
+      printf '0\n' >&2
+    fi
     return 0
   fi
 
@@ -509,7 +562,9 @@ install_tts_announcements() {
     "$TTS_ANNOUNCEMENTS_DIR" \
     "$TTS_ANNOUNCEMENTS_REPO_URL" || {
       msg "TTS announcements repository unavailable"
-      printf '1\n' >&2
+      if [[ "${MT_STACK_VERBOSE:-0}" == "1" ]]; then
+        printf '1\n' >&2
+      fi
       return 1
     }
 
@@ -519,13 +574,22 @@ install_tts_announcements() {
     # ACC retains its tracker, title, summary and lifecycle ownership.
     local status=0
     run_as_target bash "$TTS_ANNOUNCEMENTS_DIR/install.sh" --prepare-speech || status=$?
-    if (( status != 0 )); then printf '%s\n' "$status" >&2; return "$status"; fi
+    if (( status != 0 )); then
+      if [[ "${MT_STACK_VERBOSE:-0}" == "1" ]]; then
+        printf '%s\n' "$status" >&2
+      fi
+      return "$status"
+    fi
   else
     msg "TTS announcements installer not found at '$TTS_ANNOUNCEMENTS_DIR/install.sh'"
-    printf '1\n' >&2
+    if [[ "${MT_STACK_VERBOSE:-0}" == "1" ]]; then
+      printf '1\n' >&2
+    fi
     return 1
   fi
-  printf '0\n' >&2
+  if [[ "${MT_STACK_VERBOSE:-0}" == "1" ]]; then
+    printf '0\n' >&2
+  fi
 }
 
 # run_lmstudio_local_agents_installer - run the linked LM Studio owner repo with
@@ -623,10 +687,18 @@ source "$SCRIPT_DIR/installer/components.sh"
 # Parameters: none; uses the shared framework's prepared component plan.
 # Returns: zero on success or a component application or AFK refresh failure status.
 main() {
-  printf 'parameters=none\n' >&2
+  if [[ "${MT_STACK_VERBOSE:-0}" == "1" ]]; then
+    printf 'parameters=none\n' >&2
+  fi
   local component_rc=0 afk_rc=0
   # Resolve the shared menu before installing packages, dependencies, or files.
-  isc_plan_install || { component_rc=$?; printf '%s\n' "$component_rc" >&2; return "$component_rc"; }
+  isc_plan_install || {
+    component_rc=$?
+    if [[ "${MT_STACK_VERBOSE:-0}" == "1" ]]; then
+      printf '%s\n' "$component_rc" >&2
+    fi
+    return "$component_rc"
+  }
   if [[ "$ISC_PLAN_ACTION" == install ]]; then
     msg "Installing Agent Command Center for $TARGET_USER"
     # Keep the dispatcher available for wrappers even with the tracker off.
@@ -645,7 +717,9 @@ main() {
 
   _isc_apply_plan "$ISC_ARGUMENT_ORIGIN" || component_rc=$?
   if [[ "$ISC_PLAN_ACTION" != install ]]; then
-    printf '%s\n' "$component_rc" >&2
+    if [[ "${MT_STACK_VERBOSE:-0}" == "1" ]]; then
+      printf '%s\n' "$component_rc" >&2
+    fi
     return "$component_rc"
   fi
 
@@ -653,15 +727,21 @@ main() {
   refresh_installed_agent_tracker_runtime
   refresh_installed_afk_indicator || afk_rc=$?
   if (( component_rc != 0 )); then
-    printf '%s\n' "$component_rc" >&2
+    if [[ "${MT_STACK_VERBOSE:-0}" == "1" ]]; then
+      printf '%s\n' "$component_rc" >&2
+    fi
     return "$component_rc"
   fi
   if (( afk_rc != 0 )); then
-    printf '%s\n' "$afk_rc" >&2
+    if [[ "${MT_STACK_VERBOSE:-0}" == "1" ]]; then
+      printf '%s\n' "$afk_rc" >&2
+    fi
     return "$afk_rc"
   fi
   msg "Agent Command Center installed. Restart shells or source ~/.config/codex-agent-tracker/env."
-  printf '0\n' >&2
+  if [[ "${MT_STACK_VERBOSE:-0}" == "1" ]]; then
+    printf '0\n' >&2
+  fi
   return 0
 }
 

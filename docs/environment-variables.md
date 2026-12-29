@@ -150,6 +150,7 @@ Set these in front of the install command, for example
 | `TTS_ANNOUNCEMENTS_DIR` | `~/projects/linux_codex_claude_code_tts_announcements` | Folder of the speech repository. |
 | `LINUX_KITTY_TERMINAL_DESCRIPTION_DIR` | `~/projects/linux_kitty_terminal_description` | Folder of the Kitty titles repository. |
 | `INSTALLER_UPDATE_REPOS` | `0` | `1` lets the installer update cloned sibling repositories and reruns provider setup even for a tracker-only update. |
+| `MT_STACK_VERBOSE` | `0` | Set to `1` to print owner installer diagnostic traces to stderr. |
 | `GRAPHIFY_PACKAGE` | pinned version | Exact graphify package to install. |
 | `GRAPHIFY_UPGRADE` | `0` | `1` asks for a graphify upgrade. |
 | `PXPIPE_NPM_PACKAGE` | pinned version | Exact pxpipe package to install. |

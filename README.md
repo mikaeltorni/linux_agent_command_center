@@ -167,6 +167,7 @@ ACC works without any of these. The installer writes its settings to `~/.config/
 | `CODEX_CLAUDE_SETUP_DIR` | auto-detected | Location of the agent CLI setup repository |
 | `WINDOW_SELECTION_INDICATOR_DIR` | auto-detected | Location of the window outline repository |
 | `PROGRAMMING_PROMPTS_DIR` | `~/projects/programming_prompts` | Location of the skills repository |
+| `MT_STACK_VERBOSE` | `0` | Set to `1` to print owner installer diagnostic traces to stderr |
 
 Never commit API keys. `.env` is ignored by git. The [ACC environment variable reference](docs/environment-variables.md) lists every variable, including internal ones.
 
