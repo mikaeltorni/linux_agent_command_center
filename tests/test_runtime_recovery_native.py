@@ -438,4 +438,46 @@ def test_opencode_status_public_native_turn_compatibility(tmp_path: Path, monkey
     now = datetime.fromtimestamp(1002, timezone.utc)
     result = opencode_status.native_turn(reg, now)
     assert result == (datetime.fromtimestamp(1000, timezone.utc), None)
+
+
+@pytest.mark.parametrize("time_busy,time_idle,idle_outcome,tool_part,expected", [
+    (1_000, None, None, None, ("open", 0)),
+    (1_000, 900, "succeeded", None, ("open", 0)),
+    (1_000, 1_001, "interrupted", None, ("interrupted", 1_001 * 1_000_000)),
+    (1_000, 1_500, "interrupted", None, ("", 0)),
+    (1_000, 1_001, "succeeded", None, ("", 0)),
+    (1_000, None, None, ("question", "pending", False), ("", 0)),
+    (OPENCODE_BOOT_NS // 1_000_000, None, None, None, ("", 0)),
+])
+def test_opencode_v2_recovery_turn_state(
+    tmp_path: Path, time_busy: int, time_idle: int | None, idle_outcome: str | None,
+    tool_part: tuple[str, str, bool] | None, expected: tuple[str, int],
+) -> None:
+    """Classify OpenCode v2 session_v2/session_message/session_part turns for boot recovery.
+
+    Parameters: tmp_path - isolated database root; time_busy - busy start ms; time_idle - idle end ms;
+        idle_outcome - v2 idle outcome; tool_part - optional (name, status, interrupted) tool row;
+        expected - expected recovery state and end timestamp in ns.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path} time_busy={time_busy} time_idle={time_idle} "
+          f"idle_outcome={idle_outcome} tool_part={tool_part} expected={expected}", file=sys.stderr)
+    path = tmp_path / "opencode.db"
+    with sqlite3.connect(path) as db:
+        db.execute("CREATE TABLE session_v2(id TEXT PRIMARY KEY, time_busy INTEGER, time_idle INTEGER, idle_outcome TEXT)")
+        db.execute("CREATE TABLE session_message(id TEXT PRIMARY KEY, session_id TEXT, type TEXT, seq INTEGER, time_created INTEGER, data TEXT)")
+        db.execute("CREATE TABLE session_part(message_id TEXT, session_id TEXT, ordinal INTEGER, type TEXT, time_created INTEGER, data TEXT)")
+        db.execute("INSERT INTO session_v2 VALUES (?, ?, ?, ?)", ("ses-v2", time_busy, time_idle, idle_outcome))
+        db.execute("INSERT INTO session_message VALUES (?, ?, ?, ?, ?, ?)",
+                   ("msg-a1", "ses-v2", "assistant", 2, time_busy + 10, json.dumps({"time": {"created": time_busy + 10}})))
+        if tool_part is not None:
+            name, status, interrupted = tool_part
+            db.execute("INSERT INTO session_part VALUES (?, ?, ?, ?, ?, ?)",
+                       ("msg-a1", "ses-v2", 0, "tool", time_busy + 20, json.dumps({
+                           "type": "tool", "name": name,
+                           "state": {"status": status, "metadata": {"interrupted": interrupted}},
+                       })))
+    result = history.opencode_recovery_turn_state(path, "ses-v2", "exec-1", OPENCODE_BOOT_NS)
+    assert result == expected
+    print(None, file=sys.stderr)
     print(None)

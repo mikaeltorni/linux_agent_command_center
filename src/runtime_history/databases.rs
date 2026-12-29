@@ -283,6 +283,74 @@ fn recovery_answer(created: &Cell, finish: &Cell, completed: &Cell, error: &Cell
     state(if open { "open" } else { "" }, 0)
 }
 
+/// Classify an OpenCode v2 session from session_v2, session_message and session_part.
+/// Parameters: database - open read-only SQLite connection; session_id - exact session; boot_ns - exclusive boot cutoff.
+/// Returns: Some((state, end_ns)) when a session_v2 row exists, or None to fall back to v1 tables.
+fn opencode_v2_recovery_turn_state(database: &Connection, session_id: &str, boot_ns: i64) -> Option<(String, i64)> {
+    eprintln!("opencode_v2_recovery_turn_state session={session_id} boot_ns={boot_ns}");
+    let row = database.query_row(
+        "SELECT time_busy, time_idle, idle_outcome FROM session_v2 WHERE id = ?",
+        [session_id],
+        |row| Ok((row.get::<_, Cell>(0)?, row.get::<_, Cell>(1)?, row.get::<_, Cell>(2)?)),
+    ).ok()?;
+    let (busy_cell, idle_cell, outcome_cell) = row;
+    let Cell::Integer(time_busy) = busy_cell else {
+        let result = state("", 0);
+        eprintln!("result={result:?}");
+        return Some(result);
+    };
+    if integer_ns(time_busy, boot_ns).is_none() {
+        let result = state("", 0);
+        eprintln!("result={result:?}");
+        return Some(result);
+    }
+    let waiting = database.prepare(
+        "SELECT json_extract(data, '$.name'), json_extract(data, '$.state.status'),
+                json_extract(data, '$.state.metadata.interrupted')
+         FROM session_part
+         WHERE session_id = ? AND type = 'tool' AND time_created >= ?",
+    ).ok().and_then(|mut stmt| {
+        let rows = stmt.query_map(rusqlite::params![session_id, time_busy], |row| {
+            Ok((row.get::<_, Cell>(0)?, row.get::<_, Cell>(1)?, row.get::<_, Cell>(2)?))
+        }).ok()?;
+        let tools: Vec<(Cell, Cell, Cell)> = rows.collect::<rusqlite::Result<_>>().ok()?;
+        Some(tools.iter().any(|(name, status, interrupted)| {
+            matches!(text(name), Some("question" | "plan_exit"))
+                && (matches!(text(status), Some("pending" | "running")) || cell_truthy(interrupted))
+        }))
+    }).unwrap_or(false);
+    if waiting {
+        let result = state("", 0);
+        eprintln!("result={result:?}");
+        return Some(result);
+    }
+    let result = match idle_cell {
+        Cell::Integer(time_idle) if time_idle >= time_busy => {
+            let outcome = text(&outcome_cell).map(str::to_owned).or_else(|| {
+                database.query_row(
+                    "SELECT json_extract(data, '$.outcome') FROM session_message
+                     WHERE session_id = ? AND type = 'idle' AND time_created >= ?
+                     ORDER BY seq DESC, time_created DESC LIMIT 1",
+                    rusqlite::params![session_id, time_busy],
+                    |row| row.get::<_, Option<String>>(0),
+                ).ok().flatten()
+            });
+            if matches!(outcome.as_deref(), Some("interrupted" | "aborted")) {
+                if let Some(end_ns) = integer_ns(time_idle, boot_ns) {
+                    state("interrupted", end_ns)
+                } else {
+                    state("", 0)
+                }
+            } else {
+                state("", 0)
+            }
+        }
+        _ => state("open", 0),
+    };
+    eprintln!("result={result:?}");
+    Some(result)
+}
+
 /// Read the latest saved OpenCode prompt and classify its recovery state.
 ///
 /// Parameters: path - native database; session_id - exact session; turn_id - saved user message;
@@ -297,6 +365,9 @@ pub fn opencode_recovery_turn_state(path: &Path, session_id: &str, turn_id: &str
     let Ok(database) = read_only(&absolute) else { return state("", 0) };
     if database.execute("BEGIN", []).is_err() {
         return state("", 0);
+    }
+    if let Some(v2) = opencode_v2_recovery_turn_state(&database, session_id, boot_ns) {
+        return v2;
     }
     let user = database.query_row(
         "SELECT id, time_created FROM message

@@ -28,9 +28,7 @@ async function run(tracker, args, options) {
   console.error("ACC OpenCode tracker=%s args=<redacted> options=timeout:%s env:<redacted>", tracker, options.timeout)
   const child = spawn(tracker, args, { ...options, stdio: "ignore" })
   const [code, signal] = await once(child, "close")
-  if (code !== 0) {
-    throw Object.assign(new Error("Tracker command failed"), { code: signal ?? code })
-  }
+  if (code !== 0) throw Object.assign(new Error("Tracker command failed"), { code: signal ?? code })
   console.error("ACC OpenCode tracker complete result=undefined")
 }
 
@@ -64,10 +62,12 @@ function parseEvent(event) {
   const type = event.type
   const payload = event.properties ?? event.data ?? {}
   const message = type === "message.updated" ? (payload.info ?? payload.message) : undefined
-  const session = message?.sessionID ?? payload.form?.sessionID ?? payload.sessionID ?? payload.session?.id
+  const session = message?.sessionID ?? payload.form?.sessionID ?? payload.sessionID ?? payload.session?.id ?? event.sessionID
+  const inlineChild = Boolean(payload.parentID || payload.session?.parentID)
+  const fallbackTurn = String(payload.executionID ?? payload.turnID ?? payload.messageID ?? event.id ?? `exec-${session}-${Date.now()}`)
   const attentionRequest = type === "form.created" ? payload.form?.id : payload.id
   const answeredRequest = (type === "form.replied" || type === "form.cancelled") ? payload.id : (payload.requestID ?? payload.id)
-  const parsed = { type, eventId: event.id ?? "", payload, message, session, attentionRequest, answeredRequest }
+  const parsed = { type, payload, message, session, inlineChild, fallbackTurn, attentionRequest, answeredRequest }
   console.error("ACC OpenCode parseEvent type=%s hasSession=%s", parsed.type, Boolean(parsed.session))
   return parsed
 }
@@ -127,13 +127,14 @@ function createSessionHierarchy(sessionSource) {
 
   /**
    * Determine whether a session is a child/subagent session.
-   * Parameters: sessionID - provider session id.
+   * Parameters: sessionID - provider session id; inlineChild - true when event payload carries parentID.
    * Returns: true when the session has a parentID, false otherwise.
    */
-  async function isChild(sessionID) {
-    console.error("ACC OpenCode isChild sessionID=%s", sessionID)
-    let result = false
-    if (sessionID) {
+  async function isChild(sessionID, inlineChild = false) {
+    console.error("ACC OpenCode isChild sessionID=%s inlineChild=%s", sessionID, inlineChild)
+    let result = Boolean(inlineChild)
+    if (result && sessionID) remember(sessionID, true)
+    else if (sessionID) {
       if (knownChild.has(sessionID)) {
         result = knownChild.get(sessionID)
       } else {
@@ -206,7 +207,7 @@ function consumeQueuedInbox(state, session, inboxID) {
  */
 async function handleInboxEvent(parsed, state, hierarchy, actions) {
   console.error("ACC OpenCode handleInboxEvent type=%s", parsed.type)
-  const { type, payload, session } = parsed
+  const { type, payload, session, inlineChild } = parsed
   if (!session || (type !== "session.inbox.enqueued" && type !== "session.inbox.delivered" && type !== "session.inbox.cancelled")) {
     console.error("ACC OpenCode handleInboxEvent handled=false")
     return false
@@ -220,7 +221,7 @@ async function handleInboxEvent(parsed, state, hierarchy, actions) {
       const ignored = state.ignoredBySession.get(session) ?? new Set()
       ignored.add(inboxID)
       state.ignoredBySession.set(session, ignored)
-    } else if (!(await hierarchy.isChild(session))) {
+    } else if (!(await hierarchy.isChild(session, inlineChild))) {
       const prompt = typeof item.payload?.text === "string" ? item.payload.text : ""
       if (!state.active.has(session)) await actions.startTurn(session, inboxID, prompt)
       else {
@@ -233,7 +234,7 @@ async function handleInboxEvent(parsed, state, hierarchy, actions) {
   } else if (inboxID) {
     const wasIgnored = state.ignoredBySession.get(session)?.has(inboxID) ?? false
     const queued = consumeQueuedInbox(state, session, inboxID)
-    if (!wasIgnored && !(await hierarchy.isChild(session))) {
+    if (!wasIgnored && !(await hierarchy.isChild(session, inlineChild))) {
       const current = state.active.get(session)
       if (!current) await actions.startTurn(session, inboxID, queued?.prompt ?? "")
       else if (current.id !== inboxID && queued?.prompt) await actions.steerTurn(session, current.id, queued.prompt)
@@ -251,16 +252,16 @@ async function handleInboxEvent(parsed, state, hierarchy, actions) {
  */
 async function handleExecutionEvent(parsed, state, hierarchy, actions) {
   console.error("ACC OpenCode handleExecutionEvent type=%s", parsed.type)
-  const { type, payload, session, eventId } = parsed
+  const { type, payload, session, inlineChild, fallbackTurn } = parsed
   let handled = Boolean(session)
   if (session && type === "session.execution.started") {
-    if (!(await hierarchy.isChild(session)) && !state.active.has(session)) {
+    if (!(await hierarchy.isChild(session, inlineChild)) && !state.active.has(session)) {
       const nextInbox = state.sessionQueue.get(session)?.[0] ?? ""
       if (nextInbox) {
         const queued = consumeQueuedInbox(state, session, nextInbox)
         await actions.startTurn(session, nextInbox, queued?.prompt ?? "")
       } else if (!(state.ignoredBySession.get(session)?.size)) {
-        await actions.startTurn(session, eventId || `exec-${session}-${Date.now()}`, "")
+        await actions.startTurn(session, fallbackTurn, "")
       }
     }
   } else if (session && type === "session.execution.succeeded") {
@@ -285,9 +286,11 @@ async function handleExecutionEvent(parsed, state, hierarchy, actions) {
  */
 async function handleLegacyAndAttention(parsed, state, hierarchy, actions) {
   console.error("ACC OpenCode handleLegacyAndAttention type=%s", parsed.type)
-  const { type, payload, message, session } = parsed
+  const { type, payload, message, session, inlineChild, fallbackTurn } = parsed
   if (message?.role === "user" && session && message.id && state.active.get(session)?.id !== message.id) {
-    if (!(await hierarchy.isChild(session))) await actions.startTurn(session, message.id, "")
+    if (!(await hierarchy.isChild(session, inlineChild))) await actions.startTurn(session, message.id, "")
+  } else if (session && type === "session.status" && payload.status?.type === "busy" && !state.active.has(session)) {
+    if (!(await hierarchy.isChild(session, inlineChild))) await actions.startTurn(session, fallbackTurn, "")
   }
   const turn = state.active.get(session)
   handleAttention(turn, parsed, actions)
