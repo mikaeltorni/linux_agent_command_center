@@ -223,10 +223,14 @@ ACC_QWEN_PARALLELISM="1"
 # Parameters: none; reads TARGET_HOME and LMSTUDIO_CODING_AGENT_MODEL from the shell.
 # Returns: 0 when defaults are populated, or 1 if TARGET_HOME is empty.
 agent_command_center_apply_target_defaults() {
-  printf 'parameters=none\n' >&2
+  if [[ "${MT_STACK_VERBOSE:-0}" == "1" ]]; then
+    printf 'parameters=none\n' >&2
+  fi
   if [ -z "${TARGET_HOME:-}" ]; then
     printf 'TARGET_HOME must be set before applying Agent Command Center defaults.\n' >&2
-    printf '1\n' >&2
+    if [[ "${MT_STACK_VERBOSE:-0}" == "1" ]]; then
+      printf '1\n' >&2
+    fi
     return 1
   fi
 
@@ -239,7 +243,9 @@ agent_command_center_apply_target_defaults() {
   NVIDIA_CODEX_NPM_PREFIX="${NVIDIA_CODEX_NPM_PREFIX:-$TARGET_HOME/.local/codex-nvidia}"
   LMLA_USER_SERVICE_NAME="${LMLA_USER_SERVICE_NAME:-lmstudio-serve.service}"
   LMLA_SERVER_START_EXTRA="${LMLA_SERVER_START_EXTRA:-}"
-  printf '0\n' >&2
+  if [[ "${MT_STACK_VERBOSE:-0}" == "1" ]]; then
+    printf '0\n' >&2
+  fi
   return 0
 }
 
