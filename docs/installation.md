@@ -490,7 +490,7 @@ delete this checkout, your `.env` file or your session history in
 | `openrouter_notify_hook` | Removes the launcher. `~/.codex-openrouter` stays. |
 | `git_identity` | Removes the commit message hook. Your Git name, email and attribution settings stay. |
 | `graphify` | Removes the program and its Claude Code hook. Skill folders stay. |
-| `lm_studio` | Runs the uninstaller of the linked repository, including its models. |
+| `lm_studio` | Asks the linked installer to remove `lm_studio_app` and `models`. Downloaded model weights stay on disk. |
 | `tts_announcements` | Turns off the spoken hooks. The speech engine stays installed. |
 | `qwen3_8_27b_model` | Has no uninstaller. Only the installed mark is cleared; the model stays on disk. |
 

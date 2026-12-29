@@ -116,6 +116,7 @@ bash install.sh --uninstall tts_announcements   # remove a component
 When you update just `agent_tracker`, ACC reuses the provider tools and skills that [Linux CLI Setup confirms are installed](docs/installation.md#standalone-installation).
 
 Both options accept a comma-separated list. Uninstalling some components also deletes saved data, so check [what uninstalling removes](docs/installation.md#what-uninstalling-removes) first. See [Detect, reconfigure, and uninstall](docs/installation.md#detect-reconfigure-and-uninstall).
+Uninstalling `lm_studio` keeps downloaded model weights. ACC reports failures from the linked LM Studio and Kitty title installers.
 
 ## Usage
 

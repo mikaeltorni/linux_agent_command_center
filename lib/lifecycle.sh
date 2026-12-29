@@ -205,7 +205,7 @@ uninstall_lm_studio() {
   local dir="${ACC_LMSTUDIO_LOCAL_AGENTS_DIR:-$TARGET_HOME/projects/linux_lmstudio_local_agents}"
   if [ -f "$dir/install.sh" ]; then
     msg "Delegating LM Studio uninstall to $dir"
-    run_as_target bash "$dir/install.sh" --uninstall lm_studio_app,models,serve || true
+    run_as_target bash "$dir/install.sh" --uninstall lm_studio_app,models
   else
     msg "LM Studio repository not found; clearing record only"
   fi || status=$?
@@ -240,7 +240,7 @@ uninstall_kitty_titles() {
   local dir="${LINUX_KITTY_TERMINAL_DESCRIPTION_DIR:-$TARGET_HOME/projects/linux_kitty_terminal_description}"
   if [ -f "$dir/install.sh" ]; then
     msg "Delegating Kitty titles uninstall to $dir"
-    run_as_target bash "$dir/install.sh" --uninstall env_file,kitty_remote_control,claude_hook || true
+    run_as_target bash "$dir/install.sh" --uninstall env_file,kitty_remote_control,claude_hook
   else
     msg "Kitty title repository not found; clearing record only"
   fi || status=$?
