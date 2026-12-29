@@ -587,14 +587,24 @@ regenerate_nvidia_model_catalog() {
 }
 
 # detect_nvidia_notify_hook — Report installed when the runtime home exists.
+# Parameters: none.
+# Returns: zero when installed, otherwise nonzero.
 detect_nvidia_notify_hook() {
-  [ -d "$NVIDIA_CODEX_HOME" ] || [ -x "$TARGET_HOME/.local/bin/$NVIDIA_CODEX_LAUNCHER_COMMAND" ]
+  printf 'parameters=none\n' >&2
+  local status=0
+  [ -d "$NVIDIA_CODEX_HOME" ] || [ -x "$TARGET_HOME/.local/bin/$NVIDIA_CODEX_LAUNCHER_COMMAND" ] || status=$?
+  printf '%s\n' "$status" >&2
+  return "$status"
 }
 
 # uninstall_nvidia_notify_hook — Remove the isolated runtime and launchers.
 #   The `na` front-end itself is owned by the shared dispatcher command loop
 #   (codex_agent_tracker.sh); here we only remove the NVIDIA-owned launchers.
+# Parameters: none.
+# Returns: the removal command status.
 uninstall_nvidia_notify_hook() {
+  printf 'parameters=none\n' >&2
+  local status=0
   run_as_target systemctl --user disable --now "$NVIDIA_CODEX_PROXY_SERVICE" 2>/dev/null || true
   run_as_target rm -f \
     "$TARGET_HOME/.config/systemd/user/$NVIDIA_CODEX_PROXY_SERVICE" \
@@ -608,5 +618,7 @@ uninstall_nvidia_notify_hook() {
   run_as_target rm -rf "$NVIDIA_CODEX_HOME" "$NVIDIA_CODEX_NPM_PREFIX"
   run_as_target rm -f \
     "$TARGET_HOME/.local/bin/$NVIDIA_CODEX_LAUNCHER_COMMAND" \
-    "$TARGET_HOME/.local/bin/$NVIDIA_CODEX_PLAIN_COMMAND"
+    "$TARGET_HOME/.local/bin/$NVIDIA_CODEX_PLAIN_COMMAND" || status=$?
+  printf '%s\n' "$status" >&2
+  return "$status"
 }
