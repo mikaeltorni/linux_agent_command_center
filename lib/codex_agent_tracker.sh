@@ -820,8 +820,14 @@ configure_claude_notifications() {
   local claude_dir="$TARGET_HOME/.claude"
   local hook="$claude_dir/load-project-agents"
 
-  acc_install_rust_tool load-project-agents "$hook" || return 1
-  acc_build_rust_tool acc-installer-config || return 1
+  if acc_build_rust_tool load-project-agents acc-installer-config; then
+    run_as_target install -D -m 0755 "$ACC_RUST_TOOLS_DIR/target/release/load-project-agents" "$hook" || return 1
+  else
+    # Reuse an installed hook only with a freshly verified configuration tool.
+    [[ -x "$hook" ]] || return 1
+    acc_build_rust_tool acc-installer-config || return 1
+    msg "WARN: Could not rebuild load-project-agents; keeping the installed copy."
+  fi
   run_as_target "$ACC_RUST_TOOLS_DIR/target/release/acc-installer-config" \
     configure-claude-notifications "$claude_dir/settings.json" "$hook" || return 1
   # Remove the Python hook that earlier versions installed.

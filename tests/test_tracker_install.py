@@ -153,3 +153,54 @@ def test_tracker_refresh_setup(tmp_path, args, existing, detection, reuse):
     expected = [] if reuse else ["install codex_cli,skill-init-project"]
     assert (tmp_path / "actions").read_text().splitlines() == [*expected, "tracker"], result.stderr
     print(None)
+
+
+@pytest.mark.parametrize("failure", ["none", "config", "hook", "missing"])
+def test_notification_install(tmp_path, failure):
+    """Build both notification programs before changing the installed hook.
+    Parameters: tmp_path - isolated home and build tree; failure - unavailable target or missing hook.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path} failure={failure}")
+    directory = tmp_path / "home/.claude"
+    directory.mkdir(parents=True)
+    hook = directory / "load-project-agents"
+    if failure != "missing":
+        hook.write_text("working")
+        hook.chmod(0o755)
+    (tmp_path / "failure").write_text(failure)
+    cargo = r"""
+set -eu
+printf '%s\n' "$*" >> "$TMPDIR/builds"
+failure=$(cat "$TMPDIR/failure")
+out="$TMPDIR/src/target/release"
+mkdir -p "$out"
+if [[ "$*" == *"--bin load-project-agents"* ]]; then
+    [[ "$failure" != hook && "$failure" != missing ]] || exit 1
+    printf new > "$out/load-project-agents"
+fi
+if [[ "$*" == *"--bin acc-installer-config"* ]]; then
+    [[ "$failure" != config ]] || exit 1
+    printf '%s\n' '#!/bin/bash' 'cat "$3" > "$2"' > "$out/acc-installer-config"
+    chmod +x "$out/acc-installer-config"
+fi
+"""
+    command = (f'source "{ROOT}/lib/codex_agent_tracker.sh"; '
+               'ACC_RUST_TOOLS_DIR="$TMPDIR/src"; configure_claude_notifications')
+    result = run_lib(tmp_path, command, {"cargo": cargo})
+    settings = directory / "settings.json"
+    assert result.returncode == int(failure in {"config", "missing"}), result.stderr
+    if failure == "missing":
+        assert not hook.exists()
+    else:
+        assert hook.read_text() == ("new" if failure == "none" else "working")
+        assert os.access(hook, os.X_OK)
+    if failure in {"config", "missing"}:
+        assert not settings.exists()
+    else:
+        assert settings.read_text() == ("new" if failure == "none" else "working")
+    builds = (tmp_path / "builds").read_text().splitlines()
+    if failure == "none":
+        assert len(builds) == 1
+        assert {"--release", "--locked", "load-project-agents", "acc-installer-config"} <= set(builds[0].split())
+    print(None)
