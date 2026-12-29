@@ -221,11 +221,11 @@ pub(super) fn run(command: Command) -> Value {
     result
 }
 
-/// Recognize only the wrapped standalone OpenCode goal form with an exact pane.
-/// Parameters: kind - provider; pane - tmux pane ID; command - normalized launch arguments.
-/// Returns: whether to watch for a stalled editor draft.
-fn watch_goal(kind: &str, pane: &str, command: &[String]) -> bool {
-    eprintln!("kind={kind} pane={pane} command=<redacted>");
+/// Decide whether session-exec should watch a stalled OpenCode startup draft.
+/// Parameters: kind - provider; pane - tmux pane ID; command - normalized launch argv; continuation - boot recovery prompt.
+/// Returns: whether OpenCode launched with a goal or boot continuation draft in a numeric tmux pane.
+fn watch_goal(kind: &str, pane: &str, command: &[String], continuation: &str) -> bool {
+    eprintln!("kind={kind} pane={pane} command=<redacted> continuation=<redacted>");
     let result = kind == "opencode"
         && pane
             .strip_prefix('%')
@@ -233,7 +233,8 @@ fn watch_goal(kind: &str, pane: &str, command: &[String]) -> bool {
         && command.len() == 7
         && command[1..4] == ["--standalone", "--auto", "--session"]
         && command[5] == "--prompt"
-        && command[6].starts_with("/goal ");
+        && (command[6].starts_with("/goal ")
+            || (!continuation.is_empty() && command[6] == continuation));
     eprintln!("{result}");
     result
 }
@@ -250,8 +251,8 @@ fn launch(argv: Vec<String>, kind: &str, pane: &str, launcher: bool, continuatio
         None => Value::Null,
         Some(last) => json!([
             command,
-            launcher && last == continuation,
-            watch_goal(kind, pane, &command)
+            (launcher || kind == "opencode") && !continuation.is_empty() && last == continuation,
+            watch_goal(kind, pane, &command, continuation)
         ]),
     };
     eprintln!("result=<redacted launch>");

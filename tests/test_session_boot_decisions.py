@@ -161,3 +161,27 @@ def test_cline_composer_input(monkeypatch, placeholder):
     assert argv[6] == (f"send-keys -t %10 -l {shlex.quote(prompt)} ; "
                        "send-keys -t %10 Enter ; display-message -p submitted")
     print(None)
+
+
+def test_opencode_boot_continuation_launch_watches_draft_and_stamps_recovery():
+    """Verify session-exec launch marks OpenCode boot continuation for draft submission and recovery stamp.
+
+    Parameters: none.
+    Returns: None.
+    """
+    print("parameters=none")
+    import acc_native
+
+    argv = [
+        "opencode", "--standalone", "--auto", "--session", "ses-v2",
+        "--prompt", sessions.BOOT_CONTINUATION_PROMPT,
+    ]
+    command, recover, watch_goal = acc_native.call(
+        None, "session_lifecycle", action="command", command_action="launch",
+        argv=argv, kind="opencode", pane="%42", launcher=False,
+        continuation=sessions.BOOT_CONTINUATION_PROMPT,
+    )
+    assert command == argv
+    assert recover is True
+    assert watch_goal is True
+    print(None)

@@ -91,10 +91,17 @@ function createLifecycleRuntime(client) {
     if (!event || !event.type) return
     const payload = event.properties ?? event.data ?? {}
     const message = event.type === "message.updated" ? (payload.info ?? payload.message) : undefined
-    const session = message?.sessionID ?? payload.sessionID ?? payload.session?.id
-    if (message?.role === "user" && session && message.id && active.get(session)?.id !== message.id) {
+    const session = message?.sessionID ?? payload.sessionID ?? payload.session?.id ?? event.sessionID
+    const isChild = Boolean(payload.parentID || payload.session?.parentID)
+    if (message?.role === "user" && session && message.id && !isChild && active.get(session)?.id !== message.id) {
       active.set(session, { id: message.id, status: 0, announced: new Set() })
       await dispatch("turn-start", message.id, [], session)
+    } else if (session && !isChild && !active.has(session) &&
+        (event.type === "session.execution.started" ||
+          (event.type === "session.status" && payload.status?.type === "busy"))) {
+      const turnId = String(payload.executionID ?? payload.turnID ?? payload.messageID ?? event.id ?? `exec-${Date.now()}`)
+      active.set(session, { id: turnId, status: 0, announced: new Set() })
+      await dispatch("turn-start", turnId, [], session)
     }
     const turn = active.get(session)
     const request = payload.id
@@ -118,7 +125,15 @@ function createLifecycleRuntime(client) {
         turn.status = message.error ? 1 : 0
       }
     }
-    if (turn && (event.type === "session.idle" ||
+    if (turn && (event.type === "session.execution.failed" || event.type === "session.execution.interrupted")) {
+      turn.status = 1
+      active.delete(session)
+      await dispatch("turn-complete", turn.id, ["--status", "1"])
+    } else if (turn && event.type === "session.execution.succeeded") {
+      turn.status = 0
+      active.delete(session)
+      await dispatch("turn-complete", turn.id, ["--status", "0"])
+    } else if (turn && (event.type === "session.idle" ||
         (event.type === "session.status" && payload.status?.type === "idle"))) {
       active.delete(session)
       await dispatch("turn-complete", turn.id, ["--status", String(turn.status)])
