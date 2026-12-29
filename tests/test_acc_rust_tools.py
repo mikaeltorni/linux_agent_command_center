@@ -56,6 +56,7 @@ def test_install_keeps_a_working_copy(tmp_path, cargo, installed, code, content)
     assert (destination.read_text() if destination.exists() else None) == content
     if content == "new\n":
         assert os.access(destination, os.X_OK)
+    print(None)
 
 
 @pytest.mark.skipif(Path("/usr/bin/cargo").exists(), reason="a system cargo hides the bootstrap")
@@ -72,6 +73,7 @@ def test_tampered_toolchain_installer_never_runs(tmp_path):
     assert "SHA-256" in done.stdout
     assert not (tmp_path / "ran").exists()
     assert not list(tmp_path.glob("tmp.*"))
+    print(None)
 
 
 @pytest.mark.parametrize("path, name", [

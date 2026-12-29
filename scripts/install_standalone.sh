@@ -335,13 +335,18 @@ refresh_harnesses_from_source() {
 }
 
 # Install the standalone Codex/Claude/Cline/Grok setup dependency before ACC.
+# Parameters: none. Uses the configured setup checkout and its repository URL.
+# Returns: the setup installer status, or 1 if setup is unavailable.
 install_codex_claude_setup_dependency() {
+  printf 'parameters=none\n' >&2
+  local status=0
   acc_ensure_linked_repository \
     "standalone Codex/Claude/Cline/Grok setup" \
     "$CODEX_CLAUDE_SETUP_DIR" \
-    "$CODEX_CLAUDE_SETUP_REPO_URL" || return 1
+    "$CODEX_CLAUDE_SETUP_REPO_URL" || { printf '1\n' >&2; return 1; }
   if [[ ! -f "$CODEX_CLAUDE_SETUP_DIR/install.sh" ]]; then
     log "error" "Standalone Codex/Claude installer missing: $CODEX_CLAUDE_SETUP_DIR/install.sh"
+    printf '1\n' >&2
     return 1
   fi
   msg "Installing standalone Codex/Claude/Cline/Grok setup dependency"
@@ -350,6 +355,7 @@ install_codex_claude_setup_dependency() {
     | awk -F '\t' '$3 == "on" && $4 != "Models" && $1 != "qwen3_8_27b_model" && $1 != "custom_coding_model" && $1 != "skill-general-programming-guidelines" { ids = ids (ids ? "," : "") $1 } END { print ids }')"
   if [[ -z "$selected" ]]; then
     log "error" "Codex/Claude/Cline setup exposed no non-model default components"
+    printf '1\n' >&2
     return 1
   fi
   # Inherit privilege (plain bash) instead of run_as_target. That installer
@@ -362,7 +368,9 @@ install_codex_claude_setup_dependency() {
   # selection belongs to that repository's own menu and must not be silently
   # re-enabled by this required runtime preflight. The explicit ids preserve
   # that boundary with an older framework that emits only three list columns.
-  bash "$CODEX_CLAUDE_SETUP_DIR/install.sh" --select "$selected"
+  bash "$CODEX_CLAUDE_SETUP_DIR/install.sh" --select "$selected" || status=$?
+  printf '%s\n' "$status" >&2
+  return "$status"
 }
 
 # Reuse the enabled focus outline or install it through its owning repository.
