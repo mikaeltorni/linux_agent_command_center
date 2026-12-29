@@ -11,13 +11,15 @@ pub struct Outline {
     tasks: Vec<(String, String)>,
     steps: Vec<(u64, String, String, String, String)>,
     #[serde(default)]
+    agents: Vec<String>,
+    #[serde(default)]
     resolvers: Vec<u64>,
     ended: String,
     unreported: Vec<String>,
 }
 
 /// Rebuild the public workflow projection without private actions or evidence.
-/// Parameters: outline - statuses and cycle metadata supplied by the workflow reader.
+/// Parameters: outline - statuses, agent owners and cycle metadata supplied by the workflow reader.
 /// Returns: a progress object suitable for counts and stage selection.
 fn progress(outline: Outline) -> Progress {
     eprintln!("outline=<workflow>");
@@ -29,15 +31,24 @@ fn progress(outline: Outline) -> Progress {
     let steps = outline
         .steps
         .into_iter()
-        .map(|(number, phase, status, feature, stage)| Step {
-            owner: "A1".into(),
-            number,
-            phase,
-            status,
-            feature,
-            stage,
-            action: if outline.resolvers.contains(&number) { "Resolver".into() } else { String::new() },
-            evidence: String::new(),
+        .enumerate()
+        .map(|(index, (number, phase, status, feature, stage))| {
+            let owner = outline
+                .agents
+                .get(index)
+                .filter(|name| !name.is_empty())
+                .cloned()
+                .unwrap_or_else(|| "A1".into());
+            Step {
+                owner,
+                number,
+                phase,
+                status,
+                feature,
+                stage,
+                action: if outline.resolvers.contains(&number) { "Resolver".into() } else { String::new() },
+                evidence: String::new(),
+            }
         })
         .collect();
     let result = Progress {
@@ -50,9 +61,9 @@ fn progress(outline: Outline) -> Progress {
     result
 }
 
-/// Assign a stable history bucket to each enabled action, preserving legacy sample keys.
+/// Assign a stable history bucket and executing agent to each enabled action, preserving legacy sample keys.
 /// Parameters: plan - displayed phases; cycles - numbered code actions.
-/// Returns: ordered owners and their statuses.
+/// Returns: ordered owners, executing agents and their statuses.
 fn actions(plan: &Progress, cycles: &[&Step]) -> Vec<Action> {
     eprintln!("plan=<workflow> cycles=<steps>");
     let by_number = roles(cycles);
@@ -68,6 +79,7 @@ fn actions(plan: &Progress, cycles: &[&Step]) -> Vec<Action> {
                 owner: task.name.clone(),
                 feature: String::new(),
                 status: task.status.clone(),
+                agent: "A1".into(),
             });
         }
         for step in steps.into_iter().filter(|s| s.status != "skipped") {
@@ -89,6 +101,7 @@ fn actions(plan: &Progress, cycles: &[&Step]) -> Vec<Action> {
                 owner,
                 feature: step.feature.clone(),
                 status: step.status.clone(),
+                agent: if step.owner.is_empty() { "A1".into() } else { step.owner.clone() },
             });
         }
     }
@@ -97,8 +110,8 @@ fn actions(plan: &Progress, cycles: &[&Step]) -> Vec<Action> {
 }
 
 /// Produce the timing contract consumed by observation and forecasting.
-/// Parameters: outline - plan identity, phases and step statuses.
-/// Returns: stable layout, counts, completion and remaining feature work.
+/// Parameters: outline - plan identity, phases, agent owners and step statuses.
+/// Returns: stable layout, counts, completion and active feature work.
 pub fn facts(outline: Outline) -> Value {
     eprintln!("outline=<workflow>");
     let scope = outline.scope.clone();
@@ -113,23 +126,44 @@ pub fn facts(outline: Outline) -> Value {
             .iter()
             .all(|task| matches!(task.status.as_str(), "complete" | "skipped"));
     let cycles = plan.code_steps();
+    let feature_entry = |name: &str| {
+        let remaining = cycles
+            .iter()
+            .filter(|s| s.feature == name && is_open(&s.status))
+            .count();
+        json!({"name":name,"remaining":remaining})
+    };
     let feature = current(&cycles)
         .filter(|_| plan.stage() == WRITE_CODE)
-        .map(|step| {
-            let remaining = cycles
-                .iter()
-                .filter(|s| s.feature == step.feature && is_open(&s.status))
-                .count();
-            json!({"name":step.feature,"remaining":remaining})
-        });
+        .map(|step| feature_entry(&step.feature));
+    let mut active_features = Vec::new();
+    if plan.stage() == WRITE_CODE {
+        for step in cycles.iter().filter(|s| s.status == "in_progress") {
+            if !active_features.iter().any(|name: &String| name == &step.feature) {
+                active_features.push(step.feature.clone());
+            }
+        }
+        if active_features.is_empty() {
+            if let Some(step) = current(&cycles) {
+                active_features.push(step.feature.clone());
+            }
+        }
+    }
+    let active_features: Vec<Value> = active_features.iter().map(|name| feature_entry(name)).collect();
     let actions = actions(&plan, &cycles);
     let layout = json!(actions
         .iter()
         .map(|a| (a.step, &a.owner, &a.feature))
         .collect::<Vec<_>>());
+    let structural = json!(actions
+        .iter()
+        .map(|a| (&a.owner, &a.feature))
+        .collect::<Vec<_>>());
     let result = json!({"scope":scope,"done":done,"total":total,"finished":finished,
         "has_steps":!plan.tables.steps.is_empty(),"actions":actions,"feature":feature,
-        "layout":crate::pyjson::dumps(&layout,None,true)});
+        "active_features":active_features,
+        "layout":crate::pyjson::dumps(&layout,None,true),
+        "structural_layout":crate::pyjson::dumps(&structural,None,true)});
     eprintln!("result=<plan facts>");
     result
 }

@@ -194,8 +194,12 @@ pub fn merge_agents(plan: &Path, tables: &mut Tables) {
     }
     delegated.retain(|step| !integrating.contains(&step.feature));
     for step in &mut delegated {
-        if positions.contains_key(&step.feature) && step.status == "skipped" && super::cycle::resolver(step) {
+        if positions.contains_key(&step.feature)
+            && matches!(step.status.as_str(), "skipped" | "pending")
+            && super::cycle::resolver(step)
+        {
             step.status = "pending".into();
+            step.owner = "A1".into();
         }
     }
     let order: HashMap<_, _> = tables.steps.iter().enumerate().map(|(i, s)| (s.number, i)).collect();

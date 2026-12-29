@@ -29,7 +29,7 @@ pub(super) fn estimate(store: &mut Store, task: &Task) -> rusqlite::Result<Value
     eprintln!("store=<history> task=<private>");
     let result = match &task.sight {
         Some(sight) => store.write(|db| observe::observe(db, task, sight))?,
-        None => forecast::estimate(store.reader(), &task.plan, &task.labels, task.seen)?,
+        None => forecast::estimate(store.reader(), &task.plan, &task.labels, task.seen.clone())?,
     };
     eprintln!("result=<forecast>");
     Ok(result)
@@ -63,6 +63,12 @@ pub(super) fn update(path: &Path, timeout: Duration, poll: Poll) -> rusqlite::Re
             mut task,
         } = entry;
         let plan = &task.plan;
+        let active_lanes: Vec<(&str, Option<i64>, &str)> = plan
+            .actions
+            .iter()
+            .filter(|action| action.status == "in_progress")
+            .map(|action| (action.agent.as_str(), action.step, action.feature.as_str()))
+            .collect();
         let identity = json!([
             plan.scope,
             plan.done,
@@ -70,7 +76,9 @@ pub(super) fn update(path: &Path, timeout: Duration, poll: Poll) -> rusqlite::Re
             stage,
             task.sight.as_ref().is_some_and(|s| s.working),
             task.labels.model,
-            task.labels.effort
+            task.labels.effort,
+            plan.active_subagents,
+            active_lanes
         ]);
         let saved = &cache[&name];
         let result = if reuse && saved[0] == identity {

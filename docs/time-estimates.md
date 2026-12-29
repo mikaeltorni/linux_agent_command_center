@@ -46,6 +46,22 @@ measured costs of delivery and documentation. A feature's forecast sums its
 remaining stage contributions through delivery. Sparse stage evidence stays
 low confidence even when the whole-task history is large.
 
+When a parent session delegates work to parallel subagents (via
+`<plan>.agents/S<n>-*.md` or runtime-reported active subagent counts), ACC
+schedules each worker lane (`S1`, `S2`, …) concurrently with the parent (`A1`)
+instead of summing all remaining actions sequentially. Setup phases run first on
+`A1`, delegated features run in parallel across their assigned workers, each
+feature's `Resolver` integration step is serialized on `A1` after its worker
+finishes, and standalone closing documentation runs last. Runtime-reported
+subagents without worker plans yet map onto open parent features without
+double-counting explicit worker plans or fabricating speedup on a single
+feature. Live observation tracks each active agent's elapsed step time
+independently (so one subagent finishing a step does not reset another's timer),
+compares combined agent-work seconds against single-agent historical costs for
+unbiased pace and per-action sample training, keeps wall-clock active seconds
+for forecast accuracy audits, and skips parent-only historical backfill for
+completed plans that used parallel subagents.
+
 ACC keeps calibration and live timing observations in
 `$ACC_TRACKER_STATE_DIR/task_time_history.sqlite3`, normally
 `~/.local/state/codex-agent-tracker/task_time_history.sqlite3`. It retains up
@@ -222,6 +238,7 @@ env -u ACC_CODEX_INSTANCE \
   tests/test_task_backfill_windows.py tests/test_sparse_task_estimation.py \
   tests/test_claude_task_estimation.py tests/test_antigravity_task_estimation.py \
   tests/test_quiet_task_estimates.py tests/test_stage_task_estimation.py \
+  tests/test_subagent_task_estimation.py \
   tests/test_evaluate_task_estimation.py \
   tests/test_estimate_accuracy.py tests/test_workflow_feature_estimates.py \
   tests/test_adaptive_task_estimation.py tests/test_reasoning_effort_estimation.py \

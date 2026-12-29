@@ -25,13 +25,18 @@ const TABLES: &str = "
         PRIMARY KEY(task_key, action_index));";
 
 /// Columns added after the first release: table, name and type.
-const ADDED: [(&str, &str, &str); 9] = [
+const ADDED: [(&str, &str, &str); 14] = [
     ("samples", "effort", "TEXT NOT NULL DEFAULT ''"),
     ("observations", "dimension_key", "TEXT NOT NULL DEFAULT ''"),
     ("observations", "pace_done", "INTEGER NOT NULL DEFAULT -1"),
     ("observations", "pace_active", "REAL NOT NULL DEFAULT 0"),
     ("observations", "stage_layout", "TEXT NOT NULL DEFAULT ''"),
     ("observations", "step_known", "INTEGER NOT NULL DEFAULT 0"),
+    ("observations", "work_active", "REAL NOT NULL DEFAULT -1"),
+    ("observations", "pace_work_active", "REAL NOT NULL DEFAULT -1"),
+    ("observations", "agent_steps", "TEXT NOT NULL DEFAULT ''"),
+    ("observations", "structural_layout", "TEXT NOT NULL DEFAULT ''"),
+    ("observations", "had_subagents", "INTEGER NOT NULL DEFAULT 0"),
     ("forecasts", "history_kind", "TEXT NOT NULL DEFAULT ''"),
     ("forecasts", "predicted_seconds", "REAL"),
     ("forecasts", "total_steps", "INTEGER"),

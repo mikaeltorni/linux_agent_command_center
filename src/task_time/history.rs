@@ -45,20 +45,27 @@ pub(super) fn prepare(store: &store::Store, candidate: Candidate) -> rusqlite::R
         plan,
     } = candidate;
     let mut result = Value::Null;
-    if let Some(created) = clock::parse_iso(&created).filter(|_| personal(&source) && plan.finished)
-    {
-        let key = key(&sample, &plan.scope);
-        let known = store::effort(store.reader(), &key)?;
-        if known.as_deref().unwrap_or_default().is_empty() {
-            let request = checkpoint::read_request(&source);
-            let start = request
-                .as_ref()
-                .map(|r| (r.requested_at as f64 / 1000.).round_ties_even() as i64)
-                .unwrap_or(created)
-                .max(created);
-            result = json!({"start":start,"turn":request.and_then(|r| r.turn_id).unwrap_or_default(),
-                "read":known.is_none(),"key":key,"units":if plan.has_steps {plan.total} else {1},
-                "per_task":!plan.has_steps});
+    let has_subagents = !crate::workflow::agent_plans(&source).is_empty()
+        || plan
+            .actions
+            .iter()
+            .any(|action| !action.agent.is_empty() && action.agent != super::schedule::PARENT_AGENT);
+    if !has_subagents {
+        if let Some(created) = clock::parse_iso(&created).filter(|_| personal(&source) && plan.finished)
+        {
+            let key = key(&sample, &plan.scope);
+            let known = store::effort(store.reader(), &key)?;
+            if known.as_deref().unwrap_or_default().is_empty() {
+                let request = checkpoint::read_request(&source);
+                let start = request
+                    .as_ref()
+                    .map(|r| (r.requested_at as f64 / 1000.).round_ties_even() as i64)
+                    .unwrap_or(created)
+                    .max(created);
+                result = json!({"start":start,"turn":request.and_then(|r| r.turn_id).unwrap_or_default(),
+                    "read":known.is_none(),"key":key,"units":if plan.has_steps {plan.total} else {1},
+                    "per_task":!plan.has_steps});
+            }
         }
     }
     eprintln!("result=<read window>");

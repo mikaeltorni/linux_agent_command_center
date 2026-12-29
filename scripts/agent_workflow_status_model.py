@@ -10,7 +10,7 @@ from functools import lru_cache
 
 @dataclass(frozen=True)
 class WorkflowMicrostep:
-    """One concrete action, optionally identified by feature and numbered stage."""
+    """One concrete action, optionally identified by feature, numbered stage and agent owner."""
 
     step: int
     phase: str
@@ -19,6 +19,7 @@ class WorkflowMicrostep:
     evidence: str
     feature: str = ''
     stage: str = ''
+    owner: str = 'A1'
 
 
 def workflow_phase_order(tasks: tuple[WorkflowTask, ...]) -> tuple[str, ...]:
