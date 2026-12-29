@@ -109,6 +109,7 @@ fn uptime_micros() -> i64 {
 /// Parameters: token - agent token; agent - table row; row - published row, maybe empty; observed - time of the published status.
 /// Returns: the published row while it still holds, otherwise a row built from the table.
 fn agent_entry(token: &str, agent: &Object, row: &Object, observed: Option<i64>) -> Object {
+    eprintln!("token=<token> agent=<agent> row=<status> observed={observed:?}");
     let started = time(agent, "active_started_at");
     let newer = |at: Option<i64>| at.is_some_and(|at| observed.is_none_or(|seen| at > seen));
     let (newer_turn, newer_end) = (newer(started), newer(time(agent, "active_completed_at")));
@@ -118,6 +119,7 @@ fn agent_entry(token: &str, agent: &Object, row: &Object, observed: Option<i64>)
     let vibe_waits = text(row, "kind") == "vibe" && (reason == AWAITING_ANSWER || (phase == "RUNNING" && reason == "in-flight-footer"));
     let stopped = (phase == "RATE" && !at_capacity) || (flag(agent, "active_turn") && reason == AWAITING_ANSWER);
     if !newer_turn && ((!newer_end && (vibe_waits || at_capacity)) || stopped) {
+        eprintln!("result=<published status>");
         return row.clone();
     }
     let field = |key: &str| agent.get(key).cloned().unwrap_or(Value::Null);
@@ -134,6 +136,7 @@ fn agent_entry(token: &str, agent: &Object, row: &Object, observed: Option<i64>)
         set("codex_instance", field("codex_instance"));
         set("turn_started_at", field("active_started_at"));
         set("rate_speech_deadline", field("rate_limited_turn_deadline"));
+        eprintln!("result=<rate status>");
         return result;
     }
     let checked = time(agent, "goal_completion_checked_at");
@@ -146,6 +149,7 @@ fn agent_entry(token: &str, agent: &Object, row: &Object, observed: Option<i64>)
     set("phase_reason", if newer_turn || reason == AWAITING_ANSWER { "".into() } else { published("phase_reason") });
     set("ready_completed_at", if newer_turn { "".into() } else { published("ready_completed_at") });
     set("goal_active", if published_goal { flag(row, "goal_active") } else { flag(agent, "goal_completion_deferred") }.into());
+    eprintln!("result=<tracker status>");
     result
 }
 
