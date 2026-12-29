@@ -10,6 +10,7 @@ mod observe;
 mod publish;
 mod history;
 mod pace;
+mod schedule;
 mod store;
 pub(crate) mod inputs;
 
@@ -21,6 +22,14 @@ use std::time::Duration;
 /// Independent tasks needed before their timing is used.
 const MIN_SAMPLES: usize = 3;
 
+/// Default executing agent when an older caller omits agent ownership.
+///
+/// Parameters: none.
+/// Returns: `"A1"`.
+fn default_agent() -> String {
+    "A1".into()
+}
+
 /// One counted action of a plan.
 #[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct Action {
@@ -30,6 +39,9 @@ pub struct Action {
     pub owner: String,
     pub feature: String,
     pub status: String,
+    /// Executing agent lane (`A1` for parent, `S1`/`S2`/... for subagents).
+    #[serde(default = "default_agent")]
+    pub agent: String,
 }
 
 impl Action {
@@ -63,7 +75,16 @@ pub struct Plan {
     pub actions: Vec<Action>,
     /// Text that changes when actions move, compared between observations.
     pub layout: String,
+    /// Feature and stage-role structure independent of merged step numbering.
+    #[serde(default)]
+    pub structural_layout: String,
     pub feature: Option<Feature>,
+    /// All currently active features in plan order (supports concurrent subagents).
+    #[serde(default)]
+    pub active_features: Vec<Feature>,
+    /// Live subagents reported by the runtime (e.g. footer count).
+    #[serde(default)]
+    pub active_subagents: usize,
 }
 
 /// What must match before one task predicts another.

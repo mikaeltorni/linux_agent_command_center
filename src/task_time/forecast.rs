@@ -1,7 +1,7 @@
 //! Estimates the time left in a plan, corrected by how earlier estimates turned out.
 
-use super::cohort::{matching, median, stage_profiles, task_rates, Tags};
-use super::pace::{adaptive, quartiles, staged, sum, Observed, Timing};
+use super::cohort::{matching, median, stage_profiles, task_rates, Profiles, Rates, Tags};
+use super::pace::{adaptive_plan, quartiles, staged, sum, Observed, Timing};
 use super::{store, Labels, Plan, MIN_SAMPLES};
 use rusqlite::{params, Connection};
 use serde_json::{json, Map, Value};
@@ -73,8 +73,7 @@ fn calibration(db: &Connection, labels: &Labels, reached: &str, unit_rate: f64, 
             task: row.get("task_key")?,
             bucket: if total != 0 { bucket(count("done")?, total).into() }
                 else { saved.filter(|name| name == "early" || name == "last").unwrap_or_default() },
-            // Using the original rate keeps a changing rate from being
-            // corrected twice.
+            // Using the original rate keeps a changing rate from being corrected twice.
             value: actual * rate.unwrap_or(f64::NAN) / raw.unwrap_or(f64::NAN),
         })
     })?.collect::<rusqlite::Result<_>>()?;
@@ -89,29 +88,102 @@ fn calibration(db: &Connection, labels: &Labels, reached: &str, unit_rate: f64, 
     Ok((correction, votes.len()))
 }
 
-/// Estimate the rest of the feature being worked on.
+/// Estimate the rest of every active feature using its own sequential remaining actions.
 ///
 /// Parameters: plan - current plan; timing - uncorrected estimate; seconds - corrected whole plan;
 ///     correction - multiplier; confidence - trust in the whole estimate.
-/// Returns: the estimate by feature name, empty between features.
-fn feature(plan: &Plan, timing: &Timing, seconds: i64, correction: f64, confidence: &str) -> Value {
-    let Some(feature) = &plan.feature else { return json!({}) };
-    let staged = !timing.actions.is_empty();
-    let raw = if staged {
-        sum(timing.actions.iter().filter(|row| row.action.feature == feature.name).map(|row| row.seconds))
+/// Returns: estimates keyed by active feature name, empty between features.
+fn feature_estimates(plan: &Plan, timing: &Timing, seconds: i64, correction: f64, confidence: &str) -> Value {
+    eprintln!("seconds={seconds} correction={correction} confidence={confidence}");
+    let targets: Vec<&super::Feature> = if !plan.active_features.is_empty() {
+        plan.active_features.iter().collect()
     } else {
-        let others = (plan.total - plan.done).max(0) - feature.remaining;
-        timing.remaining - others as f64 * (timing.unit_rate * timing.pace)
+        plan.feature.iter().collect()
     };
-    let seconds = seconds.min(((raw * correction).ceil() as i64).max(0));
+    if targets.is_empty() {
+        eprintln!("{{}}");
+        return json!({});
+    }
+    let is_staged = timing.total.is_some();
+    let has_actions = !timing.actions.is_empty();
     let mut result = Map::new();
-    result.insert(feature.name.clone(), json!({
-        "status": "estimated", "remaining_seconds": seconds, "remaining_steps": feature.remaining,
-        "label": format!("~{} left", label(seconds)),
-        "basis": if staged { "measured workflow stages" } else { "apportioned workflow pace" },
-        "confidence": confidence,
-    }));
-    Value::Object(result)
+    for target in targets {
+        let raw = if has_actions {
+            sum(timing.actions.iter().filter(|row| row.action.feature == target.name).map(|row| row.seconds))
+        } else {
+            let others = (plan.total - plan.done).max(0) - target.remaining;
+            timing.remaining - others as f64 * (timing.unit_rate * timing.pace)
+        };
+        let feature_seconds = seconds.min(((raw * correction).ceil() as i64).max(0));
+        result.insert(target.name.clone(), json!({
+            "status": "estimated", "remaining_seconds": feature_seconds, "remaining_steps": target.remaining,
+            "label": format!("~{} left", label(feature_seconds)),
+            "basis": if is_staged { "measured workflow stages" } else { "apportioned workflow pace" },
+            "confidence": confidence,
+        }));
+    }
+    let value = Value::Object(result);
+    eprintln!("features={}", value.as_object().map_or(0, Map::len));
+    value
+}
+
+/// Build the default unavailable estimate envelope for a plan.
+///
+/// Parameters: plan - current plan; labels - project, harness, model and effort.
+/// Returns: base JSON payload before history lookup.
+fn empty_estimate(plan: &Plan, labels: &Labels) -> Value {
+    eprintln!("done={} total={}", plan.done, plan.total);
+    let result = json!({
+        "remaining_seconds": null, "estimated_active_seconds": null, "lower_seconds": null, "upper_seconds": null,
+        "sample_count": 0, "basis": "", "history_kind": "", "status": "unavailable", "label": "",
+        "model": labels.model, "reasoning_effort": labels.effort,
+        "remaining_steps": (plan.total - plan.done).max(0), "total_steps": plan.total, "method": "adaptive empirical timing",
+        "calibration_sample_count": 0, "calibration_multiplier": 1.0, "calibration_target": "upper quartile",
+        "feature_estimates": {}, "stage_sample_counts": {}, "pace_multiplier": 1.0, "pace_sample_steps": 0,
+        "tail_exceeded": false, "confidence": "low",
+    });
+    eprintln!("result=<empty estimate>");
+    result
+}
+
+/// Choose live-pace fallback rates and calculate staged or adaptive timing.
+///
+/// Parameters: plan - current plan; rates - historical rate cohort; profiles - stage profiles;
+///     use_stages - whether stage profiles are available; seen - observed work.
+/// Returns: timing with updated rates, or None while still learning.
+fn resolve_timing(
+    plan: &Plan, rates: &mut Rates, profiles: &Profiles, use_stages: bool, seen: &Observed,
+) -> Option<Timing> {
+    eprintln!("use_stages={use_stages} rates={}", rates.values.len());
+    if rates.values.is_empty() && use_stages {
+        rates.values.clone_from(&profiles.tasks);
+        rates.basis = "verified stages".into();
+    }
+    if rates.values.is_empty() {
+        let finished = seen.finished_work_seconds();
+        let trusted = seen.work_active.or(seen.active).is_some_and(|active| active.is_finite());
+        if seen.completed <= 0 || !trusted || finished <= 0.0 {
+            eprintln!("None");
+            return None;
+        }
+        rates.values = vec![finished / seen.completed as f64];
+        rates.basis = "current workflow".into();
+        rates.history = "live pace".into();
+    }
+    let by_stage = if use_stages {
+        staged(&plan.actions, profiles, &rates.values, seen, plan.active_subagents)
+    } else {
+        None
+    };
+    let timing = match by_stage {
+        Some(timing) => {
+            rates.history = "workflow stages".into();
+            timing
+        }
+        None => adaptive_plan(&plan.actions, &rates.values, seen, plan.active_subagents),
+    };
+    eprintln!("remaining={}", timing.remaining);
+    Some(timing)
 }
 
 /// Estimate the active time left in a plan.
@@ -120,53 +192,31 @@ fn feature(plan: &Plan, timing: &Timing, seconds: i64, correction: f64, confiden
 ///     seen - observed work, or None for a plan that is not watched.
 /// Returns: the estimate as the status programs publish it.
 pub fn estimate(db: &Connection, plan: &Plan, labels: &Labels, seen: Option<Observed>) -> rusqlite::Result<Value> {
+    eprintln!("done={} total={} active_subagents={}", plan.done, plan.total, plan.active_subagents);
     let (done, total) = (plan.done, plan.total);
-    let mut result = json!({
-        "remaining_seconds": null, "estimated_active_seconds": null, "lower_seconds": null, "upper_seconds": null,
-        "sample_count": 0, "basis": "", "history_kind": "", "status": "unavailable", "label": "",
-        "model": labels.model, "reasoning_effort": labels.effort,
-        "remaining_steps": (total - done).max(0), "total_steps": total, "method": "adaptive empirical timing",
-        "calibration_sample_count": 0, "calibration_multiplier": 1.0, "calibration_target": "upper quartile",
-        "feature_estimates": {}, "stage_sample_counts": {}, "pace_multiplier": 1.0, "pace_sample_steps": 0,
-        "tail_exceeded": false, "confidence": "low",
-    });
-    let mut set = |name: &str, value: Value| result[name] = value;
+    let mut result = empty_estimate(plan, labels);
     if total == 0 || !plan.has_steps {
+        eprintln!("status=unavailable");
         return Ok(result);
     }
     if plan.finished {
-        set("remaining_seconds", json!(0));
-        set("status", json!("complete"));
+        result["remaining_seconds"] = json!(0);
+        result["status"] = json!("complete");
+        eprintln!("status=complete");
         return Ok(result);
     }
-    let seen = seen.unwrap_or(Observed { step: 0.0, active: None, completed: done });
+    let seen = seen.unwrap_or(Observed { step: 0.0, active: None, completed: done, ..Observed::default() });
     let seen = Observed { step: seen.step.max(0.0), completed: seen.completed.max(0), ..seen };
     let mut rates = task_rates(&store::samples(db, labels)?, total, labels);
     let owners: HashSet<&str> = plan.actions.iter().map(|action| action.owner.as_str()).collect();
     let profiles = stage_profiles(&store::stage_samples(db, labels)?, &owners, labels);
-    set("sample_count", json!(rates.samples));
-    set("stage_sample_counts", json!(profiles.counts));
+    result["sample_count"] = json!(rates.samples);
+    result["stage_sample_counts"] = json!(profiles.counts);
     let use_stages = !profiles.owners.is_empty() && done < total;
-    if rates.values.is_empty() && use_stages {
-        rates.values.clone_from(&profiles.tasks);
-        rates.basis = "verified stages".into();
-    }
-    if rates.values.is_empty() {
-        let Some(active) = seen.active.filter(|active| seen.completed > 0 && active.is_finite() && *active > seen.step) else {
-            set("status", json!("learning"));
-            return Ok(result);
-        };
-        rates.values = vec![(active - seen.step) / seen.completed as f64];
-        rates.basis = "current workflow".into();
-        rates.history = "live pace".into();
-    }
-    let by_stage = if use_stages { staged(&plan.actions, &profiles, &rates.values, seen) } else { None };
-    let timing = match by_stage {
-        Some(timing) => {
-            rates.history = "workflow stages".into();
-            timing
-        }
-        None => adaptive(&rates.values, (total - done).max(1), seen),
+    let Some(timing) = resolve_timing(plan, &mut rates, &profiles, use_stages, &seen) else {
+        result["status"] = json!("learning");
+        eprintln!("status=learning");
+        return Ok(result);
     };
     // Earlier errors of average actions say nothing about stage or live timing.
     let (correction, votes) = if use_stages || rates.history == "live pace" {
@@ -178,7 +228,7 @@ pub fn estimate(db: &Connection, plan: &Plan, labels: &Labels, seen: Option<Obse
     let seconds = timing.remaining * correction;
     let whole = match seen.active {
         Some(active) => active + seconds,
-        None => timing.total.unwrap_or(timing.unit_rate * timing.pace * total as f64) * correction,
+        None => timing.total.or(timing.whole_makespan).unwrap_or(timing.unit_rate * timing.pace * total as f64) * correction,
     };
     let uncertain = use_stages && plan.actions.iter().any(|action| {
         action.is_open() && profiles.counts.get(&action.owner).is_none_or(|count| *count < CONFIDENT_SAMPLES)
@@ -202,26 +252,27 @@ pub fn estimate(db: &Connection, plan: &Plan, labels: &Labels, seen: Option<Obse
         ("status", json!("estimated")),
         ("remaining_seconds", json!(remaining)),
         ("label", json!(format!("~{} left", label(remaining)))),
-        ("feature_estimates", feature(plan, &timing, remaining, correction, confidence)),
+        ("feature_estimates", feature_estimates(plan, &timing, remaining, correction, confidence)),
     ] {
-        set(name, value);
+        result[name] = value;
     }
     if let Some(total) = timing.total {
-        set("estimated_total_baseline_seconds", json!(total));
-        set("action_estimates", timing.actions.iter().map(|row| {
+        result["estimated_total_baseline_seconds"] = json!(total);
+        result["action_estimates"] = timing.actions.iter().map(|row| {
             let mut value = json!(row.action);
             value["seconds"] = json!(row.seconds);
             value["stage_measured"] = json!(row.measured);
             value
-        }).collect());
+        }).collect();
     }
+    eprintln!("remaining={remaining}");
     Ok(result)
 }
 
 /// Save an estimate, or the real outcome of the saved ones.
 ///
 /// Parameters: db - database; task - task identity; plan - current plan; labels - its labels;
-///     active - measured seconds; result - estimate.
+///     active - measured wall-clock seconds; result - estimate.
 /// Returns: nothing, or a database error.
 pub fn remember(db: &Connection, task: &str, plan: &Plan, labels: &Labels, active: f64, result: &Value) -> rusqlite::Result<()> {
     if result["status"] == "complete" {
@@ -255,9 +306,11 @@ mod tests {
     /// Returns: None.
     #[test]
     fn labels_round_up() {
+        eprintln!("parameters=none");
         for (seconds, expected) in [(0, "1m"), (61, "2m"), (3600, "1h"), (3601, "1h 1m")] {
             assert_eq!(label(seconds), expected);
         }
+        eprintln!("None");
     }
 
     /// Every part of a plan has its own group.
@@ -266,7 +319,9 @@ mod tests {
     /// Returns: None.
     #[test]
     fn plan_parts_are_separate() {
+        eprintln!("parameters=none");
         let found: Vec<&str> = [(0, 9), (2, 9), (3, 9), (6, 9), (8, 9)].map(|(done, total)| bucket(done, total)).into();
         assert_eq!(found, ["early", "first third", "middle", "last third", "last"]);
+        eprintln!("None");
     }
 }
