@@ -38,6 +38,7 @@
 ACC_LIB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ACC_DIR="$(cd "$ACC_LIB_DIR/.." && pwd)"
 source "$ACC_LIB_DIR/qwen_terminal.sh"
+source "$ACC_LIB_DIR/nvidia_removal.sh"
 source "$ACC_LIB_DIR/repo_paths.sh"
 source "$ACC_LIB_DIR/acc_rust_tools.sh"
 
@@ -586,18 +587,18 @@ regenerate_nvidia_model_catalog() {
     python3 "$model_catalog_script" "$codex_home" "$model"
 }
 
-# detect_nvidia_notify_hook — Report installed when the runtime home exists.
+# detect_nvidia_notify_hook — Report installed when the tracked launcher exists.
 # Parameters: none.
 # Returns: zero when installed, otherwise nonzero.
 detect_nvidia_notify_hook() {
   printf 'parameters=none\n' >&2
   local status=0
-  [ -d "$NVIDIA_CODEX_HOME" ] || [ -x "$TARGET_HOME/.local/bin/$NVIDIA_CODEX_LAUNCHER_COMMAND" ] || status=$?
+  [ -x "$TARGET_HOME/.local/bin/$NVIDIA_CODEX_LAUNCHER_COMMAND" ] || status=$?
   printf '%s\n' "$status" >&2
   return "$status"
 }
 
-# uninstall_nvidia_notify_hook — Remove the isolated runtime and launchers.
+# uninstall_nvidia_notify_hook — Remove launchers and proxy, optionally purging data.
 #   The `na` front-end itself is owned by the shared dispatcher command loop
 #   (codex_agent_tracker.sh); here we only remove the NVIDIA-owned launchers.
 # Parameters: none.
@@ -605,17 +606,23 @@ detect_nvidia_notify_hook() {
 uninstall_nvidia_notify_hook() {
   printf 'parameters=none\n' >&2
   local status=0
+  if [[ "${ACC_PURGE_NVIDIA_DATA:-0}" == 1 ]]; then
+    acc_purge_nvidia_data || status=$?
+    if (( status != 0 )); then
+      printf "%s\n" "$status" >&2
+      return "$status"
+    fi
+  fi
   run_as_target systemctl --user disable --now "$NVIDIA_CODEX_PROXY_SERVICE" 2>/dev/null || true
   run_as_target rm -f \
     "$TARGET_HOME/.config/systemd/user/$NVIDIA_CODEX_PROXY_SERVICE" \
     "$TARGET_HOME/.local/share/agent_command_center/nvidia-responses-proxy" \
-    "$TARGET_HOME/.local/share/agent_command_center/nvidia_responses_proxy.py"
+    "$TARGET_HOME/.local/share/agent_command_center/nvidia_responses_proxy.py" || status=$?
   if declare -F reload_systemd_daemon >/dev/null 2>&1; then
     reload_systemd_daemon
   else
     run_as_target systemctl --user daemon-reload 2>/dev/null || true
   fi
-  run_as_target rm -rf "$NVIDIA_CODEX_HOME" "$NVIDIA_CODEX_NPM_PREFIX"
   run_as_target rm -f \
     "$TARGET_HOME/.local/bin/$NVIDIA_CODEX_LAUNCHER_COMMAND" \
     "$TARGET_HOME/.local/bin/$NVIDIA_CODEX_PLAIN_COMMAND" || status=$?

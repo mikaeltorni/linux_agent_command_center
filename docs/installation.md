@@ -486,13 +486,15 @@ delete this checkout, your `.env` file or your session history in
 | --- | --- |
 | `agent_tracker` | Stops and removes its three user services and deletes `~/.config/codex-agent-tracker/env`. The line in `~/.bashrc` stays but does nothing without that file. |
 | `afk_indicator` | Stops/removes the service, programs and hotkey, and deletes `~/.local/state/codex-agent-tracker/afk-window-positions.json`. |
-| `nvidia_notify_hook` | **Deletes the whole NVIDIA Codex folder, `~/.codex-nvidia`,** including anything saved there. Back it up first if you need it. |
+| `nvidia_notify_hook` | Removes the NVIDIA launchers and proxy. Your Codex home and runtime stay on disk. |
 | `openrouter_notify_hook` | Removes the launcher. `~/.codex-openrouter` stays. |
 | `git_identity` | Removes the commit message hook. Your Git name, email and attribution settings stay. |
 | `graphify` | Removes the program and its Claude Code hook. Skill folders stay. |
 | `lm_studio` | Asks the linked installer to remove `lm_studio_app` and `models`. Downloaded model weights stay on disk. |
 | `tts_announcements` | Turns off the spoken hooks. The speech engine stays installed. |
 | `qwen3_8_27b_model` | Has no uninstaller. Only the installed mark is cleared; the model stays on disk. |
+
+To permanently delete both `~/.codex-nvidia` and `~/.local/codex-nvidia`, back up anything you need first, then run `ACC_PURGE_NVIDIA_DATA=1 bash install.sh --uninstall nvidia_notify_hook`. The purge refuses custom paths and symlinks at either directory or at `~/.local`.
 
 ## Installer lifecycle and commands
 
