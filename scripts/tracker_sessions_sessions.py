@@ -184,16 +184,18 @@ def prune_sessions(
 @log_call(logger)
 def prune_greeting_harness_sessions(
     *,
-    project_path: str = "/home/mk/projects/installation_scripts",
+    project_path: str | None = None,
     summary: str = "Greeting user",
     root: Path | None = None,
 ) -> list[str]:
     """Kill and unregister greeting-harness rows for one project path.
 
-    Parameters: project_path - project to match, summary - exact greeting label, root - session storage.
+    Parameters: project_path - project to match (defaults to ~/projects/installation_scripts), summary - exact greeting label, root - session storage.
     Returns: identifiers of removed sessions.
     """
     print(f"project_path={project_path} summary=<redacted> root={root}", file=sys.stderr)
+    if project_path is None:
+        project_path = str(Path.home() / "projects" / "installation_scripts")
     wanted = _normalize_project_path(project_path)
     label = str(summary or "").strip()
     pruned = close_and_delete([
