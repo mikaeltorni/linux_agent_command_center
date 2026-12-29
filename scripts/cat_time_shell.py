@@ -314,7 +314,7 @@ def _exec_agent_command_impl(
         record_run(cmd_start, start_args)
         status = 127
         try:
-            if plan["images"]:
+            if plan["images"] or (kind == "antigravity" and needs_antigravity_initial_submit(command)):
                 status = run_with_initial_images(command, merged_env)
             else:
                 exec_agent_runner(kind, token, command, merged_env)

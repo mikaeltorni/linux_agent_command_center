@@ -5,7 +5,11 @@ from contextvars import ContextVar
 from pathlib import Path
 
 
-from antigravity_images import INITIAL_IMAGES_OPTION, run_with_initial_images
+from antigravity_images import (
+    INITIAL_IMAGES_OPTION,
+    needs_antigravity_initial_submit,
+    run_with_initial_images,
+)
 from codex_model_definitions import PERSISTENT_EFFORT, PERSISTENT_MODEL
 
 from agent_model_catalog import (
