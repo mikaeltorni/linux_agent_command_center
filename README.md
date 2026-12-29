@@ -2,6 +2,8 @@
 
 This repository is part of [Mt_stack](https://github.com/mikaeltorni/mt_stack), a collection of independent Linux setup projects.
 
+On a clean install, Mt_stack sets up [Node.js](https://github.com/mikaeltorni/linux_installations_setup) and the [Codex token counter](https://github.com/mikaeltorni/linux_codex_token_counter_dep) for ACC. Selecting `agent_tracker` also requires [tmux](https://github.com/mikaeltorni/linux_installations_setup). Mt_stack checks and reuses installed prerequisites and installs missing ones before running ACC setup.
+
 [![Last commit](https://img.shields.io/github/last-commit/mikaeltorni/linux_agent_command_center)](https://github.com/mikaeltorni/linux_agent_command_center/commits/master)
 [![Commit activity](https://img.shields.io/github/commit-activity/m/mikaeltorni/linux_agent_command_center)](https://github.com/mikaeltorni/linux_agent_command_center/graphs/commit-activity)
 [![Issues](https://img.shields.io/github/issues/mikaeltorni/linux_agent_command_center)](https://github.com/mikaeltorni/linux_agent_command_center/issues)

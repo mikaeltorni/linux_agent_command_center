@@ -223,37 +223,39 @@ def test_notes_wrap_attaches_in_place(monkeypatch, tmp_path, capsys, existing):
 
 
 def test_prune_greeting_harness_sessions_removes_matching_rows(monkeypatch, tmp_path):
+    """Check targeted greeting removal and preservation of other sessions.
+
+    Parameters: monkeypatch - environment and tmux overrides, tmp_path - isolated state.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch} tmp_path={tmp_path}")
     monkeypatch.setenv("ACC_TRACKER_STATE_DIR", str(tmp_path))
-    tracker_sessions.record_session(
-        kind="codex",
-        project_path="/home/mk/projects/installation_scripts",
-        project_name="Installation scripts",
-        summary="Greeting user",
-        tmux_name="acc-codex-greet001",
-        session_id="greet001",
-        launch_command=["codex"],
-        tracker_executable="/bin/agent-command-center",
-        root=tmp_path,
-    )
-    tracker_sessions.record_session(
-        kind="grok",
-        project_path="/home/mk/projects/agent_command_center",
-        project_name="Agent command center",
-        summary="Persistent tmux session recovery",
-        tmux_name="acc-grok-goal0001",
-        session_id="goal0001",
-        launch_command=["grok"],
-        tracker_executable="/bin/agent-command-center",
-        root=tmp_path,
-    )
+    monkeypatch.setenv("HOME", str(tmp_path))
+    target = tmp_path / "projects" / "installation_scripts"
+    for session_id, project, summary in (
+        ("greet001", target, "Greeting user"),
+        ("goal0001", target, "Persistent tmux session recovery"),
+        ("peer0001", tmp_path / "other" / "installation_scripts", "Greeting user"),
+    ):
+        tracker_sessions.record_session(
+            kind="codex",
+            project_path=str(project),
+            project_name=project.name,
+            summary=summary,
+            tmux_name=f"acc-codex-{session_id}",
+            session_id=session_id,
+            launch_command=["codex"],
+            tracker_executable="/bin/agent-command-center",
+            root=tmp_path,
+        )
     killed: list[str] = []
     monkeypatch.setattr(tracker_sessions, "kill_tmux_session", lambda name: killed.append(name))
     pruned = tracker_sessions.prune_greeting_harness_sessions(root=tmp_path)
     assert pruned == ["greet001"]
     assert killed == ["acc-codex-greet001"]
     rows = tracker_sessions.list_sessions(root=tmp_path)
-    assert len(rows) == 1
-    assert rows[0]["summary"] == "Persistent tmux session recovery"
+    assert {row["id"] for row in rows} == {"goal0001", "peer0001"}
+    print(None)
 
 
 def test_wrap_spawn_new_terminal_when_inside_tmux(monkeypatch, tmp_path):
