@@ -6,7 +6,7 @@ use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::Path;
 
-pub const SIZE_LIMIT: u64 = 64_000;
+pub const SIZE_LIMIT: u64 = 1_048_576;
 pub const PHASES: [&str; 4] = ["Investigate", "Plan", "Write code", "Write documentation"];
 pub(crate) const LEGACY_PHASES: [&str; 4] = ["Establish worktree", "Plan", "Write code", "Write documentation"];
 const SETUP_PHASES: [&str; 5] = ["Investigate", "Plan", "Establish worktree", "Write code", "Write documentation"];
@@ -234,6 +234,42 @@ pub fn phase_order(tables: &Tables) -> (&'static [&'static str], bool) {
     };
     eprintln!("{result:?}");
     result
+}
+
+/// Derive canonical outer phase rows when a saved plan keeps microsteps without `## Tasks`.
+/// Parameters: tables - parsed and subagent-merged workflow rows, updated in place.
+/// Returns: None.
+pub fn synthesize_tasks(tables: &mut Tables) {
+    eprintln!("tables=<workflow steps={}>", tables.steps.len());
+    if !tables.tasks.is_empty() || tables.steps.is_empty() {
+        eprintln!("None");
+        return;
+    }
+    let has = |phase: &str| tables.steps.iter().any(|step| step.phase == phase);
+    let phases: &[&str] = if has("Establish worktree") {
+        &SETUP_PHASES
+    } else if has("Write documentation") {
+        &PHASES
+    } else {
+        &PHASES[..3]
+    };
+    let last_present = phases.iter().rposition(|phase| has(phase)).unwrap_or(0);
+    tables.tasks = phases
+        .iter()
+        .enumerate()
+        .map(|(index, &name)| {
+            let mut own = tables.steps.iter().filter(|step| step.phase == name).peekable();
+            let status = if own.peek().is_some() {
+                if own.all(|step| step.status == "skipped") { "skipped" } else { "pending" }
+            } else if index < last_present {
+                if name == "Write code" { "skipped" } else { "complete" }
+            } else {
+                "pending"
+            };
+            Task { name: name.into(), status: status.into() }
+        })
+        .collect();
+    eprintln!("None");
 }
 
 /// Correct phase rows the agent left behind its microsteps.

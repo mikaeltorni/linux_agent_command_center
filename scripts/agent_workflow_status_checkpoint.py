@@ -80,7 +80,7 @@ def _read_current_workflow_plan(plan: Path, requested_at_ns: int) -> WorkflowPro
         print(result)
         return result
     result = _parse_workflow_content(content)
-    if result.tasks:
+    if result.tasks or result.microsteps:
         if stale:
             result = replace(result, awaiting_update=True)
     elif requested_at_ns:

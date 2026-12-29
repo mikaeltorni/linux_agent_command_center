@@ -19,7 +19,7 @@ from html import escape
 from pathlib import Path
 
 WorkflowTask = tuple[str, str]
-PLAN_SIZE_LIMIT = 64_000
+PLAN_SIZE_LIMIT = 1_048_576
 WORKFLOW_CHECKPOINT_INTERVAL_NS = 15 * 60 * 10**9
 INVESTIGATE_PHASE = 'Investigate'
 AWAITING_WORKFLOW_LABEL = f'{INVESTIGATE_PHASE} · Awaiting plan'

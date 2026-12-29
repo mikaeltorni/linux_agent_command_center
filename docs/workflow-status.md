@@ -71,7 +71,10 @@ microsteps, and phase-only plans retain their earlier captions.
 When ACC has an assigned source and is waiting for a tracked request, it shows
 a charcoal strip and `Awaiting plan`.
 Actual agent-written rows replace it with measured progress as soon as they
-are readable. Switching session sources refreshes the display immediately.
+are readable. If a saved plan keeps `## Microsteps` without `## Tasks`, ACC
+still merges sibling subagent plans and derives the phase rows instead of
+falling back to `Awaiting plan`; multi-repository plans up to 1 MiB are read
+in full. Switching session sources refreshes the display immediately.
 
 Submit a prompt in a wrapped agent terminal such as `ca`. When the agent
 is idle, ACC archives the preceding plan as a sibling `*.previous.md` file
