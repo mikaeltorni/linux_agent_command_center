@@ -77,7 +77,8 @@ def previous_shutdown_interrupted(completed_ns: int, boot_ns: int) -> bool:
         response = subprocess.run(
             ["journalctl", "--system", "--boot=-1", "--quiet", "--no-pager", "--output=json",
              "--output-fields=SHUTDOWN,UNIT,MESSAGE_ID", "--lines=8", "_SYSTEMD_UNIT=systemd-logind.service",
-             "_UID=0", "SHUTDOWN=reboot", "SHUTDOWN=poweroff", "SHUTDOWN=halt", "SHUTDOWN=kexec",
+             "_UID=0", "SHUTDOWN=reboot", "SHUTDOWN=poweroff", "SHUTDOWN=power-off",
+             "SHUTDOWN=halt", "SHUTDOWN=kexec", "SHUTDOWN=soft-reboot",
              "+", "_PID=1", "UNIT=shutdown.target", "JOB_TYPE=start", "JOB_RESULT=done",
              "+", "_UID=0", "_SYSTEMD_UNIT=systemd-journald.service", f"MESSAGE_ID={JOURNAL_STOP_MESSAGE_ID}"],
             stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,

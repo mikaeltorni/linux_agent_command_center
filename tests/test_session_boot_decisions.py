@@ -185,3 +185,86 @@ def test_opencode_boot_continuation_launch_watches_draft_and_stamps_recovery():
     assert recover is True
     assert watch_goal is True
     print(None)
+
+
+def test_antigravity_boot_continuation_recovers_after_power_off_shutdown(tmp_path, monkeypatch):
+    """Continue an Antigravity turn interrupted during a systemd-logind SHUTDOWN=power-off sequence.
+
+    Parameters: tmp_path - isolated tracker root; monkeypatch - pane and journalctl mocks.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path} monkeypatch={monkeypatch}")
+    from types import SimpleNamespace
+
+    monkeypatch.setenv("ACC_TRACKER_STATE_DIR", str(tmp_path))
+    plan = tmp_path / "tmp/workflow/ag.md"
+    plan.parent.mkdir(parents=True)
+    plan.write_text("# Workflow")
+    plan.with_suffix(".request.json").write_text(json.dumps({
+        "requested_at_ns": 10**9, "turn_id": "turn-ag",
+    }))
+    plan.with_suffix(".completion.json").write_text(json.dumps({
+        "requested_at_ns": 10**9, "completed_at_ns": 3 * 10**9, "outcome": "Interrupted",
+    }))
+    sessions.record_session(
+        kind="antigravity", project_path=str(tmp_path), project_name="repo",
+        summary="ag sample", tmux_name="pane-ag", session_id="ag", root=tmp_path,
+        launch_command=["antigravity-acc", "--model", "gemini-4-neon-medium"],
+        runtime_session_id="12345678-1111-2222-3333-000000000001",
+        launch_env={"ACC_WORKFLOW_FILE": str(plan)},
+    )
+    create = Mock(return_value=0)
+    monkeypatch.setattr(sessions, "tmux_has_session", lambda name: False)
+    monkeypatch.setattr(sessions, "create_tmux_agent_session", create)
+    records = [
+        json.dumps({"_BOOT_ID": "boot-prev", "__REALTIME_TIMESTAMP": str(2 * 10**6), "SHUTDOWN": "power-off"}),
+        json.dumps({"_BOOT_ID": "boot-prev", "__REALTIME_TIMESTAMP": str(4 * 10**6), "UNIT": "shutdown.target"}),
+        json.dumps({"_BOOT_ID": "boot-prev", "__REALTIME_TIMESTAMP": str(5 * 10**6),
+                    "MESSAGE_ID": agent_workflow_status.JOURNAL_STOP_MESSAGE_ID}),
+    ]
+
+    def fake_journalctl(cmd, **kwargs):
+        """Return the power-off shutdown record only when SHUTDOWN=power-off is queried.
+
+        Parameters: cmd - journalctl command argv; kwargs - subprocess options.
+        Returns: SimpleNamespace with matching JSON lines.
+        """
+        print(f"cmd={cmd} kwargs=<redacted>")
+        lines = records if "SHUTDOWN=power-off" in cmd else records[1:]
+        result = SimpleNamespace(returncode=0, stdout="\n".join(lines) + "\n")
+        print(result)
+        return result
+
+    monkeypatch.setattr(agent_workflow_status.subprocess, "run", fake_journalctl)
+    assert sessions.restore_session(
+        "ag", tmp_path, boot_restore=True,
+        runtime_id_validator=lambda row, candidate: candidate == "12345678-1111-2222-3333-000000000001",
+    )
+    argv = create.call_args.args[2]
+    assert "--prompt-interactive" in argv
+    assert sessions.BOOT_CONTINUATION_PROMPT in argv
+    print(None)
+
+
+def test_antigravity_boot_continuation_launch_stamps_recovery():
+    """Verify session-exec launch stamps recovery for Antigravity boot continuation prompts.
+
+    Parameters: none.
+    Returns: None.
+    """
+    print("parameters=none")
+    import acc_native
+
+    argv = [
+        "antigravity-acc", "--conversation", "12345678-1111-2222-3333-000000000001",
+        "--prompt-interactive", sessions.BOOT_CONTINUATION_PROMPT,
+    ]
+    command, recover, watch_goal = acc_native.call(
+        None, "session_lifecycle", action="command", command_action="launch",
+        argv=argv, kind="antigravity", pane="%43", launcher=False,
+        continuation=sessions.BOOT_CONTINUATION_PROMPT,
+    )
+    assert command == argv
+    assert recover is True
+    assert watch_goal is False
+    print(None)
