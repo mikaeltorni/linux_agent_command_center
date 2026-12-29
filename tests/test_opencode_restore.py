@@ -160,12 +160,8 @@ def test_oca_capture_and_reboot(desktop, monkeypatch, tmp_path, goal):
     row, = sessions.list_sessions()
     assert row["launch_env"]["KBW_IN_PROGRESS_NOTE_ID"] == "note"
     native_sessions(data, project)
-    if goal:
-        sessions.spawn_detached_runtime_session_id_capture.assert_not_called()
-    else:
-        assert tracker.main(["capture-runtime-session-id", "--tmux-name", row["tmux_name"],
-                             "--attempts", "1"]) == 0
-    expected = "ses_first" if goal else "ses_second"
+    sessions.spawn_detached_runtime_session_id_capture.assert_not_called()
+    expected = "ses_first"
     assert sessions.get_session(row["id"])["runtime_session_id"] == expected
     live.clear()
     create.reset_mock()

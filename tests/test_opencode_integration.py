@@ -91,6 +91,7 @@ def isolate_plain_launch(module, monkeypatch, tmp_path):
     print(f"module={module} monkeypatch={monkeypatch} tmp_path={tmp_path}")
     monkeypatch.setattr(module, "goal_default_enabled", lambda: False)
     monkeypatch.setattr(module, "attach_phrase_automation_linkage", lambda *args, **kwargs: None)
+    monkeypatch.setattr(module, "create_opencode_goal_session", lambda *_args, **_kwargs: "ses_isolated")
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
     print(None)
 
@@ -591,6 +592,45 @@ def test_oca_pins_model_before_goal(monkeypatch, tmp_path):
     args = tracker.parse_args(["oca", "-g", "say hello"])
     assert args.func(args) == 2
     launch.assert_not_called()
+    print(None)
+
+
+def test_opencode_fresh_non_goal_launch_pins_session_model(monkeypatch, tmp_path):
+    """Ensure fresh non-goal OpenCode launches pin the selected model session.
+
+    Parameters: monkeypatch - isolate launch effects; tmp_path - temporary public project.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch} tmp_path={tmp_path}")
+    import json
+    from contextlib import nullcontext
+    from unittest.mock import Mock
+
+    tracker = load_tracker()
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
+    monkeypatch.setenv("OPENCODE_MODEL", "opencode/deepseek-v4.1-flash-free")
+    monkeypatch.setenv("OPENCODE_VARIANT", "high")
+    monkeypatch.setattr(tracker, "resolve_project_root", lambda *args: str(tmp_path))
+    monkeypatch.setattr(tracker, "verify_public_repository", lambda path: (True, "acme/repo"))
+    monkeypatch.setattr(tracker, "locked_state", lambda: nullcontext({}))
+    monkeypatch.setattr(tracker, "set_launch_prompt_title", lambda *args: None)
+    monkeypatch.setattr(tracker, "agent_metadata_env", lambda *args: {})
+    monkeypatch.setattr(tracker, "attach_phrase_automation_linkage", lambda *args, **kwargs: None)
+    launch = Mock()
+    monkeypatch.setattr(tracker, "exec_agent_command", launch)
+    create = Mock(return_value='{"data":{"id":"ses_non_goal"}}')
+    monkeypatch.setattr(tracker.subprocess, "check_output", create)
+
+    args = tracker.parse_args(["oca", "-ng", "say hello"])
+    assert args.func(args) == 127
+    command = launch.call_args.args[-1]
+    assert command[1:] == ["--standalone", "--auto", "--session", "ses_non_goal", "--prompt", "say hello"]
+    request = create.call_args.args[0]
+    assert request[1:-1] == ["api", "--standalone", "session.create", "-d"]
+    assert json.loads(request[-1]) == {
+        "location": {"directory": str(tmp_path)},
+        "model": {"providerID": "opencode", "id": "deepseek-v4.1-flash-free", "variant": "high"},
+    }
     print(None)
 
 

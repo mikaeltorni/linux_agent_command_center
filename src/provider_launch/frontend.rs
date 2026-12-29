@@ -1,5 +1,4 @@
 //! Route parsed launcher options before requesting external effects.
-use crate::pytext::is_space;
 use serde::Deserialize;
 use serde_json::{json, Value};
 
@@ -129,12 +128,13 @@ pub(super) fn plan(launch: Launch) -> Value {
     result
 }
 
-/// Identify fresh OpenCode goals requiring a pinned session before launch.
+/// Identify fresh OpenCode launches requiring a pinned session before launch.
 /// Parameters: prompt - annotated prompt; resume - continuation mode.
-/// Returns: whether the first token requests a fresh goal.
+/// Returns: whether the launch starts a fresh session that should pin its model.
 pub(super) fn pin_goal(prompt: &str, resume: bool) -> bool {
     eprintln!("prompt=<private> resume={resume}");
-    let result = !resume && prompt.split(is_space).find(|s| !s.is_empty()) == Some("/goal");
+    let _ = prompt;
+    let result = !resume;
     eprintln!("{result}");
     result
 }

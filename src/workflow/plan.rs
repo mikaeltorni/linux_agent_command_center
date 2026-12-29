@@ -1,4 +1,5 @@
 //! Parse the Tasks and Microsteps tables of a workflow plan.
+mod dotted;
 use super::agent_plans;
 use crate::pytext;
 use std::collections::{HashMap, HashSet};
@@ -53,7 +54,7 @@ pub fn parse(content: &str) -> Tables {
     eprintln!("content=<private plan>");
     let mut section = "";
     let mut tables = Tables::default();
-    let mut seen = HashSet::new();
+    let mut rows = Vec::new();
     let (mut phases, mut actions) = (Vec::new(), Vec::new());
     for line in pytext::lines(content).map(pytext::strip) {
         if line.starts_with("## ") {
@@ -70,10 +71,11 @@ pub fn parse(content: &str) -> Tables {
             if row.len() == 3 {
                 actions.push(row);
             } else {
-                tables.steps.extend(step(&row).filter(|step| seen.insert(step.number)));
+                rows.push(row);
             }
         }
     }
+    tables.steps = dotted::read(rows);
     if tables.tasks.is_empty() && tables.steps.is_empty() && !phases.is_empty() {
         tables = compact(&phases, &actions);
     }
@@ -312,7 +314,7 @@ pub fn active_subagents(tables: &Tables) -> usize {
 /// Read the compact tables written by Antigravity when the full template was cut off.
 /// Parameters: phases - three-cell Tasks rows; actions - three-cell Microsteps rows.
 /// Returns: outer phases and flat actions without invented feature or stage numbers.
-pub(super) fn compact(phases: &[Vec<String>], actions: &[Vec<String>]) -> Tables {
+fn compact(phases: &[Vec<String>], actions: &[Vec<String>]) -> Tables {
     eprintln!("phases=<private> actions=<private>");
     let mut tables = Tables::default();
     let header = |rows: &[Vec<String>], name: &str| {

@@ -80,8 +80,12 @@ def _add_workflow_startup(name, workflow_enabled, instructions, owned_keys, buil
                     "Use exactly these Markdown headings and columns: "
                     "`## Tasks` with `Order | Task | Status | Details` (1 Investigate, 2 Plan, 3 Write code), "
                     "and `## Microsteps` with `Step | Phase | Feature | Stage | Action | Status | Evidence`. "
-                    "Use only pending, in_progress, complete or skipped. Keep each feature's 3.0 through "
-                    "3.6 rows, including Docs before Commit and Resolver last, and update the active row as you work. "
+                    "Number Step with unique positive integers across the whole plan. Use - for Feature and "
+                    "Stage during Investigate and Plan. For each feature put 3.0 through 3.6 in Stage and "
+                    "the stage name in Action, with Docs before Commit and Resolver last. Follow these examples.\n"
+                    "| 1 | Investigate | - | - | Inspect the issue | complete | Read the log |\n"
+                    "| 9 | Write code | app/export | 3.6 | Resolver and final tests | in_progress | - |\n"
+                    "Use only pending, in_progress, complete or skipped. Update the active row as you work. "
                 )
             instructions.insert(0, builder.Instruction(
                 startup_key,
