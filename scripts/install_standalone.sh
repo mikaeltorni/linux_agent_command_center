@@ -189,7 +189,8 @@ preinstall_agent_command_center_runtime() {
   install_codex_token_counter_dependency || return 1
   local bin_dir="$TARGET_HOME/.local/bin"
   run_as_target mkdir -p "$bin_dir"
-  acc_install_tracker_library "$bin_dir" || return 1
+  acc_install_tracker_tools "$bin_dir" || return 1
+  ACC_PREINSTALLED_TRACKER_DIR="$bin_dir"
   source "$SCRIPT_DIR/lib/install_portable_sessions.sh"
   install_portable_sessions "$SCRIPT_DIR/scripts" || return 1
   source "$SCRIPT_DIR/lib/install_tracker_modules.sh"
@@ -210,7 +211,6 @@ preinstall_agent_command_center_runtime() {
   run_as_target rm -f "$bin_dir/agent_command_center_activation.py"
   run_as_target install -D -m 0755 "$SCRIPT_DIR/scripts/acc_help_overlay.py" "$bin_dir/acc-help-overlay"
   run_as_target install -D -m 0755 "$SCRIPT_DIR/scripts/antigravity_status.py" "$bin_dir/antigravity_status.py"
-  acc_install_tracker_tools "$bin_dir" || return 1
   run_as_target install -D -m 0644 "$SCRIPT_DIR/scripts/acc-opencode-lifecycle.js" "$TARGET_HOME/.config/opencode/plugins/acc-opencode-lifecycle.js"
   run_as_target env HOME="$TARGET_HOME" "$bin_dir/acc-window-icons" --install-all
   local bg_logo_icon_dir="$TARGET_HOME/.local/share/acc-afk-icons"

@@ -20,6 +20,7 @@ command -v acc_install_window_select_hotkeys >/dev/null 2>&1 \
   || source "$ACC_TRACKER_LIB_DIR/acc_window_select_hotkeys.sh"
 # shellcheck disable=SC1091
 source "$ACC_TRACKER_LIB_DIR/acc_rust_tools.sh"
+ACC_PREINSTALLED_TRACKER_DIR=
 
 # Replace an ACC runtime file atomically for concurrent launches and reloads.
 # Parameters: $1 - source file; $2 - absolute installed path; $3 - optional file mode, default 0755.
@@ -193,7 +194,9 @@ configure_codex_agent_tracker() {
   local harness_refresh_service_file="$systemd_dir/$harness_refresh_service_name"
   local programming_prompts_dir="${PROGRAMMING_PROMPTS_DIR:-$TARGET_HOME/projects/programming_prompts}"
 
-  acc_install_tracker_library "$bin_dir" || return 1
+  if [[ "$ACC_PREINSTALLED_TRACKER_DIR" != "$bin_dir" ]]; then
+    acc_install_tracker_tools "$bin_dir" || return 1
+  fi
   run_as_target mkdir -p "$bin_dir" "$config_dir" "$systemd_dir" "$ACC_STATE_DIR"
   run_as_target install -D -m 0644 "$ACC_TRACKER_LIB_DIR/acc_project_env.sh" "$project_env_helper"
 
@@ -240,7 +243,6 @@ configure_codex_agent_tracker() {
   run_as_target install -D -m 0644 "$scripts_source/../configs/acc-usb-backup.service" "$systemd_dir/acc-usb-backup.service" || return 1
   run_as_target install -D -m 0755 "$scripts_source/acc_help_overlay.py" "$bin_dir/acc-help-overlay"
   run_as_target install -D -m 0755 "$scripts_source/antigravity_status.py" "$bin_dir/antigravity_status.py"
-  acc_install_tracker_tools "$bin_dir" || return 1
   run_as_target install -D -m 0644 "$scripts_source/acc-opencode-lifecycle.js" "$TARGET_HOME/.config/opencode/plugins/acc-opencode-lifecycle.js"
   run_as_target rm -f "$TARGET_HOME/.config/opencode/commands/goal.md"
   acc_install_rate_limit_window_hotkeys "$bin_dir"
@@ -811,16 +813,28 @@ configure_kitty_titles() {
 #   keys and any hooks the user added themselves. The bottom status bar is wired
 #   by linux_codex_claude_code_setup from the standalone
 #   claude_code_status_bar rendering asset.
+# Parameters: none.
+# Returns: 0 on success, 1 on setup failure, or the cleanup status.
 configure_claude_notifications() {
+  printf 'parameters=none\n' >&2
   local claude_dir="$TARGET_HOME/.claude"
   local hook="$claude_dir/load-project-agents"
 
-  acc_install_rust_tool load-project-agents "$hook" || return 1
-  acc_build_rust_tool acc-installer-config || return 1
+  if acc_build_rust_tool load-project-agents acc-installer-config; then
+    run_as_target install -D -m 0755 "$ACC_RUST_TOOLS_DIR/target/release/load-project-agents" "$hook" || return 1
+  else
+    # Reuse an installed hook only with a freshly verified configuration tool.
+    [[ -x "$hook" ]] || return 1
+    acc_build_rust_tool acc-installer-config || return 1
+    msg "WARN: Could not rebuild load-project-agents; keeping the installed copy."
+  fi
   run_as_target "$ACC_RUST_TOOLS_DIR/target/release/acc-installer-config" \
     configure-claude-notifications "$claude_dir/settings.json" "$hook" || return 1
   # Remove the Python hook that earlier versions installed.
-  run_as_target rm -f "$claude_dir/load_project_agents.py" "$claude_dir/acc_logging_utils.py"
+  local status=0
+  run_as_target rm -f "$claude_dir/load_project_agents.py" "$claude_dir/acc_logging_utils.py" || status=$?
+  printf '%s\n' "$status" >&2
+  return "$status"
 }
 
 # ── TTS voice pre-warming ────────────────────────────────────────────────────

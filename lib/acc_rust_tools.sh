@@ -127,7 +127,7 @@ acc_install_tracker_library() {
   printf '0\n' >&2
 }
 
-# acc_install_tracker_tools - Install the native programs the tracker runs.
+# acc_install_tracker_tools - Install the required library and native programs before replacing scripts.
 # Parameters: $1 - directory that holds codex-agent-tracker.
 # Returns: 0 when every program is usable, 1 otherwise.
 acc_install_tracker_tools() {
@@ -139,9 +139,11 @@ acc_install_tracker_tools() {
     acc-outline-helper acc-workspace-placement acc-harness-rates acc-tracker
     acc-limited-windows acc-vibe-usage acc-vibe-hook acc-window-icons
   )
-  if acc_build_rust_tool "${tools[@]}"; then
+  if acc_build_rust_tool libacc_tools.so "${tools[@]}"; then
+    tools=(libacc_tools.so "${tools[@]}")
     run_as_target install -D -m 0755 -t "$1" "${tools[@]/#/"$ACC_RUST_TOOLS_DIR/target/release/"}" || status=1
   else
+    acc_install_tracker_library "$1" || return 1
     # Cargo may have left stale outputs. Only a successful individual build
     # can replace a working tool when another target broke the batch.
     msg "WARN: Tracker build failed. Checking each tool separately."
