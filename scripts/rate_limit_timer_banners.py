@@ -85,6 +85,16 @@ def timers_for_entries(
                 math.ceil(deadline) if deadline > moment else 0, gradient_rgb(0), True, 0,
             )
             continue
+        if kind == "antigravity" and entry.get("phase_reason") == "auto-continue-reset":
+            try:
+                deadline = datetime.fromisoformat(entry.get("queued_reset_at") or "").timestamp()
+            except (ValueError, TypeError, OverflowError, OSError):
+                deadline = 0
+            if deadline > moment:
+                timers[outline_id] = RateLimitTimer(
+                    "antigravity", "5h", "retry", math.ceil(deadline), gradient_rgb(0), True, 0,
+                )
+                continue
         if not document or uses_session_quota(kind, document):
             continue
         instance = str(entry.get("codex_instance") or "").strip()

@@ -157,6 +157,14 @@ ACC keeps the last recognized model while the footer is hidden. Until it
 recognizes a footer, it uses the recorded session or launch model. Switching
 in the terminal leaves the saved launch command intact.
 
+**Quota countdown and auto-continue.** When an Antigravity terminal stops with
+an `Individual quota reached ... Resets in ...` notice, ACC persists the reset
+deadline in `antigravity_quota_continue.json`, displays an `AG1 · retry`
+countdown in the terminal banner and taskbar, and sends a single continuation
+prompt once the reset time passes and the composer is idle and empty (including
+after a reboot). Starting a new turn manually clears the pending wait. Set
+`ACC_ANTIGRAVITY_QUOTA_AUTOCONTINUE=0` to disable this behavior.
+
 Press Alt+F1 in Kitty for active harness flags and the reasoning guide, or run
 `acc help active` in a terminal. Ctrl+F1 opens the general command reference.
 Run

@@ -32,6 +32,7 @@ from agent_phase_resolve import (
     resolve_last_activity_at,
     strip_live_text_box_draft,
 )
+from antigravity_quota_continue import continue_due_antigravity_sessions
 from opencode_status import active_goal, native_turn, sync_terminal_clocks
 from kitty_outline import (
     KittyOutlineSync,
@@ -214,6 +215,10 @@ def _publish_agent_status_tick_impl(
     if persist_effort:
         _persist_observed_efforts(entries, registry_rows, registered, base, reference)
     _failover_limited_sessions(entries, registry_rows, quota, reference, base, capture_pane, tmux_has_session)
+    continue_due_antigravity_sessions(
+        entries, registry_rows, now=reference, state_dir=base,
+        capture_pane=capture_pane, tmux_has_session=tmux_has_session,
+    )
     log_phase_transitions(entries)
     sync_terminal_clocks(entries)
     snapshot = build_status_snapshot(entries, now=reference)
