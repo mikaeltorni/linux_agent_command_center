@@ -27,6 +27,99 @@ def _instruction_builder(root: Path):
     return module
 
 
+_CHEAP_MODEL_DELEGATION_KEY = "cheap-model-delegation"
+_CHEAP_MODEL_DELEGATION_COMMON = (
+    "Standing user authorization: delegate very simple, mechanical, or already-reasoned "
+    "subtasks (such as small documentation edits, comments/typos, or focused read-only scans) "
+    "with a short self-contained brief (no full history fork) instead of wasting flagship tokens. "
+    "Keep complex, security-sensitive, or unreasoned work on the main model, and apply a tiny "
+    "single edit in an already-read file directly when spawning a worker would cost more tokens. "
+    "Always review the worker's diff and checks, and escalate after one failed attempt. "
+    "Read full `v2:cheap-model-delegation` on disk for complete rules."
+)
+_ALTERNATE_CODEX_DELEGATION_TARGET = (
+    "When `multi_agent` and cheaper catalog models are enabled (for example "
+    "`nvidia/nemotron-3.5-lightning`, DeepSeek Flash, Gemini Flash-Lite, or a local fast model), "
+    'use `spawn_agent` with the cheapest catalog model and `reasoning_effort="low"`; '
+    "when `multi_agent` is disabled or only one model is configured, apply simple reasoned edits "
+    "directly without extra round-trips."
+)
+_CHEAP_MODEL_DELEGATION_BY_HARNESS: dict[str, str] = {
+    "ca": (
+        'Use `spawn_agent` with `model="gpt-6-luna"`, `reasoning_effort="low"`, '
+        'and `fork_context=false` / `fork_turns="none"`.'
+    ),
+    "aa": (
+        'Use `invoke_subagent` with `Model="flash_lite"` for trivial/mechanical edits or '
+        'high-volume lookups, or `Model="flash"` when slightly more capability is needed.'
+    ),
+    "cca": (
+        'Use the `Agent` tool with `model="haiku"` (Claude Haiku 5.5) and `effort="low"` '
+        "when configurable, or a configured `haiku` + `effort: low` custom subagent."
+    ),
+    "va": (
+        'Use the `task` tool with a custom subagent configured on `mistral-5-0-nano` '
+        '(`thinking="low"`) when available, or built-in `explore` for read-only scans; '
+        "never invent unregistered subagent names."
+    ),
+    "ga": (
+        "When `spawn_subagent` exposes `model`, pick the cheapest model in the session catalog "
+        "(prefer `grok-composer-2.5-fast` or `grok-4.3` if listed; otherwise `grok-4.5` or "
+        '`grok-4.6`/`grok-4.7`) with `reasoning_effort="low"` where configurable; '
+        "never pick `grok-4.7-build-fast` (2x price)."
+    ),
+    "oca": (
+        "Use the `task` tool with a lightweight subagent when configured: on public repositories only, "
+        "free flash models (`opencode/deepseek-v4.1-flash-free` or `opencode/nemotron-3.5-lightning-free`) "
+        "at `low` variant; on private repositories, never use `opencode/*-free` (trains on user code) — "
+        "use a local `lmstudio/...` model or the cheapest non-free model at `low` variant."
+    ),
+    "cu": 'Use `Task()` with `model="fast"` (`composer-2-fast` / fast tier) or built-in `Explore`.',
+    "cla": (
+        "When subagents and model overrides are enabled, use the cheapest configured fast/flash "
+        "model (such as DeepSeek Flash, Gemini Flash, or local LM Studio) at `low` thinking; "
+        "otherwise apply simple reasoned edits directly."
+    ),
+    "qa": _ALTERNATE_CODEX_DELEGATION_TARGET,
+    "oa": _ALTERNATE_CODEX_DELEGATION_TARGET,
+    "na": _ALTERNATE_CODEX_DELEGATION_TARGET,
+}
+_CHEAP_MODEL_DELEGATION_FALLBACK = (
+    "Use the session's cheapest available subagent model at `low` reasoning effort when supported; "
+    "otherwise apply simple reasoned edits directly."
+)
+
+
+def _cheap_model_delegation_rule(name: str) -> str:
+    """Build the concise harness-specific cheap-model-delegation startup rule.
+
+    Parameters: name - harness identifier from HARNESS_SPECS.
+    Returns: formatted Markdown rule text tailored to the target harness.
+    """
+    print(f"name={name}", file=sys.stderr)
+    target = _CHEAP_MODEL_DELEGATION_BY_HARNESS.get(name, _CHEAP_MODEL_DELEGATION_FALLBACK)
+    result = f"{_CHEAP_MODEL_DELEGATION_COMMON} {target}"
+    print(f"result_chars={len(result)}", file=sys.stderr)
+    return result
+
+
+def _add_cheap_model_delegation_startup(name, instructions, owned_keys, builder):
+    """Place the harness-specific cheap-model-delegation rule ahead of truncated skill bodies.
+
+    Parameters: name - harness ID; instructions - ordered rules; owned_keys - managed markers;
+        builder - global instruction assembler module.
+    Returns: None.
+    """
+    print(f"name={name} instructions=<rules> owned_keys={owned_keys} builder={builder}", file=sys.stderr)
+    delegation_key = _CHEAP_MODEL_DELEGATION_KEY
+    owned_keys.append(delegation_key)
+    has_v2_policy = any(item.key == f"v2:{delegation_key}" for item in instructions)
+    has_existing_key = any(item.key == delegation_key for item in instructions)
+    if has_v2_policy and not has_existing_key:
+        instructions.insert(0, builder.Instruction(delegation_key, _cheap_model_delegation_rule(name)))
+    print(None, file=sys.stderr)
+
+
 def _add_linux_reload_startup(instructions, owned_keys, builder):
     """Place the audible GNOME Shell reload rule ahead of skill bodies that CLIs may truncate.
 
@@ -135,6 +228,7 @@ def save_instruction_snapshot(
             if _effective_skill_status(home, settings, {}, harness, skill):
                 source = _skill_source_path(skill, root)
                 instructions.append(builder.Instruction(key, _source_body(source), str(source.resolve())))
+    _add_cheap_model_delegation_startup(harness.name, instructions, owned_keys, builder)
     _add_linux_reload_startup(instructions, owned_keys, builder)
     review_key = "session-review-edits"
     owned_keys.append(review_key)
