@@ -325,7 +325,7 @@ def test_progress_matches_for_generated_plans(tmp_path):
         now = int(time.time())
         asked = (now - source.choice([5, 2000])) * 10**9
         if source.random() < 0.95:
-            plan.write_bytes(random_plan(source).encode() + source.choice([b""] * 9 + [b"\xff", b"x" * 64_001]))
+            plan.write_bytes(random_plan(source).encode() + source.choice([b""] * 9 + [b"\xff", b"x" * (workflow.PLAN_SIZE_LIMIT + 1)]))
             stamp = now - source.choice([0, 1000, 3000])
             os.utime(plan, (stamp, stamp))
         for child in range(source.choice([0, 0, 1, 2])):

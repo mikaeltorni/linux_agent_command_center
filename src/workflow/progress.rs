@@ -68,19 +68,31 @@ pub fn read_at(source: &Path, now: i64) -> Progress {
 /// Parameters: plan - plan path; requested_at - prompt the plan must answer, 0 for none.
 /// Returns: reconciled rows, marked as awaiting an update when older than the prompt.
 fn read_plan(plan: &Path, requested_at: i64) -> Progress {
+    eprintln!("plan=<path> requested_at={requested_at}");
     let asked = requested_at != 0;
     let missing = Progress { awaiting_update: asked, ..Progress::default() };
-    let Ok(metadata) = fs::metadata(plan) else { return missing };
+    let Ok(metadata) = fs::metadata(plan) else {
+        eprintln!("result=<missing>");
+        return missing;
+    };
     let Some(content) = (metadata.len() <= plan::SIZE_LIMIT).then(|| fs::read_to_string(plan).ok()).flatten() else {
+        eprintln!("result=<unreadable>");
         return missing;
     };
     let mut tables = plan::parse(&content);
-    if tables.tasks.is_empty() {
-        return if asked { missing } else { Progress { tables, ..missing } };
+    if tables.tasks.is_empty() && tables.steps.is_empty() {
+        let result = if asked { missing } else { Progress { tables, ..missing } };
+        eprintln!("result=<empty>");
+        return result;
     }
     plan::merge_agents(plan, &mut tables);
+    if tables.tasks.is_empty() {
+        plan::synthesize_tasks(&mut tables);
+    }
     plan::reconcile(&mut tables);
-    Progress { tables, awaiting_update: asked && modified_ns(&metadata) <= requested_at, ..Progress::default() }
+    let result = Progress { tables, awaiting_update: asked && modified_ns(&metadata) <= requested_at, ..Progress::default() };
+    eprintln!("result=<tasks={}>", result.tables.tasks.len());
+    result
 }
 
 /// Mark everything unfinished as skipped once the turn has ended.
@@ -115,4 +127,64 @@ fn is_checkpoint_due(plan: &Path, requested_at: i64, now: i64) -> bool {
     paths.push(plan.to_path_buf());
     let times: Option<Vec<i64>> = paths.iter().map(|path| fs::metadata(path).ok().map(|m| modified_ns(&m))).collect();
     times.and_then(|times| times.into_iter().max()).is_some_and(|updated| now - updated >= CHECKPOINT_INTERVAL_NS)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::outline::panel::Panel;
+
+    /// Render the Kitty panel from a microsteps-only plan and its subagent plans.
+    ///
+    /// Parameters: none.
+    /// Returns: None.
+    #[test]
+    fn microsteps_only_plan_renders_panel_and_subagent_owners() {
+        eprintln!("parameters=none");
+        let dir = std::env::temp_dir().join(format!(
+            "acc-progress-microsteps-{}-{}",
+            std::process::id(),
+            now_ns(),
+        ));
+        let agents = dir.join("plan.agents");
+        fs::create_dir_all(&agents).unwrap();
+        let plan = dir.join("plan.md");
+        fs::write(
+            &plan,
+            "## Microsteps\n\
+             | Step | Phase | Feature | Stage | Action | Status | Evidence |\n\
+             | --- | --- | --- | --- | --- | --- | --- |\n\
+             | 1 | Write code | codex/permissions | 3.0 | Create worktree | complete | ok |\n\
+             | 2 | Write code | codex/permissions | 3.6 | Resolver | complete | merged |\n",
+        )
+        .unwrap();
+        fs::write(
+            agents.join("S1-cursor.md"),
+            "## Microsteps\n\
+             | Step | Phase | Feature | Stage | Action | Status | Evidence |\n\
+             | --- | --- | --- | --- | --- | --- | --- |\n\
+             | 1 | Write code | mt_stack/cursor | 3.0 | Create worktree | complete | wt |\n\
+             | 2 | Write code | mt_stack/cursor | 3.2 | Implement | in_progress | editing |\n\
+             | 3 | Write code | mt_stack/cursor | 3.6 | Resolver | skipped | parent |\n",
+        )
+        .unwrap();
+        fs::write(
+            plan.with_extension("request.json"),
+            format!("{{\"requested_at_ns\": {}, \"plan_requested_at_ns\": {}, \"mode\": \"task\"}}", now_ns() - 10_000_000_000, now_ns() - 10_000_000_000),
+        )
+        .unwrap();
+
+        let progress = read(&plan);
+        let panel = Panel { progress, ..Panel::default() };
+        assert!(!panel.awaits_plan());
+        let caption = panel.text(false);
+        assert!(!caption.contains("Awaiting plan"), "caption={caption}");
+        assert!(caption.contains("Write code"), "caption={caption}");
+        let owners = panel.owners(600);
+        assert!(owners.iter().any(|(_, owner)| owner == "S1"), "owners={owners:?}");
+        assert!(panel.bar(600, 0.0).len() > 2);
+
+        let _ = fs::remove_dir_all(&dir);
+        eprintln!("None");
+    }
 }

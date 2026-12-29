@@ -54,6 +54,40 @@ def effective_phase_tasks(tasks: tuple[WorkflowTask, ...],
     return result_tuple
 
 
+def synthesize_phase_tasks(microsteps: tuple[WorkflowMicrostep, ...]) -> tuple[WorkflowTask, ...]:
+    """Derive canonical outer phase rows when a saved plan keeps microsteps without Tasks.
+
+    Parameters: microsteps - parsed and subagent-merged microstep rows in plan order.
+    Returns: synthesized outer phase/status pairs matching Rust progress semantics.
+    """
+    print(f'microsteps={len(microsteps)}')
+    if not microsteps:
+        result: tuple[WorkflowTask, ...] = ()
+        print(result)
+        return result
+    present = {step.phase for step in microsteps}
+    if 'Establish worktree' in present:
+        phases = SETUP_PHASE_NAMES
+    elif 'Write documentation' in present:
+        phases = PHASE_NAMES
+    else:
+        phases = PHASE_NAMES[:3]
+    last_present = max(index for index, name in enumerate(phases) if name in present)
+    synthesized: list[WorkflowTask] = []
+    for index, name in enumerate(phases):
+        own = [step for step in microsteps if step.phase == name]
+        if own:
+            status = 'skipped' if all(step.status == 'skipped' for step in own) else 'pending'
+        elif index < last_present:
+            status = 'skipped' if name == 'Write code' else 'complete'
+        else:
+            status = 'pending'
+        synthesized.append((name, status))
+    result = tuple(synthesized)
+    print(result)
+    return result
+
+
 def read_workflow_progress(source: str | Path) -> WorkflowProgress:
     """Read one absolute plan safely and delegate its content parsing.
 
@@ -70,9 +104,10 @@ def read_workflow_progress(source: str | Path) -> WorkflowProgress:
     requested_at_ns = request.get('requested_at_ns', 0)
     plan_requested_at_ns = request.get('plan_requested_at_ns', 0)
     progress = _read_current_workflow_plan(plan, plan_requested_at_ns)
-    if progress.tasks:
+    if progress.tasks or progress.microsteps:
         progress = merge_agent_plans(plan, progress)
-        progress = replace(progress, tasks=effective_phase_tasks(progress.tasks, progress.microsteps))
+        tasks = progress.tasks or synthesize_phase_tasks(progress.microsteps)
+        progress = replace(progress, tasks=effective_phase_tasks(tasks, progress.microsteps))
     completion = read_workflow_completion(plan)
     result = _completed_workflow_progress(progress, requested_at_ns, completion)
     mode = request.get('mode', '')

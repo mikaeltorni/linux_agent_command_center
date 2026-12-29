@@ -1,7 +1,7 @@
 """Public plan reader checks. Run: uv run --extra test pytest tests/test_workflow_progress.py."""
 
 import pytest
-from agent_workflow_status import read_workflow_progress, read_workflow_tasks, read_workflow_stage
+from agent_workflow_status import PLAN_SIZE_LIMIT, read_workflow_progress, read_workflow_tasks, read_workflow_stage
 
 PHASES = '''## Tasks
 | Order | Task | Status | Details |
@@ -44,7 +44,7 @@ def test_relative_or_empty_source_hides_progress(source):
     assert read_workflow_progress(source).label == ''
 
 
-@pytest.mark.parametrize('content', ['', 'missing tables', 'x' * 64001])
+@pytest.mark.parametrize('content', ['', 'missing tables', 'x' * (PLAN_SIZE_LIMIT + 1)])
 def test_empty_malformed_or_oversized_plan_hides_progress(tmp_path, content):
     assert read_workflow_progress(plan(tmp_path, content)).label == ''
 
@@ -199,4 +199,216 @@ def test_empty_plan_with_request_checkpoint_still_awaits(tmp_path):
     progress = read_workflow_progress(p)
     assert progress.awaiting_update is True
     assert progress.label == 'Investigate · Awaiting plan'
+    print(None)
+
+
+def test_microsteps_only_plan_merges_subagents_without_tasks_table(tmp_path):
+    """Recover full multi-subagent progress when a parent plan loses its Tasks table.
+
+    Regression for session 736 where a subagent overwrote the parent plan file
+    with a microsteps-only table while sibling subagent plans remained active.
+
+    Parameters: tmp_path - isolated workflow project.
+    Returns: None.
+    """
+    import time
+    import acc_native
+    from agent_workflow_status import record_workflow_request
+    print(f'tmp_path={tmp_path}')
+    parent_micro = (
+        '## Microsteps\n'
+        '| Step | Phase | Feature | Stage | Action | Status | Evidence |\n'
+        '| --- | --- | --- | --- | --- | --- | --- |\n'
+        '| 1 | Write code | codex/permissions | 3.0 | Create worktree | complete | ok |\n'
+        '| 2 | Write code | codex/permissions | 3.1 | Check baseline | complete | ok |\n'
+        '| 3 | Write code | codex/permissions | 3.2 | Implement mode fix | complete | ok |\n'
+        '| 4 | Write code | codex/permissions | 3.3 | Test mode fix | complete | ok |\n'
+        '| 5 | Write code | codex/permissions | 3.4 | Docs check | skipped | none |\n'
+        '| 6 | Write code | codex/permissions | 3.5 | Commit fix | complete | 3904ffc |\n'
+        '| 7 | Write code | codex/permissions | 3.6 | Resolver for codex | complete | merged |\n'
+    )
+    p = plan(tmp_path, parent_micro)
+    agents = p.with_suffix('.agents')
+    agents.mkdir()
+    (agents / 'S1-cursor.md').write_text(
+        '## Microsteps\n'
+        '| Step | Phase | Feature | Stage | Action | Status | Evidence |\n'
+        '| --- | --- | --- | --- | --- | --- | --- |\n'
+        '| 1 | Write code | mt_stack/cursor | 3.0 | Create worktree | complete | wt |\n'
+        '| 2 | Write code | mt_stack/cursor | 3.1 | Check baseline | complete | ok |\n'
+        '| 3 | Write code | mt_stack/cursor | 3.2 | Implement cursor | in_progress | editing |\n'
+        '| 4 | Write code | mt_stack/cursor | 3.6 | Resolver for cursor | skipped | parent |\n',
+        encoding='utf-8',
+    )
+    (agents / 'S10-docs.md').write_text(
+        '## Microsteps\n'
+        '| Step | Phase | Feature | Stage | Action | Status | Evidence |\n'
+        '| --- | --- | --- | --- | --- | --- | --- |\n'
+        '| 1 | Write documentation | repo/guide | 3.0 | Create worktree | complete | wt |\n'
+        '| 2 | Write documentation | repo/guide | 3.2 | Update guide | in_progress | editing |\n'
+        '| 3 | Write documentation | repo/guide | 3.6 | Resolver for guide | skipped | parent |\n',
+        encoding='utf-8',
+    )
+    assert record_workflow_request(p, time.time() - 30)
+    progress = read_workflow_progress(p)
+    assert progress.tasks == (
+        ('Investigate', 'complete'),
+        ('Plan', 'complete'),
+        ('Write code', 'in_progress'),
+        ('Write documentation', 'in_progress'),
+    )
+    assert progress.stage == 'Write code'
+    assert progress.label != 'Investigate · Awaiting plan'
+    assert progress.label.startswith('4.2 Write code · 8 out of 9')
+    assert {s.owner for s in progress.microsteps} == {'A1', 'S1', 'S10'}
+
+    payload = acc_native.call(None, 'workflow_payload', source=str(p), now=time.time_ns())
+    assert payload['available'] is True
+    assert payload['label'] == progress.label
+    assert payload['active_subagents'] == 2
+    assert {seg['phase'] for seg in payload['segments']} == {
+        'Investigate', 'Plan', 'Write code', 'Write documentation',
+    }
+    print(None)
+
+
+@pytest.mark.parametrize(
+    'name,content,agent_content,expected_tasks,expected_stage,expected_available',
+    [
+        (
+            'pending-code-only',
+            '## Microsteps\n| Step | Phase | Feature | Stage | Action | Status | Evidence |\n'
+            '| --- | --- | --- | --- | --- | --- | --- |\n'
+            '| 1 | Write code | app/x | 3.0 | Create worktree | pending | - |\n',
+            None,
+            (('Investigate', 'complete'), ('Plan', 'complete'), ('Write code', 'pending')),
+            'Write code',
+            True,
+        ),
+        (
+            'docs-only-skips-code',
+            '## Microsteps\n| Step | Phase | Feature | Stage | Action | Status | Evidence |\n'
+            '| --- | --- | --- | --- | --- | --- | --- |\n'
+            '| 1 | Write documentation | app/readme | 3.2 | Update README | in_progress | - |\n',
+            None,
+            (
+                ('Investigate', 'complete'),
+                ('Plan', 'complete'),
+                ('Write code', 'skipped'),
+                ('Write documentation', 'in_progress'),
+            ),
+            'Write documentation',
+            True,
+        ),
+        (
+            'investigate-only',
+            '## Microsteps\n| Step | Phase | Feature | Stage | Action | Status | Evidence |\n'
+            '| --- | --- | --- | --- | --- | --- | --- |\n'
+            '| 1 | Investigate | - | - | Read logs | in_progress | - |\n',
+            None,
+            (('Investigate', 'in_progress'), ('Plan', 'pending'), ('Write code', 'pending')),
+            'Investigate',
+            True,
+        ),
+        (
+            'all-skipped-code',
+            '## Microsteps\n| Step | Phase | Feature | Stage | Action | Status | Evidence |\n'
+            '| --- | --- | --- | --- | --- | --- | --- |\n'
+            '| 1 | Write code | app/x | 3.0 | Create worktree | skipped | none |\n',
+            None,
+            (('Investigate', 'complete'), ('Plan', 'complete'), ('Write code', 'skipped')),
+            'Complete',
+            True,
+        ),
+        (
+            'empty-parent-with-leftover-subagent-still-awaits',
+            '',
+            '## Microsteps\n| Step | Phase | Feature | Stage | Action | Status | Evidence |\n'
+            '| --- | --- | --- | --- | --- | --- | --- |\n'
+            '| 1 | Write code | old/feat | 3.2 | Old work | in_progress | - |\n',
+            (),
+            'Investigate',
+            False,
+        ),
+    ],
+)
+def test_microsteps_only_plan_synthesizes_canonical_phases(
+    tmp_path, name, content, agent_content, expected_tasks, expected_stage, expected_available
+):
+    """Synthesize canonical outer phases from microsteps while keeping empty plans awaiting.
+
+    Parameters: tmp_path - isolated project; name - case label; content - parent Markdown;
+        agent_content - optional leftover subagent Markdown; expected_tasks - expected phase rows;
+        expected_stage - expected active stage; expected_available - expected payload availability.
+    Returns: None.
+    """
+    import time
+    import acc_native
+    from agent_workflow_status import record_workflow_request
+    print(
+        f'tmp_path={tmp_path} name={name} has_agent={agent_content is not None} '
+        f'expected_stage={expected_stage} expected_available={expected_available}'
+    )
+    p = plan(tmp_path / name, content)
+    if agent_content is not None:
+        agents = p.with_suffix('.agents')
+        agents.mkdir()
+        (agents / 'S1.md').write_text(agent_content, encoding='utf-8')
+    assert record_workflow_request(p, time.time() - 30)
+    progress = read_workflow_progress(p)
+    assert progress.tasks == expected_tasks, name
+    assert progress.stage == expected_stage, name
+    payload = acc_native.call(None, 'workflow_payload', source=str(p), now=time.time_ns())
+    assert payload['available'] is expected_available, name
+    print(None)
+
+
+def test_large_multi_repo_plan_above_64kb_is_displayed(tmp_path):
+    """Display large multi-repository plans above the former 64 KB cap.
+
+    Regression for session 736 whose recovered 45-subagent audit plan reached
+    98 KB and collapsed back to Awaiting plan under the 64 KB size cap.
+
+    Parameters: tmp_path - isolated workflow project.
+    Returns: None.
+    """
+    import time
+    import acc_native
+    from agent_workflow_status import record_workflow_request
+    print(f'tmp_path={tmp_path}')
+    header = (
+        '## Tasks\n'
+        '| Order | Task | Status | Details |\n'
+        '| --- | --- | --- | --- |\n'
+        '| 1 | Investigate | complete | ok |\n'
+        '| 2 | Plan | complete | ok |\n'
+        '| 3 | Write code | in_progress | multi-repo audit |\n\n'
+        '## Microsteps\n'
+        '| Step | Phase | Feature | Stage | Action | Status | Evidence |\n'
+        '| --- | --- | --- | --- | --- | --- | --- |\n'
+    )
+    rows = []
+    step_no = 1
+    for repo in range(60):
+        for stage in range(7):
+            status = 'complete' if repo < 40 else ('in_progress' if repo == 40 and stage == 2 else 'pending')
+            rows.append(
+                f'| {step_no} | Write code | repo_{repo}/audit | 3.{stage} | '
+                f'Step {stage} for repo_{repo} | {status} | '
+                f'Detailed verification evidence for repository {repo} stage {stage} ' + ('x' * 120) + ' |'
+            )
+            step_no += 1
+    content = header + '\n'.join(rows) + '\n'
+    assert len(content.encode('utf-8')) > 64_000
+    assert len(content.encode('utf-8')) < PLAN_SIZE_LIMIT
+    p = plan(tmp_path, content)
+    assert record_workflow_request(p, time.time() - 30)
+    progress = read_workflow_progress(p)
+    assert progress.stage == 'Write code'
+    assert progress.phase_counts('Write code') == (280, 420)
+    payload = acc_native.call(None, 'workflow_payload', source=str(p), now=time.time_ns())
+    assert payload['available'] is True
+    assert payload['completed'] == 282
+    assert payload['total'] == 422
+    assert payload['label'] == progress.label
     print(None)
