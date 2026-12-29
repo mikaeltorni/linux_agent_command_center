@@ -82,6 +82,11 @@ Run several ChatGPT Codex logins side by side and choose which one new work uses
   existing panes stay in place unless a queued Codex turn qualifies for
   an earlier reset on an eligible account, as described below.
   Live switches retain the original pane, conversation, and goal.
+  Every automatic switch waits until its route has stayed unchanged for
+  2 seconds. Clicking a taskbar tile several times in a row (for example
+  CX1 from no target to CX2 and on to CX3) therefore moves its consoles
+  only to the final destination, 2 seconds after the last click; clicking
+  back to no target inside that window cancels the switch.
 
   Run `acc cx-weekly-floor` to see the effective setting, or
   `acc cx-weekly-floor --clear` to remove it. `acc cx-weekly-floor 0` saves

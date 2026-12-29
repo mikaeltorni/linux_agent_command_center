@@ -86,6 +86,23 @@ def _isolated_summary_cache(tmp_path, monkeypatch):
 
     print(None)
 
+@pytest.fixture(autouse=True)
+def _immediate_failover_transfers(monkeypatch):
+    """Run single-tick failover checks without the 2s click settle window.
+
+    Tests of the settle window restore the delay explicitly; settling state
+    from one test never leaks into another.
+    Parameters: monkeypatch - attribute fixture.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch}")
+    module = sys.modules.get("codex_failover")
+    if module is not None and hasattr(module, "TRANSFER_SETTLE_SECONDS"):
+        monkeypatch.setattr(module, "TRANSFER_SETTLE_SECONDS", 0.0)
+        monkeypatch.setattr(module, "_settling_routes", {})
+    print(None)
+
+
 def isolate_session_bus() -> None:
     """Keep every child process away from the desktop session of the user.
 
