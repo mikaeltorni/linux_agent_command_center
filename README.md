@@ -25,7 +25,7 @@ flowchart LR
 - **Live status.** A tmux monitor shows running, waiting, and finished work, with optional GNOME and Kitty terminal displays. Click an `INPUT` tile in **Awaiting answers** on the GNOME taskbar to jump to the terminal that needs a reply.
 - **Plan progress.** See which agent is working on each flashing step, including steps Antigravity labels by name. Track each feature through tests, documentation, commit and final integration checks, with an estimate of the remaining work.
 - **Several Codex accounts.** Use separate ChatGPT logins and choose where new work goes.
-- **Optional extras.** Spoken announcements, AI-written window titles, and an away screen with daily agent time.
+- **Optional extras.** Get [spoken announcements](docs/announcements.md) when work finishes. Restoring idle sessions at login stays quiet. You can also use AI-written window titles and an away screen with daily agent time.
 
 ## Currently supported harnesses
 
