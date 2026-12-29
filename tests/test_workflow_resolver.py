@@ -88,8 +88,7 @@ def test_feature_stages(plan, middle, active, label):
     host.set_workflow_project(str(plan))
     assert host.workflow.spec.text(False) == caption
     details = ' '.join(host.workflow.spec.text().split())
-    assert details.count('✗ Resolver') == middle.count('Resolver')
-    assert details.count('✗ Testing') == middle.count('Debug') - middle.count('Resolver')
+    assert 'Stages:' not in details
     assert '4 · web · Implement web/export' in details
     print(None)
 

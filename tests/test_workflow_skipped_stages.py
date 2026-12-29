@@ -13,7 +13,6 @@ from workflow_stage_segments import STAGE_DESCRIPTIONS, WRITE_CODE_DESCRIPTION
 from outline_panel import _host_with_mock_display
 from test_native_workflow_start import native_event, native_fixture
 from test_workflow_followup_reset import session, submit_prompt, write_plan
-from test_workflow_stage_segments import expected_stage_section
 
 
 @pytest.fixture(autouse=True)
@@ -68,8 +67,7 @@ def test_completed_question_reports_unreported_stages(session, tmp_path, plan_ki
     host.set_workflow_project(str(plan))
     text_lines = host.workflow.spec.text(overdue=False).splitlines()
     skip_lines = textwrap.wrap(progress['skipped_text'], width=64)
-    stage_lines = expected_stage_section(workflow.read_workflow_progress(plan))
-    assert text_lines == [progress['label'], *skip_lines, *stage_lines]
+    assert text_lines == [progress['label'], *skip_lines]
     assert all(len(line) <= 64 for line in text_lines)
     snapshot = model.build_model_status_payload(
         [{'kind': 'codex', 'phase': 'DONE', 'tmux_name': 'acc-first',
@@ -139,8 +137,7 @@ def test_explicit_skips_are_named_in_top_right(session):
     host.set_workflow_project(str(plan))
     text_lines = host.workflow.spec.text(overdue=False).splitlines()
     skip_lines = textwrap.wrap(progress['skipped_text'], width=64)
-    stage_lines = expected_stage_section(workflow.read_workflow_progress(plan))
-    assert text_lines == [progress['label'], *skip_lines, *stage_lines]
+    assert text_lines == [progress['label'], *skip_lines]
     print(None)
 
 

@@ -101,31 +101,6 @@ pub fn marker(status: &str) -> &'static str {
     }
 }
 
-/// Keep individual failed attempts visible in the expanded panel.
-/// Parameters: progress - plan state.
-/// Returns: phase summaries, split by feature when a resolver cycle has retries.
-pub fn stages(progress: &Progress) -> Vec<Stage> {
-    eprintln!("progress=<workflow>");
-    let tables = &progress.tables;
-    let retries = tables.steps.iter().any(|row| {
-        crate::workflow::cycle::resolver(row) && row.stage != "3.6"
-    });
-    let result = if retries {
-        let mut result = blocks(progress);
-        for (number, item) in (1..).zip(result.iter_mut()) {
-            if !item.feature.is_empty() {
-                item.description = format!("{number} · {}", item.description);
-            }
-        }
-        result
-    } else {
-        let names = distinct(tables.tasks.iter().map(|task| task.name.as_str()));
-        names.into_iter().map(|phase| stage(progress, phase, None)).collect()
-    };
-    eprintln!("result=<workflow stages>");
-    result
-}
-
 /// Describe each block of the bar; phases with several features have one block for each.
 ///
 /// Parameters: progress - plan state.

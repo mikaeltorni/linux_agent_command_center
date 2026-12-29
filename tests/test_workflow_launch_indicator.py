@@ -4,7 +4,6 @@
 import pytest
 
 from outline_panel import _host_with_mock_display
-from test_workflow_stage_segments import expected_stage_section
 from agent_workflow_status import read_workflow_progress
 
 
@@ -53,13 +52,13 @@ def test_agent_plan_replaces_initial_indicator(tmp_path, monkeypatch):
     host._refresh_workflow()
     progress = read_workflow_progress(plan)
     assert host.workflow.spec.text().splitlines() == [
-        "Write code 1 out of 2", *expected_stage_section(progress)]
+        "Write code 1 out of 2"]
     assert 'Awaiting plan' not in host.workflow.spec.text()
     plan.write_text(content.replace("in_progress", "complete").replace("pending", "complete"))
     host._refresh_workflow()
     progress = read_workflow_progress(plan)
     assert host.workflow.spec.text().splitlines() == [
-        "Complete", *expected_stage_section(progress)]
+        "Complete"]
     plan.unlink()
     host._refresh_workflow()
     assert host.workflow.spec.text() == "Awaiting plan"
@@ -96,7 +95,7 @@ def test_changing_session_source_resets_indicator(tmp_path, monkeypatch):
     host.set_workflow_project(str(first))
     progress = read_workflow_progress(first)
     assert host.workflow.spec.text().splitlines() == [
-        "Complete", *expected_stage_section(progress)]
+        "Complete"]
     host.set_workflow_project(str(tmp_path / "second.md"))
     assert host.workflow.spec.text() == "Awaiting plan"
     assert first.read_text() == "## Tasks\n| 1 | Plan | complete | saved |\n"

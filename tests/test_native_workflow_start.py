@@ -13,8 +13,6 @@ import acc_model_status_bar as model
 import agent_workflow_status as workflow
 from test_workflow_followup_reset import session, write_plan
 from outline_panel import _host_with_mock_display
-from test_workflow_stage_segments import expected_stage_section
-from agent_workflow_status import read_workflow_progress
 
 
 TURN = '01a129ed-8641-7890-a0fb-8a2761cfe039'
@@ -97,7 +95,7 @@ def test_native_start_reaches_both_displays_while_status_tick_is_blocked(session
     host, _ = _host_with_mock_display()
     host.set_workflow_project(str(plan))
     assert host.workflow.spec.text().splitlines() == [
-        'Complete', *expected_stage_section(read_workflow_progress(plan))]
+        'Complete']
     entered, release = threading.Event(), threading.Event()
 
     def blocked(*args, **kwargs):
