@@ -47,8 +47,8 @@ ISC_COMPONENTS=(
 # whose rows the user deselected in the master menu) still provides the CLIs the
 # rest of the repository is built on.
 #
-# Idempotent: ensure_linked_repository reuses an existing checkout and the
-# delegated installer re-runs its own default component set in place.
+# The dependency check can reuse installed defaults for a tracker-only
+# refresh. A fresh install still delegates setup before any wrapper runs.
 #
 # A failure is reported and swallowed rather than returned: components such as
 # graphify, git_identity, and agent_sessions do not need the Codex CLIs, and
