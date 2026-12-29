@@ -37,11 +37,47 @@ ACCOUNT_ROUTE_FIELDS = (
     "codex_failover_off", "codex_failover_forever",
 )
 _FAILED_TRANSFER_RETRY_SECONDS = 60
+# A taskbar click rewrites the route instantly. Wait until the route has
+# stayed unchanged this long so a double click can pass an intermediate
+# destination without moving the console there.
+TRANSFER_SETTLE_SECONDS = 2.0
 CX_PRIORITY_RESET_SECONDS = 300
 # Keep an observed reset pair across a poller refresh that replaces the earlier
 # quota window before the preferred account's own deadline.
 _priority_waits: dict[tuple[Path, str, str], int] = {}
 _failed_transfers: dict[tuple[Path, str, str, str], float] = {}
+# (state root, session id) -> (route signature, epoch it was first seen).
+_settling_routes: dict[tuple[Path, str], tuple[tuple, float]] = {}
+
+
+def _prune_settling_routes(registry_root: Path, keep: set[tuple[Path, str]]) -> None:
+    """Drop stale settle timers for sessions no longer waiting to transfer.
+
+    Parameters: registry_root - tracker state root for this tick;
+        keep - active (root, session_id) keys still waiting in this tick.
+    Returns: None.
+    """
+    print(f"registry_root={registry_root} keep={len(keep)}", file=sys.stderr)
+    for key in [k for k in _settling_routes if k[0] == registry_root and k not in keep]:
+        del _settling_routes[key]
+    print(None, file=sys.stderr)
+
+
+def _route_settled(key: tuple[Path, str], signature: tuple, moment: float) -> bool:
+    """Report whether one console's transfer route has stayed unchanged long enough.
+
+    Parameters: key - (state root, session id); signature - source, destination and
+        schedule fields of the route; moment - current tick epoch.
+    Returns: True once the same signature has been seen for TRANSFER_SETTLE_SECONDS.
+    """
+    print(f"key=<redacted> signature=<redacted> moment={moment}", file=sys.stderr)
+    previous = _settling_routes.get(key)
+    if previous is None or previous[0] != signature:
+        _settling_routes[key] = (signature, moment)
+        previous = _settling_routes[key]
+    result = moment - previous[1] >= TRANSFER_SETTLE_SECONDS
+    print(result, file=sys.stderr)
+    return result
 
 
 def state_root(state_dir: Path | None = None) -> Path:
@@ -593,6 +629,8 @@ def _auto_failover_once_impl(
 
     A published taskbar schedule always wins, including Off. Only older
     pollers without schedule fields need the registry copy of a route.
+    A route must stay unchanged for TRANSFER_SETTLE_SECONDS before it runs,
+    so repeated taskbar clicks transfer only to the final destination.
 
     Parameters: registry_rows - running or confirmed pending source rows; quota - optional
         status document; now - reference epoch; root - optional state root;
@@ -628,6 +666,7 @@ def _auto_failover_once_impl(
         if moment - failed_at >= _FAILED_TRANSFER_RETRY_SECONDS:
             del _failed_transfers[key]
     if not candidates or (not pending and not preferred):
+        _prune_settling_routes(registry_root, set())
         print(f"attempts={len(performed)}", file=sys.stderr)
         return performed
     blocked = {
@@ -642,6 +681,7 @@ def _auto_failover_once_impl(
 
         live_names = set(list_live_acc_tmux_names(pending))
         pending = [row for row in pending if row.get("tmux_name") in live_names]
+    waiting_settle_keys: set[tuple[Path, str]] = set()
     for row in pending:
         session_id = str(row.get("id") or "")
         tmux_name = str(row.get("tmux_name") or "")
@@ -651,7 +691,9 @@ def _auto_failover_once_impl(
         source_kind = str(row["kind"])
         source_account = int(current[2:])
         scheduled, allow_5h, legacy = _taskbar_schedule(row, current, document, eligible)
+        settle_key = (registry_root, session_id)
         if not scheduled:
+            _settling_routes.pop(settle_key, None)
             continue
         queued_until = (queued_resets or {}).get(tmux_name, 0)
         source_blocked = current in blocked or (
@@ -670,6 +712,7 @@ def _auto_failover_once_impl(
             now=moment,
         )
         if not destination:
+            _settling_routes.pop(settle_key, None)
             continue
         kind, instance = candidates[destination]
         native = current.startswith("CX") and kind == "codex"
@@ -679,9 +722,15 @@ def _auto_failover_once_impl(
             if not provider_handoff_quota_exhausted(
                 document, source_kind, source_account, model, moment, allow_5h,
             ):
+                _settling_routes.pop(settle_key, None)
                 continue
         retry_key = (registry_root, session_id, current, destination)
         if retry_key in _failed_transfers:
+            continue
+        signature = (current, destination, scheduled, allow_5h,
+                     *(str(row.get(key)) for key in ACCOUNT_ROUTE_FIELDS))
+        if not _route_settled(settle_key, signature, moment):
+            waiting_settle_keys.add(settle_key)
             continue
         live = (tmux_has_session(tmux_name) if tmux_has_session is not None
                 else _live_failover_source(tmux_name, current))
@@ -709,6 +758,7 @@ def _auto_failover_once_impl(
                 status = _default_retarget(session_id, instance)
         else:
             status = _transfer_to_cli(session_id, kind, instance, registry_root)
+        _settling_routes.pop(settle_key, None)
         if status != 0:
             _failed_transfers[retry_key] = moment
         performed.append({
@@ -717,5 +767,6 @@ def _auto_failover_once_impl(
             "to_instance": instance if native else destination,
             "status": status,
         })
+    _prune_settling_routes(registry_root, waiting_settle_keys)
     print(f"attempts={len(performed)}", file=sys.stderr)
     return performed
