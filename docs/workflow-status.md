@@ -32,8 +32,10 @@ editing and committing stay dim and do not count toward the total.
 Below the progress caption, both the compact and expanded terminal views
 show the parent and active workers, for example
 `A1 Astra high · S1 Luna low`. This works across all five maintained
-harnesses. The labels come from the workflow files and change when the
-agents update them. A worker disappears when its step finishes or the
+harnesses. For Codex, ACC uses the current session’s model and effort for
+A1 when available. It matches the session by ID, so two windows in the same
+project can show different models. The panel shows the family name without
+the release number. A worker disappears when its step finishes or the
 parent takes over integration.
 
 The parent plan lists model families and effort separately from progress.
@@ -44,10 +46,12 @@ The parent plan lists model families and effort separately from progress.
 - S1 | Luna | low
 ```
 
-Each worker keeps just its own entry in its plan. Its report takes
-precedence over the parent’s entry for the same worker number. Use
-`unknown` for an unreported model or effort. Older plans without these
-entries keep their existing caption.
+Each worker keeps its own entry in its plan. ACC uses the worker’s reported
+family and effort and fills missing values from the parent’s entry for that
+worker number. For example, a generic GPT label and an `unknown` effort
+preserve a confirmed `Luna | low` assignment. Use `unknown` for settings
+you cannot confirm. Older plans without these entries keep their existing
+caption.
 
 Wider gaps separate phases, medium gaps separate features, and each feature's
 seven actions get separate cells. They are 3.0 worktree, 3.1 tests, 3.2 code,

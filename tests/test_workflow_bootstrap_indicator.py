@@ -136,3 +136,31 @@ def test_antigravity_compact_progress(tmp_path):
     assert not agent_workflow_payload(entry)["available"]
     assert not read_workflow_progress(plan).tasks
     print(None)
+
+
+def test_status_publishes_current_session_and_confirmed_worker_settings(tmp_path):
+    """Use the current observation on the first status publication, including after a switch.
+    Parameters: tmp_path - isolated tracker root.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path}")
+    plan = tmp_path / "tmp" / "workflow" / "session.md"
+    reports = plan.with_suffix(".agents")
+    reports.mkdir(parents=True)
+    plan.write_text("## Tasks\n| 1 | Write code | in_progress | - |\n"
+                    "## Agent models\n- A1 | GPT-6 | unknown\n- S1 | Luna | low\n")
+    (reports / "S1-edit.md").write_text(
+        "## Microsteps\n| 1 | Write code | app/edit | 3.2 | Insert | in_progress | - |\n"
+        "## Agent models\n- S1 | GPT-6 | unknown\n")
+    owner = {"id": "session", "kind": "codex", "tmux_name": "acc-task", "project_path": str(tmp_path),
+             "launch_env": {"ACC_WORKFLOW_FILE": str(plan)}}
+    row = {"kind": "codex", "phase": "RUNNING", "tmux_name": "acc-task"}
+    for observed, family, effort in [("gpt-6.3-astra", "Astra", "high"), ("gpt-6.2-sol", "Sol", "medium")]:
+        owner["observed_model"] = observed
+        row["reasoning_effort"] = effort
+        payload = build_model_status_payload([row], [owner], worktree_for=lambda _: str(tmp_path))
+        assert payload["providers"][0]["agents"][0]["workflow"]["agent_models"] == [
+            {"agent": "A1", "model": family, "effort": effort},
+            {"agent": "S1", "model": "Luna", "effort": "low"},
+        ], observed
+    print(None)

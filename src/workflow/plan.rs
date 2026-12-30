@@ -209,7 +209,7 @@ pub(super) fn merge_agents_since(plan: &Path, tables: &mut Tables, since: i64) {
     for (path, owner) in paths.iter().zip(worker_names(&paths)) {
         let mut worker = agent_plan(path);
         if let Some(model) = worker.models.remove(&owner) {
-            tables.models.insert(owner.clone(), model);
+            models::merge_worker(tables, model);
         }
         for step in &mut worker.steps {
             step.owner.clone_from(&owner);

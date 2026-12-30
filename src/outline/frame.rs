@@ -359,13 +359,14 @@ impl Extra {
 pub fn plan_panel(source: &Path, summaries: &Summaries) -> Panel {
     eprintln!("source=<plan> summaries=<private>");
     let plan = plan_file(source);
-    let progress = progress::read(source);
+    let mut progress = progress::read(source);
     let folder = state_dir();
     let digest: String = Sha256::digest(source.to_string_lossy().as_bytes()).iter().map(|byte| format!("{byte:02x}")).collect();
     let skills = read_json(folder.join(format!("session-skills/workflow-{digest}.json")));
     let words = |value: &Value| value.as_array().into_iter().flatten().filter_map(Value::as_str).map(String::from).collect();
     let mut panel = Panel { skills: words(&skills["names"]), ..Panel::default() };
     if !progress.tables.tasks.is_empty() {
+        observe_session(&mut progress, &plan, &folder);
         let mut snapshot = read_json(folder.join("agent_status_snapshot.json"));
         let estimate = snapshot["workflow_estimates"][plan.to_string_lossy().as_ref()].take();
         if !["Complete", "Interrupted"].contains(&progress.ended.as_str()) {
@@ -378,6 +379,27 @@ pub fn plan_panel(source: &Path, summaries: &Summaries) -> Panel {
     panel.progress = progress;
     eprintln!("result=<workflow panel>");
     panel
+}
+
+/// Match a tracked workflow to its published session, independent of title or checkout.
+/// Parameters: progress - parsed plan, plan - assigned Markdown path, folder - ACC state directory.
+/// Returns: None.
+fn observe_session(progress: &mut progress::Progress, plan: &Path, folder: &Path) {
+    eprintln!("progress=<workflow> plan=<path> folder=<state>");
+    if progress.tables.models.contains_key("A1") && plan.parent() == Some(folder.join("workflow").as_path()) {
+        let session = plan.file_stem().and_then(|id| id.to_str()).unwrap_or_default();
+        let status = read_json(folder.join("model_status_bar.json"));
+        let mut agents = status["providers"].as_array().into_iter().flatten()
+            .flat_map(|provider| provider["agents"].as_array().into_iter().flatten());
+        if let Some(row) = agents.find(|row| row["session_id"] == session) {
+            progress.observe_parent(
+                row["kind"].as_str().unwrap_or_default(),
+                row["model"].as_str().unwrap_or_default(),
+                row["reasoning_effort"].as_str().unwrap_or_default(),
+            );
+        }
+    }
+    eprintln!("None");
 }
 
 /// Name the plan file of a session.
