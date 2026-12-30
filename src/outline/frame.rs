@@ -357,6 +357,7 @@ impl Extra {
 /// Parameters: source - plan file or project folder; summaries - feature descriptions.
 /// Returns: the panel, empty when there is no plan.
 pub fn plan_panel(source: &Path, summaries: &Summaries) -> Panel {
+    eprintln!("source=<plan> summaries=<private>");
     let plan = plan_file(source);
     let progress = progress::read(source);
     let folder = state_dir();
@@ -375,6 +376,7 @@ pub fn plan_panel(source: &Path, summaries: &Summaries) -> Panel {
         panel.summaries = summaries.read(&plan, &progress);
     }
     panel.progress = progress;
+    eprintln!("result=<workflow panel>");
     panel
 }
 

@@ -33,6 +33,7 @@ pub struct Row {
 ///     now - nanoseconds since the epoch.
 /// Returns: the plan and the fields it replaces. `awaiting_prompt` tells that no plan exists yet.
 pub fn present(row: &Row, observed: &str, now: i64) -> Value {
+    eprintln!("row=<private> observed={observed} now={now}");
     let progress = row.source.as_deref().map(|path| progress::read_at(path, now)).unwrap_or_default();
     let workflow = progress.payload();
     let request = row.source.as_deref().and_then(|path| checkpoint::read_request(&plan_path(path))).unwrap_or_default();
@@ -73,7 +74,9 @@ pub fn present(row: &Row, observed: &str, now: i64) -> Value {
     }
     let awaiting = is("available", false) && label == AWAITING;
     fields["workflow"] = if hidden { Value::Null } else { workflow };
-    json!({"fields": fields, "awaiting_prompt": awaiting})
+    let result = json!({"fields": fields, "awaiting_prompt": awaiting});
+    eprintln!("result=<workflow presentation>");
+    result
 }
 
 /// Convert a time the way Python's `int(moment.timestamp() * 1e9)` does.
