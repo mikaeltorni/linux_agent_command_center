@@ -42,3 +42,30 @@ fn dotted_resolver_pulse() {
     assert_eq!(panel.owners(496), vec![(left + width / 2, "A1".into())]);
     eprintln!("None");
 }
+
+/// Paint the worker's actual check while skipped actions and unfinished peers stay dim.
+/// Parameters: none.
+/// Returns: None.
+#[test]
+fn delegated_checks_keep_their_own_colors() {
+    eprintln!("parameters=none");
+    let dir = std::env::temp_dir().join(format!("acc-checks-{}-{}", std::process::id(), acc_tools::workflow::now_ns()));
+    let agents = dir.join("session.agents");
+    std::fs::create_dir_all(&agents).unwrap();
+    let plan = dir.join("session.md");
+    std::fs::write(&plan, "## Tasks\n| 1 | Investigate | complete | - |\n| 2 | Plan | in_progress | - |\n\
+        | 3 | Write code | skipped | Read-only |\n").unwrap();
+    std::fs::write(agents.join("S1-review.md"), "## Microsteps\n\
+        | 1 | Write code | app/first | 3.1 | Inspect | complete | - |\n\
+        | 2 | Write code | app/first | 3.2 | Edit | skipped | - |\n\
+        | 3 | Write code | app/second | 3.1 | Inspect | pending | - |\n\
+        | 4 | Write code | app/third | 3.1 | Inspect | skipped | - |\n").unwrap();
+    let panel = Panel { progress: acc_tools::workflow::progress::read(&plan), ..Panel::default() };
+    let bar = panel.bar(600, 0.0);
+    assert_eq!(bar.len(), 6);
+    assert_eq!(bar[2].2, [55, 211, 190]);
+    assert!(bar[3..].iter().all(|span| span.2 == [32, 87, 82]));
+    assert_eq!(panel.progress.payload()["segments"][3]["status"], "pending");
+    std::fs::remove_dir_all(dir).unwrap();
+    eprintln!("None");
+}

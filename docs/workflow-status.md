@@ -25,6 +25,9 @@ The flashing step shows `A1` for the main agent, including planning and integrat
 Parallel workers show `S1`, `S2` and so on inside their own active steps. ACC
 reads the assigned number from plan names such as `S2-export.md`. Older worker
 plans receive unused numbers in filename order. Finished steps lose their labels.
+When a worker only inspects files, its check turns bright teal and appears
+under **Completed** even while the parent is planning. Skipped steps such as
+editing and committing stay dim and do not count toward the total.
 
 Below the progress caption, both the compact and expanded terminal views
 show the parent and active workers, for example

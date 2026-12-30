@@ -2,21 +2,29 @@
 """
 from __future__ import annotations
 
+import stat
 from dataclasses import replace
 from pathlib import Path
 
 
 
 
-def workflow_agent_plans(plan: Path) -> tuple[Path, ...]:
+def workflow_agent_plans(plan: Path, since_ns: int = 0) -> tuple[Path, ...]:
     """List the plans subagents maintain beside one parent plan or its archive.
 
-    Parameters: plan - parent Markdown plan; its subagents write to ``<stem>.agents/*.md``.
+    Parameters: plan - parent Markdown plan; since_ns - earliest worker update, zero for all reports.
     Returns: regular Markdown files in name order, empty when nothing was delegated.
     """
-    print(f'plan={plan}')
-    result = tuple(path for path in sorted(plan.with_suffix('.agents').glob('*.md'))
-                   if path.is_file() and not path.is_symlink())
+    print(f'plan={plan} since_ns={since_ns}')
+    paths = []
+    for path in sorted(plan.with_suffix('.agents').glob('*.md')):
+        try:
+            info = path.lstat()
+        except OSError:
+            continue
+        if stat.S_ISREG(info.st_mode) and info.st_mtime_ns >= since_ns:
+            paths.append(path)
+    result = tuple(paths)
     print(result)
     return result
 
@@ -70,18 +78,18 @@ def _worker_names(paths: tuple[Path, ...]) -> list[str]:
     return result
 
 
-def merge_agent_plans(plan: Path, progress: WorkflowProgress) -> WorkflowProgress:
+def merge_agent_plans(plan: Path, progress: WorkflowProgress, since_ns: int = 0) -> WorkflowProgress:
     """Show each subagent's current steps as part of the parent's plan.
 
     A subagent's rows replace parent rows for the same Feature because the
     subagent reports them first, even when the parent filed them under another
     phase. When the parent starts integration, its rows own subsequent retries.
 
-    Parameters: plan - parent Markdown plan; progress - its parsed rows.
+    Parameters: plan - parent Markdown plan; progress - its parsed rows; since_ns - start of the retained plan.
     Returns: parent progress with the subagent cycles and agent owners added.
     """
-    print('plan=<path> progress=<private workflow>')
-    paths = workflow_agent_plans(plan)
+    print(f'plan=<path> progress=<private workflow> since_ns={since_ns}')
+    paths = workflow_agent_plans(plan, since_ns)
     delegated = [replace(step, owner=worker)
                  for path, worker in zip(paths, _worker_names(paths))
                  for step in _agent_cycle_steps(path)]
@@ -96,8 +104,13 @@ def merge_agent_plans(plan: Path, progress: WorkflowProgress) -> WorkflowProgres
         own = [s for s in progress.microsteps if s.feature not in features]
         first = max((s.step for s in own), default=0) + 1
         running = {s.phase for s in delegated if s.status == 'in_progress'}
-        tasks = tuple((name, 'in_progress' if name in running else status)
-                      for name, status in progress.tasks)
+        measured = {s.phase for s in delegated if s.status == 'complete'}
+        # Reconcile a skipped parent phase against the enabled work after merging.
+        tasks = tuple(
+            (name, 'in_progress' if name in running else
+             'pending' if status == 'skipped' and name in measured else status)
+            for name, status in progress.tasks
+        )
         own.extend(replace(step, step=number) for number, step in enumerate(delegated, first))
         if positions:
             order = {s.step: i for i, s in enumerate(progress.microsteps)}

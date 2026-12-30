@@ -156,7 +156,10 @@ ACC adds their numbered code and documentation rows to the parent's progress dis
 includes their `## Edited worktrees` in the review list. A subagent's rows replace
 the parent's rows with the same Feature key, even if the parent used another phase. Background task notices and subagent
 messages continue the current plan. When a new user request archives the parent
-plan, finished subagent plans are archived with it and unfinished ones stay visible.
+plan, finished subagent plans are archived with it. Unfinished files stay in
+place so their workers can keep writing. The progress display includes only
+worker files updated since the current plan began. Automatic continuations
+keep the same start time.
 
 For Antigravity sessions whose workflow plan omits
 `## Edited worktrees`, ACC falls back to linked Git worktrees targeted by

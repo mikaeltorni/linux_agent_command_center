@@ -95,17 +95,18 @@ impl Summaries {
     }
 }
 
-/// List the features of a complete plan.
+/// List planned features and delegated checks that can finish during planning.
 ///
 /// Parameters: progress - plan state.
-/// Returns: features with their action as text, none while the plan is unfinished.
+/// Returns: feature descriptions from the implementation or a delegated inspection.
 fn ready(progress: &Progress) -> Vec<Summary> {
     eprintln!("progress=<workflow>");
     let tables = &progress.tables;
     let (phases, _) = phase_order(tables);
     let status = |name: &str| tables.tasks.iter().find(|task| task.name == name).map(|task| task.status.as_str());
     let same_phases = tables.tasks.iter().map(|task| task.name.as_str()).eq(phases.iter().copied());
-    if progress.awaiting_update || !same_phases || status("Plan") != Some("complete") || status(WRITE_CODE) == Some("skipped") {
+    let planned = status("Plan") == Some("complete");
+    if progress.awaiting_update || !same_phases || status(WRITE_CODE) == Some("skipped") {
         eprintln!("[]");
         return Vec::new();
     }
@@ -124,8 +125,20 @@ fn ready(progress: &Progress) -> Vec<Summary> {
         let kinds = roles(last);
         let work: Vec<&Step> =
             last.iter().zip(&kinds).filter(|(_, kind)| matches!(kind, Role::Code | Role::Test | Role::Debug | Role::Docs | Role::Resolver)).map(|(row, _)| *row).collect();
-        let Some(main) = work.first().filter(|row| row.status != "skipped") else { continue };
-        let open = work.iter().find(|row| !["complete", "skipped"].contains(&row.status.as_str()));
+        let (main, actions) = if let Some(main) = work.first().filter(|row| row.status != "skipped") {
+            if !planned {
+                continue;
+            }
+            (*main, work.as_slice())
+        } else {
+            // Read-only workers skip implementation. Their check is the actual assignment.
+            let check = last.iter().zip(&kinds).find(|(row, role)| {
+                **role == Role::Tests && row.owner != "A1" && row.status != "skipped"
+            });
+            let Some((check, _)) = check else { continue };
+            (*check, last.as_slice())
+        };
+        let open = actions.iter().find(|row| crate::workflow::plan::is_open(&row.status));
         result.push(Summary {
             number,
             feature: feature.into(),

@@ -190,7 +190,21 @@ fn agent_plan(path: &Path) -> Tables {
 /// Returns: None.
 pub fn merge_agents(plan: &Path, tables: &mut Tables) {
     eprintln!("plan=<path> tables=<workflow>");
-    let paths = agent_plans(plan);
+    let since = super::checkpoint::read_request(plan).map_or(0, |request| request.plan_requested_at);
+    merge_agents_since(plan, tables, since);
+    eprintln!("None");
+}
+
+/// Merge only reports updated for this plan, before assigning worker IDs.
+/// Parameters: plan - parent path; tables - parent rows to update; since - plan boundary in ns, zero for legacy plans.
+/// Returns: None.
+pub(super) fn merge_agents_since(plan: &Path, tables: &mut Tables, since: i64) {
+    eprintln!("plan=<path> tables=<workflow> since={since}");
+    let mut paths = agent_plans(plan);
+    // Unfinished reports stay on disk across prompts so their writers can resume.
+    if since > 0 {
+        paths.retain(|path| fs::metadata(path).is_ok_and(|info| super::modified_ns(&info) >= since));
+    }
     let mut delegated = Vec::new();
     for (path, owner) in paths.iter().zip(worker_names(&paths)) {
         let mut worker = agent_plan(path);
@@ -234,6 +248,9 @@ pub fn merge_agents(plan: &Path, tables: &mut Tables) {
     for task in &mut tables.tasks {
         if delegated.iter().any(|step| step.phase == task.name && step.status == "in_progress") {
             task.status = "in_progress".into();
+        } else if task.status == "skipped" && delegated.iter().any(|step| step.phase == task.name && step.status == "complete") {
+            // Let reconcile count the actual work, including any pending parent Resolver.
+            task.status = "pending".into();
         }
     }
     tables.steps.extend(delegated.into_iter().zip(first..).map(|(step, number)| Step { number, ..step }));

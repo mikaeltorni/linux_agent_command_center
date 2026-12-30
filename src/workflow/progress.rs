@@ -85,7 +85,7 @@ fn read_plan(plan: &Path, requested_at: i64) -> Progress {
         eprintln!("result=<empty>");
         return result;
     }
-    plan::merge_agents(plan, &mut tables);
+    plan::merge_agents_since(plan, &mut tables, requested_at);
     if tables.tasks.is_empty() {
         plan::synthesize_tasks(&mut tables);
     }
