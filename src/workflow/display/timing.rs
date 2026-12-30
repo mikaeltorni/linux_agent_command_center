@@ -52,7 +52,7 @@ fn progress(outline: Outline) -> Progress {
         })
         .collect();
     let result = Progress {
-        tables: Tables { tasks, steps },
+        tables: Tables { tasks, steps, ..Tables::default() },
         ended: outline.ended,
         unreported: outline.unreported,
         ..Default::default()

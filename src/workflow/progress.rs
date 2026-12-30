@@ -99,21 +99,26 @@ fn read_plan(plan: &Path, requested_at: i64) -> Progress {
 /// Parameters: progress - rows without open phases; end - turn end.
 /// Returns: the closed progress.
 fn close(mut progress: Progress, end: Completion) -> Progress {
+    eprintln!("progress=<workflow> end=<completion>");
     if progress.tables.tasks.is_empty() {
         let tasks = plan::PHASES.map(|name| Task { name: name.into(), status: "skipped".into() });
-        return Progress {
-            tables: Tables { tasks: tasks.into(), steps: Vec::new() },
+        let result = Progress {
+            tables: Tables { tasks: tasks.into(), ..Tables::default() },
             ended: end.outcome,
             unreported: plan::PHASES.map(String::from).into(),
             skip_reason: "Turn ended without an updated workflow plan".into(),
             ..Progress::default()
         };
+        eprintln!("result=<closed workflow>");
+        return result;
     }
     for step in progress.tables.steps.iter_mut().filter(|step| plan::is_open(&step.status)) {
         step.status = "skipped".into();
     }
     let skip_reason = "Turn ended before these stages were reported complete".into();
-    Progress { ended: end.outcome, skip_reason, ..progress }
+    let result = Progress { ended: end.outcome, skip_reason, ..progress };
+    eprintln!("result=<closed workflow>");
+    result
 }
 
 /// Tell whether the agent has gone too long without updating its plan.
