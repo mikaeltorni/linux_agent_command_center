@@ -328,8 +328,10 @@ Native pulse timing remains owned by `src/outline/panel.rs`; no standalone pulse
 
 ## Enable and inspect programming skills
 
-The optional `v2:cheap-model-delegation` policy asks for the newest available
-model in the selected family. For example, Codex uses Luna on low for simple
+The optional `v2:cheap-model-delegation` policy chooses a suitable low-cost worker
+from the newest available generation. Google uses Neon low for simple settings,
+medium for implementation, high for complex work and xhigh for the hardest tasks.
+For example, Codex uses Luna on low for simple
 insertions. The workflow table covers larger assignments across all five
 maintained harnesses. Vibe and OpenCode use registered workers. OpenCode free
 models require a verified public repository.
