@@ -17,6 +17,9 @@ pub struct Row {
     source: Option<PathBuf>,
     /// Agent kind.
     kind: String,
+    /// Current model and reasoning tier from this session's status row.
+    model: String,
+    reasoning_effort: String,
     /// Published phase.
     phase: String,
     /// Rule that chose the phase.
@@ -33,7 +36,9 @@ pub struct Row {
 ///     now - nanoseconds since the epoch.
 /// Returns: the plan and the fields it replaces. `awaiting_prompt` tells that no plan exists yet.
 pub fn present(row: &Row, observed: &str, now: i64) -> Value {
-    let progress = row.source.as_deref().map(|path| progress::read_at(path, now)).unwrap_or_default();
+    eprintln!("row=<private> observed={observed} now={now}");
+    let mut progress = row.source.as_deref().map(|path| progress::read_at(path, now)).unwrap_or_default();
+    progress.observe_parent(&row.kind, &row.model, &row.reasoning_effort);
     let workflow = progress.payload();
     let request = row.source.as_deref().and_then(|path| checkpoint::read_request(&plan_path(path))).unwrap_or_default();
     let is = |key: &str, value: bool| workflow.get(key).and_then(Value::as_bool) == Some(value);
@@ -73,7 +78,9 @@ pub fn present(row: &Row, observed: &str, now: i64) -> Value {
     }
     let awaiting = is("available", false) && label == AWAITING;
     fields["workflow"] = if hidden { Value::Null } else { workflow };
-    json!({"fields": fields, "awaiting_prompt": awaiting})
+    let result = json!({"fields": fields, "awaiting_prompt": awaiting});
+    eprintln!("result=<workflow presentation>");
+    result
 }
 
 /// Convert a time the way Python's `int(moment.timestamp() * 1e9)` does.

@@ -133,3 +133,74 @@ fn model_labels_are_scoped_to_the_roster() {
     );
     eprintln!("None");
 }
+
+/// Resolve live settings by session and keep confirmed worker fields through partial reports.
+/// Parameters: none.
+/// Returns: None.
+#[test]
+fn session_settings_and_worker_reports_are_independent() {
+    eprintln!("parameters=none");
+    let dir = std::env::temp_dir().join(format!("acc-live-{}-{}", std::process::id(), now_ns()));
+    let agents = dir.join("workflow/session.agents");
+    fs::create_dir_all(&agents).unwrap();
+    let plan = dir.join("workflow/session.md");
+    let content = "## Tasks\n| 1 | Write code | in_progress | - |\n## Agent models\n- A1 | GPT-6 | unknown\n- S1 | Luna | low\n";
+    fs::write(&plan, content).unwrap();
+    let worker = "## Microsteps\n| 1 | Write code | app/edit | 3.2 | Insert | in_progress | - |\n";
+    for (model, effort, report, wanted) in [
+        (
+            "GPT-6.3 Astra",
+            "high",
+            "GPT-6 | unknown",
+            "A1 Astra high · S1 Luna low",
+        ),
+        (
+            "gpt-6.4-sol",
+            "medium",
+            "GPT-6.3-Astra | high",
+            "A1 Sol medium · S1 Astra high",
+        ),
+        (
+            "GPT-6.3 Astra",
+            "",
+            "unknown | medium",
+            "A1 Astra unknown · S1 Luna medium",
+        ),
+        (
+            "unknown",
+            "unknown",
+            "gpt-6-luna | low",
+            "A1 GPT-6 unknown · S1 Luna low",
+        ),
+    ] {
+        fs::write(
+            agents.join("S1-edit.md"),
+            format!("{worker}## Agent models\n- S1 | {report}\n"),
+        )
+        .unwrap();
+        let publication = json!({"providers":[{"agents":[
+            {"session_id":"other","kind":"codex","model":"GPT-6 Luna","reasoning_effort":"low"},
+            {"session_id":"session","kind":"codex","model":model,"reasoning_effort":effort}
+        ]}]});
+        fs::write(dir.join("model_status_bar.json"), publication.to_string()).unwrap();
+        let output = std::process::Command::new(env!("CARGO_BIN_EXE_acc-outline-helper"))
+            .arg("--panel")
+            .arg(&plan)
+            .env("ACC_STATE_DIR", &dir)
+            .env("ACC_USE_EXTERNAL_KITTY_DESCRIPTION", "0")
+            .output()
+            .unwrap();
+        assert!(output.status.success());
+        let shown: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+        for key in ["title", "text"] {
+            assert_eq!(
+                shown[key].as_str().unwrap().lines().nth(1),
+                Some(wanted),
+                "{model} {report}"
+            );
+        }
+    }
+    assert_eq!(fs::read_to_string(plan).unwrap(), content);
+    fs::remove_dir_all(dir).unwrap();
+    eprintln!("None");
+}

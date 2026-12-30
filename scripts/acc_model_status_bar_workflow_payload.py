@@ -43,6 +43,8 @@ def _workflow_presentations(
         rows.append({
             "source": str(source) if source is not None else None,
             "kind": str(row.get("kind") or ""),
+            "model": str(row.get("model") or ""),
+            "reasoning_effort": str(row.get("reasoning_effort") or ""),
             "phase": str(row.get("phase") or "").upper(),
             "phase_reason": str(row.get("phase_reason") or ""),
             "ready_completed_at": _published_timestamp(row.get("ready_completed_at")),

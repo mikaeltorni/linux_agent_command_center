@@ -1,8 +1,10 @@
 //! Model information reported by the orchestrator and its workers.
 use super::Tables;
 use crate::workflow::progress::Progress;
+use regex::Regex;
 use serde::Serialize;
 use std::collections::HashSet;
+use std::sync::LazyLock;
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct AgentModel {
@@ -34,6 +36,58 @@ fn valid(agent: &str, model: &str, effort: &str) -> bool {
     result
 }
 
+/// Extract the Codex family from a catalog ID or footer, distinguishing generic GPT labels.
+/// Parameters: label - reported family, catalog ID or session display name.
+/// Returns: a version-free family or None when the label does not identify a model.
+fn family(label: &str) -> Option<String> {
+    eprintln!("label=<model>");
+    static GPT: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(r"(?i-u)^gpt(?:[- ]?[0-9]+(?:[.][0-9]+)*)?(?:[- ]([a-z]+))?$").unwrap()
+    });
+    let result = if label.is_empty() || label.eq_ignore_ascii_case("unknown") {
+        None
+    } else if let Some(parts) = GPT.captures(label) {
+        parts.get(1).map(|name| {
+            let mut word = name.as_str().to_ascii_lowercase();
+            word[..1].make_ascii_uppercase();
+            word
+        })
+    } else {
+        Some(label.to_owned())
+    };
+    eprintln!("result=<identified={}>", result.is_some());
+    result
+}
+
+impl AgentModel {
+    /// Apply confirmed fields independently so partial reports preserve launch information.
+    /// Parameters: self - existing roster entry, model - newer model label, effort - newer effort.
+    /// Returns: None.
+    fn update(&mut self, model: &str, effort: &str) {
+        eprintln!("self=<roster> model=<model> effort=<tier>");
+        if let Some(name) = family(model).filter(|name| valid(&self.agent, name, &self.effort)) {
+            self.model = name;
+        }
+        if !effort.eq_ignore_ascii_case("unknown") && valid(&self.agent, &self.model, effort) {
+            self.effort = effort.to_owned();
+        }
+        eprintln!("None");
+    }
+}
+
+/// Merge a worker's own report only into its assigned entry.
+/// Parameters: tables - parent plan, report - worker settings from its own file.
+/// Returns: None.
+pub(super) fn merge_worker(tables: &mut Tables, report: AgentModel) {
+    eprintln!("tables=<workflow> report=<model>");
+    tables
+        .models
+        .entry(report.agent.clone())
+        .and_modify(|saved| saved.update(&report.model, &report.effort))
+        .or_insert(report);
+    eprintln!("None");
+}
+
 /// Parse one bullet in the Agent models section, ignoring incomplete writes.
 /// Parameters: line - trimmed Markdown line inside the roster.
 /// Returns: a validated entry, or None for malformed data.
@@ -44,7 +98,7 @@ pub(super) fn entry(line: &str) -> Option<AgentModel> {
         let (agent, model, effort) = (fields.next()?, fields.next()?, fields.next()?);
         (fields.next().is_none() && valid(agent, model, effort)).then(|| AgentModel {
             agent: agent.into(),
-            model: model.into(),
+            model: family(model).unwrap_or_else(|| model.to_owned()),
             effort: effort.into(),
         })
     });
@@ -68,6 +122,19 @@ pub(super) fn active_workers(tables: &Tables) -> HashSet<&str> {
 }
 
 impl Progress {
+    /// Use the owning Codex session for A1, leaving other harnesses and legacy plans intact.
+    /// Parameters: self - parsed plan, kind - harness, model - session label, effort - session tier.
+    /// Returns: None.
+    pub(crate) fn observe_parent(&mut self, kind: &str, model: &str, effort: &str) {
+        eprintln!("self=<workflow> kind={kind} model=<model> effort=<tier>");
+        if kind == "codex" {
+            if let Some(parent) = self.tables.models.get_mut("A1") {
+                parent.update(model, effort);
+            }
+        }
+        eprintln!("None");
+    }
+
     /// Select the same live roster for the status publisher and both terminal views.
     /// Parameters: self - measured workflow after delegated steps and Resolver handoff.
     /// Returns: parent first, then active workers in launch order, empty on legacy or closed plans.
