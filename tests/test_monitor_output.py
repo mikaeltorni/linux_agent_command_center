@@ -1,5 +1,6 @@
 """Public monitor regressions for terminal traffic and stream restoration."""
 
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager, nullcontext
 import os
 import subprocess
@@ -10,6 +11,7 @@ import time
 import pytest
 
 import acc_logging_utils
+import acc_native
 from test_agent_tracker_runtime import load_tracker_module
 
 
@@ -142,6 +144,13 @@ def test_monitor_keeps_failures_visible_while_dropping_traces(monkeypatch, capfd
     monkeypatch.setattr(acc_logging_utils, 'log_directory', lambda: tmp_path)
     real_stderr, real_hook = sys.stderr, threading.excepthook
 
+    plan = tmp_path / 'workflow.md'
+    plan.write_text(
+        '## Tasks\n| 3 | Write code | in_progress | Repair |\n'
+        '## Microsteps\n| 1 | Write code | app/task | 3.2 | Repair | in_progress | - |\n',
+        encoding='utf-8')
+    read_plan = lambda: acc_native.call(None, 'workflow_payload', source=str(plan), now=1)
+
     def crash():
         """Fail like a broken monitor worker.
 
@@ -154,6 +163,10 @@ def test_monitor_keeps_failures_visible_while_dropping_traces(monkeypatch, capfd
     capfd.readouterr()
     with tracker.monitor_console():
         print('routine-trace', file=sys.stderr)
+        with ThreadPoolExecutor(max_workers=1) as publisher:
+            assert publisher.submit(read_plan).result(timeout=5)['available']
+        with pytest.raises(RuntimeError, match='native unknown_operation failed'):
+            acc_native.call(None, 'unknown_operation')
         # Modules imported late create their logger while traces are dropped.
         acc_logging_utils.get_logger('monitor_output_late').warning('late-warning-visible')
         worker = threading.Thread(target=crash)
@@ -162,6 +175,10 @@ def test_monitor_keeps_failures_visible_while_dropping_traces(monkeypatch, capfd
         os.write(2, b'child-stderr-visible\n')
     shown = capfd.readouterr().err
     assert 'routine-trace' not in shown
+    assert 'request=<redacted>' not in shown and 'step=<workflow row>' not in shown
+    assert 'plan::parse' not in shown
+    assert read_plan()['available']
+    assert 'plan::parse' in capfd.readouterr().err
     for expected in ('late-warning-visible', 'worker-crash-visible', 'child-stderr-visible'):
         assert expected in shown
     assert sys.stderr is real_stderr

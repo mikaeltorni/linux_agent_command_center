@@ -216,7 +216,7 @@ oversized archives retain their newest complete gzip members from the final
 
 `agent-command-center monitor` displays the session dashboard once per scan.
 Its internal Python, worker-thread and child-process stdout goes to the null
-device, and routine stderr function traces are dropped. The dashboard uses a
+device. The monitor suppresses routine Python and native status traces before they reach tmux. The dashboard uses a
 preserved console stream. Log records, reported failures, worker crashes and
 child-process stderr remain visible. This prevents repeated state and prompt dumps from saturating
 the shared tmux server and delaying typing in agent panes. Automatic runtime
