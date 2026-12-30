@@ -238,3 +238,49 @@ def test_outline_publisher_sends_completion_identity_only_for_done():
     )
     apply_outlines_from_entries([ready, running], outline_sync=syncer)
     assert syncer.sync.call_args.kwargs["completion_ids"] == {"acc-ready": _now().isoformat()}
+
+
+def test_outline_publisher_omits_completions_marked_read_in_unread_state(tmp_path):
+    """Verify completions marked read in model-status-unread.json do not flash the terminal border.
+
+    Parameters: tmp_path - isolated state directory for model-status-unread.json.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path}")
+    completed = _now()
+    later = completed + timedelta(seconds=15)
+    unread_file = tmp_path / "model-status-unread.json"
+    unread_file.write_text(
+        json.dumps([
+            ["session-read", {"phase": "DONE", "unread": False, "confirmed": True, "completedAt": completed.isoformat()}],
+            ["session-unread", {"phase": "DONE", "unread": True, "confirmed": True, "completedAt": completed.isoformat()}],
+            ["session-newer", {"phase": "DONE", "unread": False, "confirmed": True, "completedAt": completed.isoformat()}],
+        ]),
+        encoding="utf-8",
+    )
+    syncer = MagicMock()
+    read_entry = AgentStatusEntry(
+        key="session-read", phase="DONE",
+        last_activity_at=completed, last_worked_at=completed,
+        ready_completed_at=completed, tmux_name="acc-read",
+    )
+    unread_entry = AgentStatusEntry(
+        key="session-unread", phase="DONE",
+        last_activity_at=completed, last_worked_at=completed,
+        ready_completed_at=completed, tmux_name="acc-unread",
+    )
+    newer_entry = AgentStatusEntry(
+        key="session-newer", phase="DONE",
+        last_activity_at=later, last_worked_at=later,
+        ready_completed_at=later, tmux_name="acc-newer",
+    )
+    apply_outlines_from_entries(
+        [read_entry, unread_entry, newer_entry],
+        outline_sync=syncer,
+        state_dir=tmp_path,
+    )
+    assert syncer.sync.call_args.kwargs["completion_ids"] == {
+        "acc-unread": completed.isoformat(),
+        "acc-newer": later.isoformat(),
+    }
+    print(None)
