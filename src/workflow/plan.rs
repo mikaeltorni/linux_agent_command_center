@@ -1,5 +1,7 @@
 //! Parse the Tasks and Microsteps tables of a workflow plan.
 mod dotted;
+mod models;
+pub use models::AgentModel;
 use super::agent_plans;
 use crate::pytext;
 use std::collections::{HashMap, HashSet};
@@ -33,11 +35,12 @@ pub struct Step {
     pub stage: String,
 }
 
-/// Both tables of a plan.
+/// Progress tables and optional model roster.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Tables {
     pub tasks: Vec<Task>,
     pub steps: Vec<Step>,
+    pub models: HashMap<String, AgentModel>,
 }
 
 /// Tell whether work with this status is unfinished.
@@ -59,6 +62,10 @@ pub fn parse(content: &str) -> Tables {
     for line in pytext::lines(content).map(pytext::strip) {
         if line.starts_with("## ") {
             section = line;
+        } else if section == "## Agent models" {
+            if let Some(model) = models::entry(line) {
+                tables.models.insert(model.agent.clone(), model);
+            }
         } else if line.starts_with('|') && section == "## Tasks" {
             let row = cells(line);
             if row.len() == 3 {
@@ -77,7 +84,9 @@ pub fn parse(content: &str) -> Tables {
     }
     tables.steps = dotted::read(rows);
     if tables.tasks.is_empty() && tables.steps.is_empty() && !phases.is_empty() {
-        tables = compact(&phases, &actions);
+        let compact = compact(&phases, &actions);
+        tables.tasks = compact.tasks;
+        tables.steps = compact.steps;
     }
     eprintln!("plan::parse tasks={} steps={}", tables.tasks.len(), tables.steps.len());
     tables
@@ -158,12 +167,22 @@ fn is_code_stage(stage: &str) -> bool {
 /// Returns: its numbered steps, empty when unreadable or oversized.
 pub fn agent_steps(path: &Path) -> Vec<Step> {
     eprintln!("path=<worker plan>");
+    let result = agent_plan(path).steps;
+    eprintln!("result=<worker steps>");
+    result
+}
+
+/// Read a worker's numbered actions and roster from the same file snapshot.
+/// Parameters: path - worker Markdown file.
+/// Returns: filtered plan, empty for an unreadable or oversized file.
+fn agent_plan(path: &Path) -> Tables {
+    eprintln!("path=<worker plan>");
     let small = fs::metadata(path).is_ok_and(|metadata| metadata.len() <= SIZE_LIMIT);
     let content = if small { fs::read_to_string(path).unwrap_or_default() } else { String::new() };
-    let mut steps = parse(&content).steps;
-    steps.retain(|step| CYCLE_PHASES.contains(&step.phase.as_str()) && is_code_stage(&step.stage));
-    eprintln!("result=<worker steps>");
-    steps
+    let mut result = parse(&content);
+    result.steps.retain(|step| CYCLE_PHASES.contains(&step.phase.as_str()) && is_code_stage(&step.stage));
+    eprintln!("result=<worker plan>");
+    result
 }
 
 /// Show delegated steps until the parent takes over integration.
@@ -174,11 +193,14 @@ pub fn merge_agents(plan: &Path, tables: &mut Tables) {
     let paths = agent_plans(plan);
     let mut delegated = Vec::new();
     for (path, owner) in paths.iter().zip(worker_names(&paths)) {
-        let mut steps = agent_steps(path);
-        for step in &mut steps {
+        let mut worker = agent_plan(path);
+        if let Some(model) = worker.models.remove(&owner) {
+            tables.models.insert(owner.clone(), model);
+        }
+        for step in &mut worker.steps {
             step.owner.clone_from(&owner);
         }
-        delegated.extend(steps);
+        delegated.extend(worker.steps);
     }
     if delegated.is_empty() {
         eprintln!("None");
@@ -338,13 +360,7 @@ pub fn active_owner(rows: &[&Step]) -> String {
 /// Returns: number of distinct non-parent owners with an in_progress step.
 pub fn active_subagents(tables: &Tables) -> usize {
     eprintln!("tables=<workflow>");
-    let owners: HashSet<&str> = tables
-        .steps
-        .iter()
-        .filter(|step| step.owner != "A1" && step.status == "in_progress")
-        .map(|step| step.owner.as_str())
-        .collect();
-    let result = owners.len();
+    let result = models::active_workers(tables).len();
     eprintln!("result={result}");
     result
 }

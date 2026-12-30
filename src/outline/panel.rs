@@ -60,10 +60,24 @@ impl Panel {
             if progress.awaiting_update { AWAITING_PLAN } else { "Awaiting plan" }.to_string()
         } else {
             let title = title(progress);
-            let caption = match estimate(&self.estimate) {
+            let mut caption = match estimate(&self.estimate) {
                 Some(estimate) if !title.is_empty() => format!("{title} · {estimate}"),
                 _ => title.clone(),
             };
+            let mut width = 0;
+            for entry in progress.active_models() {
+                let label = format!("{} {} {}", entry.agent, entry.model, entry.effort);
+                let length = label.chars().count();
+                if width == 0 || width + 3 + length > WRAP {
+                    caption.push('\n');
+                    width = 0;
+                } else {
+                    caption.push_str(" · ");
+                    width += 3;
+                }
+                caption.push_str(&label);
+                width += length;
+            }
             if details { self.lists(&title, caption) } else { caption }
         };
         if details && !self.skills.is_empty() {

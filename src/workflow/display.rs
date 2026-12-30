@@ -389,6 +389,10 @@ impl Progress {
             })
         };
         if available {
+            let models = self.active_models();
+            if !models.is_empty() {
+                result["agent_models"] = json!(models);
+            }
             let subagents = super::plan::active_subagents(&self.tables);
             if subagents > 0 {
                 result["active_subagents"] = subagents.into();

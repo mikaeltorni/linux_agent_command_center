@@ -42,6 +42,7 @@ fn panel(case: &Value) -> Value {
         tables: plan::Tables {
             tasks: list(&case["tasks"], |row| plan::Task { name: text(&row[0]), status: text(&row[1]) }),
             steps: list(&case["steps"], step),
+            ..plan::Tables::default()
         },
         awaiting_update: case["await"] == true,
         ended: text(&case["ended"]),

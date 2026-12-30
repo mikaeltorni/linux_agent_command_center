@@ -103,7 +103,7 @@ fn close(mut progress: Progress, end: Completion) -> Progress {
     if progress.tables.tasks.is_empty() {
         let tasks = plan::PHASES.map(|name| Task { name: name.into(), status: "skipped".into() });
         let result = Progress {
-            tables: Tables { tasks: tasks.into(), steps: Vec::new() },
+            tables: Tables { tasks: tasks.into(), ..Tables::default() },
             ended: end.outcome,
             unreported: plan::PHASES.map(String::from).into(),
             skip_reason: "Turn ended without an updated workflow plan".into(),
