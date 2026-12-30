@@ -4,7 +4,6 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 
 const UNPUSHED_COLOR: &str = "#7cc4ff";
-const UNREVIEWED_COLOR: &str = "#f5c451";
 const ADDITIONS_COLOR: &str = "#4ade80";
 const DELETIONS_COLOR: &str = "#f87171";
 
@@ -17,7 +16,12 @@ pub enum Operation {
     /// Join current review totals to agent rows.
     Attach { entries: Value, summaries: Value },
     /// Format one row's colored review segments.
-    Segments { row: Value, commit_label: String },
+    Segments {
+        row: Value,
+        #[serde(default)]
+        #[allow(dead_code)]
+        commit_label: String,
+    },
 }
 
 /// Answer one AFK review request.
@@ -33,7 +37,7 @@ pub fn answer(operation: Operation) -> Value {
     let result = match operation {
         Operation::ChangeCount { value } => json!(change_count(&value)),
         Operation::Attach { entries, summaries } => attach_review_stats(entries, &summaries),
-        Operation::Segments { row, commit_label } => review_segments(&row, &commit_label),
+        Operation::Segments { row, .. } => review_segments(&row),
     };
     let reply = json!({"result": result, "events": []});
     eprintln!("afk::review::answer replied=true");
@@ -105,11 +109,11 @@ fn attach_review_stats(mut entries: Value, summaries: &Value) -> Value {
 }
 
 /// Build the colored change details shown by the AFK card.
-/// Parameters: row - joined agent row; commit_label - singular commit wording.
+/// Parameters: row - joined agent row.
 /// Returns: groups of `[text, color]` pairs.
-fn review_segments(row: &Value, commit_label: &str) -> Value {
+fn review_segments(row: &Value) -> Value {
     eprintln!(
-        "afk::review::review_segments tmux_name={:?} commit_label={commit_label:?}",
+        "afk::review::review_segments tmux_name={:?}",
         row.get("tmux_name").and_then(Value::as_str),
     );
     let mut groups = Vec::new();
@@ -125,21 +129,10 @@ fn review_segments(row: &Value, commit_label: &str) -> Value {
         .get("review_stats")
         .filter(|stats| stats.is_object())
         .unwrap_or(&empty);
-    let commits = stats.get("commits").and_then(change_count);
     let additions = stats.get("additions").and_then(change_count);
     let deletions = stats.get("deletions").and_then(change_count);
-    if let Some(commits) = commits
-        .as_ref()
-        .filter(|count| nonzero(count) && !commit_label.is_empty())
-    {
-        let plural = if commits == "1" { "" } else { "s" };
-        groups.push(json!([[
-            format!("{commits} {commit_label}{plural}"),
-            UNREVIEWED_COLOR
-        ]]));
-    }
-    if let (Some(commits), Some(additions), Some(deletions)) = (&commits, &additions, &deletions) {
-        if nonzero(commits) || nonzero(additions) || nonzero(deletions) {
+    if let (Some(additions), Some(deletions)) = (&additions, &deletions) {
+        if nonzero(additions) || nonzero(deletions) {
             groups.push(json!([
                 [format!("+{additions}"), ADDITIONS_COLOR],
                 [format!("-{deletions}"), DELETIONS_COLOR]
@@ -183,10 +176,9 @@ mod tests {
         );
         let row = json!({"worktree_unpushed": 1, "review_stats": stats});
         assert_eq!(
-            review_segments(&row, "unreviewed commit"),
+            review_segments(&row),
             json!([
                 [["↑1", UNPUSHED_COLOR]],
-                [["2 unreviewed commits", UNREVIEWED_COLOR]],
                 [["+3", ADDITIONS_COLOR], ["-4", DELETIONS_COLOR]],
             ])
         );

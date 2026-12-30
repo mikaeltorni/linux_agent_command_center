@@ -1,4 +1,4 @@
-"""acc_afk_indicator.py - unpushed and unreviewed change details on AFK cards"""
+"""acc_afk_review.py - unpushed commits and line delta on AFK cards"""
 
 import acc_native
 
@@ -33,10 +33,10 @@ def attach_review_stats(entries, summaries):
     print(None)
 
 
-def review_segments(row, commit_label="unreviewed commit"):
-    """Build the colored change details shown by the taskbar tooltip.
+def review_segments(row, commit_label=""):
+    """Build the colored change details shown by the AFK card.
 
-    Parameters: row - joined agent row; commit_label - singular commit wording, empty to omit commits.
+    Parameters: row - joined agent row; commit_label - unused legacy parameter kept for caller compatibility.
     Returns: groups of (text, color) pairs; empty when nothing is pending.
     """
     print(f"row={row.get('tmux_name')} commit_label={commit_label}")
@@ -49,7 +49,7 @@ def review_segments(row, commit_label="unreviewed commit"):
 
 
 def draw_review_details(canvas, row, x, y, width, scale):
-    """Draw one line of change details, shortening the commit wording to fit.
+    """Draw one line of change details on an AFK card.
 
     Parameters: canvas - drawing surface; row - joined agent row; x, y - top left; width - room; scale - card scale.
     Returns: None.
@@ -57,17 +57,14 @@ def draw_review_details(canvas, row, x, y, width, scale):
     print(f"row={row.get('tmux_name')} x={x} y={y} width={width} scale={scale}")
     size = int(11 * scale)
     space = measure_card_text(canvas, " ", size, True)
-    for commit_label in ("unreviewed commit", "commit", ""):
-        pieces = []
-        offset = 0
-        for group in review_segments(row, commit_label):
-            if pieces:
-                group = [("·", SEPARATOR_COLOR), *group]
-            for text, color in group:
-                pieces.append((offset, text, color))
-                offset += measure_card_text(canvas, text, size, True) + space
-        if offset - space <= width:
-            break
+    pieces = []
+    offset = 0
+    for group in review_segments(row):
+        if pieces:
+            group = [("·", SEPARATOR_COLOR), *group]
+        for text, color in group:
+            pieces.append((offset, text, color))
+            offset += measure_card_text(canvas, text, size, True) + space
     for offset, text, color in pieces:
         canvas.create_text(x + offset, y, anchor="nw", text=text, fill=color,
                            font=("Sans", size, "bold"), tags="review-details")
