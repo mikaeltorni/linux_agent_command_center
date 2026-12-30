@@ -1117,15 +1117,15 @@ def test_cheap_model_delegation_startup_across_all_harnesses_and_lifecycle(tmp_p
         "environ": {"PROGRAMMING_PROMPTS_DIR": str(prompts)},
     }
     expected_tokens = {
-        "ca": ("spawn_agent", "gpt-6-luna", 'reasoning_effort="low"', "fork_context=false"),
-        "aa": ("invoke_subagent", 'Model="flash_lite"', 'Model="flash"'),
-        "cca": ("`Agent`", 'model="haiku"', 'effort="low"'),
-        "va": ("`task`", "mistral-5-0-nano", 'thinking="low"', "explore"),
+        "ca": ("spawn_agent", "Luna", "newest available", 'reasoning_effort="low"', "fork_context=false"),
+        "aa": ("newest available", "invoke_subagent", 'Model="flash_lite"', 'Model="flash"'),
+        "cca": ("newest available", "`Agent`", 'model="haiku"', 'effort="low"'),
+        "va": ("newest available", "`task`", "Mistral Nano", 'thinking="low"', "explore"),
         "ga": ("spawn_subagent", "grok-composer-2.5-fast", "grok-4.7-build-fast", 'reasoning_effort="low"'),
         "oca": (
-            "public repositories only",
-            "opencode/deepseek-v4.1-flash-free",
-            "opencode/nemotron-3.5-lightning-free",
+            "newest available",
+            "verified public repositories only",
+            "DeepSeek Flash",
             "private repositories",
             "never use `opencode/*-free`",
             "lmstudio/",

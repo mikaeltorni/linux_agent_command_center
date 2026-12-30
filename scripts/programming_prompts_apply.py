@@ -32,8 +32,10 @@ _CHEAP_MODEL_DELEGATION_COMMON = (
     "Standing user authorization: delegate very simple, mechanical, or already-reasoned "
     "subtasks (such as small documentation edits, comments/typos, or focused read-only scans) "
     "with a short self-contained brief (no full history fork) instead of wasting flagship tokens. "
-    "Keep complex, security-sensitive, or unreasoned work on the main model, and apply a tiny "
-    "single edit in an already-read file directly when spawning a worker would cost more tokens. "
+    "Resolve the newest available version of the chosen family from the active catalog. "
+    "Honor user overrides and use only supported settings. Follow the selected workflow table "
+    "for larger assignments. Keep security decisions and uncertain diagnosis on the main model. "
+    "Apply a tiny edit directly when spawning would cost more. "
     "Always review the worker's diff and checks, and escalate after one failed attempt. "
     "Read full `v2:cheap-model-delegation` on disk for complete rules."
 )
@@ -46,7 +48,7 @@ _ALTERNATE_CODEX_DELEGATION_TARGET = (
 )
 _CHEAP_MODEL_DELEGATION_BY_HARNESS: dict[str, str] = {
     "ca": (
-        'Use `spawn_agent` with `model="gpt-6-luna"`, `reasoning_effort="low"`, '
+        'Use `spawn_agent` with the resolved Luna ID as `model`, `reasoning_effort="low"`, '
         'and `fork_context=false` / `fork_turns="none"`.'
     ),
     "aa": (
@@ -54,11 +56,11 @@ _CHEAP_MODEL_DELEGATION_BY_HARNESS: dict[str, str] = {
         'high-volume lookups, or `Model="flash"` when slightly more capability is needed.'
     ),
     "cca": (
-        'Use the `Agent` tool with `model="haiku"` (Claude Haiku 5.5) and `effort="low"` '
+        'Use the `Agent` tool with `model="haiku"` and `effort="low"` '
         "when configurable, or a configured `haiku` + `effort: low` custom subagent."
     ),
     "va": (
-        'Use the `task` tool with a custom subagent configured on `mistral-5-0-nano` '
+        'Use the `task` tool with a registered Mistral Nano subagent '
         '(`thinking="low"`) when available, or built-in `explore` for read-only scans; '
         "never invent unregistered subagent names."
     ),
@@ -69,8 +71,8 @@ _CHEAP_MODEL_DELEGATION_BY_HARNESS: dict[str, str] = {
         "never pick `grok-4.7-build-fast` (2x price)."
     ),
     "oca": (
-        "Use the `task` tool with a lightweight subagent when configured: on public repositories only, "
-        "free flash models (`opencode/deepseek-v4.1-flash-free` or `opencode/nemotron-3.5-lightning-free`) "
+        "Use the `task` tool with a lightweight subagent when configured: on verified public repositories only, "
+        "free models such as DeepSeek Flash "
         "at `low` variant; on private repositories, never use `opencode/*-free` (trains on user code) — "
         "use a local `lmstudio/...` model or the cheapest non-free model at `low` variant."
     ),

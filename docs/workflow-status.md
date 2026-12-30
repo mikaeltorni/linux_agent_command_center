@@ -300,6 +300,12 @@ Native pulse timing remains owned by `src/outline/panel.rs`; no standalone pulse
 
 ## Enable and inspect programming skills
 
+The optional `v2:cheap-model-delegation` policy asks for the newest available
+model in the selected family. For example, Codex uses Luna on low for simple
+insertions. The workflow table covers larger assignments across all five
+maintained harnesses. Vibe and OpenCode use registered workers. OpenCode free
+models require a verified public repository.
+
 Use `acc pp status` to inspect every discovered skill, `acc pp enable` or `acc pp disable` to update all
 skills in the ORIGINAL source tree, and `acc pp enable -v2` to update every
 current skill under `programming_prompt_rewritten_with_evals/prompts/programming-skills/`.
