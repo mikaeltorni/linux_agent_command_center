@@ -1,5 +1,5 @@
 //! Bridge the publisher and native tracker to the same completion ledger.
-use super::{awaited_hooks, claim, running_entries, running_tokens, speech, Claim, Object};
+use super::{awaited_hooks, claim, hold_retarget, running_entries, running_tokens, speech, Claim, Object};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::io;
@@ -32,6 +32,12 @@ pub enum Operation {
     Message {
         message: String,
     },
+    Hold {
+        root: PathBuf,
+        tmux_name: String,
+        now: i64,
+        duration_micros: i64,
+    },
 }
 
 /// Dispatch lifecycle observations and preserve the publisher's claim variants.
@@ -55,6 +61,15 @@ pub fn answer(operation: Operation) -> io::Result<Value> {
             now,
         } => json!(running_entries(&state, &snapshot, now)),
         Operation::Message { message } => json!(speech::completion_text(&message)),
+        Operation::Hold {
+            root,
+            tmux_name,
+            now,
+            duration_micros,
+        } => {
+            hold_retarget(&root, &tmux_name, now, duration_micros)?;
+            Value::Null
+        }
         Operation::Claim {
             root,
             entries,

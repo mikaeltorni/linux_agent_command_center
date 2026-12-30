@@ -12,6 +12,8 @@ use std::io;
 const AWAITING_ANSWER: &str = "awaiting-user-answer";
 /// Time given to an agent's own finish announcement before this one replaces it.
 const HOOK_WAIT_MICROS: i64 = 10_000_000;
+/// Default time given to a live retargeted pane to respawn and emit its resumed turn.
+const DEFAULT_RETARGET_HOLD_MICROS: i64 = 15_000_000;
 
 /// What the transition file says should be announced.
 #[derive(Debug, PartialEq)]
@@ -116,6 +118,23 @@ fn native_turn(row: &Object) -> bool {
     result
 }
 
+/// Decide whether a tracker row keeps the published snapshot's active-goal flag.
+/// Parameters: agent - table row; row - published row, maybe empty; observed - time of the published status.
+/// Returns: the active-goal flag from the newer source without dropping published goals before the first end hook.
+fn published_goal_active(agent: &Object, row: &Object, observed: Option<i64>) -> bool {
+    eprintln!("agent=<agent> row=<status> observed={observed:?}");
+    let checked = time(agent, "goal_completion_checked_at");
+    let use_published = !row.is_empty()
+        && match (observed, checked) {
+            (Some(seen), Some(checked)) => seen > checked,
+            (Some(_), None) => row.contains_key("goal_active") && !flag(agent, "goal_completion_deferred"),
+            _ => false,
+        };
+    let result = if use_published { flag(row, "goal_active") } else { flag(agent, "goal_completion_deferred") };
+    eprintln!("{result}");
+    result
+}
+
 /// Decide the status row of one agent.
 /// Parameters: token - agent token; agent - table row; row - published row, maybe empty; observed - time of the published status.
 /// Returns: the published row while it still holds, otherwise a row built from the table.
@@ -151,16 +170,17 @@ fn agent_entry(token: &str, agent: &Object, row: &Object, observed: Option<i64>)
         eprintln!("result=<rate status>");
         return result;
     }
-    let checked = time(agent, "goal_completion_checked_at");
-    let published_goal = !row.is_empty() && observed.zip(checked).is_some_and(|(seen, checked)| seen > checked);
     let published = |key: &str| row.get(key).cloned().unwrap_or_else(|| "".into());
     set("run_token", token.into());
+    if let Some(tmux) = row.get("tmux_name").filter(|value| !value.as_str().unwrap_or_default().is_empty()) {
+        set("tmux_name", tmux.clone());
+    }
     set("phase", if running { "RUNNING" } else { "DONE" }.into());
     set("kind", if flag(agent, "kind") { field("kind") } else { row.get("kind").cloned().unwrap_or(Value::Null) });
     set("active_turn", flag(agent, "active_turn").into());
     set("phase_reason", if newer_turn || reason == AWAITING_ANSWER { "".into() } else { published("phase_reason") });
     set("ready_completed_at", if newer_turn { "".into() } else { published("ready_completed_at") });
-    set("goal_active", if published_goal { flag(row, "goal_active") } else { flag(agent, "goal_completion_deferred") }.into());
+    set("goal_active", published_goal_active(agent, row, observed).into());
     eprintln!("result=<tracker status>");
     result
 }
@@ -225,6 +245,129 @@ pub fn running_tokens(entries: &[Object], was_running: bool, previous: &[&str]) 
     result
 }
 
+/// Check whether a newly respawned process has taken over or reached a terminal state for this pane.
+/// Parameters: tmux_name - held pane name; hold - stored deadline and pre-respawn tokens;
+/// entries - current status rows; running - tokens currently counted as running.
+/// Returns: true once a post-respawn process is running or stopped/interrupted/rate-limited.
+fn retarget_hold_resolved(
+    tmux_name: &str,
+    hold: &Object,
+    entries: &[Object],
+    running: &BTreeSet<String>,
+) -> bool {
+    eprintln!("tmux_name=<pane> hold=<hold> entries=<status> running=<tokens>");
+    let old_tokens: BTreeSet<&str> = hold
+        .get("old_tokens")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .collect();
+    let resolved = entries.iter().any(|row| {
+        if text(row, "tmux_name") != tmux_name {
+            return false;
+        }
+        let token = row_token(row);
+        if token.is_empty() || old_tokens.contains(token) {
+            return false;
+        }
+        let phase = text(row, "phase");
+        let resumed = running.contains(token) && (phase == "RUNNING" || flag(row, "active_turn"));
+        let terminal = matches!(phase, "STOPPED" | "INTERRUPTED" | "RATE");
+        resumed || terminal
+    });
+    eprintln!("{resolved}");
+    resolved
+}
+
+/// Retain unexpired retarget holds whose replacement process has not yet resumed or stopped.
+/// Parameters: previous - stored transition ledger; entries - current status rows;
+/// running - tokens currently counted as running; now - observation in epoch microseconds.
+/// Returns: active retarget holds keyed by tmux name.
+fn active_retarget_holds(
+    previous: &Object,
+    entries: &[Object],
+    running: &BTreeSet<String>,
+    now: i64,
+) -> Object {
+    eprintln!("previous=<ledger> entries=<status> running=<tokens> now={now}");
+    let mut result = Object::new();
+    for (tmux_name, value) in rows(previous, "retarget_holds") {
+        let unexpired = time(value, "until").is_some_and(|until| until > now);
+        if unexpired && !retarget_hold_resolved(tmux_name, value, entries, running) {
+            result.insert(tmux_name.clone(), Value::Object(value.clone()));
+        }
+    }
+    eprintln!("result=<holds>");
+    result
+}
+
+/// Hold running-to-zero completion claims while a live pane restarts onto another account.
+/// Parameters: root - tracker directory; tmux_name - restarted pane; now - observation in epoch microseconds;
+/// duration_micros - hold duration in microseconds, or <= 0 to clear the hold for `tmux_name`.
+/// Returns: nothing, or a file error.
+pub fn hold_retarget(
+    root: &std::path::Path,
+    tmux_name: &str,
+    now: i64,
+    duration_micros: i64,
+) -> io::Result<()> {
+    eprintln!("root=<state> tmux_name=<pane> now={now} duration_micros={duration_micros}");
+    if tmux_name.is_empty() {
+        eprintln!("None");
+        return Ok(());
+    }
+    let path = root.join("all-finished-transition.json");
+    let _lock = store::lock(&path.with_extension("lock"))?;
+    let boot = boot_id();
+    let mut previous = read_or_empty(&path);
+    if text(&previous, "boot_id") != boot {
+        previous.clear();
+    }
+    let mut holds = Object::new();
+    for (name, value) in rows(&previous, "retarget_holds") {
+        if name != tmux_name && time(value, "until").is_some_and(|until| until > now) {
+            holds.insert(name.clone(), Value::Object(value.clone()));
+        }
+    }
+    if duration_micros > 0 {
+        let mut old_tokens: BTreeSet<String> = previous
+            .get("running_tokens")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+            .map(str::to_string)
+            .collect();
+        let snapshot = read_or_empty(&root.join("agent_status_snapshot.json"));
+        for row in snapshot.get("entries").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_object) {
+            if text(row, "tmux_name") == tmux_name {
+                let token = row_token(row);
+                if !token.is_empty() {
+                    old_tokens.insert(token.to_string());
+                }
+            }
+        }
+        let duration = duration_micros.min(DEFAULT_RETARGET_HOLD_MICROS * 4);
+        holds.insert(
+            tmux_name.to_string(),
+            json!({
+                "until": clock::iso_micros(now + duration),
+                "old_tokens": old_tokens.into_iter().collect::<Vec<_>>(),
+            }),
+        );
+    }
+    previous.insert("boot_id".into(), boot.into());
+    if holds.is_empty() {
+        previous.remove("retarget_holds");
+    } else {
+        previous.insert("retarget_holds".into(), Value::Object(holds));
+    }
+    store::replace(&path, &path.with_extension("tmp"), &pyjson::dumps(&Value::Object(previous), None, true))?;
+    eprintln!("None");
+    Ok(())
+}
+
 /// Record the current status, and claim the announcement when all work just ended.
 /// Parameters: root - tracker directory, entries - status rows, hooks - announcements still due,
 /// now - observation in epoch microseconds, completed - end hook already delivered by the caller.
@@ -255,6 +398,7 @@ fn claim(
     let was_running = flag(&previous, "running");
     let before: Vec<&str> = previous.get("running_tokens").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).collect();
     let running = running_tokens(entries, was_running, &before);
+    let holds = active_retarget_holds(&previous, entries, &running, now);
     let tokens: Vec<&str> = if running.is_empty() { before } else { running.iter().map(String::as_str).collect() };
     let table = |key: &str| previous.get(key).and_then(Value::as_object).cloned().unwrap_or_default();
     let (mut covered, mut limits) = (table("covered_hooks"), table("combined_rates"));
@@ -262,29 +406,33 @@ fn claim(
     let limited = |row: &&Object| completed.is_none() && text(row, "phase") == "RATE" && row.get("rate_speech_deadline").is_some_and(|value| !value.is_null()) && tokens.contains(&row_token(row));
     let mut result = Claim::Nothing;
     if was_running && running.is_empty() {
-        result = Claim::Finished;
-        if let Some(row) = entries.iter().find(limited) {
-            let token = text(row, "run_token");
-            if let Some(started) = row.get("turn_started_at").filter(|_| !token.is_empty()) {
-                covered.insert(token.into(), started.clone());
-            }
-            let sessions: Vec<&str> = Some(text(row, "tmux_name")).filter(|name| !name.is_empty()).into_iter().collect();
-            let (kind, instance) = speech::limited_account(row);
-            limits.insert(format!("{kind}:{instance}"), json!({"announced_at": clock::iso_micros(now), "reset_at": row["rate_speech_deadline"], "sessions": sessions}));
-            result = Claim::Limited(row.clone());
-        } else if let Some((token, started)) = hooks.iter().find(|(token, started)| covered.get(token).and_then(Value::as_str) != Some(started)) {
-            let since = time(&previous, "waiting_since").unwrap_or(now);
-            if now - since < HOOK_WAIT_MICROS {
-                record["running"] = true.into();
-                record["waiting_since"] = clock::iso_micros(since).into();
-                result = Claim::Nothing;
-            } else {
-                covered.insert(token.clone(), started.as_str().into());
-                result = Claim::Agent(token.clone());
+        if !holds.is_empty() {
+            record["running"] = true.into();
+        } else {
+            result = Claim::Finished;
+            if let Some(row) = entries.iter().find(limited) {
+                let token = text(row, "run_token");
+                if let Some(started) = row.get("turn_started_at").filter(|_| !token.is_empty()) {
+                    covered.insert(token.into(), started.clone());
+                }
+                let sessions: Vec<&str> = Some(text(row, "tmux_name")).filter(|name| !name.is_empty()).into_iter().collect();
+                let (kind, instance) = speech::limited_account(row);
+                limits.insert(format!("{kind}:{instance}"), json!({"announced_at": clock::iso_micros(now), "reset_at": row["rate_speech_deadline"], "sessions": sessions}));
+                result = Claim::Limited(row.clone());
+            } else if let Some((token, started)) = hooks.iter().find(|(token, started)| covered.get(token).and_then(Value::as_str) != Some(started)) {
+                let since = time(&previous, "waiting_since").unwrap_or(now);
+                if now - since < HOOK_WAIT_MICROS {
+                    record["running"] = true.into();
+                    record["waiting_since"] = clock::iso_micros(since).into();
+                    result = Claim::Nothing;
+                } else {
+                    covered.insert(token.clone(), started.as_str().into());
+                    result = Claim::Agent(token.clone());
+                }
             }
         }
     }
-    for (key, rows) in [("combined_rates", limits), ("covered_hooks", covered)] {
+    for (key, rows) in [("combined_rates", limits), ("covered_hooks", covered), ("retarget_holds", holds)] {
         if !rows.is_empty() {
             record[key] = Value::Object(rows);
         }

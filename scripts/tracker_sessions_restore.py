@@ -130,7 +130,16 @@ def _restore_pane(request: _RestoreRequest, identity: _RestoreIdentity, retry_qu
                     env=restore_env, command=restore_command),
     )
     reopened_at_ns = time.time_ns() if continuation.vibe_turn else 0
+    held_retarget = False
+    if replace and request.tmux_name:
+        from agent_status_publisher import hold_completion_for_retarget, prepare_retarget_completion_hold
+
+        held_retarget = prepare_retarget_completion_hold(
+            entry, request.tmux_name, state_dir=request.root or state_dir(), retry_queued_turn=retry_queued_turn,
+        )
     rc, finished = _open_restored_pane(request.tmux_name, restore_path, argv, replace, setup["account"])
+    if held_retarget and rc != 0:
+        hold_completion_for_retarget(request.tmux_name, state_dir=request.root or state_dir(), duration_seconds=0.0)
     if finished is not None:
         print(finished, file=sys.stderr)
         return finished

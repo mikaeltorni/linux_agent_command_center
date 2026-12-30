@@ -193,6 +193,58 @@ def claim_all_agents_finished(
     return result
 
 
+DEFAULT_RETARGET_HOLD_SECONDS = 15.0
+
+
+def hold_completion_for_retarget(
+    tmux_name: str,
+    *,
+    state_dir: Path | None = None,
+    now: datetime | None = None,
+    duration_seconds: float = DEFAULT_RETARGET_HOLD_SECONDS,
+) -> None:
+    """Hold running-to-zero completion claims while a retargeted pane respawns.
+
+    Parameters: tmux_name - live pane being respawned; state_dir - isolated tracker directory;
+        now - optional UTC observation clock; duration_seconds - hold window, or <= 0 to clear.
+    Returns: None.
+    """
+    print(f"tmux_name=<pane> state_dir={state_dir} now={now} duration_seconds={duration_seconds}", file=sys.stderr)
+    stamp = now or datetime.now(timezone.utc)
+    if stamp.tzinfo is None:
+        stamp = stamp.replace(tzinfo=timezone.utc)
+    acc_native.call(
+        None, "completion", action="hold", root=str(state_dir or default_state_dir()),
+        tmux_name=str(tmux_name or ""), now=round(stamp.timestamp() * 1_000_000),
+        duration_micros=round(float(duration_seconds) * 1_000_000),
+    )
+    print(None, file=sys.stderr)
+
+
+def prepare_retarget_completion_hold(
+    entry: Mapping[str, Any],
+    tmux_name: str,
+    *,
+    state_dir: Path | None = None,
+    retry_queued_turn: bool = False,
+) -> bool:
+    """Arm a bounded retarget completion hold when a live Codex pane is resuming active work.
+
+    Parameters: entry - destination session registry row; tmux_name - live pane being replaced;
+        state_dir - isolated tracker directory; retry_queued_turn - explicit continuation of an open or queued turn.
+    Returns: True when a completion hold was recorded for the respawn.
+    """
+    print(f"entry=<private> tmux_name=<pane> state_dir={state_dir} retry_queued_turn={retry_queued_turn}", file=sys.stderr)
+    kind = str(entry.get("kind") or "").strip().lower()
+    resuming = bool(tmux_name) and kind == "codex" and (
+        bool(retry_queued_turn) or codex_thread_has_active_goal(dict(entry))
+    )
+    if resuming:
+        hold_completion_for_retarget(tmux_name, state_dir=state_dir)
+    print(resuming, file=sys.stderr)
+    return resuming
+
+
 def hook_running_snapshot(state: dict[str, Any], *, state_dir: Path | None = None) -> dict[str, Any]:
     """Overlay synchronous hook state on the latest shared lifecycle view.
 

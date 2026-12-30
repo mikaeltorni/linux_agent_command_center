@@ -171,3 +171,58 @@ def test_newer_native_observation_releases_old_hook_deferral(tmp_path, monkeypat
     state['agents']['run']['goal_completion_checked_at'] = (moment+timedelta(seconds=2)).isoformat()
     assert publisher.hook_running_snapshot(state, state_dir=tmp_path)['entries'][0]['goal_active'] is True
     print(None)
+
+
+def test_hook_running_snapshot_preserves_published_goal_before_first_end_hook(tmp_path):
+    """Preserve published active goals when freshly respawned agents have no end-hook check yet.
+
+    Parameters: tmp_path - isolated tracker state directory.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path}")
+    moment = datetime.now(timezone.utc)
+    initial = {
+        'updated_at': moment.isoformat(),
+        'entries': [
+            {'run_token': 'codex-old-1', 'tmux_name': 'acc-codex-1', 'phase': 'RUNNING', 'kind': 'codex', 'active_turn': True, 'goal_active': True},
+            {'run_token': 'codex-old-2', 'tmux_name': 'acc-codex-2', 'phase': 'RUNNING', 'kind': 'codex', 'active_turn': True, 'goal_active': True},
+        ],
+    }
+    assert publisher.claim_all_agents_finished(initial, state_dir=tmp_path) is False
+    # After CX failover respawns both panes, new agents have no goal_completion_checked_at yet
+    # while agent_status_snapshot already reports awaiting-task-start with goal_active=True.
+    published = {
+        'updated_at': (moment + timedelta(seconds=2)).isoformat(),
+        'entries': [
+            {'run_token': 'codex-new-1', 'tmux_name': 'acc-codex-1', 'phase': 'DONE', 'phase_reason': 'awaiting-task-start', 'kind': 'codex', 'active_turn': False, 'goal_active': True},
+            {'run_token': 'codex-new-2', 'tmux_name': 'acc-codex-2', 'phase': 'DONE', 'phase_reason': 'awaiting-task-start', 'kind': 'codex', 'active_turn': False, 'goal_active': True},
+        ],
+    }
+    publisher.write_status_snapshot(published, path=publisher.snapshot_path(tmp_path))
+    state = {
+        'agents': {
+            'codex-new-1': {'token': 'codex-new-1', 'kind': 'codex', 'active_turn': False},
+            'codex-new-2': {'token': 'codex-new-2', 'kind': 'codex', 'active_turn': False},
+        }
+    }
+    hook_view = publisher.hook_running_snapshot(state, state_dir=tmp_path)
+    by_token = {row['run_token']: row for row in hook_view['entries']}
+    assert by_token['codex-new-1']['goal_active'] is True
+    assert by_token['codex-new-2']['goal_active'] is True
+    assert by_token['codex-new-1']['tmux_name'] == 'acc-codex-1'
+    assert by_token['codex-new-2']['tmux_name'] == 'acc-codex-2'
+    assert publisher.claim_all_agents_finished(hook_view, state_dir=tmp_path) is False
+    # Once the published snapshot observes both goals inactive, the cycle finishes cleanly.
+    ended = {
+        'updated_at': (moment + timedelta(seconds=5)).isoformat(),
+        'entries': [
+            {'run_token': 'codex-new-1', 'tmux_name': 'acc-codex-1', 'phase': 'DONE', 'phase_reason': 'completed-footer', 'kind': 'codex', 'active_turn': False, 'goal_active': False},
+            {'run_token': 'codex-new-2', 'tmux_name': 'acc-codex-2', 'phase': 'DONE', 'phase_reason': 'completed-footer', 'kind': 'codex', 'active_turn': False, 'goal_active': False},
+        ],
+    }
+    publisher.write_status_snapshot(ended, path=publisher.snapshot_path(tmp_path))
+    ended_hook_view = publisher.hook_running_snapshot(state, state_dir=tmp_path)
+    ended_hook_view['updated_at'] = (moment + timedelta(seconds=6)).isoformat()
+    assert all(row['goal_active'] is False for row in ended_hook_view['entries'])
+    assert publisher.claim_all_agents_finished(ended_hook_view, state_dir=tmp_path) is True
+    print(None)
