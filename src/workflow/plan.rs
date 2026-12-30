@@ -157,10 +157,12 @@ fn is_code_stage(stage: &str) -> bool {
 /// Parameters: path - subagent plan.
 /// Returns: its numbered steps, empty when unreadable or oversized.
 pub fn agent_steps(path: &Path) -> Vec<Step> {
+    eprintln!("path=<worker plan>");
     let small = fs::metadata(path).is_ok_and(|metadata| metadata.len() <= SIZE_LIMIT);
     let content = if small { fs::read_to_string(path).unwrap_or_default() } else { String::new() };
     let mut steps = parse(&content).steps;
     steps.retain(|step| CYCLE_PHASES.contains(&step.phase.as_str()) && is_code_stage(&step.stage));
+    eprintln!("result=<worker steps>");
     steps
 }
 

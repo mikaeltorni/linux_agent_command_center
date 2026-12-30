@@ -52,6 +52,7 @@ impl Panel {
     /// Parameters: self - panel; details - include the lists and skills.
     /// Returns: the text; its first line is the title.
     pub fn text(&self, details: bool) -> String {
+        eprintln!("self=<panel> details={details}");
         let progress = &self.progress;
         let mut result = if self.awaits_plan() && progress.mode == "question" {
             if progress.state == "complete" { "Question answered" } else { "Question" }.to_string()
@@ -68,6 +69,7 @@ impl Panel {
         if details && !self.skills.is_empty() {
             result += &format!("\n\n{}", wrap(&self.skills.join(", "), WRAP, "").join("\n"));
         }
+        eprintln!("result=<private panel>");
         result
     }
 
