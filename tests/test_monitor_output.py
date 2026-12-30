@@ -165,6 +165,8 @@ def test_monitor_keeps_failures_visible_while_dropping_traces(monkeypatch, capfd
         print('routine-trace', file=sys.stderr)
         with ThreadPoolExecutor(max_workers=1) as publisher:
             assert publisher.submit(read_plan).result(timeout=5)['available']
+        assert acc_native.call(None, 'scan_candidate', words=['sleep', '1'], home=str(tmp_path)) is None
+        assert acc_native.call(None, 'activity_age', action='compact', seconds=180) == '3m'
         with pytest.raises(RuntimeError, match='native unknown_operation failed'):
             acc_native.call(None, 'unknown_operation')
         # Modules imported late create their logger while traces are dropped.
@@ -177,6 +179,8 @@ def test_monitor_keeps_failures_visible_while_dropping_traces(monkeypatch, capfd
     assert 'routine-trace' not in shown
     assert 'request=<redacted>' not in shown and 'step=<workflow row>' not in shown
     assert 'plan::parse' not in shown
+    assert 'words=<redacted command>' not in shown
+    assert 'operation=<activity>' not in shown and 'seconds=180' not in shown
     assert read_plan()['available']
     assert 'plan::parse' in capfd.readouterr().err
     for expected in ('late-warning-visible', 'worker-crash-visible', 'child-stderr-visible'):

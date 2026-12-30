@@ -1,4 +1,5 @@
 //! Prepare a bounded provider read, then atomically apply its evidence.
+use crate::monitor_trace as eprintln;
 use super::{inputs, store, Completed, Labels, Plan};
 use crate::{clock, workflow::checkpoint};
 use serde::Deserialize;

@@ -1,4 +1,5 @@
 //! Pick one terminal clock for each outline and render it with the native display rules.
+use crate::monitor_trace as eprintln;
 use super::{glow::Rgb, label};
 use crate::pytext::strip;
 use serde::Deserialize;

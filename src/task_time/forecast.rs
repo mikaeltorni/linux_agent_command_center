@@ -1,5 +1,6 @@
 //! Estimates the time left in a plan, corrected by how earlier estimates turned out.
 
+use crate::monitor_trace as eprintln;
 use super::cohort::{matching, median, stage_profiles, task_rates, Profiles, Rates, Tags};
 use super::pace::{adaptive_plan, quartiles, staged, sum, Observed, Timing};
 use super::{store, Labels, Plan, MIN_SAMPLES};
@@ -299,6 +300,7 @@ pub fn remember(db: &Connection, task: &str, plan: &Plan, labels: &Labels, activ
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::eprintln;
 
     /// Durations round up and drop empty parts.
     ///

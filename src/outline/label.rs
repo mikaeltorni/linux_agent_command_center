@@ -1,5 +1,6 @@
 //! Writes the short texts on a terminal's title row.
 
+use crate::monitor_trace as eprintln;
 use super::glow::Rgb;
 use regex::Regex;
 use std::sync::LazyLock;

@@ -1,5 +1,6 @@
 //! Parallel makespan scheduling across parent and subagent workflow lanes.
 
+use crate::monitor_trace as eprintln;
 use super::pace::sum;
 use super::Action;
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -229,6 +230,7 @@ pub fn makespan(items: &[(&Action, f64)], effective: &[String]) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::eprintln;
 
     /// Build a test action with explicit owner, feature, status and agent.
     ///

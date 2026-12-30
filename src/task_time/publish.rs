@@ -1,4 +1,5 @@
 //! Reuse unchanged observations between one-second timing ticks.
+use crate::monitor_trace as eprintln;
 use super::{forecast, history, observe, store::Store, Task};
 use serde::Deserialize;
 use serde_json::{json, Value};
