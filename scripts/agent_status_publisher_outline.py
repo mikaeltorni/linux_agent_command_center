@@ -1,6 +1,8 @@
 """agent_status_publisher.py — outline sync adapter and applying outlines from entries.
 """
 from __future__ import annotations
+import json
+import os
 import sys
 
 from datetime import datetime, timedelta, timezone
@@ -184,6 +186,57 @@ def _sync_background_logos(
     print(None)
 
 
+def _acknowledged_completions(state_dir: Path | None) -> dict[str, str]:
+    """Read completions already marked read in model-status-unread.json.
+
+    Parameters: state_dir - tracker state directory, or None to use the default state path.
+    Returns: mapping of session/tmux key to acknowledged completion ISO timestamp.
+    """
+    print(f"state_dir={state_dir}", file=sys.stderr)
+    base = state_dir
+    if base is None:
+        env_dir = os.environ.get("ACC_TRACKER_STATE_DIR", "").strip()
+        base = Path(env_dir) if env_dir else Path.home() / ".local" / "state" / "codex-agent-tracker"
+    unread_file = base / "model-status-unread.json"
+    result: dict[str, str] = {}
+    try:
+        raw = json.loads(unread_file.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        print(result, file=sys.stderr)
+        return result
+    if isinstance(raw, list):
+        for item in raw:
+            if not (isinstance(item, list) and len(item) == 2 and isinstance(item[1], dict)):
+                continue
+            key = str(item[0] or "").strip()
+            meta = item[1]
+            completed_at = str(meta.get("completedAt") or "").strip()
+            if key and completed_at and meta.get("unread") is False:
+                result[key] = completed_at
+    print(result, file=sys.stderr)
+    return result
+
+
+def _completion_marked_read(entry: AgentStatusEntry, acknowledged: Mapping[str, str]) -> bool:
+    """Return whether an entry's current completion has already been marked read.
+
+    Parameters: entry - finished status entry; acknowledged - read completion timestamps by key.
+    Returns: True when the entry's ready_completed_at matches a read acknowledgement.
+    """
+    print(f"entry={entry.key} acknowledged={len(acknowledged)}", file=sys.stderr)
+    if entry.ready_completed_at is None or not acknowledged:
+        print(False, file=sys.stderr)
+        return False
+    completed_iso = entry.ready_completed_at.isoformat()
+    for ident in (entry.key, entry.tmux_name, entry.note_id):
+        cleaned = str(ident or "").strip()
+        if cleaned and acknowledged.get(cleaned) == completed_iso:
+            print(True, file=sys.stderr)
+            return True
+    print(False, file=sys.stderr)
+    return False
+
+
 @log_call(logger)
 def apply_outlines_from_entries(
     entries: list[AgentStatusEntry],
@@ -191,19 +244,23 @@ def apply_outlines_from_entries(
     outline_sync: KittyOutlineSync | None = None,
     registry_rows: list[dict[str, Any]] | None = None,
     quota: Mapping[str, Any] | None = None,
+    state_dir: Path | None = None,
 ) -> dict[str, str]:
     """Apply Kitty edge outlines for published status entries.
 
     Parameters: entries - latest live status rows; outline_sync - optional test syncer;
-        registry_rows - rows for notes and session-specific workflow plans; quota - optional status-poller snapshot.
+        registry_rows - rows for notes and session-specific workflow plans; quota - optional status-poller snapshot;
+        state_dir - optional tracker state directory for reading model-status-unread.json.
     Returns: outline fingerprints keyed by outline identity.
     """
     print(
         f"entries={object.__repr__(entries)} outline_sync={outline_sync} "
-        f"registry_rows={object.__repr__(registry_rows)} quota={object.__repr__(quota)}",
+        f"registry_rows={object.__repr__(registry_rows)} quota={object.__repr__(quota)} state_dir={state_dir}",
         file=sys.stderr,
     )
-    _result = _apply_outlines_from_entries_impl(entries, outline_sync=outline_sync, registry_rows=registry_rows, quota=quota)
+    _result = _apply_outlines_from_entries_impl(
+        entries, outline_sync=outline_sync, registry_rows=registry_rows, quota=quota, state_dir=state_dir,
+    )
     print(_result, file=sys.stderr)
     return _result
 
@@ -213,14 +270,16 @@ def _apply_outlines_from_entries_impl(
     outline_sync: KittyOutlineSync | None = None,
     registry_rows: list[dict[str, Any]] | None = None,
     quota: Mapping[str, Any] | None = None,
+    state_dir: Path | None = None,
 ) -> dict[str, str]:
     """Apply Kitty edge outlines for published status entries.
 
     Parameters: entries - latest live status rows; outline_sync - optional test syncer;
-        registry_rows - rows for notes and session-specific workflow plans; quota - optional status-poller snapshot.
+        registry_rows - rows for notes and session-specific workflow plans; quota - optional status-poller snapshot;
+        state_dir - optional tracker state directory for reading model-status-unread.json.
     Returns: outline fingerprints keyed by outline identity.
     """
-    print(f"entries={object.__repr__(entries)} outline_sync={outline_sync} registry_rows={object.__repr__(registry_rows)} quota={object.__repr__(quota)}")
+    print(f"entries={object.__repr__(entries)} outline_sync={outline_sync} registry_rows={object.__repr__(registry_rows)} quota={object.__repr__(quota)} state_dir={state_dir}")
     syncer = outline_sync or _get_outline_sync()
     live = [e for e in entries if (e.tmux_name or "").strip()]
     rows = worktree_annotated_rows(live)
@@ -258,6 +317,7 @@ def _apply_outlines_from_entries_impl(
     except Exception as exc:  # pragma: no cover - defensive boundary
         logger.warning("note tags unavailable: %s", exc)
         tags = {}
+    acknowledged = _acknowledged_completions(state_dir)
     try:
         result = syncer.sync(
             notes=notes,
@@ -270,7 +330,10 @@ def _apply_outlines_from_entries_impl(
             workflow_projects=workflow_projects,
             completion_ids={
                 (e.note_id or e.tmux_name or e.key).strip(): e.ready_completed_at.isoformat()
-                for e in live if e.phase == PHASE_DONE and e.ready_completed_at is not None
+                for e in live
+                if e.phase == PHASE_DONE
+                and e.ready_completed_at is not None
+                and not _completion_marked_read(e, acknowledged)
             },
             drafts={
                 (e.note_id or e.tmux_name or e.key).strip(): bool(

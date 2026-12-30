@@ -252,7 +252,7 @@ def _publish_agent_status_tick_impl(
                              harness_rates=harness_rates)
     if apply_outlines:
         apply_outlines_from_entries(
-            entries, outline_sync=outline_sync, registry_rows=registry_rows, quota=quota,
+            entries, outline_sync=outline_sync, registry_rows=registry_rows, quota=quota, state_dir=base,
         )
     try:
         remember_finished_cli_windows(entries, state_dir=base)
