@@ -14,6 +14,7 @@ from contextlib import contextmanager, nullcontext, redirect_stdout
 from datetime import datetime, timezone
 from pathlib import Path
 
+import acc_native
 from acc_logging_utils import drop_stderr_traces
 
 
@@ -84,7 +85,15 @@ def monitor_console():
         try:
             sink = DiscardedText(diagnostics.fileno())
             with redirect_stdout(sink), drop_stderr_traces(sink):
-                yield console
+                # Rust writes directly to fd 2, bypassing Python's redirected stream.
+                # Older libraries can still be loaded during a rolling update.
+                set_traces = getattr(acc_native._library(), "acc_set_monitor_traces", None)
+                previous = set_traces(0) if set_traces else None
+                try:
+                    yield console
+                finally:
+                    if set_traces:
+                        set_traces(previous)
         finally:
             try:
                 console.flush()

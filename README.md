@@ -144,7 +144,7 @@ These commands cover daily work:
 | `acc pp status` | Show which programming skills are enabled |
 | `acc silent on` | Mute spoken announcements |
 | `acc save` / `acc load` | Move sessions to another computer by USB stick |
-| `tmux attach -t agent_command_center` | Open the live monitor |
+| `tmux attach -t agent_command_center` | Open the live dashboard with warnings and worker errors. Routine workflow traces stay out of tmux. |
 
 `acc rs` arms a computer shutdown for when all tracked agents finish. Read [shutdown commands](docs/commands.md#status-and-shutdown-commands) before using it, and cancel it with `acc cancel-shutdown`.
 

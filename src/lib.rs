@@ -35,7 +35,6 @@ pub mod project;
 pub mod prompt_history;
 pub mod pyjson;
 pub mod pytext;
-pub mod python_api;
 pub mod quota;
 pub mod recovery;
 pub mod run_record;
@@ -45,9 +44,6 @@ pub mod session_start;
 pub mod sessions;
 pub mod skills;
 pub mod state;
-mod status_entries;
-mod status_metadata;
-mod status_rows;
 pub mod task_category;
 pub mod task_time;
 pub mod token_usage;
@@ -59,5 +55,36 @@ pub mod vibe_hook;
 pub mod window_icons;
 pub mod window_select;
 pub mod window_snapshot;
-pub mod workflow;
 pub mod worktree;
+
+use std::sync::atomic::{AtomicBool, Ordering};
+
+static MONITOR_TRACES: AtomicBool = AtomicBool::new(true);
+
+/// Set routine native status tracing for the dashboard and its publisher threads.
+/// Parameters: enabled - zero to suppress traces, nonzero to enable them.
+/// Returns: previous setting as a C integer, for restoration after the monitor exits.
+#[unsafe(no_mangle)]
+pub extern "C" fn acc_set_monitor_traces(enabled: std::ffi::c_int) -> std::ffi::c_int {
+    std::eprintln!("enabled={enabled}");
+    let previous = MONITOR_TRACES.swap(enabled != 0, Ordering::Relaxed) as std::ffi::c_int;
+    std::eprintln!("{previous}");
+    previous
+}
+
+// Only the status modules below use stderr exclusively for routine traces.
+// Errors travel in the API reply. Keep other modules and child stderr untouched.
+// Guard before formatting: a single workflow can visit thousands of steps.
+macro_rules! eprintln {
+    ($($arg:tt)*) => {
+        if crate::MONITOR_TRACES.load(std::sync::atomic::Ordering::Relaxed) {
+            std::eprintln!($($arg)*);
+        }
+    };
+}
+
+pub mod python_api;
+mod status_entries;
+mod status_metadata;
+mod status_rows;
+pub mod workflow;
