@@ -666,3 +666,198 @@ def test_first_turn_keeps_speech_armed_while_scanner_saves_state(tmp_path, monke
         assert tracker.main(["turn-complete", "--token", token, "--turn-id", "turn-one", "--status", "1"]) == 0
         assert [command[command.index("--completion-message") + 1] for command in calls] == ["All agents finished."]
     print(None)
+
+
+def _seed_retarget_codex_session(tmp_path, monkeypatch, session_id, tmux_name, runtime_id, run_result):
+    """Create an isolated Codex registry entry and stub tmux calls for live retarget tests.
+
+    Parameters: tmp_path - isolated state directory; monkeypatch - subprocess and tmux overrides;
+        session_id - ACC registry id; tmux_name - live tmux session name;
+        runtime_id - native Codex conversation id; run_result - callable returning subprocess result.
+    Returns: tuple of (tracker_sessions module, codex_home Path, registry entry dict).
+    """
+    print(f"tmp_path={tmp_path} monkeypatch={monkeypatch} session_id={session_id} tmux_name={tmux_name} runtime_id={runtime_id} run_result={run_result}")
+    import json
+    import tracker_sessions
+
+    project = tmp_path / "project"
+    project.mkdir(exist_ok=True)
+    codex_home = tmp_path / "codex-3"
+    codex_home.mkdir(exist_ok=True)
+    entry = {
+        "id": session_id,
+        "kind": "codex",
+        "tmux_name": tmux_name,
+        "project_path": str(project),
+        "runtime_session_id": runtime_id,
+        "launch_command": ["/usr/bin/codex", "--yolo", "continue task"],
+        "launch_env": {"CODEX_HOME": str(codex_home), "ACC_CODEX_INSTANCE": "3"},
+        "tracker_executable": "/usr/bin/codex-agent-tracker",
+    }
+    sessions_dir = tmp_path / "sessions"
+    sessions_dir.mkdir(parents=True, exist_ok=True)
+    (sessions_dir / "registry.json").write_text(json.dumps({"sessions": {session_id: entry}}))
+    monkeypatch.setattr(tracker_sessions, "tmux_has_session", lambda name: name == tmux_name)
+    monkeypatch.setattr(tracker_sessions.subprocess, "run", run_result)
+    result = (tracker_sessions, codex_home, entry)
+    print(f"result=({tracker_sessions.__name__}, {codex_home}, <entry>)")
+    return result
+
+
+def test_retarget_live_pane_holds_all_finished_until_resumed_or_expired(tmp_path, monkeypatch):
+    """Hold running-to-zero speech across a live retarget respawn until the resumed turn starts or expires.
+
+    Parameters: tmp_path - isolated tracker state; monkeypatch - tmux and subprocess replacements.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path} monkeypatch={monkeypatch}")
+    from types import SimpleNamespace
+
+    respawns = []
+    tracker_sessions, _, entry = _seed_retarget_codex_session(
+        tmp_path, monkeypatch, "sess-retarget", "acc-codex-retarget",
+        "01a2c6b5-9005-7af1-af44-6938f0f9f974",
+        lambda argv, **kwargs: (respawns.append(argv), SimpleNamespace(returncode=0, stdout="", stderr=""))[1],
+    )
+    valid_runtime = lambda _entry, _rid: True
+    base = datetime.now(timezone.utc)
+    old_row = {"run_token": "codex-old", "tmux_name": "acc-codex-retarget", "kind": "codex",
+               "phase": "RUNNING", "phase_reason": "in-flight-footer", "active_turn": True, "goal_active": False}
+    restart_row = {**old_row, "run_token": "codex-new", "phase": "DONE", "phase_reason": "awaiting-task-start", "active_turn": False}
+    resumed_row = {**old_row, "run_token": "codex-new"}
+    done_row = {**restart_row, "phase_reason": "completed-footer"}
+
+    def snap(seconds, row):
+        """Build a timestamped single-row lifecycle snapshot for this retarget sequence.
+
+        Parameters: seconds - offset from base; row - lifecycle row payload.
+        Returns: snapshot dictionary with ISO updated_at and entries list.
+        """
+        print(f"seconds={seconds} row=<status>")
+        result = {"updated_at": (base + timedelta(seconds=seconds)).isoformat(), "entries": [row]}
+        print("result=<snapshot>")
+        return result
+
+    running_old = snap(0, old_row)
+    publisher.write_status_snapshot(running_old, path=publisher.snapshot_path(tmp_path))
+    assert publisher.claim_all_agents_finished(running_old, state_dir=tmp_path) is False
+    assert tracker_sessions.restore_session(
+        "sess-retarget", root=tmp_path, runtime_session_id=entry["runtime_session_id"],
+        runtime_id_validator=valid_runtime, replace_live=True, retry_queued_turn=True,
+    ) is True
+    assert respawns
+    # A tick still showing the pre-respawn token must not clear the hold prematurely.
+    assert publisher.claim_all_agents_finished(snap(0.5, old_row), state_dir=tmp_path) is False
+    # During startup of the new Codex process (no active goal, active_turn=False), speech stays held.
+    assert publisher.claim_all_agents_finished(snap(2, restart_row), state_dir=tmp_path) is False
+    # Once the new process starts running, the hold clears and a later real finish announces once.
+    assert publisher.claim_all_agents_finished(snap(3, resumed_row), state_dir=tmp_path) is False
+    assert publisher.claim_all_agents_finished(snap(4, done_row), state_dir=tmp_path) is True
+    # If a retargeted pane fails to resume within the bounded grace window, completion eventually fires.
+    assert publisher.claim_all_agents_finished(snap(5, resumed_row), state_dir=tmp_path) is False
+    assert tracker_sessions.restore_session(
+        "sess-retarget", root=tmp_path, runtime_session_id=entry["runtime_session_id"],
+        runtime_id_validator=valid_runtime, replace_live=True, retry_queued_turn=True,
+    ) is True
+    assert publisher.claim_all_agents_finished(snap(7, restart_row), state_dir=tmp_path) is False
+    assert publisher.claim_all_agents_finished(snap(30, restart_row), state_dir=tmp_path) is True
+    print(None)
+
+
+@pytest.mark.parametrize("ending", ["INTERRUPTED", "STOPPED", "RATE"])
+def test_retarget_hold_releases_immediately_on_terminal_new_process(tmp_path, ending):
+    """Release a retarget hold immediately when the new process hits a stop, interrupt, or rate limit.
+
+    Parameters: tmp_path - isolated tracker state; ending - terminal phase on the new process.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path} ending={ending}")
+    base = datetime.now(timezone.utc)
+    running = {
+        "updated_at": base.isoformat(),
+        "entries": [
+            {"run_token": "codex-old", "tmux_name": "acc-codex-term", "kind": "codex",
+             "phase": "RUNNING", "phase_reason": "in-flight-footer", "active_turn": True},
+        ],
+    }
+    publisher.write_status_snapshot(running, path=publisher.snapshot_path(tmp_path))
+    assert publisher.claim_all_agents_finished(running, state_dir=tmp_path) is False
+    publisher.hold_completion_for_retarget("acc-codex-term", state_dir=tmp_path, now=base + timedelta(milliseconds=200))
+    row = {"run_token": "codex-new", "tmux_name": "acc-codex-term", "kind": "codex",
+           "phase": ending, "phase_reason": "blocked-state", "active_turn": False}
+    if ending == "RATE":
+        row.update(codex_instance="3", rate_speech_deadline=0.0, turn_started_at=base.isoformat())
+    terminal = {"updated_at": (base + timedelta(seconds=1)).isoformat(), "entries": [row]}
+    claim = publisher.claim_all_agents_finished(terminal, state_dir=tmp_path)
+    assert bool(claim) is True
+    print(None)
+
+
+def test_retarget_hold_only_applies_to_resuming_or_goal_sessions_and_clears_on_respawn_error(tmp_path, monkeypatch):
+    """Skip holds for idle retargets, arm them for active-goal retargets, and clear them when respawn fails.
+
+    Parameters: tmp_path - isolated tracker state; monkeypatch - tmux and subprocess replacements.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path} monkeypatch={monkeypatch}")
+    import sqlite3
+    from types import SimpleNamespace
+
+    rc = [0]
+    tracker_sessions, codex_home, entry = _seed_retarget_codex_session(
+        tmp_path, monkeypatch, "sess-idle-or-goal", "acc-codex-goal-check",
+        "01a2c6a4-7f87-7aa0-9242-94bf4f06f5c7",
+        lambda argv, **kwargs: SimpleNamespace(returncode=rc[0], stdout="", stderr=""),
+    )
+    valid_runtime = lambda _entry, _rid: True
+
+    base = datetime.now(timezone.utc)
+    # 1) Retargeting an idle session while another agent runs must not delay that agent's finish.
+    assert publisher.claim_all_agents_finished(
+        {"updated_at": base.isoformat(), "entries": [{"run_token": "other", "phase": "RUNNING", "active_turn": True}]},
+        state_dir=tmp_path,
+    ) is False
+    assert tracker_sessions.restore_session(
+        "sess-idle-or-goal", root=tmp_path, runtime_session_id=entry["runtime_session_id"],
+        runtime_id_validator=valid_runtime, replace_live=True, retry_queued_turn=False,
+    ) is True
+    assert publisher.claim_all_agents_finished(
+        {"updated_at": (base + timedelta(seconds=1)).isoformat(), "entries": []},
+        state_dir=tmp_path,
+    ) is True
+
+    # 2) Retargeting an active-goal session without retry_queued_turn holds across respawn,
+    #    unless the respawn itself fails (rc != 0), which clears the hold immediately.
+    with sqlite3.connect(codex_home / "goals_1.sqlite") as conn:
+        conn.execute("CREATE TABLE thread_goals (thread_id TEXT PRIMARY KEY, status TEXT)")
+        conn.execute("INSERT INTO thread_goals VALUES (?, 'active')", (entry["runtime_session_id"],))
+    assert publisher.claim_all_agents_finished(
+        {"updated_at": (base + timedelta(seconds=2)).isoformat(),
+         "entries": [{"run_token": "codex-goal-old", "tmux_name": "acc-codex-goal-check",
+                      "kind": "codex", "phase": "RUNNING", "active_turn": True}]},
+        state_dir=tmp_path,
+    ) is False
+    assert tracker_sessions.restore_session(
+        "sess-idle-or-goal", root=tmp_path, runtime_session_id=entry["runtime_session_id"],
+        runtime_id_validator=valid_runtime, replace_live=True, retry_queued_turn=False,
+    ) is True
+    assert publisher.claim_all_agents_finished(
+        {"updated_at": (base + timedelta(seconds=3)).isoformat(),
+         "entries": [{"run_token": "codex-goal-new", "tmux_name": "acc-codex-goal-check",
+                      "kind": "codex", "phase": "DONE", "phase_reason": "awaiting-task-start",
+                      "active_turn": False, "goal_active": False}]},
+        state_dir=tmp_path,
+    ) is False
+    rc[0] = 1
+    assert tracker_sessions.restore_session(
+        "sess-idle-or-goal", root=tmp_path, runtime_session_id=entry["runtime_session_id"],
+        runtime_id_validator=valid_runtime, replace_live=True, retry_queued_turn=False,
+    ) is False
+    assert publisher.claim_all_agents_finished(
+        {"updated_at": (base + timedelta(seconds=4)).isoformat(),
+         "entries": [{"run_token": "codex-goal-new", "tmux_name": "acc-codex-goal-check",
+                      "kind": "codex", "phase": "DONE", "phase_reason": "awaiting-task-start",
+                      "active_turn": False, "goal_active": False}]},
+        state_dir=tmp_path,
+    ) is True
+    print(None)

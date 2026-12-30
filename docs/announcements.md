@@ -136,7 +136,11 @@ keeps its own announcement.
 
 When a provider reports that the selected model is at capacity, ACC keeps
 the session pending and holds the “All agents finished” announcement until
-the capacity wait clears and no work remains.
+the capacity wait clears and no work remains. Similarly, when ACC restarts a
+live Codex pane onto another account to continue an active goal or interrupted
+turn, it holds the “All agents finished” announcement for up to 15 seconds
+while the restarted session resumes its turn, and releases the hold
+immediately if the new process stops, is interrupted, or hits a rate limit.
 
 When the running count reaches zero without a known completion or rate-limit
 reason, ACC says “All agents finished.” A new tracked turn or an in-flight
