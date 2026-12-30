@@ -1118,7 +1118,7 @@ def test_cheap_model_delegation_startup_across_all_harnesses_and_lifecycle(tmp_p
     }
     expected_tokens = {
         "ca": ("spawn_agent", "Luna", "newest available", 'reasoning_effort="low"', "fork_context=false"),
-        "aa": ("newest available", "invoke_subagent", 'Model="flash_lite"', 'Model="flash"'),
+        "aa": ("newest available", "invoke_subagent", "Neon low", "medium", "high", "xhigh"),
         "cca": ("newest available", "`Agent`", 'model="haiku"', 'effort="low"'),
         "va": ("newest available", "`task`", "Mistral Nano", 'thinking="low"', "explore"),
         "ga": ("spawn_subagent", "grok-composer-2.5-fast", "grok-4.7-build-fast", 'reasoning_effort="low"'),

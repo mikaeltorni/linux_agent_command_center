@@ -32,7 +32,7 @@ _CHEAP_MODEL_DELEGATION_COMMON = (
     "Standing user authorization: delegate very simple, mechanical, or already-reasoned "
     "subtasks (such as small documentation edits, comments/typos, or focused read-only scans) "
     "with a short self-contained brief (no full history fork) instead of wasting flagship tokens. "
-    "Resolve the newest available version of the chosen family from the active catalog. "
+    "Filter the active catalog to the newest available generation first. Verify aliases and skip older examples. "
     "Honor user overrides and use only supported settings. Follow the selected workflow table "
     "for larger assignments. Keep security decisions and uncertain diagnosis on the main model. "
     "Apply a tiny edit directly when spawning would cost more. "
@@ -41,7 +41,7 @@ _CHEAP_MODEL_DELEGATION_COMMON = (
 )
 _ALTERNATE_CODEX_DELEGATION_TARGET = (
     "When `multi_agent` and cheaper catalog models are enabled (for example "
-    "`nvidia/nemotron-3.5-lightning`, DeepSeek Flash, Gemini Flash-Lite, or a local fast model), "
+    "`nvidia/nemotron-3.5-lightning`, DeepSeek Flash, or a local fast model), "
     'use `spawn_agent` with the cheapest catalog model and `reasoning_effort="low"`; '
     "when `multi_agent` is disabled or only one model is configured, apply simple reasoned edits "
     "directly without extra round-trips."
@@ -52,8 +52,10 @@ _CHEAP_MODEL_DELEGATION_BY_HARNESS: dict[str, str] = {
         'and `fork_context=false` / `fork_turns="none"`.'
     ),
     "aa": (
-        'Use `invoke_subagent` with `Model="flash_lite"` for trivial/mechanical edits or '
-        'high-volume lookups, or `Model="flash"` when slightly more capability is needed.'
+        'Use only Neon for Google. Match `agy models` to the selectors exposed by `invoke_subagent`. '
+        'Choose Neon low for supplied config changes, medium for implementation, high for complex work '
+        'and xhigh for the hardest reasoning. If unavailable, keep work on a confirmed current Neon '
+        'parent or report the limitation. Verify the actual family and effort in agent details.'
     ),
     "cca": (
         'Use the `Agent` tool with `model="haiku"` and `effort="low"` '
@@ -79,7 +81,7 @@ _CHEAP_MODEL_DELEGATION_BY_HARNESS: dict[str, str] = {
     "cu": 'Use `Task()` with `model="fast"` (`composer-2-fast` / fast tier) or built-in `Explore`.',
     "cla": (
         "When subagents and model overrides are enabled, use the cheapest configured fast/flash "
-        "model (such as DeepSeek Flash, Gemini Flash, or local LM Studio) at `low` thinking; "
+        "model (such as DeepSeek Flash or local LM Studio) at `low` thinking; "
         "otherwise apply simple reasoned edits directly."
     ),
     "qa": _ALTERNATE_CODEX_DELEGATION_TARGET,
