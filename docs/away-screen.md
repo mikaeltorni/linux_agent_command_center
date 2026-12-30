@@ -149,12 +149,10 @@ Below the model, a card shows the same change details as the taskbar tooltip:
 | Detail | Color | Meaning |
 | --- | --- | --- |
 | `↑128` | Blue | Commits not pushed yet |
-| `140 unreviewed commits` | Amber | Commits waiting for your code review |
 | `+56707` | Green | Unreviewed added lines |
 | `-56254` | Red | Unreviewed removed lines |
 
-Details with nothing pending are left out. Narrow cards shorten the commit text
-first, then drop it, and keep the line counts.
+Details with nothing pending are left out.
 
 The heading aggregates the shared state
 files (`daily_token_usage.json`, `daily_activity.json`,
