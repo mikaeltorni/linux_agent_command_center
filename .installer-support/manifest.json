@@ -14,7 +14,7 @@
     "component_runtime_bootstrap.sh": "aee375a200b4c8c8a25b09bcd1fa32f2a571d5db851c99db383ab3631aefe8e8",
     "component_runtime_manifest.sh": "6e677cbea2e88d183ffbb415a9ec5209ba6bdc2838005d43779215e6b6d440c0",
     "component_runtime_menu.sh": "dc5b9fd63380bea2fd4307856532ff07a7be929e4484c48b116fb334ab2370f5",
-    "component_runtime_operations.sh": "1eb518c6803a1d87a333afac86156dbd570aae688cd5bceffef771c4b2df3c99",
+    "component_runtime_operations.sh": "a8cb67fb1da4ec6efe3515ab13703932a2006d9d49decc6d4cc1746abfa957ac",
     "component_runtime_receipts.sh": "931fbdc554ba1fb96a5ce9cb8df7c88ba49b981c2bdcd64ef195aadfa7bf8ad2",
     "component_runtime_state.sh": "c3bc220df67b793cb31b3c534ca2d31cd2c71035fcef04a8798442c4187a950f",
     "hotkey_accelerator.py": "7e982706b3d950e52e9f421fa327a357f3ee6cb9b3e5322577ac2ec78ae07f5f",
@@ -41,5 +41,5 @@
   "license": "MIT",
   "schema": 1,
   "source_repository": "https://github.com/mikaeltorni/linux_installation_scripts_functions",
-  "source_revision": "sha256:d77bfc3f60d08e5dcccd1a2da6235030d15ef446ca454719ff4f8732b0405152"
+  "source_revision": "sha256:94bf20e1be0871df3f2a1804b489fc4138d5172c6fd5ecaa22357f042d70c49e"
 }

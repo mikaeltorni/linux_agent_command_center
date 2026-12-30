@@ -73,6 +73,12 @@ ACC looks for these three owners alongside its checkout, then falls back to
 `WINDOW_SELECTION_INDICATOR_DIR`, and `PROGRAMMING_PROMPTS_DIR` to their paths.
 Open a new shell after install to use the `acc` shortcut.
 
+After installing components, ACC configures the selected programming prompts and
+rebuilds the instructions for each harness. If setup fails, the installer reports
+a required postflight error and exits with status 1. Fix the reported error and
+rerun the same installer command. Components installed before the error may
+already be present.
+
 The installer checks for `python3`, `python3-gi`, and
 `gir1.2-gtk-3.0` for the desktop transfer menu and prompt history. ACC uses
 the distribution's Python to load those GTK bindings, including when a hotkey
