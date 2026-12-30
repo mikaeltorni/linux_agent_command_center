@@ -86,33 +86,27 @@ _isc_install_core_hook() {
   return 0
 }
 
-# Run the optional one-time ISC_PREFLIGHT hook when no component ran yet.
-# Parameters: $1 - number of components already run. Returns: zero always.
-_isc_run_preflight_hook() {
-  [[ ${MT_STACK_VERBOSE:-0} != 1 ]] || printf 'ran=%s\n' "$1" >&2
-  if (( $1 == 0 )) && [[ -n "${ISC_PREFLIGHT:-}" ]] \
-     && declare -F "$ISC_PREFLIGHT" >/dev/null 2>&1; then
-    isc_log_debug "running preflight '$ISC_PREFLIGHT'"
-    "$ISC_PREFLIGHT" || {
-      isc_log_warn "preflight '$ISC_PREFLIGHT' reported a problem (continuing)"
-      msg "WARN: preflight '$ISC_PREFLIGHT' reported a problem (continuing)"
-    }
+# Run a lifecycle callback and enforce the owner's failure policy.
+# Parameters: $1 - phase name, $2 - callback name, $3 - required flag.
+# Returns: two for a missing or failed required callback, otherwise zero.
+_isc_run_install_hook() {
+  [[ ${MT_STACK_VERBOSE:-0} != 1 ]] || printf 'phase=%s callback=%s required=%s\n' "$1" "$2" "$3" >&2
+  local _isc_hook_phase="$1" _isc_hook_callback="$2" _isc_hook_required="$3" _isc_hook_problem=""
+  if [[ -z "$_isc_hook_callback" ]] || ! declare -F -- "$_isc_hook_callback" >/dev/null 2>&1; then
+    _isc_hook_problem="is not defined"
+  else
+    isc_log_debug "running $_isc_hook_phase '$_isc_hook_callback'"
+    "$_isc_hook_callback" || _isc_hook_problem="failed"
   fi
-  [[ ${MT_STACK_VERBOSE:-0} != 1 ]] || printf '0\n' >&2
-  return 0
-}
-
-# Run the optional ISC_POSTFLIGHT hook after at least one component ran.
-# Parameters: $1 - number of components that ran. Returns: zero always.
-_isc_run_postflight_hook() {
-  [[ ${MT_STACK_VERBOSE:-0} != 1 ]] || printf 'ran=%s\n' "$1" >&2
-  if (( $1 > 0 )) && [[ -n "${ISC_POSTFLIGHT:-}" ]] \
-     && declare -F "$ISC_POSTFLIGHT" >/dev/null 2>&1; then
-    isc_log_debug "running postflight '$ISC_POSTFLIGHT'"
-    "$ISC_POSTFLIGHT" || {
-      isc_log_warn "postflight '$ISC_POSTFLIGHT' reported a problem (continuing)"
-      msg "WARN: postflight '$ISC_POSTFLIGHT' reported a problem (continuing)"
-    }
+  if [[ -n "$_isc_hook_problem" && "$_isc_hook_required" == 1 ]]; then
+    isc_log_error "required $_isc_hook_phase '$_isc_hook_callback' $_isc_hook_problem"
+    msg "ERROR: [$ISC_REPO_NAME] required $_isc_hook_phase '$_isc_hook_callback' $_isc_hook_problem" >&2
+    [[ ${MT_STACK_VERBOSE:-0} != 1 ]] || printf '2\n' >&2
+    return 2
+  fi
+  if [[ "$_isc_hook_problem" == failed ]]; then
+    isc_log_warn "$_isc_hook_phase '$_isc_hook_callback' reported a problem (continuing)"
+    msg "WARN: $_isc_hook_phase '$_isc_hook_callback' reported a problem (continuing)"
   fi
   [[ ${MT_STACK_VERBOSE:-0} != 1 ]] || printf '0\n' >&2
   return 0
@@ -179,7 +173,7 @@ _isc_install_one() {
 # Core runs for empty selections. Derived selections skip unavailable prerequisites;
 # explicit selections report them as failures. Component failures do not stop siblings.
 # Parameters: $1 - strict/derived origin; remaining arguments - converted component IDs.
-# Returns: zero on success, one for component failures, two for rejected input or core failure.
+# Returns: zero on success, one for component failures, two for rejected input or failure of core or a required hook.
 _isc_install_components() {
   [[ ${MT_STACK_VERBOSE:-0} != 1 ]] || printf 'arguments=%s\n' "$*" >&2
   local selected=" " id_argument
@@ -217,12 +211,18 @@ _isc_install_components() {
     # Run the optional one-time preflight (e.g. ensuring the session bus) just
     # before the first real component, so an empty/unmatched selection is a
     # genuine no-op.
-    _isc_run_preflight_hook "$ran"
+    if (( ran == 0 )) && ! _isc_run_install_hook preflight "${ISC_PREFLIGHT:-}" "${ISC_PREFLIGHT_REQUIRED:-0}"; then
+      [[ ${MT_STACK_VERBOSE:-0} != 1 ]] || printf '2\n' >&2
+      return 2
+    fi
     ran=$((ran + 1))
     _isc_install_one "$id" "$fn" "$label" completed failed
   done
   # Optional postflight (e.g. audits, sudo-required summaries) after components.
-  _isc_run_postflight_hook "$ran"
+  if (( ran > 0 )) && ! _isc_run_install_hook postflight "${ISC_POSTFLIGHT:-}" "${ISC_POSTFLIGHT_REQUIRED:-0}"; then
+    [[ ${MT_STACK_VERBOSE:-0} != 1 ]] || printf '2\n' >&2
+    return 2
+  fi
 
   if (( ran == 0 )); then
     isc_log_info "no components selected — nothing to do"

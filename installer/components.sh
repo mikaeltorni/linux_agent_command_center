@@ -18,6 +18,7 @@ ISC_REPO_LABEL="Agent Command Center"
 # See the framework README, "Core vs. optional components".
 ISC_CORE="acc_core"
 ISC_POSTFLIGHT="acc_postflight"
+ISC_POSTFLIGHT_REQUIRED=1
 
 ISC_COMPONENTS=(
   "codex_wrapper|Tracking-aware Codex wrapper|on|install_tracking_codex_wrapper|detect_codex_wrapper|uninstall_codex_wrapper|Agent tools"

@@ -75,6 +75,8 @@ bash install.sh --default
 ```
 
 Open a new shell so the `acc` shortcut and launch commands are available.
+The installer exits with status 1 if it cannot set up programming prompts after
+installing components. Resolve the reported error and rerun the same command.
 
 ### Verify the installation
 
