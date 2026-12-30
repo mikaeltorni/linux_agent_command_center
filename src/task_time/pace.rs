@@ -1,5 +1,6 @@
 //! Turns measured rates and the current pace into remaining time.
 
+use crate::monitor_trace as eprintln;
 use super::cohort::{median, Profiles};
 use super::schedule::{self, agent_name, effective_agents, extra_subagents, has_parallel_agents, makespan};
 use super::{Action, MIN_SAMPLES};
@@ -344,6 +345,7 @@ pub fn staged(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::eprintln;
 
     /// The values match Python's statistics module and its built-in sum.
     ///

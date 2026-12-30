@@ -1,4 +1,5 @@
 //! Pure estimation inputs and read-only views. These calls never open the calibration database.
+use crate::monitor_trace as eprintln;
 use crate::{
     clock,
     pytext::strip,
@@ -121,7 +122,7 @@ fn contexts(files: &[PathBuf], started: i64, cutoff: i64) -> Value {
                 pairs.insert(pair);
             }
         }) {
-            eprintln!("transcript={path:?} error={error}");
+            std::eprintln!("transcript={path:?} error={error}");
         }
         Some(pairs)
     });

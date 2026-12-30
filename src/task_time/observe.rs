@@ -1,5 +1,6 @@
 //! Measures the active time of a running plan from repeated looks at it.
 
+use crate::monitor_trace as eprintln;
 use super::pace::Observed;
 use super::schedule::{agent_name, PARENT_AGENT};
 use super::{forecast, store, Action, Completed, Plan, Sight, Task};

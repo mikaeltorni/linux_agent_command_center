@@ -1,4 +1,5 @@
 //! Process snapshot operations for callers that supply their own classification hooks.
+use crate::monitor_trace as eprintln;
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, HashMap, HashSet};

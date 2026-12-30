@@ -5,8 +5,6 @@
 
 pub mod afk;
 pub mod codex_accounts;
-pub mod codex_failover;
-pub mod stale_pane;
 pub mod afk_hotkey;
 pub mod antigravity_hook;
 pub mod atomic_file;
@@ -18,7 +16,6 @@ pub mod goal_clock;
 pub mod installer_config;
 pub mod lifecycle;
 pub mod limited_windows;
-mod model_catalog;
 pub mod note_link;
 pub mod logo;
 pub mod nvidia_proxy;
@@ -38,13 +35,10 @@ pub mod pytext;
 pub mod quota;
 pub mod recovery;
 pub mod run_record;
-pub mod runtime_history;
 pub mod session_goal;
 pub mod session_start;
-pub mod sessions;
 pub mod skills;
 pub mod state;
-pub mod task_category;
 pub mod task_time;
 pub mod token_usage;
 pub mod tracker;
@@ -72,7 +66,7 @@ pub extern "C" fn acc_set_monitor_traces(enabled: std::ffi::c_int) -> std::ffi::
     previous
 }
 
-// Only the status modules below use stderr exclusively for routine traces.
+// Only opt in modules that use stderr exclusively for routine traces.
 // Errors travel in the API reply. Keep other modules and child stderr untouched.
 // Guard before formatting: a single workflow can visit thousands of steps.
 macro_rules! eprintln {
@@ -83,7 +77,15 @@ macro_rules! eprintln {
     };
 }
 
+pub(crate) use eprintln as monitor_trace;
+
+mod model_catalog;
+pub mod codex_failover;
 pub mod python_api;
+pub mod runtime_history;
+pub mod sessions;
+pub mod stale_pane;
+pub mod task_category;
 mod status_entries;
 mod status_metadata;
 mod status_rows;
